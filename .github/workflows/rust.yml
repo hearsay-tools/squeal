@@ -7,47 +7,8 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
 jobs:
-  package:
-    name: Packages
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      TARGET: x86_64-unknown-linux-musl
-      BASE: ff6330de8b
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false, fetch-depth: 40}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - name: Build
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_INCREMENTAL: "0"
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          pnpm install --frozen-lockfile
-          (cd rust && rustup toolchain install && rustup target add "$TARGET")
-          for label in head base; do
-            if [ $label = base ]; then git checkout -q "$BASE" -- rust && rm -f rust/crates/squeal-daemon/src/test_news/reread.rs; fi
-            git diff --cached --stat | tail -1
-            (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-            rm -rf bundles
-            pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
-              --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-            mkdir -p "$RUNNER_TEMP/packages/$label"
-            tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/packages/$label"
-          done
-          sha256sum "$RUNNER_TEMP"/packages/*/bin/squeal
-      - run: tar cf packages.tar -C "$RUNNER_TEMP" packages
-      - uses: actions/upload-artifact@v4
-        with: {name: packages-kept, path: packages.tar, retention-days: 3}
   size:
     name: ${{ matrix.checks }} checks, ${{ matrix.order }}
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -55,10 +16,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {files: 2450, checks: 45700, order: "stable base head"}
-          - {files: 2450, checks: 45700, order: "head stable base"}
-          - {files: 2450, checks: 45700, order: "base head stable"}
-          - {files: 2500, checks: 50000, order: "head base"}
+          - {files: 2500, checks: 50000, order: "head"}
     env:
       GH_TOKEN: "${{ github.token }}"
       SCENES: source
@@ -70,8 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - run: command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
-      - uses: actions/download-artifact@v4
-        with: {name: packages-kept}
+      - run: gh run download 52810330058 -n packages-kept
       - run: tar xf packages.tar -C "$RUNNER_TEMP" && bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/packages/stable"
       - name: Measure
         run: |

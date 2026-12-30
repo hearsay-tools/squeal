@@ -105,8 +105,10 @@ class Check(run.Check):
         begin = time.time()
         self.scene('source', source)
         rested = run.now()
-        run.sleep(50)
-        self.resident('50 s after', rested + 45, run.now())
+        for n in range(1, 16):
+            run.sleep(30)
+            self.resident(f'{30 * n} s after', run.now() - 5, run.now())
+        self.scene('again', source)
         Path(os.environ.get('RUNNER_TEMP', '.'), f'window-{FILES}.json').write_text(json.dumps([begin, time.time()]))
 
     def costs(self):
