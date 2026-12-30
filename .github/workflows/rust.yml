@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [unlisted, dirread, hidden, glob4]
+        part: [provenance, atprogress, absent, glob5]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -227,6 +227,10 @@ jobs:
           ln "$RUNNER_TEMP/s5-beta.tar.gz" "$RUNNER_TEMP/s5-out/squeal-linux-x64.tar.gz"
           echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
+      - uses: actions/setup-node@v4
+        if: matrix.part == 'glob5'
+        with:
+          node-version: "22.19.0"
       - name: Paired CLI observations
         shell: bash
         run: |
@@ -387,9 +391,9 @@ jobs:
              for h in ['opencode','pi']:
               z=sp.run(cmd+['hook','bind',h,str(r)],env=env,cwd=r,capture_output=True,text=True);log('bind',h,z.returncode,json.loads(z.stdout).get('command') if z.stdout.startswith('{') else 'none')
            finally:run('stop')
-          def glob3():
+          def glob5():
            global r
-           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';env["PWD"]=str(r);env["TMPDIR"]=str(d/"t");(r/"squeal.config.json").unlink();git("config","user.name","probe");git("config","user.email","probe@example.invalid");save();run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get("touched"))[:450],str(o.get("unstable"))[:450],str(o.get("evidence"))[:600]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
+           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';env["PWD"]=str(r);env["TMPDIR"]=str(d/"t");(r/"squeal.config.json").unlink();git("config","user.name","probe");git("config","user.email","probe@example.invalid");save();time.sleep(3);run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get("touched"))[:450],str(o.get("unstable"))[:450],str(o.get("evidence"))[:600]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
            if not (d/'e.gz').exists():return
            for name in ['same','added']:
             r=d/"ci";git('clone','-q','.',str(d/name));r=d/name;env["PWD"]=str(r);git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
@@ -492,6 +496,28 @@ jobs:
             init(name);env['PATH']=str(d)+':'+env['PATH'];stub('npm','mkdir -p config; echo on > config/local' if name=='restore' else ':');put('package-lock.json','{}');put('config/local','on\n');put('a.test.cjs',"require('node:test')('absent',()=>require('node:assert').equal(require('fs').existsSync('config/local'),false))\n");save();put('a.test.cjs',"require('node:test')('present',()=>require('node:assert').equal(require('./x.cjs')(),1))\n");save();log('HIDE',name)
             try:run('proof','a.test.cjs','--base','HEAD^','--case','dependency','--without','config',timeout=30)
             finally:run('stop')
+          def provenance():
+           for name in ['pristine','extra','redonly']:
+            init(name,{});env['PATH']=str(d)+':'+env['PATH'];deps();stub('npm','ln -s '+str(mods)+' node_modules'+("; echo x > test/fixtures/x.log" if name=='extra' else "; if grep -q '=1' src/a.ts; then echo x > test/fixtures/x.log; fi" if name=='redonly' else ''));put('package-lock.json','{}');put('.gitignore','node_modules\n*.log\n');put('vitest.config.ts',"export default {test:{include:['test/*.test.ts']}}\n");put('src/a.ts','export const value=1;\n');put('test/fixtures/a','');put('test/fixtures/b','');save();t='test/a.test.ts';put(t,"import {readdirSync} from 'node:fs';import {value} from '../src/a';import {expect,it} from 'vitest';it('lists',()=>{const n=readdirSync(new URL('./fixtures',import.meta.url)).length;expect(n+(value===2?0:0)).toBe(2)})\n");put('src/a.ts','export const value=2;\n');save();log('PROV',name)
+            try:
+             run('start');run('run','--all','--wait','10000');run('proof',t,'--base','HEAD^','--case','source',timeout=40);run('proof',t,'--base','HEAD^','--case','source','--repeat','2',timeout=40)
+            finally:run('stop')
+          def atprogress():
+           for name,install in [('slow',':'),('install','sleep 2; exit 1')]:
+            proofcase(name,install,before='await new Promise(r=>setTimeout(r,5200))');
+            try:
+             run('start');run('status','--wait','10000','a.test.cjs');a=['status','--at','HEAD^','--run','--wait'];run(*a,'400','a.test.cjs');time.sleep(2.5);run('status','--at','HEAD^','--wait','300','a.test.cjs');run(*a,'9000','a.test.cjs')
+            finally:run('stop')
+           init('slow-news',node|{'slow':{'include':['b.test.cjs','c.test.cjs'],'trigger':'idle'}});put('b.test.cjs',"require('node:test')('b',()=>{throw Error('bad')})\n");put('c.test.cjs',"require('node:test')('c',()=>new Promise(r=>setTimeout(r,5500)))\n");save()
+           try:
+            run('start');time.sleep(.8);run('run','--slow','--wait','1800');run('status','--wait','400');run('run','--slow','--wait','10000')
+           finally:run('stop')
+          def absent():
+           init('no-root');global r;r=d/'other';r.mkdir();run('daemon',str(r));run('stop');run('status','--wait','300')
+           init('no-tool');put('squeal.config.json',{});put('test/a.test.ts',"import {it} from 'vitest';it('a',()=>{})\n");put('package.json',{'name':'s5','devDependencies':{'vitest':'4.0.0'}});put('package-lock.json','{}');save()
+           try:
+            run('start');time.sleep(2);run('run','--all','--wait','1300');run('run','tests','--wait','1200');run('status','--wait','500','test/a.test.ts');run('retry','test/a.test.ts')
+           finally:run('stop')
           for side in ('s','b'):
            try:
             smoke()
