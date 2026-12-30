@@ -212,16 +212,25 @@ impl Bed {
             // An inventory: a new revision, one file gone and one keyed anew.
             7 | 8 => {
                 self.revision += 1;
-                let (revision, gone) = (self.revision, r.of(&FILES));
+                let (revision, gone, all) = (self.revision, r.of(&FILES), r.below(4) == 0);
                 self.submit(root, move |tx| {
                     let delete = "DELETE FROM test_file_keys WHERE worktree_id=? AND path=?";
                     tx.execute(delete, [root, gone])?;
                     let list = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,'B',0,NULL)";
                     tx.execute(list, [root, path])?;
-                    tx.execute(
-                        "UPDATE test_file_keys SET revision=?2 WHERE worktree_id=?1",
-                        rusqlite::params![root, revision],
-                    )?;
+                    let number = "INSERT INTO revisions VALUES (?,?,1,NULL,0,'watch','[]')";
+                    tx.execute(number, rusqlite::params![root, revision])?;
+                    if all {
+                        tx.execute(
+                            "UPDATE test_file_keys SET revision=?2 WHERE worktree_id=?1",
+                            rusqlite::params![root, revision],
+                        )?;
+                    } else {
+                        // As it does now: the rows that it changes, and one more.
+                        let row = "UPDATE test_file_keys SET revision=?3 WHERE worktree_id=?1 AND path=?2";
+                        tx.execute(row, rusqlite::params![root, path, revision])?;
+                        crate::ledger::listed(tx, root, revision)?;
+                    }
                     let gone_file = TestFileRef::new("p", gone);
                     results::reclassify_files(tx, root, &[gone_file], std::slice::from_ref(&file))?;
                     Ok(files(&[path, gone], Some(revision)))

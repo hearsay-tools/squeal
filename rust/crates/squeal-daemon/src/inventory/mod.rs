@@ -206,7 +206,10 @@ impl Inventory {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
                 }
-                if row.get::<_, i64>(3)? != self.revision {
+                // Else `listed` below gives it this revision. A result that waits
+                // for the row finds it by its own.
+                let open = self.partial || entry.key.is_none() || entry.pending.is_some();
+                if open && row.get::<_, i64>(3)? != self.revision {
                     changed.push((file, entry));
                 }
             }
@@ -232,6 +235,9 @@ impl Inventory {
                 self.revision,
                 row.pending
             ])?;
+        }
+        if !self.partial {
+            crate::ledger::listed(tx, &self.worktree, self.revision)?;
         }
         handover.finish_into(tx, mirror)?;
         Ok(removed)

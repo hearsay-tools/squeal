@@ -122,6 +122,12 @@ pub fn load(tx: &Transaction<'_>, id: &str) -> Result<Snapshot> {
     })
 }
 
+/// A whole listing of `revision`: the rows that it left count as listed there,
+/// as `KEY_REVISION` reads them.
+pub(crate) fn listed(tx: &Transaction<'_>, id: &str, revision: i64) -> Result<()> {
+    put(tx, &key(id, "listed"), &revision.to_string())
+}
+
 fn key(id: &str, field: &str) -> String {
     format!("dev.ledger.{id}.{field}")
 }

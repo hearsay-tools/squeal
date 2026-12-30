@@ -122,8 +122,19 @@ all worktrees lose their keys of it. So each such file runs again once.
   per file and 8 MiB of payload total). A miss or oversized file uses the
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
-- Keep changed revision, walk and validity writes even for
-  identical paths. They are observable. A list and its binding that the
+- A whole listing writes a key row only if its key or its demand changed, or if
+  either is still open: a result that settles such a row looks for its own
+  revision. Of the rest only the revision would be new. One row,
+  `dev.ledger.<worktree>.listed`, says it for all of them, and each reader takes
+  the newer one of the two (`squeal_store::repos::KEY_REVISION`, 032-1233).
+  Before, a save in a project of 2,450 test files wrote all their rows, three
+  each with the markers of the triggers. `refined` cannot say it: a stable
+  daemon also raises it after a listing that failed. A reader that does not know
+  the row, stable or an older beta, finds an older revision. It may wait for a
+  listing, which its own daemon does at the start. It never takes a file for
+  listed that is not.
+- Keep changed walk and validity writes even for identical paths. They are
+  observable. A list and its binding that the
   mirror proves are in place keep the time of their own write (032-554). The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
 

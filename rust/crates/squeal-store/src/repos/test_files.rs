@@ -83,15 +83,25 @@ impl TestFileKey {
     }
 }
 
+/// The revision of the row `k` of worktree `?1`. A whole listing leaves a row
+/// that it does not change, and one of `meta` says which revision it listed
+/// (032-1233). Another version that ends the worktree can leave that one, so it
+/// counts only up to the newest revision.
+pub const KEY_REVISION: &str = "max(k.revision, coalesce((
+    SELECT CAST(value AS INTEGER) FROM meta
+    WHERE key = 'dev.ledger.' || ?1 || '.listed' AND CAST(value AS INTEGER) <=
+        (SELECT max(number) FROM revisions WHERE worktree_id = ?1)
+), 0))";
+
 /// All keys for one worktree, in SQLite project/path order. Decode the cursor directly so a
 /// large listing never needs a second vector of untyped rows.
 pub fn test_file_keys(s: &Snapshot<'_>, worktree_id: &str) -> Result<Vec<TestFileKey>, StoreError> {
     let mut statement = s
         .connection()
-        .prepare(
-            "SELECT project, path, key, revision, pending FROM test_file_keys
-             WHERE worktree_id = ?1 ORDER BY project, path",
-        )
+        .prepare(&format!(
+            "SELECT project, path, key, {KEY_REVISION} AS revision, pending
+             FROM test_file_keys k WHERE worktree_id = ?1 ORDER BY project, path"
+        ))
         .map_err(|e| s.error(e))?;
     let mut rows = statement.query([worktree_id]).map_err(|e| s.error(e))?;
     let mut keys = Vec::new();

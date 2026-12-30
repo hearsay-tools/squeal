@@ -9,7 +9,7 @@ use crate::ledger;
 use rusqlite::{OptionalExtension, Result, Transaction, params};
 use squeal_engine::revision::{Disk, FileStat, Source};
 use squeal_keys::files::ObjectFormat;
-use squeal_store::repos::TestFileRef;
+use squeal_store::repos::{KEY_REVISION, TestFileRef};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -208,17 +208,17 @@ impl Store {
     /// files of its project's environment, such as configurations and locks.
     fn read(tx: &Transaction<'_>, wt: &str, told: &test_news::Told) -> Result<Self> {
         // A list of paths counts for its producer, and for the same key.
-        let mut files = tx.prepare(
-            "SELECT k.key,k.revision,r.created_at,t.closure_paths,w.files
+        let mut files = tx.prepare(&format!(
+            "SELECT k.key,{KEY_REVISION},r.created_at,t.closure_paths,w.files
              FROM test_file_keys k
-             LEFT JOIN revisions r ON r.worktree_id=k.worktree_id AND r.number=k.revision
+             LEFT JOIN revisions r ON r.worktree_id=k.worktree_id AND r.number={KEY_REVISION}
              LEFT JOIN test_files t ON t.project=k.project AND t.path=k.path
                  AND (t.updated_by=?1 OR EXISTS (SELECT 1 FROM test_file_keys p WHERE
                      p.worktree_id=t.updated_by AND p.project=k.project AND p.path=k.path AND p.key=k.key))
              LEFT JOIN worktree_environment_hashes e ON e.worktree_id=?1 AND e.project=k.project
              LEFT JOIN environment_walks w ON w.project=e.project AND w.environment=e.hash
-             WHERE k.worktree_id=?1 AND k.project=?2 AND k.path=?3 AND k.pending IS NULL",
-        )?;
+             WHERE k.worktree_id=?1 AND k.project=?2 AND k.path=?3 AND k.pending IS NULL"
+        ))?;
         let mut stats = tx.prepare(
             "SELECT mtime_ms,ctime_ms,size,inode FROM file_hashes WHERE worktree_id=? AND path=?",
         )?;
