@@ -567,6 +567,8 @@ other way round (`shared_walks/came.rs`, `Came`).
   project's walks only when the folder is new, or has a new index.
 - The test files are listed again all the same (`Part::unlisted`), also when an
   edit ends that listing: the new file can be a test.
+- An edited test beside the new file does not wait for that listing. It is planned
+  and published first, also when nearly all walks are kept (`walks_again`).
 - The runner is told of the file as before, so a walk that is read again is read
   with it.
 - **What nobody announced.** Git ignores a compiler's output, so no listing tells
