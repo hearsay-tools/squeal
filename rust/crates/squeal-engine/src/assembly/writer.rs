@@ -136,7 +136,7 @@ impl WorktreeEngine {
         let mut lazy = Lazy::default();
         let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
         for (id, _, key) in self.inventory.rows() {
-            if key.globs
+            if key.unproven_globs
                 || !key.unmade.is_empty()
                 || self.inventory.gap(id).is_some()
                 || !lazy.all_inputs(key)

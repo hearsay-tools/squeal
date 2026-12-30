@@ -118,3 +118,70 @@ fn an_edit_of_the_other_worktree_in_the_rest_takes_no_key_here() {
     two.rests();
     assert_eq!(two.withdrawn(), (vec!["x.test.mjs".to_owned()], 1));
 }
+
+/// 032-1183. Measure just the Revision transaction, not the subsequent
+/// inventory (which still advances every membership revision). One tracked
+/// edit plus ledger and marker rows fits in 20 changes and 12 WAL frames.
+/// Even one row per glob reader would break that budget.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unrelated_bytes_leave_glob_keys_in_place() {
+    let repo = Repo::init(|root| {
+        let put = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        put("package.json", r#"{"type":"module"}"#);
+        put(".gitignore", "node_modules/\n");
+        fs::create_dir(root.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+            root.join("node_modules/vitest"),
+        )
+        .unwrap();
+        put(
+            "vitest.config.mjs",
+            "export default {test:{cache:false,include:['*.test.mjs']}};",
+        );
+        put("squeal.config.json", r#"{"coverage":{"enabled":false}}"#);
+        put("other.mts", "export default 1;");
+        put("a.part.mjs", "export default 1;");
+        put(
+            "via.mjs",
+            "export default import.meta.glob('./*.part.mjs',{eager:true});",
+        );
+        for n in 0..256 {
+            put(&format!("{n}.test.mjs"), "import './via.mjs';");
+        }
+    });
+    let mut j = repo.start("owner");
+    ready(&mut j);
+    j.engine_mut().hold_until(None);
+    let keyed = || {
+        repo.read(|tx| {
+            tx.query_row("SELECT count(key) FROM test_file_keys", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        })
+    };
+    assert_eq!(keyed(), 256);
+    fs::write(repo.root.join("other.mts"), "export default 2;").unwrap();
+    assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    // A foreign checkpoint can itself end the writer's lineage. Wait for
+    // its own idle checkpoint instead, exactly as in the other rest cases.
+    let shrinks = repo.writer.stats().shrinks;
+    until(|| repo.writer.stats().shrinks > shrinks);
+    assert_eq!(j.engine().pending_withdrawal().map(|v| v.len()), Some(0));
+    let mut log = repo
+        .scratch
+        .database(StoreKind::Main)
+        .unwrap()
+        .into_os_string();
+    log.push("-wal");
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    let before = repo.writer.stats().committed_changes;
+    assert!(commit(&mut j).is_empty());
+    let rows = repo.writer.stats().committed_changes - before;
+    let bytes = fs::metadata(log).unwrap().len();
+    let withdrawn = 256 - keyed();
+    eprintln!("{rows} rows, {bytes} WAL bytes, {withdrawn} withdrawn");
+    assert!(rows <= 20 && bytes <= 32 + 12 * (4096 + 24) && withdrawn == 0);
+    j.retire().unwrap();
+}
