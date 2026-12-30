@@ -102,9 +102,10 @@ fn two_projects_are_told_apart_after_a_peer_wrote_their_lists() {
         test('works',()=>{if(who!=='good')throw Error('bad')});";
     let vitest = PROJECTS.replace("'t.test.mjs'", "name[0]==='l'?'*.test.mjs':'t.test.mjs'");
     let r = repo(&vitest, test, "");
-    let deep = vec!["d".repeat(240); 6].join("/");
+    // No path here may have over 1,024 bytes, or macOS refuses it.
+    let deep = vec!["d".repeat(240); 2].join("/");
     fs::create_dir_all(r.root.join("data").join(&deep)).unwrap();
-    for n in 0..1600 {
+    for n in 0..4500 {
         fs::write(r.root.join(format!("data/{deep}/{n}")), "").unwrap();
     }
     let inputs =
