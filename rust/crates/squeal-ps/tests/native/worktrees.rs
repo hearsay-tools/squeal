@@ -569,6 +569,17 @@ fn a_sleeping_machine_is_not_starting() {
     remote_reason("box: sleeping", "remote asleep");
 }
 
+#[test]
+fn a_walk_that_found_a_pool_is_no_longer_finding_one() {
+    use squeal_remote::summary::{StackState, stack_summary_line};
+    let line = |state| stack_summary_line(state, "one, two", &[]);
+    remote_reason(&line(StackState::Walking), "finding pool");
+    remote_reason(
+        &line(StackState::Preparing { pool: "one" }),
+        "preparing pool",
+    );
+}
+
 fn remote_reason(summary: &str, reason: &str) {
     let clone = Clone::new("remote-reason");
     clone.serve("app", 1, 0);

@@ -156,6 +156,28 @@ fn cache_shared_across_branches_never_publishes_changed_head_under_old_key() {
     assert_eq!(fs::read(pinned).unwrap(), content);
 }
 #[test]
+fn a_first_copy_cut_between_its_steps_gives_no_machine_to_run_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let e = repo(root);
+    let (url, job) = api(vec![(201, UP), (201, UP), (204, "")]);
+    let mut c = config(&url);
+    c.insert("bootstrap", "git-bundle");
+    drop(Agent37Provider.acquire(&request(&e), &c).unwrap());
+    fs::remove_dir_all(root.join("instance")).unwrap();
+    fs::remove_file(root.join("ssh")).unwrap();
+    fake_ssh(root);
+    let ssh = fs::read_to_string(root.join("ssh")).unwrap();
+    let cut = r#"case "$2" in *"git bundle"*) echo x >> "$HOME/bundles"; [ $(wc -l < "$HOME/bundles") -lt 2 ] || exit 255 ;; esac
+cd "$HOME/instance""#;
+    fs::write(root.join("ssh"), ssh.replace("cd \"$HOME/instance\"", cut)).unwrap();
+    git(&e, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    assert!(Agent37Provider.acquire(&request(&e), &c).is_err());
+    assert_eq!(fs::read_to_string(root.join("bundles")).unwrap(), "x\nx\n");
+    // The machine that holds the half copy is deleted again.
+    assert!(job.join().unwrap()[2].starts_with("DELETE "));
+}
+#[test]
 fn no_commit_keeps_git_capability_but_not_current() {
     let dir = tempfile::tempdir().unwrap();
     let e = env(dir.path(), &[("AGENT37_API_KEY", "private")]);
