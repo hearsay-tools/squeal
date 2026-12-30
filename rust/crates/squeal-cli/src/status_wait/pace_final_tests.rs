@@ -7,6 +7,7 @@ fn refresh(pass: u64, call: u64, moved: bool) -> Spent {
         call: MS(call),
         refresh: true,
         moved,
+        whole: true,
     }
 }
 

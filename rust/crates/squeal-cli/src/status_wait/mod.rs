@@ -31,6 +31,7 @@ mod decision;
 mod details;
 mod edit;
 mod focus;
+mod kept;
 mod lint;
 pub(crate) mod live;
 pub(crate) mod look;
@@ -119,6 +120,8 @@ struct Answer {
     edit: Option<edit::Report>,
     synced: bool,
     asked: Vec<ask::Ask>,
+    /// How long into the wait this was proved, if that was well before its end.
+    as_of: Option<Duration>,
 }
 
 fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
@@ -168,6 +171,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     }
     let mut window = None;
     let mut unanswered = None;
+    // The last cut proved in sync, for a last look that proves nothing.
+    let mut kept: Option<kept::Kept> = None;
     loop {
         let pass = Instant::now();
         if opts.paths.is_empty()
@@ -249,6 +254,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .as_ref()
             .filter(|_| observation.is_some())
             .and_then(|l| heard(l.report(by)));
+        // A call that the limit cut short does not say that the daemon ended.
+        let ended = |e: &std::io::Error| serving::is_ended(e) && !serving::cut_short(e, by);
+        let mut left_us = lost.as_ref().is_some_and(ended);
         let told = match lost {
             Some(e) => Some(Daemon {
                 busy: live::lives(&root, &e),
@@ -305,7 +313,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .filter(|_| {
                 refreshed && yes(&obs["ready"]) && !yes(&obs["conflict"]) && !yes(&obs["quiet"])
             })
-            .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
+            .map(|l| l.checkpoint(Checkpoint::default(), by));
+        left_us |= matches!(&proof, Some(Err(e)) if ended(e));
+        let proof = proof.and_then(Result::ok);
         // This pass's own cut, unmoved from its status call to its proof.
         let still = proof.as_ref().zip(before.as_ref()).map(|(p, b)| {
             same_cut(b, p)
@@ -325,6 +335,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         .all(|f| p["revision"] == f.row.revision)
             });
         let synced = checked && store.unchanged(&selected);
+        let looked = Instant::now();
+        let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
+        if synced
+            || left_us
+            || !kept
+                .as_ref()
+                .is_some_and(|k| k.stands(&status, &selected, &cuts))
+        {
+            kept = None;
+        }
         // Moved under the pass: no proof either way, so worth one recheck.
         let moved = still == Some(false) || (checked && !synced);
         // Results that land leave a pass without proof. The readers need none
@@ -420,6 +440,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 {
                     outcome = Some("timeout");
                 } else if reread {
+                    kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
                     continue;
                 } else if selected.files.is_empty() {
                     outcome = Some("unmatched");
@@ -439,6 +460,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             call,
             refresh: refreshing,
             moved,
+            whole: proof.is_some() && !phase_gap && !selected.readers_pending,
         };
         let next = match outcome {
             Some(_) => pace::Next::End(Duration::ZERO),
@@ -461,7 +483,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
-                (!pace::may_start(left)).then_some(left)
+                (!pace.may_start(left)).then_some(left)
             }
             pace::Next::End(rest) => Some(rest),
         };
@@ -482,14 +504,21 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     }
                 };
             }
-            let answer = Answer {
-                status,
-                synced: synced && !selected.readers_pending,
-                selected,
-                outcome: outcome.unwrap_or("timeout"),
-                start,
-                edit,
-                asked: std::mem::take(&mut asks.committed),
+            let asked = std::mem::take(&mut asks.committed);
+            let answer = match kept.take().filter(|_| outcome.is_none()) {
+                Some(kept) => kept.answer(asked),
+                None => Answer {
+                    status,
+                    synced: synced && !selected.readers_pending,
+                    selected,
+                    outcome: outcome.unwrap_or("timeout"),
+                    start,
+                    edit,
+                    asked,
+                    // No whole look fitted into the rest any more.
+                    as_of: (named_wait && synced && outcome.is_none() && rest >= pace::TAIL * 2)
+                        .then(|| looked.duration_since(start)),
+                },
             };
             // Decide tests first: even a busy lint store cannot invalidate a
             // timely verdict. If we wait for lint, re-prove the whole cut.
@@ -509,13 +538,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     >= pause + pace::TAIL + spent.pass.saturating_sub(spent.call)
             {
                 std::thread::sleep(pause);
-                if pace::may_start(end.saturating_duration_since(Instant::now())) {
+                if pace.may_start(end.saturating_duration_since(Instant::now())) {
                     asks.committed = answer.asked;
                     continue;
                 }
             }
             asks.unheard(io);
             return report::print(&answer, opts, io, decided, lint);
+        }
+        if named_wait && synced {
+            kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
         }
     }
 }
