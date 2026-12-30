@@ -46,7 +46,7 @@ pub fn create(root: &Path) {
     put(root, "package-lock.json", r#"{"lockfileVersion":3}"#);
     // Git's list is what another machine gets.
     let built = if machine::asked() { "" } else { ".build/\n" };
-    put(root, ".gitignore", &format!("node_modules\n{built}"));
+    put(root, ".gitignore", &format!("node_modules\n.tmp/\n{built}"));
     put(
         root,
         "squeal.config.json",
@@ -78,6 +78,7 @@ pub fn create(root: &Path) {
     );
     put(root, "pick.test.mjs", &say(pick));
     put(root, "conf.test.mjs", &say("even(__CONF__)".into()));
+    put(root,"scratch.test.mjs",&say("const d='fix/.tmp/s-'+crypto.randomUUID();fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/f','2'); even(fs.readFileSync(d+'/f'));fs.existsSync(d+'/none');fs.readdirSync(d);fs.rmSync(d,{recursive:true});even(__CONF__);".into()));
     ignored(root);
 }
 
@@ -131,7 +132,7 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let n = text("src/pick.txt").unwrap();
                 even(text(&format!(".build/d{}.txt", n.trim())))
             }
-            "conf" => {
+            "conf" | "scratch" => {
                 let config = text("vitest.config.mjs").unwrap();
                 let value = config.split('\'').nth(1).unwrap();
                 even(Some(value.into()))
