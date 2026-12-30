@@ -1,0 +1,5 @@
+alias~mod.rs~any(|(_, name)| p.aliases.take(name))~any(|(_, name)| p.aliases.take(name) && name.is_empty())
+ending~print.rs~while let (own, ".js" | ".jsx" | ".mjs" | ".cjs") = cut(bare)~while let (own, ".none") = cut(bare)
+once~print.rs~        bare = own;~        bare = own; break;
+index~print.rs~stem(&e.name.to_lowercase()) == "index"~stem(&e.name.to_lowercase()) == "no index"
+expression~aliases.rs~                        End::Anything => package.starts_with(&**start),~                        End::Anything => false,

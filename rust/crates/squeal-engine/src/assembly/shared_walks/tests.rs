@@ -250,3 +250,45 @@ fn a_walk_with_a_loose_end_is_not_stored() {
         assert_eq!(kept(&r, &before, c, LATER), 0, "{what}");
     }
 }
+
+/// Probe only: one question a line.
+#[test]
+#[ignore = "a probe asks it"]
+fn judges() {
+    let shared = squeal_wire::runner::Shared::default();
+    let list = |v: &squeal_json::Value| match v {
+        squeal_json::Value::Array(all) => all.iter().cloned().collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    for line in std::io::stdin().lines() {
+        let v = squeal_json::parse(&line.unwrap()).unwrap();
+        let root = PathBuf::from(v["root"].as_str().unwrap());
+        let envs: Vec<_> = list(&v["environments"]).iter()
+            .map(|e| squeal_wire::runner::environment_entry(e, &shared).unwrap()).collect();
+        let projects: Vec<_> = envs.iter().filter_map(Project::of).collect();
+        let walks: Vec<_> = list(&v["closures"]).into_iter().map(|c| {
+            let file = TestFileRef::from_json(&c["testFile"]).unwrap();
+            squeal_wire::runner::closure(c, file, &shared).unwrap()
+        }).collect();
+        let Some((mut tree, scopes)) = look(&root, &projects) else {
+            println!("JUDGED null");
+            continue;
+        };
+        if scopes.len() < projects.len() {
+            for p in &projects {
+                let source = crate::install::DiskInstall::new(&root).unwrap();
+                let install = Fingerprints::default().of(&source, &p.folder);
+                eprintln!("NO SCOPE {} of {} install {install:?} finish {:?} files {}", p.name, projects.len(), source.finish(), tree.files(&p.files).is_ok());
+            }
+        }
+        let said: Vec<_> = walks.iter().map(|w| {
+            let p = projects.iter().find(|p| p.name == w.test_file.project)?;
+            let scope = scopes.get(&p.name)?;
+            let lost = is_lost(&tree, w);
+            let (print, _) = printed(&mut tree, w, p).ok()?;
+            Some(format!("{}{:?}{print:?}", if lost { "lost" } else { "" }, scope))
+        }).collect();
+        let said: Vec<_> = said.into_iter().map(|s| s.map_or("-".into(), |s| squeal_keys::digest::sha1_hex(&[s.as_bytes()]) + if s.starts_with("lost") { "!" } else { "" })).collect();
+        println!("JUDGED {}", said.join("|"));
+    }
+}
