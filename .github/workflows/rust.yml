@@ -12,20 +12,13 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   wide:
-    if: inputs.what == 'wide'
+    if: inputs.what == 'wide' || inputs.what == 'base'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        version: [base, head]
+        version: [base]
         part: [engine-remote, engine-files, engine-rest, engine-plain, journal, boundary, restart]
-        include:
-          - {os: macos-26, version: head, part: engine-files}
-          - {os: macos-26, version: head, part: engine-rest}
-          - {os: macos-26, version: head, part: engine-plain}
-          - {os: macos-26, version: head, part: journal}
-          - {os: macos-26, version: head, part: boundary}
-          - {os: macos-26, version: head, part: restart}
     name: ${{ matrix.version }} ${{ matrix.part }} ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 85
@@ -33,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.version == 'base' && '930410c569' || '3481f46177a068903ba752a867a805f52559aa91' }}
+          ref: ${{ matrix.version == 'base' && '930410c569564c9e53df11c5cc7cc1615c378c40' || '3481f46177a068903ba752a867a805f52559aa91' }}
           fetch-depth: ${{ matrix.version == 'base' && 0 || 1 }}
       - uses: actions/cache/restore@v4
         with:
