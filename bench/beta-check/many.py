@@ -42,9 +42,6 @@ def changed(stable, pins):
         raise ValueError('lost daemon writer counters')
     return rows
 
-def oom():
-    return int(next(x.split()[1] for x in P('/proc/vmstat').read_text().splitlines() if x.startswith('oom_kill ')))
-
 def steal():
     return int(P('/proc/stat').read_text().splitlines()[0].split()[8]) / os.sysconf('SC_CLK_TCK')
 
@@ -199,13 +196,14 @@ def play(trees, stable, pool, meter, b, c):
         raise ValueError('missing daemon counters')
     meter.peak = meter.all = meter.hosts = meter.hooks = 0
     t = now(); stolen = steal(); kills = oom(); c.update(edits=0, withdrawn=[], keyed_min=min(keyed.values()))
-    try:
-        for i in range(10):
-            edit([trees[i % len(trees)]], i+3, {}); sleep(3); wait_for(listed, end, 'edit did not settle')
-            c['edits'] += 1
-    except TimeoutError as e:
-        c['timeout'] = str(e)
-    snapshot(c, max(1, c['edits'])); log('Single', stable, c)
+    with no_oom(c):
+        try:
+            for i in range(10):
+                edit([trees[i % len(trees)]], i+3, {}); sleep(3); wait_for(listed, end, 'edit did not settle')
+                c['edits'] += 1
+        except TimeoutError as e:
+            c['timeout'] = str(e)
+        snapshot(c, max(1, c['edits'])); log('Single', stable, c)
 
 def many(mine):
     """Every arm gets the same sanitized, offline store. Never run this beside the ordinary check."""
@@ -214,7 +212,7 @@ def many(mine):
     def setup(w):
         run(w, 'pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts')
     both = {}
-    with step('Many worktrees', duration=lambda elapsed: elapsed-singles(both)) as note, ThreadPoolExecutor(11) as pool:
+    with step('Many worktrees', duration=lambda elapsed: elapsed-singles(both)) as note, no_oom(), ThreadPoolExecutor(11) as pool:
         if STABLE != '0.1.812':
             raise ValueError('comparison needs stable 0.1.812')
         stable_root.mkdir()

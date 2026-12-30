@@ -53,6 +53,31 @@ def check(ok, why):
     if not ok:
         raise Product(why)
 
+def oom(events=None, vmstat=P('/proc/vmstat')):
+    if events is None:
+        group = P('/sys/fs/cgroup')
+        with contextlib.suppress(OSError):
+            for line in P('/proc/self/cgroup').read_text().splitlines():
+                if line.startswith('0::/'):
+                    group /= line[4:]
+        events = group / 'memory.events'
+    for path in (events, vmstat):
+        with contextlib.suppress(OSError):
+            for line in path.read_text().splitlines():
+                if line.startswith('oom_kill '): return int(line.split()[1])
+    return 0
+
+@contextlib.contextmanager
+def no_oom(measurement=None):
+    before = oom()
+    try:
+        yield
+    finally:
+        killed = oom() - before
+        if killed:
+            if measurement is not None: measurement['oom'] = killed
+            raise RuntimeError(f'oom_kill {killed}')
+
 RESULTS = 'results.json' if opt.command == 'run' else f'results-{opt.command}.json'
 results = []
 mode = dict(required=True)        # False while only measuring

@@ -92,6 +92,8 @@ What this mode does not cover:
 
 `Quick saves` is required after the second upgrade. In A it saves five short web tests at 100, 300, 500, 800 ms and mixed gaps. Each burst breaks a different last test. Within 45 seconds the hook must name its failure, its status must be current and failing, and `test_file_keys` must have the original count. Every complete `status --json .` sample must select that many files, including the manual browser group.
 
+All three steps check `oom_kill` in the current cgroup’s `memory.events`, falling back to `/proc/vmstat`. A rise gives `ERROR` with the count, even on a hook failure. A hook killed by a signal without that evidence still fails.
+
 With `--local --store`, two more steps run before the ordinary sessions. The stable is 0.1.812. Even betas run stable first, odd betas second. Each starts from the same sanitized store with pruning deferred. Each measured worktree receives the saved outcomes of a different large history as stale results, the largest first. No old file hashes or pending runs follow it. The full pinned selection starts lookup-only.
 
 The driver checks both Git links before each arm. It repairs only the retired home mount prefix that boat can leave in those links. The time limit is 20 minutes per version for both steps together. `ERROR` means the comparison is missing, a version ran out of time, the kernel killed processes for lack of memory, CPU steal exceeded 5%, or the test counts differ by over 10%. On high steal use a new machine. Limits are in `many.py`.

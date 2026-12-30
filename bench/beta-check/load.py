@@ -42,7 +42,7 @@ def quick():
     names = ('report-title', 'live-refetch', 'is-newer-version', 'format-relative', 'short-path')
     paths = [f'packages/web/src/lib/{name}.test.ts' for name in names]
     originals = {p: (A / p).read_text() for p in paths}
-    with step('Quick saves') as note:
+    with step('Quick saves') as note, no_oom():
         expected = count()
         check(expected >= 2400, f'need the pinned fixture list, got {expected}')
         whole(status(), expected)

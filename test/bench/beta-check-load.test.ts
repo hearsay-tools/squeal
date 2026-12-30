@@ -165,3 +165,33 @@ with TemporaryDirectory() as d:
 `),
   ).toBe("PASS True\nFAIL False\nERROR True\nERROR True\nERROR True\nERROR True\nFAIL True");
 });
+
+it("charges a signal to the product unless the OOM kill count rose, even on an early exit", () => {
+  expect(
+    verdict(`
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json, re
+inputs = sys.modules['inputs'] = types.ModuleType('inputs')
+with TemporaryDirectory() as d:
+    inputs.W = inputs.R = Path(d)
+    inputs.P, inputs.STABLE, inputs.json, inputs.re = Path, '0.1.812', json, re
+    inputs.opt = types.SimpleNamespace(command='run', node_bin='node')
+    import common
+    common.EV.mkdir()
+    common.log = lambda *a: None
+    events, vm = Path(d)/'memory.events', Path(d)/'vmstat'
+    vm.write_text('oom_kill 200\\n')
+    read = common.oom
+    common.oom = lambda: read(events, vm)
+    print(common.oom())
+    for count, signal in [(3, True), (5, True), (4, False)]:
+        events.write_text('oom 7\\noom_kill 3\\n')
+        with common.step('Quick saves'), common.no_oom():
+            events.write_text(f'oom_kill {count}\\n')
+            if signal: raise common.Product('hook exited -9')
+        row = common.results[-1]
+        print(row['result'], f'oom_kill {count-3}' in row['detail'])
+`),
+  ).toBe("200\nFAIL False\nERROR True\nERROR True");
+});
