@@ -138,6 +138,9 @@ impl Roots for Routes<'_> {
     fn locate(&mut self, cwd: &JsString) -> Option<Location> {
         self.0.borrow_mut().locate(cwd)
     }
+    fn locate_existing(&mut self, cwd: &JsString) -> Option<Location> {
+        self.0.borrow_mut().locate_existing(cwd)
+    }
     fn set(&mut self, key: &JsString, at: &Location) {
         self.0.borrow_mut().set(key, at)
     }

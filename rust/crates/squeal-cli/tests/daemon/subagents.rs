@@ -194,6 +194,7 @@ fn isolated(harness: &str) {
 fn codex_child_hears_its_own_failure_once() {
     isolated("codex");
 }
+
 #[test]
 fn claude_child_hears_its_own_failure_once() {
     isolated("claude-code");
@@ -236,5 +237,22 @@ fn a_removed_child_is_not_registered_in_the_parent_or_recreated_on_stop() {
         // As in stable, SessionEnd sweeps consumers even for deleted roots.
         h.hook(parent, "session-end", None);
         h.routes(&[]);
+    }
+}
+
+#[test]
+fn an_unregistered_child_stop_does_not_create_the_store() {
+    for harness in ["codex", "claude-code"] {
+        let repo = Repo::new();
+        seed(&repo.root, &repo.runtime);
+        let h = Host {
+            repo: &repo,
+            harness,
+        };
+        assert!(
+            h.hook(&repo.root, "subagent-stop", Some("child"))
+                .is_empty()
+        );
+        assert!(!repo.root.join(".git/squeal/store.sqlite").exists());
     }
 }

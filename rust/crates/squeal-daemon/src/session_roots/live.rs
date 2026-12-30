@@ -106,6 +106,10 @@ impl Roots for LiveRoots {
         }
         self.routes.as_mut()?.locate(cwd)
     }
+    fn locate_existing(&mut self, cwd: &JsString) -> Option<Location> {
+        self.bind(Path::new(cwd.as_str()?), false).ok()?;
+        self.routes.as_mut()?.locate(cwd)
+    }
     fn get(&mut self, key: &JsString) -> Option<Location> {
         // A retained parent can be the entry worktree or Claude's project,
         // even when a tool is now running in another directory.

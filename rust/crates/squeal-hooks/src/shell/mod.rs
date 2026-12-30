@@ -136,13 +136,12 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
     if !p.input.routable() {
         return 0;
     }
-    let start = matches!(entry, Entry::Start | Entry::ChildStart);
     let project = options
         .project_dir
         .as_ref()
         .filter(|_| h == Harness::ClaudeCode && entry == Entry::End);
     let Some(at) =
-        roots::resolve(port, &p, start).or_else(|| project.and_then(|dir| port.locate(dir)))
+        roots::resolve(port, &p, entry).or_else(|| project.and_then(|dir| port.locate(dir)))
     else {
         if entry == Entry::Start {
             absent(&mut p, options, port);
