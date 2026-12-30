@@ -1,0 +1,83 @@
+"""Review 2 of 032-1227: the real program. A shares its lists, B has more files, SOLO has B's files and nobody to take from."""
+import contextlib, json, os, shutil, sqlite3, subprocess as sp, sys, threading, time
+from pathlib import Path
+sq, side = Path(sys.argv[1]).resolve(), sys.argv[2]
+B = Path(os.environ['RUNNER_TEMP']) / 'real'; H = B / 'home'
+for d in (H, B / 'tmp', B / 'run'): d.mkdir(parents=True)
+(B / 'run').chmod(0o700)
+env = dict(HOME=str(H), PATH=f"{os.path.dirname(shutil.which('node'))}:/usr/bin:/bin", TMPDIR=str(B / 'tmp'), XDG_RUNTIME_DIR=str(B / 'run'), LANG='C.UTF-8',
+           GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_NOSYSTEM='1', **{f'GIT_{a}_{b}': 'x@example.org' for a in ('AUTHOR', 'COMMITTER') for b in ('NAME', 'EMAIL')})
+def run(cwd, *a, wait=300):
+    p = sp.run([str(x) for x in a], cwd=cwd, env=env, capture_output=True, text=True, timeout=wait); return p.returncode, (p.stdout + p.stderr).strip()
+def must(cwd, *a):
+    c, o = run(cwd, *a)
+    if c: raise SystemExit(f'{a[:3]}: {c} {o[-1500:]}')
+    return o
+def say(**k): print('REAL', side, json.dumps(k), flush=True)
+one, two, solo = B / 'one', B / 'two', B / 'solo'
+CASES = ['alias', 'ending', 'linked', 'control']
+lazy = lambda name, spec: f"import {{ expect, it }} from 'vitest';\nconst m = await import('{spec}').catch(() => ({{ v: 1 }}));\nit('{name}', () => expect(m.v).toBe(1));\n"
+files = {'.gitignore': 'node_modules/\n', 'package.json': json.dumps(dict(name='share-fixture', private=True, type='module', workspaces=['packages/*'], devDependencies=dict(vitest='5.0.3', vite='8.4.0'))),
+    'packages/ws/package.json': json.dumps(dict(name='ws', version='1.0.0')),
+    'vitest.config.mjs': "export default { resolve: { alias: { '@': import.meta.dirname + '/src', opt: import.meta.dirname + '/node_modules/ws' } }, test: { include: ['test/*.test.ts'], maxWorkers: 2 } };\n",
+    'squeal.config.json': json.dumps(dict(coverage=dict(enabled=False))),
+    'src/twin.js.jsx': 'export const v = 1;\n', 'src/m.ts': 'export const v = 1;\n',
+    'test/alias.test.ts': lazy('alias', '@/later'), 'test/linked.test.ts': lazy('linked', 'opt/gone'),
+    'test/ending.test.ts': "import { expect, it } from 'vitest';\nimport { v } from '../src/twin.js';\nit('ending', () => expect(v).toBe(1));\n",
+    'test/control.test.ts': "import { expect, it } from 'vitest';\nimport { v } from '@/m';\nit('control', () => expect(v).toBe(1));\n"}
+for i in range(40):
+    files[f'src/m{i:04}.ts'] = f'export const v = {i};\n'
+    files[f'test/x{i:04}.test.ts'] = f"import {{ expect, it }} from 'vitest';\nimport {{ v }} from '@/m{i:04}';\nit('x{i}', () => expect(v).toBe({i}));\n"
+more = {'src/later.ts': 'export const v = 2;\n', 'src/twin.ts': 'export const v = 2;\n', 'packages/ws/gone.ts': 'export const v = 2;\n'}
+def write(root, all):
+    for p, t in all.items(): (root / p).parent.mkdir(parents=True, exist_ok=True); (root / p).write_text(t)
+write(one, files)
+must(one, 'npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
+say(link=os.readlink(one / 'node_modules/ws'), version=must(one, sq, '--version'))
+must(one, 'git', 'init', '-q', '-b', 'main'); must(one, 'git', 'add', '.'); must(one, 'git', 'commit', '-qm', 'first')
+def sql(repo, q, *a):
+    try:
+        with contextlib.closing(sqlite3.connect(f'file:{repo}/.git/squeal/store.sqlite?mode=ro', uri=True, timeout=10)) as db: return db.execute(q, a).fetchall()
+    except sqlite3.OperationalError as e: return []
+logs = lambda repo: '\n'.join(p.read_text(errors='replace') for p in (repo / '.git/squeal').rglob('*.log'))
+walks = lambda repo: [l[-220:] for l in logs(repo).splitlines() if 'walks of test files' in l]
+def till(what, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if what(): return True
+        time.sleep(.2)
+    return False
+must(one, sq, 'start'); c, o = run(one, sq, 'run', '--all', '--wait', '200000')
+say(first=c, stored=till(lambda: 'stored for other worktrees' in logs(one), 60), out=o[-200:], logs=walks(one))
+must(one, 'git', 'worktree', 'add', '-q', '-b', 'two', two); must(B, 'git', 'clone', '-q', one, solo)
+tests = [f'test/{n}.test.ts' for n in CASES]
+for t in (two, solo): write(t, more); must(B, 'cp', '-a', one / 'node_modules', t / 'node_modules')
+run(two, 'node', 'node_modules/vitest/vitest.mjs', 'run', *tests, '--reporter=json', f'--outputFile={B}/plain.json')
+plain = {Path(r['name']).name[:-8]: {'passed': 'pass', 'failed': 'fail'}[r['status']] for r in json.loads((B / 'plain.json').read_text())['testResults']}
+say(plain=plain)
+Q = """select c.test_path,s.outcome,s.validity,k.key from known_states s join checks c on c.id=s.check_id join worktrees w on w.id=s.worktree_id
+ left join test_file_keys k on k.worktree_id=s.worktree_id and k.path=c.test_path where w.root=? and c.kind='test'"""
+def now(repo, root): return {p[5:-8]: tuple(s) for p, *s in sql(repo, Q, str(root)) if p in tests}
+line, stop, zero = {}, threading.Event(), time.time()
+def poll():
+    while not stop.is_set():
+        for n, (o, v, k) in now(one, two).items():
+            seen = line.setdefault(n, []); s = [o, v, (k or '')[:10]]
+            if not seen or seen[-1][1] != s: seen.append([round(time.time() - zero, 2), s])
+        time.sleep(.04)
+t = threading.Thread(target=poll); t.start()
+must(two, sq, 'start'); c, o = run(two, sq, 'status', '--wait', '60000', *tests); say(status=c, out=o[:1400])
+at_status = now(one, two)
+say(confirmed=till(lambda: 'all confirmed here' in logs(one), 60)); time.sleep(4)
+c, o = run(two, sq, 'status', '--wait', '60000', *tests); say(status_after=c, out=o[-500:])
+stop.set(); t.join(); shared = now(one, two); say(line=line, logs=walks(one))
+must(solo, sq, 'start'); c, o = run(solo, sq, 'status', '--wait', '60000', *tests); time.sleep(3)
+c, o = run(solo, sq, 'status', '--wait', '60000', *tests); alone = now(solo, solo); say(solo_logs=walks(solo))
+bad = []
+for n in CASES:
+    s, a, w = shared.get(n), alone.get(n), at_status.get(n)
+    ok = bool(s and a and w) and s[0] == plain[n] == a[0] == w[0] and s[1] == w[1] == 'current' and s[2] == a[2] == w[2] is not None
+    say(case=n, plain=plain[n], at_status=w, settled=s, unshared=a, ok=ok); bad += [] if ok else [n]
+for r, d in ((one, one), (one, two), (solo, solo)): run(d, sq, 'stop')
+say(DONE=True, wrong=bad)
+sys.exit(1 if bad and side == 'head' else 0)

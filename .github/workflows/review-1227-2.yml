@@ -1,0 +1,92 @@
+name: Review 1227 lists 2
+on:
+  push:
+    branches: ['probe/review-1227-lists2*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  HEAD_PIN: dbd116241612a6dc224a0430d257f50e7f13c66f
+  BASE_PIN: d317669293c3e0690809a51297fe9cada6caa08b
+jobs:
+  real:
+    name: real ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {side: [head, base]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: |
+          cp test/probe/real.py "$RUNNER_TEMP/real.py"
+          git switch -q --detach "${{ matrix.side == 'head' && env.HEAD_PIN || env.BASE_PIN }}"; git rev-parse HEAD
+      - &cargo
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          (pnpm install --frozen-lockfile && pnpm run build) > "$RUNNER_TEMP/install.txt" 2>&1 || { tail -30 "$RUNNER_TEMP/install.txt"; exit 1; }
+          cd rust && rustup toolchain install > /dev/null && cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness 2>&1 | tail -3
+          git diff --stat; git rev-parse HEAD
+      - run: python3 -uB "$RUNNER_TEMP/real.py" rust/target/debug/squeal ${{ matrix.side }}
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: cp test/probe/judge.rs "$RUNNER_TEMP/judge.rs"; git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD
+      - *cargo
+      - run: |
+          set -o pipefail
+          cat "$RUNNER_TEMP/judge.rs" >> rust/crates/squeal-engine/src/assembly/shared_walks/tests.rs
+          cd rust && rustup toolchain install > /dev/null
+          cargo test --locked -p squeal-engine --lib --no-run --message-format=json > "$RUNNER_TEMP/bin.json"
+          mkdir "$RUNNER_TEMP/out"; cp "$(jq -r 'select(.target.name=="squeal_engine" and .executable!=null)|.executable' "$RUNNER_TEMP/bin.json")" "$RUNNER_TEMP/out/head"
+          "$RUNNER_TEMP/out/head" shared_walks | tail -25
+      - uses: actions/upload-artifact@v4
+        with: {name: judge-head, path: '${{ runner.temp }}/out', retention-days: 3}
+  lists:
+    name: ${{ matrix.mode }} ${{ matrix.seed }}
+    needs: judge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {mode: pairs, seed: 0}
+          - {mode: fuzz, seed: 7120391}
+          - {mode: fuzz, seed: 55180274}
+          - {mode: fuzz, seed: 930446617}
+          - {mode: counts, seed: 0}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      # The first round built these two: the base, and the head before the last commit.
+      - uses: actions/download-artifact@v4
+        with: {name: judges, path: '${{ runner.temp }}/old', run-id: 52809622956, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {name: judge-head, path: '${{ runner.temp }}'}
+      - env: {AUDIT_MODE: '${{ matrix.mode }}', SEED: '${{ matrix.seed }}', SECONDS_: '240'}
+        run: |
+          export OUT="$RUNNER_TEMP/said" PIN="$HEAD_PIN"
+          mv "$RUNNER_TEMP/old/base" "$RUNNER_TEMP/base"; mv "$RUNNER_TEMP/old/head" "$RUNNER_TEMP/first"
+          chmod +x "$RUNNER_TEMP"/{base,first,head}; sha256sum "$RUNNER_TEMP"/{base,first,head}
+          pnpm install --frozen-lockfile > "$RUNNER_TEMP/install.log"
+          code=0; pnpm exec vitest run test/probe/lists.test.ts > "$RUNNER_TEMP/log" 2>&1 || code=$?
+          cut -c1-1800 "$OUT"; [ "$code" = 0 ] || tail -50 "$RUNNER_TEMP/log"; exit "$code"
