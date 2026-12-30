@@ -78,10 +78,12 @@ export function observedInputs(
     const outside = outsideOf(entry.outside, paths);
     if (read.length + listed.length + rewritten.length + outside.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
+      // Also of a name that the run only wrote and read back (032-1220).
+      const named = [...read, ...listed, ...rewritten];
       const temporary = [
         ...new Set([
-          ...writtenAbove([...read, ...listed], entry.temporary, paths),
-          ...[...read, ...listed].filter((path) => entry.temporary.has(paths.toAbsolute(path))),
+          ...writtenAbove(named, entry.temporary, paths),
+          ...named.filter((path) => entry.temporary.has(paths.toAbsolute(path))),
         ]),
       ].sort(compare);
       const verifiedScratch = rewritten.filter((path) => {
