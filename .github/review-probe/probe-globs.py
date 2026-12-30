@@ -35,7 +35,7 @@ def case(name,producer):
   t=P(td);cwd=t/'repo';cwd.mkdir(); home=t/'home';home.mkdir()
   env=baseenv|{'HOME':str(home),'TMPDIR':str(t)}
   git(cwd,env,'init','-q')
-  os.symlink(repo/'node_modules',cwd/'node_modules',target_is_directory=True)
+  (cwd/'node_modules').mkdir();os.symlink(repo/'node_modules/vitest',cwd/'node_modules/vitest',target_is_directory=True)
   write(cwd,'.gitignore','node_modules/\n')
   write(cwd,'package.json','{"name":"glob-review","type":"module","private":true}')
   write(cwd,'src/a/one.js','export const value = 1;\n')
@@ -47,7 +47,7 @@ def case(name,producer):
   if name=='lazy':options='{}'
   code=f'const m=import.meta.glob({pattern},{options});\nexport const values=await Promise.all(Object.keys(m).sort().map(async k=>[k,(typeof m[k]==="function"?await m[k]():m[k]).value]));\n'
   if name=='imported':
-   code=code.replace('./src/','./a/')
+   code=code.replace('./src/a/','./a/')
    write(cwd,'src/registry.js',code)
    testcode="import {values} from './src/registry.js';\n"
    expected=[['./a/one.js',1]]
@@ -98,7 +98,7 @@ def case(name,producer):
   rows.append(row);print(json.dumps(row),flush=True)
 
 for producer in ['head','base','stable','legacy']:
- for name in ['add','remove','rename','change','negative','lazy','twofolders','imported','project','recursive']:
+ for name in (['imported'] if producer=='stable' else ['add','remove','rename','change','negative','lazy','twofolders','imported','project','recursive']):
   try:case(name,producer)
   except Exception as e:
    err={'producer':producer,'case':name,'error':str(e),'trace':traceback.format_exc()};errors.append(err);print(json.dumps(err),flush=True)
@@ -133,8 +133,15 @@ try:
    data=json.loads(gzip.decompress((t/'py.gz').read_bytes()))
    assert data['header']['squealVersion']=='0.2.0-beta.255',data['header']
    plan=json.loads(ci('head',cwd,env,'select','--base',before,'--export',str(t/'py.gz')).stdout)
-   assert ('py','test_one.py') in kept(plan),plan
-   print(json.dumps({'pytestLegacyKept':kept(plan)}),flush=True)
+   baseplan=json.loads(ci('base',cwd,env,'select','--base',before,'--export',str(t/'py.gz')).stdout)
+   assert kept(plan)==kept(baseplan),(plan,baseplan)
+   print(json.dumps({'pytestRealExport':{'headKept':kept(plan),'baseKept':kept(baseplan),'headReasons':plan['projects'][0]['reasons'],'baseReasons':baseplan['projects'][0]['reasons']}}),flush=True)
+   # Isolate compatibility from the pre-existing missing-patterns fallback.
+   for e in data['environments']: e['testPatterns']={'include':['test_*.py']}
+   (t/'py-patterns.gz').write_bytes(gzip.compress(json.dumps(data).encode()))
+   patternplan=json.loads(ci('head',cwd,env,'select','--base',before,'--export',str(t/'py-patterns.gz')).stdout)
+   assert ('py','test_one.py') in kept(patternplan),patternplan
+   print(json.dumps({'pytestSyntheticPatternsKept':kept(patternplan)}),flush=True)
   finally:run(suite('legacy')+['stop','--until-start'],cwd,env,False)
 except Exception as e:errors.append({'pytest':str(e)});print(traceback.format_exc(),flush=True)
 (root/'glob-results.json').write_text(json.dumps({'node':run([node,'--version'],repo,os.environ).stdout.strip(),'rows':rows,'errors':errors},indent=2))

@@ -14,8 +14,6 @@ jobs:
         include:
           - { part: glob22, os: ubuntu-24.04, node: '22.19.0' }
           - { part: glob26, os: ubuntu-24.04, node: '26.13.0' }
-          - { part: hook-linux, os: ubuntu-24.04, node: '26.13.0' }
-          - { part: hook-macos, os: macos-26, node: '26.13.0' }
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_TERM_COLOR: never

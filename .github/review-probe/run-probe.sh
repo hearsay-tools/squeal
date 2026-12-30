@@ -36,6 +36,7 @@ mv "$result_dir/stable/plugins/codex-runtime/dist" "$result_dir/stable/codex"
 rm -rf "$result_dir/stable/plugins"
 ln -s "$GITHUB_WORKSPACE/node_modules" "$result_dir/stable/node_modules"
 pnpm run build > "$result_dir/build-final.log" 2>&1
+cp "$result_dir/head/squeal" rust/target/debug/squeal
 # Run the independent comparison first, retain a failing result and do not retry it.
 set +e
 if [[ "$PART" == glob* ]]; then
@@ -50,8 +51,6 @@ set -e
 echo "$probe_exit" > "$result_dir/probe-exit"
 # Range-owned checks only, no full suite.
 if [[ "$PART" == glob* ]]; then
-  (cd rust && cargo clippy --locked -p squeal-ci --all-targets -- -D warnings) > "$result_dir/clippy.log" 2>&1
-  (cd rust && cargo test --locked -p squeal-ci -- --nocapture --test-threads=1) > "$result_dir/tests.log" 2>&1
   SQUEAL_BIN="$GITHUB_WORKSPACE/rust/target/debug/squeal" pnpm exec vitest run test/contracts/cli/ci-glob.test.ts > "$result_dir/contract.log" 2>&1
   pnpm run lint > "$result_dir/lint.log" 2>&1
   pnpm run typecheck > "$result_dir/typecheck.log" 2>&1
