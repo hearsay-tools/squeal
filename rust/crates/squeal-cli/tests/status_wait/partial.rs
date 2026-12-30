@@ -86,6 +86,9 @@ exec /usr/bin/git "$@"
     assert_eq!(source["paths"][0]["kind"], "source", "{text} {source}");
     assert_eq!(source["paths"][0]["selects"], 1);
     assert_eq!(source["testFiles"][0]["path"], TEST);
+    assert_eq!(source["testFiles"][0]["state"], "unseen-edit");
+    assert_eq!(source["testFiles"][0]["edited"][0], INPUT);
+    assert_eq!(source["unseen"][0]["readers"][0], TEST);
     assert_eq!(source["complete"].as_bool(), Some(false));
     assert!(
         text.contains("at least 1 test file that reads it"),

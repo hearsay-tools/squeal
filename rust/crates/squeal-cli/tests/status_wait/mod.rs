@@ -1,8 +1,10 @@
 mod alive;
 mod boundary;
 mod busy;
+mod commands;
 mod crowd;
 mod edit;
+mod edits;
 mod guard;
 mod imported;
 mod left_out;
@@ -21,6 +23,7 @@ mod readers;
 mod relay;
 mod remote;
 mod taken_over;
+mod unlisted;
 mod unseen;
 mod warm;
 use std::process::Command;

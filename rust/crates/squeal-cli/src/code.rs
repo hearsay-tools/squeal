@@ -109,6 +109,11 @@ pub(crate) fn relative(root: &Path, cwd: &Path, arg: &str) -> String {
     .to_string_lossy()
     .into_owned()
 }
+/// A stored file identity as one shell argument in the caller's directory.
+pub(crate) fn path_word(cwd: &Path, root: &Path, path: &str) -> String {
+    squeal_text::words::path_word(&relative(cwd, root, path).into()).to_string()
+}
+
 pub(crate) fn selected(root: &Path, cwd: &Path, args: &[String]) -> Result<Vec<String>, String> {
     args.iter()
         .filter(|a| !a.starts_with("--"))

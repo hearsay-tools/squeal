@@ -53,7 +53,7 @@ impl Plan {
             )
         }
     }
-    fn narrow_text(&self, s: &Selection) -> String {
+    fn narrow_text(&self, s: &Selection, cwd: &Path) -> String {
         let name = &self.args.name;
         let n = s.files.len();
         let queued = s.queued(self);
@@ -95,6 +95,7 @@ impl Plan {
                 .unwrap()
                 .iter()
                 .filter_map(Value::as_str)
+                .map(|path| crate::code::path_word(cwd, &self.root, path))
                 .collect::<Vec<_>>()
                 .join(" ");
             let group = other["group"].as_str().unwrap();
@@ -104,6 +105,11 @@ impl Plan {
                 plural(count, "test file"),
                 self.command,
                 if count == 1 { "it" } else { "them" }
+            ));
+        }
+        for path in &s.not_run {
+            lines.push(format!(
+                "Squeal does not run {path}; its readers' results are not its own."
             ));
         }
         if !s.unmatched.is_empty() {
@@ -126,7 +132,7 @@ impl Plan {
         let (subject, line) = match self.args.mode {
             Mode::Group if narrow => (
                 format!("Selected test files of group {name}"),
-                self.narrow_text(s),
+                self.narrow_text(s, &io.cwd),
             ),
             Mode::Group => (
                 format!("Group {name}"),

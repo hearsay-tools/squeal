@@ -216,7 +216,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let mut selection = store.read(&readers, live.is_none(), &mut asks);
+        // Until Refresh has compared the files, the disk can contradict the
+        // stored result even with a healthy watch. Read both on the same cut.
+        let compare = !refreshed || !yes(&obs["ready"]);
+        let mut selection = store.read(&readers, compare, &mut asks);
         // Live phase pages carry the edit window. A named wait needs them
         // only for possible queue entries, including a stored queue. A refused
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
@@ -351,9 +354,6 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             None
         };
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
-        if !no_daemon {
-            selected.unseen.clear();
-        }
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])
@@ -474,9 +474,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
                 status = snapshot::read(io, opts, told);
-                if let Ok(read) = store.read(&readers, live.is_none(), &mut asks) {
-                    selected = read;
-                }
+                selected = match store.read(&readers, true, &mut asks) {
+                    Ok(read) => read,
+                    Err(e) => {
+                        let v = squeal_status::open::unavailable_of(&e, &store.paths);
+                        return report::unavailable(Value::Object(v.to_object()), opts, io);
+                    }
+                };
             }
             let answer = Answer {
                 status,

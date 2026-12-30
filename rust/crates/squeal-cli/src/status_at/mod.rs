@@ -121,7 +121,7 @@ impl Call {
         } else {
             keyed::compare(&self)?
         };
-        let (report, code) = self.report(sides)?;
+        let (report, code) = self.report(sides, &io.cwd)?;
         let out = if self.args.json {
             squeal_json::to_string_pretty(&report)
         } else {

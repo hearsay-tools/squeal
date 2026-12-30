@@ -1,6 +1,5 @@
 //! Resolve names at this worktree's keys, not another checkout's last walk.
 use super::*;
-use squeal_policy::InputMatcher;
 use squeal_states::{
     model::{KeyRow, KnownState, Outcome, Validity},
     states::{class_of, read_worktree_states},
@@ -47,12 +46,12 @@ pub(super) struct Selection {
     pub paths: Vec<Value>,
     /// The files that each of `paths` selects, by index.
     pub hits: Vec<Vec<usize>>,
-    /// Edits on disk that no daemon has seen (`Store::unseen`).
+    /// Edits on disk not yet recorded (`Store::unseen`).
     pub unseen: Vec<unseen::Edit>,
     pub unmatched: Vec<String>,
     /// A source has only local evidence, never proof of its full reader set.
     pub readers_pending: bool,
-    /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
+    /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
     pub holds: Holds,
@@ -189,15 +188,18 @@ impl Store {
     pub fn read(
         &self,
         live: &HashMap<String, Value>,
-        alone: bool,
+        compare: bool,
         asks: &mut ask::Wait,
     ) -> Result<Selection, StoreError> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
             asks.observe(db)?;
             let mut selected = self.select(db, live)?;
             // From this same cut: a daemon that starts now may record the edit next.
-            if alone {
+            if compare {
                 selected.unseen = self.unseen(db, &selected)?;
+                if !selected.unseen.is_empty() {
+                    selected.focus = None;
+                }
             }
             Ok(selected)
         })
@@ -243,21 +245,36 @@ impl Store {
                 .map(|p| Value::Object(p.policy))
                 .unwrap_or(Value::Null)
         });
-        let excludes = std::cell::LazyCell::new(|| {
-            let globs = list(&policy["vitest"]["exclude"]);
-            InputMatcher::new(globs.iter().filter_map(Value::as_js_str)).ok()
-        });
+        let names =
+            std::cell::LazyCell::new(|| crate::test_names::TestNames::new(&self.root, &policy));
         let mut seen = HashMap::new();
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
             let pending = !*dir && !own && !live.contains_key(path);
             readers_pending |= pending;
-            let file = !*dir && !own && self.root.join(path).is_file();
-            let declared = (pending
-                && file
+            let file = (!*dir
+                && !own
                 && !Path::new(path).is_absolute()
                 && !path.split('/').any(|part| part == ".."))
-            .then(|| readers::declared(&policy["inputs"], path));
+            .then(|| self.root.join(path).metadata().ok())
+            .flatten()
+            .filter(|m| m.is_file());
+            let test = file.is_some() && names.test(path);
+            // Until the listing catches up, a new test selects no reader (011-443).
+            if pending
+                && test
+                && names.may_list(path)
+                && let Some(m) = &file
+                && crate::retry::unlisted(db.connection(), &self.id, m)
+                    .map_err(|e| db.error(e))?
+                    .is_some()
+            {
+                paths.push(object! {"path"=>path,"kind"=>"pending-discovery","selects"=>0i64});
+                hits.push(vec![]);
+                continue;
+            }
+            let declared =
+                (pending && file.is_some()).then(|| readers::declared(&policy["inputs"], path));
             let mut selects = vec![];
             for (i, row) in rows.iter().enumerate() {
                 let p = &row.test_file.path;
@@ -326,11 +343,13 @@ impl Store {
             if count == 0 && !pending {
                 unmatched.push(path.clone());
             }
+            // With no readers, prefer the existing failed-runner explanation
+            // if a failed listing could have held this file (003-52).
             let kind = if *dir {
                 "directory"
             } else if own {
                 "test-file"
-            } else if file && excludes.as_ref().is_some_and(|m| m.matches(path)) {
+            } else if test && (count > 0 || failed.is_empty() || !names.may_list(path)) {
                 not_run.push(path.clone());
                 "not-run"
             } else if count > 0 {
