@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   cargo:
+    if: github.ref != 'refs/heads/probe/s5-6524.178'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -72,6 +73,7 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
+    if: github.ref != 'refs/heads/probe/s5-6524.178'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -189,3 +191,139 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+
+  stable-02:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [stable, beta]
+    if: github.ref == 'refs/heads/probe/s5-6524.178'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Build stable from the exact tag source
+        working-directory: stable
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Fetch and verify the published beta
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
+      - name: Paired smoke and interface observations
+        shell: bash
+        run: |
+          set +e
+          export TMPDIR="$RUNNER_TEMP/s5-tmp"
+          python3 -u - "${{ matrix.side }}" "$RUNNER_TEMP/s5-beta" <<'PY'
+          import json, os, sys, shutil, tempfile, time, subprocess as sp, traceback
+          from pathlib import Path
+          side=sys.argv[1]
+          stable=Path('stable').resolve()
+          entry=stable/'plugins/claude-code/dist/cli/squeal.mjs' if side=='stable' else Path(sys.argv[2])/'bin/squeal'
+          cmd=['node',str(entry)] if side=='stable' else [str(entry)]
+          base=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+          def log(*xs): print('OBS',side,tag,*(str(x).replace(str(base),'FIX').replace(str(stable),'SRC').replace(str(entry),'BIN') for x in xs),flush=True)
+          def call(*a, limit=1200, t=18):
+              p=sp.run(cmd+list(a),cwd=root,env=env,capture_output=True,text=True,timeout=t)
+              log(a,p.returncode,(p.stdout+p.stderr).strip().replace('\n',' ')[:limit]); return p
+          def spawn(*a):return sp.Popen(cmd+list(a),cwd=root,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
+          def join(p):log('joined',p.communicate(timeout=18)[0].replace('\n',' ')[:450],p.returncode)
+          def git(*a):sp.run(['git',*a],cwd=root,env=env,capture_output=True,check=True)
+          def meta():
+              sp.run([sys.executable,'-c','''import sqlite3,sys,pathlib
+          for f in pathlib.Path('.').rglob('*'):
+           if f.suffix not in ('.sqlite','.db','.sqlite3') or not f.is_file():continue
+           try:
+            db=sqlite3.connect('file:'+str(f)+'?mode=ro',uri=True,timeout=.25)
+            keys=[(k,v) for k,v in db.execute('select key,value from meta') if k.startswith(('promotions:','quiet:','yields:','edit-timings:','replaced-failures','awaiting-install','feed-delivered','daemon-bootstrapped','daemon-notes','command-holds','install-command')) or 'bound' in v]
+            print('META',*sys.argv[1:],f.name,[(k,v[:230]) for k,v in keys]);db.close()
+           except Exception as e:print('store',str(e))''',side,tag],cwd=base/tag,env=env,timeout=4)
+          def write(f,s): (root/f).write_text(s)
+          def runs():log('RUNS',events.read_text().strip().splitlines() if events.exists() else [])
+          def status(*a):return call('status',*a,'--json',limit=2400)
+          def run(*a):return call('run',*a,'--wait','6500')
+          def do():
+              global root
+              cfg={'coverage':{'enabled':False},'complexity':{'enabled':False},'baseline':{'onStart':'lookup-only'}}
+              pkg={'name':'demo','private':True}
+              event="require('fs').appendFileSync('../events', NAME+' '+Date.now()+'\\n');"
+              def node(name,body=''):
+                  write(name+'.test.cjs',"require('node:test')('flips',async()=>{"+event.replace('NAME',repr(name))+body+"});\n")
+              def vit(name,ms=0):
+                  write(name+'.test.js',"import {test} from 'vitest';import fs from 'node:fs';import './dep.js';test('works',async()=>{fs.appendFileSync('../events','"+name+" '+Date.now()+'\\n'); await new Promise(r=>setTimeout(r,"+str(ms)+"))});\n")
+              if tag in ('manual','batch','low','normal','quiet'):
+                  pkg['devDependencies']={'vitest':'^4'}; (root/'node_modules').symlink_to(stable/'node_modules',target_is_directory=True)
+                  write('dep.js','export const a=1;\n');write('vitest.config.mjs',"import fs from 'node:fs';fs.appendFileSync('../events','config '+Date.now()+'\\n');export default {test:{maxWorkers:2}};\n")
+                  if tag=='manual':
+                      cfg['checks']=[{'name':'unit','runner':'vitest','at':'manual'}];vit('a')
+                  elif tag in ('normal','low'):
+                      cfg['checks']=[{'name':'pair','runner':'vitest','tests':['b.test.js','c.test.js'],'at':'edit','limits':{'maxParallel':2,'priority':tag}}]
+                      if tag=='low':cfg['checks'].append({'name':'other','runner':'vitest','tests':['a.test.js'],'at':'edit','limits':{'priority':'normal'}})
+                      cfg['baseline']['onStart']='lookup-then-run-missing';vit('a',5500);vit('b',1550);vit('c',1550)
+                  else:
+                      cfg['runner']={'tierSize':1,'backlogTierSize':1};cfg['baseline']['onStart']='lookup-then-run-missing'
+                      for i in range(7):vit('f'+str(i),3100 if i==0 else 850)
+              else:
+                  cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
+                  if tag in ('smoke','peer'):
+                      flag.touch(); node('a',"if(require('fs').existsSync('../flag'))throw Error('flipped');")
+                  elif tag in ('missing','reinstall'):
+                      pkg['dependencies']={'example':'^1'};node('a',"require('example')")
+                      if tag=='reinstall':
+                          (root/'node_modules/example').mkdir(parents=True); write('node_modules/.package-lock.json','{}');write('node_modules/example/index.js','module.exports=1;')
+                  elif tag=='random':
+                      cfg['observe']={'runtimeInputs':True};node('a',"try{require('fs').readFileSync('new-'+Math.random()+'.txt')}catch{}")
+                  else:node('a')
+              write('package.json',json.dumps(pkg));write('squeal.config.json',json.dumps(cfg));write('.gitignore','node_modules\n');git('init','-qb','main');git('add','.');git('-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','demo')
+              start=call('start')
+              if tag in ('smoke','peer'):
+                  q=run('--all');s=status('--full');snap=json.loads(s.stdout);assert start.returncode==0 and q.returncode==1 and snap['available'] and len(snap['knownFailures'])==1 and events.exists();log('SMOKE_EXECUTED')
+                  flag.unlink()
+                  if tag=='peer':
+                      git('worktree','add','-qb','second','../other');call('stop');root=base/tag/'other';call('start');run('--all','--force')
+                  else:call('retry','a.test.cjs','--reason','environment');time.sleep(3)
+                  status('a.test.cjs');runs();meta();call('failures','--json');call('why','flips','--json')
+                  if tag=='peer':
+                      call('stop');root=base/tag/'project';call('failures','--json');status('a.test.cjs');call('start');time.sleep(1);status('a.test.cjs');runs()
+              if tag in ('missing','reinstall'):
+                  if tag=='reinstall':
+                      run('--all');(root/'node_modules').rename(base/tag/'gone');write('a.test.cjs',(root/'a.test.cjs').read_text()+'//edit\n');time.sleep(2);call('ps','--repo')
+                  time.sleep(1);call('status','--full');run('--all');call('status','--full');runs();meta()
+              if tag=='random':run('--all');time.sleep(2);call('status','--full',limit=2200);runs();meta()
+              if tag=='manual':time.sleep(3);runs();call('status','--full');run('unit');runs()
+              if tag in ('normal','low'):time.sleep(4);runs();call('status','--full');time.sleep(5);runs();call('status','--full')
+              if tag=='hold':
+                  run('--all');p=spawn('hold','--max','1s','--','sleep','6');time.sleep(2.6);call('status','--full');meta();join(p);meta()
+              if tag in ('quiet','batch'):
+                  time.sleep(2.2);runs();call('status','--full');
+                  if tag=='batch':p=spawn('status','--wait','12000','f6.test.js','f5.test.js','f4.test.js','f3.test.js');time.sleep(.65);status('f6.test.js','f3.test.js');meta();join(p)
+                  else:
+                      vit('f0',25);time.sleep(2);status('f6.test.js','f0.test.js');meta();time.sleep(1);call('status','--full');meta()
+                  runs()
+          try:
+              for tag in ('smoke','peer','missing','reinstall','manual','random','normal','low','hold','batch','quiet'):
+                  root=base/tag/'project';home=base/tag/'home';tmp=base/tag/'tmp';events=base/tag/'events';flag=base/tag/'flag'
+                  for path in (root,home,tmp,home/'runtime'):path.mkdir(mode=0o700,parents=True)
+                  env={'PATH':os.environ['PATH'],'HOME':str(home),'TMPDIR':str(tmp),'XDG_CONFIG_HOME':str(home/'.config'),'XDG_CACHE_HOME':str(home/'.cache'),'XDG_DATA_HOME':str(home/'.local/share'),'XDG_RUNTIME_DIR':str(home/'runtime'),'GIT_CONFIG_NOSYSTEM':'1','GIT_NO_REPLACE_OBJECTS':'1','LANG':'C.UTF-8','CLAUDE_PLUGIN_ROOT':str(entry.parents[2 if side=='stable' else 1]),'CLAUDE_PLUGIN_DATA':str(home/'plugin-data')}
+                  try:do()
+                  except Exception:
+                      traceback.print_exc()
+                      if tag=='smoke':raise
+                  finally:call('stop')
+          finally:shutil.rmtree(base)
+          PY
+          echo PROBE_EXIT=$?
