@@ -71,10 +71,16 @@ impl Host {
         // The inventory may have changed while waiting for the launchers.
         let fresh = self.discover()?;
         if !kept(&fresh).eq(kept(listed)) || retry_until.is_some_and(|end| Instant::now() >= end) {
+            // One that is ending has let go of its lock already, as the
+            // daemon of a deleted worktree does: wait for it (032-1236).
+            let ends = Instant::now() + Duration::from_secs(5);
             for old in kept(listed) {
-                if !fresh.iter().any(|p| p.pid == old.pid) && self.alive(old)? {
-                    // A scan that missed a live daemon cannot authorize a switch.
-                    return Err(InventoryChanged.to_string().into());
+                while !fresh.iter().any(|p| p.pid == old.pid) && self.alive(old)? {
+                    if Instant::now() >= ends {
+                        // A scan that missed a live daemon cannot authorize a switch.
+                        return Err(InventoryChanged.to_string().into());
+                    }
+                    thread::sleep(Duration::from_millis(40));
                 }
             }
             return Err(InventoryChanged.into());

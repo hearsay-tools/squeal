@@ -3,7 +3,7 @@
 use super::*;
 use output::first_line;
 use spawn::Process;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 pub(super) struct Run {
     pub process: Process,
@@ -12,6 +12,8 @@ pub(super) struct Run {
     /// JS Map iteration order, used by persisted config reads and the first unknown.
     pub held_order: Vec<String>,
     pub unknown: Option<String>,
+    /// What its JS side looked up without a read.
+    pub asked: HashSet<String>,
 }
 impl Run {
     pub fn results(&self, files: &[LintFile]) -> BTreeMap<String, LintFileResult> {
@@ -60,23 +62,24 @@ fn relative(root: &Path, path: &Path) -> String {
     }
     path.display().to_string()
 }
+fn named(roots: [&Path; 2], package: &Path, path: &str) -> Option<String> {
+    let p = Path::new(path);
+    if p.starts_with(package) {
+        return None;
+    }
+    roots
+        .into_iter()
+        .map(|r| relative(r, p))
+        .min_by_key(|s| (s.starts_with(".."), s.encode_utf16().count()))
+        .filter(|s| !s.is_empty() && !s.split('/').any(|part| part == "node_modules"))
+}
 fn held_of(
     root: &Path,
     package: &Path,
     observed: &Value,
 ) -> (BTreeMap<String, LintHeld>, Vec<String>) {
     let real = root.canonicalize().unwrap_or_else(|_| root.into());
-    let rel = |path: &str| {
-        let p = Path::new(path);
-        if p.starts_with(package) {
-            return None;
-        }
-        [root, &real]
-            .into_iter()
-            .map(|r| relative(r, p))
-            .min_by_key(|s| (s.starts_with(".."), s.encode_utf16().count()))
-            .filter(|s| !s.is_empty() && !s.split('/').any(|part| part == "node_modules"))
-    };
+    let rel = |path: &str| named([root, &real], package, path);
     let mut held = BTreeMap::new();
     let mut order = Vec::new();
     for row in observed["reads"].as_array().into_iter().flatten() {
@@ -149,6 +152,7 @@ impl OxlintProvider {
                 held: BTreeMap::new(),
                 held_order: vec![],
                 unknown: Some(reason),
+                asked: HashSet::new(),
             });
         }
         let mut args = vec![install.bin.clone().into_os_string()];
@@ -156,6 +160,7 @@ impl OxlintProvider {
         args.extend(paths.iter().map(OsString::from));
         let observing = observe.then_some((install.package_dir.as_path(), self.format_name()));
         let names: Vec<_> = paths.iter().map(String::as_str).collect();
+        let stamps = configs.stamps(&self.options.root);
         configs.verify(&self.options.root, self.format, &names)?;
         let mut process = self
             .options
@@ -170,7 +175,22 @@ impl OxlintProvider {
             .as_ref()
             .map(|o| held_of(&self.options.root, &install.package_dir, o))
             .unwrap_or_default();
+        let root = &self.options.root;
+        let real = root.canonicalize().unwrap_or_else(|_| root.clone());
+        let mut asked = HashSet::new();
+        for path in process.asked.iter().flat_map(strings) {
+            // An edit is told of the file itself, not of a link to it.
+            let target = Path::new(path).canonicalize().ok();
+            let target = target.as_ref().and_then(|p| p.to_str());
+            let both = std::iter::once(path).chain(target);
+            let names = both.filter_map(|p| named([root, &real], &install.package_dir, p));
+            asked.extend(names);
+        }
         configs.verify(&self.options.root, self.format, &names)?;
+        let after = configs.stamps(&self.options.root);
+        if let Some(n) = after.iter().zip(&stamps).position(|(a, b)| a != b) {
+            return Err(source::written(configs.hashes.keys().nth(n).unwrap()));
+        }
         for (path, read) in &held {
             let hash = disk(&self.options.root, path, self.format)?;
             if read.unobserved || read.others.iter().any(|h| h != &hash) {
@@ -198,6 +218,7 @@ impl OxlintProvider {
             held,
             held_order,
             unknown,
+            asked,
         })
     }
     pub(super) fn debug_files(
