@@ -82,41 +82,501 @@ jobs:
         - kind: random_case
           case: 7
         - kind: random_case
+          case: 8
+        - kind: random_case
+          case: 9
+        - kind: random_case
           case: 10
+        - kind: random_case
+          case: 11
+        - kind: random_case
+          case: 12
+        - kind: random_case
+          case: 13
         - kind: random_case
           case: 14
         - kind: random_case
+          case: 15
+        - kind: random_case
+          case: 16
+        - kind: random_case
+          case: 17
+        - kind: random_case
           case: 18
         - kind: random_case
+          case: 19
+        - kind: random_case
+          case: 20
+        - kind: random_case
+          case: 21
+        - kind: random_case
+          case: 22
+        - kind: random_case
+          case: 23
+        - kind: random_case
           case: 24
+        - kind: random_case
+          case: 25
+        - kind: random_case
+          case: 26
+        - kind: random_case
+          case: 27
+        - kind: random_case
+          case: 28
+        - kind: random_case
+          case: 29
         - kind: random_case
           case: 30
         - kind: random_case
           case: 31
         - kind: random_case
+          case: 32
+        - kind: random_case
+          case: 33
+        - kind: random_case
+          case: 34
+        - kind: random_case
+          case: 35
+        - kind: random_case
+          case: 36
+        - kind: random_case
+          case: 37
+        - kind: random_case
+          case: 38
+        - kind: random_case
+          case: 39
+        - kind: random_case
+          case: 40
+        - kind: random_case
+          case: 41
+        - kind: random_case
+          case: 42
+        - kind: random_case
+          case: 43
+        - kind: random_case
+          case: 44
+        - kind: random_case
           case: 45
         - kind: random_case
+          case: 46
+        - kind: random_case
+          case: 47
+        - kind: random_case
+          case: 48
+        - kind: random_case
+          case: 49
+        - kind: random_case
+          case: 50
+        - kind: random_case
+          case: 51
+        - kind: random_case
+          case: 52
+        - kind: random_case
+          case: 53
+        - kind: random_case
+          case: 54
+        - kind: random_case
+          case: 55
+        - kind: random_case
+          case: 56
+        - kind: random_case
           case: 57
-        - kind: user_case
-          case: 0
-        - kind: user_case
-          case: 1
-        - kind: user_case
-          case: 2
-        - kind: control_case
-          case: 0
-        - kind: control_case
-          case: 1
-        - kind: ordinary_case
-          case: 0
-        - kind: ordinary_case
-          case: 1
-        - kind: ordinary_case
-          case: 2
-        - kind: background_case
-          case: 0
-        - kind: background_case
-          case: 1
+        - kind: random_case
+          case: 58
+        - kind: random_case
+          case: 59
+        - kind: random_case
+          case: 60
+        - kind: random_case
+          case: 61
+        - kind: random_case
+          case: 62
+        - kind: random_case
+          case: 63
+        - kind: random_case
+          case: 64
+        - kind: random_case
+          case: 65
+        - kind: random_case
+          case: 66
+        - kind: random_case
+          case: 67
+        - kind: random_case
+          case: 68
+        - kind: random_case
+          case: 69
+        - kind: random_case
+          case: 70
+        - kind: random_case
+          case: 71
+        - kind: random_case
+          case: 72
+        - kind: random_case
+          case: 73
+        - kind: random_case
+          case: 74
+        - kind: random_case
+          case: 75
+        - kind: random_case
+          case: 76
+        - kind: random_case
+          case: 77
+        - kind: random_case
+          case: 78
+        - kind: random_case
+          case: 79
+        - kind: random_case
+          case: 80
+        - kind: random_case
+          case: 81
+        - kind: random_case
+          case: 82
+        - kind: random_case
+          case: 83
+        - kind: random_case
+          case: 84
+        - kind: random_case
+          case: 85
+        - kind: random_case
+          case: 86
+        - kind: random_case
+          case: 87
+        - kind: random_case
+          case: 88
+        - kind: random_case
+          case: 89
+        - kind: random_case
+          case: 90
+        - kind: random_case
+          case: 91
+        - kind: random_case
+          case: 92
+        - kind: random_case
+          case: 93
+        - kind: random_case
+          case: 94
+        - kind: random_case
+          case: 95
+        - kind: random_case
+          case: 96
+        - kind: random_case
+          case: 97
+        - kind: random_case
+          case: 98
+        - kind: random_case
+          case: 99
+        - kind: random_case
+          case: 100
+        - kind: random_case
+          case: 101
+        - kind: random_case
+          case: 102
+        - kind: random_case
+          case: 103
+        - kind: random_case
+          case: 104
+        - kind: random_case
+          case: 105
+        - kind: random_case
+          case: 106
+        - kind: random_case
+          case: 107
+        - kind: random_case
+          case: 108
+        - kind: random_case
+          case: 109
+        - kind: random_case
+          case: 110
+        - kind: random_case
+          case: 111
+        - kind: random_case
+          case: 112
+        - kind: random_case
+          case: 113
+        - kind: random_case
+          case: 114
+        - kind: random_case
+          case: 115
+        - kind: random_case
+          case: 116
+        - kind: random_case
+          case: 117
+        - kind: random_case
+          case: 118
+        - kind: random_case
+          case: 119
+        - kind: random_case
+          case: 120
+        - kind: random_case
+          case: 121
+        - kind: random_case
+          case: 122
+        - kind: random_case
+          case: 123
+        - kind: random_case
+          case: 124
+        - kind: random_case
+          case: 125
+        - kind: random_case
+          case: 126
+        - kind: random_case
+          case: 127
+        - kind: random_case
+          case: 128
+        - kind: random_case
+          case: 129
+        - kind: random_case
+          case: 130
+        - kind: random_case
+          case: 131
+        - kind: random_case
+          case: 132
+        - kind: random_case
+          case: 133
+        - kind: random_case
+          case: 134
+        - kind: random_case
+          case: 135
+        - kind: random_case
+          case: 136
+        - kind: random_case
+          case: 137
+        - kind: random_case
+          case: 138
+        - kind: random_case
+          case: 139
+        - kind: random_case
+          case: 140
+        - kind: random_case
+          case: 141
+        - kind: random_case
+          case: 142
+        - kind: random_case
+          case: 143
+        - kind: random_case
+          case: 144
+        - kind: random_case
+          case: 145
+        - kind: random_case
+          case: 146
+        - kind: random_case
+          case: 147
+        - kind: random_case
+          case: 148
+        - kind: random_case
+          case: 149
+        - kind: random_case
+          case: 150
+        - kind: random_case
+          case: 151
+        - kind: random_case
+          case: 152
+        - kind: random_case
+          case: 153
+        - kind: random_case
+          case: 154
+        - kind: random_case
+          case: 155
+        - kind: random_case
+          case: 156
+        - kind: random_case
+          case: 157
+        - kind: random_case
+          case: 158
+        - kind: random_case
+          case: 159
+        - kind: random_case
+          case: 160
+        - kind: random_case
+          case: 161
+        - kind: random_case
+          case: 162
+        - kind: random_case
+          case: 163
+        - kind: random_case
+          case: 164
+        - kind: random_case
+          case: 165
+        - kind: random_case
+          case: 166
+        - kind: random_case
+          case: 167
+        - kind: random_case
+          case: 168
+        - kind: random_case
+          case: 169
+        - kind: random_case
+          case: 170
+        - kind: random_case
+          case: 171
+        - kind: random_case
+          case: 172
+        - kind: random_case
+          case: 173
+        - kind: random_case
+          case: 174
+        - kind: random_case
+          case: 175
+        - kind: random_case
+          case: 176
+        - kind: random_case
+          case: 177
+        - kind: random_case
+          case: 178
+        - kind: random_case
+          case: 179
+        - kind: random_case
+          case: 180
+        - kind: random_case
+          case: 181
+        - kind: random_case
+          case: 182
+        - kind: random_case
+          case: 183
+        - kind: random_case
+          case: 184
+        - kind: random_case
+          case: 185
+        - kind: random_case
+          case: 186
+        - kind: random_case
+          case: 187
+        - kind: random_case
+          case: 188
+        - kind: random_case
+          case: 189
+        - kind: random_case
+          case: 190
+        - kind: random_case
+          case: 191
+        - kind: random_case
+          case: 192
+        - kind: random_case
+          case: 193
+        - kind: random_case
+          case: 194
+        - kind: random_case
+          case: 195
+        - kind: random_case
+          case: 196
+        - kind: random_case
+          case: 197
+        - kind: random_case
+          case: 198
+        - kind: random_case
+          case: 199
+        - kind: random_case
+          case: 200
+        - kind: random_case
+          case: 201
+        - kind: random_case
+          case: 202
+        - kind: random_case
+          case: 203
+        - kind: random_case
+          case: 204
+        - kind: random_case
+          case: 205
+        - kind: random_case
+          case: 206
+        - kind: random_case
+          case: 207
+        - kind: random_case
+          case: 208
+        - kind: random_case
+          case: 209
+        - kind: random_case
+          case: 210
+        - kind: random_case
+          case: 211
+        - kind: random_case
+          case: 212
+        - kind: random_case
+          case: 213
+        - kind: random_case
+          case: 214
+        - kind: random_case
+          case: 215
+        - kind: random_case
+          case: 216
+        - kind: random_case
+          case: 217
+        - kind: random_case
+          case: 218
+        - kind: random_case
+          case: 219
+        - kind: random_case
+          case: 220
+        - kind: random_case
+          case: 221
+        - kind: random_case
+          case: 222
+        - kind: random_case
+          case: 223
+        - kind: random_case
+          case: 224
+        - kind: random_case
+          case: 225
+        - kind: random_case
+          case: 226
+        - kind: random_case
+          case: 227
+        - kind: random_case
+          case: 228
+        - kind: random_case
+          case: 229
+        - kind: random_case
+          case: 230
+        - kind: random_case
+          case: 231
+        - kind: random_case
+          case: 232
+        - kind: random_case
+          case: 233
+        - kind: random_case
+          case: 234
+        - kind: random_case
+          case: 235
+        - kind: random_case
+          case: 236
+        - kind: random_case
+          case: 237
+        - kind: random_case
+          case: 238
+        - kind: random_case
+          case: 239
+        - kind: random_case
+          case: 240
+        - kind: random_case
+          case: 241
+        - kind: random_case
+          case: 242
+        - kind: random_case
+          case: 243
+        - kind: random_case
+          case: 244
+        - kind: random_case
+          case: 245
+        - kind: random_case
+          case: 246
+        - kind: random_case
+          case: 247
+        - kind: random_case
+          case: 248
+        - kind: random_case
+          case: 249
+        - kind: random_case
+          case: 250
+        - kind: random_case
+          case: 251
+        - kind: random_case
+          case: 252
+        - kind: random_case
+          case: 253
+        - kind: random_case
+          case: 254
+        - kind: random_case
+          case: 255
     steps:
     - uses: actions/download-artifact@v4
       with:
