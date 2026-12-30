@@ -68,7 +68,7 @@ jobs:
           cp target/debug/squeal ../base
           git restore --source 6f44f6026d -- crates
           mkdir -p ../stablebundle
-          git archive squeal--v0.1.812 plugins/claude-code | tar -x -C ../stablebundle
+          git -C .. archive squeal--v0.1.812 plugins/claude-code | tar -x -C ../stablebundle
       - name: Independent comparisons
         env: {REVIEW_LOOP: '${{ matrix.loop }}'}
         run: python3 scripts/review1177-probe.py > "$REVIEW_OUT/probe.log" 2>&1
