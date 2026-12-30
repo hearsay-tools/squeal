@@ -33,61 +33,76 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
    if mode in ('smoke','notes'):
     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
     write('a.test.cjs',"require('node:test')('one',()=>{require('node:assert/strict').equal(1,"+('2' if mode=='smoke' else '1')+")});\n")
-   import threading
-   cfg['pytest']=[{'name':'small','include':['**/test_*.py'],'python':'.venv'}] if mode!='smoke' else []
-   if mode!='smoke':
-    write('tests/test_a.py','def test_one(): assert True\n')
-    if mode!='listing':
-     run('python3','-m','venv','.venv');run('.venv/bin/python','-m','pip','install','pytest==8.4.2')
-     site=next((root/'.venv/lib').glob('python*/site-packages'))
-    if mode=='groups':
-     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
-     cfg['checks']=[{'name':'low-'+runner,'runner':runner,'at':'edit','tests':[path],'limits':{'priority':'low'}} for runner,path in [('nodeTest','low.test.cjs'),('pytest','tests/test_a.py')]]
-     write('tests/test_a.py',"import os,subprocess,pathlib\ndef test_io(): pathlib.Path(%r).write_bytes(subprocess.check_output(['ionice','-p',str(os.getpid())]))\n"%str(base/'pytest.io'))
-     for name in ['fast','low']:
-      write(name+'.test.cjs',"require('node:test')('io',()=>{require('fs').writeFileSync(%s,require('child_process').execFileSync('ionice',['-p',String(process.pid)]))})"%json.dumps(str(base/(name+'.io'))))
-    if mode=='skip':
-     write('tests/test_a.py',"import pytest\npytest.skip('no server',allow_module_level=True)\ndef test_one(): assert False\nclass TestGroup:\n def test_two(self): assert False\n@pytest.mark.parametrize('x',[1,2])\ndef test_p(x): assert x>0\n")
-     write('tests/build/test_b.py','def test_build(): assert False\n')
-    if mode=='listing':
-     write('pytest.ini','[pytest]\nnorecursedirs =\n');write('.venv/test_env.py','def test_env(): assert False\n');write('tests/build/test_b.py','def test_build(): assert True\n')
-    if mode=='plugin':
-     write('tests/conftest.py',"def make(): return ['plug']\npytest_plugins=make()\n");write('plug.py','import pytest\n@pytest.fixture\ndef number(): return 42\n');write('tests/test_a.py','def test_one(number): assert number==42\n')
-    if mode=='graph':
-     write('pytest.ini','[pytest]\npythonpath = . src\n');write('tests/test_a.py',"from typing import Any, TYPE_CHECKING\nif TYPE_CHECKING:\n import types_only\nimport app\ndef test_one(): assert app.n==1\n")
-     write('app.py','n=1\n');extras=['types_only.py','src/app.py','tests/typing/Any.py']
-     for name in extras: write(name,'n=2\n')
-    if mode in ('settle','absent'): (site/'pytest').rename(base/'aside')
-    if mode=='churn':
-     def churn():
-      for i in range(106):
-       (site/'review.pth').write_text('# %d\n'%i);time.sleep(.2)
-   def stores():
-    p=run('python3','-c',"import sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(c.execute('select test_path,kind,full_name,outcome from results join checks on check_id=id').fetchall())",check=False)
-    print(mode,side,'RESULTS',p.stdout,p.stderr)
+   if mode in ('batch','fixture'):
+    cfg['pytest']=[{'name':'small','include':['**/test_*.py'],'python':'.venv','batchSize':5}]
+    run('python3','-m','venv','.venv');run('.venv/bin/python','-m','pip','install','pytest==8.4.2')
+    if mode=='batch':
+     cfg['checks']=[{'name':'integration','runner':'pytest','at':'edit','tests':['tests/**'],'limits':{'maxParallel':3,'maxWorkers':3}}]
+     for name in ['a','b','c']:
+      write('tests/test_'+name+'.py',"import os,pathlib\ndef test_io(): pathlib.Path(%r).write_text(str(os.getpid()))\n"%str(base/(name+'.pid')))
+    else:
+     write('pytest.ini','[pytest]\npythonpath = . src\n');write('tests/test_a.py',"import app\ndef test_one(): assert app.n==1\n")
+     write('src/app/__init__.py','from .version import n\n');write('src/app/version.py','n=1\n')
+   if mode=='prune':
+    import hashlib
+    cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}];write('a.test.cjs',"require('node:test')('one',()=>{});")
+    other=base/'unused';run('git','init','-q',str(other))
+    release=base/'release.txt';key=str(other)
+    registry=home/'.local/state/squeal/remote-machines.json'
+    row=dict(provider='command',id='cmd:unused',worktreeId=hashlib.sha256(key.encode()).hexdigest()[:16],worktreeRoot=key,repositoryKey=key,destination='unused',sshArgs=[],places=dict(node='node',cache='c'),capabilities=dict(hasGitRepository=False,sleepOnIdle=False,ephemeralHostKey=False),status='awake',createdAt=1,lastUsedAt=2,scope=os.uname().nodename+' '+os.readlink('/proc/self/ns/mnt'))
+    write(registry,json.dumps(dict(v=1,machines=[row])))
+    write(home/'.config/squeal/pools.json',json.dumps({'repositories':{key:{'provider':'command','providerConfig':{'acquire':['false'],'release':['touch',str(release)]},'keepHours':1}}}))
+   if mode in ('alert','marker','late','cancel'):
+    (root/'node_modules').symlink_to(Path('stable/node_modules').resolve())
+    write('package.json',json.dumps({'name':'probe','private':True,'devDependencies':{'vitest':json.loads(Path('stable/node_modules/vitest/package.json').read_text())['version']}}))
+    write('a.test.mjs',"import {it} from 'vitest';it('one',()=>{})")
+   if mode=='marker':
+    cfg['nodeTest']=[{'name':'unit','include':['*.spec.cjs']}];write('a.spec.cjs',"require('node:test')('one',()=>{});")
+    write('vitest.config.mjs',"export default {test:{include:['a.test.mjs']}}")
+   if mode=='late':
+    cfg.pop('coverage');cfg.pop('complexity');write('src/code.mjs','export const one = (n)=>n;\n')
+    write('vitest.config.mjs',"export default {test:{pool:'forks',maxWorkers:1,teardownTimeout:2000}}")
+    write('a.test.mjs',"import {it,expect} from 'vitest'; import {one} from './src/code.mjs'; process.on('message',m=>{if(m?.type==='stop') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,4000)});it('one',()=>expect(one(1)).toBe(1))")
+   if mode=='cancel':
+    cfg['runner']={'timeoutMs':3000};cfg['observe']={'runtimeInputs':False}
+    write('a.test.mjs',"""import {it} from 'vitest'; import {spawn} from 'node:child_process'; import {writeFileSync} from 'node:fs';it('cut',()=>{let ch=spawn(process.execPath,['-e','setTimeout(()=>{},10000)'],{stdio:'ignore',detached:true,env:{PATH:process.env.PATH}});writeFileSync(%s,String(ch.pid));ch.unref();Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,12000)},20000)"""%json.dumps(str(base/'child.pid')))
+   if mode=='alert':
+    write('vitest.config.mjs',"export default {test:{globalSetup:['./setup.mjs']}}")
+    write('setup.mjs',"import {appendFileSync,existsSync} from 'node:fs';export default function(){const path=%s;const seen=existsSync(path); appendFileSync(path,'1');if(!seen)throw new Error('setup-A-failed')}"%json.dumps(str(base/'count')))
    config();run('git','add','.');run('git','-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','fixture')
-   thread=None
+   def stores():
+    p=run('python3','-c',"import sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(c.execute('select test_path,kind,full_name,outcome from results join checks on check_id=id').fetchall());print(c.execute('select test_path,c.kind,t.from_outcome,t.to_outcome from transitions t join checks c on check_id=c.id').fetchall())",check=False)
+    print(mode,side,'RESULTS',p.stdout,p.stderr)
+   def hook(event,bundle):
+    data={'session_id':'s5-probe','source':'startup','hook_event_name':event,'tool_calls':[{'tool_name':'Edit'}]}
+    data['cwd']=str(root)
+    args=['node',str(Path(entry).parent.parent/(bundle+'.mjs'))] if side=='stable' else cmd+['hook','claude-code',bundle]
+    p=sp.run(args,cwd=root,env=env,input=json.dumps(data),text=True,capture_output=True,timeout=12)
+    print(side,event,p.returncode,p.stdout,p.stderr)
    try:
-    if mode=='settle': thread=threading.Timer(1.7,lambda:(base/'aside').rename(site/'pytest'))
-    if mode=='churn': thread=threading.Thread(target=churn)
-    if thread: thread.start()
-    begin=time.monotonic();start=call('start');result=call('run','--all','--wait','27000')
-    print(mode,side,'elapsed',round(time.monotonic()-begin,3))
+    if mode=='late':
+     write('src/code.mjs','export const one = (n)=>n>0?n:0;\n');call('code','--base','HEAD','--test','a.test.mjs','--timeout','30');continue
+    start=call('start')
+    if mode=='alert':
+     hook('SessionStart','session-start');hook('UserPromptSubmit','user-prompt-submit');hook('PostToolBatch','post-tool-batch')
+    result=call('run','--all','--wait','12000')
     if mode=='smoke':
      snap=json.loads(call('status','--full','--json').stdout)
      assert start.returncode==0 and result.returncode==1 and snap['available'] and len(snap['knownFailures'])==1
      print('SMOKE_EXECUTED',side)
     else:
      call('status','--notes');stores()
-     if mode=='groups':
-      for f in base.glob('*.io'): print(side,f.name,f.read_text())
-     if mode=='graph':
-      for name in extras:
-       print(side,'EDIT',name);write(name,'n=3\n');time.sleep(1.2);call('run','--all','--wait','6000');stores()
-     if mode=='listing':
-      write('pytest.ini','[pytest]\nnorecursedirs = build\n');time.sleep(1.5);call('status','--notes')
-     if mode=='settle':
-      time.sleep(2);call('status','--notes')
-   finally:
-    if thread: thread.join()
-    call('stop')
+     if mode in ('batch','cancel'):
+      for f in base.glob('*.pid'): print(side,f.name,f.read_text(),Path('/proc',f.read_text()).exists())
+      if mode=='cancel': time.sleep(11)
+     if mode=='prune':
+      time.sleep(2);print(side,'AUTO_RELEASE',release.exists(),len(json.loads(registry.read_text())['machines']));call('remote','prune');print(side,'MANUAL_RELEASE',release.exists(),len(json.loads(registry.read_text())['machines']))
+     if mode in ('marker','fixture'):
+      if mode=='marker': cfg.pop('coverage');config()
+      else: write('app.py','n=1\n')
+      time.sleep(2);call('run','--all','--wait','12000');stores()
+      if mode=='fixture':
+       write('src/app/version.py','n=2\n');time.sleep(2);call('run','--all','--wait','12000');stores()
+     if mode=='alert':
+      time.sleep(1);hook('PostToolBatch','post-tool-batch');print(side,'attempts',(base/'count').read_text());call('run','--all','--wait','12000');call('status','--notes');stores();time.sleep(1);hook('PostToolBatch','post-tool-batch');print(side,'attempts',(base/'count').read_text());hook('SessionEnd','session-end')
+   finally: call('stop')
