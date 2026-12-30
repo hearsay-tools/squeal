@@ -38,6 +38,15 @@ fn a_switch_precedes_even_the_first_start_and_releases_on_exit() {
     assert_eq!(start.status.code(), Some(3), "{start:?}");
     assert!(String::from_utf8_lossy(&start.stderr).contains("switch"));
     assert!(!h.join("new/.git/squeal/daemon-lifetime.lock").exists());
+    for host in ["opencode", "pi"] {
+        let bind = repo
+            .cmd(BIN)
+            .args(["hook", "bind", host, "--phase", "prepare"])
+            .output()
+            .unwrap();
+        assert_eq!(bind.status.code(), Some(1), "{bind:?}");
+        assert!(bind.stdout.is_empty() && bind.stderr.is_empty());
+    }
     drop(guard);
     assert!(hook().status.success());
     ok(repo.cmd(BIN).arg("start"));

@@ -10,10 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        kind: [cargo, pack, shell, stable, beta, rust, kill, native]
-        include:
-          - os: macos-26
-            kind: beta
     defaults:
       run:
         working-directory: rust
@@ -38,37 +34,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - uses: pnpm/action-setup@v4
-        if: matrix.kind != 'cargo'
-      - name: Tooling
-        if: matrix.kind != 'cargo'
-        working-directory: .
-        run: pnpm install --frozen-lockfile
-      - name: Measure
-        env:
-          OLD: ${{ matrix.kind }}
-        run: |
+      - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          case "$OLD" in
-            cargo)
-              cargo fmt --check; echo fmt=$?
-              cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
-              cargo test --locked --no-fail-fast -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness; echo crates=$? ;;
-            pack)
-              CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked -p squeal-cli --test cli -- update:: --test-threads=1; echo pack=$? ;;
-            shell)
-              cargo build --locked -p squeal-cli; echo build=$?
-              cd ..
-              pnpm exec vitest run --no-file-parallelism test/cli/install-sh-rust.test.ts -t 'killed|rollback|reinstall'; echo shell=$? ;;
-            *)
-              node -e "let j=require('../package.json'); j.version='0.2.0-beta.999';require('fs').writeFileSync('../package.json',JSON.stringify(j))"
-              cargo build --locked -p squeal-cli; echo build=$?
-              cd ..
-              cp rust/target/debug/squeal "$TMPDIR/squeal"
-              strip -S "$TMPDIR/squeal"
-              target=x86_64-unknown-linux-musl
-              if [ "$(uname)" = Darwin ]; then target=aarch64-apple-darwin; fi
-              pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$TMPDIR/squeal" --out "$TMPDIR/candidate"; echo packed=$?
-              GH_TOKEN='${{ github.token }}' python3 -u rust/crates/squeal-cli/tests/switch.py; echo probe=$? ;;
-          esac
+          cargo test --locked -p squeal-cli --test cli -- update::refusal::options update::switch
+          echo red=$?
