@@ -379,9 +379,24 @@ recorders, loads-only reports, routed runs and guests get no exception.
   every run rewrites, or a new file in an existing subdirectory of an ignored
   directory. The stable saves these. Whether the run read the old bytes first
   is unknown.
-- A routed guest's scratch: nothing here says what stood there. Only the names
-  that a load missed count (next).
+- A routed guest's scratch: nothing here says what stood there. Only names with
+  a random part of the run and names that a load missed count (next).
 - An unignored file only a child process wrote. The stable refuses it too.
+
+**A name that a run on a guest made up (032-1220).** A test that makes
+`.tmp/case-<random>` in the project taught new missing names in each run on
+another machine. They were stored for the test in all worktrees, no later run
+asked for them again, and each new set took the keys and the results of the
+file. So the queue never got empty, and each round read all names again.
+
+The report says which names hold a value that this process got from `mkdtemp` or
+`crypto.randomUUID` (`temporary`). Nobody but the run can have made a name with
+that part there, so nothing has to say what stood there. The rest is as for a
+run here: git must ignore the name, nothing has its topmost missing part here,
+and no other file of the run wrote it. The part above the random one stays an
+input, when nothing has it. A random-looking name that the report does not say
+this of (of another process, of an earlier run, or of another test) stays an
+input, and so does a name that git does not ignore.
 
 **A name that a load missed on a guest (032-1073).** A test that imports a module
 from a new temporary folder names new missing files in each run (032-957), and on

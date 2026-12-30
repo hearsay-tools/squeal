@@ -10,7 +10,7 @@ use std::path::Path;
 /// Both test files reach the import, so its names count for both.
 const LOADER: &str = "export const load=p=>import(/* @vite-ignore */ p).then(m=>m.default,()=>0);";
 const LOAD: &str = "const {load}=await import('./lib/load.mjs');";
-const FILES: [&str; 2] = ["a.test.mjs", "b.test.mjs"];
+pub(super) const FILES: [&str; 2] = ["a.test.mjs", "b.test.mjs"];
 
 pub(super) fn repo(t: &Scratch, ignore: &str, a: &str) {
     project(t, ignore, &[], &[], &format!("{LOAD}{a}"));
@@ -39,7 +39,7 @@ pub(super) const TMP: &str = if cfg!(target_os = "macos") {
 const NEW: &str = "fs.mkdtempSync(tmp+'/squeal-1073-')";
 
 /// Until both files have a result, or `false`. Each at the first go.
-fn both(e: &mut WorktreeEngine, machine: Option<&str>) -> Vec<String> {
+pub(super) fn both(e: &mut WorktreeEngine, machine: Option<&str>) -> Vec<String> {
     let (mut taught, mut seen) = (vec![], vec![]);
     until(|| {
         if let Some(v) = e.learned() {
@@ -62,12 +62,12 @@ fn both(e: &mut WorktreeEngine, machine: Option<&str>) -> Vec<String> {
     assert!(s.files.iter().all(|f| f.current), "{:?}", s.files);
     taught
 }
-fn keys(e: &WorktreeEngine) -> Vec<String> {
+pub(super) fn keys(e: &WorktreeEngine) -> Vec<String> {
     let mut files = e.status().files;
     files.sort_by(|a, b| a.file.path.cmp(&b.file.path));
     files.into_iter().map(|f| f.key).collect()
 }
-fn edit(t: &Scratch, e: &mut WorktreeEngine, n: usize) {
+pub(super) fn edit(t: &Scratch, e: &mut WorktreeEngine, n: usize) {
     for name in FILES {
         let text = fs::read_to_string(t.0.join("repo").join(name)).unwrap();
         t.write(name, &format!("{text}//{n}\n"));
@@ -246,7 +246,7 @@ fn a_name_that_comes_here_during_a_remote_run_leaves_no_pass() {
 }
 
 /// Until `a` has a result of its own again: it found the module.
-fn fails(e: &mut WorktreeEngine) {
+pub(super) fn fails(e: &mut WorktreeEngine) {
     loop {
         let batch = result(e, 0);
         let mut files = batch.files.iter();
