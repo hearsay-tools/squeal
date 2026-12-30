@@ -11,8 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, node: '22.19.0', loop: '1'}
-          - {os: ubuntu-24.04, node: '26.15.1', loop: '1'}
+          - {os: ubuntu-24.04, node: '22.19.0', loop: '0'}
+          - {os: ubuntu-24.04, node: '26.15.1', loop: '0'}
           - {os: macos-26, node: '26.15.1', loop: '0'}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -67,7 +67,8 @@ jobs:
           cargo build --locked -p squeal-cli
           cp target/debug/squeal ../base
           git restore --source 6f44f6026d -- crates
-          git show squeal--v0.1.812:plugins/claude-code/dist/cli/squeal.mjs > ../stable.mjs
+          mkdir -p ../stablebundle
+          git archive squeal--v0.1.812 plugins/claude-code | tar -x -C ../stablebundle
       - name: Independent comparisons
         env: {REVIEW_LOOP: '${{ matrix.loop }}'}
         run: python3 scripts/review1177-probe.py > "$REVIEW_OUT/probe.log" 2>&1

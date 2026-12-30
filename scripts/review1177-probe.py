@@ -1,7 +1,7 @@
 import os,sys,json,subprocess as sp,tempfile,pathlib,time,sqlite3,traceback,shutil,hashlib
 ROOT=pathlib.Path(os.environ['REVIEW_ROOT']).resolve(); OUT=pathlib.Path(os.environ['REVIEW_OUT']); OUT.mkdir(exist_ok=True,parents=True)
 NODE=shutil.which('node'); HOST=ROOT/'plugins/claude-code/dist/cli/squeal.mjs'; VITEST=(ROOT/'node_modules/vitest').resolve()
-VERSIONS={'candidate':[str(ROOT/'candidate')], 'base':[str(ROOT/'base')], 'stable':[NODE,str(ROOT/'stable.mjs')]}
+VERSIONS={'candidate':[str(ROOT/'candidate')], 'base':[str(ROOT/'base')], 'stable':[NODE,str(ROOT/'stablebundle/plugins/claude-code/dist/cli/squeal.mjs')]}
 RESULT=[]; LIVE=[]
 def emit(v):
  RESULT.append(v); print(json.dumps(v),flush=True); (OUT/'observations.json').write_text(json.dumps(RESULT,indent=2))
@@ -21,7 +21,9 @@ class Repo:
  def put(self,p,s):
   f=self.root/p; f.parent.mkdir(exist_ok=True,parents=True); t=f.with_name(f.name+'.new'); t.write_text(s); t.replace(f)
  def cli(self,*a,input=None,timeout=40):
-  at=time.monotonic(); p=sp.run(VERSIONS[self.version]+list(a),cwd=self.root,env=self.env,input=input,text=True,capture_output=True,timeout=timeout)
+  argv=VERSIONS[self.version]+list(a)
+  if self.version=='stable' and a[0]=='hook': argv=[NODE,str(ROOT/'stablebundle/plugins/claude-code/dist'/f'{a[2]}.mjs')]
+  at=time.monotonic(); p=sp.run(argv,cwd=self.root,env=self.env,input=input,text=True,capture_output=True,timeout=timeout)
   row={'args':a,'code':p.returncode,'ms':round((time.monotonic()-at)*1000,1),'out':p.stdout,'err':p.stderr}; self.log.append(row); return row
  def hook(self,name='post-tool-batch',session='review'):
   events={'session-start':'SessionStart','user-prompt-submit':'UserPromptSubmit','post-tool-batch':'PostToolBatch','stop':'Stop'}
@@ -52,14 +54,14 @@ class Repo:
 
 def basic(v,case):
  r=Repo(v); r.begin()
- if case=='after-green':r.ready();r.run();r.ready(False)
+ if case=='after-green':r.ready();r.run();r.ready(False);r.close();r.cli('start')
  r.run(); one=r.hook(); r.run(); two=r.hook()
  if case=='unrelated-edit':r.put('unrelated.txt','changed');time.sleep(1);r.hook();r.cli('status','--wait','2000','unrelated.txt')
  if case=='setup-edit':r.put('setup.mjs',"import fs from 'node:fs';export default function(){fs.appendFileSync('../attempts','x')}");r.cli('status','--wait','10000','a.test.mjs')
- elif case=='restart':r.close();r.ready();r.run()
+ elif case=='restart':r.close();r.ready();r.cli('start');r.run()
  else:r.ready();r.run(force=True)
  three=r.hook()
- if case=='intermittent':r.ready(False);r.run(force=True);r.hook();r.ready();r.run(force=True);r.hook()
+ if case=='intermittent':r.ready(False);r.close();r.cli('start');r.run(force=True);r.hook();r.ready();r.run(force=True);r.hook()
  r.hook();r.finish(case,{'first':one,'repeat':two,'recovery':three})
 
 def multi(v,case):
@@ -83,7 +85,7 @@ def worktrees(v):
 
 def rollback():
  for old in ['base','stable']:
-  r=Repo(old);r.begin();r.run();before=r.snapshot();r.close();r.version='candidate';r.run(force=True);mid=r.snapshot();r.close();r.version=old;s=r.snapshot();r.ready();r.run(force=True);after=r.snapshot();r.finish('rollback-'+old,{'before':before,'candidate':mid,'rollback':s,'recovered':after})
+  r=Repo(old);r.begin();r.run();before=r.snapshot();r.close();r.version='candidate';r.cli('start');r.run(force=True);mid=r.snapshot();r.close();r.version=old;s=r.snapshot();r.ready();r.cli('start');r.run(force=True);after=r.snapshot();r.finish('rollback-'+old,{'before':before,'candidate':mid,'rollback':s,'recovered':after})
 
 def loop():
  repos=[]
