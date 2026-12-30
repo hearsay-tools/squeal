@@ -2,7 +2,6 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -229,19 +228,15 @@ export async function lateStore(f: Fixture) {
     const writers = await readyWriters(f, pid);
     writeFileSync(join(f.home, "ready"), "");
     const { code, stderr } = await result;
-    expect(code, stderr).toBe(1);
+    expect(code, stderr).toBe(0);
+    expect(stderr.match(/retrying/g)).toHaveLength(1);
     expect(stderr.split("\n").filter((line) => line.startsWith("TS "))).toEqual([
       `TS daemon PID ${pid}: ${cwd}`,
+      `TS daemon PID ${pid}: ${cwd}`,
+      `TS store-process PID ${writers.code.pid}: ${dirname(f.root)}`,
     ]);
-    expect(stderr).toContain("squeal install: daemon list changed; retry");
-    for (const path of [
-      join(f.env.SQUEAL_NATIVE_HOME, "current"),
-      join(f.env.SQUEAL_BIN_DIR, "squeal"),
-    ]) {
-      expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
-    }
-    // Both original incarnations must still serve and hold their locks before teardown.
-    expect(await readyWriters(f, pid)).toEqual(writers);
+    expect(existsSync(join(f.env.SQUEAL_NATIVE_HOME, "current"))).toBe(true);
+    expect(isAlive(pid) || isAlive(writers.code.pid)).toBe(false);
   } finally {
     writeFileSync(join(f.home, "abort"), "");
     await result;

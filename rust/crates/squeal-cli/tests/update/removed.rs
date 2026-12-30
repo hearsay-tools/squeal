@@ -260,6 +260,16 @@ try:
     if os.read(0, 1) != b'y':
         raise RuntimeError('confirmation cancelled')
     os.write(master, b'y\n')
+    seen = b''
+    while not seen.endswith(prompt):
+        if not select.select([child.stderr], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise TimeoutError('no second prompt')
+        data = os.read(child.stderr.fileno(), 4096)
+        if not data:
+            raise RuntimeError(f'EOF before second confirmation: {seen!r}')
+        seen += data
+    sys.stderr.buffer.write(seen)
+    os.write(master, b'n\n')
     code = child.wait(timeout=90)
     _, tail = child.communicate(timeout=5)
     sys.stderr.buffer.write(tail)
@@ -308,7 +318,7 @@ fn registrations(
 }
 
 #[test]
-fn a_changed_inventory_after_confirmation_refuses() {
+fn a_changed_inventory_after_confirmation_asks_again() {
     use std::io::{Read, Write};
     use std::process::Stdio;
     if !has_node() {
@@ -355,11 +365,13 @@ fn a_changed_inventory_after_confirmation_refuses() {
     let out = wrapper.wait_with_output().unwrap();
     assert!(out.status.success(), "PTY wrapper failed: {out:?}");
     assert_eq!(out.stdout, b"1\n", "updater exit: {out:?}");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(err.matches("retrying").count(), 1, "{err}");
+    assert!(err.contains("squeal update: declined"), "{err}");
     assert_eq!(
-        String::from_utf8(out.stderr).unwrap(),
-        "squeal update: daemon inventory changed; check again\n"
+        fs::read_to_string(home.join("listing")).unwrap(),
+        listed + &changed
     );
-    assert_eq!(fs::read_to_string(home.join("listing")).unwrap(), listed);
     assert_eq!(fs::read(&launcher).unwrap(), installed);
     assert_eq!(current.read_link().unwrap(), target);
     assert_eq!(clone.check(), changed);

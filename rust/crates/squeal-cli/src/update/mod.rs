@@ -14,6 +14,7 @@ use crate::Io;
 use std::{
     io::{self, IsTerminal},
     path::PathBuf,
+    time::{Duration, Instant},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -149,6 +150,33 @@ impl Paths {
 const ROLLED_BACK: &str = "TypeScript. Restart open harness sessions.";
 
 fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut bundle = None;
+    let pause = Duration::from_secs(1);
+    let mut round = 1;
+    loop {
+        let until = (round > 1).then_some(end);
+        let Err(e) = attempt(&options, io, until, &mut bundle) else {
+            return Ok(());
+        };
+        if !e.is::<stop::InventoryChanged>() || round == 3 || Instant::now() + pause >= end {
+            return Err(e);
+        }
+        round += 1;
+        writeln!(io.stderr, "Daemon list changed; retrying ({round}/3).")?;
+        std::thread::sleep(pause);
+        if Instant::now() >= end {
+            return Err(e);
+        }
+    }
+}
+
+fn attempt(
+    options: &Options,
+    io: &mut Io<'_>,
+    until: Option<Instant>,
+    bundle: &mut Option<bundle::Bundle>,
+) -> Result<()> {
     let paths = Paths::new(io)?;
     let current = paths.native.join("current");
     if !options.check && paths.recover()? {
@@ -168,10 +196,11 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         }
         Err(e) => return Err(e.into()),
     };
-    let release = release::Source::new(&options, io)?;
+    let release = release::Source::new(options, io)?;
     let host = active::Host::new(io, &paths)?;
     let list = if options.rollback && !options.check {
-        host.settled(waiting::LIMIT, io)?
+        let remaining = until.map(|end| end.saturating_duration_since(Instant::now()));
+        host.settled(remaining.unwrap_or(waiting::LIMIT), io)?
     } else {
         host.discover()?
     };
@@ -243,12 +272,10 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
             return Err("declined; use --yes for non-interactive runs".into());
         }
     }
-    let bundle = if options.rollback {
-        None
-    } else {
-        Some(bundle::Bundle::fetch(&release, &release.descriptor()?)?)
-    };
-    let plan = match &bundle {
+    if !options.rollback && bundle.is_none() {
+        *bundle = Some(bundle::Bundle::fetch(&release, &release.descriptor()?)?);
+    }
+    let plan = match bundle.as_ref() {
         Some(b) => paths.harnesses(io, b)?,
         None => install::Plan::new(),
     };
@@ -259,7 +286,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
             if legacy && let Some(stable) = &stable {
                 host.drain(stable, &list, true)?;
             }
-            host.stop(&list, io)
+            host.stop(&list, io, until)
         },
         || {
             stable
