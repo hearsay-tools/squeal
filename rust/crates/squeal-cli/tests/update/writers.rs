@@ -1,0 +1,141 @@
+//! 032-1238: `squeal update` and install.sh write the same Pi and OpenCode
+//! folders, and install.sh takes over the ones that the update left.
+use super::{removed::has_node, *};
+use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, path::PathBuf};
+
+const VERSION: &str = "0.2.0";
+const HARNESSES: [&str; 2] = ["pi", "opencode"];
+
+fn installer(home: &Path, args: &[&str]) -> Command {
+    let mut cmd = isolated(home, "sh");
+    cmd.arg(root().join("install.sh")).args(args);
+    cmd
+}
+
+fn install(home: &Path) -> Command {
+    let version = ["--native", "--version", VERSION, "--yes"];
+    installer(home, &[&version[..], &["--pi", "--opencode"]].concat())
+}
+
+fn update(home: &Path) {
+    for harness in HARNESSES {
+        fs::create_dir_all(home.join("data/squeal").join(harness)).unwrap();
+    }
+    fixture::release(home, VERSION);
+    ok(isolated(home, BIN).args(["update", "--yes"]));
+}
+
+fn folder(home: &Path, harness: &str) -> PathBuf {
+    home.join("data/squeal").join(harness).join(VERSION)
+}
+
+/// Mode and text of each file, with the home's own path left out.
+fn files(home: &Path, harness: &str) -> BTreeMap<PathBuf, (u32, String)> {
+    let top = folder(home, harness);
+    let (mut all, mut dirs) = (BTreeMap::new(), vec![top.clone()]);
+    while let Some(dir) = dirs.pop() {
+        for item in fs::read_dir(dir).unwrap() {
+            let item = item.unwrap();
+            if item.file_type().unwrap().is_dir() {
+                dirs.push(item.path());
+                continue;
+            }
+            let mode = item.metadata().unwrap().permissions().mode() & 0o7777;
+            let text = fs::read_to_string(item.path()).unwrap();
+            let text = text.replace(home.to_str().unwrap(), "HOME");
+            let name = item.path().strip_prefix(&top).unwrap().to_owned();
+            all.insert(name, (mode, text));
+        }
+    }
+    all
+}
+
+#[test]
+fn the_updater_and_the_installer_write_the_same_shim_folders() {
+    if !has_node() {
+        return;
+    }
+    let (one, two) = (temp(), temp());
+    update(one.path());
+    fixture::release(two.path(), VERSION);
+    ok(&mut install(two.path()));
+    for harness in HARNESSES {
+        let updated = files(one.path(), harness);
+        assert!(updated.contains_key(Path::new("entry.mjs")), "{updated:?}");
+        assert_eq!(updated, files(two.path(), harness), "{harness}");
+    }
+}
+
+#[test]
+fn the_installer_of_the_same_version_takes_over_what_the_update_left() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    let settings = home.join(".pi/agent/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let old = home.join("data/squeal/pi/0.1.9");
+    fs::write(
+        &settings,
+        format!(r#"{{"packages":["{}"]}}"#, old.display()),
+    )
+    .unwrap();
+    update(home);
+    let before = HARNESSES.map(|harness| files(home, harness));
+    ok(&mut install(home));
+    assert_eq!(HARNESSES.map(|harness| files(home, harness)), before);
+    // Pi would load Squeal twice from two sources.
+    let text = fs::read_to_string(&settings).unwrap();
+    assert_eq!(text.matches("squeal/pi/").count(), 1, "{text}");
+    ok(&mut install(home));
+    ok(&mut installer(home, &["--uninstall"]));
+    for harness in HARNESSES {
+        assert!(!folder(home, harness).exists(), "{harness}");
+    }
+}
+
+/// An update runs the updater of the older version, which can write another
+/// text than this installer. A change by anybody else still refuses.
+#[test]
+fn the_installer_renews_an_older_updaters_text_but_no_users_text() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    update(home);
+    let wanted = HARNESSES.map(|harness| files(home, harness));
+    for harness in HARNESSES {
+        let entry = folder(home, harness).join("entry.mjs");
+        let text = fs::read_to_string(&entry).unwrap();
+        fs::write(&entry, format!("{text}// other text\n")).unwrap();
+    }
+    let changed = HARNESSES.map(|harness| files(home, harness));
+    let out = install(home).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("modified since installation"), "{stderr}");
+    assert_eq!(HARNESSES.map(|harness| files(home, harness)), changed);
+    // As if the updater had written that text: its record names it.
+    ok(isolated(home, "node").args([
+        "-e",
+        r#"
+const fs = require('node:fs');
+const path = `${process.env.SQUEAL_NATIVE_HOME}/previous.json`;
+const state = JSON.parse(fs.readFileSync(path, 'utf8'));
+let n = 0;
+for (const o of state.originals) {
+  if (!o.path.endsWith('/entry.mjs')) continue;
+  const file = fs.readFileSync(o.path).toString('base64');
+  o.installed = require('node:crypto').createHash('sha256')
+    .update(JSON.stringify({ file, mode: 0o644 })).digest('hex');
+  n++;
+}
+if (n !== 2) throw Error(`${n} entries`);
+fs.writeFileSync(path, JSON.stringify(state));
+"#,
+    ]));
+    ok(&mut install(home));
+    assert_eq!(HARNESSES.map(|harness| files(home, harness)), wanted);
+}

@@ -158,6 +158,7 @@ fn has_packer() -> bool {
 mod harness;
 mod stopped;
 mod switch;
+mod writers;
 
 #[test]
 fn prerelease_fetches_only_the_two_pinned_assets() {
