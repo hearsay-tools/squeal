@@ -6,36 +6,27 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  cuts:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04]
-    timeout-minutes: 22
+  key:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - uses: actions/cache/restore@v4
-        timeout-minutes: 4
-        continue-on-error: true
+      - uses: astral-sh/setup-uv@v10.3.0
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          version: "0.12.2"
+      - run: uv python install 3.10 3.13
+      - run: pnpm install --frozen-lockfile
       - run: |
-          cd rust
           set +e
-          cargo fmt --all -- --check; echo fmt=$?
-          cargo clippy --locked -p squeal-daemon -p squeal-text --features dev-harness --tests -- -D warnings; echo clippy=$?
-          cargo test --locked -p squeal-daemon --features dev-harness --lib -- writer::transaction:: inventory::tests::replay:: journal::tests:: --test-threads=1; echo daemon=$?
-          cargo test --locked -p squeal-text --test detail; echo detail=$?
-          sed -i '/&& test_files > 0.0/d' crates/squeal-text/src/detail/code.rs
-          cargo test --locked -p squeal-text --test detail no_import_wait; echo red=$?
-          sed -i "s/OR key GLOB 'dev.inventory.withdrawn.\*'//" crates/squeal-daemon/src/inventory/replay.rs
-          cargo test --locked -p squeal-daemon --features dev-harness --lib -- declarations_cover; echo withdrawn=$?
+          pnpm run lint; echo lint=$?
+          pnpm run typecheck; echo types=$?
+          pnpm exec vitest run test/ci-shard.test.ts test/keys/validity/trees.test.ts; echo shard=$?
+          git describe --tags --match 'squeal--v*' --abbrev=0 HEAD
+          git describe --tags --match 'squeal--v*' --exclude 'squeal--v*-*' --abbrev=0 HEAD
+          pnpm exec vitest run test/keys/key-format.test.ts; echo key=$?
