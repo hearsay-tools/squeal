@@ -481,7 +481,7 @@ impl Journal {
             };
             let (reports, replayed) = match steps {
                 Ok(reports) => (reports, true),
-                Err(why) => (vec![history.full(tx, stamp, why, &mut self.replay)?], false),
+                Err(why) => (vec![{ squeal_engine::probe::say(&format!("full snapshot: {why}")); history.full(tx, stamp, why, &mut self.replay)? }], false),
             };
             let candidate = imported && shared::candidate(tx, &self.engine)?;
             Ok((

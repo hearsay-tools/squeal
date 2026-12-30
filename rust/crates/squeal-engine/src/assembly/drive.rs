@@ -42,7 +42,9 @@ impl WorktreeEngine {
             self.watch.request_reconcile();
         }
         let compare = self.compare_installs();
-        let wake = match self.drive(at, grant, &mut event, sample) {
+        let was = self.state as u8;
+        let driven = crate::probe::timed(&format!("drive state {was}"), || self.drive(at, grant, &mut event, sample));
+        let wake = match driven {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
@@ -528,7 +530,7 @@ impl WorktreeEngine {
                     at,
                 )?;
             }
-            State::Key => self.key()?,
+            State::Key => crate::probe::timed("key()", || self.key())?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.first_has_ended() => {
                 if self.start_before_saving(at, grant, sample)? {
@@ -561,7 +563,7 @@ impl WorktreeEngine {
                 if !self.producer_ready()? {
                     return Ok(wake.min(soon));
                 }
-                self.complete(at)?;
+                crate::probe::timed("complete()", || self.complete(at))?;
             }
             State::Ready | State::Quiet => {
                 let wake = self.schedule(wake, grant, at, sample)?;
@@ -588,6 +590,7 @@ impl WorktreeEngine {
     }
     /// A run ended that the publication cannot judge: list again for it.
     fn relist_ended(&mut self) {
+        crate::probe::say(&format!("relist_ended regrow {}", self.can_regrow_routed()));
         self.gather.begins();
         if self.can_regrow_routed() {
             self.regrow();

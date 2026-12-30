@@ -142,7 +142,9 @@ impl WorktreeEngine {
     /// as true as it was for the index published a moment ago, so keep those
     /// instead of listing the whole worktree again (032-525). Any reconcile,
     /// withdrawal or restart before the scan starts takes that back.
+    #[track_caller]
     pub(in crate::assembly) fn regrow(&mut self) {
+        crate::probe::say(&format!("regrow by {}", std::panic::Location::caller()));
         self.reconcile();
         self.keep_other_walks();
     }
@@ -188,6 +190,7 @@ impl WorktreeEngine {
     }
 
     pub(in crate::assembly) fn begin_scan(&mut self) {
+        crate::probe::say(&format!("begin_scan regrown {} changes {}", self.regrown, self.invalidations.len()));
         // A reconcile can also end a scan.
         self.interrupt_scan();
         self.walks.unconfirmed.interrupt();
