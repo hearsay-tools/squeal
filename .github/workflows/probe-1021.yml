@@ -1,0 +1,52 @@
+name: Probe 1021
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml',
+          'rust/Cargo.lock') }}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile && pnpm run build
+    - run: 'cd rust
+
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_LTO=off
+
+        cargo build --locked --release -p squeal-cli && cp target/release/squeal "$RUNNER_TEMP/new"
+
+        '
+    - if: always()
+      run: 'export TMPDIR="$RUNNER_TEMP" BUNDLE="$PWD/plugins/claude-code/dist/cli/squeal.mjs"
+
+        timeout 1200 python3 -I -u .github/probe/look392.py "$RUNNER_TEMP/new"
+
+        '
+'on':
+  push:
+    branches:
+    - probe/1021-*
