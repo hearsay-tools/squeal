@@ -196,3 +196,45 @@ fn notes_cannot_certify_an_install_after_a_kill() {
     j.retire().unwrap();
     writers.close().unwrap();
 }
+
+// Independent review: writes between captured pass and writer transaction.
+#[test]
+#[ignore = "review process probe"]
+fn review_late_writes_never_mint_or_keep_false_trust() {
+    for case in ["note", "unknown", "remote", "observation", "foreign"] {
+        for late in [false, true] {
+            let (j, repo) = start();
+            j.retire().unwrap();
+            let mut j = repo.start("review-restart");
+            drive(&mut j, |j| j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current));
+            let id = j.engine().worktree().to_owned();
+            let write = || {
+                match case {
+                    "note" => { Request::new(notes::add(&id, "review post-restart note", None, None, None).unwrap()).wait(&repo.writer).unwrap(); }
+                    "unknown" => { Request::new(Job::new(id.clone(), Priority::Ledger, |tx| tx.execute("INSERT OR REPLACE INTO meta VALUES ('review.unknown','value')", []))).wait(&repo.writer).unwrap(); }
+                    "remote" => { Request::new(notes::remote(&id, "remote-summary:review".into(), "value".into())).wait(&repo.writer).unwrap(); }
+                    "observation" => {
+                        let job = Job::journal("publisher", Priority::Reconcile, |tx, _| {
+                            let report = object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"app","path"=>"1.test.mjs"},"paths"=>array!["review-new-observed"]}]};
+                            let delta=Delta::new(Some(&report),vec![]).unwrap();let mut added=Additions::default();
+                            let (growth,_)=delta.merge_projects(tx,&mut added)?;assert!(growth.after>growth.before);
+                            Ok(((),Effect::no_result().and_taken(vec![],added.step(growth))))
+                        });
+                        Request::new(job).wait(&repo.writer).unwrap();
+                    }
+                    "foreign" => { repo.fault_db().execute("INSERT OR REPLACE INTO meta VALUES ('review.foreign','value')", []).unwrap(); }
+                    _ => unreachable!(),
+                }
+            };
+            if !late { write(); }
+            fs::write(repo.root.join("x.test.mjs"),format!("{PASS}// independent edit")).unwrap();
+            assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+            if late { write(); }
+            commit(&mut j);
+            let kept:i64=repo.read(|tx|tx.query_row("SELECT count(key) FROM test_file_keys",[],|r|r.get(0)));
+            println!("REVIEW_FIRST_EDIT case={case} late={late} kept={kept}");
+            assert_eq!(kept,if case=="note" {7}else{0},"{case} late={late}");
+            j.retire().unwrap();
+        }
+    }
+}
