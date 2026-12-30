@@ -484,10 +484,13 @@ fn told(e: &mut WorktreeEngine) -> Decision {
 fn a_tool_that_reads_the_repository_is_saved_from_a_machine() {
     let own = "has settings of its own";
     let commit_of_its_own = "the test machine has another commit checked out";
+    // Also where it is what we have here: nobody tells when it changes there.
+    let same = "[test]\n\tsecret = ours\n";
     for linked in [true, false] {
         for (config, id, why) in [
             ("", "", None),
             ("[user]\n\tname = other\n", "", Some(own)),
+            (same, "", Some(own)),
             (
                 "",
                 "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
@@ -513,6 +516,8 @@ fn a_tool_that_reads_the_repository_is_saved_from_a_machine() {
                 },
             );
             git(&t, &["config", "test.secret", "ours"]);
+            let there_too = fs::read_to_string(t.0.join("guest-config")).unwrap();
+            assert_eq!(repo("config") == there_too, config == same);
             // The machine starts for an edit only.
             spec(&t, "a.test.mjs", &format!("{TOOL}//edit\n"));
             if linked {

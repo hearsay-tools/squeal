@@ -324,7 +324,8 @@ So:
   report says what they said there. Another branch or commit, no repository, or
   two texts in one run: refused, and the text says which.
 - The settings on a machine are never ours: they can hold a password. They are
-  what `git init` writes (`MACHINE_CONFIG`), or the run is refused. So a test
+  what `git init` writes (`MACHINE_CONFIG`), or the run is refused, also when
+  they are the same as ours: nothing here tells when they change there. So a test
   that reads `.git/config` gets that text there, and its pass is about that text:
   no remote, no branch. A test that asserts something about remotes has to run
   here. The key cannot say which of the two it was, since it is made before the

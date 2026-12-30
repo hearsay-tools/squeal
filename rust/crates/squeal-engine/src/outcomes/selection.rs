@@ -222,10 +222,11 @@ impl Selection {
             && all("heads", head, &|said| *said == *own.text)
             && (!has("configs")
                 || own.config.as_ref().is_some_and(|own| {
-                    let plain = |said: &str| there && said == *MACHINE_CONFIG;
-                    all("configs", config, &|said| {
-                        own.here.as_deref() == Some(said) || plain(said)
-                    })
+                    // No other text there, also not ours: nothing here says when
+                    // the settings of a machine change.
+                    let plain = Some(MACHINE_CONFIG.as_str());
+                    let own = if there { plain } else { own.here.as_deref() };
+                    all("configs", config, &|said| own == Some(said))
                 }))
             && (!has("commits")
                 || own.commit.as_ref().is_some_and(|own| {
