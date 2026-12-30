@@ -1,0 +1,14 @@
+file:///home/user/bench/paired-cell.mjs:259
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: Error: {"ms":600612.987403,"code":3,"killed":false,"stdout":"Checkpoint 668478ab-71cf-4df0-bdac-9b2775242187 has no verdict: the deadline passed with 100 test files pending at revision 0; the checkpoint goes on in the daemon\nCheckpoint 668478ab-71cf-4df0-bdac-9b2775242187 started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; not current: 100 of 500 test files (100 running)\nAffected checks: 2800 passed (2400 tests, 400 test files loaded), 0 running, 0 queued; 100 test files without checks yet: 100 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nRunning: 100 test files: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts, test/m461.test.ts, test/m462.test.ts, test/m463.test.ts, test/m464.test.ts, test/m465.test.ts, test/m466.test.ts, test/m467.test.ts and 90 more\nOutstanding:\n  a checkpoint in progress: `run --all` requested at revision 0, started 9 min ago: 400 of 500 test files done; `squeal run --all --wait` waits for it\n  100 test files in the vitest tier of 100 test files running since 06:49:19, 96 of them ended: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts and 97 more; no command runs them sooner (a running tier is not interrupted)\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n","stderr":""}
+    at checkpoint (file:///home/user/bench/paired-start.mjs:125:39)
+    at async startup (file:///home/user/bench/paired-start.mjs:152:5)
+    at async measure (file:///home/user/bench/paired-cell.mjs:154:5)
+    at async pairedCell (file:///home/user/bench/paired-cell.mjs:230:5)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:259:33)
+    at async file:///home/user/bench/run-cell.mjs:156:3
+
+Node.js v26.13.0

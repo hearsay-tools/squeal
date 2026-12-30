@@ -1,0 +1,10 @@
+2026-12-30T06:42:09.295Z [108629] squeal daemon: serving /home/user/results-pair-yD4KXI/leg/wt0 on /home/user/results-pair-yD4KXI/leg/run/squeal-b63e2a0809d9671c.sock
+2026-12-30T06:42:09.949Z [108629] squeal daemon: full integrity check: ok
+2026-12-30T06:43:09.053Z [108629] squeal daemon: code store: last minute: 47 batches through the store process, 1 written here (none running 1, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-30T06:45:32.910Z [108629] squeal daemon: long write: store.sqlite write lock held 512 ms by #write < #record; 7603 rows written
+2026-12-30T06:46:09.055Z [108629] squeal daemon: code store: last minute: 49 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-30T06:49:19.576Z [108629] squeal daemon: long write: store.sqlite write lock held 856 ms by #write < #record; 7602 rows written
+2026-12-30T06:50:09.062Z [108629] squeal daemon: code store: last minute: 47 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-30T06:51:10.221Z [108629] squeal daemon: daemon stopped: squeal stop
+2026-12-30T06:51:15.626Z [108629] squeal daemon: code store: last minute: 194 batches through the store process, 0 written here (none running 0, refused 0, lost 0, hung and ended 0), 0 failed
+2026-12-30T06:51:16.302Z [108629] squeal daemon: daemon stopped: squeal stop
