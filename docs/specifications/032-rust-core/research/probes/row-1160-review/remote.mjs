@@ -1,0 +1,93 @@
+import {spawn,execFileSync} from 'node:child_process';
+import * as fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+const root=process.env.REVIEW_ROOT, out=process.env.REVIEW_OUT, group=process.env.GROUP, version=process.env.VERSION;
+fs.mkdirSync(out,{recursive:true});
+const base=fs.mkdtempSync(path.join(process.env.TMPDIR,'review1160-'));
+const {startSshd}=await import(pathToFileURL(path.join(root,'test/e2e/remote-sshd.ts')));
+const {removeScratch,processIds}=await import(pathToFileURL(path.join(root,'test/helpers/scratch.ts')));
+const before=processIds();
+const sshd=await startSshd(path.join(base,'sshd'),path.join(base,'guest'));
+const bundle=process.env.SQUEAL_BUNDLE;
+const cli=version==='stable'?[process.execPath,bundle]:[process.env.SQUEAL_BIN_PATH];
+const clean=s=>String(s).replaceAll(base,'<scratch>').replaceAll(root,'<source>');
+const rows=[];
+function emit(row){rows.push(row);fs.appendFileSync(path.join(out,'rows.jsonl'),JSON.stringify(row)+'\n');console.log(JSON.stringify(row));}
+function write(p,s){fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s);}
+async function command(argv,cwd,env,timeout=65000){return await new Promise(resolve=>{let stdout='',stderr='';const p=spawn(argv[0],argv.slice(1),{cwd,env,stdio:['ignore','pipe','pipe']});p.stdout.on('data',x=>stdout+=x);p.stderr.on('data',x=>stderr+=x);const timer=setTimeout(()=>p.kill('SIGTERM'),timeout);p.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,stdout,stderr})});p.on('error',e=>{clearTimeout(timer);resolve({code:-1,stdout,stderr:String(e)})});});}
+const sql=`import sqlite3,json,sys\nc=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)\nprint(json.dumps({t:[dict(zip([d[0] for d in q.description],r)) for r in q] for t in ['runs','results','meta'] for q in [c.execute('select * from '+t)]}))\nc.close()`;
+function store(repo){try{return JSON.parse(execFileSync('python3',['-c',sql,path.join(repo,'.git/squeal/store.sqlite')],{encoding:'utf8'}))}catch(e){return {error:clean(e),runs:[],results:[],meta:[]}}}
+async function fixture(name,opts={}){
+ const dir=path.join(base,randomUUID()),repo=path.join(dir,'repo'), home=path.join(dir,'home');fs.mkdirSync(repo,{recursive:true});fs.mkdirSync(home,{recursive:true});
+ const env={...process.env,HOME:home,XDG_CONFIG_HOME:path.join(home,'config'),XDG_STATE_HOME:path.join(home,'state'),XDG_CACHE_HOME:path.join(home,'cache'),XDG_RUNTIME_DIR:path.join(dir,'runtime'),TMPDIR:path.join(dir,'tmp'),PATH:`${sshd.bin}:${process.env.PATH}`,SQUEAL_RUNNER_HOST:bundle};
+ for(const k of Object.keys(env))if(/^(HSQ_|CLAUDE|CODEX|PI_SESSION|OPENCODE_SESSION|ANTIGRAVITY|SQUEAL_DAEMON_CHILD)/.test(k))delete env[k];
+ for(const p of [env.XDG_RUNTIME_DIR,env.TMPDIR])fs.mkdirSync(p,{recursive:true,mode:0o700});
+ const ignored=opts.ignore===false?'node_modules/\n': 'node_modules/\noutput/\n';
+ write(path.join(repo,'.gitignore'),ignored);
+ write(path.join(repo,'package.json'),JSON.stringify({name:'review-probe',type:'module'}));
+ fs.mkdirSync(path.join(repo,'node_modules'));for(const name of fs.readdirSync(path.join(root,'node_modules')))fs.symlinkSync(path.join(root,'node_modules',name),path.join(repo,'node_modules',name));
+ const setup=`#!/bin/sh\nset -eu\nmkdir -p node_modules\nfor f in ${JSON.stringify(path.join(root,'node_modules'))}/*; do n=$(basename \"$f\"); [ -e \"node_modules/$n\" ] || ln -s \"$f\" \"node_modules/$n\"; done\n`;
+ write(path.join(repo,'setup.sh'),setup);fs.chmodSync(path.join(repo,'setup.sh'),0o755);
+ const policy={baseline:{onStart:'lookup-only'},coverage:{enabled:false},inputs:['source.txt'],remote:{setup:'setup.sh',ignoredInputs:'refuse'},...(opts.policy??{})};
+ write(path.join(repo,'squeal.config.json'),JSON.stringify(policy));
+ write(path.join(repo,'source.txt'),'one');
+ const target=opts.target??'output/entry.js';
+ const building=opts.build??`fs.mkdirSync(${JSON.stringify(path.dirname(target))},{recursive:true});fs.writeFileSync(${JSON.stringify(target)},'export const value="guest";');`;
+ write(path.join(repo,'builder.cjs'),`const fs=require('node:fs');fs.mkdirSync('output',{recursive:true});${building}`);
+ const reporter=`import {execFileSync} from 'node:child_process'; export default {plugins:[{name:'build',configureVitest({vitest}){vitest.config.reporters.push({onTestRunStart(){execFileSync(process.execPath,['builder.cjs']);}});}}],test:{include:['*.test.mjs'],${opts.parallel?'maxWorkers:2':'fileParallelism:false,maxWorkers:1'},${opts.setup?"setupFiles:['./setup.mjs'],":''}}};`;
+ write(path.join(repo,'vitest.config.mjs'),reporter);
+ const imp=`await import(/* @vite-ignore */ ${JSON.stringify('./'+target)}.split('/').join('/'));`;
+ const test=`import {it} from 'vitest';import fs from 'node:fs';it('reads',async()=>{fs.appendFileSync('output/runs','a\\n');${opts.pre??''}${imp}${opts.post??''}});`;
+ write(path.join(repo,'a.test.mjs'),test);
+ if(opts.other)write(path.join(repo,'b.test.mjs'),opts.other);
+ if(opts.setup)write(path.join(repo,'setup.mjs'),opts.setup);
+ for(const [p,s] of Object.entries(opts.files??{}))write(path.join(repo,p),s);
+ for(const [p,to] of Object.entries(opts.links??{})){fs.mkdirSync(path.dirname(path.join(repo,p)),{recursive:true});fs.symlinkSync(to,path.join(repo,p));}
+ const git=(...args)=>execFileSync('git',args,{cwd:repo,stdio:'pipe'});
+ git('init','-q');git('add','.');for(const p of opts.force??[])git('add','-f',p);git('-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture');
+ const cache=path.join(base,'guest','cache-'+path.basename(dir));
+ const lane={provider:'ssh',providerConfig:{target:'127.0.0.1',args:['-p',String(sshd.port),'-i',sshd.key,'-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','LogLevel=ERROR'],node:process.execPath,cache},runners:['vitest'],lanes:'all',planning:'remote',environmentMode:'remote-key',start:'on-demand',whenLost:'not-run',diskCheck:{enabled:false}};
+ write(path.join(env.XDG_CONFIG_HOME,'squeal/pools.json'),JSON.stringify({repositories:{[repo]:lane}}));
+ const call=async(...args)=>{const r=await command([...cli,...args],repo,env);fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
+ const snapshot=async(label)=>{const r=await call('status','--json');let status;try{status=JSON.parse(r.stdout)}catch{status={error:r.stdout}}const s=store(repo);fs.appendFileSync(path.join(out,'snapshots.jsonl'),JSON.stringify({case:name,label,status:JSON.parse(clean(JSON.stringify(status))),store:JSON.parse(clean(JSON.stringify(s)))})+'\n');return {status,s};};
+ const count=()=>store(repo).runs.length;
+ const cleanup=async()=>{await call('stop','--until-start');removeScratch(dir,before);};
+ return {repo,env,cache,call,snapshot,count,cleanup};
+}
+const cases=[
+ ['eligible',{}],
+ ['read-first',{pre:"fs.readFileSync('output/entry.js');"}],
+ ['read-last',{post:"fs.readFileSync('output/entry.js');"}],
+ ['ordinary-import',{other:"import {it} from 'vitest';import './output/entry.js';it('static',()=>{});",parallel:true}],
+ ['other-worker',{other:"import {it} from 'vitest';import fs from 'node:fs';it('ordinary',()=>fs.readFileSync('output/entry.js'));",parallel:true}],
+ ['setup-read',{setup:"import fs from 'node:fs';fs.readFileSync('output/entry.js');"}],
+ ['not-ignored',{ignore:false}],
+ ['host-same',{files:{'output/entry.js':'export const value="guest";'}}],
+ ['host-different',{files:{'output/entry.js':'export const value="host";'}}],
+ ['node-modules',{target:'output/node_modules/probe/index.js'}],
+ ['linked-workspace',{target:'output/pkg/index.js',files:{'output/pkg/package.json':'{"name":"probe-pkg","type":"module","exports":"./index.js"}'},build:"fs.mkdirSync('output/pkg',{recursive:true});fs.writeFileSync('output/pkg/package.json','{\"name\":\"probe-pkg\",\"type\":\"module\",\"exports\":\"./index.js\"}');fs.writeFileSync('output/pkg/index.js','export const value=1');if(!fs.existsSync('node_modules/probe-pkg'))fs.symlinkSync('../output/pkg','node_modules/probe-pkg');"}],
+ ['tracked-under-ignored',{files:{'output/entry.js':'export const value="host";'},force:['output/entry.js']}],
+ ['nested-ignore',{ignore:false,files:{'output/.gitignore':'*.js\n'}}],
+];
+try{
+ if(group==='corners'){
+  for(let repetition=1;repetition<=5;repetition++)for(const [name,opts] of cases){
+   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000','--json');const {status,s}=await fx.snapshot('end');const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)})}finally{if(fx)await fx.cleanup();}
+  }
+ }
+ if(group==='round'){
+  for(const name of ['build-rewrite-reuse','refusal']){
+   const fx=await fixture(name,{pre:name==='refusal'?"fs.readFileSync('output/entry.js');":'',build:"fs.mkdirSync('output',{recursive:true});const n=Number(fs.readFileSync('output/builds',{flag:'a+'}).toString())+1;fs.writeFileSync('output/builds',String(n));if(n<=2)fs.writeFileSync('output/entry.js','export const value='+JSON.stringify(fs.readFileSync('source.txt','utf8')));",other:name==='build-rewrite-reuse'?"import {it} from 'vitest';it('second',async()=>{await import(/* @vite-ignore */ ['.','output','entry.js'].join('/'));});":undefined});
+   try{
+    await fx.call('run','tests','--wait','30000','--json');let x=await fx.snapshot('initial');emit({version,case:name,stage:'initial',runs:x.s.runs.length,results:x.s.results.length});
+    const n=fx.count();await fx.call('stop');await fx.call('start');await fx.call('status','--wait','1000','--json');x=await fx.snapshot('restart');emit({version,case:name,stage:'restart',runs:x.s.runs.length,before:n,results:x.s.results.length});
+    for(let i=2;i<=3;i++){write(path.join(fx.repo,'source.txt'),'edit'+i);await fx.call('status','--wait','30000','a.test.mjs','--json');x=await fx.snapshot('edit'+i);emit({version,case:name,stage:'edit'+i,runs:x.s.runs.length,results:x.s.results.length});}
+    await fx.call('status');
+   }finally{await fx.cleanup();}
+  }
+ }
+}finally{
+ sshd.stop();removeScratch(base,before);write(path.join(out,'summary.json'),JSON.stringify({version,group,rows:rows.length,errors:rows.filter(r=>r.error).length},null,2));
+}
