@@ -2269,8 +2269,11 @@ function tree(path,bundle,shim) {
     for (const f of parts) {
       const file = join(path,f.path);
       if (listed.has(file)) {
-        const before = snapshot(file);
-        check(same(records.get(file).value,before),'modified installed file: '+file);
+        const before = snapshot(file), {original,value} = records.get(file);
+        // Our record of the folder has no place for what stood there before.
+        check(!original, `unowned directory: ${path}: squeal update keeps your earlier ${file} for its rollback. `+
+          '`squeal update --rollback` puts it back; then move it elsewhere and retry.');
+        check(same(value,before),'modified installed file: '+file);
         replace(file,before,regular(f.data ?? fs.readFileSync(join(dir,f.path)),f.mode));
         records.delete(file);
       } else check(ownedFile(record,f.path),'modified installed file: '+file);
