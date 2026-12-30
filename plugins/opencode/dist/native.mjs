@@ -210,12 +210,20 @@ function hook(harness, event, stdin, environment = env) {
     [
       "--input-type=module",
       "-e",
-      `import { readFileSync } from "node:fs";
+      `import { openSync, readFileSync } from "node:fs";
        import { spawnSync } from "node:child_process";
        const [installer, version, launcher, harness] = process.argv.slice(1);
        const input = readFileSync(0);
        const result = spawnSync("/bin/sh", [installer, "--bootstrap", "--version", version], {stdio:"ignore"});
-       if (result.status === 0) spawnSync("/bin/sh", [launcher, "hook", harness, "session-start"], {input});`,
+       if (result.status === 0) {
+         // There is no harness to receive output. Fail writes so this call
+         // cannot acknowledge a report that the next hook should deliver.
+         const closed = openSync("/dev/null", "r");
+         spawnSync("/bin/sh", [launcher, "hook", harness, "session-start"], {
+           env: {...process.env, SQUEAL_BACKGROUND_REGISTRATION: "1"},
+           input, stdio: ["pipe", closed, closed],
+         });
+       }`,
       installer,
       version,
       launcher,
@@ -244,12 +252,7 @@ async function runRuntimeHook(name, stdin, runtime) {
     } catch {
     }
   }
-  hook(
-    "codex",
-    name,
-    stdin,
-    withoutOwnCompileCache({ ...runtime, PLUGIN_ROOT: runtime.SQUEAL_ADAPTER_ROOT })
-  );
+  hook("codex", name, stdin, withoutOwnCompileCache(runtime));
 }
 async function shim(name) {
   const current = exists("current") && readlinkSync(join3(home, "current"));
