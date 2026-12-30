@@ -1,0 +1,162 @@
+diff --git a/rust/crates/squeal-daemon/src/hook_read/own_proof.rs b/rust/crates/squeal-daemon/src/hook_read/own_proof.rs
+index 1ff4c8ae46..d97d5d9716 100644
+--- a/rust/crates/squeal-daemon/src/hook_read/own_proof.rs
++++ b/rust/crates/squeal-daemon/src/hook_read/own_proof.rs
+@@ -9,7 +9,7 @@ use crate::ledger;
+ use rusqlite::{OptionalExtension, Result, Transaction, params};
+ use squeal_engine::revision::{Disk, FileStat, Source};
+ use squeal_keys::files::ObjectFormat;
+-use squeal_store::repos::TestFileRef;
++use squeal_store::repos::{KEY_REVISION, TestFileRef};
+ use std::collections::{HashMap, HashSet};
+ use std::time::Duration;
+ 
+@@ -208,17 +208,17 @@ impl Store {
+     /// files of its project's environment, such as configurations and locks.
+     fn read(tx: &Transaction<'_>, wt: &str, told: &test_news::Told) -> Result<Self> {
+         // A list of paths counts for its producer, and for the same key.
+-        let mut files = tx.prepare(
+-            "SELECT k.key,k.revision,r.created_at,t.closure_paths,w.files
++        let mut files = tx.prepare(&format!(
++            "SELECT k.key,coalesce(r.number,k.revision),r.created_at,t.closure_paths,w.files
+              FROM test_file_keys k
+-             LEFT JOIN revisions r ON r.worktree_id=k.worktree_id AND r.number=k.revision
++             LEFT JOIN revisions r ON r.worktree_id=k.worktree_id AND r.number={KEY_REVISION}
+              LEFT JOIN test_files t ON t.project=k.project AND t.path=k.path
+                  AND (t.updated_by=?1 OR EXISTS (SELECT 1 FROM test_file_keys p WHERE
+                      p.worktree_id=t.updated_by AND p.project=k.project AND p.path=k.path AND p.key=k.key))
+              LEFT JOIN worktree_environment_hashes e ON e.worktree_id=?1 AND e.project=k.project
+              LEFT JOIN environment_walks w ON w.project=e.project AND w.environment=e.hash
+-             WHERE k.worktree_id=?1 AND k.project=?2 AND k.path=?3 AND k.pending IS NULL",
+-        )?;
++             WHERE k.worktree_id=?1 AND k.project=?2 AND k.path=?3 AND k.pending IS NULL"
++        ))?;
+         let mut stats = tx.prepare(
+             "SELECT mtime_ms,ctime_ms,size,inode FROM file_hashes WHERE worktree_id=? AND path=?",
+         )?;
+@@ -228,7 +228,7 @@ impl Store {
+         for (file, key) in told.keyed() {
+             let found = files.query_row(params![wt, file.project, file.path], |r| {
+                 let revision = r.get(1)?;
+-                // The same inputs here say nothing of the machine (032-1211).
++                // The same inputs do not show it (`refined::asks`).
+                 let mut inputs = (!unconfirmed(&file.project, revision)).then(Vec::new);
+                 for list in [3, 4] {
+                     let text = r.get_ref(list)?.as_str_or_null()?;
+diff --git a/rust/crates/squeal-daemon/src/hook_read/owner/durable.rs b/rust/crates/squeal-daemon/src/hook_read/owner/durable.rs
+index 3322c66a01..6cd538a8f9 100644
+--- a/rust/crates/squeal-daemon/src/hook_read/owner/durable.rs
++++ b/rust/crates/squeal-daemon/src/hook_read/owner/durable.rs
+@@ -4,6 +4,7 @@ use crate::sql_budget::{BYTES, WALK_HASH_BYTES, hash_text};
+ use rusqlite::{Error, Result, Transaction};
+ use sha2::{Digest, Sha256};
+ use squeal_json::{JsString, Value, parse};
++use squeal_store::repos::KEY_REVISION;
+ 
+ /// This worktree's own facts, and the walk of each file as last published.
+ pub(super) struct Mark {
+@@ -116,12 +117,12 @@ fn scan(
+     let mut walks = Vec::with_capacity(e.files.len());
+     // The ordered walk is released at inventory ack. Trust the captured list
+     // only for our publication or a peer still holding the same non-null key.
+-    let mut q = tx.prepare(
+-        "SELECT k.project,k.path,k.key,t.closure_paths,t.updated_by,p.key,k.revision
++    let mut q = tx.prepare(&format!(
++        "SELECT k.project,k.path,k.key,t.closure_paths,t.updated_by,p.key,{KEY_REVISION}
+         FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
+         LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+-        WHERE k.worktree_id=? ORDER BY k.project,k.path",
+-    )?;
++        WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
++    ))?;
+     let mut rows = q.query([wt])?;
+     let mut walk_bytes = WALK_HASH_BYTES;
+     let mut hash = |text: &str| -> Result<[u8; 32]> {
+diff --git a/rust/crates/squeal-daemon/src/inventory/mod.rs b/rust/crates/squeal-daemon/src/inventory/mod.rs
+index 6aac9fb807..2e7a89b342 100644
+--- a/rust/crates/squeal-daemon/src/inventory/mod.rs
++++ b/rust/crates/squeal-daemon/src/inventory/mod.rs
+@@ -205,7 +205,10 @@ impl Inventory {
+                 if entry.key.is_none() {
+                     dirty.push(file.clone());
+                 }
+-                if row.get::<_, i64>(3)? != self.revision {
++                // A whole listing speaks for a row that it leaves (`KEY_REVISION`).
++                // What still waits is settled at the revision that the row has.
++                let open = self.partial || entry.key.is_none() || entry.pending.is_some();
++                if open && row.get::<_, i64>(3)? != self.revision {
+                     changed.push((file, entry));
+                 }
+             }
+diff --git a/rust/crates/squeal-daemon/src/test_news/told.rs b/rust/crates/squeal-daemon/src/test_news/told.rs
+index 4f11479c6d..f7eb373480 100644
+--- a/rust/crates/squeal-daemon/src/test_news/told.rs
++++ b/rust/crates/squeal-daemon/src/test_news/told.rs
+@@ -7,6 +7,7 @@ use rusqlite::OptionalExtension;
+ use squeal_engine::outcomes::Check;
+ use squeal_hooks::news::{Observation, Validity};
+ use squeal_scheduler::Phase;
++use squeal_store::repos::KEY_REVISION;
+ 
+ /// The files that a planned message names, with its checks.
+ pub(crate) struct Told {
+@@ -162,9 +163,10 @@ impl Told {
+         wt: &str,
+         at: impl Fn(&TestFileRef) -> Option<(Option<String>, i64)>,
+     ) -> Result<HashSet<TestFileRef>> {
+-        let mut keys = tx.prepare(
+-            "SELECT key,revision FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?",
+-        )?;
++        let mut keys = tx.prepare(&format!(
++            "SELECT key,{KEY_REVISION} FROM test_file_keys k
++             WHERE worktree_id=?1 AND project=?2 AND path=?3"
++        ))?;
+         let mut states = tx.prepare(
+             "SELECT outcome,fingerprint,pending_phase IS NULL FROM known_states
+              WHERE worktree_id=? AND check_id=?",
+diff --git a/rust/crates/squeal-store/src/repos/mod.rs b/rust/crates/squeal-store/src/repos/mod.rs
+index cbc370b28c..9ecbd33bfb 100644
+--- a/rust/crates/squeal-store/src/repos/mod.rs
++++ b/rust/crates/squeal-store/src/repos/mod.rs
+@@ -21,6 +21,8 @@ pub use liveness::{DaemonLiveness, HEARTBEAT_GRACE_INTERVALS, daemon_liveness, w
+ pub use registered::{Registration, registered_meta_key, registration, slot};
+ pub use revisions::{Revision, Trigger, latest_revision, revision};
+ pub use shell::{ShellSession, wait_consumer};
+-pub use test_files::{PendingPhase, TestFileKey, TestFileRef, test_file_id, test_file_keys};
++pub use test_files::{
++    KEY_REVISION, PendingPhase, TestFileKey, TestFileRef, test_file_id, test_file_keys,
++};
+ pub use unlooked::{unlooked, unlooked_meta_key};
+ pub use worktrees::{DaemonRecord, DaemonToken, WorktreeRecord, worktree};
+diff --git a/rust/crates/squeal-store/src/repos/test_files.rs b/rust/crates/squeal-store/src/repos/test_files.rs
+index 4769b3f275..5d9986e009 100644
+--- a/rust/crates/squeal-store/src/repos/test_files.rs
++++ b/rust/crates/squeal-store/src/repos/test_files.rs
+@@ -83,15 +83,23 @@ impl TestFileKey {
+     }
+ }
+ 
++/// The revision that the row `k` of worktree `?1` stands for. A listing writes
++/// only the rows that it changes (032-1214). So once the last revision is wholly
++/// listed (`refined`), a file that has a key has the one of that revision.
++pub const KEY_REVISION: &str = "CASE WHEN k.key IS NULL THEN k.revision ELSE coalesce((
++    SELECT number FROM (SELECT max(number) AS number FROM revisions WHERE worktree_id = ?1)
++    WHERE number <= (SELECT CAST(value AS REAL) FROM meta WHERE key = 'refined.' || ?1)
++), k.revision) END";
++
+ /// All keys for one worktree, in SQLite project/path order. Decode the cursor directly so a
+ /// large listing never needs a second vector of untyped rows.
+ pub fn test_file_keys(s: &Snapshot<'_>, worktree_id: &str) -> Result<Vec<TestFileKey>, StoreError> {
+     let mut statement = s
+         .connection()
+-        .prepare(
+-            "SELECT project, path, key, revision, pending FROM test_file_keys
+-             WHERE worktree_id = ?1 ORDER BY project, path",
+-        )
++        .prepare(&format!(
++            "SELECT project, path, key, {KEY_REVISION} AS revision, pending
++             FROM test_file_keys k WHERE worktree_id = ?1 ORDER BY project, path"
++        ))
+         .map_err(|e| s.error(e))?;
+     let mut rows = statement.query([worktree_id]).map_err(|e| s.error(e))?;
+     let mut keys = Vec::new();
