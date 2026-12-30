@@ -1,0 +1,69 @@
+name: Review1247
+on:
+  push:
+    branches: ['probe/review-1247-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  outside:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [13f98a4a1107336c13c6af50857f4c00741a635d, 193a8d69721102cbc8108c0fefbb2ec9eb1249e8, 8b1d229fa9467d4a6159a4edf7286b6ec3782fef]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          mkdir -p rust/target/tmp
+          echo "TMPDIR=$PWD/rust/target/tmp" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          export SQUEAL_PEER_NODE="$(command -v node)"
+          node -v; "$SQUEAL_NODE" -v
+          file=crates/squeal-engine/tests/assembly/known_reads/temporary.rs
+          sed -i '/let mut all = w.said/a\        println!("OBS link={link:?} decisions={all:?} key_steps={} current={:?}",w.e.key_steps(),w.e.status().files.iter().find(|f| f.file.path == "c.test.mjs").map(|f|f.current));' "$file"
+          git diff --stat
+          cargo test --locked --no-run --message-format=json -p squeal-engine --test assembly > "$TMPDIR/targets"
+          exe=$(jq -r 'select(.profile.test and .executable!=null)|.executable' "$TMPDIR/targets")
+          echo "$exe"
+          cd crates/squeal-engine
+          name=known_reads::temporary::a_shared_module_outside_is_what_each_run_finds
+          rc=0
+          for iteration in {1..8}; do
+            echo "TRIAL $iteration ${{ matrix.rev }}"
+            "$exe" "$name" --ignored --exact --nocapture || rc=1
+          done
+          exit "$rc"
