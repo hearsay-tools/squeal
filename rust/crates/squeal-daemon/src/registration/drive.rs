@@ -4,9 +4,6 @@ pub(super) mod claims;
 mod config;
 mod failed;
 pub(super) use failed::record_ended;
-#[cfg(all(test, target_os = "linux"))]
-#[path = "../../tests/registration/cost1176.rs"]
-mod cost1176;
 #[cfg(test)]
 #[path = "../../tests/registration/first_edit.rs"]
 mod first_edit;

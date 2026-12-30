@@ -1,7 +1,6 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
 pub(crate) mod coverage;
-mod edits;
 mod install;
 mod linked;
 mod owed;
@@ -50,7 +49,6 @@ pub struct Journal {
     origin: Arc<()>,
     replay: ReplayStats,
     made: RefCell<inventory::made::Made>,
-    edits: edits::Edits,
     checked: Option<u64>,
     reader: writer::reader::Reader,
     /// The runs of the engine's results as a JSON list, until a result moves.
@@ -217,7 +215,6 @@ impl Journal {
             origin,
             replay,
             made: Default::default(),
-            edits: Default::default(),
             checked: None,
             reader: Default::default(),
             runs: None,
@@ -346,15 +343,7 @@ impl Journal {
         self.committed(pending.token, commit)
     }
     fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
-        let inventory = matches!(
-            self.engine.pending(),
-            Some((_, squeal_engine::assembly::Write::Inventory(_)))
-        );
         self.engine.ack_with_retained(token, commit.retained)?;
-        if inventory {
-            self.edits
-                .publish(&self.engine, &self.writer, &self.scratch)?;
-        }
         self.engine.owe_second_looks(commit.looks);
         self.runs = None;
         if let Some(cursor) = commit.cursor {

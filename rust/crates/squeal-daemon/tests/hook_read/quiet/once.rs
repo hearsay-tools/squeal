@@ -169,7 +169,7 @@ impl Store {
         let (scratch, env) = (&self.bed.r.scratch, &self.bed.r.env);
         let presence = self.bed.presence();
         let asked = self.bed.request(&self.bed.agents[agent], |r| {
-            r.quiet(scratch, env, presence, (true, false, None), None)
+            r.quiet(scratch, env, presence, (true, false), None)
         });
         matches!(asked.unwrap(), Asked::Fixes(_))
     }

@@ -202,11 +202,6 @@ fn queued_late_rejected_then_accepted_and_caught_up_only_with_a_whole_witness() 
     let h = Harness::ClaudeCode;
     let (mut p, c) = r.start("a", h, "startup");
     r.header(&p, &c, h, true);
-    let writer = c.clone();
-    r.write(move |tx| {
-        let patch = writer.patch(tx, consumers::Change::MayWrite(0))?;
-        consumers::apply(tx, &[patch])
-    });
     r.sql(M, EDIT);
     for (at, yes, words) in [
         (50, true, "Squeal saw your edit"),

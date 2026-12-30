@@ -271,9 +271,9 @@ impl Bundle {
         }
         Ok(())
     }
-    /// Contact and an optional progress cache, beside guards. Losing the cache
-    /// only costs another read; it consumes no owed news or cursor. Turn,
-    /// child, view and delivery records still require their ordinary commit.
+    /// Only the time of the contact, beside guards. Whoever reads that time asks
+    /// for minutes. All else is read by the next hook, a Stop or a waiter: that
+    /// a turn began, that a child is not leaving, what counts as told.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn contact_alone(&self) -> bool {
         self.contact == Contact::Seen
@@ -287,14 +287,13 @@ impl Bundle {
             && self.view_only()
     }
 
-    // Called after append_guards. The progress cache owns no news or cursor.
+    // Called after append_guards. Only view/mark and contact may write.
     // Equal slot CASes are guards, except that an end or leave mark can
     // rotate private evidence even when its visible value is unchanged.
     fn view_only(&self) -> bool {
         self.patches.iter().all(|patch| {
             let (_, slot, prior, next) = patch.retained();
-            slot == Slot::EditProgress
-                || prior == next && slot != Slot::Turn && !(slot == Slot::Leaving && next.is_some())
+            prior == next && slot != Slot::Turn && !(slot == Slot::Leaving && next.is_some())
         })
     }
 

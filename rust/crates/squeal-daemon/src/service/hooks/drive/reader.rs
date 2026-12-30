@@ -154,39 +154,6 @@ fn step(
     kept.map_err(refusal)?.ok_or(Refusal::Conflict)
 }
 
-/// Optional own-edit progress is queued only after the Before path answers.
-/// No result, view, receipt or owed transition belongs to this note.
-pub(super) fn note_writer(ctx: &Live<'_>, tool: &squeal_json::JsString, h: Harness) {
-    let traits = h.traits();
-    // Reuse 900's trusted tool classification for main agents too. Unknown
-    // tools and shells are conservative writers; known readers need no work.
-    if !traits.read_only_tools.iter().any(|name| tool == *name)
-        && let Some((c, pin)) = &ctx.pins
-        && let Ok(engine) = ctx.engine()
-        && let Ok(observed) = engine.last()
-    {
-        let c = c.clone();
-        let before = observed.revision;
-        let id = c.key().identity().worktree_id.clone();
-        if let Err(error) = ctx.book.note(pin, move |tx| {
-            if !c.current(tx)? {
-                return Ok(());
-            }
-            if c.read(tx, Slot::Edits)?.stored().is_some_and(|v| {
-                v["write"]
-                    .as_array()
-                    .is_some_and(|a| a.get(1).is_some_and(Value::is_null))
-            }) {
-                return Ok(());
-            }
-            let patch = c.patch(tx, Change::MayWrite(before))?;
-            consumers::apply(tx, &[patch]).map(drop)
-        }) {
-            eprintln!("squeal daemon: progress note for {id}: {error:?}");
-        }
-    }
-}
-
 /// Before a call. A tool that edits does nothing else. `stays`: a command that
 /// goes on after the call may write at any time.
 pub(super) fn before(
@@ -195,10 +162,10 @@ pub(super) fn before(
     stays: bool,
     h: Harness,
 ) -> Result<()> {
-    let traits = h.traits();
     let Some(reader) = load(ctx, false)? else {
         return Ok(());
     };
+    let traits = h.traits();
     let edits = stays || traits.edit_tools.iter().any(|name| tool == *name);
     let reads = traits.read_only_tools.iter().any(|name| tool == *name);
     let known = reader.calls.open > 0 || reader.calls.seen == Some(reader.latest);

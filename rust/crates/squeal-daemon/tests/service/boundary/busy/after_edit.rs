@@ -153,10 +153,9 @@ fn a_first_pass_beside_the_fix_is_marked_and_its_failure_is_told_once() {
     assert_eq!(b.after_edit().0, None);
     assert_eq!(owed(), 0);
     fs::write(b.f.settings.root.join("z.test.mjs"), FAIL).unwrap();
-    let told = b.later("FAIL  [app] z.test.mjs");
+    let told = b.later("z.test.mjs");
     assert!(!told.contains("FAIL -> PASS"), "{told}");
     assert_eq!(told.matches("  [app] z.test.mjs").count(), 1, "{told}");
-    assert_eq!(told.matches("FAIL  [app] y.test.mjs").count(), 1, "{told}");
     assert_eq!(batch(&b.f, &b.id).0, None);
 }
 

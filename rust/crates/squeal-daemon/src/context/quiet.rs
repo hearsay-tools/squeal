@@ -13,7 +13,6 @@ const LATE_MS: f64 = 60_000.;
 
 pub(crate) struct Quiet {
     pub revision: i64,
-    pub progress: Option<Patch>,
     /// The report of a commit is owed. Only an engine that answers tells it.
     pub commit: bool,
     /// The engine lists the test files, of this revision or of an edit that is
@@ -33,7 +32,6 @@ impl External {
         pin: &Pin,
         edited: bool,
         busy: bool,
-        progress: Option<(&str, i64)>,
     ) -> Result<std::result::Result<Quiet, Doubt>> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         if pin.key().identity().worktree_id != *id
@@ -70,8 +68,7 @@ impl External {
         let refined = s.meta(&format!("refined.{id}")).map_err(store)?;
         let refined = refined.and_then(|n| n.parse::<i64>().ok());
         let refining = !self.live.scanned || refined.is_some_and(|n| revision > n);
-        let mut progress_mark = None;
-        if !refining && !self.edits_quiet(tx, pin, revision, busy, progress, &mut progress_mark)? {
+        if !refining && !self.edits_quiet(tx, pin, revision, busy)? {
             return Ok(Err("the edits of this session"));
         }
         let uncovered = if edited && !refining {
@@ -81,7 +78,6 @@ impl External {
         };
         Ok(Ok(Quiet {
             revision,
-            progress: progress_mark,
             commit,
             refining,
             uncovered,
@@ -89,59 +85,18 @@ impl External {
     }
 
     /// `edits::Read::notes`: what became of the consumer's own edits.
-    fn edits_quiet(
-        &self,
-        tx: &Transaction<'_>,
-        pin: &Pin,
-        rev: i64,
-        busy: bool,
-        progress: Option<(&str, i64)>,
-        mark: &mut Option<Patch>,
-    ) -> Result<bool> {
+    fn edits_quiet(&self, tx: &Transaction<'_>, pin: &Pin, rev: i64, busy: bool) -> Result<bool> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         let edits = slot(tx, pin, Slot::Edits)?;
         let Some(since) = edits["since"].as_i64().filter(|n| *n < rev) else {
             return Ok(true);
         };
-        let Some(first) = edits::first(tx, pin, since, &edits["write"])? else {
+        let Some(first) = edits::first(tx, pin, since)? else {
             return Ok(true);
         };
-        // The last full hook proved this edit's deadline and resolution
-        // sequence. No result or re-key can change it without a new sequence
-        // or revision. Silent hooks need neither the file map nor its timings.
-        let read = slot(tx, pin, Slot::EditProgress)?;
-        let late = slot(tx, pin, Slot::Late)?;
-        let resting = read["rest"].as_bool() == Some(true) && read["busy"].as_bool() == Some(busy);
-        if ((edits["said"].as_bool() == Some(true) && read["rest"].as_bool() != Some(true))
-            || resting)
-            && let Some((engine, closed)) = progress
-            && read["engine"].as_str() == Some(engine)
-            && read["revision"].as_i64() == Some(rev)
-            && read["closed"].as_i64() == Some(closed)
-            // An old completed proof cannot hide a still-owed closure.
-            && !(late.as_i64().is_some() && read["next"].is_null())
-            && (late.as_i64().is_some()
-                || read["next"].is_null()
-                || number(&read["next"]).is_some_and(|at| self.at as f64 <= at))
-        {
-            return Ok(true);
-        }
         let rekeyed = meta(s, "rekeyed.", id)?;
         if rekeyed.is_null() {
             return Ok(true);
-        }
-        // Native marks are not rewritten when a result lands. With no open
-        // late alert and no work, the queued line was already said; completion
-        // counts can ride on the next news. An open alert needs fresh proof.
-        let native = rekeyed["native"].as_array().is_some();
-        if native && edits["said"].as_bool() == Some(true) {
-            if late.as_i64().is_some() {
-                return Ok(false);
-            }
-            if !busy {
-                *mark = rest_progress(tx, pin, rev, busy, progress)?;
-                return Ok(true);
-            }
         }
         let rekeyed = rekeyed.as_object().ok_or(Error::InvalidQuery)?;
         let row = repos::worktree(s, id).map_err(store)?;
@@ -157,9 +112,7 @@ impl External {
             let Some(key) = name.as_str().and_then(|name| keys.get(name)) else {
                 continue;
             };
-            let Some(last) = entry[1].as_i64().filter(|n| {
-                *n >= first && edits["write"][1].as_i64().is_none_or(|last| *n <= last)
-            }) else {
+            let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
                 continue;
             };
             let Some(from) = entry[0].as_i64() else {
@@ -181,6 +134,7 @@ impl External {
         if counted && edits["said"].as_bool() != Some(true) {
             return Ok(false);
         }
+        let late = slot(tx, pin, Slot::Late)?;
         if late.as_i64().is_some() {
             return Ok(!due.is_empty());
         }
@@ -189,9 +143,6 @@ impl External {
             list.retain(|(from, _)| *from > after);
         }
         let Some(oldest) = possible.iter().map(|(from, _)| *from).min() else {
-            if native && !counted {
-                *mark = rest_progress(tx, pin, rev, busy, progress)?;
-            }
             return Ok(true);
         };
         let Some(created) = edits::created(tx, id, oldest)? else {
@@ -279,24 +230,4 @@ fn plain(daemon: &DaemonView) -> bool {
             ..
         }
     )
-}
-
-/// A native row whose files are all held, or already told and idle. An explicit
-/// request changes busy; a result changes closed. Neither can reuse this mark.
-fn rest_progress(
-    tx: &Transaction<'_>,
-    pin: &Pin,
-    rev: i64,
-    busy: bool,
-    progress: Option<(&str, i64)>,
-) -> Result<Option<Patch>> {
-    let Some((engine, closed)) = progress else {
-        return Ok(None);
-    };
-    let value = object! {"engine"=>engine,"revision"=>rev,"closed"=>closed,"next"=>Value::Null,"rest"=>true,"busy"=>busy};
-    if slot(tx, pin, Slot::EditProgress)? == value {
-        return Ok(None);
-    }
-    pin.patch(tx, crate::consumers::Change::EditProgress(value))
-        .map(Some)
 }

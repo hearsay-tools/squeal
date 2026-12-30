@@ -170,7 +170,6 @@ impl External {
             command: display.command,
         }
         .notes(fresh.filter(|_| !report.alone))?;
-        silent.extend(notes.progress.take());
         let speaks = report.transitions
             || report.failed
             || report.side

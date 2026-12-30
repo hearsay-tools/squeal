@@ -140,15 +140,7 @@ fn post_edit_hook_beside_a_flight_speaks_a_proven_recovery_once() {
     flies(&f, &id);
     begins_an_edit(&f, &id, None);
     let edited = edits_y(&f);
-    let reply = call(&f, &id, tool(true)).unwrap();
-    if let Reply::Answer {
-        answer: Answer::Context(text),
-        ..
-    } = &reply
-    {
-        assert_eq!(text.as_str().unwrap().matches("FAIL -> PASS").count(), 1);
-    }
-    let r = said(reply, &["FAIL -> PASS"]);
+    let r = spoken(&f, &id, &tool(true), &["FAIL -> PASS"]);
     assert!(edited.elapsed() < Duration::from_millis(500));
     assert_eq!(
         status(&f, &id)["observation"]["executing"].as_bool(),
@@ -156,24 +148,6 @@ fn post_edit_hook_beside_a_flight_speaks_a_proven_recovery_once() {
     );
     vote(&f, &id, &tool(true), r, true);
     wait(|| status(&f, &id)["observation"]["running"].as_bool() == Some(false));
-    // The restored first-edit reassurance is independent of the recovery.
-    let reply = call(&f, &id, tool(false)).unwrap();
-    if let Reply::Answer {
-        report: Some(report),
-        answer: Answer::Context(text),
-        ..
-    } = &reply
-    {
-        let text = text.as_str().unwrap();
-        assert!(text.contains("Squeal saw your edit"), "{text}");
-        assert!(
-            !text.contains("FAIL -> PASS") && !text.contains("PASS -> FAIL"),
-            "{text}"
-        );
-        vote(&f, &id, &tool(false), report.clone(), true);
-    } else {
-        assert!(silent(Ok(reply)));
-    }
     assert!(silent(call(&f, &id, tool(false))));
 }
 

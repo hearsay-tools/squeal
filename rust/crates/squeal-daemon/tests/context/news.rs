@@ -90,42 +90,12 @@ fn put(tx: &Transaction<'_>, k: &str, v: Value) -> Result<()> {
 }
 #[test]
 fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
-    edit_lifecycle(false);
-}
-
-#[test]
-fn native_edit_lifecycle_resolves_from_fresh_results_without_rewriting_marks() {
-    edit_lifecycle(true);
-}
-
-fn edit_lifecycle(native: bool) {
-    lifecycle_owner(native, true);
-}
-
-#[test]
-fn another_sessions_edit_is_not_own_progress() {
-    lifecycle_owner(true, false);
-}
-
-fn lifecycle_owner(native: bool, wrote: bool) {
     let (tmp, s, _guard) = fixture();
     let e = env(tmp.path());
     let w = Writers::open(&s).unwrap();
     let pin = startup(&s, &w, &e);
-    let owner = pin.clone();
     let id = pin.key().identity().worktree_id.clone();
     write(&w, move |tx| {
-        if wrote {
-            let mut value = owner
-                .read(tx, Slot::Edits)?
-                .stored()
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .clone();
-            value.insert("write", array![0, Value::Null]);
-            put(tx, &format!("edits:{id}"), object! {"s\nmain"=>value})?;
-        }
         tx.execute(
             "INSERT INTO revisions VALUES(?,1,10,NULL,0,'watch','[{\"path\":\"x.ts\"}]')",
             [&id],
@@ -137,11 +107,7 @@ fn lifecycle_owner(native: bool, wrote: bool) {
         put(
             tx,
             &format!("rekeyed.{id}"),
-            if native {
-                object! {"app\0x"=>array![1,1],"native"=>array![Value::Null,1]}
-            } else {
-                object! {"app\0x"=>array![1,1]}
-            },
+            object! {"app\0x"=>array![1,1]},
         )?;
         put(
             tx,
@@ -197,24 +163,6 @@ fn lifecycle_owner(native: bool, wrote: bool) {
         .unwrap()
     };
     let first = read(50, false, Event::Tool);
-    if !wrote {
-        assert_eq!(first.news().saw_edit, None);
-        assert!(first.news().late.is_none());
-        let late = read(100_000, false, Event::Tool);
-        assert!(late.news().late.is_none());
-        assert!(late.news().own.is_none());
-        let id = pin.key().identity().worktree_id.clone();
-        write(&w, move |tx| {
-            tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
-            tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
-            Ok(())
-        });
-        let done = read(100_000, true, Event::Tool);
-        assert!(!done.news().caught_up);
-        assert_eq!(done.news().saw_edit, None);
-        w.close().unwrap();
-        return;
-    }
     assert_eq!(first.news().saw_edit, Some(1));
     assert!(first.news().late.is_none());
     assert!(write(&w, move |tx| apply(tx, &first.held)));
@@ -230,26 +178,14 @@ fn lifecycle_owner(native: bool, wrote: bool) {
     write(&w, move |tx| {
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
         tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
-        if !native {
-            put(
-                tx,
-                &format!("rekeyed.{id}"),
-                object! {"app\0x"=>array![Value::Null,1]},
-            )?;
-        }
-        Ok(())
+        put(
+            tx,
+            &format!("rekeyed.{id}"),
+            object! {"app\0x"=>array![Value::Null,1]},
+        )
     });
-    // Every silent boundary must leave the caught-up announcement owed.
-    // Applying its silent patches models the real hook's accepted no-output path.
-    for event in [Event::Prompt, Event::Stop, Event::Idle, Event::Peek] {
-        let quiet = read(54, true, event);
-        assert!(!quiet.speaks && quiet.held.is_empty());
-        assert!(
-            quiet.silent.is_empty(),
-            "a silent boundary cached an owed closure"
-        );
-        assert!(write(&w, move |tx| apply(tx, &quiet.silent)));
-    }
+    let quiet = read(54, true, Event::Prompt);
+    assert!(!quiet.speaks && quiet.held.is_empty() && quiet.silent.is_empty());
     let done = read(54, true, Event::Tool);
     assert!(done.news().caught_up);
     assert!(write(&w, move |tx| apply(tx, &done.held)));

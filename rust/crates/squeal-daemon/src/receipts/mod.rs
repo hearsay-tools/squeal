@@ -9,8 +9,6 @@ pub use private::{Private, PrivateError, Suspended};
 mod recovery;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use recovery::{Ordinary, Saved};
-#[cfg(feature = "daemon-allocator")]
-mod notes;
 mod reports;
 mod submission;
 mod waits;
@@ -78,8 +76,6 @@ struct Slot<E, P> {
     /// The last contact that its hook did not wait for (032-624).
     contact: Option<Ticket<bool>>,
     #[cfg(feature = "daemon-allocator")]
-    note: Option<Ticket<()>>,
-    #[cfg(feature = "daemon-allocator")]
     stop: Arc<Mutex<()>>,
 }
 
@@ -101,8 +97,6 @@ impl<E, P> Slot<E, P> {
             offered: false,
             vote: Weak::new(),
             contact: None,
-            #[cfg(feature = "daemon-allocator")]
-            note: None,
             #[cfg(feature = "daemon-allocator")]
             stop: Default::default(),
         }
@@ -218,8 +212,6 @@ impl<E, P> Authority<E, P> {
             offered: false,
             vote: Weak::new(),
             contact: None,
-            #[cfg(feature = "daemon-allocator")]
-            note: None,
             #[cfg(feature = "daemon-allocator")]
             stop: Default::default(),
         };
@@ -371,8 +363,8 @@ impl<E, P> Authority<E, P> {
         }
     }
 
-    /// Ends a silent contact, optionally caching a proof that consumes no news.
-    /// Nobody waits for it and the slot stays free. The store can
+    /// Ends a silent hook whose write changes nothing that a later call reads or
+    /// compares, so nobody waits for it and the slot stays free. The store can
     /// be held for longer than the time between two hooks: one such write is
     /// enough then. A full queue drops it, as the end of the daemon does.
     #[cfg(feature = "daemon-allocator")]

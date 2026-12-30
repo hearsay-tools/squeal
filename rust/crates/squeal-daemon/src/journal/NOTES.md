@@ -224,16 +224,3 @@ growth, after a delayed result and after a delayed inventory, before ack.
 It also covers rollback, unchanged keys, duplicate learning and an unrelated
 project. Process death belongs to 70. No D15 exception, platform claim
 beyond the local run or benchmark here.
-
-
-032-1176: after a complete inventory is acknowledged, `edits::Edits`
-publishes the engine's exact `EditMove` spans once for that revision, before
-the owner can answer a hook. It writes one bounded `rekeyed.<worktree>` row
-only with a registered consumer. Results do not rewrite it. A native marker
-tells the context reader to resolve its open spans from fresh current-key
-evidence, including confirmation/re-run results and terminal UNKNOWN. Old
-rows retain their legacy interpretation. The small per-consumer edit-progress
-cache binds its deadline to the engine incarnation, revision and existing
-resolution sequence, so a silent hook does not decode the file map again.
-Cache marks consume no news or edit cursor. Attribution-only writes are
-`Settlement`, preserving the writer's verified membership mirror.
