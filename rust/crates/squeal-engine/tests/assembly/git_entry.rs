@@ -82,22 +82,7 @@ fn also_with_node_test() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn also_with_jest() {
-    let home = Scratch::new("pointer-kit");
-    let install =
-        "import {installJest} from './test/helpers/jest-env.ts'; console.log(installJest(30));";
-    let kit = Path::new(&cancel::fixture(&home, install)).join("node_modules/jest");
-    let t = Scratch::new("pointer-jest");
-    project(&t, "", &[], &[], "");
-    let to = t.0.join("repo/node_modules/jest");
-    std::os::unix::fs::symlink(kit.canonicalize().unwrap(), to).unwrap();
-    t.write("squeal.config.json", r#"{"jest":[{"name":"kit","config":"jest.config.cjs"}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
-    t.write(
-        "jest.config.cjs",
-        "module.exports={testEnvironment:'node',testMatch:['<rootDir>/a.test.cjs']};",
-    );
-    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
-    spec(&t, "a.test.cjs", READS);
-    git(&t, &["add", "-A"]);
+    let (_home, t) = with_jest("pointer", READS);
     link(&t);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     saves(&mut e);
@@ -108,6 +93,27 @@ fn also_with_jest() {
     saves(&mut e);
     assert_ne!(e.status().files[0].key, key);
     e.shutdown().unwrap();
+}
+
+/// The folder of the package, and a project with one test file.
+pub(super) fn with_jest(name: &str, body: &str) -> (Scratch, Scratch) {
+    let home = Scratch::new(&format!("{name}-kit"));
+    let install =
+        "import {installJest} from './test/helpers/jest-env.ts'; console.log(installJest(30));";
+    let kit = Path::new(&cancel::fixture(&home, install)).join("node_modules/jest");
+    let t = Scratch::new(&format!("{name}-jest"));
+    project(&t, "", &[], &[], "");
+    let to = t.0.join("repo/node_modules/jest");
+    std::os::unix::fs::symlink(kit.canonicalize().unwrap(), to).unwrap();
+    t.write("squeal.config.json", r#"{"jest":[{"name":"kit","config":"jest.config.cjs"}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    t.write(
+        "jest.config.cjs",
+        "module.exports={testEnvironment:'node',testMatch:['<rootDir>/a.test.cjs']};",
+    );
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    spec(&t, "a.test.cjs", body);
+    git(&t, &["add", "-A"]);
+    (home, t)
 }
 
 /// It must say the same from the start of the run to the end. Also a change that is taken back counts.
