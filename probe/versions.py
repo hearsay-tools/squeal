@@ -85,7 +85,7 @@ export default {test:{cache:false,projects:[
         miss=[k for k in want if got.get(k,(0,))[0]!='current']
         if miss: fault(why,v,f'w{t}','NO VERDICT for',miss,'exit',p.returncode,json.dumps(sel.get('wait',{}))[:500],err[-300:])
         exp=0 if all(want.values()) else 1
-        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp)
+        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp); print('DETAIL',json.dumps({k:x for k,x in sel.items() if k!='selection'})[:1800],'SEL',json.dumps({k:x for k,x in sel['selection'].items() if k!='testFiles'})[:600],err[-500:],flush=True)
         compared+=len(got); say(why,v,f'w{t}','exit',p.returncode,f'{len(got)} results in {time.monotonic()-s:.1f}s')
     def pids(self):
         for d in os.scandir('/proc'):
@@ -121,8 +121,9 @@ export default {test:{cache:false,projects:[
         except sp.TimeoutExpired: fault('hook',event,'hung'); return ''
         return p.stdout+p.stderr
     def look(self,v,t): return self.hook(v,t,'PostToolBatch',tool_calls=[dict(tool_name='Read',tool_use_id=str(uuid.uuid4()),tool_input=dict(file_path=str(self.trees[t]/'src/m0.mjs')))])
-    def hear(self,v,t,what,name,why,most=60):
-        s=time.monotonic(); all_=''
+    def hear(self,v,t,what,name,why,most=60,first=''):
+        s=time.monotonic(); all_=first
+        if what in first and name in first: return say(why,f'w{t}',what,name,'told with the prompt')
         while time.monotonic()-s<most:
             text=self.look(v,t); all_+=text
             if what in text and name in text: return say(why,f'w{t}',what,name,f'told after {time.monotonic()-s:.1f}s')
@@ -145,7 +146,7 @@ def switches(name,order,how):
         w.leave(v,how)
         w.m(0,2,3 if i%2==0 else 8)              # nobody watches
         if i%2: w.m(0,4,2)
-        v=nxt; begin(w,v)
+        v=nxt; b0=time.monotonic(); begin(w,v); say('started',v,f'in {time.monotonic()-b0:.1f}s')
         ps=[w.ask(v,t,*sorted({n for _,n in w.truth(t)})) for t in (0,1)]
         for t in (0,1): w.judge(v,t,f'{order[i]}->{v} {how}',p=ps[t],names=sorted({n for _,n in w.truth(t)}))
         w.m(0,6,3 if i%2==0 else 2); w.judge(v,0,f'{v} next edit')
@@ -193,8 +194,8 @@ def sibling(v):
         if i%2: w.hook(v,1,'Stop',stop_hook_active=False)
         w.hook(v,0,'UserPromptSubmit',prompt='go on'); w.m(0,(k+1)%8 if (k+1)%8>2 else 3,5)
         broken=(k+1)%8 if (k+1)%8>2 else 3
-        w.hear(v,0,'FAIL',f'p{broken}.test',f'sibling {i}'); w.hook(v,1,'UserPromptSubmit',prompt='x'); w.hear(v,1,'FAIL',f'p{k}.test',f'sibling {i} commit')
-        w.git(0,'add','-A'); w.git(0,'commit','-qm','mine'); w.hook(v,1,'UserPromptSubmit',prompt='y'); w.m(0,broken,2); w.hear(v,0,'PASS',f'p{broken}.test',f'sibling {i} repair')
+        w.hear(v,0,'FAIL',f'p{broken}.test',f'sibling {i}'); said=w.hook(v,1,'UserPromptSubmit',prompt='x'); print('PROMPT w1',said[:500]); w.hear(v,1,'FAIL',f'p{k}.test',f'sibling {i} commit',first=said)
+        w.git(0,'add','-A'); w.git(0,'commit','-qm','mine'); print('PROMPT w1 y',w.hook(v,1,'UserPromptSubmit',prompt='y')[:300]); w.m(0,broken,2); w.hear(v,0,'PASS',f'p{broken}.test',f'sibling {i} repair')
         w.m(1,k,2); w.hear(v,1,'PASS',f'p{k}.test',f'sibling {i} commit repair')
         for t in (0,1): w.judge(v,t,f'sibling {i}')
     for t in (0,1): w.plain(t)
