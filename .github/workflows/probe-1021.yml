@@ -1,0 +1,83 @@
+{
+ "name": "Probe 1021 row 1252",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1021-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "CARGO_INCREMENTAL": "0",
+  "CARGO_TERM_COLOR": "never"
+ },
+ "jobs": {
+  "look": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 60,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target\n",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --test-threads=2 git_look::"
+    },
+    {
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "\nsrc=crates/squeal-engine/src\ntry() { # name, file, old, new, tests\n  python3 - \"$src/$2\" \"$3\" \"$4\" <<'P'\nimport sys\nf,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1,(f,a,s.count(a)); open(f,'w').write(s.replace(a,b))\nP\n  if $5 > \"$RUNNER_TEMP/out\" 2>&1; then echo \"MUTANT $1: GREEN\"; else echo \"MUTANT $1: red\"; fi\n  grep -E \"^test |^error|panicked|left:|right:|test result|^linked\" \"$RUNNER_TEMP/out\" | head -40\n  git checkout -q -- crates\n}\nA=\"cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 a_tool_that_reads_the_repository_is a_pass_from_a_machine_answers\"\nU=\"cargo test --locked -p squeal-engine --lib a_key_takes_the_git_kind\"\ntry \"1 our settings count there too\" outcomes/selection.rs 'let own = if there { plain } else { own.here.as_deref() };' 'let own = if there && own.here.as_deref() != Some(&*said(row, \"configs\").next().unwrap_or(\"\")) { plain } else { own.here.as_deref() };' \"$A\"\ntry \"2 one key for both places\" keying/reads.rs 'self.elsewhere\n            && match p' 'self.elsewhere && false\n            && match p' \"$A\"\ntry \"2 kind\" keying/reads.rs 'GIT_ENTRY_PATH => self.git == Some(false)' 'GIT_ENTRY_PATH => false' \"$A\"\ntry \"2 head\" keying/reads.rs 'GIT_HEAD_PATH => !self.head.pointer.is_empty()' 'GIT_HEAD_PATH => false' \"$U\"\ntry \"2 config\" keying/reads.rs 'GIT_CONFIG_PATH => true' 'GIT_CONFIG_PATH => false' \"$A\"\ntry \"2 commit\" keying/reads.rs 'is_some_and(|c| !c.loose),\n                _' 'is_some_and(|c| !c.loose && c.id.is_empty()),\n                _' \"$A\"\n"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo clippy --locked -p squeal-engine --all-targets -- -D warnings"
+    }
+   ]
+  }
+ }
+}
