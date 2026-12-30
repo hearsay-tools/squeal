@@ -1,0 +1,29 @@
+name: Probe fence
+on:
+  push:
+    branches: ["probe/late-fence*-1227"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fence:
+    name: ${{ matrix.code }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { code: [base, stable], n: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: hearsay-tools/squawk, ref: main, path: project }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-base, run-id: 52795630187, github-token: "${{ github.token }}" }
+      - run: |
+          mkdir "$RUNNER_TEMP/pkg"
+          if [ "${{ matrix.code }}" = stable ]; then git fetch -q --depth 1 origin tag squeal--v0.1.812; git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C "$RUNNER_TEMP/pkg"
+          else tar xzf base.tar.gz -C "$RUNNER_TEMP/pkg"; fi
+          mv project "$RUNNER_TEMP/project"; cd "$RUNNER_TEMP/project"; git rev-parse HEAD; cat squeal.config.json || true
+          corepack enable; corepack pnpm install --frozen-lockfile | tail -3
+          STORE="$(corepack pnpm store path)"; export STORE; cd -
+          python3 -uB test/probe/fence.py "${{ matrix.code }}" "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/project" 2>&1 | cut -c1-2500
