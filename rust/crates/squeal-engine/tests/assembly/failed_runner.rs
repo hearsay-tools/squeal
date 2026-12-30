@@ -343,3 +343,30 @@ fn settings_without_a_runner_are_a_failure_with_and_without_an_engine() {
     assert!(e.failed_runners().is_empty() && e.withheld().is_empty());
     e.shutdown().unwrap();
 }
+
+/// 032-1248: any other reason that ends each try is named too, once it has
+/// ended two. Before, status said for good that Squeal was still starting.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_reason_that_ends_two_listings_is_named_until_one_works() {
+    let t = Scratch::new("repeated");
+    super::scratch::git(&t, &["add", "-A"]);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let at = Instant::now();
+    drive(&mut e, at, |e| e.control().ready);
+    let index = t.0.join("repo/.git/index");
+    let good = fs::read(&index).unwrap();
+    fs::write(&index, "no index").unwrap();
+    e.reconcile();
+    drive(&mut e, at, |e| !e.failed_runners().is_empty());
+    let failed = e.failed_runners();
+    assert!(e.control().problem.unwrap().contains(&failed[0].reason));
+    assert!(e.withheld().covers("app"));
+    fs::write(&index, good).unwrap();
+    e.reconcile();
+    drive(&mut e, at, |e| {
+        e.control().ready && e.failed_runners().is_empty()
+    });
+    assert!(e.withheld().is_empty());
+    e.shutdown().unwrap();
+}

@@ -47,6 +47,7 @@ impl WorktreeEngine {
             Err(e) => {
                 let message = e.to_string();
                 self.note_unreadable(&e);
+                self.note_repeated(&message);
                 self.count_listing_failure();
                 self.loss(message.clone());
                 for f in self.flights.iter_mut() {

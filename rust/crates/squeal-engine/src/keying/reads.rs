@@ -4,7 +4,7 @@ use super::{
     FileKey, Index, ProjectKey, directory,
     index::ClosurePath,
     invalid,
-    names::{Each, Name, Names},
+    names::{Each, Name, Names, nameable},
     plan::{File, Plan, Project},
 };
 use crate::{
