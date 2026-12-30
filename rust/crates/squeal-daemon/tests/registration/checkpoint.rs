@@ -147,6 +147,43 @@ fn a_harmless_revision_before_the_completion_commits_moves_only_its_revision() {
     assert_eq!(rig.runs(), 2);
 }
 
+/// 032-1219: an edit in another worktree names its own readers alone while
+/// that one is proven, so the rows of a full run here must leave the proof.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_full_run_leaves_the_proof_of_another_worktree() {
+    use crate::writer::{Effect, Job, Priority};
+    let mut rig = Rig::completing(Repo::live(PASS, true));
+    let writer = rig.repo.writer.clone();
+    let holds = |id: &str| {
+        let read = Job::journal(id, Priority::Ledger, |_, yes| Ok((yes, Effect::Unchanged)));
+        Request::new(read).wait(&writer).unwrap()
+    };
+    let own = rig.owner.id.clone();
+    for id in ["other", &own] {
+        let listing = Job::journal(id, Priority::Reconcile, |_, _| Ok(((), Effect::Verified)));
+        Request::new(listing).wait(&writer).unwrap();
+    }
+    let Slot::Closing(active, _) = &mut rig.slot else {
+        panic!("not at its end");
+    };
+    active.id = "second".into();
+    let open = store::open(&rig.owner, active).unwrap();
+    open.wait(&writer).unwrap();
+    assert!(holds("other") && holds(&own), "begin");
+    let finish = store::finish(&own, active, "abandoned").unwrap();
+    assert!(finish.wait(&writer).unwrap());
+    assert!(holds("other") && holds(&own), "end");
+    let slots = super::super::host_slots::Slots::default().stop(&own);
+    Request::new(slots.unwrap()).wait(&writer).unwrap();
+    assert!(holds("other") && holds(&own), "slots");
+    // These change files of their own worktree.
+    super::super::claims::clear(&rig.owner.pool, &own).unwrap();
+    assert!(holds("other") && !holds(&own), "claims");
+    super::super::failed::record_ended(&rig.owner, &io::Error::other("ended")).unwrap();
+    assert!(holds("other"), "an owner without an engine");
+}
+
 /// A directory a covered test lists is in its key, so a scratch file there runs
 /// the test again before the checkpoint completes.
 #[test]

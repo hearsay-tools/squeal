@@ -21,7 +21,7 @@ use std::{
 
 use crate::common::git;
 pub struct Repo {
-    _writers: Writers,
+    pub writers: Writers,
     pub writer: Writer,
     pub scratch: Scratch,
     pub root: PathBuf,
@@ -80,12 +80,12 @@ impl Repo {
             writer: writers.writer(StoreKind::Main),
             scratch,
             root,
-            _writers: writers,
+            writers,
             _tmp: tmp,
         }
     }
     pub fn close(self) -> std::io::Result<()> {
-        self._writers.close()?;
+        self.writers.close()?;
         self._tmp.close()
     }
     pub fn linked(&self) -> PathBuf {
