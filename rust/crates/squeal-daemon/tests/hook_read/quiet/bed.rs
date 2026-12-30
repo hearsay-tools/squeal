@@ -487,6 +487,9 @@ fn a_completed_progress_proof_cannot_hide_an_owed_caught_up_line() {
     bed.answers = true;
     bed.revise("watch", &["src.js"]);
     bed.list(&mut Random::seeded(3), &FILES);
+    for path in FILES {
+        bed.runs(path, Outcome::Pass);
+    }
     let pin = bed.agents[0].consumer.clone();
     let revision = bed.revision;
     bed.r.write(move |tx| {

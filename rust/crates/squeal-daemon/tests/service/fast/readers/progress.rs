@@ -23,24 +23,31 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
                         origin: Origin::Start { source: None },
                     },
                 };
-                c.f.service
-                    .dispatch(
-                        Request::HookLifecycle {
-                            root: c.f.settings.root.clone(),
-                            hook,
-                        },
-                        end(),
-                    )
-                    .unwrap();
-                emit(
-                    session,
-                    agent,
+                let reply =
+                    c.f.service
+                        .dispatch(
+                            Request::HookLifecycle {
+                                root: c.f.settings.root.clone(),
+                                hook,
+                            },
+                            end(),
+                        )
+                        .unwrap();
+                let LifecycleReply::Opened(generation) = LifecycleReply::decode(&reply).unwrap()
+                else {
+                    panic!("expected registration");
+                };
+                let mut start = prepare(agent, Some(generation));
+                start.session = session.into();
+                c.event(
+                    &mut start,
                     if agent == "main" {
                         Event::Start { source: None }
                     } else {
                         Event::SubagentStart { source: None }
                     },
                 );
+                c.says(start);
             }
         }
         let before = |session, agent, tool: &str| {
@@ -66,6 +73,7 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
             )
         };
         let progress = |text: Option<String>| text.is_some_and(|s| s.contains("your edit"));
+        let saw = |text: Option<String>| text.is_some_and(|s| s.contains("Squeal saw your edit"));
         let edit = if who == Harness::Codex {
             "apply_patch"
         } else {
@@ -83,7 +91,8 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
         c.settled(false);
         for agent in ["main", "child"] {
             assert!(!progress(after("B", agent)));
-            assert!(progress(after("A", agent)), "writer {who:?} {agent}");
+            assert!(saw(after("A", agent)), "fresh writer {who:?} {agent}");
+            assert!(!saw(after("A", agent)), "saw is once per session");
         }
         // A non-writing shell command is nevertheless a possible writer.
         for agent in ["main", "child"] {
@@ -95,12 +104,13 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
         for session in ["A", "B"] {
             for agent in ["main", "child"] {
                 assert!(
-                    progress(after(session, agent)),
-                    "shell {who:?} {session} {agent}"
+                    saw(after(session, agent)) == (session == "B"),
+                    "only B is a fresh writer: {who:?} {session} {agent}"
                 );
             }
         }
-        // Both editors, including their subagents, own the next window.
+        // Both editors own the next window, but neither repeats the first
+        // edit's reassurance. On-time passes are otherwise silent (005 D6).
         for session in ["A", "B"] {
             for agent in ["main", "child"] {
                 before(session, agent, edit);
@@ -111,8 +121,8 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
         for session in ["A", "B"] {
             for agent in ["main", "child"] {
                 assert!(
-                    progress(after(session, agent)),
-                    "both {who:?} {session} {agent}"
+                    !saw(after(session, agent)),
+                    "both have already heard saw: {who:?} {session} {agent}"
                 );
             }
         }
@@ -124,7 +134,7 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
         c.settled(false);
         for agent in ["main", "child"] {
             assert!(!progress(after("B", agent)));
-            assert!(progress(after("A", agent)));
+            assert!(!saw(after("A", agent)));
         }
     }
 }
