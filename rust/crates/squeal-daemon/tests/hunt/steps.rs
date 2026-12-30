@@ -27,7 +27,7 @@ pub const STEPS: &[Step] = &[
     step("edit", 6, edit),
     step("build", 3, build),
     step("folder", 4, folder),
-    step("shadow", 3, shadow),
+    step(super::SHADOW, 3, shadow),
     step("commit", 3, commit),
     step("checkout", 2, checkout),
     step("new-file", 2, new_file),
@@ -158,6 +158,8 @@ fn foreign_writer(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     h.trees[at].save();
     let id = h.trees[at].id.clone();
     let db = h.repo.fault_db();
+    let files = world::truth(&h.root(at)).len();
+    h.trees[at].settle(files); // Or there can be no key to take.
     let rows: Vec<(String, String)> = {
         let sql = "SELECT path,key FROM test_file_keys WHERE worktree_id=? AND key IS NOT NULL";
         let mut q = db.prepare(sql).unwrap();

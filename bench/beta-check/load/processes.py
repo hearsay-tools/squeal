@@ -98,7 +98,7 @@ def read(path, base):
             ends.append((at, pid, x))
         elif letter == 'E':
             was, line = kind.get(pid), ' '.join(x)
-            if any(w.endswith('/home/ssh') for w in x[:3]):   # the stand-in for ssh: it and all below it are the other machine
+            if any(w.split('/')[-2:] == ['home', 'ssh'] for w in x[:3]):   # the stand-in for ssh: it and all below it are the other machine
                 if was == 'child':
                     starts.append((at, 'child', 'ssh', pid))
                 set_kind(at, pid, 'remote')

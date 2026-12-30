@@ -26,6 +26,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   works in real time, so a failure can need more than one run of its seed.
 - `steps`: how many steps for each seed. The first ones take each kind of step once.
 - `only`: kinds of steps, with commas, to stay near one change: `folder,shadow,restart`.
+- `shadow`: `true` also takes the step `shadow`, see the end of this page.
 - `faults`: `true` also builds three known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
@@ -64,12 +65,15 @@ the list in `.github/workflows/random-hunt.yml`. There are three:
 
 If a patch no longer applies, make it again from the code of today.
 
-## A known fault
+## The step that is off: row 032-1208
 
 A new name in an ignored folder that an import takes before its present one (`vx.mjs` beside
-`vx.js`) gives a wrong pass on `main` too: the key is taken away at once, and comes back with the next
-listing until the daemon starts again. The hunt counts it (`KNOWN FAULT seen`) and goes on. `KNOWN` in
-`mod.rs` is the one test that this is about. Take it out with the repair.
+`vx.js`) gives a wrong pass, in stable too: the key is taken away at once, and comes back with the next
+listing until the daemon starts again. The repair waits until after stable, so the hunt leaves out the
+step `shadow`. With `-f shadow=true`, or `only=shadow`, it takes the step, counts that fault
+(`ROW 032-1208 seen`) and goes on; a key that stays directly after the step is still found. Turn it on
+for a change to what a new name in a listed folder does. The repair of the row takes out `KNOWN` and
+`SHADOW` in `mod.rs`.
 
 ## What it does not cover
 

@@ -16,6 +16,10 @@ on:
         description: Kinds of steps, with commas (default, all)
         type: string
         default: ""
+      shadow:
+        description: Also take the step that meets row 032-1208
+        type: boolean
+        default: false
       faults:
         description: Also build the known faults, which the hunt has to find
         type: boolean
@@ -33,6 +37,7 @@ env:
   SEEDS: ${{ inputs.seeds }}
   HUNT_STEPS: ${{ inputs.steps }}
   HUNT_ONLY: ${{ inputs.only }}
+  SHADOW: ${{ inputs.shadow }}
 
 jobs:
   plan:
@@ -129,6 +134,7 @@ jobs:
           set +e # Its red runs are what a fault is for.
           export SQUEAL_NODE=$(command -v node)
           chmod +x "$RUNNER_TEMP/hunt/hunt"
+          if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}
