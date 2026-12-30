@@ -118,3 +118,13 @@ fn nothing_is_kept_of_a_snapshot_whose_later_commits_are_forgotten() {
     images.keep("w", 2, &base);
     assert!(images.seed("w", 4).is_none());
 }
+
+/// The clean-up of a quiet writer would drop what the decode is about to keep.
+#[test]
+fn a_decode_that_runs_is_waited_for_like_an_image() {
+    let images = Images::default();
+    let decoding = images.begin("w", 1).unwrap();
+    assert!(images.warm());
+    drop(decoding);
+    assert!(!images.warm(), "it failed");
+}
