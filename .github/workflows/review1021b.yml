@@ -1,0 +1,32 @@
+name: Review Git reads 1021b
+on:
+  push:
+    branches: ['probe/review-1021b-*']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [controls, settings, issued, rebase]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/checkout@v4
+      with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable, sparse-checkout: plugins/claude-code/dist, persist-credentials: false}
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits', run-id: 52838633178, github-token: '${{ github.token }}'}
+    - run: |
+        git -C stable rev-parse HEAD
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        python3 -I -u .github/probe/review1021.py ${{ matrix.part }}
