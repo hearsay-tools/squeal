@@ -29,6 +29,8 @@ struct Bed {
     guards: Vec<Guard>,
     touched: Touched,
     revision: i64,
+    /// Also first parts of a listing.
+    parts: bool,
     /// Files fetched, and files that whole reads would have.
     fetched: (usize, usize),
     /// The same of files counted.
@@ -103,6 +105,7 @@ impl Bed {
             guards: vec![],
             touched: ROOTS.map(|r| (r, None)).into(),
             revision: 1,
+            parts: false,
             fetched: (0, 0),
             counted: (0, 0),
             kept: 0,
@@ -133,7 +136,26 @@ impl Bed {
         assert!(matches!(done, Completion::Committed(())), "{done:?}");
     }
 
+    /// Its files alone have the new revision.
+    fn first_part(&mut self, r: &mut Random) {
+        self.revision += 1;
+        let (root, path, key) = (r.of(&ROOTS), r.of(&FILES), r.of(&["A", "B"]));
+        let revision = self.revision;
+        self.submit(root, move |tx| {
+            let row = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,?,?,NULL)";
+            tx.execute(row, rusqlite::params![root, path, key, revision])?;
+            let dirty = vec![TestFileRef::new("p", path)];
+            results::reclassify_files(tx, root, &[], &dirty)?;
+            let inventory = None;
+            Ok(Effect::Files { dirty, inventory })
+        });
+        self.touch(root, &[path]);
+    }
+
     fn commit(&mut self, r: &mut Random) {
+        if self.parts && r.below(8) == 0 {
+            return self.first_part(r);
+        }
         let root = r.of(&ROOTS);
         let path = r.of(&FILES);
         let file = TestFileRef::new("p", path);
@@ -303,6 +325,7 @@ impl Bed {
                 self.forget();
             }
             18.. => {
+                self.revision += 1;
                 let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
                 self.db.execute(sql, [root]).unwrap();
                 self.db
@@ -445,6 +468,7 @@ fn an_image_reads_as_the_store_after_any_commits() {
     for seed in 1..=30u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
+        bed.parts = true;
         for _ in 0..40 {
             for _ in 0..r.below(3) {
                 bed.commit(&mut r);
