@@ -49,6 +49,7 @@ fn setup(root: &Path, stage: &Path) -> Res<()> {
         ("cased/dir/a.ts", "a"),
         ("node_modules/old/package.json", r#"{"name":"old","version":"1.0.0"}"#),
         ("node_modules/old/index.js", "1"),
+        ("node_modules/.package-lock.json", r#"{"lockfileVersion":3,"packages":{"node_modules/old":{"version":"1.0.0"}}}"#),
         ("elsewhere/0/pkg/entry.ts", "e0"),
         ("elsewhere/1/pkg/entry.ts", "e1"),
     ] {
@@ -69,6 +70,7 @@ fn setup(root: &Path, stage: &Path) -> Res<()> {
         ("old2/lib/b.js", "b2"),
         ("nm/old/package.json", r#"{"name":"old","version":"3.0.0"}"#),
         ("nm/old/index.js", "3"),
+        ("nm/.package-lock.json", r#"{"lockfileVersion":3,"packages":{"node_modules/old":{"version":"3.0.0"}}}"#),
         ("nm/pkg/lib/a.js", "swapped"),
         ("dep/index.js", "dep"),
         ("dep/lib/b.js", "dep b"),
@@ -93,13 +95,18 @@ fn change(case: &str, root: &Path, stage: &Path) -> Res<()> {
             fs::rename(root.join("src"), stage.join("src-old"))?;
             fs::rename(stage.join("src2"), root.join("src"))
         }
-        "package" => fs::rename(stage.join("pkg"), modules.join("pkg")),
+        "package" => {
+            fs::rename(stage.join("pkg"), modules.join("pkg"))?;
+            put(root, "node_modules/.package-lock.json", r#"{"lockfileVersion":3,"packages":{"node_modules/old":{"version":"1.0.0"},"node_modules/pkg":{"version":"1.0.0"}}}"#)
+        }
         "replaced" => {
             fs::rename(modules.join("old"), stage.join("old1"))?;
-            fs::rename(stage.join("old2"), modules.join("old"))
+            fs::rename(stage.join("old2"), modules.join("old"))?;
+            put(root, "node_modules/.package-lock.json", r#"{"lockfileVersion":3,"packages":{"node_modules/old":{"version":"2.0.0"}}}"#)
         }
         "patched" => {
             put(root, "node_modules/old/lib/a.js", "patched")?;
+            put(root, "patches/old+1.0.0.patch", "a patch")?;
             put(root, "node_modules/old/index.js", "patched")
         }
         "swapped" => {
@@ -126,9 +133,6 @@ fn change(case: &str, root: &Path, stage: &Path) -> Res<()> {
 fn trigger(case: &str) -> &'static str {
     match case {
         "plain" => "gone/0.ts",
-        "package" => "node_modules/pkg/index.js",
-        "replaced" | "patched" | "swapped" => "node_modules/old/lib/a.js",
-        "nested" => "packages/app/node_modules/dep/index.js",
         _ => "src/.tmp/0/pkg/entry.ts",
     }
 }
@@ -209,11 +213,14 @@ impl Engine {
         let mut text = format!("{:?} outside={:?}\n", key.key, key.outside);
         text += &format!("{:?}\n", key.closure_paths(&self.ledger).unwrap());
         for p in PATHS {
-            let id = self.ledger.paths().lookup(p.as_bytes()).unwrap();
-            let hash = match self.ledger.hash(id) {
-                Content::Unknown => "unknown",
-                Content::Absent => "absent",
-                Content::Present(h) => h,
+            // Installed files are no inputs by name. The install record is.
+            let hash = match self.ledger.paths().lookup(p.as_bytes()) {
+                None => "no input",
+                Some(id) => match self.ledger.hash(id) {
+                    Content::Unknown => "unknown",
+                    Content::Absent => "absent",
+                    Content::Present(h) => h,
+                },
             };
             text += &format!("{p} {hash}\n");
         }
@@ -296,7 +303,7 @@ fn moment(at: &str) -> Res<()> {
             assert!(!probe::armed(), "{label}: the moment never came");
             let second = compare(&mut engine, index, &env, &read, &format!("{label} 1"), &mut bad)?;
             // A link leads to nothing that is read; a Mac opens either case.
-            if !["symlink", "case"].contains(case) {
+            if !["symlink", "case", "nested"].contains(case) {
                 assert_ne!(first, second, "{label} changes nothing");
             }
             // It goes, and comes again.

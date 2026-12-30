@@ -52,7 +52,7 @@ fn r1202_the_folder_returns_while_the_daemon_is_down() {
         cold.current();
         let fresh = key(&other, &cold).unwrap();
         println!("R1202 restart {n} moved={} same={}", before != warm, warm == fresh);
-        assert_eq!(before != warm, !names.is_empty(), "{names:?}");
+        assert_eq!(before != warm, n == 1, "{names:?}");
         assert_eq!(warm, fresh, "{names:?}");
         own.j.retire().unwrap();
         cold.j.retire().unwrap();

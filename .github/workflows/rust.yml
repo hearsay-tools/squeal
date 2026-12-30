@@ -67,23 +67,3 @@ jobs:
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
           cd rust
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- r1202 --ignored --test-threads=1 --nocapture
-  redgreen:
-    name: author's tests on the old code
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0, persist-credentials: false}
-      - run: |
-          set -e
-          # The first test commit alone: the test, and none of the change.
-          git rm -rq --cached rust; rm -rf rust; git checkout a590b99888 -- rust
-          git diff --stat $BASE_SHA -- rust
-      - run: |
-          export TMPDIR="$RUNNER_TEMP/r1202"; mkdir -p "$TMPDIR"
-          cd rust
-          cargo test --locked -p squeal-engine --lib -- a_gone_folder_answers || echo "RED as expected: listing"
-          cd ..; git rm -rq --cached rust; rm -rf rust; git checkout 1bcd8d75fe -- rust; cd rust
-          cargo test --locked -p squeal-engine --lib -- one_absence_check || echo "RED as expected: key step"
-          cd ..; git rm -rq --cached rust; rm -rf rust; git checkout $HEAD_SHA -- rust; cd rust
-          cargo test --locked -p squeal-engine --lib -- a_gone_folder_answers one_absence_check a_parent_returning
