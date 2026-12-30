@@ -23,7 +23,11 @@ export const VERSION = "0.2.0-beta.104";
 // With CALL it is a stable command running the installer (an updater).
 const HELD = `import { existsSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-const { LOADED, GO, CALL } = process.env;
+const { LOADED, GO, CALL, LOCK } = process.env;
+// The lock an idle waiter holds while it waits.
+const { DatabaseSync } = await import("node:sqlite");
+const db = LOCK && new DatabaseSync(LOCK);
+if (db) db.exec("BEGIN EXCLUSIVE");
 if (CALL) process.exit(spawnSync("sh", JSON.parse(CALL), { stdio: "inherit" }).status);
 if (LOADED) writeFileSync(LOADED, String(process.pid));
 for (const until = Date.now() + 60000; GO && !existsSync(GO) && Date.now() < until; )
@@ -133,6 +137,8 @@ export function fixture() {
       await new Promise((r) => setTimeout(r, 20));
     }
     return {
+      child,
+      exited,
       pid: child.pid as number,
       loaded,
       release: () => {

@@ -1725,8 +1725,9 @@ async function stopGroup(group,deadline) {
 // command that is already running keeps its old code and can write a store
 // after every file is switched. Its argv names the entry it runs from one of
 // the stable trees this switch replaces. That is evidence for a bounded
-// refusal, never for a signal. An entry this run found already native is not
-// stable; one it switches counts until the process exits.
+// refusal, never for a signal; idleWaiter() asks for more. An entry this run
+// found already native is not stable; one it switches counts until the process
+// exits.
 const stableTrees = new Set();
 if (stat(join(home,'rollback-pin'))) children(join(home,'rollback/0.1.812')).forEach(stableTree);
 const settled = new Set();
@@ -1823,6 +1824,37 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
+// 032-1170: every open 0.1 session of Claude Code keeps an idle waiter for up
+// to 59 minutes and starts a new one at each prompt and Stop, so a switch that
+// waits for them never comes. A waiter only reads the store and holds a lock
+// file that the system frees when it ends. Claude Code wakes a session on exit
+// code 2 alone, and the session's next prompt starts the native waiter. This
+// proves one: beside us, not in a container, Node on exactly our waiter.mjs,
+// with its lock open. The result names this one process, for a second look
+// just before the signal.
+function idleWaiter(pid,entry) {
+  try {
+    if (!entry.endsWith('/dist/waiter.mjs') || interpreter(pid)!=='node' || container(pid)!==undefined) return;
+    let args, opened, started;
+    if (linux) {
+      const status = text(`/proc/${pid}/stat`);
+      started = status.slice(status.lastIndexOf(')')+2).split(' ')[19];
+      args = text(`/proc/${pid}/cmdline`).split('\0').slice(0,-1);
+      if (args.at(-1)!==entry) return;
+      opened = fs.readdirSync(`/proc/${pid}/fd`).flatMap(fd=>{
+        try { return [fs.readlinkSync(`/proc/${pid}/fd/${fd}`)]; } catch { return []; }
+      });
+    } else {
+      started = command('ps','-p',String(pid),'-o','lstart=');
+      args = command('ps','-ww','-p',String(pid),'-o','args=');
+      if (!args.endsWith(' '+entry) || / (?:-[ep]|--eval|--print)[ =]/.test(args)) return;
+      opened = command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
+    }
+    const lock = opened.find(p=>/\/squeal\/locks\/waiter-[0-9a-f]{16}\.sqlite$/.test(p));
+    const file = fileAt(entry);
+    return started && lock && file && [started,lock,file.dev,file.ino].join(' ');
+  } catch {} // Not proven: it counts like any other process.
+}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code. A daemon holds
 // its container's runner host by a `docker exec` child that names the
@@ -1876,23 +1908,32 @@ function loaded(census=[]) {
     const name = entry.split('/').at(-1);
     const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
       name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
-    found.push({pid,line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
+    found.push({pid,entry,waiter:idleWaiter(pid,entry),line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
   }
   return found;
 }
-// Short stable hooks end within their 2 s harness timeout. A waiter or a
-// slow Stop can run for an hour: refuse with advice instead of waiting.
+// Short stable hooks end within their 2 s harness timeout. A slow Stop can
+// run for an hour: refuse with advice instead of waiting. The idle waiters end
+// last, once nothing else is in the way: a refusal then costs no session its
+// waiter. No daemon is left at that point, so a waiter that still had news has
+// printed it a few of its 250 ms looks later, and the others have none.
 async function drain(early,census) {
-  const end = Date.now()+5000;
+  const quiet = Date.now()+1000;
+  let end = Date.now()+5000, ending = false;
   for (;;) {
-    const found = loaded(census?.filter(p=>p.box===undefined));
+    const found = loaded(census?.filter(p=>p.box===undefined)).filter(f=>!(early && f.waiter));
     const more = early ? census.filter(p=>p.box!==undefined && alive(p.pid)) : await discover();
     for (const p of more) if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push(listed(p));
     if (!found.length) return;
+    const idle = !early && Date.now()>=quiet && found.every(f=>f.waiter);
+    if (idle && !ending) { ending = true; end = Date.now()+5000; }
     check(Date.now()<end,'Squeal 0.1 processes are still running and could write after the switch:\n  '+
       found.map(f=>f.line).join('\n  ')+'\nEnd those sessions or let them finish, then retry. Squeal does not stop them. '+
       (found.some(f=>/ in (?:another )?container /.test(f.line)) ? 'For a daemon in a container, run `squeal stop` there. ' : '')+
       (early ? 'Nothing changed.' : 'The previous installation was restored.'));
+    if (idle) for (const {pid,entry,waiter} of found) if (idleWaiter(pid,entry)===waiter) {
+      try { process.kill(pid,'SIGTERM'); } catch (e) { if (e.code!=='ESRCH') throw e; }
+    }
     await new Promise(resolve=>setTimeout(resolve,100));
   }
 }
@@ -3160,6 +3201,9 @@ main() {
   esac
   case "$*" in
   "$COMPLETE") install ;;
+  # Only the repair of an interrupted switch. The plugin's own start uses it,
+  # and then looks again at which version the user had chosen.
+  "--recover $COMPLETE") native "$@" ;;
   "--uninstall $COMPLETE")
     if [ -f "$NATIVE_HOME/previous.json" ] ||
        { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"
