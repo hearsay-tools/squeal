@@ -3,13 +3,37 @@
 //! held, so only one shared-module edit's publication is counted.
 use crate::registration::faults::fixture::journal as fixture;
 use fixture::*;
-#[path = "../journal/cost.rs"]
-mod cost;
 use squeal_daemon::{
     journal::queue::Request,
     writer::{Effect, Job, Priority},
 };
-use std::{fs, time::Instant};
+use std::{
+    fs, thread,
+    time::{Duration, Instant},
+};
+
+/// A partial page is not the measured edit. Advance through its final ACK.
+fn publication(journal: &mut squeal_daemon::journal::Journal, after: Option<i64>) {
+    let began = Instant::now();
+    loop {
+        assert!(began.elapsed() < Duration::from_secs(120));
+        if journal.engine().pending().is_none() {
+            journal.sync_shared().unwrap();
+        }
+        journal.engine_mut().step(1, 1000).unwrap();
+        assert!(journal.engine().control().problem.is_none());
+        journal.poll(1000).unwrap();
+        let c = journal.engine().control();
+        if c.ready
+            && !journal.engine().partial_inventory()
+            && journal.engine().pending().is_none()
+            && after.is_none_or(|rev| c.revision > rev)
+        {
+            return;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
 
 fn audit(repo: &Repo) {
     let job = Job::journal("audit", Priority::Ledger, |tx, _| {
@@ -92,7 +116,7 @@ fn ten_attended_edits_of_2600_files() {
     }
     let mut journal = repo.start("cost");
     journal.engine_mut().hold_until(Some(u64::MAX));
-    cost::publication(&repo, &mut journal, "unattended startup");
+    publication(&mut journal, None);
     let id = journal.engine().worktree().to_owned();
     let job = Job::journal("session", Priority::Ledger, move |tx, _| {
         tx.execute(
@@ -115,9 +139,10 @@ fn ten_attended_edits_of_2600_files() {
             format!("export const value = {edit};"),
         )
         .unwrap();
+        let before = journal.engine().control().revision;
         journal.engine_mut().reconcile();
         let began = Instant::now();
-        cost::publication(&repo, &mut journal, "shared module edit");
+        publication(&mut journal, Some(before));
         report(&repo, edit, began);
     }
     journal.retire().unwrap();

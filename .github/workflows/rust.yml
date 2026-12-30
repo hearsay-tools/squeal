@@ -35,6 +35,7 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
       - name: Format and narrow checks
         run: |
+          export RUST_BACKTRACE=1
           cd rust
           cargo fmt --check
           cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
@@ -42,6 +43,7 @@ jobs:
         if: always()
         run: |
           set +e
+          export RUST_BACKTRACE=1
           mkdir -p "$RUNNER_TEMP/late"
           export TMPDIR="$RUNNER_TEMP/late"
           export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
@@ -106,7 +108,6 @@ jobs:
           git restore --source=cd67d09146002c60db4092edb2645aa9b73f8d60 -- rust
           cp "$RUNNER_TEMP/late/cost1176.rs" rust/crates/squeal-daemon/tests/registration/cost1176.rs
           cp "$RUNNER_TEMP/late/drive.rs" rust/crates/squeal-daemon/src/registration/drive.rs
-          sed -i 's/^fn publication(/pub(super) fn publication(/' rust/crates/squeal-daemon/tests/journal/cost.rs
           set +e
           (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib registration::drive::cost1176::ten_attended -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-beta.log" 2>&1
           beta=$?

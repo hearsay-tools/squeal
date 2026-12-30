@@ -66,10 +66,13 @@ try:
      return found
     owners=daemon_pids()
     def daemon_cpu():
+     # Process totals retain CPU from retired worker threads. /task schedstat
+     # races a thread exit and loses retired-thread CPU from the difference.
      total=0
      for proc in owners:
-      for task in (proc/'task').iterdir():total+=int((task/'schedstat').read_text().split()[0])
-     return total/1e6
+      fields=(proc/'stat').read_text().rsplit(')',1)[1].split()
+      total+=int(fields[11])+int(fields[12])
+     return total*1000/os.sysconf('SC_CLK_TCK')
     before=resource.getrusage(resource.RUSAGE_CHILDREN);dc=daemon_cpu();start=time.monotonic()
     for _ in range(10):
      r=hook('post-tool-batch','PostToolBatch');assert not r.stdout.strip(),(side,'not silent',r.stdout)
