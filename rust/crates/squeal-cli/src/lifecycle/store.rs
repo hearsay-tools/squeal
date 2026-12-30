@@ -78,6 +78,26 @@ pub(super) fn free(repo: &Repo) -> Result<bool> {
         Err(e) => Err(e),
     }
 }
+
+fn version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA user_version", [], |r| r.get(0))
+}
+
+fn made(db: &Connection, path: &Path, mut found: i64) -> Result<bool> {
+    if found == 0 {
+        if squeal_store::unmade(db, path)? {
+            return Ok(false);
+        }
+        // The daemon may have committed the tables and version together
+        // since our first read. A table alone still proves no version.
+        found = version(db)?;
+    }
+    if found != squeal_store::SCHEMA_VERSION {
+        return Err(format!("unsupported store version {found}").into());
+    }
+    Ok(true)
+}
+
 impl Repo {
     pub(super) fn db(&self) -> Result<Option<Connection>> {
         self.db_within(Duration::from_secs(10))
@@ -88,14 +108,8 @@ impl Repo {
             return Ok(None);
         }
         let db = open(&path, false, busy)?;
-        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version == 0 && squeal_store::unmade(&db, &path)? {
-            return Ok(None);
-        }
-        if version != 1 {
-            return Err(format!("unsupported store version {version}").into());
-        }
-        Ok(Some(db))
+        let found = version(&db)?;
+        Ok(made(&db, &path, found)?.then_some(db))
     }
     /// How many files the copy of the stable release's results has looked at.
     /// `None`: there is nothing left to copy, or the store does not say.
@@ -322,4 +336,23 @@ fn a_journal_that_vanishes_in_every_look_is_absent_but_what_replaced_it_must_be_
     assert_eq!(replay(&next), (false, 3), "a symlink");
     // A name that never comes to rest is refused after a fixed number of looks.
     assert_eq!(replay(&|n| at(n)), (false, 5));
+}
+
+#[cfg(test)]
+#[test]
+fn creation_between_the_version_and_table_reads_is_not_a_version_zero_store() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().canonicalize()?.join("store.sqlite");
+    let writer = Connection::open(&path)?;
+    writer.execute_batch("PRAGMA journal_mode=WAL")?;
+    let reader = open(&path, false, Duration::ZERO)?;
+    let first = version(&reader)?;
+    assert_eq!(first, 0);
+    assert!(!made(&reader, &path, first)?);
+    writer.execute_batch("BEGIN; CREATE TABLE meta(key, value); PRAGMA user_version=1; COMMIT")?;
+    assert!(made(&reader, &path, first)?);
+    writer.execute_batch("PRAGMA user_version=0")?;
+    let err = made(&reader, &path, version(&reader)?).unwrap_err();
+    assert_eq!(err.to_string(), "unsupported store version 0");
+    Ok(())
 }
