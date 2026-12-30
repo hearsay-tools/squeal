@@ -1,0 +1,182 @@
+name: Review scan 1227
+on:
+  push:
+    branches: ['probe/review-1227b1-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  probe:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [candidate, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.case == 'base' && 'd317669293c3e0690809a51297fe9cada6caa08b' || '34eed37c651e54331b3839dd8e7143a5ef55ca6c' }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code --stat
+      - working-directory: rust
+        env:
+          WHICH: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/target/tmp"
+          mkdir -p "$TMPDIR"
+          export SQUEAL_NODE=$(command -v node)
+          rustup toolchain install
+          cat >> crates/squeal-engine/tests/assembly/listing_edits.rs <<'RUST'
+          
+          #[cfg(test)]
+          mod review_1227 {
+          use super::*;
+          use crate::discovery::{install,busy::now};
+          use std::{collections::BTreeMap,path::Path,os::unix::fs::symlink};
+          const TARGET:&str="a.test.ts";
+          const HOLD:&str="z.test.ts";
+          const GOOD:&str="export default 1;";
+          const BAD:&str="export default 2;";
+          const CONFIG:&str="export default {resolve:{tsconfigPaths:true},test:{cache:false,include:['*.test.ts'],maxWorkers:2}}";
+          fn alias_config(dest:&str)->String{ format!("export default {{resolve:{{alias:{{'~n':new URL('./{dest}.ts',import.meta.url).pathname}}}},test:{{cache:false,include:['*.test.ts'],maxWorkers:2}}}}") }
+          fn ts(dest:&str)->String { format!(r#"{{"compilerOptions":{{"paths":{{"~n":["./{dest}.ts"]}}}}}}"#) }
+          fn pkg(dest:&str)->String { format!(r##"{{"type":"module","imports":{{"#n":"./{dest}.ts"}}}}"##) }
+          fn git(t:&Scratch, args:&[&str]) { let o = Command::new("git").args(["-c","user.name=test","-c","user.email=test@example.com"]).args(args).current_dir(t.0.join("repo")).output().unwrap(); assert!(o.status.success(),"{o:?}"); }
+          fn setup(t:&Scratch,case:&str){
+              install(t);
+              t.write("squeal.config.json",r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+              t.write("vitest.config.mjs",CONFIG);
+              t.write("good.ts", GOOD);t.write("bad.ts",BAD);t.write("tick.ts",GOOD);
+              let repo=t.0.join("repo");
+              fs::create_dir(repo.join("pkg")).unwrap();
+              let from=match case {
+                  "unlisted"|"listed"|"ignored_dir"=>{
+                  t.write(".gitignore", if case=="ignored_dir" {"node_modules/\npkg/\n"} else {"node_modules/\n*.mjs.gen\npkg/choice.mjs\n"});
+                  t.write("pkg/choice.js",GOOD); "./pkg/choice"
+              },
+              "extension"|"branch"=>{t.write("choice.js",GOOD); "./choice"},
+                  "double"=>{t.write("choice.ts",GOOD);"./choice"},
+                  "index"=>{t.write("pkg/index.js",GOOD);"./pkg"},
+                  "delete"=>{t.write("choice.mjs",GOOD);t.write("choice.js",BAD);"./choice"},
+                  "rename"=>{t.write("pkg/index.js",GOOD);fs::create_dir(repo.join("replacement")).unwrap();t.write("replacement/index.js",BAD);"./pkg"},
+                  "new_manifest"|"manifest"=>{t.write("package.json",&pkg("good"));t.write("pkg/bad.ts",BAD);t.write("pkg/good.ts",GOOD); if case=="manifest" {t.write("pkg/package.json",&pkg("good"));} t.write("pkg/read.ts","export {default} from '#n';");"./pkg/read"},
+                  "tsconfig"=>{t.write("tsconfig.json",&ts("good"));"~n"},
+                  "alias"=>{t.write("vitest.config.mjs",&alias_config("good"));"~n"},
+                  "link"=>{symlink("good.ts",repo.join("turn.ts")).unwrap();"./turn.ts"},
+                  "missing"=>"./late.ts",
+                  "glob"=>{t.write("pkg/one.ts",GOOD);t.write("all.ts","export default Object.keys(import.meta.glob('./pkg/*.ts',{eager:true})).length;");"./all"},
+                  _=>panic!()
+              };
+              t.write(TARGET,&format!("import {{it,expect}} from 'vitest';import n from '{from}';it('resolution',()=>expect(n).toBe(1));"));
+              t.write(HOLD,"import {it} from 'vitest';it('tail',()=>{});");
+              t.write("control.test.ts","import {it} from 'vitest';import './n.mjs';it('control',()=>{});");
+              if matches!(case,"listed"|"ignored_dir"){t.write("control.test.ts","import {it} from 'vitest';import fs from 'node:fs';it('reader',()=>{fs.readdirSync('pkg')});");}
+              git(t,&["add","-A"]);git(t,&["commit","-qm","before"]);
+              if case=="branch" {git(t,&["switch","-qc","other"]);t.write("choice.mjs",BAD);git(t,&["add","choice.mjs"]);git(t,&["commit","-qm","shadow"]);git(t,&["switch","-q","-"]);}
+          }
+          fn change(t:&Scratch,case:&str){ let r=t.0.join("repo"); match case{
+              "listed"|"unlisted"|"ignored_dir"=>{t.write("pkg/choice.mjs",BAD); t.write("tick.ts","export default 4;");},
+              "extension"|"double"=>t.write("choice.mjs",BAD),
+              "index"=>t.write("pkg/index.mjs",BAD),
+              "delete"=>fs::remove_file(r.join("choice.mjs")).unwrap(),
+              "rename"=>{fs::rename(r.join("pkg"),r.join("old")).unwrap();fs::rename(r.join("replacement"),r.join("pkg")).unwrap();},
+              "manifest"|"new_manifest"=>t.write("pkg/package.json",&pkg("bad")),
+              "tsconfig"=>t.write("tsconfig.json",&ts("bad")),
+              "alias"=>t.write("vitest.config.mjs",&alias_config("bad")),
+              "link"=>{symlink("bad.ts",r.join("temp-link")).unwrap();fs::rename(r.join("temp-link"),r.join("turn.ts")).unwrap();},
+              "missing"=>t.write("late.ts",GOOD),
+              "glob"=>t.write("pkg/two.ts",GOOD),
+              "branch"=>git(t,&["switch","-q","other"]),
+              _=>panic!()
+          } }
+          type Map<T>=BTreeMap<String,T>;
+          fn plain(t:&Scratch)->Map<bool>{
+              let file=t.0.join("plain.json");
+              let o=Command::new(std::env::var_os("SQUEAL_NODE").unwrap()).args(["node_modules/vitest/vitest.mjs","run","--reporter=json"]).arg(format!("--outputFile={}",file.display())).current_dir(t.0.join("repo")).output().unwrap();
+              let s=fs::read_to_string(file).unwrap_or_else(|_|panic!("{o:?}"));let json=squeal_json::parse(&s).unwrap();
+              json["testResults"].as_array().unwrap().iter().map(|one|{let n=Path::new(one["name"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_owned();(n,one["status"].as_str()==Some("passed"))}).collect()
+          }
+          #[derive(Default,Debug)]
+          struct Probe{walks:Map<Vec<String>>,ran:Vec<String>}
+          impl Probe {
+          fn until(&mut self, e:&mut WorktreeEngine, mut done:impl FnMut(&WorktreeEngine)->bool){
+              let start=Instant::now();loop{
+                  e.step(now(),1000+now() as i64).unwrap();
+                  if let Some((tok,w))=e.pending(){
+                      match w {
+                          Write::Inventory(i)=>{self.walks.clear();for f in e.inventory_files(){let k=i.get(e.ledger(),&f).unwrap();let mut p=k.closure_paths(e.ledger()).unwrap();p.sort();self.walks.insert(f.path,p);}},
+                          Write::Results(r)=>self.ran.extend(r.files.iter().filter(|f| f.decision==Decision::Accepted).map(|f|f.file.path.clone())),
+                          _=>()
+                      }
+                      e.ack(tok).unwrap();
+                  }
+                  assert!(e.control().problem.is_none()&&start.elapsed().as_secs()<30,"wait failed: {:?} {self:?}",e.status());
+                  if done(e){break} std::thread::sleep(Duration::from_millis(5));
+              }
+          }
+          fn rest(&mut self,e:&mut WorktreeEngine){self.until(e,|e|{let s=e.status(); s.ready && !s.running && s.files.len()==3 && s.files.iter().all(|f|f.current)});}
+          fn interrupt(&mut self,t:&Scratch,e:&mut WorktreeEngine,edit:impl FnOnce(),expect:bool){
+              let n=asked(t,HOLD);let count=asked(t,TARGET);let before=e.status().revision;
+              edit();e.reconcile();self.until(e,|e|e.status().revision>before);
+              self.until(e,|_|asked(t,HOLD)>n && (!expect||asked(t,TARGET)>count));
+              let start=Instant::now();self.until(e,|_|start.elapsed()>Duration::from_millis(180));
+              assert!(!e.status().ready,"not held");
+          }
+          }
+          fn keys(e:&WorktreeEngine)->Map<String>{e.status().files.into_iter().map(|f|(f.file.path,f.key)).collect()}
+          fn verdicts(e:&WorktreeEngine)->Map<bool>{e.status().files.into_iter().map(|f|{let k=f.known.unwrap();assert!(!k.states.is_empty() && f.current);(f.file.path,k.states.iter().all(|s|s.outcome==Outcome::Pass))}).collect()}
+          fn asked(t:&Scratch,p:&str)->usize{read(t,"questions").lines().filter(|s|s.starts_with("closure ")&&s.contains(p)).count()}
+          fn check(case:&str){
+              let t=Scratch::new(case);setup(&t,case);let mut r=reg(&t,99);
+              let bundle=squeal_json::Value::from(r.cli.to_str().unwrap());let prefix=squeal_json::Value::from(squeal_wire::MARKER);
+              r.cli=t.0.join("wrap.mjs");fs::write(&r.cli,format!("const bundle={bundle}, prefix={prefix};\n{HOST}")).unwrap();
+              fs::write(t.0.join("hold"),"").unwrap();
+              let mut hot=WorktreeEngine::start(r,Seed::default(),0).unwrap();let mut a=Probe::default();a.rest(&mut hot);
+              let first=keys(&hot);let start=verdicts(&hot);assert_eq!(start[TARGET],case!="missing","baseline {case}");
+              a.ran.clear(); fs::write(t.0.join("hold"),HOLD).unwrap();fs::write(t.0.join("questions"),"").unwrap();
+              a.interrupt(&t,&mut hot,||t.write(if case=="double"{"choice.js"}else{"fresh.ts"},GOOD),true);
+              let n=asked(&t,TARGET);
+          
+              let mid=asked(&t,TARGET);
+              a.interrupt(&t,&mut hot,||change(&t,case),false);
+              let after=asked(&t,TARGET);
+          
+              fs::write(t.0.join("hold"),"").unwrap();a.rest(&mut hot);
+              let last=asked(&t,TARGET); let here=keys(&hot);let v=verdicts(&hot);hot.shutdown().unwrap();
+              let mut cold=WorktreeEngine::start(reg(&t,99),Seed::default(),0).unwrap();let mut b=Probe::default();b.rest(&mut cold);
+              let fresh=keys(&cold);let cv=verdicts(&cold);cold.shutdown().unwrap();let truth=plain(&t);
+              let same=here==fresh;let paths=a.walks==b.walks;let reran=a.ran.iter().any(|f|f==TARGET);
+              eprintln!("REVIEW {case} reads={n}/{mid}/{after}/{last} keys={same} paths={paths} reran={reran} hot={} cold={} plain={} ran={:?}",v[TARGET],cv[TARGET],truth[TARGET],a.ran);
+              assert_eq!(truth[TARGET],case=="missing","plain fixture"); assert_eq!(truth,cv,"cold control");
+              if !same||!paths||!reran||truth!=v||first[TARGET]==fresh[TARGET]{eprintln!("DIFF {case} hot={here:?} cold={fresh:?} {a:?} {b:?} wire={}",read(&t,"questions"));panic!("REVIEW MISMATCH {case}");}
+          }
+          macro_rules! cases {($($case:ident),*)=>{$(#[test] fn $case(){check(stringify!($case));})*};}
+          cases!(listed,unlisted,ignored_dir);
+          }
+          RUST
+          test_probe() { cargo test --locked -p squeal-engine --test assembly "listing_edits::review_1227::$1" -- --test-threads=2 --nocapture; }
+          test_probe ''
