@@ -254,6 +254,35 @@ def lost(variant, cli, seed):
         say('LOSTS', variant, seed, 'tries', n, 'lost', bad)
     except Exception as e: say('LOSTS', variant, seed, 'ERROR', repr(e))
     finally: t.stop()
+STATIC = "export const v = 's0';\n"
+HANG = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); export const v = 's0';\n"
+def taken(variant, cli, kind, tries):
+    # An edit of a linted file, and a tool that cannot take it at once. At rest the file has the answer for its text.
+    g = random.Random(kind); t = Tree(f'{variant}-t-{kind}', cli, slow=100 if kind in ('busyflash', 'killflash') else 0); bad = unsettled = 0; most = 0; idle = 0
+    f, lib, base = t.root / 'src/f01.js', t.root / 'lib/static.mjs', t.root / 'base.json'
+    try:
+        t.start()
+        if not t.settle(60): say('TAKEN', variant, kind, 'NOT-SETTLED at the start'); return
+        for n in range(tries):
+            time.sleep(.5); calls = len(t.lints()); began = now()
+            if kind in ('hang7', 'hang14'): lib.write_text(HANG); f.write_text(src(f'{kind} {n}')); time.sleep(7 if kind == 'hang7' else 14); lib.write_text(STATIC)
+            if kind == 'throw': lib.write_text("throw new Error('no');\n"); f.write_text(src(f'{kind} {n}')); time.sleep(g.choice([.4, 1.5, 3])); lib.write_text(STATIC)
+            if kind == 'exit': lib.write_text('process.exit(3);\n'); f.write_text(src(f'{kind} {n}')); time.sleep(g.choice([.4, 1.5, 3])); lib.write_text(STATIC)
+            if kind == 'hangkill': lib.write_text(HANG); f.write_text(src(f'{kind} {n}')); time.sleep(g.uniform(.3, 7)); t.kill(); t.start(); time.sleep(g.uniform(0, 7)); lib.write_text(STATIC)
+            if kind == 'killflash':
+                f.write_text(src(f'{kind} {n}')); time.sleep(g.uniform(0, .5)); t.kill(); w = threading.Thread(target=t.start); w.start()
+                old = base.read_bytes(); time.sleep(g.uniform(0, .6)); base.write_text(BASECFG(False)); time.sleep(g.uniform(.01, .25)); base.write_bytes(old); w.join()
+            if kind == 'busyflash':
+                (t.root / 'src/f02.js').write_text(src(f'other {n}')); time.sleep(g.uniform(.1, .4)); f.write_text(src(f'{kind} {n}')); old = base.read_bytes(); time.sleep(g.uniform(0, .3)); base.write_text(BASECFG(False)); time.sleep(g.uniform(.01, .25)); base.write_bytes(old)
+            ok = t.settle(40); d = t.compare(t.root)
+            if d: time.sleep(10); d = t.compare(t.root)
+            c = [x for x in t.lints()[calls:] if 'src/f01.js' in x]; most = max(most, len(c)); rest = len(t.lints()); time.sleep(3); idle += len(t.lints()) - rest
+            if d or not ok:
+                bad += bool(d); unsettled += not ok; say('TAKEN', variant, kind, n, 'LOST' if ok or 'src/f01.js' in (d or '') and d['src/f01.js']['state'][0] == 'fail' else 'NOT-SETTLED', f'after {now() - began:.0f} s', 'calls with it', len(c), brief(d) if d else 'equal'); passes(t, variant, int((time.time() - (now() - began)) * 1000) - 100)
+                (t.root / '.oxlintrc.json').write_text(ROOTCFG(500 + n)); say('TAKEN', variant, kind, n, 'after another config', t.settle(60), 'equal' if not t.compare(t.root) else 'differs')
+        say('TAKENS', variant, kind, 'tries', tries, 'lost', bad, 'unsettled', unsettled, 'most calls of the edited file', most, 'calls while at rest', idle)
+    except Exception as e: say('TAKENS', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally: t.stop()
 # ---------------------------------------------------------------- random
 def series(variant, cli, seed, rounds):
     seed, _, copy = seed.partition(':'); seed = int(seed); variant += copy; g = random.Random(seed); t = Tree(f'{variant}-r{seed}', cli, slow=500, each=15, files=30, second=seed % 3 == 0); tally = {}; kept = 0
@@ -344,6 +373,7 @@ deps = work / 'deps'; deps.mkdir(parents=True)
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
 if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.environ['KINDS'].split(',') if os.environ.get('KINDS') else CASES) for v, c in variants]
 if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
+if mode == 'taken': todo = [lambda v=v, c=c, k=k, n=n: taken(v, c, k, n) for k, n in (('hang7', 6), ('hang14', 5), ('throw', 8), ('exit', 8), ('hangkill', 8), ('killflash', 25), ('busyflash', 40)) for v, c in variants]
 if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():

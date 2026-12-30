@@ -15,8 +15,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - {which: head, sha: 24e74de4ece38dedc8a2c148a610e78059eccdc0}
-          - {which: base, sha: 7752fe856fb59b945589302d9a7f031aa639ae2a}
+          - {which: fixed, sha: 18b58cf318445eaa2186e93777af2bcbd155b662}
+          - {which: under, sha: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -50,10 +50,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - {name: traced head, cmd: random, v: head, seeds: '6:a,6:b,6:c,6:d,6:e,6:f,6:g,6:h'}
-          - {name: traced base, cmd: random, v: base, seeds: '6:a,6:b,6:c,6:d,6:e,6:f,6:g,6:h'}
-          - {name: traced lost head, cmd: lost, v: head, seeds: '1,2,3,4'}
-          - {name: traced lost base, cmd: lost, v: base, seeds: '1,2,3,4'}
+          - {name: taken fixed, cmd: taken, v: fixed}
+          - {name: taken under, cmd: taken, v: under}
+          - {name: random fixed, cmd: random, v: fixed, seeds: '6:a,41,42,43'}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -61,7 +60,7 @@ jobs:
       - &built
         uses: actions/download-artifact@v4
         with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
-      - if: startsWith(matrix.name, 'traced')
+      - if: always()
         uses: actions/download-artifact@v4
         with: {name: 'traced-${{ matrix.v }}', path: '${{ runner.temp }}/out'}
       - &pnpm
@@ -74,12 +73,13 @@ jobs:
         env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
           set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
+          CANDIDATE=${{ matrix.v == 'fixed' && '18b58cf318445eaa2186e93777af2bcbd155b662' || '8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5' }}
           git fetch -q --depth=1 origin "$CANDIDATE" tag squeal--v0.1.812
           args=()
           for v in $V; do
             t="$TMPDIR/tree-$v"; mkdir -p "$t"
             if [ $v = stable ]; then git archive squeal--v0.1.812 plugins | tar -x -C "$t"; args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
-            mkdir -p "$t/rust/target/release"; git archive "$CANDIDATE" | tar -x -C "$t"; tar xzf "$RUNNER_TEMP/out/js.tgz" -C "$t" 2>/dev/null || tar xzf "$RUNNER_TEMP/out/plugins.tgz" -C "$t"
+            mkdir -p "$t/rust/target/release"; git archive "$CANDIDATE" | tar -x -C "$t"; (cd "$t" && pnpm install --frozen-lockfile >/dev/null && pnpm run build:plugin >/dev/null)
             install "$RUNNER_TEMP/out/$v" "$t/rust/target/release/squeal"; sha256sum "$t/rust/target/release/squeal"
             args+=("$v=[\"$t/rust/target/release/squeal\"]")
           done
