@@ -35,6 +35,8 @@ jobs:
           mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/tools" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool"
           cd "$w/tools"; echo '{"private":true}' >package.json
           pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
+          node node_modules/@anthropic-ai/claude-code/install.cjs
+          mkdir "$w/tmp"; export TMPDIR="$w/tmp"
           export PATH="$HOME/.local/bin:$w/bin:$PATH"
           for x in claude codex; do ln -s "$w/tools/node_modules/.bin/$x" "$w/bin/$x"; "$x" --version; done
           git config --global user.email probe@example.com; git config --global user.name probe; git config --global init.defaultBranch main
