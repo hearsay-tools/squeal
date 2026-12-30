@@ -26,12 +26,34 @@ fn preload() -> &'static str {
         .expect("oxlint preload end")
         .0
 }
+/// What was looked up but not read, at the end of the same module. No key names
+/// such a path. It only tells which edit the answers do not survive.
+const ASKED: &str = r#"
+const asked = new Set();
+for (const target of [fs, fs.promises])
+  for (const name of ["stat", "lstat", "exists", "access", "readlink", "realpath"].flatMap((n) => [n, n + "Sync"])) {
+    const look = target[name];
+    if (look === undefined) continue;
+    target[name] = function (...args) {
+      const path = own > 0 ? null : pathOf(args[0]);
+      if (path !== null) asked.add(path);
+      return look.apply(this, args);
+    };
+    // As `realpath.native` and what `promisify` takes for `exists`.
+    Object.defineProperties(target[name], Object.getOwnPropertyDescriptors(look));
+  }
+syncBuiltinESMExports();
+process.on("exit", () => {
+  if (out) original.writeFileSync(out + ".asked", JSON.stringify([...asked]));
+});
+"#;
 #[derive(Default)]
 pub(super) struct Process {
     pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
     pub observed: Option<Value>,
+    pub asked: Option<Value>,
     pub failure: Option<String>,
     pub timed_out: bool,
 }
@@ -75,7 +97,7 @@ impl OxlintOptions {
         }
         if let Some((package, format)) = observe {
             let module = dir.join("preload.mjs");
-            fs::write(&module, preload())?;
+            fs::write(&module, [preload(), ASKED].concat())?;
             options
                 .args
                 .splice(0..0, ["--import".into(), module.into()]);
@@ -125,13 +147,13 @@ impl OxlintOptions {
                 ..Default::default()
             });
         }
+        let json = |p: &Path| squeal_json::parse(&fs::read_to_string(p).ok()?).ok();
         Ok(Process {
             code: exit.code,
             stdout: read(&options.stdout)?,
             stderr: read(&options.stderr)?,
-            observed: fs::read_to_string(report)
-                .ok()
-                .and_then(|s| squeal_json::parse(&s).ok()),
+            asked: json(&dir.join("report.json.asked")),
+            observed: json(&report),
             failure,
             timed_out,
         })

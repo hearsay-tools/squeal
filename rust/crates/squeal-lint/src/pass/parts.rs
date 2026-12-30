@@ -145,7 +145,15 @@ impl Round<'_> {
                         return Ok(false);
                     }
                     results = report.results;
+                    self.session.asked = p.asked();
                     observed = self.observe(keys, report.environment, &files.misses);
+                    // It was written while the tool ran, and is as before again.
+                    // Nobody knows which text the tool read, so it is asked again.
+                    let moved = |r: Option<&_>| matches!(r, Some(LintFileResult::Moved));
+                    let misses = files.misses.iter();
+                    observed
+                        .spoiled
+                        .extend(misses.filter(|&&id| moved(results.get(self.paths.name(id)))));
                     grew = observed.closure || observed.program;
                     if !observed.spoiled.is_empty() {
                         self.wake(1000);
@@ -184,7 +192,7 @@ impl Round<'_> {
         let mut batch = LintBatch::default();
         self.records
             .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
-        self.store.commit(batch)?;
+        self.commit(batch, &[])?;
         Ok(grew)
     }
     fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {
@@ -236,7 +244,7 @@ impl Round<'_> {
     fn commit_part(
         &mut self,
         keys: &Keys,
-        part: Part,
+        mut part: Part,
         observed: held::Observed,
         mut results: std::collections::BTreeMap<String, LintFileResult>,
         judged: bool,
@@ -250,6 +258,11 @@ impl Round<'_> {
         )?;
         let mut retry = Set::new();
         let mut writes = vec![];
+        // The others of the same call do not depend on a file that was written
+        // meanwhile. Its own answer is for a text that is gone (032-1225).
+        let written = self.store.backend().written();
+        (part.misses).retain(|&id| !written.contains(self.paths.name(id)));
+        let linted = part.misses.clone();
         for (id, why) in part.unavailable {
             let state = self.moved(id, Some(why.into()));
             self.states.insert(id, state.clone());
@@ -279,6 +292,7 @@ impl Round<'_> {
                     })
             };
             match answer {
+                LintFileResult::Moved => continue,
                 LintFileResult::Unknown { unknown, timed_out } => {
                     let key = &keys.keys[&id];
                     if timed_out && self.records.timeouts.get(&id) != Some(key) {
@@ -300,7 +314,7 @@ impl Round<'_> {
         }
         changes.batch.states(writes);
         self.records.write_timeouts(&mut changes.batch, self.paths);
-        self.store.commit(changes.batch)?;
+        self.commit(changes.batch, &linted)?;
         Ok(retry)
     }
     fn unknown_part(&mut self, part: &[Id], why: String) -> Result<()> {
@@ -315,14 +329,14 @@ impl Round<'_> {
         }
         let mut batch = LintBatch::default();
         batch.states(states);
-        self.store.commit(batch)
+        self.commit(batch, part)
     }
     fn cpu_wait(&self, gate: Option<LintGate>) -> Result<()> {
         let key = self.records.key("cpu-wait");
         let mut batch = LintBatch::default();
         let Some(gate) = gate else {
             batch.delete(&key);
-            return self.store.commit(batch);
+            return self.commit(batch, &[]);
         };
         let cause = match gate.cause {
             LintWaitCause::Share => "share",
@@ -342,6 +356,6 @@ impl Round<'_> {
             "limit" => gate.limit, "cause" => cause,
         };
         batch.set(&key, to_string(&wait));
-        self.store.commit(batch)
+        self.commit(batch, &[])
     }
 }
