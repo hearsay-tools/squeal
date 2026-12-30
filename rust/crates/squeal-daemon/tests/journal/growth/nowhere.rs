@@ -22,6 +22,16 @@ fn runs(repo: &Repo) -> i64 {
     repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)))
 }
 
+/// Whether a restart will look for this name, before it knows any news.
+fn held(tree: &Tree<'_>, name: &str) -> bool {
+    let key = format!("dev.ledger.{}.exact", tree.id());
+    let names: String = tree.repo.read(|tx| {
+        tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+    });
+    let hex: String = name.bytes().map(|b| format!("{b:02x}")).collect();
+    names.split([':', ',']).any(|n| n == hex)
+}
+
 /// Until the store is to hold the keys again.
 fn kept(tree: &mut Tree<'_>) {
     drive(&mut tree.j, |j| {
@@ -60,7 +70,10 @@ fn a_name_that_is_nowhere_here_costs_no_listing_and_no_run() {
         let ran = runs(&repo);
         let before = classified(&idle.id());
         kept(&mut idle);
+        let name = format!("none{n}/file.mjs");
+        assert!(!held(&idle, &name));
         commit(&mut idle.j);
+        assert!(held(&idle, &name));
         assert!(idle.without_key().is_empty(), "{n}");
         assert_eq!(classified(&idle.id()) - before, 1, "{n}");
         idle.proven();

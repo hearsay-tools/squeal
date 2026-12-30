@@ -14,13 +14,23 @@ pub struct WatchSpec {
 
 /// Intern each retained policy name once per subscription. The same id can
 /// represent an exclusion, an exact override, and an inode watch.
-#[derive(Default, PartialEq, Eq)]
+#[derive(Default)]
 pub(super) struct Rules {
     names: BTreeMap<PathBuf, u32>,
     flags: Vec<Flags>,
 }
+/// The same names with the same flags. The ids differ by the order in which the
+/// names came.
+impl PartialEq for Rules {
+    fn eq(&self, other: &Self) -> bool {
+        let flags = |rules: &Self, id: &u32| rules.flags[*id as usize];
+        self.names.len() == other.names.len()
+            && (self.names.iter().zip(&other.names))
+                .all(|((a, i), (b, j))| a == b && flags(self, i) == flags(other, j))
+    }
+}
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Flags {
     excluded: bool,
     extra: bool,
@@ -110,4 +120,23 @@ impl Rules {
             self.includes(path).then_some((path.as_path(), inode))
         })
     }
+}
+
+#[test]
+fn a_name_that_comes_later_makes_the_same_rules_as_one_from_the_start() {
+    let rules = |names: &[&str]| {
+        Rules::new(WatchSpec {
+            excluded: [PathBuf::from("made")].into(),
+            extra_files: names.iter().map(PathBuf::from).collect(),
+            ..WatchSpec::default()
+        })
+        .unwrap()
+    };
+    let mut later = rules(&["z/one"]);
+    assert!(later != rules(&["a/deep/none", "z/one"]));
+    later.expect(Path::new("a/deep/none")).unwrap();
+    assert!(later == rules(&["a/deep/none", "z/one"]));
+    assert!(later.extra_below(Path::new("a")) && later.extra(Path::new("a/deep/none")));
+    assert!(later != rules(&["a/deep", "z/one"]));
+    assert!(later.expect(Path::new("../out")).is_err());
 }
