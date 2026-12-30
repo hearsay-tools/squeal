@@ -25,6 +25,7 @@ mod queue;
 mod readers;
 mod relay;
 mod remote;
+mod shared;
 mod taken_over;
 mod unlisted;
 mod unseen;

@@ -65,7 +65,8 @@ fn a_live_claim_does_not_get_a_second_run() {
         COMMIT;").unwrap();
     let s = r.status(&["--wait=3000", "x.test.mjs"], 3);
     assert!(s["selection"]["asked"].is_null());
-    assert_eq!(s["wait"]["outcome"], "settled");
+    // 032-1223: that run can still give the verdict.
+    assert_eq!(s["wait"]["outcome"], "timeout");
 }
 
 #[test]

@@ -11,12 +11,14 @@ use squeal_keys::volatile::TempRoots;
 use std::collections::HashSet;
 use write::{location, outcome, text};
 
-// An own set gives way only to another key's, and only if its witness says
-// which key that was. Check again in the writer, before touching states or
-// failure metadata.
-const OCCUPIED: &str = "SELECT 1 FROM checks c CROSS JOIN known_states s
+// An own set gives way to another key's if its witness says which key that
+// was. Without a proof (stable wrote it since) it gives way only if it holds
+// no failure: that can be of this very content, and only a run here ends it
+// (032-1223). Check again in the writer, before touching states or failure
+// metadata. NULL if there is no set.
+const OCCUPIED: &str = "SELECT max(s.outcome='fail') FROM checks c CROSS JOIN known_states s
     ON s.worktree_id=? AND s.check_id=c.id
-    WHERE c.project=? AND c.test_path=? AND c.kind IN ('file','test') LIMIT 1";
+    WHERE c.project=? AND c.test_path=? AND c.kind IN ('file','test')";
 
 // 032-1133. Only a hit that this inventory actually takes counts as
 // use. Do not warm a replacement published since the lookup. Seek by
@@ -28,7 +30,17 @@ const TOUCH: &str = "UPDATE results INDEXED BY results_by_key SET last_used_at=?
 enum Own {
     Vacant,
     Older(Known),
+    /// Rows that nothing here vouches for, and none is a failure.
+    Unproved,
     Stays(Option<Known>),
+}
+
+impl Own {
+    /// Beside an unproved set, a stored failure is as open as the set: a run
+    /// says which of them holds.
+    fn yields_to(&self, k: &Known) -> bool {
+        !matches!(self, Self::Unproved) || k.states.iter().all(|s| s.outcome != Outcome::Fail)
+    }
 }
 
 fn own(
@@ -38,11 +50,13 @@ fn own(
     f: &TestFileRef,
     key: &str,
 ) -> Result<Own> {
-    if !occupied.exists(params![wt, f.project, f.path])? {
+    let failed: Option<bool> = occupied.query_row(params![wt, f.project, f.path], |r| r.get(0))?;
+    let Some(failed) = failed else {
         return Ok(Own::Vacant);
-    }
+    };
     Ok(match history::read(evidence, wt, f)? {
         Some(k) if k.key.as_deref() != Some(key) => Own::Older(k),
+        None if !failed => Own::Unproved,
         k => Own::Stays(k),
     })
 }
@@ -65,7 +79,8 @@ pub(crate) fn lookup(
             .query_row([&f.project, &f.path, key], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         let Some((wt, id)) = source else { continue };
-        if let Own::Stays(_) = own(&mut evidence, &mut occupied, target, f, key)? {
+        let own = own(&mut evidence, &mut occupied, target, f, key)?;
+        if let Own::Stays(_) = own {
             continue;
         }
         let known = if wt == target {
@@ -78,7 +93,7 @@ pub(crate) fn lookup(
                 _ => earlier.pass(&wt, f, key)?,
             }
         };
-        if let Some(k) = known {
+        if let Some(k) = known.filter(|k| own.yields_to(k)) {
             found.insert(f.clone(), k);
         }
     }
@@ -154,7 +169,13 @@ pub(crate) fn adopt_inventory(
                         && (answer.run.worktree == wt || s.outcome != Outcome::Fail)
                 })
         };
-        let old = match own(&mut evidence, &mut occupied, wt, f, key)? {
+        let own = own(&mut evidence, &mut occupied, wt, f, key)?;
+        if !own.yields_to(k) {
+            retained.push((f.clone(), None));
+            continue;
+        }
+        let mut replaces = true;
+        let old = match own {
             Own::Stays(kept) => {
                 // The writer's witness won the race with lookup. The planner
                 // will cache that answer, not the rejected candidate.
@@ -164,7 +185,12 @@ pub(crate) fn adopt_inventory(
                 retained.push((f.clone(), kept));
                 continue;
             }
-            Own::Vacant => None,
+            Own::Vacant => {
+                replaces = false;
+                None
+            }
+            // A pass without a proof is no fix: it counts as unknown (032-962).
+            Own::Unproved => None,
             Own::Older(k) => Some(k),
         };
         let ours = p.worktree == wt;
@@ -215,7 +241,7 @@ pub(crate) fn adopt_inventory(
             order.push(history::entry(id, state));
             ids.push(id);
         }
-        if old.is_some() {
+        if replaces {
             write::Writer::retire(tx, wt, f, &ids)?;
         }
         if old.is_some() || ours {

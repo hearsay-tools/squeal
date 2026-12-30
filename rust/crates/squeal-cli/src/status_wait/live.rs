@@ -230,6 +230,18 @@ impl Live {
         })
         .map(drop)
     }
+    /// Whether files without a result are being listed again, as the store has
+    /// one that they can take (032-1024).
+    pub(super) fn take_stored(&self, end: Instant) -> io::Result<bool> {
+        let reply = self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Stored,
+        })?;
+        reply["listing"]
+            .as_bool()
+            .ok_or(io::ErrorKind::InvalidData.into())
+    }
     /// Whether one of these files is still queued or running as it was.
     /// `None` while the daemon's inventory is not ready for any verdict.
     pub(super) fn holding(
