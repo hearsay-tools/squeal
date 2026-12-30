@@ -64,9 +64,13 @@ pub(super) fn ask(f: &Fixture, id: &str, file: &str) {
 }
 
 pub(super) fn run(f: &Fixture, id: &str, test: &str) {
+    run_of(f, id, "x.test.mjs", test);
+}
+
+pub(super) fn run_of(f: &Fixture, id: &str, name: &str, test: &str) {
     let root = &f.settings.root;
-    if fs::read_to_string(root.join("x.test.mjs")).unwrap() != test {
-        fs::write(root.join("x.test.mjs"), test).unwrap();
+    if fs::read_to_string(root.join(name)).unwrap() != test {
+        fs::write(root.join(name), test).unwrap();
     }
     f.service
         .dispatch(
@@ -78,8 +82,20 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
             end(),
         )
         .unwrap();
-    ask(f, id, "x.test.mjs");
-    landed(f, id, "x.test.mjs", test);
+    ask(f, id, name);
+    landed(f, id, name, test);
+}
+
+/// The row of `old` is from before the last list, which wrote that of `new`.
+pub(super) fn left(f: &Fixture, old: &str, new: &str) {
+    let row = |name: &str| {
+        crate::writer::snapshot(&f.service.scratch, squeal_store::StoreKind::Main, |tx| {
+            let sql = "SELECT revision FROM test_file_keys WHERE path=? ORDER BY worktree_id";
+            tx.query_row(sql, [name], |r| r.get::<_, i64>(0))
+        })
+        .unwrap()
+    };
+    assert!(row(old) < row(new), "{old} has a row of its own");
 }
 
 /// Each new failure of this status has run once more (032-904).

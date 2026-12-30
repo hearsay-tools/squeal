@@ -36,6 +36,11 @@ struct Bed {
 
 /// The failure of `x` is told and its fix is saved. Then the engine is held.
 fn bed() -> Bed {
+    bed_after(|_, _| {})
+}
+
+/// `more`: after the fix is saved, while the engine still answers.
+fn bed_after(more: impl FnOnce(&Fixture, &str)) -> Bed {
     let (f, id) = live_with(|s| {
         s.git = s.root.parent().unwrap().join("git");
         fs::write(&s.git, GIT).unwrap();
@@ -65,6 +70,7 @@ fn bed() -> Bed {
         assert!(text.contains("PASS -> FAIL"), "{text}");
     }
     run(&f, &id, FIXED);
+    more(&f, &id);
     fs::write(&busy, "").unwrap();
     logged();
     write(&f.service.writers[0], ABSENT);
@@ -157,6 +163,19 @@ fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
         tx.query_row(asked, [], |r| r.get::<_, i64>(0))
     });
     assert_eq!(rows.unwrap(), 0);
+}
+
+/// The list after the next edit names the fixed file too and leaves its row
+/// alone, so that row has an older revision than the list (032-1233).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_is_told_whose_row_a_later_list_left() {
+    let b = bed_after(|f, id| {
+        run_of(f, id, "y.test.mjs", &format!("{PASS}// again"));
+        super::super::left(f, "x.test.mjs", "y.test.mjs");
+    });
+    let text = b.fix();
+    assert!(text.contains("FAIL -> PASS"), "{text}");
 }
 
 /// The engine has not read any of these changes.
