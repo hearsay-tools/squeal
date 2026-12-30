@@ -82,6 +82,36 @@ impl Round<'_> {
         Ok(())
     }
 
+    /// The tool may have been asked before anything was keyed for this revision.
+    /// Until it is, an old answer must not pass for a current one.
+    fn unanswered(&mut self) -> Result<()> {
+        let source = self.source;
+        let known = Records::read(self.store, self.o, self.paths)?;
+        let since = known.cursor.as_ref().map_or(i64::MIN, |c| c.0);
+        let mut moved: Set = source.after(since).map(|p| self.paths.intern(p)).collect();
+        if !moved.is_empty() {
+            moved.extend(&known.whole);
+        }
+        let mut all = known.inputs.is_none() || self.may_turn_on(since);
+        self.outside.clear();
+        for (path, blob) in known.inputs.iter().flatten() {
+            all |= self.read_unlisted(path).is_err() || self.blob(path) != blob.as_deref();
+        }
+        self.read_states(true)?;
+        let old = |id: &Id, s: &LintKnownState| {
+            let answered = matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail);
+            answered && !s.stale && (all || moved.contains(id))
+        };
+        let states = self.states.iter().filter(|(id, s)| old(id, s));
+        let states: Vec<_> = states.map(|(&id, _)| self.moved(id, None)).collect();
+        if states.is_empty() {
+            return Ok(());
+        }
+        let mut batch = LintBatch::default();
+        batch.states(states);
+        self.store.commit(batch)
+    }
+
     /// No key can stand for this environment. Keep the last judgment only
     /// for comparison, and require a fresh keying even at the same revision.
     /// An input that was only written again costs the call and no more.
@@ -96,7 +126,7 @@ impl Round<'_> {
         if why.ends_with(source::WRITTEN) {
             self.report.untaken = true;
             self.again();
-            return Ok(());
+            return self.unanswered();
         }
         self.report.failed = Some(why.clone());
         self.read_states(true)?;

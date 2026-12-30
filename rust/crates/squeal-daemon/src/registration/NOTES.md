@@ -358,6 +358,10 @@ got none. Now a finished call may be stored although the revision moved:
   twice as long, up to 32 s. A call in which nothing was written ends the row.
   Until then its files are pending: keys and what was told stay, so the agent
   gets the news of its edit from the later call.
+  Such a refusal can also come before anything is keyed for the revision, when
+  oxlint is asked for its config or its files. The rows are then still those of
+  the last keying, so the pass makes the written files pending, or all of them
+  when a config or another input differs (`Round::unanswered`).
 
 ESLint and oxlint's `import` plugin can read any source, so for them every write
 still refuses the call.

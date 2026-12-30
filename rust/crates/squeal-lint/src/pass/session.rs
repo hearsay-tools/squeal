@@ -32,7 +32,7 @@ struct Moving {
     walked: Option<String>,
 }
 impl Round<'_> {
-    fn may_turn_on(&self, since: i64) -> bool {
+    pub fn may_turn_on(&self, since: i64) -> bool {
         self.source
             .after(since)
             .any(|p| config(self.o.tool, p) || install(p) || Path::new(p).ends_with("package.json"))
