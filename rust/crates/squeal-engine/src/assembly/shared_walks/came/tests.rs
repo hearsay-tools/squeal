@@ -277,6 +277,11 @@ fn what_nobody_announced_ends_the_walk_too() {
         ("a module that went", |r| r.remove("src/a.ts"), Some(true)),
         ("its folder went", |r| r.remove("src"), Some(true)),
         (
+            "a folder that an import led nowhere in",
+            |r| r.remove("hollow"),
+            Some(true),
+        ),
+        (
             "other bytes in a module",
             |r| r.write("src/a.ts", "import './b';"),
             Some(true),
@@ -301,8 +306,10 @@ fn what_nobody_announced_ends_the_walk_too() {
     for (at, (name, change, expected)) in cases.iter().enumerate() {
         let r = repo(&format!("quiet{at}"));
         r.write("empty/x.md", "");
+        r.write("hollow/x.md", "");
         let mut walk = walk();
         walk.paths.push("empty".into());
+        walk.paths.push("hollow/in/late.js".into());
         let module = FileImports {
             path: "src/a.ts".into(),
             sha1: "0".into(),
