@@ -60,7 +60,7 @@ async function fixture(name,opts={}){
  if(!opts.local)write(path.join(env.XDG_CONFIG_HOME,'squeal/pools.json'),JSON.stringify({repositories:{[repo]:lane}}));
  const call=async(...args)=>{let watch;if(opts.mutation&&args[0]==='run'){watch=setInterval(()=>{if(!fs.existsSync(event))return;clearInterval(watch);if(opts.mutation==='appear')write(path.join(repo,target),'export const value=99');if(opts.mutation==='vanish')fs.rmSync(path.join(repo,target),{force:true});if(opts.mutation==='ignore')write(path.join(repo,'output/.gitignore'),'!entry.js\n');},10);}
  const r=await command([...(opts.oldDaemon==='base'?oldCli.base:cli),...args],repo,env);if(watch)clearInterval(watch);fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
- const snapshot=async(label)=>{const r=await call('status','--json');let status;try{status=JSON.parse(r.stdout)}catch{status={error:r.stdout}}const s=store(repo);fs.appendFileSync(path.join(out,'snapshots.jsonl'),JSON.stringify({case:name,label,status:JSON.parse(clean(JSON.stringify(status))),store:JSON.parse(clean(JSON.stringify(s)))})+'\n');return {status,s};};
+ const snapshot=async(label)=>{const r=await call('status','--json');let status;try{status=JSON.parse(r.stdout)}catch{status={error:r.stdout}}const s=store(repo);for(const r of s.runs){const folder=path.join(repo,'.git/squeal/runs',r.id);if(fs.existsSync(folder)){const files=fs.readdirSync(folder,{recursive:true});for(const file of files){const src=path.join(folder,file);if(fs.statSync(src).isFile()&&fs.statSync(src).size<262144)write(path.join(out,'run-logs',name,r.id,file),clean(fs.readFileSync(src,'utf8')));}}}fs.appendFileSync(path.join(out,'snapshots.jsonl'),JSON.stringify({case:name,label,status:JSON.parse(clean(JSON.stringify(status))),store:JSON.parse(clean(JSON.stringify(s)))})+'\n');return {status,s};};
  const count=()=>store(repo).runs.length;
  const cleanup=async()=>{await call('stop','--until-start');removeScratch(dir,before);};
  const older=async(which,...args)=>{const oldBundle=path.join(packages,'package-'+which,'dist/cli/squeal.mjs');const r=await command([...oldCli[which],...args],repo,{...env,SQUEAL_RUNNER_HOST:oldBundle});fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,version:which,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
@@ -90,8 +90,8 @@ const cases=[
  ['nested-ignore',{ignore:false,files:{'output/.gitignore':'*.js\n'}}],
 ];
 try{
- if(group==='corners'||group==='smoke'){
-  for(let repetition=1;repetition<=(group==='smoke'?1:5);repetition++)for(const [name,opts] of (group==='smoke'?cases.slice(0,1):cases)){
+ if(group==='corners'||group==='smoke'||group==='static'){
+  for(let repetition=1;repetition<=(group==='smoke'?1:5);repetition++)for(const [name,opts] of (group==='smoke'?cases.slice(0,1):group==='static'?[["ordinary-seeded",{...cases.find(([n])=>n==='ordinary-import')[1],seedGuest:true}]]:cases)){
    let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length||status.testFilesListed===false)throw Error('INFRASTRUCTURE: '+JSON.stringify(status));if(version!=='base'&&name==='eligible'&&!s.results.length)throw Error('ELIGIBLE_NO_RESULT: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)});if(String(e).includes('INFRASTRUCTURE')||name==='eligible')throw e;}finally{if(fx)await fx.cleanup();}
   }
  }
