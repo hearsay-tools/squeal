@@ -1,0 +1,59 @@
+name: Review 1220 loop
+on:
+  push:
+    branches: ["probe/row1220-review-11e25a"]
+    paths: [".github/workflows/review-1220.yml"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HUNT_MACHINE: '1'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        probe: [five]
+    env:
+      SIDE: ${{ matrix.side }}
+      CASE: ${{ matrix.probe }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - run: |
+          revision=0985c5bff2e41fa691c128adac0de3af29f69258
+          if [ "$SIDE" = base ]; then revision=313493881fd8a5afa977cfa632f302a4782bc5b2; fi
+          git switch --detach "$revision"
+          git rev-parse HEAD
+          git diff --exit-code
+          git restore --source="$GITHUB_SHA" -- rust/crates/squeal-daemon/tests/hunt
+          bash rust/crates/squeal-daemon/tests/hunt/prepare.sh
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        shell: bash
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-daemon --features dev-harness --lib "hunt::independent::$CASE" -- --ignored --exact --nocapture | tee "$TMPDIR/test-result"
+          grep '1 passed' "$TMPDIR/test-result"
