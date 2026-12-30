@@ -145,10 +145,31 @@ impl Tree<'_> {
     }
 
     /// The resolved commit, without enumerating changes or refreshing the index.
-    /// A missing or unborn HEAD is not proof of a match.
+    /// Pin both HEAD queries here: a broken HEAD can otherwise make git
+    /// silently answer for the enclosing checkout.
     pub fn head_matches(&self, expected: &str) -> io::Result<bool> {
-        let raw = self.observe(&["rev-parse", "--verify", "HEAD"], &[])?;
+        let raw = self.observe(&["--git-dir=.git", "rev-parse", "--verify", "HEAD"], &[])?;
         Ok(raw.strip_suffix(b"\n") == Some(expected.as_bytes()))
+    }
+
+    /// Recheck an unborn branch without listing the worktree. A first commit
+    /// changes the oid from `(initial)` even if the ref name has not changed.
+    pub fn branch_status(&self) -> io::Result<Vec<u8>> {
+        self.observe(
+            &[
+                "--git-dir=.git",
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--no-ahead-behind",
+                "-z",
+                "--untracked-files=no",
+                "--ignore-submodules=all",
+                "--",
+                ":(exclude,glob)**",
+            ],
+            &[],
+        )
     }
 
     pub fn object_format(&self) -> io::Result<squeal_keys::files::ObjectFormat> {

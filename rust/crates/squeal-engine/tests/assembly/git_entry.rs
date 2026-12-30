@@ -186,3 +186,52 @@ if(!fs.existsSync(d+'/.git')||d!='.')throw Error('found '+d);";
         }
     }
 }
+
+/// The first commit and the first index are independent vetoes, even if the
+/// worktree files stay the same between confirmation and journal capture.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_unborn_branch_and_absent_index_have_to_stay_that_way() {
+    let t = Scratch::new("unborn");
+    git(&t, &["symbolic-ref", "HEAD", "refs/heads/first"]);
+    let e = pending_package_edit(&t, "import 'p';");
+    assert_eq!(e.pending_withdrawal().unwrap().len(), 1);
+    git(&t, &["symbolic-ref", "HEAD", "refs/heads/second"]);
+    assert!(e.pending_withdrawal().is_none());
+    // A broken HEAD must not let git find a matching parent repository.
+    git(&t, &["init", "-q", ".."]);
+    git(
+        &t,
+        &["-C", "..", "symbolic-ref", "HEAD", "refs/heads/first"],
+    );
+    t.write(".git/HEAD", "broken\n");
+    assert!(e.pending_withdrawal().is_none());
+    t.write(".git/HEAD", "ref: refs/heads/first\n");
+    assert_eq!(e.pending_withdrawal().unwrap().len(), 1);
+    git(&t, &["read-tree", "--empty"]);
+    assert!(e.pending_withdrawal().is_none());
+    fs::remove_file(t.0.join("repo/.git/index")).unwrap();
+    assert_eq!(e.pending_withdrawal().unwrap().len(), 1);
+    assert!(
+        Command::new("/usr/bin/git")
+            .current_dir(t.0.join("repo"))
+            .env_clear()
+            .env("GIT_INDEX_FILE", t.0.join("temporary-index"))
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-qm",
+                "first",
+                "--allow-empty"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(!t.0.join("repo/.git/index").try_exists().unwrap());
+    assert!(e.pending_withdrawal().is_none());
+    e.shutdown().unwrap();
+}

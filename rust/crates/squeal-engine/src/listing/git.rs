@@ -69,12 +69,15 @@ impl Repository {
 // Cache only membership. Even a completely clean git status proves nothing
 // about file bytes, hard links, ignored inputs or registered directory views.
 #[derive(PartialEq)]
-struct Index {
-    dev: u64,
-    inode: u64,
-    size: u64,
-    mtime: (i64, i64),
-    ctime: (i64, i64),
+enum Index {
+    Absent,
+    Present {
+        dev: u64,
+        inode: u64,
+        size: u64,
+        mtime: (i64, i64),
+        ctime: (i64, i64),
+    },
 }
 
 fn index(root: &Path) -> Option<Index> {
@@ -97,8 +100,14 @@ fn index(root: &Path) -> Option<Index> {
     } else {
         return None;
     };
-    let m = dir.join("index").symlink_metadata().ok()?;
-    m.is_file().then(|| Index {
+    let m = match dir.join("index").symlink_metadata() {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && dir.is_dir() => {
+            return Some(Index::Absent);
+        }
+        Err(_) => return None,
+    };
+    m.is_file().then(|| Index::Present {
         dev: m.dev(),
         inode: m.ino(),
         size: m.size(),
@@ -185,7 +194,9 @@ impl super::Listing {
 
 impl Membership {
     pub(super) fn cacheable(&self) -> bool {
-        self.index.is_some()
+        // An absent index can stand for one comparison, not for reuse
+        // of a listing across passes.
+        matches!(self.index, Some(Index::Present { .. }))
     }
 }
 
@@ -213,13 +224,18 @@ impl super::Listing {
     /// A checkout or index replacement vetoes a subset. An ordinary save
     /// after the pass belongs to the next revision, not this comparison.
     pub(crate) fn same_checkout(&self, pass: &super::Pass) -> io::Result<bool> {
-        let Some(head) = &pass.revision().head().head else {
-            return Ok(false);
+        let then = &pass.names.members;
+        let tree = self.repo.tree()?;
+        let same = match &pass.revision().head().head {
+            Some(head) => tree.head_matches(head)?,
+            None => {
+                // No commit yet. Require git to confirm the same unborn ref,
+                // not just a failed attempt to resolve HEAD.
+                let now = tree.branch_status()?;
+                Status::parse(&now)?.head.is_none() && branch(&now)? == branch(&then.status)?
+            }
         };
-        let then = &pass.names.members.index;
-        Ok(then.is_some()
-            && self.repo.tree()?.head_matches(head)?
-            && &index(&self.repo.root) == then)
+        Ok(same && then.index.is_some() && index(&self.repo.root) == then.index)
     }
 
     pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
@@ -231,6 +247,14 @@ impl super::Listing {
         }))
     }
 }
+
+fn branch(raw: &[u8]) -> io::Result<&[u8]> {
+    records(raw)?
+        .find_map(|r| r.strip_prefix(b"# branch.head "))
+        .filter(|name| !matches!(*name, b"" | b"(unknown)" | b"(detached)"))
+        .ok_or_else(invalid)
+}
+
 impl Status {
     pub fn read(tree: &Tree<'_>) -> io::Result<Self> {
         Self::parse(&tree.raw_status()?)
