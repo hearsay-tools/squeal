@@ -1,0 +1,16 @@
+ending~names.contains(stem(&name)) || names.contains(&name)~names.contains(&name)
+folder~self.files.near(path) || is_no_file && self.folders.near(path)~self.files.near(path)
+index~            || self.indexed.contains(dir)\n~\n
+link~meta.is_some_and(|m| m.is_symlink())~meta.is_some_and(|m| m.is_symlink() && dir == "none")
+beside~self.all |= beside.iter().any(|e| e.kind != Kind::File && near(e));~let _ = beside.iter().any(near);
+target~manifest.targets.iter().any(|to| self.stands_for(to))~manifest.targets.is_empty() && dir == "none"
+pattern~manifest.starts.iter().any(begins)~manifest.starts.iter().any(begins) && dir == "none"
+package~let holds = self.finds(from, name).unwrap_or(false);~let holds = self.finds(from, name).is_ok();
+own~walk.own_walk\n~false\n
+served~walks.folders.iter().any(inside) || walks~walks
+alias~|| walks.targets.iter().any(|t| self.names(t))~
+within~self.files.near(target) || self.indexed.contains(target) || self.is_led(target)~false
+above~            || self.indexed.contains(parent(dir))\n~\n
+silent~            if fresh || is_new {~            if false && (fresh || is_new) {
+gone~meta.map_or(true, |m| {~meta.map_or(false, |m| {
+moved~let fresh = above || !dir.is_empty() && self.is_moved(&meta);~let fresh = above;
