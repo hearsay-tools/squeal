@@ -32,6 +32,17 @@ when the daemon cannot name a source's readers unambiguously. A stopped store
 can show old results, not give a passing verdict. JSON selection aliases are
 kept: `named` for a snapshot, `wait` for a wait.
 
+When the daemon has not answered `Refresh` with a ready listing (032-1174),
+compare the named files with `file_hashes` in the same read as their results.
+This includes a snapshot without `--wait`. Stable 0.1.812 does this for waits
+but can show the old pass in a snapshot. As in stable, `selection.unseen`
+and `testFiles[].state: "unseen-edit"` identify the files and their readers;
+`verdict.byClass`, worktree counts and failures still describe the stored
+revision. Revision zero is stable's `starting` case (no revision yet).
+An unchanged file can still show its stored verdict alongside `unsynced`.
+A ready comparison costs no extra read. A proved but late decision remains
+`deadline`, not `unsynced`.
+
 A reader query without an answer is not an empty selection (032-1163).
 At a missing answer, add the current configuration's `inputs` matches for
 that path to the keyed walks and trusted closures. A shared closure can

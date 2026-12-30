@@ -2,7 +2,7 @@
 //! of policy. Policy supplies only the group names and the command to print.
 use super::*;
 use squeal_policy::{ResolvedGroup, SLOW_GROUP, facts::PolicyFacts, load_policy};
-use squeal_text::words::{plural, shell_word};
+use squeal_text::words::plural;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -112,11 +112,7 @@ fn clause(
     let mut paths = Vec::new();
     if narrow {
         for f in files {
-            let mut path = crate::code::relative(cwd, root, s(&f["path"]));
-            if path.starts_with('-') {
-                path.insert_str(0, "./");
-            }
-            let word = shell_word(&path.as_str().into()).to_string();
+            let word = crate::code::path_word(cwd, root, s(&f["path"]));
             if !paths.contains(&word) {
                 paths.push(word);
             }

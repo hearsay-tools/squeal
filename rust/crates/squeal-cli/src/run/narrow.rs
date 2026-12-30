@@ -17,6 +17,7 @@ pub(super) struct Cut {
     pub reached: HashSet<usize>,
     pub omitted: usize,
     pub unmatched: Vec<String>,
+    pub not_run: Vec<String>,
     pub others: Vec<Value>,
 }
 
@@ -31,6 +32,9 @@ impl Cut {
         let mut seen = HashSet::new();
         let mut others: Vec<(String, HashSet<usize>, Vec<String>)> = vec![];
         let names = namesakes(inventory.iter().map(|row| row.0.path.as_str()));
+        let test_names = std::cell::LazyCell::new(|| {
+            crate::test_names::TestNames::new(&plan.root, &plan.settings)
+        });
         for path in &plan.args.paths {
             if !seen.insert(path) {
                 continue;
@@ -72,7 +76,16 @@ impl Cut {
                     ));
                 }
             }
-            if hits.is_empty() {
+            // Only explicit path waits ask for a verdict of the named files.
+            // --base requests coverage of a diff, not of every changed path.
+            if !own
+                && plan.args.base.is_none()
+                && plan.args.wait.is_some()
+                && plan.root.join(path).is_file()
+                && test_names.test(path)
+            {
+                cut.not_run.push(path.clone());
+            } else if hits.is_empty() {
                 cut.unmatched.push(path.clone());
             }
             let marked = names(path);

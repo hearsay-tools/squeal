@@ -30,6 +30,7 @@ mod setup;
 mod status;
 mod status_at;
 mod status_wait;
+mod test_names;
 mod transfer;
 mod update;
 mod warmup;

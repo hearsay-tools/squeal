@@ -1,5 +1,6 @@
 use super::{list, text};
 use squeal_json::Value;
+use std::path::Path;
 pub fn rerun(words: &[String], flag: &str, extra: Vec<String>) -> String {
     let mut out = vec!["squeal proof".to_owned()];
     for w in words {
@@ -107,10 +108,10 @@ fn conditions(v: &Value) -> String {
     }
     notes.join(" ")
 }
-fn file_lines(lines: &mut Vec<String>, v: &Value, f: &Value) {
+fn file_lines(lines: &mut Vec<String>, v: &Value, f: &Value, cwd: &Path, root: &Path) {
     let base = short(&v["base"]);
     let path = text(&f["path"]);
-    let word = squeal_text::words::shell_word(&path.into());
+    let word = crate::code::path_word(cwd, root, path);
     let imports = &f["changedImports"];
     let new_test = v["case"] == "source" && imports.is_null() && f["red"]["end"] != "unknown";
     let why = f["reason"]
@@ -182,7 +183,7 @@ fn file_lines(lines: &mut Vec<String>, v: &Value, f: &Value) {
         })
     }
 }
-pub fn format(v: &Value) -> String {
+pub fn format(v: &Value, cwd: &Path, root: &Path) -> String {
     let base = short(&v["base"]);
     let head = short(&v["head"]);
     let times = &v["checkoutMs"];
@@ -245,7 +246,7 @@ pub fn format(v: &Value) -> String {
         ))
     }
     for file in list(&v["files"]) {
-        file_lines(&mut lines, v, file)
+        file_lines(&mut lines, v, file, cwd, root)
     }
     let counts = super::verdict::VERDICTS
         .map(|k| format!("{} {k}", number(&v["counts"][k])))

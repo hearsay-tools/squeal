@@ -61,6 +61,7 @@ impl Selection {
             self.files.sort_by_key(|f| at[&f.file].0);
         }
         self.omitted = later.covered.len() - self.files.len();
+        self.not_run = later.not_run;
         (self.unmatched, self.others) = (later.unmatched, later.others);
         self.seen = later.seen;
         Ok(true)

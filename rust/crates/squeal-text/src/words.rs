@@ -105,6 +105,15 @@ pub fn shell_word(word: &JsString) -> JsString {
     JsString::from_utf16(units)
 }
 
+/// Shell quoting alone does not stop a filename from becoming a CLI flag.
+pub fn path_word(path: &JsString) -> JsString {
+    if path.units().next() == Some(u16::from(b'-')) {
+        shell_word(&js!["./", path])
+    } else {
+        shell_word(path)
+    }
+}
+
 /// `PATHS_NAMED`: the most paths a note or a reason names before "N more".
 pub const PATHS_NAMED: f64 = 5.0;
 

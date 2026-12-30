@@ -13,7 +13,7 @@ use crate::retry_views::{
 };
 use crate::slow::slot_wait_text;
 use crate::views::{LaneWait, Moment};
-use crate::words::{duration_text_by, shell_word};
+use crate::words::{duration_text_by, path_word};
 use crate::zone::{Zone, time_text};
 
 /// `LOAD_RETRY_WAIT_MS`: the most a `load` retry waits for the load gate.
@@ -329,7 +329,7 @@ fn load_retry_text(load_per_cpu: Option<f64>, words: &RetryCommandWords, fresh: 
         "`",
         words.command,
         " retry ",
-        shell_word(&words.path),
+        path_word(&words.path),
         " --reason load` runs it once more when the one-minute load average is below the CPU count"
     ]
 }

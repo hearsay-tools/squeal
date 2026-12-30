@@ -1,6 +1,7 @@
 //! A retry is durable intent at one (project, path, key), never a deletion
 //! of the failure it challenges. A daemon can pick it up after this CLI exits.
 mod evidence;
+pub(crate) use evidence::unlisted;
 mod records;
 use crate::{Io, run::live::Live};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
@@ -266,10 +267,16 @@ impl Request<'_> {
         tx.commit()?;
         Ok(answer)
     }
+    fn wait_command(&self) -> String {
+        format!(
+            "squeal status --wait 60000 {}",
+            squeal_text::words::shell_word(&self.given.into())
+        )
+    }
     fn wait(&self) -> String {
         format!(
-            "squeal status --wait 60000 {} waits for its result and moves it ahead in the queue.",
-            self.path
+            "{} waits for its result and moves it ahead in the queue.",
+            self.wait_command()
         )
     }
 }
