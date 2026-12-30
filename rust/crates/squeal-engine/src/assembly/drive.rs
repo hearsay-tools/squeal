@@ -258,9 +258,7 @@ impl WorktreeEngine {
             f.overtaken |= !vitest_batch
                 && self.hold.is_none_or(|t| t <= now)
                 && f.tier.files.iter().all(|id| {
-                    self.affected.contains(id)
-                        && (f.barred.contains(id)
-                            || (!f.env.contains_key(id) && !f.rewrites.contains_key(id)))
+                    self.affected.contains(id) && (f.barred.contains(id) || !f.env.contains_key(id))
                 });
             let may_end = !self.restart
                 && self.config.hosts[f.part].at().cut_ends_worker()
@@ -271,17 +269,6 @@ impl WorktreeEngine {
             wake = wake
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
-            // Do not invalidate the module inside Vite while the run that
-            // rewrote it is still collecting the proof of what it loaded.
-            if !f.rewrites.is_empty()
-                && f.barred.is_empty()
-                && !f.bar_all
-                && !self.restart
-                && self.affected.iter().all(|id| f.rewrites.contains_key(id))
-            {
-                busy = true;
-                continue;
-            }
             if f.owned.is_some() || self.state == State::Ready {
                 // The runner that lists is another one, but the end of this run
                 // begins a long listing anew (032-1076). A short one is faster.

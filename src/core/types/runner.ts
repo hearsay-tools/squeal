@@ -534,8 +534,6 @@ export interface ObservedInputs {
   readonly modules?: readonly RelativePath[];
   /** 032-1160: modules observed only by Vite's late computed-import walk. Absent proves none. */
   readonly computedOnly?: readonly RelativePath[];
-  /** 032-1196: Git blob ids of the sources served by Vite alone. Evidence for this run, not a key. */
-  readonly moduleSources?: Readonly<Record<string, string>>;
   /** Directories whose entry names the file read (`readdir`, `opendir`). */
   readonly directories: readonly RelativePath[];
   /**

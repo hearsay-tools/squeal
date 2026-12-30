@@ -263,36 +263,6 @@ impl<'a> Report<'a> {
         Some(matches)
     }
 
-    /// Only a Vite load with no other observed reader has this proof. A later
-    /// change, even after the completion pass, still costs another run.
-    pub fn reloaded(&self, s: &mut Selection, ledger: &Ledger, moved: &HashSet<PathId>) {
-        let Some(row) = self.files.get(&s.file).and_then(|e| e.observed) else {
-            return;
-        };
-        let Some(sources) = row["moduleSources"].as_object() else {
-            return;
-        };
-        for (path, hash) in sources.iter() {
-            let (Some(path), Some(hash)) = (path.as_str(), hash.as_str()) else {
-                continue;
-            };
-            let Some(id) = ledger.paths().lookup(path.as_bytes()) else {
-                continue;
-            };
-            if s.inputs.contains(&id)
-                && !moved.contains(&id)
-                && ledger.hash(id) == Content::Present(hash)
-                && ["paths", "rewritten"].iter().any(|f| {
-                    row[*f]
-                        .as_array()
-                        .is_some_and(|paths| paths.iter().any(|p| p.as_str() == Some(path)))
-                })
-            {
-                s.reloaded.insert(id);
-            }
-        }
-    }
-
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
             || self.setup_report.is_some_and(|v| {
@@ -639,10 +609,10 @@ impl Evidence<'_> {
                 && optional(v, "rewritten")?.iter().all(|v| {
                     let folder = |p: &str| selected.unmoved.folders.contains(p) && named(v);
                     let excluded = |p: &str| {
-                        ledger.paths().lookup(p.as_bytes()).is_some_and(|id| {
-                            selected.runtime.excluded.contains(&id)
-                                || selected.reloaded.contains(&id)
-                        })
+                        ledger
+                            .paths()
+                            .lookup(p.as_bytes())
+                            .is_some_and(|id| selected.runtime.excluded.contains(&id))
                     };
                     v.as_str()
                         .is_some_and(|p| own(p) || folder(p) || excluded(p))

@@ -50,26 +50,3 @@ it("does not exempt an in-tree package reached through a link (032-1160)", SLOW,
   expect(report.observed?.[0]?.modules).toContain("output/pkg/index.js");
   expect(report.observed?.[0]?.computedOnly ?? []).not.toContain("output/pkg/index.js");
 });
-
-it("does not vouch for a generated module the worker also read (032-1196)", SLOW, async () => {
-  const fx = await openFixture(
-    "basic",
-    {
-      "vitest.config.ts": 'export default {test:{include:["a.test.ts"]}};',
-      "a.test.ts": `import {it} from "vitest"; import fs from "node:fs";
-        it("reads", async () => {
-          for (const p of ["./plain.js", "./mixed.js"]) {
-            fs.writeFileSync(new URL(p, import.meta.url), "export default 1");
-            if (p === "./mixed.js") fs.readFileSync(new URL(p, import.meta.url));
-            await import(/* @vite-ignore */ p);
-          }
-        });`,
-    },
-    (root) => createVitestAdapter({ root, observe: () => true }),
-  );
-  const report = await fx.adapter.run([ref("a.test.ts")], fx.runOptions());
-  expect(report.results.map((r) => r.outcome)).toEqual(["pass"]);
-  expect(report.observed?.[0]?.moduleSources).toEqual({
-    "plain.js": "55bb2097431e9e0aca214f48b9b485006ddbd436",
-  });
-});

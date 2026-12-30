@@ -167,13 +167,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
         };
         let claim = claimant.map(|root| self.claim(root));
         let lookup_only = self.r.policy.baseline_on_start() == "lookup-only";
-        // An observed run without a saved result is stale, but the reason
-        // for this key says more than the default "nothing queued it".
-        let observed = state == Validity::Stale
-            && row
-                .and_then(|r| self.reasons.recorded(r))
-                .is_some_and(|u| u.ran);
-        if state == Validity::Stale && !observed {
+        if state == Validity::Stale {
             return Ok(Some(claim.unwrap_or_else(|| {
                 let mut o = Object::new();
                 o.insert("kind", "stale");
@@ -186,7 +180,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
                 o
             })));
         }
-        if state == Validity::Unknown || observed {
+        if state == Validity::Unknown {
             let Some(row) = row else {
                 return Ok(None);
             };

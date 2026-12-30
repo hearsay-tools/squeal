@@ -253,8 +253,6 @@ pub struct WorktreeEngine {
     listing: Listing,
     ledger: Ledger,
     keying: Keying,
-    /// A hint to wait for a local Vite load, never proof for another run.
-    generated: HashMap<TestFileRef, HashSet<PathId>>,
     outcomes: Outcomes,
     seeded: Vec<(String, PathId)>,
     /// The files whose result the start brought back (`plan/evidence.rs`).
@@ -447,7 +445,6 @@ impl WorktreeEngine {
             listing,
             ledger,
             keying,
-            generated: HashMap::new(),
             outcomes,
             restored: seeded.iter().cloned().collect(),
             seeded,
