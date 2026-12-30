@@ -20,6 +20,7 @@ pub(in crate::assembly) struct Part {
     /// Kept from a scan that an edit ended, so never compared with the
     /// published listing.
     pub(super) moved: bool,
+    age: Age,
 }
 
 impl Part {
@@ -53,9 +54,9 @@ impl WorktreeEngine {
 
     /// An edit ended this scan. A walk that names none of the edited files is
     /// still true, so the next scan asks only for the others and for those
-    /// this one did not reach. `begin_scan` applies every edit since the last
-    /// complete scan, and drops the walks when one of them is more than new
-    /// bytes in a file.
+    /// this one did not reach. `admit_walks` applies every edit that came after
+    /// the walks, and drops them when one of these is more than new bytes in a
+    /// file.
     pub(in crate::assembly) fn interrupt_scan(&mut self) {
         let mut scan = std::mem::take(&mut self.scan);
         self.first.keep(&mut scan);
@@ -96,12 +97,13 @@ impl WorktreeEngine {
                 cache.files.clear();
             }
         }
+        let new = || Part::read_at(scan.at);
         for env in scan.environments {
             let part = scan.parts[&env.runner.project] as usize;
             if matches!(self.hosts.get(part), Some(Host::Js(_)))
                 || matches!(self.hosts.get(part), Some(Host::Routed(r)) if r.native.is_none())
             {
-                let cache = self.cache.entry(part).or_default();
+                let cache = self.cache.entry(part).or_insert_with(new);
                 cache.environments.push(env);
                 cache.moved |= moved;
             }
@@ -198,23 +200,41 @@ impl WorktreeEngine {
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
+        // An edit of the kit has no number, and ends every walk.
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
-        // A walk holds as long as the files it names do, and the pass before
-        // this scan compared those. Being asked again, a run that ended or a
-        // pause says nothing against it (032-550).
-        if !changes.iter().all(incremental)
-            || edit.is_some_and(|e| {
-                e.external() || changes.is_empty() || changes.iter().any(|c| c.path != e.path)
-            })
-        {
+        if edit.is_some_and(|e| {
+            e.external()
+                || changes.is_empty()
+                || changes.iter().any(|c| c.path != e.path || !incremental(c))
+        }) {
             cache.clear();
         }
-        cache.values_mut().for_each(Part::unpack);
         self.scan = Scan {
-            cache,
             relist: !regrown,
             ..Default::default()
         };
+        self.admit_walks(cache);
+    }
+
+    /// The walks that this scan goes on from. One holds as long as the files it
+    /// names do, and the pass before this scan compared those. Being asked
+    /// again, a run that ended or a pause says nothing against it (032-550). A
+    /// file that came or went after it does, or a setting: it can lead an import
+    /// elsewhere, so a part of before that is walked anew.
+    pub(in crate::assembly) fn admit_walks(&mut self, mut cache: Cache) {
+        // The edits of an open first part are not told again until it closes.
+        let at = match self.first.owes_edits() {
+            true => 0,
+            false => self.arrivals.last(),
+        };
+        let changes = &self.invalidations;
+        cache.retain(|_, part| {
+            part.age.begin(changes, &self.arrivals, at);
+            part.newer(changes).iter().all(incremental)
+        });
+        cache.values_mut().for_each(Part::unpack);
+        self.scan.at = at;
+        self.scan.cache = cache;
     }
 }
 
@@ -303,8 +323,10 @@ impl Part {
         projects: Vec<(Environment, Identity)>,
         walks: Vec<Closure>,
         known: Option<Self>,
+        at: u64,
     ) -> Self {
         let (environments, identities) = projects.into_iter().unzip();
+        let age = known.as_ref().map(|k| k.age.joined(at));
         let mut part = Self {
             files,
             environments,
@@ -312,6 +334,7 @@ impl Part {
             closures: known.map(|k| k.closures).unwrap_or_default(),
             packed: None,
             moved: true,
+            age: age.unwrap_or_else(|| Age::of(at)),
         };
         for c in walks {
             part.keep(c);
@@ -338,12 +361,25 @@ impl Part {
         self.files.len().max(self.closures.len())
     }
 
+    /// Without walks yet, for those that a scan of this number makes.
+    pub(super) fn read_at(at: u64) -> Self {
+        Self {
+            age: Age::of(at),
+            ..Self::default()
+        }
+    }
+
+    fn newer(&self, changes: &[InvalidatedPath]) -> Vec<InvalidatedPath> {
+        self.age.newer(changes)
+    }
+
     /// How many walks these edits leave. A moved folder ends none: only tests
     /// that list it have it in their keys. What can change where an import
     /// leads is a file that comes or goes, or a setting, and for these
-    /// `begin_scan` has dropped every walk.
+    /// `admit_walks` has dropped every walk.
     pub(in crate::assembly) fn holds(&self, changes: &[InvalidatedPath]) -> usize {
-        let paths = names(changes);
+        let newer = self.newer(changes);
+        let paths = names(&newer);
         if self.settings_moved(&paths) {
             return 0;
         }
@@ -391,16 +427,20 @@ impl Part {
         !self.files.is_empty() && self.files.iter().all(|f| self.closures.contains_key(f))
     }
 
-    /// Drops the walks that the edits can have changed. Some says what these
-    /// reach. A part whose listing was not done cannot say that; the listing
-    /// says it when it is (`reach`).
+    /// Drops the walks that the edits after them can have changed. Some says
+    /// what all of the edits reach. A part whose listing was not done cannot say
+    /// that, nor can one made after a file went; the listing says it when it is
+    /// done (`reach`).
     pub(in crate::assembly) fn reached(&mut self, changes: &[InvalidatedPath]) -> Option<Affected> {
         let walks = || self.files.iter().map(|f| &self.closures[f]);
-        let known = self
-            .is_walked()
-            .then(|| reach(walks(), &self.environments, &edited(changes)));
-        let known = known.flatten();
-        self.invalidate(changes, known.as_ref().unwrap_or(&Affected::default()));
+        let reach = |changes: &[InvalidatedPath]| {
+            let walked = self.is_walked() && changes.iter().all(incremental);
+            walked.then(|| reach(walks(), &self.environments, &edited(changes)))?
+        };
+        let newer = self.newer(changes);
+        let (known, ended) = (reach(changes), reach(&newer));
+        self.invalidate(&newer, &ended.unwrap_or_default());
+        self.age.applied();
         known
     }
 

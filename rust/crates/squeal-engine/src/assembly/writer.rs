@@ -703,6 +703,7 @@ impl WorktreeEngine {
                         .iter()
                         .any(|new| new.path == old.path && new.kind == old.kind)
                 });
+                self.arrivals.note(&impact.invalidations);
                 self.invalidations.extend(impact.invalidations);
             }
         } else if changed && !self.hosts.is_empty() {
