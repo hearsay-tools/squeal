@@ -9,7 +9,7 @@ use squeal_store::{
     Snapshot, StoreError, StoreKind,
     failed_runners::FailedRunners,
     layout::{self, StorePaths},
-    repos::test_file_keys,
+    repos::{latest_revision, test_file_keys},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -184,6 +184,17 @@ impl Store {
     pub fn unchanged(&self, selection: &Selection) -> bool {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
+    }
+    /// What the disk and the store tell against a cut since it was read, with
+    /// no question to the daemon: an edit, another revision or another hold.
+    pub fn moved_on(&self, cut: &Selection, status: &Value) -> bool {
+        squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
+            let now = latest_revision(db, &self.id)?.map_or(0, |r| r.number);
+            Ok(now != n(&status["revision"])
+                || self.held(db)? != cut.holds
+                || !self.unseen(db, cut)?.is_empty())
+        })
+        .unwrap_or(true)
     }
     pub fn read(
         &self,

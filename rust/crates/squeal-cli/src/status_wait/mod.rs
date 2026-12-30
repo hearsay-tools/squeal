@@ -281,10 +281,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         }
         let mut selected = match selection {
             Ok(v) => v,
-            Err(e) => {
-                let v = squeal_status::open::unavailable_of(&e, &store.paths);
-                return report::unavailable(Value::Object(v.to_object()), opts, io);
-            }
+            Err(e) => return unreadable(&e, &store, opts, io),
         };
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
@@ -498,10 +495,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 status = snapshot::read(io, opts, told);
                 selected = match store.read(&readers, true, &mut asks) {
                     Ok(read) => read,
-                    Err(e) => {
-                        let v = squeal_status::open::unavailable_of(&e, &store.paths);
-                        return report::unavailable(Value::Object(v.to_object()), opts, io);
-                    }
+                    Err(e) => return unreadable(&e, &store, opts, io),
                 };
             }
             let asked = std::mem::take(&mut asks.committed);
@@ -523,15 +517,23 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             // Decide tests first: even a busy lint store cannot invalidate a
             // timely verdict. If we wait for lint, re-prove the whole cut.
             let decided = report::decide(&answer, opts, Instant::now);
+            let asked_lint = Instant::now();
             let lint = if named_wait {
                 lint::read(&store, &io.cwd, n(&answer.status["revision"]), end)
             } else {
                 None
             };
-            if opts.checks.is_empty()
-                && matches!(outcome, Some("settled" | "unmatched"))
-                && answer.status["daemon"]["state"] == "alive"
-                && lint.as_ref().is_some_and(lint::Report::waits)
+            // A locked lint store can hold that read as long as a pause.
+            let verdict =
+                matches!(&decided.0, Some(d) if !matches!(d.verdict, decision::Verdict::None(_)));
+            let mut late = verdict
+                && asked_lint.elapsed() >= pace::TAIL
+                && store.moved_on(&answer.selected, &answer.status);
+            if (late
+                || opts.checks.is_empty()
+                    && matches!(outcome, Some("settled" | "unmatched"))
+                    && answer.status["daemon"]["state"] == "alive"
+                    && lint.as_ref().is_some_and(lint::Report::waits))
                 && let pace::Next::Pass(pause) =
                     pace.next(end.saturating_duration_since(Instant::now()), base, spent)
                 && end.saturating_duration_since(Instant::now())
@@ -542,6 +544,32 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     asks.committed = answer.asked;
                     continue;
                 }
+                late = true;
+            }
+            // No look follows the pause, so nothing proves the verdict from
+            // before it: another wait can have proved a failure since.
+            if late {
+                std::thread::sleep(end.saturating_duration_since(Instant::now()));
+                asks.committed = answer.asked;
+                let status = snapshot::read(io, opts, told);
+                let selected = match store.read(&readers, true, &mut asks) {
+                    Ok(read) => read,
+                    Err(e) => return unreadable(&e, &store, opts, io),
+                };
+                let lint = lint::read(&store, &io.cwd, n(&status["revision"]), end);
+                let answer = Answer {
+                    status,
+                    selected,
+                    outcome: "timeout",
+                    start,
+                    edit: None,
+                    synced: false,
+                    asked: std::mem::take(&mut asks.committed),
+                    as_of: None,
+                };
+                let decided = report::decide(&answer, opts, Instant::now);
+                asks.unheard(io);
+                return report::print(&answer, opts, io, decided, lint);
             }
             asks.unheard(io);
             return report::print(&answer, opts, io, decided, lint);
@@ -550,6 +578,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
         }
     }
+}
+
+fn unreadable(e: &squeal_store::StoreError, store: &Store, opts: &Options, io: &mut Io<'_>) -> u8 {
+    let v = squeal_status::open::unavailable_of(e, &store.paths);
+    report::unavailable(Value::Object(v.to_object()), opts, io)
 }
 
 /// Render the checkpoint only against its own worktree revision.

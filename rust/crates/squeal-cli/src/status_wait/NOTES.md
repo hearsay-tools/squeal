@@ -260,6 +260,11 @@ over all files, within 30 s.
   next proof, and the answer is `unsynced` beside the rows of the last look,
   as it is when nothing was ever proved. Stable 0.1.812 instead reads the
   store again at the deadline and keeps only the state of its sync.
+- 032-1207: a verdict is printed only from a look that no pause follows. After
+  a pause for lint, or a lint read that a locked store held while something
+  changed, the wait looks again. Without time for that look it ends at the
+  deadline without a verdict: `unsynced`, beside the store and disk as they
+  are then.
 - For a named wait, `decision.rs` classifies the final selection after
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that
