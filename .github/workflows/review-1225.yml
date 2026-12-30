@@ -9,17 +9,50 @@ env:
   CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
   BUILT: '52811787373'
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      matrix:
+        include:
+          - {which: now, sha: 393145f2a59c1409c7f832aecdcb293c4a3d71ad}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; git status --short
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'four-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
   probe:
+    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         include:
-          - {name: unkeyed, cmd: unkeyed, v: now prev under}
-          - {name: paused, cmd: paused, v: now prev}
+          - {name: unkeyed, cmd: unkeyed, v: now failed}
+          - {name: late, cmd: late, v: now failed prev}
+          - {name: turn, cmd: turn, v: now prev}
+          - {name: random, cmd: random, v: now prev, seeds: '6,71,72,73,74,75'}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -32,7 +65,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: traced-under, path: '${{ runner.temp }}/out', run-id: '52822967256', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
-        with: {name: three-now, path: '${{ runner.temp }}/out', run-id: '52833762722', github-token: '${{ github.token }}'}
+        with: {name: three-now, path: '${{ runner.temp }}/failed', run-id: '52833762722', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {name: four-now, path: '${{ runner.temp }}/out'}
       - &pnpm
         uses: pnpm/action-setup@v6.1.0
       - &node
@@ -43,8 +78,8 @@ jobs:
         env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
           set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
-          declare -A sha=([now]=4c353be3e55d8ca1019d77619ac52886846e602d [prev]=5fedcceba443bee86f7a588d22facc8acc2b6f9e [old]=24e74de4ece38dedc8a2c148a610e78059eccdc0 [under]=8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5)
-          mv "$RUNNER_TEMP/prev/now" "$RUNNER_TEMP/out/prev"
+          declare -A sha=([now]=393145f2a59c1409c7f832aecdcb293c4a3d71ad [failed]=4c353be3e55d8ca1019d77619ac52886846e602d [prev]=5fedcceba443bee86f7a588d22facc8acc2b6f9e [old]=24e74de4ece38dedc8a2c148a610e78059eccdc0 [under]=8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5)
+          mv "$RUNNER_TEMP/prev/now" "$RUNNER_TEMP/out/prev"; mv "$RUNNER_TEMP/failed/now" "$RUNNER_TEMP/out/failed"
           args=()
           for v in $V; do CANDIDATE=${sha[$v]}; git fetch -q --depth=1 origin $CANDIDATE
             t="$TMPDIR/tree-$v"; mkdir -p "$t"

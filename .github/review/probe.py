@@ -569,6 +569,83 @@ def paused(variant, cli, seed):
     finally:
         for x in ('go', 'end'): (t.hold / x).write_text('')
         t.stop()
+# ---------------------------------------------------------------- round four: the way back
+FINE = {**{f'src/f{i:02}.js': f'export const a = {i};\n' for i in range(6)}, 'src/sub/x.js': 'export const x = 1;\n', 'src/sub/y5.js': 'export const y = 1;\n', 'src/f02.js': 'export const a = 1; if (a) {}\n'}
+def tries(t): return [(json.loads(x)['at'] / 1000, json.loads(x)['kind']) for x in (t.hold / 'log').read_text().splitlines() if json.loads(x).get('kind') in ('config', 'debug', 'lint')]
+def late(variant, cli, kind):
+    """Other config text, then the same bytes every 0.02 s for T seconds. How long after the last write are the answers right?"""
+    T = float(kind.split('#')[0]); t = Tree(f'{variant}-l-{kind}', cli, plugin=NEWS, more=FINE); stop = threading.Event(); hold = threading.Lock(); w = None
+    try:
+        own_config(t); c = t.root / 'generated/base.json'; f = t.root / 'src/f01.js'; t.start(); t.settle(60); time.sleep(1)
+        def writer():
+            while not stop.is_set():
+                with hold: swap(c, c.read_bytes())
+                stop.wait(.02)
+        w = threading.Thread(target=writer); w.start(); time.sleep(.3)
+        with hold: swap(c, OTHERCFG)
+        a = time.time(); f.write_text('export const a = 1; // BAD one\n'); time.sleep(T); stop.set(); w.join(); b = time.time(); right = None
+        while time.time() - b < 60:
+            st = next(iter(t.states().values()), {})
+            if st.get('src/f01.js', [0])[0] == 'fail' and st['src/f02.js'][0] == 'pass' and all(v[0] in ('pass', 'fail') for v in st.values()): right = time.time() - b; break
+            time.sleep(.05)
+        xs = [x for x, _ in tries(t) if x > a - .3]; groups = [x for i, x in enumerate(xs) if not i or x - xs[i - 1] > .7]; before = [x for x in groups if x < b]; after = [x for x in groups if x >= b]
+        say('LATE', variant, kind, 'right after', round(right, 1) if right is not None else 'NEVER in 60', 's | tries started at', [round(x - a, 1) for x in groups], '| writes stopped at', round(b - a, 1), '| next try came', round(after[0] - b, 1) if after else None, 's after the stop,', round(after[0] - before[-1], 1) if after and before else None, 's after the last try |', 'equal' if t.settle(30, .5) and not t.compare(t.root) else 'DIFFERS')
+    except Exception as e: say('LATE', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally: stop.set(); t.stop()
+def turn(variant, cli, kind):
+    what, *how = kind.split('-'); group = how[0] if how and how[0] in ('commit', 'pause') else None
+    more = dict(FINE)
+    if group: more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'{variant}-t-{kind}', cli, plugin=NEWS, more=more, second='two' in how); r = t.root; c = r / 'generated/base.json'; told = []
+    def hook(name, event, **extra):
+        q = sp.run([*cli, 'hook', 'claude-code', name], cwd=r, env={**t.env, 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(r)}, input=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555', transcript_path='/dev/null', cwd=str(r), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=30); return q.stdout.strip()
+    def tell(o, at):
+        lines = [x for x in o.replace('\\n', '\n').split('\n') if 'int' in x and ('FAIL lint' in x or 'PASS lint' in x or x.startswith('Lint') or 'lint config' in x or 'findings' in x)]
+        if lines: told.append(f'{at} ' + ' / '.join(lines)[:260])
+    def refused(act):
+        for x in ('startedc', 'goc'): (t.hold / x).unlink(missing_ok=True)
+        (t.hold / 'armc').write_text(''); act()
+        try: wait(t.hold / 'startedc', 8)
+        except TimeoutError: (t.hold / 'armc').unlink(missing_ok=True); return False
+        time.sleep(.03); swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); return True
+    def rows(): return {w[:3]: ' '.join(f'{p[4:-3]}={v[0]}' for p, v in sorted(x.items())) for w, x in t.states().items()}
+    try:
+        own_config(t); t.start()
+        if group:
+            time.sleep(4)
+            for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+            t.git('add', '-A'); t.git('commit', '-qm', 'all')
+        say('TURN', variant, kind, 'start', t.settle(60), 'equal' if not t.compare(r) else 'differs'); hook('session-start', 'SessionStart', source='startup'); hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
+        for i, bad in enumerate((True, False, True)):
+            time.sleep(1.2); told.clear(); f0, f3 = r / 'src/f00.js', r / 'src/f03.js'; new = lambda f: f.write_text(f'export const a = {i}; // {"BAD" if bad else "good"} {f.stem} {i}\n'); last = (t.query('select max(id) from transitions') or [[0]])[0][0] or 0; base = c.read_bytes(); hook('pre-tool-use', 'PreToolUse', tool_name='Edit', tool_input={'file_path': str(f3)}); a = now(); first = None
+            if what == 'edit':  # a refused lint call closes the tool, so that the next edit asks for the config again
+                if not group: first = refuse(t, lambda: new(f0))
+                else: swap(c, base)
+                got = refused(lambda: new(f3))
+            else: got = refused(lambda: (swap(c, OTHERCFG if json.loads(base) != json.loads(OTHERCFG) else BASECFG()), new(f3)))
+            if 'two' in how: s2 = t.roots[1]; swap(s2 / 'generated/base.json', (s2 / 'generated/base.json').read_bytes()); (s2 / 'src/f01.js').write_text(f'export const a = {i}; // {"BAD" if bad else "good"} second {i}\n')
+            time.sleep(.2); seen = rows()
+            if what == 'back': swap(c, base)
+            if 'kill' in how: t.kill(); t.start()
+            b = now(); lint = run(r, t.env, *cli, 'lint', ok=False)[:200].replace('\n', ' / ') if 'kill' not in how else ''
+            if group:
+                time.sleep(5); held = rows(); held_text = run(r, t.env, *cli, 'lint', ok=False)[:260].replace('\n', ' / '); t.git('add', '-A'); t.git('commit', '-qm', f'c{i}')
+            right = None
+            while now() - b < 45:
+                st = t.states(); x = all(any(True for _ in t.match(q, st)) for q in t.roots)
+                if x and not any(t.compare(q) for q in t.roots): right = round(now() - b, 1); break
+                if 'stop' not in how: tell(hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}]), f'batch {now() - a:.1f}')
+                time.sleep(.2)
+            if 'stop' in how: tell(hook('stop', 'Stop', stop_hook_active=False), 'stop')
+            end = now() + 5
+            while now() < end: tell(hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}]), f'batch {now() - a:.1f}'); time.sleep(.4)
+            tell(hook('stop', 'Stop', stop_hook_active=False), 'last stop'); text = ' '.join(told); word = 'FAIL lint' if bad else 'PASS lint'
+            say('TURN', variant, kind, i, 'becomes', 'fail' if bad else 'pass', 'refused lint', first, 'refused config', got, '| rows then', seen, '| lint then', lint, '| right after', right, 's', '| f00 named', text.count('src/f00.js'), 'f03 named', text.count('src/f03.js'), word, text.count(word), 'told', told, 'transitions', t.query('select c.path, t.kind from transitions t join checks c on c.id=t.check_id where t.id>?', last))
+            if group: say('TURN', variant, kind, i, 'before the commit: rows', held, 'lint', held_text)
+    except Exception as e: say('TURN', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-400:])
+    finally:
+        for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -581,6 +658,8 @@ if mode == 'storm': todo = [lambda v=v, c=c, s=s: storm(v, c, s) for s in os.env
 if mode == 'three': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((shown, 'edit'), (shown, 'edit-fast'), (shown, 'other'), (shown, 'other-fast'), (shown, 'root-fast'), (backlog, 'refused'), (backlog, 'plain')) for v, c in variants] + [lambda k=k: news(*variants[0], k) for k in ('none', 'ignored', 'tracked')]
 if mode == 'unkeyed': todo = [lambda v=v, c=c, k=k: unkeyed(v, c, k) for k in ('other@once', 'other@0.02', 'other@0.020', 'same@0.02', 'other@0.1', 'other@0.5') for v, c in variants]
 if mode == 'paused': todo = [lambda v=v, c=c, s=s: paused(v, c, s) for s in ('1', '2') for v, c in variants]
+if mode == 'late': todo = [lambda v=v, c=c, k=k: late(v, c, k) for k in ('20#1', '20#2', '20#3', '5#1', '12#1') for v, c in variants]
+if mode == 'turn': todo = [lambda v=v, c=c, k=k: turn(v, c, k) for k in ('edit', 'edit-stop', 'edit-kill', 'edit-two', 'back', 'back-commit', 'back-pause', 'edit-commit', 'other', 'other-commit', 'other-kill') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
