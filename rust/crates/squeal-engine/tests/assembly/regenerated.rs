@@ -93,7 +93,7 @@ fn a_fresh_timestamp_every_run_reports_without_a_current_result() {
     for pool in ["forks", "vmThreads"] {
         let t = Scratch::new(pool);
         let body = format!(
-            "const p='./gen/built.mjs';fs.writeFileSync(p,'export default 1 //'+process.hrtime.bigint());{LOAD}if(n!==1)throw Error('wrong');"
+            "const p='./gen/built.mjs';fs.writeFileSync(p,'export default 1 //'+process.hrtime.bigint());{LOAD}await pause();if(n!==1)throw Error('wrong');"
         );
         fixture(&t, "gen/\n", &body);
         t.write(
@@ -111,6 +111,19 @@ fn a_fresh_timestamp_every_run_reports_without_a_current_result() {
                 e.reconcile();
             }
             for run in 1..=4 {
+                // Let the watcher publish the new bytes before the report.
+                if run > 1 {
+                    fs::remove_file(t.0.join("entered")).unwrap();
+                    fs::write(t.0.join("gate"), "").unwrap();
+                    paused(&t, &mut e);
+                    let before = e.status().revision;
+                    e.reconcile();
+                    until(|| {
+                        assert!(pump(&mut e, 0).is_none());
+                        e.status().revision > before
+                    });
+                    fs::remove_file(t.0.join("gate")).unwrap();
+                }
                 let batch = result(&mut e, 0);
                 let file = &batch.files[0];
                 assert_ne!(file.decision, Decision::Accepted);
