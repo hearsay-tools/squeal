@@ -7,41 +7,19 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   STAMP: 247dec51c9b5ed37c549c4b93d1805392ac550b0
 jobs:
-  routes:
-    name: Routes (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 80
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: agyagain}
+  opencode:
+    name: OpenCode on macOS
+    runs-on: macos-26
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, fetch-depth: 0}
-      - uses: actions/checkout@v4
-        with: {ref: squeal--v0.1.812, path: stable, persist-credentials: false}
+        with: {persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - name: The plugins, installer and version here are those of the stamp
+      - run: sh scripts/r1170/opencode-mac.sh
+      - name: The helper itself, with OpenCode's log
         run: |
-          printf 'stable\nstage\nold\n' >> .git/info/exclude
-          git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
-      - uses: actions/download-artifact@v4
-        with: {name: stable-release, path: stage, run-id: "52803665716", github-token: "${{ github.token }}"}
-      - name: The eleven files of the release build
-        run: |
-          ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
-          grep -h '"commit"' stage/*.json | sort | uniq -c
-      - name: Tools and the published beta
-        run: |
-          mkdir "$RUNNER_TEMP/tools"; (cd "$RUNNER_TEMP/tools"; echo '{"private":true}' >package.json
-          pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
-          node node_modules/@anthropic-ai/claude-code/install.cjs)
-          v=0.2.0-beta.257; mkdir -p "old/$v"
-          curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
-          for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
-      - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/routes.py ${{ matrix.routes }}
-
+          sed -i.bak 's/\["plugin", `file:${dir}`, "-g"\]/["plugin", `file:${dir}`, "-g", "--print-logs", "--log-level", "DEBUG"]/' test/helpers/opencode.ts; git diff --stat
+          TMPDIR=$RUNNER_TEMP pnpm exec vitest run test/e2e/opencode.test.ts -t 'not set up' 2>&1 | grep -aiE 'error|fail|npm|passed' | cut -c1-1500 | head -60
