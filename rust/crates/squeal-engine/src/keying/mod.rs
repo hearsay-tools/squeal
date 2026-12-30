@@ -189,8 +189,9 @@ impl Keying {
         }
         listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
         self.extras = extras;
+        // A listing that an earlier step asked for can still be due.
+        self.answered &= self.waiting == Some(ledger.epoch());
         self.waiting = Some(ledger.epoch());
-        self.answered = false;
         Ok(true)
     }
 
