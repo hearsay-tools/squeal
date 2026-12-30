@@ -55,7 +55,7 @@ impl LateEnd {
                 _ => Ok(None),
             }
         })
-        .map_err(|_| MISS)
+        .map_err(|e| crate::invocation::missed(file!(), line!(), &e))
     }
 
     /// One attempt at exactly this turn. The daemon refuses a turn that moved
@@ -65,6 +65,6 @@ impl LateEnd {
         client
             .admit_ready(Some(engine), prior, self.hook.clone(), &live)
             .and_then(|exchange| exchange.finish())
-            .map_err(|_| MISS)
+            .map_err(|e| crate::invocation::missed(file!(), line!(), &e))
     }
 }

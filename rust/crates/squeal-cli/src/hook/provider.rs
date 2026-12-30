@@ -91,7 +91,7 @@ pub(super) fn bind(
         _ => end.min(Instant::now() + LEAVE),
     };
     if phase != BindPhase::End && session.kept_out(root, leave).is_some() {
-        return Err(MISS);
+        return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
     }
     if let Some(id) = session.engine {
         return Ok((session.owner, Bound::Engine(id)));
@@ -102,8 +102,8 @@ pub(super) fn bind(
         phase,
     };
     let data = socket::call(&session.scratch, &session.owner, &request, end)
-        .map_err(|_| MISS)?
-        .map_err(|_| MISS)?;
+        .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?
+        .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
     let bound = match (data["registration"].as_str(), data["history"].as_str()) {
         (Some(id), None) if socket::lower_hex(id, 32) => Bound::Engine(id.into()),
         (None, Some(epoch))
@@ -113,7 +113,7 @@ pub(super) fn bind(
         {
             Bound::History(epoch.into())
         }
-        _ => return Err(MISS),
+        _ => return Err(squeal_daemon::invocation::missed(file!(), line!(), &"")),
     };
     Ok((session.owner, bound))
 }
@@ -151,20 +151,20 @@ impl Session {
     ) -> Result<Self> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        let settings = settings(Path::new(root)).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
         let look = end.checked_sub(HANDOFF).unwrap_or(end);
         let owner = launch::ensure_live_or_hung(&scratch, end, None, look)
             .map_err(|e| {
                 *hung = launch::Hung::of(&e).cloned();
                 *other = Self::mismatch(&scratch, request, &e);
-                MISS
+                squeal_daemon::invocation::missed(file!(), line!(), &"")
             })?
-            .map_err(|_| MISS)?;
+            .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
         Self::connected(scratch, root, settings, owner, end)
     }
     fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
-        let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
+        let settings = settings(Path::new(root)).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
+        let owner = launch::ensure_live(&scratch, end).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
         Self::connected(scratch, root, settings, owner, end)
     }
     /// SessionStart: the normal launch or join, except that a clone still
@@ -186,7 +186,7 @@ impl Session {
             } else {
                 launch::told(&e)
             };
-            MISS
+            squeal_daemon::invocation::missed(file!(), line!(), &"")
         };
         let settings = settings(Path::new(root)).map_err(&mut refused)?;
         // Leave time for the handoff and its answer on a busy first open.
@@ -215,7 +215,7 @@ impl Session {
                         ..starting
                     },
                     // Refused or unknown: never resend, rebind or continue.
-                    _ => return Err(MISS),
+                    _ => return Err(squeal_daemon::invocation::missed(file!(), line!(), &"")),
                 }
             }
         };
@@ -223,11 +223,11 @@ impl Session {
     }
     /// Ping and Stats only: whoever serves this clone now, never a launch.
     fn joined(scratch: Scratch, root: &str, end: Instant) -> Result<Option<Self>> {
-        let owner = socket::ping(&scratch, end).map_err(|_| MISS)?;
+        let owner = socket::ping(&scratch, end).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
         if owner.lifecycle != Greeting::Ready {
             return Ok(None);
         }
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        let settings = settings(Path::new(root)).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
         Self::connected(scratch, root, settings, owner, end).map(Some)
     }
     fn connected(
@@ -241,9 +241,9 @@ impl Session {
         let locate = Request::Locate(settings.root.clone());
         let engine = loop {
             let stats = when_free(end, || socket::call(&scratch, &owner, &locate, end))
-                .map_err(|_| MISS)?
-                .map_err(|_| MISS)?;
-            match launch::rows(&stats, &owner.incarnation, &id).map_err(|_| MISS)? {
+                .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?
+                .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
+            match launch::rows(&stats, &owner.incarnation, &id).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))? {
                 launch::Target::Settled(launch::Registration::Absent) => break None,
                 launch::Target::Settled(launch::Registration::Active(engine)) => {
                     break Some(engine);
@@ -255,7 +255,7 @@ impl Session {
                 {
                     thread::sleep(AGAIN)
                 }
-                _ => return Err(MISS),
+                _ => return Err(squeal_daemon::invocation::missed(file!(), line!(), &"")),
             }
         };
         Ok(Self {
@@ -290,7 +290,7 @@ impl Session {
                 native::Error::Refused(socket::Refusal::Conflict) => {
                     Fault("hook unavailable: registration or validation settings conflict")
                 }
-                _ => MISS,
+                _ => squeal_daemon::invocation::missed(file!(), line!(), &""),
             })
     }
     fn preflight(&self, request: &Admission<'_>) -> Result<(bool, Option<Stamp>)> {
@@ -302,21 +302,21 @@ impl Session {
             replace: None,
         };
         let data = socket::call(&self.scratch, &self.owner, &request, by)
-            .map_err(|_| MISS)?
+            .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?
             .map_err(|why| match why {
                 socket::Refusal::Full => Fault(FULL),
-                _ => MISS,
+                _ => squeal_daemon::invocation::missed(file!(), line!(), &""),
             })?;
         let id = data["registration"]
             .as_str()
             .filter(|s| socket::lower_hex(s, 32))
-            .ok_or(MISS)?;
+            .ok_or_else(|| squeal_daemon::invocation::missed(file!(), line!(), &"none"))?;
         if self
             .engine
             .as_deref()
             .is_some_and(|previous| previous != id)
         {
-            return Err(MISS);
+            return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
         }
         self.engine = Some(id.into());
         Ok(())
@@ -350,11 +350,11 @@ impl Session {
             lifecycle::open_seeded(&self.scratch, &self.settings, owner, check, hook, by)
                 .map(|(_, reply)| reply)
         });
-        match reply.map_err(|_| MISS)? {
+        match reply.map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))? {
             Ok(LifecycleReply::Opened(g)) => Ok(Some((g, false))),
             Ok(LifecycleReply::Kept(g)) => Ok(Some((g, true))),
             Err(socket::Refusal::Conflict) => Ok(None),
-            _ => Err(Fault("registration unavailable")),
+            _ => Err({ squeal_daemon::invocation::missed(file!(), line!(), &"registration unavailable"); Fault("registration unavailable") }),
         }
     }
 
@@ -369,14 +369,14 @@ impl Session {
                     _ => None,
                 };
                 if stamp.as_ref() != expected {
-                    return Err(MISS);
+                    return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
                 }
                 // Any registration in this worktree moves what a prior compares,
                 // so sessions that start together refuse each other (032-593).
                 // Each time one of them got in: read again, until the deadline.
                 // The same prior twice is another conflict, and that one stays.
                 if self.refused.as_ref() == Some(&prior) {
-                    return Err(Fault("registration unavailable"));
+                    return Err({ squeal_daemon::invocation::missed(file!(), line!(), &"registration unavailable"); Fault("registration unavailable") });
                 }
                 paired = self.open(&request, origin, prior.clone())?;
                 if paired.is_none() {
@@ -385,7 +385,7 @@ impl Session {
                 }
                 (eligible, Prior::Paired)
             }
-            Some(Plan::Open(_, None)) => return Err(MISS),
+            Some(Plan::Open(_, None)) => return Err(squeal_daemon::invocation::missed(file!(), line!(), &"")),
             Some(Plan::Leave(expected)) => {
                 let (_, marked) = self.prelude(
                     &request,
@@ -394,16 +394,16 @@ impl Session {
                         expected: expected.clone(),
                     },
                 )?;
-                let marked = marked.ok_or(MISS)?;
+                let marked = marked.ok_or_else(|| squeal_daemon::invocation::missed(file!(), line!(), &"none"))?;
                 if marked.generation != expected.generation
                     || marked.turn != expected.turn
                     || marked.leave.is_none()
                 {
-                    return Err(MISS);
+                    return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
                 }
                 let (eligible, stamp) = self.preflight(&request)?;
                 if stamp != Some(expected) {
-                    return Err(MISS);
+                    return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
                 }
                 (eligible, Prior::Expected(marked))
             }
@@ -469,7 +469,7 @@ impl Client<'_> {
             Event::Wait { timeout_ms } => {
                 let wait = Duration::from_millis(u64::from(*timeout_ms));
                 let key = plan::key(call)?;
-                let lock = match waiter_lock::attempt(&layout, &key).map_err(|_| MISS)? {
+                let lock = match waiter_lock::attempt(&layout, &key).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))? {
                     ControlFlow::Break(lock) => lock,
                     ControlFlow::Continue(busy) => {
                         return self.overlap(layout, request, busy, wait);
@@ -497,7 +497,7 @@ impl Client<'_> {
                 let end = request.by() - 2 * HANDOFF;
                 self.other = session.kept_out(&call.at.root, end);
                 if self.other.is_some() {
-                    return Err(MISS);
+                    return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
                 }
                 return session.prepare(request);
             }
@@ -510,7 +510,7 @@ impl Client<'_> {
                 self.engine = session.engine.is_some();
                 let end = request.by().min(Instant::now() + LEAVE);
                 if session.kept_out(&call.at.root, end).is_some() {
-                    return Err(MISS);
+                    return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
                 }
                 let again = (!self.engine).then(|| request.clone());
                 return session.prepare(request).or_else(|why| match again {
@@ -523,7 +523,7 @@ impl Client<'_> {
         let grace = until.min(Instant::now() + Duration::from_secs(10));
         loop {
             if request.entry().cancelled.load(Ordering::Acquire) {
-                return Err(MISS);
+                return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
             }
             if let Some(stamp) = plan::observed(&layout, call)? {
                 let session = Session::connect(layout.clone(), &request);
@@ -538,10 +538,10 @@ impl Client<'_> {
                 {
                     self.waiter
                         .take()
-                        .ok_or(MISS)?
+                        .ok_or_else(|| squeal_daemon::invocation::missed(file!(), line!(), &"none"))?
                         .lock
                         .release(true)
-                        .map_err(|_| MISS)?;
+                        .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
                 }
                 return Ok(None);
             }
@@ -564,7 +564,7 @@ impl Provider for Client<'_> {
             if matches!(call.event, Event::Start { .. }) {
                 self.other = launch::told(&e);
             }
-            MISS
+            squeal_daemon::invocation::missed(file!(), line!(), &"")
         })?;
         // First of all, so that a hook which runs out of time still counts.
         if !late_end::at_stop(call.event) {
@@ -615,9 +615,9 @@ impl Provider for Client<'_> {
             return self.resume_wait(request);
         }
         if self.engine {
-            return Err(MISS);
+            return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
         }
-        self.follow(request, MISS)
+        self.follow(request, squeal_daemon::invocation::missed(file!(), line!(), &""))
     }
     fn absent(&mut self) -> Option<JsString> {
         let refused = || launch::told(&self.roots.borrow_mut().take_refused()?);
@@ -640,11 +640,11 @@ impl Provider for Client<'_> {
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {
-            return Err(MISS);
+            return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
         }
         for at in locations {
-            let layout = self.roots.borrow_mut().lookup(at).map_err(|_| MISS)?;
-            let owner = socket::ping(&layout, entry.deadline).map_err(|_| MISS)?;
+            let layout = self.roots.borrow_mut().lookup(at).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
+            let owner = socket::ping(&layout, entry.deadline).map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
             let hook = Hook {
                 harness: entry.options.harness,
                 session: input.session.clone(),
@@ -656,13 +656,13 @@ impl Provider for Client<'_> {
                 hook,
             };
             let result = socket::call(&layout, &owner, &request, entry.deadline)
-                .map_err(|_| MISS)?
-                .map_err(|_| MISS)?;
+                .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?
+                .map_err(|e| squeal_daemon::invocation::missed(file!(), line!(), &e))?;
             if !matches!(
                 LifecycleReply::decode(&result),
                 Ok(LifecycleReply::Ended(1) | LifecycleReply::Miss)
             ) {
-                return Err(MISS);
+                return Err(squeal_daemon::invocation::missed(file!(), line!(), &""));
             }
         }
         Ok(())

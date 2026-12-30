@@ -197,6 +197,7 @@ fn invoke(
     timer: Option<Watchdog>,
 ) -> Outcome {
     let Some(bytes) = streams.read(entry) else {
+        let _ = missed(file!(), line!(), &"no input");
         return Outcome::default();
     };
     let start = Instant::now();
@@ -318,7 +319,11 @@ impl Port for Driver<'_> {
 
     fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Report>) {
         let mut result = exchange::decide(self.provider, call, self.entry, self.by);
+        let was = match &result.0 { Ok(Answer::Silent) => "silent", Ok(_) => "output", Err(f) => f.0 };
         self.of_the_daemon(call, &mut result);
+        if matches!(call.event, Event::Start { .. }) && matches!(result.0, Err(_) | Ok(Answer::Silent)) {
+            let _ = missed(file!(), line!(), &format!("SILENT START decided {was} after {:?} report {}", self.start.elapsed(), result.1.is_some()));
+        }
         self.outcome.decision = match result.0 {
             Ok(Answer::Silent) => Decision::Silent,
             Ok(_) => {
@@ -368,4 +373,16 @@ impl Port for Driver<'_> {
         self.outcome.verdict = report.vote(self.entry, accepted);
     }
     // The consuming verdict closes the last retained channel synchronously.
+}
+
+/// Probe 032-1232: which refusal a silent hook met.
+pub fn missed(file: &str, line: u32, why: &dyn std::fmt::Debug) -> Fault {
+    use std::io::Write as _;
+    if let Some(path) = std::env::var_os("SQUEAL_PROBE_MISS")
+        && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path)
+    {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros();
+        let _ = writeln!(f, "{at} pid {} {file}:{line} {why:?}", std::process::id());
+    }
+    Fault("hook unavailable")
 }

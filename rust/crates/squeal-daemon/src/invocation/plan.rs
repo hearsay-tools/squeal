@@ -18,15 +18,15 @@ use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 const MISS: Fault = Fault("hook unavailable");
 pub fn key(call: &Call) -> Result<Key, Fault> {
     let agent = match &call.input.agent {
-        Some(a) => a.as_str().ok_or(MISS)?,
+        Some(a) => a.as_str().ok_or_else(|| crate::invocation::missed(file!(), line!(), &"none"))?,
         None => "main",
     };
     Key::new(
         &worktree_id_of_real_path(&call.at.root),
-        call.input.session.as_str().ok_or(MISS)?,
+        call.input.session.as_str().ok_or_else(|| crate::invocation::missed(file!(), line!(), &"none"))?,
         agent,
     )
-    .map_err(|_| MISS)
+    .map_err(|e| crate::invocation::missed(file!(), line!(), &e))
 }
 
 pub enum Plan {
@@ -42,7 +42,7 @@ pub fn observed(scratch: &Scratch, call: &Call) -> Result<Option<Stamp>, Fault> 
         let local = key.resolve(tx)?;
         consumers::preflight(tx, &key, local.as_ref(), call.harness)
     })
-    .map_err(|_| MISS)
+    .map_err(|e| crate::invocation::missed(file!(), line!(), &e))
 }
 
 pub fn plan(
@@ -54,7 +54,7 @@ pub fn plan(
     use Event::*;
     let call = request.call();
     let local = || observed(scratch, call);
-    let original = || OpenPrior::observe(scratch, settings, request.hook()).map_err(|_| MISS);
+    let original = || OpenPrior::observe(scratch, settings, request.hook()).map_err(|e| crate::invocation::missed(file!(), line!(), &e));
     Ok(Some(match call.event {
         Start { source } | SubagentStart { source } => Plan::Open(
             Origin::Start {
@@ -92,6 +92,6 @@ pub fn plan(
             Plan::Direct(Prior::Expected(stamp))
         }
         Before { .. } => Plan::Direct(local()?.map_or(Prior::Missing, Prior::Expected)),
-        _ => return Err(MISS),
+        _ => return Err(crate::invocation::missed(file!(), line!(), &"")),
     }))
 }

@@ -6,6 +6,7 @@ fn invoke(repo: &Repo, n: usize, args: &[&str]) -> (i32, String) {
     let mut cli = repo.cli();
     let root = repo.runtime.join(n.to_string());
     cli.current_dir(&root);
+    cli.env("SQUEAL_PROBE_MISS", repo.runtime.join("probe-miss"));
     let now = Instant::now();
     let out = if let [name, event] = args
         && event.starts_with(char::is_uppercase)
@@ -162,6 +163,11 @@ fn until(mut ready: impl FnMut() -> bool) {
 fn start(repo: &Repo, i: usize) {
     let (exit, msg) = invoke(repo, i, OPEN);
     assert_eq!(exit, 0);
+    if !msg.contains("SQUEAL · registered") {
+        let why = fs::read_to_string(repo.runtime.join("probe-miss")).unwrap_or_default();
+        println!("PROBE MISSES of tree {i}:\n{why}PROBE END");
+        println!("PROBE again: {:?}", invoke(repo, i, OPEN));
+    }
     assert!(msg.contains("SQUEAL · registered"), "{i}: {msg}");
 }
 fn edit(repo: &Repo, i: usize) {

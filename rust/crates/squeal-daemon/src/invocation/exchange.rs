@@ -102,19 +102,19 @@ fn prepare(
     by: Instant,
 ) -> Result<ResultPair, Fault> {
     if !entry.active(by) {
-        return Err(MISS);
+        return Err(crate::invocation::missed(file!(), line!(), &""));
     }
     let mut hook = call.prepare(None, entry.started_ms, entry.process.clone());
     // Check the original spelling before normalization can erase invalid components.
     hook.encode().map_err(|_| Fault("invalid hook request"))?;
     let Action::Prepare(p) = &mut hook.action else {
-        return Err(MISS);
+        return Err(crate::invocation::missed(file!(), line!(), &""));
     };
     if resolve_before(&mut p.event, provider) {
         hook.encode().map_err(|_| Fault("invalid hook request"))?;
     }
     if !entry.active(by) {
-        return Err(MISS);
+        return Err(crate::invocation::missed(file!(), line!(), &""));
     }
     let request = Admission {
         call,
@@ -130,7 +130,7 @@ fn prepare(
             return entry
                 .active(by)
                 .then_some((Ok(Answer::Silent), None))
-                .ok_or(MISS);
+                .ok_or_else(|| crate::invocation::missed(file!(), line!(), &"none"));
         };
         if !matches!(exchange.reply(), Reply::Pending { .. }) {
             if let Reply::Answer {
@@ -161,7 +161,7 @@ fn prepare(
             Err(error) if resumes && error != native::Error::Invalid && entry.active(by) => {
                 provider.resume(again.clone())?
             }
-            Err(_) => return Err(MISS),
+            Err(_) => return Err(crate::invocation::missed(file!(), line!(), &"")),
         };
     };
     let Reply::Answer {
@@ -170,19 +170,19 @@ fn prepare(
         answer,
     } = exchange.reply().clone()
     else {
-        return Err(MISS);
+        return Err(crate::invocation::missed(file!(), line!(), &""));
     };
     if pin.is_some() && pin != generation {
-        return Err(MISS);
+        return Err(crate::invocation::missed(file!(), line!(), &""));
     }
     let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
     let vote = if report.is_some() {
         Some(Report(Box::new(exchange)))
     } else {
-        exchange.finish().map_err(|_| MISS)?;
+        exchange.finish().map_err(|e| crate::invocation::missed(file!(), line!(), &e))?;
         None
     };
-    Ok((ok.then_some(answer).ok_or(MISS), vote))
+    Ok((ok.then_some(answer).ok_or_else(|| crate::invocation::missed(file!(), line!(), &"none")), vote))
 }
 
 impl Admission<'_> {
@@ -206,7 +206,7 @@ impl Admission<'_> {
         if client.scratch.clone_id() != squeal_store::layout::clone_id_of(&self.call.at.common_dir)
             || client.settings.root.as_os_str() != Path::new(&self.call.at.root).as_os_str()
         {
-            return Err(MISS);
+            return Err(crate::invocation::missed(file!(), line!(), &""));
         }
         client.deadline = client.deadline.min(self.by);
         Ok(())
@@ -222,19 +222,19 @@ impl Admission<'_> {
         self.check_client(&mut client)?;
         let mut hook = self.hook.clone();
         let Action::Prepare(p) = &mut hook.action else {
-            return Err(MISS);
+            return Err(crate::invocation::missed(file!(), line!(), &""));
         };
         if hook.harness != Harness::ClaudeCode
             || hook.agent != "main"
             || !matches!(p.event, Event::Wait { .. })
         {
-            return Err(MISS);
+            return Err(crate::invocation::missed(file!(), line!(), &""));
         }
         let pin = Some(expected.generation.clone());
         p.generation = pin.clone();
         let step = client
             .idle_step(expected, hook, self.entry.cancelled)
-            .map_err(|_| MISS)?;
+            .map_err(|e| crate::invocation::missed(file!(), line!(), &e))?;
         Ok(step.map_break(|exchange| Prepared { exchange, pin }))
     }
 
@@ -299,7 +299,7 @@ impl Admission<'_> {
         }
         let cancelled = self.entry.cancelled;
         let hook = self.pinned(generation.clone(), kept);
-        let exchange = admit(client, engine, prior, hook, cancelled).map_err(|_| MISS)?;
+        let exchange = admit(client, engine, prior, hook, cancelled).map_err(|e| crate::invocation::missed(file!(), line!(), &e))?;
         Ok(Prepared {
             exchange,
             pin: generation,
