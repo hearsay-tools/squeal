@@ -353,13 +353,24 @@ fn replacement_at_cleanup_keeps_the_same_revision_wake() {
         let pass = code.pass.insert(Pass::new("w", ObjectFormat::Sha1));
         let bytes = b"function f() {}";
         pass.update("foo.ts", Some(Source::bytes(bytes, ObjectFormat::Sha1)), 1);
+        // A failed read alone no longer stages a file row. Leave one state
+        // to clean up, so replacing the lane can still interrupt that job.
+        let sibling = b"function g() {}";
+        pass.update("ok.ts", Some(Source::bytes(sibling, ObjectFormat::Sha1)), 1);
         let policy = pass::Policy::default();
         let tx = db.connection().unchecked_transaction().unwrap();
         let cursor = pass.read(&tx).unwrap();
         let snapshot = pass.plan(cursor, &policy, 1, 0).unwrap().read(&tx).unwrap();
         tx.commit().unwrap();
         let mut read = Some(read);
-        let batch = snapshot.compute(|_| read.take().unwrap()).unwrap().unwrap();
+        let batch = snapshot
+            .compute(|path| match path {
+                "foo.ts" => read.take().unwrap(),
+                "ok.ts" => Read::Bytes(sibling.to_vec()),
+                _ => panic!("unexpected path: {path}"),
+            })
+            .unwrap()
+            .unwrap();
         let tx = db.connection().unchecked_transaction().unwrap();
         for i in 0..batch.stages() {
             batch.stage(&tx, i).unwrap();
