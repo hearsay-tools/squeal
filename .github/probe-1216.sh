@@ -13,12 +13,24 @@ exec /usr/bin/git "$@"
 S
 cat > ssh <<'S'
 #!/bin/bash
-cd "$HOME"; f=$(mktemp "$HOME/bytes/XXXXXX")
-tee >(wc -c > "$f") | /bin/sh -c "${@: -1}"
+cd "$HOME"; last=${@: -1}; id=$(grep -o 'machine-w[0-9]' <<< "$last" | head -1); f=$(mktemp "$HOME/bytes/XXXXXX")
+from=$(date +%s%3N)
+tee >(wc -c > "$f") | /bin/sh -c "$last"; code=${PIPESTATUS[1]}
+while [ ! -s "$f" ]; do sleep 0.01; done
+echo "$id $from $(date +%s%3N) $(cat "$f")" >> "$HOME/calls"
+exit $code
 S
 chmod +x git ssh
-git clone -q --mirror "file://$src" main.git
+# Like a repository in use: many packs, whose objects are no deltas of each other's.
+/usr/bin/git init -q --bare main.git
 G="/usr/bin/git -C $H/main.git"
+$G config gc.auto 0; $G config maintenance.auto false; $G config fetch.unpackLimit 1
+/usr/bin/git -C "$src" config uploadpack.allowAnySHA1InWant true
+for i in $(seq 30 -1 0); do
+  $G fetch -q --no-tags "file://$src" "$(/usr/bin/git -C "$src" rev-parse "$HEAD_SHA~$((i * 650))"):refs/heads/main"
+done
+$G fetch -q --tags "file://$src"
+$G count-objects -vH | grep -E "packs|size-pack" | tr '\n' ' '
 $G config user.name t; $G config user.email t@example.com
 $G worktree add -q --detach "$H/w0" "$HEAD_SHA~30"
 for n in 1 2 3; do
@@ -29,10 +41,12 @@ echo "history $($G rev-list --count $HEAD_SHA) commits, $($G tag | wc -l) tags; 
 run() {
   rm -rf machine-w0 machine-w1 machine-w2 machine-w3 main.git/squeal bytes; mkdir bytes
   if [ $mode = warm ]; then "$2" "$H" w0 > /dev/null; fi
-  sleep 1; rm -rf bytes packs; mkdir bytes; : > packs
+  sleep 1; rm -rf bytes packs calls; mkdir bytes; : > packs
   echo "$mode pair $3 $1"
+  t0=$(date +%s%3N)
   "$2" "$H" w1 w2 w3
   sleep 1
+  sort -k2,2n calls | awk -v t0=$t0 '$4 > 1000000 && !($1 in s) {s[$1]=1; printf "  %s ready to send after %.1fs, unpacked %.1fs later\n", $1, ($2-t0)/1000, ($3-$2)/1000}'
   echo "  bytes $(cat bytes/* | awk '{s+=$1} END {print s}'), packs: $(sort packs | uniq -c | tr -s ' \n' ' ')"
 }
 for i in 1 2 3; do

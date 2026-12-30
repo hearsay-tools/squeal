@@ -13,6 +13,7 @@ env:
   CARGO_INCREMENTAL: "0"
 jobs:
   test:
+    if: false
     name: ${{ matrix.part }} (${{ matrix.os }})
     strategy:
       fail-fast: false
