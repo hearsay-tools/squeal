@@ -100,7 +100,7 @@ impl Round<'_> {
                 self.unknown_part(&part, why)?;
             } else {
                 keys.key(self, &part);
-                let still = self.still(&part);
+                let still = self.still(p, &part);
                 let mut files = self.files(&part, keys)?;
                 if let Err(e) = self
                     .prove()
@@ -134,7 +134,7 @@ impl Round<'_> {
                         self.unavailable(p, e.off)?;
                         return Ok(false);
                     }
-                    kept = still.kept(&self.o.root);
+                    kept = still.and_then(|s| s.kept(&self.o.root)).unwrap_or_default();
                     results = report.results;
                     observed = self.observe(keys, report.environment, &files.misses);
                     grew = observed.closure || observed.program;
@@ -174,17 +174,23 @@ impl Round<'_> {
         Ok(grew)
     }
     /// Before `files` and the proofs read the bytes that the call is keyed by.
-    fn still(&self, part: &[Id]) -> still::Still {
+    fn still(&self, p: &dyn LintProvider, part: &[Id]) -> Option<still::Still> {
         let snapshot = self.session.snapshot.as_ref().unwrap();
         let configs = snapshot.declaration.config_files.iter();
         let shared = configs.chain(&snapshot.environment.closure).cloned();
         let files = part.iter().map(|&id| self.paths.name(id).to_owned());
+        let tree = p.runs_javascript().then(|| {
+            let files = self.source.files.iter().map(|(path, _)| path.as_str());
+            let folders = source::folders(files.filter(|path| !under_modules(path)));
+            folders.into_iter().map(Path::to_owned).collect()
+        });
         still::Still::start(
             &self.o.root,
             self.o.tool,
             self.session.loaded,
             shared.collect(),
             files.collect(),
+            tree,
         )
     }
     fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {

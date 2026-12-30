@@ -5,7 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 
 /// Holds the armed lint call before oxlint reads, and again before it returns.
 const NODE: &str = r#"#!/bin/sh
-[ "$2" = --format ] && [ -f ../arm ] || exec NODE_BIN "$@"
+case " $* " in *" --format "*) ;; *) exec NODE_BIN "$@" ;; esac
+[ -f ../arm ] || exec NODE_BIN "$@"
 : > ../entered
 while [ ! -f ../read ]; do /bin/sleep .005; done
 NODE_BIN "$@" > ../report
@@ -35,6 +36,20 @@ fn a_config_that_came_and_went_above_the_root_does_not_hide_a_failure() {
     went_and_came("../.oxlintrc.json", r#"{"rules":{"no-debugger":"off"}}"#);
 }
 
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn a_name_that_a_plugin_saw_for_a_moment_does_not_hide_a_failure() {
+    went_and_came("tsconfig.json", "{}");
+}
+
+/// Reports the violation, unless there is a `tsconfig.json`.
+const PLUGIN: &str = "import { existsSync } from 'node:fs';
+export default { meta: { name: 'local' }, rules: { d: { create: (context) => ({
+  DebuggerStatement(node) {
+    if (!existsSync('tsconfig.json')) context.report({ node, message: 'no-debugger' });
+  },
+}) } } };";
+
 /// `subject.js` gets a violation. While oxlint reads, `name` says `between`.
 /// Returns the news once the last revision is settled as a failure.
 fn went_and_came(name: &str, between: &str) -> Vec<String> {
@@ -47,7 +62,12 @@ fn went_and_came(name: &str, between: &str) -> Vec<String> {
     let package = package.canonicalize().unwrap();
     symlink(package, root.join("node_modules/oxlint")).unwrap();
     fs::remove_file(root.join("eslint.config.mjs")).unwrap();
-    let rules = r#"{"rules":{"no-debugger":"error"}}"#;
+    fs::write(root.join("local.mjs"), PLUGIN).unwrap();
+    let rules = if name == "tsconfig.json" {
+        r#"{"jsPlugins":["./local.mjs"],"rules":{"no-debugger":"off","local/d":"error"}}"#
+    } else {
+        r#"{"rules":{"no-debugger":"error"}}"#
+    };
     if !name.starts_with("../") {
         fs::write(root.join(".oxlintrc.json"), rules).unwrap();
     }
