@@ -8,7 +8,7 @@ seed() {
   echo '{"lockfileVersion":3,"packages":{"":{"dependencies":{"@opencode-ai/plugin":"1.18.35"}}}}' > "$1/package-lock.json"
 }
 try() { # name, then factors
-  name=$1; shift; f=" $* "; d=$(mktemp -d "$RUNNER_TEMP/oc.XXXX")
+  name=$1; shift; f=" $* "; d=$(mktemp -d "$base/oc.XXXX")
   mkdir -p "$d/proj" "$d/home" "$d/tmp" "$d/xdg/config/opencode" "$d/xdg/data" "$d/xdg/cache" "$d/xdg/state" "$d/share" "$d/opencode-config/plugins"
   cp -R plugins/opencode "$d/share/0.2.0"; ln -s 0.2.0 "$d/share/current"; git -C "$d/proj" init -q
   set -- PATH="$PATH" HOME="$d/home" TMPDIR="$d/tmp" XDG_CONFIG_HOME="$d/xdg/config" XDG_DATA_HOME="$d/xdg/data" XDG_CACHE_HOME="$d/xdg/cache" XDG_STATE_HOME="$d/xdg/state" OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1
@@ -22,11 +22,4 @@ try() { # name, then factors
   echo "== $name: exit $code"
   [ $code = 0 ] || { grep -aiE "error|fail|npm" "$d/out" | tail -15 | cut -c1-1200; find "$d/xdg" "$d/home" -name '*.log' | while read -r l; do echo "-- $l"; grep -aiE "error|fail|npm" "$l" | tail -15 | cut -c1-1500; done; }
 }
-try plain
-try seed seed
-try configdir configdir
-try configdir+configseed configdir configseed
-try all seed configdir configseed
-try all+ci seed configdir configseed ci
-try all+vitestenv seed configdir configseed vitestenv
-try all+fullenv seed configdir configseed fullenv
+for base in /tmp /private/tmp /tmp /private/tmp; do try "$base"; done

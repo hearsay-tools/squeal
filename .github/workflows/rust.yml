@@ -19,7 +19,9 @@ jobs:
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - run: sh scripts/r1170/opencode-mac.sh
-      - name: The helper itself, with OpenCode's log
+      - name: The helper itself, before and after its folder is resolved
         run: |
-          sed -i.bak 's/\["plugin", `file:${dir}`, "-g"\]/["plugin", `file:${dir}`, "-g", "--print-logs", "--log-level", "DEBUG"]/' test/helpers/opencode.ts; git diff --stat
-          TMPDIR=$RUNNER_TEMP pnpm exec vitest run test/e2e/opencode.test.ts -t 'not set up' 2>&1 | grep -aiE 'error|fail|npm|passed' | cut -c1-1500 | head -60
+          for t in before after; do
+            [ $t = before ] || sed -i.bak 's/mkdtempSync(join(runBase(), "squeal-opencode-"))/realpathSync(mkdtempSync(join(runBase(), "squeal-opencode-")))/' test/helpers/opencode.ts
+            git diff --stat; echo "== helper $t"; pnpm exec vitest run test/e2e/opencode.test.ts 2>&1 | grep -aE 'Tests |✓|×|NpmInstall|Error:' | cut -c1-300 || true
+          done
