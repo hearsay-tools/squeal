@@ -123,6 +123,7 @@ impl Came {
         };
         let mut beside = HashMap::new();
         for c in changes.iter().filter(|c| !incremental(c)) {
+            crate::assembly::scan::trace(format!("change {c:?}"));
             let path = &*c.path;
             let is_file = || fs::symlink_metadata(root.join(path)).is_ok_and(|m| m.is_file());
             if c.kind != Change::Add || !bytes_alone(path) || !is_file() {
@@ -285,6 +286,7 @@ impl Came {
                 self.folders.add(&path);
             } else {
                 self.all |= !bytes_alone(&path);
+                crate::assembly::scan::trace(format!("found {path} all {}", self.all));
                 self.arrives(&path, &names);
             }
         }
