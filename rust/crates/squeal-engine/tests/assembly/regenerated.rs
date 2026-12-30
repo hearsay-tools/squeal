@@ -130,12 +130,17 @@ fn a_fresh_timestamp_every_run_reports_without_a_current_result() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn named_dynamic_import() {
-    for pool in ["forks", "vmThreads"] {
+    for (pool, tracked) in [("forks", false), ("vmThreads", true)] {
         let t = Scratch::new(pool);
         let body = format!(
             "const p='./gen/built.mjs';{WRITE}const n=(await import('./gen/built.mjs')).default;if(n!==1)throw Error('wrong');"
         );
-        fixture(&t, "gen/\n", &body);
+        fixture(&t, if tracked { "" } else { "gen/\n" }, &body);
+        if tracked {
+            // Listing can transform the literal before the run.
+            t.write("gen/built.mjs", "export default 1");
+            git(&t, &["add", "gen/built.mjs"]);
+        }
         t.write(
             "vitest.config.mjs",
             &format!("export default {{test:{{cache:false,pool:'{pool}'}}}};"),

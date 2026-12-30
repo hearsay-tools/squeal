@@ -241,6 +241,11 @@ export class SourceStamps {
         if (
           module &&
           (stamp?.source ||
+            // A listing may already have transformed a literal import()
+            // before the test had a chance to write it, even on a fresh host.
+            [...(module.importers ?? [])].some((from) =>
+              cachedTransform(from)?.dynamicDeps?.some((dep) => isUrlOf(module, dep)),
+            ) ||
             (changedAt >= this.#ranSince &&
               (this.#ranSince > 0 || !this.paths.isProjectFile(file))))
         )
