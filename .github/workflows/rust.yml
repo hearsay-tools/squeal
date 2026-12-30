@@ -37,5 +37,7 @@ jobs:
       - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo test --locked -p squeal-cli --test cli -- update::rollback::shell
-          echo red=$?
+          cargo fmt --check; echo fmt=$?
+          cargo clippy --locked -p squeal-cli --all-targets -- -D warnings; echo clippy=$?
+          cargo test --locked -p squeal-cli --test cli -- update::rollback
+          echo rollback=$?
