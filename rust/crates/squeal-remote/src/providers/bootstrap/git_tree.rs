@@ -1,7 +1,7 @@
 //! Restore history, refs and stage entries, never remote working files (029 D2).
 use super::{
-    BootstrapDeadlines, check, create_git_bundle, git, missing_tool, script_command, scripts,
-    shared_full_bundle, staged_index,
+    BootstrapDeadlines, check, create_git_bundle, first_copy, git, missing_tool, script_command,
+    scripts, shared_full_bundle, staged_index,
 };
 use super::{GitState, git_state_of, local_git_state};
 use crate::{
@@ -140,36 +140,42 @@ pub fn send_git(
 ) -> MachineResult<Sent> {
     let ms = opts.deadlines.bundle_ms;
     let cancel = opts.cancelled;
-    let file = if let Some(base) = base {
+    let sync = |refs: &str, file| {
+        let payload = Payload {
+            script: scripts::SYNC,
+            header: format!("{refs}\n.\n"),
+            file,
+            what: "unpack the git bundle",
+        };
+        send(env, target, tree, opts, payload)
+    };
+    if let Some(base) = base {
         let path = opts.dir.join("since.bundle");
         // A branch or tag change alone can yield an empty bundle. Send refs
         // only, falling back to full history if the remote reports missing objects.
-        create_git_bundle(
-            env,
-            &path,
-            &["HEAD", "--tags", &format!("^{base}")],
-            ms,
-            cancel,
-        )
-        .ok()
-        .map(|_| path)
-    } else {
-        let result = shared_full_bundle(env, local, opts.dir, ms, cancel);
-        check(cancel)?;
-        Some(result.map_err(|e| format!("git bundle failed: {e}"))?)
+        let args = ["HEAD", "--tags", &format!("^{base}")];
+        let file = create_git_bundle(env, &path, &args, ms, cancel)
+            .ok()
+            .map(|_| path);
+        return sync(&local.refs, file);
+    }
+    let failed = |e| match check(cancel) {
+        Err(stopped) => stopped,
+        Ok(()) => format!("git bundle failed: {e}").into(),
     };
-    send(
-        env,
-        target,
-        tree,
-        opts,
-        Payload {
-            script: scripts::SYNC,
-            header: format!("{}\n.\n", local.refs),
-            file,
-            what: "unpack the git bundle",
-        },
-    )
+    let copy = first_copy(env, local, opts.dir, ms, cancel).map_err(failed)?;
+    let Some(since) = copy.since else {
+        return sync(&local.refs, Some(copy.full));
+    };
+    // An earlier commit's history under its own refs, then this one like any
+    // later sync: a connection lost in between leaves a repository to go on from.
+    if matches!(sync(&since.refs, Some(copy.full))?, Sent::State(_))
+        && let sent @ Sent::State(_) = sync(&local.refs, since.bundle)?
+    {
+        return Ok(sent);
+    }
+    let full = shared_full_bundle(env, local, opts.dir, ms, cancel).map_err(failed)?;
+    sync(&local.refs, Some(full))
 }
 pub fn send_index(
     env: &WorktreeEnv,
