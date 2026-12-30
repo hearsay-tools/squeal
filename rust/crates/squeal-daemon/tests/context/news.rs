@@ -116,8 +116,14 @@ fn lifecycle_owner(native: bool, wrote: bool) {
     let id = pin.key().identity().worktree_id.clone();
     write(&w, move |tx| {
         if wrote {
-            let mut value = owner.read(tx, Slot::Edits)?.stored().unwrap().as_object().unwrap().clone();
-            value.insert("write", 0);
+            let mut value = owner
+                .read(tx, Slot::Edits)?
+                .stored()
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone();
+            value.insert("write", array![0, Value::Null]);
             put(tx, &format!("edits:{id}"), object! {"s\nmain"=>value})?;
         }
         tx.execute(
@@ -194,6 +200,9 @@ fn lifecycle_owner(native: bool, wrote: bool) {
     if !wrote {
         assert_eq!(first.news().saw_edit, None);
         assert!(first.news().late.is_none());
+        let late = read(100_000, false, Event::Tool);
+        assert!(late.news().late.is_none());
+        assert!(late.news().own.is_none());
         let done = read(100_000, true, Event::Tool);
         assert!(!done.news().caught_up);
         assert_eq!(done.news().saw_edit, None);

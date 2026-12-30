@@ -14,7 +14,7 @@ try:
    t=time.monotonic();r=subprocess.run((override or cmd)+args,cwd=root,env=env,input=stdin,text=True,capture_output=True,timeout=timeout)
    row={'side':side,'label':label,'args':args,'code':r.returncode,'ms':round((time.monotonic()-t)*1000,3),'stdout':r.stdout.replace(str(base),'<fixture>'),'stderr':r.stderr.replace(str(base),'<fixture>')};rows.append(row);print(json.dumps(row),flush=True);return row
   def hook(label,name,event,session='one',tool='Edit'):
-   data={'session_id':session,'cwd':str(root),'hook_event_name':event,'source':'startup','prompt':'edit the tests','tool_calls':[{'tool_name':tool}]}
+   data={'session_id':session,'cwd':str(root),'hook_event_name':event,'source':'startup','prompt':'edit the tests','tool_name':tool,'tool_input':{'command':'true'},'tool_calls':[{'tool_name':tool}]}
    override=['node',str(Path(entry).resolve().parent.parent/(name+'.mjs'))] if side=='stable' else None
    return call(label,[] if side=='stable' else ['hook','claude-code',name],json.dumps(data),override=override)
   def text(r):
@@ -34,7 +34,10 @@ try:
    call('start',['start']);smoke=call('smoke',['run','--all','--wait','20000']);snap=call('smoke-status',['status','--full','--json']);assert smoke['code']==0 and json.loads(snap['stdout'])['available'];print('SMOKE_EXECUTED '+side,flush=True)
    for session in ['one','two']:
     hook('register-'+session,'session-start','SessionStart',session);hook('prompt-'+session,'user-prompt-submit','UserPromptSubmit',session)
+   hook('register-reader','session-start','SessionStart','reader');hook('prompt-reader','user-prompt-submit','UserPromptSubmit','reader')
+   hook('reader-before','pre-tool-use','PreToolUse','reader','Read')
    # Existing duration, multiple files, edit reported through Bash. Both consumers own it.
+   for session in ['one','two']:hook('writer-before-'+session,'pre-tool-use','PreToolUse',session,'Bash')
    for n in range(3):write_test('x'+str(n)+'.test.cjs','done-known')
    time.sleep(3)
    for session in ['one','two']:
@@ -43,6 +46,8 @@ try:
     if side in ['stable','fixed']:
      assert 'after your edit at revision' in text(first),(side,first)
      assert 'after your edit at revision' not in text(repeat),(side,repeat)
+   reader=hook('reader-late','post-tool-batch','PostToolBatch','reader','Read')
+   if side=='fixed':assert 'your edit' not in text(reader),(side,reader)
    call('known-running',['status','--full','--json'])
    (root/'done-known').write_text('done');call('known-settled',['status','--wait','12000','--json','.'])
    for session in ['one','two']:
@@ -50,7 +55,10 @@ try:
     if side in ['stable','fixed']:
      assert 'with no new failure' in text(caught),(side,caught)
      assert 'with no new failure' not in text(again),(side,again)
+   reader=hook('reader-caught','post-tool-batch','PostToolBatch','reader','Read')
+   if side=='fixed':assert 'your edit' not in text(reader) and 'with no new failure' not in text(reader),(side,reader)
    # An on-time edit remains free of late/caught-up alerts.
+   for session in ['one','two']:hook('timely-before-'+session,'pre-tool-use','PreToolUse',session)
    for n in range(3):write_test('x'+str(n)+'.test.cjs')
    call('timely-settled',['status','--wait','12000','--json','.'])
    for session in ['one','two']:
@@ -58,6 +66,7 @@ try:
     assert 'after your edit at revision' not in text(timely),(side,timely)
     assert 'with no new failure' not in text(timely),(side,timely)
    # An added test has no measured duration. Its first run needs the 60 s fallback.
+   hook('unmeasured-before','pre-tool-use','PreToolUse','one')
    write_test('new.test.cjs','done-new');time.sleep(68)
    first=hook('unmeasured-late','post-tool-batch','PostToolBatch','one','Edit')
    if side in ['stable','fixed']:assert 'after your edit at revision' in text(first),(side,first)

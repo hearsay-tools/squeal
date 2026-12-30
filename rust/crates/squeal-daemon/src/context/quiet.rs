@@ -103,7 +103,7 @@ impl External {
         let Some(since) = edits["since"].as_i64().filter(|n| *n < rev) else {
             return Ok(true);
         };
-        let Some(first) = edits::first(tx, pin, since)? else {
+        let Some(first) = edits::first(tx, pin, since, &edits["write"])? else {
             return Ok(true);
         };
         // The last full hook proved this edit's deadline and resolution
@@ -154,7 +154,9 @@ impl External {
             let Some(key) = name.as_str().and_then(|name| keys.get(name)) else {
                 continue;
             };
-            let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
+            let Some(last) = entry[1].as_i64().filter(|n| {
+                *n >= first && edits["write"][1].as_i64().is_none_or(|last| *n <= last)
+            }) else {
                 continue;
             };
             let Some(from) = entry[0].as_i64() else {

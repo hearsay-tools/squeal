@@ -66,7 +66,7 @@ impl Read<'_> {
         };
         let said = edits_slot["said"].as_bool() == Some(true);
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
-        let Some(first) = first(tx, pin, since)? else {
+        let Some(first) = first(tx, pin, since, &edits_slot["write"])? else {
             return Ok(notes);
         };
         let timing = Measurement::read(tx, id)?;
@@ -96,7 +96,12 @@ impl Read<'_> {
                 let Some(&(k, file)) = keys.get(name).filter(|(k, _)| k.key.is_some()) else {
                     continue;
                 };
-                let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
+                let Some(last) = entry[1].as_i64().filter(|n| {
+                    *n >= first
+                        && edits_slot["write"][1]
+                            .as_i64()
+                            .is_none_or(|last| *n <= last)
+                }) else {
                     continue;
                 };
                 let open = entry[0].as_i64();
@@ -132,6 +137,9 @@ impl Read<'_> {
                 counted.insert(name);
                 spans |= last < rev;
             }
+        }
+        if counted.is_empty() && !fresh.refining {
+            return Ok(notes);
         }
         let mut owed = vec![];
         for (path, from, file) in &due {
@@ -224,7 +232,7 @@ impl Read<'_> {
 /// start. What changed while a subagent was away counts too: its last command
 /// may have gone on.
 pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) -> Result<bool> {
-    let Some(n) = earliest(tx, pin, from, false)? else {
+    let Some(n) = earliest(tx, pin, from, false, None)? else {
         return Ok(false);
     };
     let at = created(tx, &pin.key().identity().worktree_id, n)?;
@@ -232,18 +240,35 @@ pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) ->
 }
 
 /// The first own edit after `since`.
-pub(super) fn first(tx: &Transaction<'_>, pin: &Pin, since: i64) -> Result<Option<i64>> {
-    earliest(tx, pin, since, true)
+pub(super) fn first(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    since: i64,
+    wrote: &Value,
+) -> Result<Option<i64>> {
+    let Some(before) = wrote[0].as_i64() else {
+        return Ok(None);
+    };
+    earliest(tx, pin, since.max(before), true, wrote[1].as_i64())
 }
 
-fn earliest(tx: &Transaction<'_>, pin: &Pin, since: i64, own: bool) -> Result<Option<i64>> {
+fn earliest(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    since: i64,
+    own: bool,
+    through: Option<i64>,
+) -> Result<Option<i64>> {
     let c = pin.key().identity();
     let reg = repos::registration(&Snapshot::borrowed(tx, StoreKind::Main), c)
         .map_err(store)?
         .ok_or(Error::InvalidQuery)?;
     let mut first = None;
     paths::range(tx, &c.worktree_id, since, |n, start, c| {
-        if c["ignored"].as_bool() != Some(true) && !(own && (start || paths::away(&reg, n))) {
+        if c["ignored"].as_bool() != Some(true)
+            && !(own && (start || paths::away(&reg, n)))
+            && through.is_none_or(|last| n <= last)
+        {
             first.get_or_insert(n);
         }
         Ok(())

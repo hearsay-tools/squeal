@@ -102,6 +102,12 @@ impl Bed {
         let (pin, consumer) = self.r.start(session, Harness::ClaudeCode, "startup");
         self.r
             .header(&pin, &consumer, Harness::ClaudeCode, delivered);
+        let writer = consumer.clone();
+        let before = self.revision;
+        self.r.write(move |tx| {
+            let patch = writer.patch(tx, consumers::Change::MayWrite(before))?;
+            consumers::apply(tx, &[patch]).map(drop)
+        });
         self.agents.push(Agent {
             pin,
             consumer,

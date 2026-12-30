@@ -36,10 +36,12 @@ impl Case {
     /// The text of the answer, which the agent takes.
     fn says(&self, hook: Hook) -> Option<String> {
         let agent = hook.agent.as_str().unwrap().to_owned();
+        let session = hook.session.clone();
         let mut reply = self.request(hook);
         while let Reply::Pending { wait, retry_ms } = reply {
             std::thread::sleep(Duration::from_millis(retry_ms.into()));
             let mut poll = prepare(&agent, None);
+            poll.session = session.clone();
             poll.action = Action::Poll(wait);
             reply = self.request(poll);
         }
@@ -47,7 +49,13 @@ impl Case {
             panic!("expected an answer")
         };
         if let Some(report) = report {
-            self.vote(&agent, report, true);
+            let mut vote = prepare(&agent, None);
+            vote.session = session;
+            vote.action = Action::Verdict {
+                report,
+                accepted: true,
+            };
+            assert!(matches!(self.request(vote), Reply::Verdict { .. }));
         }
         match answer {
             Answer::Context(t) | Answer::Block(t) | Answer::Deny(t) => {
@@ -321,3 +329,6 @@ fn the_same_holds_in_codex() {
     assert_eq!(c.stops("reader"), None);
     failure(c.reads("main"));
 }
+
+#[path = "readers/progress.rs"]
+mod progress;

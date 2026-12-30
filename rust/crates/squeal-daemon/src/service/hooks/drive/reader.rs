@@ -162,10 +162,36 @@ pub(super) fn before(
     stays: bool,
     h: Harness,
 ) -> Result<()> {
+    let traits = h.traits();
+    // Reuse 900's trusted tool classification for main agents too. Unknown
+    // tools and shells are conservative writers; known readers need no work.
+    if !traits.read_only_tools.iter().any(|name| tool == *name)
+        && let Some((c, _)) = &ctx.pins
+        && let Ok(engine) = ctx.engine()
+        && let Ok(observed) = engine.last()
+    {
+        let c = c.clone();
+        let before = observed.revision;
+        ctx.book
+            .beside(ctx.deadline, move |tx| {
+                if !c.current(tx)? {
+                    return Ok(());
+                }
+                if c.read(tx, Slot::Edits)?.stored().is_some_and(|v| {
+                    v["write"]
+                        .as_array()
+                        .is_some_and(|a| a.get(1).is_some_and(Value::is_null))
+                }) {
+                    return Ok(());
+                }
+                let patch = c.patch(tx, Change::MayWrite(before))?;
+                consumers::apply(tx, &[patch]).map(drop)
+            })
+            .map_err(refusal)?;
+    }
     let Some(reader) = load(ctx, false)? else {
         return Ok(());
     };
-    let traits = h.traits();
     let edits = stays || traits.edit_tools.iter().any(|name| tool == *name);
     let reads = traits.read_only_tools.iter().any(|name| tool == *name);
     let known = reader.calls.open > 0 || reader.calls.seen == Some(reader.latest);
