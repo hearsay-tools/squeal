@@ -358,9 +358,12 @@ over all files, within 30 s.
   saved at the key since: a file that never gets one is run once, not by
   each wait. Waits that start together all look before one of them writes.
   The transaction returns the files that another wait was faster at, and
-  this one holds for them as above. A run queued elsewhere without a request
-  does not hold the wait. The private retry writer's retention rules are mirrored in
-  `records.rs`; change both together. Only committed IDs appear in `asked`.
+  this one holds for them as above. It returns those whose row moved since the
+  look too: a daemon that lists again takes the key away for a moment, and a
+  wait that dropped such a file ended without a verdict (032-1255). A run queued
+  elsewhere without a request does not hold the wait. The private retry writer's
+  retention rules are mirrored in `records.rs`; change both together. Only
+  committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait
   deadline bounds RPCs and the ask transaction (also capped at 10 s).
   The final read can overrun it, but cannot then give a verdict.
