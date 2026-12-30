@@ -36,7 +36,14 @@ fn scenario(name: &str, script: &str) {
         .args(channel::opt_in()));
     let out = repo
         .cmd("node")
-        .env("SQUEAL_TEST_BIN", BIN)
+        // The installed program: `BIN` runs tests through the checkout's Claude
+        // bundle, which hands over to an installed native one (032-1170).
+        .env(
+            "SQUEAL_TEST_BIN",
+            home.join("native/current/bin/squeal")
+                .canonicalize()
+                .unwrap(),
+        )
         .args(["--input-type=module", "-e", &format!("{PRELUDE}\n{script}")])
         .output()
         .unwrap();

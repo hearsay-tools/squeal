@@ -65,10 +65,12 @@ impl<'a> Repo<'a> {
     pub(super) fn stable(&self) -> Command {
         self.ts()
     }
+    /// The TypeScript program itself. Claude's bundle hands over to an
+    /// installed native program (032-1170), which these cases also have.
     fn ts(&self) -> Command {
         let mut cmd = self.cmd("node");
         cmd.arg("--disable-warning=ExperimentalWarning")
-            .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"));
+            .arg(root().join("plugins/pi/dist/cli/squeal.mjs"));
         cmd
     }
     fn pass(&self, cmd: &mut Command) {
