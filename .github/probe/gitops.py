@@ -33,11 +33,23 @@ OPS={
   if(!fs.readFileSync(path.join(dir,'HEAD'),'utf8'))throw Error('empty');""",
  'is-file':"if(!fs.statSync('.git').isFile())throw Error('a folder');",
 }
+SSH=r"""#!/bin/sh
+set -eu
+H="${0%/*}"
+HOME="$H/there"; export HOME; cd "$HOME"
+for cmd; do :; done
+if [ -f "$H/folder" ]; then case "$cmd" in *" runner-host "*)
+  R=$(printf '%s' "$cmd" | tr -d "'" | sed -n 's/.* runner-host \([^ ]*\) .*/\1/p')
+  mkdir -p "$R"
+  [ -e "$R/.git" ] || { git init -q -b main "$R"; git -C "$R" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m there; } >&2;;
+esac; fi
+exec sh -c "$cmd"
+"""
 def world(linked,remote):  # remote: '' here, 'none' no .git there, 'folder' a repository there
     h=top/f"{'linked' if linked else 'main'}-{'there-'+remote if remote else 'here'}"
     for d in ('.config/squeal','there/node_modules','tmp','runs'): (h/d).mkdir(parents=True)
     (h/'there/node_modules/vitest').symlink_to(vit)
-    (h/'ssh').write_text('#!/bin/sh\nset -eu\nH="${0%/*}"\nHOME="$H/there"; export HOME; cd "$HOME"\nfor cmd; do :; done\nif [ -f "$H/folder" ]; then case "$cmd" in *" runner-host "*)\n R=$(printf %s "$cmd" | sed -n "s/.* runner-host '\\{0,1\\}\\([^' ]*\\).*/\\1/p")\n mkdir -p "$R"; [ -e "$R/.git" ] || { git init -q -b main "$R"; git -C "$R" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m there; } >&2;; esac; fi\nexec sh -c "$cmd"\n'); (h/'ssh').chmod(0o755)
+    (h/'ssh').write_text(SSH); (h/'ssh').chmod(0o755)
     env=dict(HOME=str(h),PATH=f"{h}:{os.environ['PATH']}",TMPDIR=str(h/'tmp'),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RUNNER_HOST=os.environ['BUNDLE'],**{f'GIT_{a}_{b}':c for a in('AUTHOR','COMMITTER') for b,c in(('NAME','T'),('EMAIL','t@example.org'))})
     def run(cwd,*a,ok=True):
         c=sp.run([str(x) for x in a],cwd=cwd,env=env,capture_output=True,text=True,timeout=120,stdin=sp.DEVNULL)
