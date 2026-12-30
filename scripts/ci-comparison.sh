@@ -23,10 +23,15 @@ const pkg = JSON.parse(readFileSync('package.json'));
 writeFileSync('package.json',JSON.stringify({...pkg, version},null,2)+'\n');
 writeFileSync('install.sh',readFileSync('install.sh','utf8').replace(/^SQUEAL_VERSION=.*$/m,`SQUEAL_VERSION=${version}`));
 JS
-    pnpm run build:plugin ;;
+    pnpm run build:plugin
+    # The e2e copyPlugin fixture installs exactly the files listed by
+    # git ls-files. Stage only these five generated trees in this disposable
+    # runner's index. Never commit or upload the comparison tree.
+    for plugin in "${plugins[@]}"; do git add -f -A -- "plugins/$plugin/dist"; done ;;
   restore)
     [[ -d $save ]] || exit 0
     for plugin in "${plugins[@]}"; do
+      git restore --staged -- "plugins/$plugin/dist"
       mv "plugins/$plugin" "$save/$plugin-comparison"
       mv "$save/$plugin" "plugins/$plugin"
     done
