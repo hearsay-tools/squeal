@@ -19,6 +19,13 @@ fn there_and_back(name: &str) -> [String; 2] {
     ["echo '{}'", "cat ../kept"]
         .map(|text| format!("cp {name} ../kept; {text} > {name}; cat ../kept > {name}"))
 }
+/// The plugin reads the file `read` in the call.
+fn sees(read: &Path) -> String {
+    let blob = blob_hash(&fs::read(read).unwrap(), ObjectFormat::Sha1);
+    let seen = format!(r#""reads":[["{}",["{blob}"]]]"#, read.display());
+    let seen = format!(r#"{{{seen},"unobserved":[],"started":null,"uncaught":null}}"#);
+    format!(r#"echo '{seen}' > "$SQUEAL_OXLINT_OBSERVE""#)
+}
 
 #[test]
 fn a_file_that_was_written_during_the_call_and_is_as_before_is_asked_again() {
@@ -45,15 +52,93 @@ fn a_config_that_was_written_during_the_call_and_is_as_before_leaves_no_answer()
         let during = t.dir.path().join("during");
         fs::write(&during, &write).unwrap();
         let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
-        assert!(report.failed.unwrap().contains(CONFIG), "{write}");
+        assert_eq!((report.failed, report.untaken), (None, true), "{write}");
         // No other revision needs to come: Git may ignore a config.
         assert_eq!(report.wake_at, Some(2000), "{write}");
-        let passed = outcomes(&t.db, LintOutcome::Pass);
-        assert_eq!(passed, Vec::<String>::new(), "{write}");
+        assert_eq!(outcomes(&t.db, LintOutcome::Pending), names(), "{write}");
         fs::remove_file(during).unwrap();
         let report = t.pass.run(&t.revision(1, &[]), &every()).unwrap();
         assert_eq!((report.linted, report.failed), (20, None), "{write}");
         assert_eq!(report.wake_at, None, "{write}");
+    }
+}
+
+/// The agent is told of the finding as if nobody had touched the config.
+#[test]
+fn a_config_that_is_as_before_does_not_take_the_news_of_an_edit() {
+    const FINDING: &str = r#"
+echo "{\"number_of_files\":$#,\"diagnostics\":[{\"message\":\"no\",\"code\":\"r\",\"severity\":\"error\",\"filename\":\"f003.js\"}]}"
+exit"#;
+    let [there, saved] = there_and_back(CONFIG);
+    for plugin in [false, true] {
+        let mut news = vec![];
+        for write in ["", &there, &saved] {
+            let what = format!("{plugin}: {write}");
+            let mut files = names();
+            files.push("plugin.mjs".into());
+            let mut t = Tree::of(files, TOOL, |ox| ox);
+            let root = t.dir.path().join("repo");
+            let during = t.dir.path().join("during");
+            let seen = if plugin {
+                let config = r#"{"jsPlugins":["./plugin.mjs"]}"#;
+                fs::write(root.join(CONFIG), config).unwrap();
+                sees(&root.join("f005.js"))
+            } else {
+                String::new()
+            };
+            fs::write(&during, &seen).unwrap();
+            let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
+            assert_eq!((report.linted, report.failed), (20, None), "{what}");
+            fs::write(root.join("f003.js"), "2;").unwrap();
+            let source = t.revision(2, &["f003.js"]);
+            if !write.is_empty() {
+                fs::write(&during, format!("{seen}\n{write}\n{FINDING}")).unwrap();
+                let report = t.pass.run(&source, &every()).unwrap();
+                assert_eq!((report.linted, report.failed), (0, None), "{what}");
+                assert_eq!(report.wake_at, Some(3000), "{what}");
+                assert_eq!(outcomes(&t.db, LintOutcome::Pending), ["f003.js"]);
+                assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 19, "{what}");
+            }
+            fs::write(&during, format!("{seen}\n{FINDING}")).unwrap();
+            let report = t.pass.run(&source, &every()).unwrap();
+            assert_eq!((report.linted, report.wake_at), (1, None), "{what}");
+            assert_eq!(outcomes(&t.db, LintOutcome::Fail), ["f003.js"], "{what}");
+            let told = t.db.lock().unwrap().after("w", 0).unwrap();
+            assert_eq!(told.len(), 1, "{what}");
+            news.push(told);
+        }
+        assert!(news.iter().all(|told| *told == news[0]), "{news:?}");
+    }
+}
+
+/// The tool is asked for the config and for the files before anything is keyed.
+#[test]
+fn a_config_that_was_written_before_the_keying_and_is_as_before_is_keyed_later() {
+    for kind in ["config) echo", "debug) printf"] {
+        let (label, does) = kind.split_once(' ').unwrap();
+        let hook = format!("{label} [ ! -f ../asking ] || . ../asking; {does}");
+        for write in there_and_back(CONFIG) {
+            let what = format!("{label} {write}");
+            let tool = TOOL.replace(kind, &hook);
+            assert_ne!(tool, TOOL);
+            let mut t = Tree::of(names(), &tool, |ox| ox);
+            let asking = t.dir.path().join("asking");
+            // First without any keying, then with an older one.
+            for n in 1..=2 {
+                let config = format!(r#"{{"rules":{{}},"n":{n}}}"#);
+                fs::write(t.dir.path().join("repo").join(CONFIG), config).unwrap();
+                fs::write(&asking, &write).unwrap();
+                let source = t.revision(n, &[CONFIG]);
+                let report = t.pass.run(&source, &every()).unwrap();
+                assert_eq!((report.failed, report.off), (None, None), "{what}");
+                assert_eq!((report.linted, report.untaken), (0, true), "{what}");
+                assert_eq!(report.wake_at, Some(n * 1000 + 1000), "{what}");
+                fs::remove_file(&asking).unwrap();
+                let report = t.pass.run(&source, &every()).unwrap();
+                assert_eq!((report.linted, report.wake_at), (20, None), "{what}");
+                assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{what}");
+            }
+        }
     }
 }
 
@@ -218,11 +303,7 @@ fn a_written_file_that_the_plugin_was_seen_to_read_takes_the_whole_call_with_it(
         let config = r#"{"jsPlugins":["./plugin.mjs"]}"#;
         fs::write(root.join(CONFIG), config).unwrap();
         fs::write(root.join("plugin.mjs"), "").unwrap();
-        let read = root.join("f005.js");
-        let blob = blob_hash(&fs::read(&read).unwrap(), ObjectFormat::Sha1);
-        let seen = format!(r#""reads":[["{}",["{blob}"]]]"#, read.display());
-        let seen = format!(r#"{{{seen},"unobserved":[],"started":null,"uncaught":null}}"#);
-        let during = format!(r#"echo '{seen}' > "$SQUEAL_OXLINT_OBSERVE""#);
+        let during = sees(&root.join("f005.js"));
         fs::write(t.dir.path().join("during"), during).unwrap();
         let (late, mut pass, mut source) = Late::pass(&t, edited, true, &["plugin.mjs"]);
         if known {

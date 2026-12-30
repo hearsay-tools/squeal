@@ -356,6 +356,8 @@ got none. Now a finished call may be stored although the revision moved:
   Such a file or call is asked again after 1 s, without a new revision: Git may
   ignore the file. Something can write it all the time, so each pause in a row is
   twice as long, up to 32 s. A call in which nothing was written ends the row.
+  Until then its files are pending: keys and what was told stay, so the agent
+  gets the news of its edit from the later call.
 
 ESLint and oxlint's `import` plugin can read any source, so for them every write
 still refuses the call.

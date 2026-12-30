@@ -84,6 +84,7 @@ impl Round<'_> {
 
     /// No key can stand for this environment. Keep the last judgment only
     /// for comparison, and require a fresh keying even at the same revision.
+    /// An input that was only written again costs the call and no more.
     pub fn unavailable(&mut self, provider: &mut dyn LintProvider, why: String) -> Result<()> {
         if self.session.open {
             provider.close();
@@ -91,10 +92,13 @@ impl Round<'_> {
         let written = self.session.written;
         *self.session = Session::default();
         self.session.written = written;
-        self.report.failed = Some(why.clone());
+        // The bytes are as before, so the keys and what was told still stand.
         if why.ends_with(source::WRITTEN) {
+            self.report.untaken = true;
             self.again();
+            return Ok(());
         }
+        self.report.failed = Some(why.clone());
         self.read_states(true)?;
         let mut ids: Set = self.states.keys().copied().collect();
         let include = rekey::matcher(&self.policy.include)?;

@@ -217,7 +217,7 @@ impl<P: LintProvider> LintPass<P> {
             }
             let mut keys = Keys::new(&round);
             round.rekey(&mut self.provider, &mut keys)?;
-            if round.report.failed.is_some() {
+            if round.report.failed.is_some() || round.report.untaken {
                 return Ok(round.report);
             }
             round.moment()?;
