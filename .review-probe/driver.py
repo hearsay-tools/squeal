@@ -49,6 +49,12 @@ def fixture(root):
     put(root, 'py/test_read.py', "from pathlib import Path\nimport time\ndef test_read():\n time.sleep(.22)\n assert Path('.hidden/data').read_text().strip()=='1'\n p=Path('.hidden/absent')\n assert not p.exists() or p.read_text().strip()=='1'\n")
     put(root, 'py/test_list.py', "from pathlib import Path\ndef test_list():\n assert all(p.read_text().strip()=='1' for p in Path('listed').glob('**/*.val'))\n")
     put(root, 'unrelated.mts', 'export default 1;')
+    if args.seed % 4 in (1, 2):
+        policy = json.loads((root / 'squeal.config.json').read_text())
+        del policy['pytest']
+        put(root, 'squeal.config.json', json.dumps(policy))
+        shutil.rmtree(root / 'py')
+        (root / 'pyproject.toml').unlink()
     hidden(root)
 
 def hidden(root):
@@ -59,6 +65,9 @@ def hidden(root):
         nm.symlink_to(source / 'node_modules', target_is_directory=True)
 
 TESTS = ['v/glob.test.mjs', 'v/read.test.mjs', 'n/read.test.mjs', 'n/link.test.mjs', 'py/test_read.py', 'py/test_list.py']
+
+if args.seed % 4 in (1, 2):
+    TESTS = TESTS[:4]
 
 class Leg:
     def __init__(self, base):
