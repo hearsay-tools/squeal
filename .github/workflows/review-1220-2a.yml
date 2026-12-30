@@ -1,0 +1,49 @@
+name: Review 1220 2a
+on:
+  push:
+    branches: ['probe/review-1220-2a-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        test: [base,head,stable]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.test == 'stable'
+        with:
+          ref: squeal--v0.1.812
+          persist-credentials: false
+          path: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        if: matrix.test != 'stable'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.test == 'head' && '52825194101' || '52825897517' }}
+          name: review-${{ matrix.test }}
+          path: ${{ runner.temp }}/review
+      - name: Rows
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node)
+          cli="$TMPDIR/review/cli"
+          if [ "${{ matrix.test }}" = stable ]; then cli="$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs"; fi
+          chmod +x "$cli"; "$cli" --version
+          for k in both select; do python3 -u cli.py "$cli" "$k"; done
