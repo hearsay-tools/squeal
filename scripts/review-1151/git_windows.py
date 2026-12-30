@@ -42,7 +42,7 @@ def run(base, case, rep):
     head=(root/'.git/HEAD').read_bytes()
     headmode=(root/'.git/HEAD').stat().st_mode & 0o777
     try:
-        before=d.op('settle')
+        before=d.op('settle'); baseline_rows=raw(root)
         assert len(before['files'])==8 and all(f['current'] and not f['fail'] for f in before['files']),before
         p.put(root,'v0.mjs','export default 1;\n// captured ordinary edit\n')
         captured=d.op('confirm')
@@ -68,15 +68,23 @@ def run(base, case, rep):
         elif case=='unborn-branch-change':git(root,'symbolic-ref','HEAD','refs/heads/another')
         idx_after=index(root)
         selected=d.op('snapshot')
-        committed=d.op('commit')
+        rejecting=case in ['unreadable-head','nested-broken','nested-broken-unborn']
+        committed=d.op('try-commit' if rejecting else 'commit')
         retained=raw(root)
+        if rejecting:
+            assert selected['subset'] is None, selected
+            assert 'commit_error' in committed, committed
+            assert retained['keys']==baseline_rows['keys'] and retained['revision']==baseline_rows['revision'], 'partial commit after failed Git state'
+
         withdrawal=sum(k[3] is None for k in retained['keys'])
-        expected=1 if case.startswith('unchanged-') or case in ['detached-head','same-commit-branch'] else 8
+        expected=0 if rejecting else (1 if case.startswith('unchanged-') or case in ['detached-head','same-commit-branch'] else 8)
         # Restore valid metadata only AFTER reading the committed result.
         if case in ['unreadable-head','nested-broken','nested-broken-unborn']:
             (root/'.git/HEAD').chmod(headmode)
             (root/'.git/HEAD').write_bytes(head)
         restored=True
+        if rejecting:
+            d.close(kill=True); d=p.Driver(root)
         final=d.op('settle')
         d.close()
         common=root/'.git'
@@ -90,9 +98,9 @@ def run(base, case, rep):
             if store.exists():shutil.rmtree(store)
             saved.rename(store)
         wanted=p.keymap(cold)
-        retained_differences=[k for k in retained['keys'] if k[3] is not None and k[3]!=wanted.get(k[2])]
+        retained_differences=[] if rejecting else [k for k in retained['keys'] if k[3] is not None and k[3]!=wanted.get(k[2])]
         final_differences={f:[key,wanted.get(f)] for f,key in p.keymap(final).items() if key!=wanted.get(f)}
-        p.emit(kind='git-window',case=case,rep=rep,captured=captured,selected=selected,committed=committed,expected_withdrawn=expected,withdrawn=withdrawal,index_before=idx_before,index_after=idx_after,retained=retained,final=final,cold=cold,retained_differences=retained_differences,final_differences=final_differences)
+        p.emit(kind='git-window',case=case,rep=rep,disposition='commit-rejected' if rejecting else 'committed',baseline=baseline_rows,captured=captured,selected=selected,committed=committed,expected_withdrawn=expected,withdrawn=withdrawal,index_before=idx_before,index_after=idx_after,retained=retained,final=final,cold=cold,retained_differences=retained_differences,final_differences=final_differences)
         assert withdrawal==expected,(case,withdrawal,expected)
         assert not retained_differences,(case,retained_differences)
         assert not final_differences,(case,final_differences)
@@ -103,9 +111,10 @@ def run(base, case, rep):
         d.close()
 
 with tempfile.TemporaryDirectory(prefix='review-1151-git-',dir=os.environ['TMPDIR']) as name:
-    for case in CASES:
+    cases=[case for case in CASES if case in os.environ.get('PROBE_CASES',','.join(CASES)).split(',')]
+    for case in cases:
         for rep in range(5):
             try:run(pathlib.Path(name),case,rep)
             except Exception as e:p.emit(kind='error',case=case,rep=rep,error=str(e),trace=traceback.format_exc())
-    p.emit(kind='complete',requested=len(CASES)*5)
+    p.emit(kind='complete',requested=len(cases)*5)
 p.LOG.close()

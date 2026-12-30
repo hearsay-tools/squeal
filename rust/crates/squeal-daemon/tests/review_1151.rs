@@ -54,17 +54,26 @@ fn driver() {
     let mut j = Journal::start(&scratch, &writer, reg, 0, 100).unwrap();
     println!("PROBE {{\"started\":true}}");
     io::stdout().flush().unwrap();
-    for line in io::stdin().lock().lines() {
+    'commands: for line in io::stdin().lock().lines() {
         match line.unwrap().as_str() {
             "settle" => drive(&mut j, true),
             "ready" => drive(&mut j, false),
             "refresh" => { j.engine_mut().reconcile(); drive(&mut j, true); }
             "confirm" => { j.engine_mut().confirm_inputs(1000).unwrap(); }
-            "commit" => {
+            op @ ("commit" | "try-commit") => {
                 let start = Instant::now();
                 loop {
                     assert!(start.elapsed() < Duration::from_secs(30));
-                    match j.poll(1000).unwrap() {
+                    let progress = match j.poll(1000) {
+                        Ok(p) => p,
+                        Err(e) if op == "try-commit" => {
+                            println!("PROBE {{\"commit_error\":{:?}}}", e.to_string());
+                            io::stdout().flush().unwrap();
+                            continue 'commands;
+                        }
+                        Err(e) => panic!("{e}"),
+                    };
+                    match progress {
                         Progress::Committed(_) => break,
                         Progress::Idle => panic!("no pending revision"),
                         Progress::Pending => std::thread::sleep(Duration::from_millis(1)),
