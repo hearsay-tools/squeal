@@ -232,6 +232,23 @@ impl super::Listing {
             && (Arc::ptr_eq(old, new) || (old.ids == new.ids && old.status == new.status))
     }
 
+    /// HEAD moved, and git still has the same files. Which commit has them, and
+    /// whether the tree is clean, is in no key. The pass compares their
+    /// contents, so git's word is not needed for those.
+    pub(crate) fn same_members(&self, pass: &super::Pass) -> bool {
+        let (Some(old), Some(new)) = (&self.membership, &pass.membership) else {
+            return false;
+        };
+        let scope = |raw| {
+            let s = Status::parse(raw).ok()?;
+            (s.head.is_some() && s.unmerged.is_empty()).then_some((s.excluded, s.ignored))
+        };
+        self.rules == pass.rules
+            && self.rules.held.is_empty()
+            && old.ids == new.ids
+            && scope(&old.status).is_some_and(|before| Some(before) == scope(&new.status))
+    }
+
     /// A checkout or index replacement vetoes a subset. An ordinary save
     /// after the pass belongs to the next revision, not this comparison.
     pub(crate) fn same_checkout(&self, pass: &super::Pass) -> io::Result<bool> {

@@ -23,6 +23,12 @@ pub(super) struct PendingPass {
 }
 
 impl PendingPass {
+    /// A commit or a checkout. No key holds it, but it makes the pass compare
+    /// the content of every file.
+    fn head_moved(&self, ledger: &Ledger) -> bool {
+        ledger.head().map(|h| &h.head) != Some(&self.pass.revision().head().head)
+    }
+
     fn changed(&self) -> bool {
         let rev = self.pass.revision();
         rev.number().is_some()
@@ -122,11 +128,12 @@ impl WorktreeEngine {
 
     /// `impact` includes the readers of each touch. Do not treat a seed,
     /// a directory in place of a file, or a replacement as an in-place write.
-    fn same_bytes(&self, pass: &Pass, index: &Index) -> bool {
+    fn same_bytes(&self, batch: &PendingPass, index: &Index) -> bool {
+        let pass = &batch.pass;
         let stage = pass.revision();
         self.no_edit()
-            && !stage.touched().is_empty()
-            && self.listing.same_scope(pass)
+            && (batch.head_moved(&self.ledger)
+                || !stage.touched().is_empty() && self.listing.same_scope(pass))
             && stage.touched().iter().all(|id| !index.shared.contains(id))
             && stage.updates().iter().all(|u| {
                 self.ledger
@@ -159,11 +166,15 @@ impl WorktreeEngine {
             || batch.lost
             || batch.force_withdrawal
             || self.withdraw_next
-            || self.ledger.head()?.head != stage.head().head
+            || self.ledger.head().is_none()
+            // Then the same files must be there, each as what it was.
+            || batch.head_moved(&self.ledger)
+                && (!self.listing.same_members(&batch.pass)
+                    || stage.changes().iter().any(|c| batch.pass.relinked(c.path)))
             || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
             || !batch.pass.moved().is_empty()
             || if stage.changes().is_empty() {
-                !self.same_bytes(&batch.pass, index)
+                !self.same_bytes(batch, index)
             } else {
                 !stage.touched().is_empty()
             }
@@ -408,7 +419,9 @@ impl WorktreeEngine {
     // so only a complete JS inventory is eligible for this shortcut.
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
-        if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
+        if (check.pass.revision().number().is_some()
+            || !check.pass.revision().touched().is_empty()
+            || check.head_moved(&self.ledger))
             && self.can_name_readers()
             && self
                 .inventory
