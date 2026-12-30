@@ -205,6 +205,7 @@ class Check:
         trace = processes.read(self.out / 'processes.txt', str(self.p.base))
         zero = self.steps[0]['marks'][0][0]
         since = lambda at: at and round((at - zero) / 1e9, 1)
+        print('EPOCH', time.time() - (time.monotonic_ns() - zero) / 1e9)
         print('HOSTS', json.dumps(dict(steps={s['name']: [since(m[0]) for m in s['marks']] for s in self.steps if 'marks' in s},
                                        hosts=[(since(a), since(b), k, t) for a, b, k, t in processes.hosts(self.out / 'processes.txt')])))
         writes = list(rows.changes(self.out, self.state))

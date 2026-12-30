@@ -3,7 +3,7 @@ on:
   push:
     branches: ["probe/load-check-3"]
 
-run-name: Load check 1c2f3be89551813468ccd181cbed184507a0e406
+run-name: Load check c123dd877276e0687b88ee19ba44f090dabf37e5
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
     outputs:
       runs: ${{ steps.runs.outputs.runs }}
     env:
-      COMMIT: 1c2f3be89551813468ccd181cbed184507a0e406
+      COMMIT: c123dd877276e0687b88ee19ba44f090dabf37e5
       PREVIOUS: squeal--v0.2.0-beta.257
       STABLE: squeal--v0.1.812
       RUNS: 1
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.take.outputs.build
         with:
-          ref: 1c2f3be89551813468ccd181cbed184507a0e406
+          ref: c123dd877276e0687b88ee19ba44f090dabf37e5
           path: candidate
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        label: [stable, previous, candidate]
+        label: [candidate]
         run: ${{ fromJSON(needs.package.outputs.runs) }}
     env:
       LABEL: ${{ matrix.label }}
