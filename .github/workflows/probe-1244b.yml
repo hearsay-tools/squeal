@@ -1,0 +1,55 @@
+name: Probe 1244 b
+on: { push: { branches: ["probe/aliases-1244-b"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_TERM_COLOR: never }
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, max-parallel: 4, matrix: { part: [ts, rust] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache/restore@v4
+        if: matrix.part == 'rust'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: late-none
+          restore-keys: |
+            late-share-
+            late-
+      - run: pnpm install --frozen-lockfile | tail -3
+      - if: matrix.part == 'ts'
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          for n in 3 2 1; do
+            git checkout -qf 6f4c3dd66142794a20c8cb83f1cb9399ca7b48be~$((n - 1)); git rev-parse HEAD; pnpm run build > /dev/null; git add -A plugins
+            git diff --cached --binary 6f4c3dd66142794a20c8cb83f1cb9399ca7b48be~$((n - 1)) -- plugins > "$RUNNER_TEMP/out/$n.patch"; git diff --cached --stat | tail -8; git reset -q
+          done
+      - if: matrix.part == 'ts'
+        uses: actions/upload-artifact@v4
+        with: { name: dist, path: "${{ runner.temp }}/out", retention-days: 2 }
+      - if: matrix.part == 'ts'
+        run: |
+          code=0; pnpm run lint || code=1; pnpm run typecheck || code=1
+          pnpm exec vitest run test/runners/vitest/shared-walk.test.ts || code=1
+          git checkout -q 6f4c3dd66142794a20c8cb83f1cb9399ca7b48be~2 -- src/runners; if pnpm exec vitest run test/runners/vitest/shared-walk.test.ts > red.txt 2>&1; then echo "::error::red is green"; code=1; fi
+          grep -E "✗|×|Tests " red.txt; exit $code
+      - if: matrix.part == 'rust'
+        run: |
+          pnpm run build > /dev/null; export SQUEAL_NODE=$(command -v node); cd rust; rustup toolchain install > /dev/null
+          cargo fmt --all; git diff -- . | head -60; git diff --quiet -- . || echo "::error::fmt"
+          code=0
+          cargo clippy --locked -p squeal-engine --all-targets -- -D warnings || code=1
+          cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings || code=1
+          cargo test --locked -p squeal-daemon --features dev-harness --lib walks:: || code=1
+          cargo test --locked -p squeal-engine --lib shared_walks || code=1
+          cargo test --locked -p squeal-engine --test assembly shared_walks:: -- --ignored --test-threads=2 || code=1
+          exit $code
