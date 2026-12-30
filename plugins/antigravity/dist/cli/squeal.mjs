@@ -45226,12 +45226,14 @@ async function importClosure(project, entries3) {
   const edges = /* @__PURE__ */ new Map();
   const entrySet = new Set(entries3);
   const virtual = /* @__PURE__ */ new Set();
+  let untold = false;
   const through = async (id) => {
     if (virtual.has(id)) return;
     virtual.add(id);
     const code = await transformOf(project, id);
     if (code === null) return;
     const files8 = (code.deps ?? []).flatMap((dep) => depPaths(dep, id, project));
+    untold ||= (code.deps ?? []).some(isUntold);
     await Promise.all([...files8.map(visit3), ...virtualDeps(code).map(through)]);
   };
   const visit3 = async (file) => {
@@ -45245,12 +45247,13 @@ async function importClosure(project, entries3) {
     const hop = await importTargets(project, file);
     if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
+    untold ||= hop.untold;
     if (hop.environment !== null && entrySet.has(file)) rooted2.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
     await Promise.all([...hop.targets.map(visit3), ...hop.virtual.map(through)]);
   };
   await Promise.all(entries3.map(visit3));
-  return { files: files7, missing: missing2, bare: bare3, builtins, rooted: rooted2, root: project.config.root, edges };
+  return { files: files7, missing: missing2, bare: bare3, builtins, rooted: rooted2, root: project.config.root, untold, edges };
 }
 async function directImports(project, file) {
   const files7 = /* @__PURE__ */ new Set();
@@ -45322,7 +45325,9 @@ async function importTargets(project, file) {
   if (loads2.unnamed) builtins.push("module");
   edges.static.push(...targets3.slice(fromDeps));
   const named5 = loads2.environment === null ? null : environmentPackage(loads2.environment);
-  return { targets: targets3, bare: bare3, builtins, environment: named5, virtual: virtualDeps(transformed), edges };
+  const untold = deps.some(([dep]) => isUntold(dep));
+  const virtual = virtualDeps(transformed);
+  return { targets: targets3, bare: bare3, builtins, untold, environment: named5, virtual, edges };
 }
 async function urlOf(environment, file) {
   const resolved2 = await environment.pluginContainer.resolveId(file);
@@ -45405,6 +45410,10 @@ function packageName(specifier) {
   const match2 = /^(?:@[^/]+\/)?[^/]+/.exec(path);
   return match2?.[0] ?? null;
 }
+function isUntold(dep) {
+  if (/^(?:[./\\\0]|data:|https?:)/.test(dep)) return false;
+  return builtinOf(dep) === null && packageName(dep) === null;
+}
 function depToPath(dep, importer, root) {
   if (dep.startsWith("\0") || dep.includes(":")) return null;
   const path = dep.split("?")[0] ?? dep;
@@ -45473,6 +45482,7 @@ var init_graph = __esm({
       targets: [],
       bare: [],
       builtins: [],
+      untold: false,
       environment: null,
       virtual: [],
       edges: null
@@ -68760,6 +68770,7 @@ function aliasTarget(replacement2, paths) {
   return path === null || !paths.isProjectFile(file) ? void 0 : { text: path, path };
 }
 function leftWorktree(graph, paths) {
+  if (graph.untold) return true;
   for (const file of [...graph.files, ...graph.missing]) {
     if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return true;
   }

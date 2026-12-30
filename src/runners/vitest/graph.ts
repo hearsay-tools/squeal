@@ -36,6 +36,11 @@ export interface ImportClosure {
   readonly rooted: ReadonlySet<string>;
   readonly root: AbsolutePath;
   /**
+   * Row 032-1244: an import led nowhere, and none of these lists has its name
+   * (`isUntold`). `importClosure` gives it; a one-hop read does not.
+   */
+  readonly untold?: boolean;
+  /**
    * Spec 015 D11: each walked file outside `node_modules` with a transform,
    * and its targets. `importClosure` gives them; a one-hop read does not.
    */
@@ -55,6 +60,7 @@ interface ImportTargets {
   readonly targets: readonly AbsolutePath[];
   readonly bare: readonly string[];
   readonly builtins: readonly string[];
+  readonly untold: boolean;
   /** The package of the environment the file's docblock names. */
   readonly environment: string | null;
   /** IDs of the virtual modules it imports statically. */
@@ -93,6 +99,7 @@ export async function importClosure(
   const edges = new Map<AbsolutePath, ImportEdges>();
   const entrySet = new Set(entries);
   const virtual = new Set<string>();
+  let untold = false;
 
   const through = async (id: string): Promise<void> => {
     if (virtual.has(id)) return;
@@ -100,6 +107,7 @@ export async function importClosure(
     const code = await transformOf(project, id);
     if (code === null) return;
     const files = (code.deps ?? []).flatMap((dep) => depPaths(dep, id, project));
+    untold ||= (code.deps ?? []).some(isUntold);
     await Promise.all([...files.map(visit), ...virtualDeps(code).map(through)]);
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
@@ -113,13 +121,14 @@ export async function importClosure(
     const hop = await importTargets(project, file);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
+    untold ||= hop.untold;
     if (hop.environment !== null && entrySet.has(file)) rooted.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
     await Promise.all([...hop.targets.map(visit), ...hop.virtual.map(through)]);
   };
 
   await Promise.all(entries.map(visit));
-  return { files, missing, bare, builtins, rooted, root: project.config.root, edges };
+  return { files, missing, bare, builtins, rooted, root: project.config.root, untold, edges };
 }
 
 /**
@@ -218,7 +227,9 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   // A relative `require` resolved here loads its target as an import does.
   edges.static.push(...targets.slice(fromDeps));
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
-  return { targets, bare, builtins, environment: named, virtual: virtualDeps(transformed), edges };
+  const untold = deps.some(([dep]) => isUntold(dep));
+  const virtual = virtualDeps(transformed);
+  return { targets, bare, builtins, untold, environment: named, virtual, edges };
 }
 
 /**
@@ -241,6 +252,7 @@ const NO_TARGETS: ImportTargets = {
   targets: [],
   bare: [],
   builtins: [],
+  untold: false,
   environment: null,
   virtual: [],
   edges: null,
@@ -383,6 +395,17 @@ export function packageName(specifier: string): string | null {
   if (path === "" || /^[./\\\0#]/.test(path) || path.includes(":")) return null;
   const match = /^(?:@[^/]+\/)?[^/]+/.exec(path);
   return match?.[0] ?? null;
+}
+
+/**
+ * Whether a transform dependency was left as written and reads neither as a path
+ * nor as a package: `app:x`, `#x`. An alias or the `imports` of a manifest can
+ * have led it to a file that is not there (row 032-1244). Vite writes the ID of a
+ * virtual module that it found with a `/` before it.
+ */
+export function isUntold(dep: string): boolean {
+  if (/^(?:[./\\\0]|data:|https?:)/.test(dep)) return false;
+  return builtinOf(dep) === null && packageName(dep) === null;
 }
 
 /** A transform dependency as a filesystem path, or `null` for virtual and bare ids. */
