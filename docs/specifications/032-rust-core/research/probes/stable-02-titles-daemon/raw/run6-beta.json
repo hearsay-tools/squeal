@@ -1,0 +1,23 @@
+{
+  "side": "beta",
+  "cancel": {
+    "pids": {
+      "parent": 2469,
+      "child": 2477
+    },
+    "before": {
+      "parent": true,
+      "child": true
+    },
+    "ended": {
+      "code": null,
+      "signal": "SIGINT"
+    },
+    "after": {
+      "parent": true,
+      "child": true
+    },
+    "stdout": "",
+    "stderr": ""
+  }
+}

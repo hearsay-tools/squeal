@@ -1,0 +1,51 @@
+{
+  "side": "beta",
+  "folder": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/folder\n\nRevision: 0 · d4d65470 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint 862aec33-6368-4383-b1c8-cac54fbf10fc completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 862aec33-6368-4383-b1c8-cac54fbf10fc started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0 · d4d65470 + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n\n",
+      "stderr": ""
+    },
+    "first": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\",\n  \"commitTime\": \"2026-12-30T05:11:38.000Z\",\n  \"head\": \"d4d6547070055883203ea249291141eb4ecb98af\",\n  \"dirty\": true,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": null,\n  \"inputCheckMs\": null,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 1,\n    \"unknown\": 0\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/reads.test.mjs\"\n    ],\n    \"files\": 1,\n    \"selects\": 0,\n    \"command\": \"squeal status --at HEAD\"\n  },\n  \"run\": {\n    \"mode\": \"queue\",\n    \"waitMs\": 60000,\n    \"usedMs\": 525,\n    \"commit\": {\n      \"files\": 0,\n      \"reached\": true,\n      \"known\": 0,\n      \"running\": 0,\n      \"queued\": 0,\n      \"setupFailed\": [],\n      \"problem\": null,\n      \"late\": false,\n      \"rest\": 0,\n      \"tree\": \"$FIXTURE/folder/.git/squeal/checkouts/commit-d4d6547070055883203ea249291141eb4ecb98af-8ca9898c6b404d1f/tree\",\n      \"setup\": null\n    },\n    \"notSelected\": 0,\n    \"now\": {\n      \"files\": 0,\n      \"reached\": false,\n      \"known\": 0,\n      \"running\": 0,\n      \"queued\": 0,\n      \"setupFailed\": [],\n      \"problem\": null,\n      \"late\": false,\n      \"rest\": 0,\n      \"setup\": false\n    },\n    \"again\": \"squeal status --at HEAD test/reads.test.mjs --wait 100000\",\n    \"retry\": null,\n    \"paths\": [\n      \"test/reads.test.mjs\"\n    ]\n  },\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/reads.test.mjs\",\n      \"change\": \"unchanged\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"672179680eebfa8a7c3e875a4706e9ffe30d179e1c009298a5114a28de7a0f2a\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"793dbe0ee64bbb7d\",\n          \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\"\n        }\n      },\n      \"now\": {\n        \"state\": \"pass\",\n        \"key\": \"672179680eebfa8a7c3e875a4706e9ffe30d179e1c009298a5114a28de7a0f2a\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"793dbe0ee64bbb7d\",\n          \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\"\n        }\n      }\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    "ranAfterFirst": [
+      {
+        "side": "work"
+      }
+    ],
+    "second": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\",\n  \"commitTime\": \"2026-12-30T05:11:38.000Z\",\n  \"head\": \"d4d6547070055883203ea249291141eb4ecb98af\",\n  \"dirty\": true,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 293,\n  \"inputCheckMs\": 2,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 1,\n    \"unknown\": 0\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/reads.test.mjs\"\n    ],\n    \"files\": 1,\n    \"selects\": null,\n    \"command\": \"squeal status --at HEAD\"\n  },\n  \"run\": null,\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/reads.test.mjs\",\n      \"change\": \"unchanged\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"672179680eebfa8a7c3e875a4706e9ffe30d179e1c009298a5114a28de7a0f2a\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"793dbe0ee64bbb7d\",\n          \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\"\n        }\n      },\n      \"now\": {\n        \"state\": \"pass\",\n        \"key\": \"672179680eebfa8a7c3e875a4706e9ffe30d179e1c009298a5114a28de7a0f2a\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"793dbe0ee64bbb7d\",\n          \"commit\": \"d4d6547070055883203ea249291141eb4ecb98af\"\n        }\n      }\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    "ranAfterSecond": [
+      {
+        "side": "work"
+      }
+    ],
+    "stopCommit": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Commit daemon stopped at d4d654707005; removed $FIXTURE/folder/.git/squeal/checkouts/commit-d4d6547070055883203ea249291141eb4ecb98af-8ca9898c6b404d1f/tree\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/folder; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  }
+}
