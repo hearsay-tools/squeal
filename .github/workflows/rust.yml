@@ -3,26 +3,39 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  probe:
+  cargo:
+    name: Cargo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        old: [stable, beta]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
+        os: [ubuntu-24.04]
+    defaults:
+      run:
+        working-directory: rust
     env:
-      OLD: ${{ matrix.old }}
-      GIT_NO_REPLACE_OBJECTS: 1
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install && rustc --version && cargo clippy --version
+      - name: Cache the cargo registry and rust/target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - name: Six busy worktrees
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          python3 -u rust/crates/squeal-cli/tests/switch.py
-          echo probe=$?
+          cargo test --locked -p squeal-cli --test cli -- update::switch update::rollback::restores_shell_install_directly
+          echo test=$?
