@@ -2,7 +2,10 @@
 //! the proof that every key and state was looked at. What a session elsewhere
 //! writes leaves that proof. A write to keys or states ends it.
 use super::*;
-use crate::lifecycle;
+use crate::{
+    lifecycle::{self, Lines, Seed, Sides},
+    writer::proven::{holds, listed},
+};
 use rusqlite::Transaction;
 use squeal_hooks::{Lifecycle, stop::Idle};
 
@@ -19,16 +22,6 @@ const TOUCH: [&str; 3] = [
     "UPDATE known_states SET validity='stale' WHERE worktree_id='own'",
     "DELETE FROM known_states WHERE worktree_id='own'",
 ];
-
-fn listed(writer: &Writer, id: &'static str) {
-    let listing = Job::journal(id, Priority::Reconcile, |_, _| Ok(((), Effect::Verified)));
-    Request::new(listing).wait(writer).unwrap();
-}
-
-fn holds(writer: &Writer, id: &str) -> bool {
-    let read = Job::journal(id, Priority::Ledger, |_, yes| Ok((yes, Effect::Unchanged)));
-    Request::new(read).wait(writer).unwrap()
-}
 
 fn rows(scratch: &Scratch) -> (Option<String>, String) {
     let sql = "SELECT key,(SELECT validity FROM known_states WHERE worktree_id='own')
@@ -58,6 +51,26 @@ fn hook<A>(action: A) -> Hook<A> {
         agent: "main".into(),
         action,
     }
+}
+
+struct Unseen;
+impl Seed for Unseen {
+    type Data = ();
+    fn read(&self, _: &Transaction<'_>, _: &Key) -> rusqlite::Result<(Facts, ())> {
+        Ok((Facts::new(8, Harness::ClaudeCode), ()))
+    }
+    fn save(&self, _: &Transaction<'_>, _: &consumers::Opened, _: &()) -> rusqlite::Result<()> {
+        Ok(())
+    }
+}
+fn admit(
+    _: &Transaction<'_>,
+    _: &Unseen,
+    _: &consumers::Opened,
+    _: &(),
+    _: &Lines,
+) -> rusqlite::Result<()> {
+    Ok(())
 }
 
 fn end() -> Instant {
@@ -128,6 +141,26 @@ fn a_session_in_another_worktree_leaves_the_proof() {
         let gone = owner.end(root, &hook(gone), 7, offline, end()).unwrap();
         assert_eq!(gone.len(), 1);
         assert!(holds(writer, "own"), "session end");
+        // A session that Squeal first sees at its Stop, and one that left long ago.
+        let key = Key::new(id, "two", "main").unwrap();
+        let absence = writer::snapshot(scratch, StoreKind::Main, |tx| key.absence(tx))
+            .unwrap()
+            .unwrap();
+        let sides = Sides {
+            code: None,
+            not_measured: vec![],
+            lint: false,
+        };
+        let (opened, ()) = owner
+            .first_stop(root, &key, &absence, 8, "sq", sides, offline, end(), |_| {
+                Ok((Unseen, admit))
+            })
+            .unwrap();
+        assert!(holds(writer, "own"), "a first Stop");
+        let nobody = consumers::Cleanup::default();
+        let left = owner.expire(root, &opened.consumer, 1 << 52, nobody, offline, end());
+        assert!(left.unwrap());
+        assert!(holds(writer, "own"), "a session that left");
         // What a daemon that ends leaves of its own worktree.
         let handed = owed::hand_over(writer, "other", Default::default(), true);
         assert!(handed.unwrap().is_empty());

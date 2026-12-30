@@ -143,3 +143,41 @@ impl MainGuard {
         Ok(now == self.prior)
     }
 }
+
+/// 032-1219: the mark that a daemon was stopped is no key or state.
+#[cfg(test)]
+#[test]
+fn the_mark_of_a_stopped_daemon_leaves_the_proof_of_a_worktree() {
+    use crate::{
+        journal::queue::Request,
+        writer::{Writers, proven},
+    };
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::common::git(&dir, &["init", "-q"]);
+    let scratch = Scratch::initialize(&dir).unwrap();
+    let writers = Writers::open(&scratch).unwrap();
+    let writer = writers.writer(StoreKind::Main);
+    let old = writer::Job::new("w", writer::Priority::Edit, |tx| {
+        tx.execute("INSERT INTO meta VALUES('daemon-stopped:w','old')", [])
+    });
+    Request::new(old).wait(&writer).unwrap();
+    proven::listed(&writer, "other");
+    for replacement in [Some("new".to_owned()), None] {
+        let (prior, ..) = read(&scratch, "/w", "w", 1).unwrap();
+        let change = LegacyChange {
+            db: scratch.database(StoreKind::Main).unwrap(),
+            root: "/w".into(),
+            id: "w".into(),
+            prior,
+            shadow: false,
+            at: 1,
+            deadline: Instant::now() + Duration::from_secs(5),
+            replacement,
+        };
+        assert!(Request::new(change.job()).wait(&writer).unwrap());
+        assert!(proven::holds(&writer, "other"));
+    }
+}

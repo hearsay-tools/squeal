@@ -240,3 +240,39 @@ fn holder_gone(entry: &Value, ns: Option<&str>) -> bool {
     }
     recorded
 }
+
+/// 032-1219: the hold of a command is no key or state.
+#[cfg(test)]
+#[test]
+fn the_hold_of_a_command_leaves_the_proof_of_a_worktree() {
+    use crate::writer::proven;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::common::git(&dir, &["init", "-q"]);
+    let scratch = Scratch::initialize(&dir).unwrap();
+    let writers = writer::Writers::open(&scratch).unwrap();
+    let store = Store {
+        scratch,
+        writer: writers.writer(StoreKind::Main),
+        id: "w".into(),
+    };
+    let entry = |token: &str, until: i64| {
+        object! {"token"=>token,"command"=>"test","since"=>1,"until"=>until,
+        "wrapper"=>Value::Null,"child"=>Value::Null}
+    };
+    let rows = vec![entry("gone", 1), entry("t", epoch().unwrap() + 600_000)];
+    let held = to_string(&object! {"v"=>1,"entries"=>Value::Array(rows)});
+    let put = Job::new("w", Priority::Ledger, move |tx| {
+        set(tx, "command-hold:w", &held)
+    });
+    Request::new(put).wait(&store.writer).unwrap();
+    proven::listed(&store.writer, "other");
+    assert!(store.place("t".into(), "machine".into()).unwrap());
+    assert!(proven::holds(&store.writer, "other"), "placed");
+    store.holds().unwrap();
+    let left = entries(store.get("command-hold:w").unwrap());
+    assert!(left.iter().all(|e| e["token"] != "gone"));
+    assert!(proven::holds(&store.writer, "other"), "one that is over");
+}
