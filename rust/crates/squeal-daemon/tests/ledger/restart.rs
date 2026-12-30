@@ -233,3 +233,49 @@ fn a_crash_after_the_edit_cannot_resurrect_the_previous_exact_proof() -> Result<
     assert!(snapshot.exact.is_none());
     Ok(())
 }
+
+#[test]
+#[ignore = "review process protocol"]
+fn review_exact_cut_child() -> Result<()> {
+    let path=std::env::var_os("PROBE_DB").unwrap();
+    let mut db=with_schema(Connection::open(path)?)?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+    let mut root=seeded(&mut db,"/repo")?;
+    let mode=std::env::var("PROBE_EXACT_MODE").unwrap();
+    let cut=std::env::var("PROBE_EXACT_CUT").unwrap();
+    let old=root.snapshot(&mut db)?;
+    assert!(old.exact.is_some());
+    let src=root.ledger.intern(b"src").unwrap();
+    let mut change=batch(vec![]);
+    if mode=="head" {change.head.head=Some("moved".into());}
+    else {change.candidates=vec![Candidate::file(src)];}
+    let stage=root.ledger.stage(&mut File(if mode=="edit" {"edited"}else{"h"},if mode=="edit" {3.}else{1.75}),change).unwrap();
+    let pass=Revision::capture(&root.cursor,&root.id,&root.ledger,&stage)?;
+    let pause=|| {use std::io::Write;println!("REVIEW_EXACT_READY mode={mode} cut={cut}");std::io::stdout().flush().unwrap();std::thread::sleep(std::time::Duration::from_secs(60));panic!("expected SIGKILL");};
+    if cut=="before-apply" {pause();}
+    let tx=db.transaction()?;
+    let next=apply(&tx,&pass)?;
+    if cut=="uncommitted" {pause();}
+    tx.commit()?;root.cursor=next;root.ledger.accept(stage).unwrap();
+    if cut=="after-commit" {pause();}
+    assert!(root.snapshot(&mut db)?.exact.is_none());
+    let restore=if mode=="head" {batch(vec![])}else{batch(vec![Candidate::file(src)])};
+    let stage=root.ledger.stage(&mut File("h",1.5),restore).unwrap();
+    root.pass(&mut db,stage)?;
+    let after=root.snapshot(&mut db)?;
+    if mode!="edit" {assert_eq!(after.rows,old.rows);assert_eq!(after.revision,old.revision);}
+    assert!(after.exact.is_none());
+    if cut=="roundtrip" {pause();}
+    unreachable!()
+}
+
+#[test]
+#[ignore = "review process protocol"]
+fn review_exact_inspect() -> Result<()> {
+    let mut db=Connection::open(std::env::var_os("PROBE_DB").unwrap())?;
+    let id:String=db.query_row("SELECT id FROM worktrees",[],|r|r.get(0))?;
+    let snap=load(&db.transaction()?,&id)?;
+    let raw:i64=db.query_row("SELECT count(*) FROM meta WHERE key GLOB 'dev.ledger.*.exact'",[],|r|r.get(0))?;
+    println!("REVIEW_EXACT_INSPECT revision={} exact={} raw={raw}",snap.revision,snap.exact.is_some());
+    Ok(())
+}
