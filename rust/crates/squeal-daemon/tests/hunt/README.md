@@ -27,7 +27,10 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `steps`: how many steps for each seed. The first ones take each kind of step once.
 - `only`: kinds of steps, with commas, to stay near one change: `folder,shadow,restart`.
 - `shadow`: `true` also takes the step `shadow`, see the end of this page.
-- `faults`: `true` also builds four known faults, and each has to be found. Do this once when you
+- `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
+  home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
+  machine gets git's list of files, so here the files under `.build/` are not ignored.
+- `faults`: `true` also builds five known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -55,7 +58,7 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are four:
+the list in `.github/workflows/random-hunt.yml`. There are five:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
@@ -63,6 +66,7 @@ the list in `.github/workflows/random-hunt.yml`. There are four:
 | `epoch` | a write of this process does not end what it keeps of the store | `OLD NEWS` |
 | `shadow` | a new name in a listed folder takes the key of the lister only (`3481f46177`) | `OLD KEY` |
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
+| `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
 
 If a patch no longer applies, make it again from the code of today.
 
@@ -81,5 +85,6 @@ repair of the row takes out `known.rs`.
 
 ## What it does not cover
 
-Vitest only: no node:test, pytest or Jest. No lint. No remote machines. No real daemon process, so no
+Vitest only: no node:test, pytest or Jest. No lint. With `machine`, no lost or sleeping machine, no change on it that the
+worktree does not make, and `import` brings results that ran here. No real daemon process, so no
 hooks and no sockets. One writer for both worktrees.

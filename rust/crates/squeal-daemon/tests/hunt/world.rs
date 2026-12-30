@@ -1,6 +1,13 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use std::{collections::BTreeMap, fs, os::unix::fs::symlink, path::Path, process::Command};
+use super::machine;
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Files that import one module of their own. With the rest over 20, so that a
 /// change of one input can still take the narrow way (a quarter of all files).
@@ -37,7 +44,9 @@ pub fn create(root: &Path) {
     let read = |path: &str| format!("fs.readFileSync('{path}','utf8')");
     put(root, "package.json", r#"{"type":"module","private":true}"#);
     put(root, "package-lock.json", r#"{"lockfileVersion":3}"#);
-    put(root, ".gitignore", "node_modules\n.build/\n");
+    // Git's list is what another machine gets.
+    let built = if machine::asked() { "" } else { ".build/\n" };
+    put(root, ".gitignore", &format!("node_modules\n{built}"));
     put(
         root,
         "squeal.config.json",
@@ -78,12 +87,15 @@ pub fn ignored(root: &Path) {
     put(root, &format!("{LISTED}/e0"), "2");
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
-    let vitest = Path::new(env!("CARGO_MANIFEST_DIR"))
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    symlink(vitest(), root.join("node_modules/vitest")).unwrap();
+}
+
+pub fn vitest() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../node_modules/vitest")
         .canonicalize()
-        .expect("pnpm install comes first");
-    fs::create_dir_all(root.join("node_modules")).unwrap();
-    symlink(vitest, root.join("node_modules/vitest")).unwrap();
+        .expect("pnpm install comes first")
 }
 
 fn even(text: Option<String>) -> bool {

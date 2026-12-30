@@ -215,7 +215,7 @@ fn import(h: &mut Hunt, at: usize, r: &mut Random) -> String {
         .args([root.join(".build"), donor.root.join(".build")])
         .status();
     assert!(copy.unwrap().success());
-    let mut life = Life::new(&donor, &donor.root, &format!("donor{n}"));
+    let mut life = Life::new(&donor, &donor.root, &format!("donor{n}"), None);
     let whole = life.settle(world::truth(&donor.root).len());
     let id = life.id.clone();
     life.end();
