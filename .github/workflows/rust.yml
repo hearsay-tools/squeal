@@ -111,12 +111,14 @@ jobs:
           cmd=[os.path.expandvars(s) for s in [hook['command'],*hook['args']]] if 'args' in hook else ['sh','-c',hook['command']]
           print('HOOK',h,e,cmd,flush=True)
           payload=dict(cwd=os.getcwd(),session_id=session,hook_event_name=e,source='startup',prompt='go',turn_id='turn')
-          r=subprocess.run(cmd,input=json.dumps(payload),text=True,timeout=hook.get('timeout',2))
-          print('hookRC',r.returncode)
+          # Keep the harness ancestor alive across hooks; the daemon watches its PID.
+          rd,wr=os.pipe(); os.write(wr,json.dumps(payload).encode()); os.close(wr); os.dup2(rd,0)
+          if h=='codex': cmd[-1]='exec '+cmd[-1]
+          os.execvp(cmd[0],cmd)
           PY
           hook() {
             export CLAUDE_PLUGIN_ROOT=$(jq -r '.plugins["squeal@hearsay"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json") PLUGIN_ROOT=$xcache PLUGIN_DATA=$data CLAUDE_PROJECT_DIR=$PWD
-            python3 "$w/hook.py" "$@"
+            timeout 2 python3 "$w/hook.py" "$@"; echo "hookRC $?"
           }
           snap() {
             echo SNAP "$1"; readlink "$HOME/.local/share/squeal/native/current" || echo 'no native/current'
@@ -153,10 +155,12 @@ jobs:
             update) check squeal update;;
             *) check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay;;
           esac
+          if [[ $ROUTE = claude || $ROUTE = codex ]]; then unset NODE_OPTIONS; fi
           sleep 1; snap refresh
           users='claude codex'; case "$ROUTE" in *claude|*codex) users=${ROUTE#stable-};; esac
           for h in $users; do hook "$h" SessionStart "after-$h"; sleep 2; snap "$h"; done
           check squeal --version; check squeal ps --repo
+          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
           echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
           sleep 4
           for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
@@ -172,14 +176,19 @@ jobs:
             git add .; git commit -qm cold
             hook "$users" SessionStart cold; sleep 3; snap cold
             check squeal ps --repo
+            hook "$users" UserPromptSubmit cold
             echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
             sleep 3; hook "$users" UserPromptSubmit cold
             git restore a.test.mjs; sleep 3; hook "$users" UserPromptSubmit cold
             check squeal ps --repo
             check squeal stop
           fi
-          cat "$w/events" | cut -c1-205 | head -55
+          if test -f "$w/events"; then head -55 "$w/events" | cut -c1-205; fi
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
             check squeal update --rollback --yes
             check squeal --version
+            snap rollback
+            check squeal start
+            check squeal ps --repo
+            check squeal stop
           fi
