@@ -1,0 +1,258 @@
+//! 011 C15: a named wait asks one run of a test file at a key, in all worktrees
+//! of the clone together. While that request is open, or another worktree runs
+//! the file, nobody asks a second one. Once it has given a result it bars none
+//! (032-1223): the result can be of a worktree whose failure does not count
+//! here (001-170), or one that the daemon cannot take. Only a request that gave
+//! no result stays the last one, or each wait would run such a file again.
+use super::{ask::Ask, *};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use squeal_states::{
+    claimant_of,
+    states::{Tally, class_of},
+};
+use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind, repos::TestFileRef};
+use std::io;
+
+/// What a wait may do for a file without a result.
+pub(super) enum Turn {
+    /// The row has moved since the look. The next one sees how.
+    Moved,
+    /// A run goes on in another worktree, or one is asked for and has not ended.
+    Elsewhere,
+    /// The last request at this key gave no result.
+    Barred,
+    Ask(Validity),
+}
+
+fn budget(end: Instant) -> io::Result<Duration> {
+    end.checked_duration_since(Instant::now())
+        .filter(|d| d.as_millis() > 0)
+        .ok_or(io::ErrorKind::TimedOut.into())
+}
+
+/// The kept requests and the facts that outlive them.
+struct Kept {
+    rows: Vec<Value>,
+    facts: Vec<Value>,
+}
+
+impl Kept {
+    fn read(db: &Snapshot<'_>) -> Result<Self, StoreError> {
+        let read = |name| records::read(db.connection(), name).map_err(|e| db.error(e));
+        Ok(Self {
+            rows: read("retries")?,
+            facts: read("retries-asked")?,
+        })
+    }
+    fn at<'a>(&'a self, file: &'a TestFileRef, key: &'a str) -> impl Iterator<Item = &'a Value> {
+        self.rows.iter().filter(move |r| {
+            r["key"] == key
+                && r["testFile"]["project"] == file.project.as_str()
+                && r["testFile"]["path"] == file.path.as_str()
+        })
+    }
+    /// When a run was last asked for.
+    fn asked(&self, file: &TestFileRef, key: &str) -> Option<i64> {
+        let facts = self
+            .facts
+            .iter()
+            .filter(|r| r[0] == file.project.as_str() && r[1] == file.path.as_str() && r[2] == key);
+        let facts = facts.map(|r| r[3].as_i64());
+        let rows = self.at(file, key).map(|r| r["askedAt"].as_i64());
+        facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max()
+    }
+}
+
+/// Each file's turn, from one read of the store that holds up no writer.
+pub(super) fn turns(
+    live: &Live,
+    store: &Store,
+    candidates: &[&selection::File],
+    end: Instant,
+) -> Result<Vec<Turn>, Box<dyn std::error::Error>> {
+    let stats = live.registrations(&store.id, end)?;
+    let options = ReadOptions {
+        retry: budget(end)?,
+        ..ReadOptions::default()
+    };
+    let now = crate::status::wall_ms() as i64;
+    Ok(squeal_store::read_with(
+        &live.database()?,
+        StoreKind::Main,
+        options,
+        |db| {
+            let kept = Kept::read(db)?;
+            let turn = |f: &&selection::File| turn(db, &store.id, f, &kept, now, &stats);
+            candidates.iter().map(turn).collect()
+        },
+    )?)
+}
+
+/// Stores the requests of the files that still may have one.
+pub(super) fn record(
+    live: &Live,
+    store: &Store,
+    candidates: &[&selection::File],
+    session: &str,
+    end: Instant,
+) -> Result<Vec<Ask>, Box<dyn std::error::Error>> {
+    let end = end.min(Instant::now() + Duration::from_secs(10));
+    // Native registrations have no v1 heartbeat. Check their running keys
+    // under the same lock as the legacy heartbeat-backed claims.
+    let stats = live.registrations(&store.id, end)?;
+    let mut db = Connection::open_with_flags(
+        live.database()?,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(budget(end)?)?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.busy_timeout(Duration::ZERO)?;
+    if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 1 {
+        return Err("not a v1 store".into());
+    }
+    let snapshot = Snapshot::borrowed(&tx, StoreKind::Main);
+    let now = crate::status::wall_ms() as i64;
+    let mut kept = Kept::read(&snapshot)?;
+    let mut asks = vec![];
+    let mut backfill = false;
+    for &candidate in candidates {
+        budget(end)?;
+        let file = &candidate.row.test_file;
+        let Some(key) = candidate.row.key.as_ref() else {
+            continue;
+        };
+        let state = match turn(&snapshot, &store.id, candidate, &kept, now, &stats)? {
+            Turn::Ask(state) => state,
+            Turn::Barred => {
+                backfill |= kept.at(file, key).next().is_some();
+                continue;
+            }
+            Turn::Moved | Turn::Elsewhere => continue,
+        };
+        let id = squeal_ci::parts::uuid()?;
+        kept.rows.push(object! {
+            "id"=>&id,"testFile"=>file.json(),"key"=>key,"session"=>session,
+            "reason"=>"environment","askedAt"=>now,"askedIn"=>&store.id,
+            "claim"=>Value::Null,"end"=>Value::Null,"noResult"=>true
+        });
+        asks.push(Ask {
+            file: file.clone(),
+            state: state.as_str(),
+            key: key.clone(),
+            id,
+            outcome: None,
+        });
+    }
+    if backfill || !asks.is_empty() {
+        records::write(&tx, kept.rows, kept.facts, now)?;
+    }
+    tx.busy_timeout(budget(end)?)?;
+    tx.commit()?;
+    Ok(asks)
+}
+
+// Only re-read the named rows while holding the writer, not the entire inventory.
+fn turn(
+    db: &Snapshot<'_>,
+    wt: &str,
+    f: &selection::File,
+    kept: &Kept,
+    now: i64,
+    stats: &Value,
+) -> Result<Turn, StoreError> {
+    let Some(key) = f.row.key.as_deref() else {
+        return Ok(Turn::Moved);
+    };
+    let file = &f.row.test_file;
+    let Some(state) = state(db, wt, f, key).map_err(|e| db.error(e))? else {
+        return Ok(Turn::Moved);
+    };
+    if claimant_of(db, wt, file, key, now)?.is_some()
+        || runs_elsewhere(db, wt, file, key, stats).map_err(|e| db.error(e))?
+        || kept.at(file, key).any(|r| r["end"].is_null())
+    {
+        return Ok(Turn::Elsewhere);
+    }
+    let answered = |asked| answered(db, file, key, asked).map_err(|e| db.error(e));
+    Ok(match kept.asked(file, key) {
+        Some(asked) if !answered(asked)? => Turn::Barred,
+        _ => Turn::Ask(state),
+    })
+}
+
+/// Whether a run has stored a result at this key since then.
+fn answered(
+    db: &Snapshot<'_>,
+    file: &TestFileRef,
+    key: &str,
+    asked: i64,
+) -> rusqlite::Result<bool> {
+    db.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?3
+         WHERE c.project=?1 AND c.test_path=?2 AND c.kind='file' AND r.recorded_at>=?4)",
+        (&file.project, &file.path, key, asked),
+        |r| r.get(0),
+    )
+}
+
+/// An open worktree of this daemon runs the file at this key.
+fn runs_elsewhere(
+    db: &Snapshot<'_>,
+    wt: &str,
+    file: &TestFileRef,
+    key: &str,
+    stats: &Value,
+) -> rusqlite::Result<bool> {
+    let mut running = db.connection().prepare(
+        "SELECT worktree_id FROM test_file_keys WHERE key=? AND project=? AND path=?
+         AND worktree_id<>? AND pending='running'",
+    )?;
+    let mut others = running.query((key, &file.project, &file.path, wt))?;
+    while let Some(row) = others.next()? {
+        let id: String = row.get(0)?;
+        if list(&stats["roots"])
+            .iter()
+            .any(|r| r["phase"] == "active" && r["worktree"] == id.as_str())
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Stale or unknown, if the file is still at that key with nothing pending.
+fn state(
+    db: &Snapshot<'_>,
+    wt: &str,
+    f: &selection::File,
+    key: &str,
+) -> rusqlite::Result<Option<Validity>> {
+    let conn = db.connection();
+    let file = &f.row.test_file;
+    let matches: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=?
+         AND path=? AND key=? AND pending IS NULL)",
+        (wt, &file.project, &file.path, key),
+        |r| r.get(0),
+    )?;
+    if !matches {
+        return Ok(None);
+    }
+    let mut states = conn.prepare(
+        "SELECT DISTINCT s.validity FROM checks c JOIN known_states s ON c.id=s.check_id
+         WHERE s.worktree_id=? AND c.project=? AND c.test_path=? AND c.kind!='setup'",
+    )?;
+    let mut rows = states.query((wt, &file.project, &file.path))?;
+    let mut tally = Tally::default();
+    while let Some(row) = rows.next()? {
+        let validity =
+            Validity::of(&row.get::<_, String>(0)?).ok_or(rusqlite::Error::InvalidQuery)?;
+        tally.validity[validity.index()] += 1;
+        tally.count += 1;
+    }
+    Ok(match class_of(Some(&f.row), Some(&tally)) {
+        state @ (Validity::Stale | Validity::Unknown) => Some(state),
+        _ => None,
+    })
+}

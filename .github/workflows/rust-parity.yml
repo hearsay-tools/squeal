@@ -152,7 +152,7 @@ jobs:
             "$runtime" --version
             PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
               --test cli -- status_wait::readers:: status_wait::pruned:: \
-              status_wait::imported:: run::rests:: run::never_saved:: \
+              status_wait::imported:: status_wait::shared:: run::rests:: run::never_saved:: \
               run::nested_repository:: --ignored --test-threads=1
           done
       - name: Lint the development daemon and process tests
