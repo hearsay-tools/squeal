@@ -1,0 +1,70 @@
+name: Review 1223
+on:
+  push:
+    branches: ['probe/review-1223-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  named:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [transition]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: probe1223-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Pin product sources
+        run: |
+          test "$(git rev-parse HEAD^)" = db3bb1e93cfb549f86fc39b9c545b32bbfa6c335
+          rev=HEAD^
+          if [[ '${{ matrix.side }}' == 'parent' ]]; then
+            rev=HEAD^^
+            git restore --source="$rev" -- rust/crates/squeal-cli/src
+          fi
+          git rev-parse "$rev"
+          git diff --exit-code "$rev" -- rust ':(exclude)rust/crates/squeal-cli/tests'
+          cd rust && rustc --version
+      - name: Build exact source and pair nodes
+        working-directory: rust
+        run: |
+          if [[ '${{ matrix.side }}' == 'floor' ]]; then
+            echo "SQUEAL_NODE=$SQUEAL_PEER_NODE" >> "$GITHUB_ENV"
+            echo "SQUEAL_PEER_NODE=$SQUEAL_NODE" >> "$GITHUB_ENV"
+            echo "${SQUEAL_PEER_NODE%/*}" >> "$GITHUB_PATH"
+          fi
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+      - name: Three versions, two roots
+        if: matrix.side == 'transition'
+        run: |
+          git fetch --no-tags --depth=1 origin 73af11115a1b99360b21102962241357a57fc5d6 ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          mkdir "$TMPDIR/old" "$TMPDIR/stable"
+          git archive 73af11115a1b99360b21102962241357a57fc5d6 rust src package.json plugins/claude-code/dist test/contracts | tar -xf - -C "$TMPDIR/old"
+          git archive ace84ed8f3eb094a23aca0bf28fb20aa36366dfe plugins/claude-code package.json | tar -xf - -C "$TMPDIR/stable"
+          (cd "$TMPDIR/old/rust" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target-beta" cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness)
+          mkdir -p "$TMPDIR/old/rust/target/debug"
+          cp rust/target-beta/debug/squeal "$TMPDIR/old/rust/target/debug/"
+          python3 -u review-1223.py
