@@ -242,6 +242,10 @@ def install_case(base, case, rep, cut=None):
     # Keep workspace fixture tracked before initial discovery.
     cmd(['git','add','.'],root)
     cmd(['git','commit','--allow-empty','-qm','case'],root)
+    if os.environ.get('PROBE_ALREADY_DIRTY'):
+        for name in ['package.json','package-lock.json','pnpm-lock.yaml','tsconfig.json']:
+            path=root/name
+            if path.exists():path.write_text(path.read_text()+'\n')
     d=Driver(root)
     try:
         before=d.op('settle');initial=read(root)

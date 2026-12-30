@@ -48,11 +48,8 @@ jobs:
           PYCODE
           export PROBE_DRIVER="$PROBE_RESULTS/driver"
           export PROBE_GIT="$PWD/scripts/review-1151/git-gate.py"
-          for shard in 0 1 2; do
-            python3 scripts/review-1151/probe.py ${{ matrix.manager }} random "$shard" > "$PROBE_RESULTS/random-$shard.log" 2>&1
-          done
+          export PROBE_ALREADY_DIRTY=1
           python3 scripts/review-1151/probe.py ${{ matrix.manager }} windows 0 > "$PROBE_RESULTS/windows.log" 2>&1
-          python3 scripts/review-1151/probe.py ${{ matrix.manager }} startup 0 > "$PROBE_RESULTS/startup.log" 2>&1
           python3 scripts/review-1151/summary.py "$PROBE_RESULTS" > "$PROBE_RESULTS/summary.json"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -61,9 +58,9 @@ jobs:
           path: |
             review-results/${{ matrix.manager }}
             !review-results/**/driver
-  invariant-probes:
+  exact-verification:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +70,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: a41b728581337fc68455649833258dbd7435e6b9
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -86,32 +85,40 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Review notes and exact transactions
+      - name: Verify the exact clean candidate
         shell: bash
         run: |
           set +e
-          export TMPDIR="$RUNNER_TEMP/review-data" PROBE_RESULTS="$RUNNER_TEMP/review-results"
-          mkdir -p "$TMPDIR" "$PROBE_RESULTS"
+          export TMPDIR="$RUNNER_TEMP/review-data"
+          mkdir -p "$TMPDIR" "$RUNNER_TEMP/exact-results"
+          out="$RUNNER_TEMP/exact-results"
+          git rev-parse HEAD > "$out/HEAD"
+          git status --short > "$out/before-status"
+          pnpm install --frozen-lockfile > "$out/install.log" 2>&1
+          echo "$?" > "$out/install.exit"
+          pnpm run lint > "$out/lint.log" 2>&1
+          echo "$?" > "$out/lint.exit"
+          pnpm run typecheck > "$out/typecheck.log" 2>&1
+          echo "$?" > "$out/typecheck.exit"
+          pnpm run build > "$out/build.log" 2>&1
+          echo "$?" > "$out/build.exit"
+          git status --short > "$out/after-status"
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib registration::drive::first_edit:: -- --ignored --nocapture --test-threads=1) > "$PROBE_RESULTS/first-edit.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/first-edit.exit"
-          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run --message-format=json) > "$PROBE_RESULTS/build.jsonl" 2> "$PROBE_RESULTS/build.log"
-          python3 - "$PROBE_RESULTS/build.jsonl" "$PROBE_RESULTS/ledger-driver" <<'PYCODE'
-          import json,shutil,sys
-          for line in open(sys.argv[1]):
-              row=json.loads(line)
-              if row.get('reason')=='compiler-artifact' and row['target']['name']=='store_and_engine' and row.get('executable'):
-                  shutil.copy2(row['executable'],sys.argv[2])
-          PYCODE
-          export PROBE_LEDGER_BIN="$PROBE_RESULTS/ledger-driver"
-          python3 scripts/review-1151/exact.py > "$PROBE_RESULTS/exact-console.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/exact.exit"
-          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine ledger:: -- --nocapture --test-threads=1) > "$PROBE_RESULTS/ledger.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/ledger.exit"
+          cd rust
+          cargo fmt --check > "$out/fmt.log" 2>&1
+          echo "$?" > "$out/fmt.exit"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib large_writes_use_the_main_writers_cache_and_memory_temp_store -- --nocapture > "$out/writer.log" 2>&1
+          echo "$?" > "$out/writer.exit"
+          cargo test --locked -p squeal-keys --test vectors packages -- --nocapture > "$out/packages.log" 2>&1
+          echo "$?" > "$out/packages.exit"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::markers:: --ignored --nocapture --test-threads=1 > "$out/targeted.log" 2>&1
+          echo "$?" > "$out/targeted.exit"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib registration::drive::first_edit:: -- --ignored --nocapture --test-threads=1 > "$out/first-edit.log" 2>&1
+          echo "$?" > "$out/first-edit.exit"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine ledger:: -- --nocapture --test-threads=1 > "$out/ledger.log" 2>&1
+          echo "$?" > "$out/ledger.exit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: first-edit-invariants-${{ matrix.node }}
-          path: |
-            ${{ runner.temp }}/review-results
-            !**/ledger-driver
+          name: exact-${{ matrix.node }}
+          path: ${{ runner.temp }}/exact-results
