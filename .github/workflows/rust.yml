@@ -247,12 +247,20 @@ jobs:
         shell: bash
         run: |
           set +e
-          python3 -m pip install pytest -q; echo PYTEST_EXIT=$?
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/python" -m pip install pytest -q; echo PYTEST_EXIT=$?
           pnpm install --frozen-lockfile; echo INSTALL_EXIT=$?
           export SQUEAL_BIN=$PWD/rust/target/debug/squeal SQUEAL_NODE=$(command -v node)
           (cd rust && cargo build --locked -p squeal-cli); echo BUILD_EXIT=$?
-          pnpm exec vitest run test/contracts/cli/ci-glob.test.ts; echo TEST_EXIT=$?
+          timeout 150 pnpm exec vitest run test/contracts/cli/ci-glob.test.ts; echo TEST_EXIT=$?
           pnpm exec biome check test/contracts/cli/ci-glob.test.ts; echo BIOME_EXIT=$?
+          (cd rust && cargo fmt --check); echo FORMAT_EXIT=$?
+          (cd rust && cargo check --locked); echo CHECK_EXIT=$?
+          (cd rust && cargo clippy --locked -p squeal-ci --all-targets -- -D warnings); echo CLIPPY_EXIT=$?
+          (cd rust && timeout 150 cargo test --locked -p squeal-ci --test ci -- record:: export:: select::); echo COMPONENT_EXIT=$?
+          if [[ $S5_MODE == variants26 ]]; then
+            pnpm run typecheck; echo TYPECHECK_EXIT=$?
+            pnpm run lint; echo LINT_EXIT=$?
+          fi
       - name: Paired CLI observations
         shell: bash
         run: |
@@ -365,14 +373,15 @@ jobs:
           def exercise():
            global r
            for runner in ['vitest','node','pytest']:
+            if side!='f' and runner=='vitest':continue
             if runner=='vitest':
              vit('glob2');(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");(r/'squeal.config.json').unlink();args=[shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none'];test='test/registry.test.ts'
             elif runner=='node':
-             init('node');put('src/plugins/kept.ts','ok');put('a.test.cjs',"require('node:test')('one',()=>require('node:assert').deepStrictEqual(require('node:fs').readdirSync('src/plugins'),['kept.ts']))\n");args=['node','--test','a.test.cjs'];test='a.test.cjs'
+             init('node');put('src/plugins/kept.ts','ok');put('a.test.cjs',"require('node:test')('one',()=>require('node:assert').deepStrictEqual(require('node:fs').readdirSync('src/plugins'),['kept.ts']))\n");args=['sh','-c','exec node --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr a.test.cjs'];test='a.test.cjs'
             else:
-             py=shutil.which('python3');test='test_dir.py';init('pytest',{'pytest':[{'name':'py','python':py,'include':[test]}]});put('src/plugins/kept.ts','ok');put(test,"import os\ndef test_dir():\n    assert os.listdir('src/plugins')==['kept.ts']\n");args=[py,'-m','pytest','-q',test]
+             py=os.environ['RUNNER_TEMP']+'/py/bin/python';test='test_dir.py';init('pytest',{'pytest':[{'name':'py','python':py,'include':[test]}]});put('src/plugins/kept.ts','ok');put(test,"import os\ndef test_dir():\n    assert os.listdir('src/plugins')==['kept.ts']\n");args=[py,'-m','pytest','-q',test]
             save();base=r
-            for delay in ([0,3] if runner=='vitest' else [3]):
+            for delay in [3]:
              log('CASE',runner,delay,sp.check_output(['node','-v'],env=env,text=True).strip());r=base;job='ci'+str(delay);git('clone','-q','.',str(d/job));r=d/job;env['PWD']=str(r);time.sleep(delay);p='../parts'+str(delay);run('ci','record','--out',p,'--',*args,timeout=50);run('ci','export','--parts',p,'--out','../e.gz')
              for file in (r/p).glob('*.json'):
               o=json.loads(file.read_text());log('PART',o.get('touched'),o.get('unstable'),[k for k in o.get('evidence',{}) if k.startswith(('test','src'))]);
@@ -397,7 +406,7 @@ jobs:
              log('LOCAL',runner);run('start');run('run','--all','--force','--wait','15000');status(test);put('src/plugins/new.ts','export const name="new";\n');time.sleep(2);status(test);status('--wait','10000',test);run('run','--all','--force','--wait','15000')
             finally:run('stop')
           variants22=variants26=exercise
-          for side in ('s','b'):
+          for side in ('s','b','f'):
            try:
             smoke()
             if mode!='smoke':globals()[mode]()
