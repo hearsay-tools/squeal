@@ -1,0 +1,122 @@
+name: Joined review
+on:
+  push:
+    branches: ['probe/review-1232-joined-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: b9e660e9432de4fbe1bbe72667db56c1b9dfe617
+  BASE_PIN: 20f0c70849115ddfb0c41dffb1f5af388d3567ca
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'head' && env.HEAD_PIN || env.BASE_PIN }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -eo pipefail
+          rustup toolchain install
+          mkdir -p target/tmp
+          cargo test --no-run --locked -p squeal-cli -p squeal-daemon -p squeal-engine --features squeal-daemon/dev-harness --test cli --test startup --test hook_process --test hook_protocol --test hooks_and_settlement --test registration_hosted --test registration_root_lock --test daemon_service --test assembly --test keying --bin squeal --message-format json > "$TMPDIR/objects"
+          jq -r 'select(.executable != null and .profile.test == true) | [.target.name,.executable] | @tsv' "$TMPDIR/objects" > "$TMPDIR/list"
+          cat "$TMPDIR/list"
+          mkdir -p target/review
+          while read -r name file; do cp "$file" "target/review/$name"; done < "$TMPDIR/list"
+          target/debug/squeal --version
+          git rev-parse HEAD > target/review/sha
+          tar -cf "$TMPDIR/bin.tar" target/review target/debug/squeal target/debug/squeal-dev
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}/bin.tar
+          retention-days: 1
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_PIN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          export TMPDIR="$RUNNER_TEMP"
+          node -v
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+  probe:
+    needs: [build, verify]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        side: [head, base]
+        probe: [hooks, shims, guard]
+    env:
+      WH: ${{ matrix.side }}
+      REV: ${{ matrix.side == 'head' && 'b9e660e9432de4fbe1bbe72667db56c1b9dfe617' || '20f0c70849115ddfb0c41dffb1f5af388d3567ca' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 28
+          persist-credentials: false
+      - run: |
+          cp .github/${{ matrix.probe }}.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$PWD/rust/target/debug/squeal" --out "$TMPDIR/assets" --version 0.1.812
+          python3 -u "$TMPDIR/${{ matrix.probe }}.py"
