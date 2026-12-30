@@ -3,8 +3,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-const root=process.env.REVIEW_ROOT, out=process.env.REVIEW_OUT, group=process.env.GROUP, version=process.env.VERSION;
-fs.mkdirSync(out,{recursive:true});
+const root=process.env.REVIEW_ROOT, group=process.env.GROUP, version=process.env.VERSION;
 const base=fs.mkdtempSync(path.join(process.env.TMPDIR,'s2-'));
 const {startSshd}=await import(pathToFileURL(path.join(root,'test/e2e/remote-sshd.ts')));
 const {removeScratch,processIds}=await import(pathToFileURL(path.join(root,'test/helpers/scratch.ts')));
@@ -18,7 +17,7 @@ function emit(...args){console.log('S2',version,...args.map(a=>clean(JSON.string
 function write(p,s){fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s);}
 async function command(argv,cwd,env,timeout=65000,input=''){return await new Promise(resolve=>{let stdout='',stderr='';const p=spawn(argv[0],argv.slice(1),{cwd,env,stdio:['pipe','pipe','pipe']});p.stdin.end(input);p.stdout.on('data',x=>stdout+=x);p.stderr.on('data',x=>stderr+=x);const timer=setTimeout(()=>p.kill('SIGTERM'),timeout);p.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,stdout,stderr})});p.on('error',e=>{clearTimeout(timer);resolve({code:-1,stdout,stderr:String(e)})});});}
 async function fixture(name,opts={}){
- const dir=path.join(base,randomUUID()),repo=path.join(dir,'repo'), home=path.join(dir,'home');fs.mkdirSync(repo,{recursive:true});fs.mkdirSync(home,{recursive:true});
+ const dir=path.join(base,randomUUID().slice(0,6)),repo=path.join(dir,'repo'), home=path.join(dir,'home');fs.mkdirSync(repo,{recursive:true});fs.mkdirSync(home,{recursive:true});
  const env={...process.env,HOME:home,XDG_CONFIG_HOME:path.join(home,'config'),XDG_STATE_HOME:path.join(home,'state'),XDG_CACHE_HOME:path.join(home,'cache'),XDG_RUNTIME_DIR:path.join(dir,'runtime'),TMPDIR:path.join(dir,'tmp'),PATH:`${sshd.bin}:${process.env.PATH}`,SQUEAL_RUNNER_HOST:bundle};
  for(const k of Object.keys(env))if(/^(HSQ_|CLAUDE|CODEX|PI_SESSION|OPENCODE_SESSION|ANTIGRAVITY|SQUEAL_DAEMON_CHILD)/.test(k))delete env[k];
  for(const p of [env.XDG_RUNTIME_DIR,env.TMPDIR])fs.mkdirSync(p,{recursive:true,mode:0o700});
