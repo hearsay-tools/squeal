@@ -200,3 +200,26 @@ jobs:
             for i in 1 2 3 4 5 6; do cargo test --locked -j 4 -p squeal-engine --test assembly -- regenerated:: --ignored --test-threads=2 || result=1; done
           fi
           exit $result
+
+  stable:
+    if: inputs.what == 'stable'
+    strategy: {fail-fast: false, matrix: {case: [entry, vx, ext, dx, mocks, package, dep, test, flag, control]}}
+    name: stable ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - shell: bash
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts >/dev/null
+          git rev-parse 'squeal--v0.1.812^{commit}'
+          mkdir "$RUNNER_TEMP/tag"; git archive squeal--v0.1.812 | tar -x -C "$RUNNER_TEMP/tag"
+          result=0
+          for i in 1 2; do
+            node .github/probe/stable.mjs "$RUNNER_TEMP/tag" "$(realpath node_modules/vitest)" "$RUNNER_TEMP/w$i" ${{ matrix.case }} || result=1
+          done
+          exit $result
