@@ -496,7 +496,7 @@ mod tests {
                 closures: vec![None, None],
                 ..Walks::default()
             },
-            at: 0,
+            at: scan::Moment::default(),
         }));
         let worker = Arc::downgrade(&progress).upgrade().unwrap();
         let (_tx, rx) = mpsc::channel();

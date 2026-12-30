@@ -170,7 +170,8 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
             edit("src/other.ts", Change::Add),
             came,
         ];
-        assert_eq!(ends(&r, since, &all, &walk()), *expected, "{path} beside others");
+        let ended = ends(&r, since, &all, &walk());
+        assert_eq!(ended, *expected, "{path} beside others");
     }
 }
 
@@ -297,12 +298,13 @@ fn what_nobody_announced_ends_the_walk_too() {
         r.write("empty/x.md", "");
         let mut walk = walk();
         walk.paths.push("empty".into());
-        walk.imports = Some(vec![FileImports {
+        let module = FileImports {
             path: "src/a.ts".into(),
             sha1: "0".into(),
             static_paths: vec![],
             dynamic: vec![],
-        }]);
+        };
+        walk.imports = Some(vec![Arc::new(module)]);
         let since = later();
         change(&r);
         r.write("docs/other.md", "");

@@ -238,7 +238,8 @@ impl WorktreeEngine {
                 || part.outlasts(root, changes, self.arrivals.explained(changes), at)
         });
         // The walks of this scan are kept beside those that it goes on from.
-        at.time = cache.values().map(|p| p.age.time()).fold(at.time, i128::min);
+        let times = cache.values().map(|p| p.age.time());
+        at.time = times.fold(at.time, i128::min);
         self.arrivals.forget_before(at.time - STEP_NS);
         self.scan.at = at;
         self.scan.cache = cache;
