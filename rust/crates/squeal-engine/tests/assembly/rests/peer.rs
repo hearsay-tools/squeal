@@ -183,3 +183,25 @@ fn a_refusal_rest_crosses_sleep_and_growth_until_the_next_try() {
     assert!(reason(&e).contains("4 runs in a row"));
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn watch_new_inputs_before_the_full_key_pass() {
+    let t = Scratch::new("growth");
+    let mut e = lookup(&t, "");
+    let key = e.status().files[0].key.clone();
+    grow(&mut e, ".tmp/input");
+    let mut looks = 0;
+    until(|| {
+        e.step(0, 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            looks += usize::from(matches!(write, Write::Revision(_)));
+            e.ack(token).unwrap();
+        }
+        e.control().ready
+    });
+    assert_ne!(e.status().files[0].key, key);
+    // Before discovery, its fence, and once with the new exact inputs.
+    assert!(looks <= 3, "{looks} full passes for one new read");
+    e.shutdown().unwrap();
+}

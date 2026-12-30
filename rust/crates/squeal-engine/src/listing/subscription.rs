@@ -49,6 +49,33 @@ impl Synced {
 }
 
 impl Listing {
+    /// Install new exact names *before* the full keying pass. It then
+    /// closes the watch gap too. This is not a prediction of the rules:
+    /// observe still checks the actual exclusions, folders, links and loss
+    /// and requests another full pass on a replacement during the look.
+    pub(crate) fn watch_extras(&mut self, ledger: &Ledger, watch: &mut Watch) -> io::Result<()> {
+        let Some(old) = &self.synced else {
+            return Ok(());
+        };
+        if !self.full
+            || watch.needs_rearm()
+            || Arc::ptr_eq(&old.registration, &self.registration)
+            || !Arc::ptr_eq(&old.owner, ledger.owner())
+            // Reopening an old hard link needs the inode from the new pass.
+            || !old.links.is_empty()
+            || !self.rules.links.is_empty()
+            || old.folders != self.rules.folders
+        {
+            return Ok(());
+        }
+        let spec = self.spec(ledger, &old.excluded, &self.rules)?;
+        let mut synced = self.synced.take().unwrap();
+        watch.update(spec).inspect_err(|_| failed(watch))?;
+        synced.registration = self.registration.clone();
+        self.synced = Some(synced);
+        Ok(())
+    }
+
     /// WorktreeEngine owns the same private Watch throughout this registration.
     /// Public stage callers may supply a different watch, so always update there.
     pub(crate) fn stage_attached(
@@ -135,30 +162,60 @@ mod tests {
         let full = watch.drain(0).unwrap();
         let initial = listing.stage_attached(&mut ledger, &mut watch, &full, 0, 0)?;
         listing.accept(&mut ledger, initial)?;
+        let added = ledger.intern(b"new")?;
+        listing.set_extras(&[added]);
+        listing.watch_extras(&ledger, &mut watch)?;
+        let first = watch.drain(0).unwrap();
+        assert!(first.reconcile);
+        fs::write(root.join("new"), "before")?;
+        let pass = listing.stage_attached(&mut ledger, &mut watch, &first, 0, 0)?;
+        // A subsequent edit before ack still has a watch. It neither needs
+        // nor gets another full look just for the subscription change.
+        fs::write(root.join("new"), "after")?;
+        listing.accept(&mut ledger, pass)?;
+        assert!(ledger.record(added).is_some());
+        assert!(watch.drain(0).is_none());
+        let edits = watch.drain(100).unwrap();
+        assert!(!edits.reconcile && edits.paths.contains(&PathBuf::from("new")));
+        let edit = listing.stage_attached(&mut ledger, &mut watch, &edits, 100, 1)?;
+        assert_eq!(edit.revision().changes().len(), 1);
+        listing.accept(&mut ledger, edit)?;
+        // A new exclusion discovered during the look still replaces the watch.
+        listing.set_extras(&[added, ledger.intern(b"extra")?]);
+        listing.watch_extras(&ledger, &mut watch)?;
+        assert!(watch.drain(100).unwrap().reconcile);
+        fs::write(root.join(".gitignore"), "file\n")?;
+        drop(listing.stage_attached(&mut ledger, &mut watch, &full, 100, 1)?);
+        assert!(watch.drain(100).unwrap().reconcile);
+        fs::remove_file(root.join(".gitignore"))?;
         fs::rename(&root, &moved)?;
-        assert!(watch.drain(1).unwrap().lost.is_some());
+        assert!(watch.drain(101).unwrap().lost.is_some());
+        assert!(watch.needs_rearm());
+        let other = ledger.intern(b"other")?;
+        listing.set_extras(&[added, other]);
+        listing.watch_extras(&ledger, &mut watch)?;
         assert!(watch.needs_rearm());
         assert!(watch.update(WatchSpec::default()).is_err());
         assert!(watch.needs_rearm());
         fs::rename(&moved, &root)?;
         assert!(full.lost.is_none());
-        let check = listing.stage_attached(&mut ledger, &mut watch, &full, 2, 2)?;
+        let check = listing.stage_attached(&mut ledger, &mut watch, &full, 102, 2)?;
         assert!(!watch.needs_rearm());
-        assert!(watch.drain(2).unwrap().reconcile);
+        assert!(watch.drain(102).unwrap().reconcile);
         drop(check);
         // A dropped comparison changed the actual subscription. Restoring
         // the accepted policy must update it again before the next drain.
         fs::write(root.join(".gitignore"), "file\n")?;
-        drop(listing.stage_attached(&mut ledger, &mut watch, &full, 3, 3)?);
-        assert!(watch.drain(3).unwrap().reconcile);
+        drop(listing.stage_attached(&mut ledger, &mut watch, &full, 103, 3)?);
+        assert!(watch.drain(103).unwrap().reconcile);
         fs::remove_file(root.join(".gitignore"))?;
-        drop(listing.stage_attached(&mut ledger, &mut watch, &full, 4, 4)?);
-        assert!(watch.drain(4).unwrap().reconcile);
+        drop(listing.stage_attached(&mut ledger, &mut watch, &full, 104, 4)?);
+        assert!(watch.drain(104).unwrap().reconcile);
         fs::write(root.join("file"), b"fresh")?;
-        let _ = watch.drain(5);
+        let _ = watch.drain(105);
         assert!(
             watch
-                .drain(110)
+                .drain(210)
                 .unwrap()
                 .paths
                 .contains(&PathBuf::from("file"))
