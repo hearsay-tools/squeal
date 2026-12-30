@@ -28,7 +28,7 @@
       "mode": 493
     },
     "dist/install.sh": {
-      "sha256": "364f8e65fdde4693a53c6f2ce372024b727f9ab5ea3fcf212272ebeab92fc6b7",
+      "sha256": "c334660878fafebc8e17064217f054e14bca271fa3bf346e7da755f00fce169e",
       "mode": 420
     },
     "dist/interrupt.mjs": {

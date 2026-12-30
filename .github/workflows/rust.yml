@@ -5,7 +5,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
-  STAMP: 343c7abd7ab417d25dff3ba47a2f6b194d1aa65f
+  STAMP: 247dec51c9b5ed37c549c4b93d1805392ac550b0
 jobs:
   routes:
     name: Routes (${{ matrix.platform }})
@@ -31,7 +31,7 @@ jobs:
           printf 'stable\nstage\nold\n' >> .git/info/exclude
           git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
       - uses: actions/download-artifact@v4
-        with: {name: stable-release, path: stage, run-id: "52799573453", github-token: "${{ github.token }}"}
+        with: {name: stable-release, path: stage, run-id: "52803665716", github-token: "${{ github.token }}"}
       - name: The eleven files of the release build
         run: |
           ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
