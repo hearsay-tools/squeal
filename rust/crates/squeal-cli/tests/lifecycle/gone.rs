@@ -16,7 +16,7 @@ fn cloned(r: &Repo) {
     fs::write(r.root.join("x.test.mjs"), test).unwrap();
 }
 
-fn deleted(r: &Repo) {
+pub(super) fn deleted(r: &Repo) {
     // The daemon can still make a file while the tree goes.
     let end = Instant::now() + Duration::from_secs(5);
     while fs::remove_dir_all(&r.root).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {

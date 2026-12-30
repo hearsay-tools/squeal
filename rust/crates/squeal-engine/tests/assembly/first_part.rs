@@ -54,12 +54,14 @@ impl Log {
         e: &mut WorktreeEngine,
         mut done: impl FnMut(&Self, &WorktreeEngine) -> bool,
     ) {
+        // A wait can be for 14 test files that run one after another. On a slow
+        // macOS runner of CI that took more than 11 s.
         let start = Instant::now();
-        until(|| {
+        until_in(41, || {
             self.step(e);
             let ended = done(self, e);
             assert!(
-                ended || start.elapsed() < Duration::from_secs(11),
+                ended || start.elapsed() < Duration::from_secs(40),
                 "still waiting: lists {:?}, runs {:?}, {:?}, failed {:?}",
                 self.lists,
                 self.runs,
