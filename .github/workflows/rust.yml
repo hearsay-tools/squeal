@@ -46,16 +46,12 @@ jobs:
             one $side round2::five_stat || echo "STAT RED on $side"
             for t in round2::four_ round2::extra_ round2::parent_config round2::named_cases; do one $side $t || result=1; done; cd "$GITHUB_WORKSPACE"
           done
-          git checkout -qf HEAD -- rust; cd rust; find crates/squeal-lint crates/squeal-daemon -name "*.rs" -exec touch {} +
-          echo "== TESTS"; cargo fmt --check || result=1
-          cargo test --locked --no-fail-fast -p squeal-lint || result=1
-          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 || result=1
-          cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || result=1
           exit $result
   measure:
-    name: slow plugin: base, larger parts, larger parts and strict keeping
+    name: slow plugin, base and larger parts and strict keeping (${{ matrix.order }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {order: [zero one two, two one zero]}}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
@@ -81,7 +77,37 @@ jobs:
             cp "$RUNNER_TEMP/bins/$v/squeal" "$t/rust/target/release/"; chmod +x "$t/rust/target/release/squeal"; ln -s "$PWD/node_modules" "$t/node_modules"
           done
           n=0
-          for order in 'zero one two' 'two one zero'; do
+          for order in '${{ matrix.order }}'; do
             n=$((n+1)); args=(); for v in $order; do args+=("$v=[\"$TMPDIR/tree-$v/rust/target/release/squeal\"]"); done
             echo "ROUND $n $order"; python3 -I -u .github/probe/run.py "$TMPDIR/m$n" 600 400 "${args[@]}"
           done
+  tests:
+    name: touched tests of the strict form
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
+      - shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; cd rust; result=0
+          cargo fmt --check || result=1
+          cargo test --locked --no-fail-fast -p squeal-lint || result=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 || result=1
+          cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || result=1
+          exit $result
