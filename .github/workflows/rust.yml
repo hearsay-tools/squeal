@@ -197,7 +197,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        case: [root, projects, shared, jest, node, python]
+        case: [jest]
     if: github.ref == 'refs/heads/probe/s5-6524.180'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -218,7 +218,7 @@ jobs:
         working-directory: stable
         run: pnpm install --frozen-lockfile && pnpm run build
       - if: matrix.case == 'jest'
-        run: pnpm --dir stable/test/fixtures/jest/jest-30 install --ignore-workspace --frozen-lockfile
+        run: pnpm --dir stable/test/fixtures/jest/jest-30 install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: Fetch and verify the published beta
         shell: bash
         run: |
@@ -234,4 +234,37 @@ jobs:
           python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "${{ matrix.case }}"
           code=$?
           echo "PROBE_EXIT=$code"
+          exit "$code"
+  setup-test:
+    if: github.ref == 'refs/heads/probe/s5-6524.180'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install && rustc --version
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          set +e
+          export TMPDIR="$RUNNER_TEMP"
+          cargo test --locked -p squeal-cli --test cli -- run::rests::setup:: --ignored --nocapture
+          code=$?
+          echo "RED_EXIT=$code"
           exit "$code"
