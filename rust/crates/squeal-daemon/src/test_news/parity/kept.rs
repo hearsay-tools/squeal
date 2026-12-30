@@ -284,3 +284,36 @@ fn other_engine_evidence_ends_the_finished_read() {
     contact();
     assert_eq!(built(&s, &pin).0, 1);
 }
+
+/// Five agents at work, and room for two images: the hooks of a third neither
+/// decode for its next Stop nor end what the others use (032-1245).
+#[cfg(feature = "daemon-allocator")]
+#[test]
+fn a_decode_beside_the_hooks_leaves_the_others_their_room() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let job = Job::journal("w", Priority::Edit, |_, _| Ok(((), Effect::Verified)));
+    let done = (writers.writer(Main).submit(job).unwrap()).wait_until(deadline());
+    assert!(matches!(done, Completion::Committed(())), "{done:?}");
+    writer::snapshot(&s, Main, |tx| {
+        let epoch = writer::epoch(tx).unwrap();
+        let images = &epoch.images;
+        let has = |wt| images.seed(wt, epoch.commit).is_some();
+        let most = cache::Base::sized(tx, &pin, crate::test_news::images::TOGETHER)?;
+        images.keep("peer", epoch.commit, &most.into());
+        assert!(cache::cold(tx, &pin), "nothing is counted yet");
+        cache::decode(tx, pin.key())?;
+        assert!(!has("w") && has("peer"));
+        assert!(!cache::cold(tx, &pin), "at each tool call");
+        // Its Stop needs all results, so there the other image goes.
+        read(tx, &pin, 1, None)?;
+        assert!(has("w") && !has("peer"));
+        // A tool call with nothing to tell keeps it for the next Stop.
+        images.older();
+        assert!(!cache::cold(tx, &pin));
+        assert!(!images.age() && images.warm());
+        images.older();
+        assert!(images.age() && !images.warm());
+        Ok(())
+    })
+    .unwrap();
+}
