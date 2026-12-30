@@ -154,8 +154,8 @@ export async function runRuntimeHook(name: string, stdin: string, runtime: NodeJ
 // Normally install.sh registers the installed entry itself, not this alias.
 export async function shim(name: "pi" | "opencode") {
   const current = exists("current") && readlinkSync(join(home, "current"));
-  const match = current && /^versions\/(\d+\.\d+\.\d+)$/.exec(current);
-  if (!match || !match[1] || exists("pending.json") || !exists("previous.json"))
+  const match = /^versions\/(\d+\.\d+\.\d+)$/.exec(current || "");
+  if (!match?.[1] || exists("pending.json") || !exists("previous.json"))
     throw Error(`Squeal is not watching tests. Run install.sh --${name} and restart ${name}.`);
   const dir = env.XDG_DATA_HOME || join(env.HOME || "/", ".local/share");
   const path = join(dir, "squeal", name, match[1], "entry.mjs");

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { buildPlugin } from "../../src/harness/build.js";
@@ -40,6 +40,7 @@ it("ships the old launch paths but no store, daemon or worker in stable 0.2", as
     expect(readdirSync(join(dir, "dist/cli")).sort()).toEqual(["ps.mjs", "squeal.mjs"]);
     for (const name of ["ps", "squeal"]) {
       const path = join(dir, `dist/cli/${name}.mjs`);
+      expect(statSync(path).mode & 0o777).toBe(0o755);
       expect(readFileSync(path, "utf8").length).toBeLessThan(500);
       const result = run([path, "--version"]);
       expect(result.status).toBe(1);
