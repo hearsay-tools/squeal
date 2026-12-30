@@ -47,6 +47,8 @@ try:
                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_NO_REPLACE_OBJECTS': '1', 'LANG': 'C.UTF-8'}
         (home / 'runtime').mkdir(mode=0o700)
         cmd = ['node', str(Path(entry).resolve())] if side == 'stable' else [str(Path(entry).resolve())]
+        env['CLAUDE_PLUGIN_ROOT'] = str(Path(entry).resolve().parents[2] if side == 'stable' else Path(entry).resolve().parents[1])
+        env['CLAUDE_PLUGIN_DATA'] = str(home / 'plugin-data')
         results = []
         def call(label, args, stdin=None, timeout=18):
             start = time.monotonic()
@@ -64,6 +66,17 @@ try:
             results.append(record)
             print(json.dumps({'side': side, **record}), flush=True)
             return record
+        def hook(label, event, bundle):
+            previous = cmd[:]
+            args = ['hook', 'claude-code', event]
+            if side == 'stable':
+                cmd[:] = ['node', str(Path(entry).resolve().parent.parent / (bundle + '.mjs'))]
+                args = []
+            try:
+                payload = {'session_id': 's3-session', 'cwd': str(root), 'hook_event_name': event, 'source': 'startup', 'tool_calls': [{'tool_name': 'Edit'}]}
+                return call(label, args, stdin=json.dumps(payload))
+            finally:
+                cmd[:] = previous
         subprocess.run(['git', 'init', '-qb', 'main'], cwd=root, env=env, check=True, capture_output=True)
         subprocess.run(['git', 'config', 'user.email', 'probe@example.invalid'], cwd=root, env=env, check=True)
         subprocess.run(['git', 'config', 'user.name', 'Probe'], cwd=root, env=env, check=True)
@@ -101,10 +114,23 @@ try:
             call('impact', ['impact','--json'])
             call('ps', ['ps','--repo','--json'])
             call('ps-locks', ['ps','--locks','--repo','--json'])
+            hook('hook-register', 'SessionStart', 'session-start')
+            hook('hook-prompt', 'UserPromptSubmit', 'user-prompt-submit')
+            hook('hook-baseline', 'PostToolBatch', 'post-tool-batch')
             # Repair without an explicit run: normal automatic validation must answer.
             (root/'a.test.cjs').write_text("require('node:test')('one',()=>{require('node:assert/strict').equal(2,2)});\n")
             call('named-recovery', ['status','--wait','6000','a.test.cjs','--json'])
             call('status-recovery', ['status','--json'])
+            recovery = hook('hook-recovery', 'PostToolBatch', 'post-tool-batch')
+            repeated = hook('hook-recovery-repeated', 'PostToolBatch', 'post-tool-batch')
+            assert 'PASS' in recovery['stdout'] and 'PASS' not in repeated['stdout'], (side, recovery, repeated)
+            (root/'a.test.cjs').write_text("require('node:test')('one',()=>{require('node:assert/strict').equal(3,2)});\n")
+            call('named-second-fail', ['status','--wait','6000','a.test.cjs','--json'])
+            failure = hook('hook-failure', 'PostToolBatch', 'post-tool-batch')
+            repeated = hook('hook-failure-repeated', 'PostToolBatch', 'post-tool-batch')
+            assert 'FAIL' in failure['stdout'] and 'FAIL' not in repeated['stdout'], (side, failure, repeated)
+            hook('hook-end', 'SessionEnd', 'session-end')
+            print('DELIVERY_ONCE ' + side, flush=True)
             call('no-selection', ['status','not-present.js','--json'])
             call('bad-wait', ['status','--wait','wrong','--json'])
             call('bad-run', ['run','--all','--wait','wrong'])

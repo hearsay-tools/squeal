@@ -87,3 +87,37 @@ function interfaces(root){
 }
 write('json-declarations.json',interfaces(path.join(stable,'src')));
 console.log(JSON.stringify({testFiles:titles.length,literalTestTitles:titles.reduce((n,x)=>n+x.titles.length,0),policy:projectPolicy.length,rustPolicy:rustPolicy.length,environment:Object.keys(se).length}));
+// Supplement shapes with nested entry-field inventories and personal config.
+function variable(file,name) {
+ let found;const sf=parse(path.join(stable,file));function walk(n){if(ts.isVariableDeclaration(n)&&n.name.getText()===name)found=n.initializer;ts.forEachChild(n,walk);}walk(sf);return found;
+}
+function objectKeys(node){
+ if(ts.isSatisfiesExpression(node)||ts.isAsExpression(node)||ts.isParenthesizedExpression(node))return objectKeys(node.expression);
+ if(!ts.isObjectLiteralExpression(node))throw Error('Expected object fields');
+ return node.properties.map(p=>p.name?.getText().replace(/^['"]|['"]$/g,'')).filter(Boolean).sort();
+}
+const nested={};
+for(const [field,file,kind] of [['nodeTest','policy-node-test.ts','NODE_TEST'],['pytest','policy-pytest.ts','PYTEST'],['jest','policy-jest.ts','JEST']]){
+ const s=objectKeys(variable('src/core/daemon/'+file,'FIELDS'));
+ const block=fs.readFileSync(path.join(beta,'rust/crates/squeal-policy/src/projects.rs'),'utf8').split('static '+kind+': Kind = Kind {')[1].split('required:')[0];
+ const r=[...block.matchAll(/\("([^\"]+)"\s*,/g)].map(m=>m[1]).sort();
+ nested[field+'[]']={stable:s,beta:r,stableOnly:s.filter(x=>!r.includes(x)),betaOnly:r.filter(x=>!s.includes(x))};
+}
+const suser=shape(variable('src/core/daemon/user-config.ts','SHAPE')).sort();
+const ru=fs.readFileSync(path.join(beta,'rust/crates/squeal-policy/src/user.rs'),'utf8');
+const ruser=rshape(ru.slice(ru.indexOf('static SHAPE')).replaceAll('Rule::Shape','S').replaceAll('Rule::Leaf','L')).sort();
+nested.personal={stable:suser,beta:ruser,stableOnly:suser.filter(x=>!ruser.includes(x)),betaOnly:ruser.filter(x=>!suser.includes(x))};
+write('nested-policy.json',nested);
+// Parser-string candidates include internal child flags. Keep their locations, do not call
+// absence a missing public flag until it is exercised or traced to a public parser.
+function flags(root){
+ const result={};for(const p of files(root,['.ts','.rs','.txt'])){if(/\/tests?\//.test(p))continue;const text=fs.readFileSync(p,'utf8');for(const m of text.matchAll(/["'`]((?:--[a-z][a-z-]*)(?:=)?)["'`]/g)){const key=m[1];(result[key]??=[]).push(path.relative(root,p)+':'+(text.slice(0,m.index).split('\n').length));}}return result;
+}
+const sf=flags(path.join(stable,'src/cli')), rf=flags(path.join(beta,'rust/crates/squeal-cli/src'));
+for(const [flag,locations] of Object.entries(flags(path.join(beta,'rust/crates/squeal-ci/src')))) (rf[flag]??=[]).push(...locations.map(x=>'squeal-ci/'+x));
+write('parser-flags.json',{stable:sf,beta:rf,stableOnly:Object.keys(sf).filter(x=>!rf[x]).sort(),betaOnly:Object.keys(rf).filter(x=>!sf[x]).sort()});
+// Every stable dispatcher key, including deprecated aliases and private child commands.
+const commands=objectKeys(variable('src/cli/main.ts','COMMANDS'));
+const rm=fs.readFileSync(path.join(beta,'rust/crates/squeal-cli/src/main.rs'),'utf8').split('match first {')[1].split('fn unsupported')[0];
+const rc=[...rm.matchAll(/"([a-z][a-z-]*)"/g)].map(m=>m[1]);
+write('commands.json',{stable:commands,beta:[...new Set(rc)].sort(),stableOnly:commands.filter(x=>!rc.includes(x))});
