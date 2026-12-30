@@ -48,11 +48,12 @@ def case(w, name, options, boot, edit):
     else: project(w, 's-' + name)
     for again in ((0, 1) if w.beta else (0,)):
         if again: project(w, 'f-' + name); say(' a fresh project')
-        ask(w, 'first', options); outside_rows(w); logs(w)
+        ask(w, 'start', options, 'start'); ask(w, 'first', options); outside_rows(w); logs(w)
         if edit:
             old = open(boot).read(); open(boot, 'w').write('// edited\n' + old); time.sleep(1); ask(w, 'after an edit of the outside file', options)
             print(''.join(f'      {l}\n' for l in w.sh('squeal', 'why', TEST, env={'NODE_OPTIONS': options}, check=False).stdout.splitlines()[:14]), flush=True); open(boot, 'w').write(old); time.sleep(1); ask(w, 'taken back', options)
-        ask(w, 'stop', options, 'stop'); ask(w, 'again from the same shell', options); logs(w); ask(w, 'stop', None, 'stop'); ask(w, 'from a shell without it', None); ask(w, 'stop', None, 'stop')
+        ask(w, 'stop', options, 'stop'); ask(w, 'start from the same shell', options, 'start'); ask(w, 'again from the same shell', options); logs(w); ask(w, 'stop', None, 'stop'); ask(w, 'start from a shell without it', None, 'start')
+        r = ask(w, 'from a shell without it', None); expect(r.returncode == (1 if KIND == 'node-test' else 0), 'the control has a result'); ask(w, 'stop', None, 'stop')
     print('::endgroup::', flush=True)
 w = World('outside ' + KIND); w.beta = False; w.install_old(); o = w.dir + '/out dir'; os.mkdir(o); q = w.dir + '/out'; os.mkdir(q)
 for d in (o, q):
@@ -66,3 +67,4 @@ old = f'{SRC}/old/{V}'
 w.sh('sh', old + '/install.sh', '--native', '--version', V, '--yes', '--claude', '--codex', env=dict(SQUEAL_RELEASE_SOURCE=old), show=True); say('NOW', w.version()); w.beta = True
 for c in CASES: case(w, *c)
 w.close()
+sys.exit(bool(FAILS))
