@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [fast, compare, killproof, glob3]
+        part: [unlisted, dirread, hidden, glob4]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -398,6 +398,17 @@ jobs:
             try:
              run('start');time.sleep(3);status('test/registry.test.ts');run('run','--all','--force','--wait','15000')
             finally:run('stop')
+          def glob4():
+           global r
+           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';env["PWD"]=str(r);env["TMPDIR"]=str(d/"t");(r/"squeal.config.json").unlink();git("config","user.name","probe");git("config","user.email","probe@example.invalid");save();put(d/'read.cjs',"for(const p of ['src/registry.ts','src/plugins/kept.ts','test/registry.test.ts'])require('fs').readFileSync(p,'utf8')\n");run('ci','record' ,'--out','../parts','--',shutil.which('node'),'--require',str(d/'read.cjs'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get("touched"))[:450],str(o.get("unstable"))[:450],str(o.get("evidence"))[:600]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
+           if not (d/'e.gz').exists():return
+           for name in ['same','added']:
+            r=d/"ci";git('clone','-q','.',str(d/name));r=d/name;env["PWD"]=str(r);git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
+            if name=='added':put('src/plugins/new.ts','export const name="new";\n');save();run('ci','select','--base','HEAD^','--export','../e.gz')
+            run('import','../e.gz')
+            try:
+             run('start');time.sleep(3);status('test/registry.test.ts');run('run','--all','--force','--wait','15000')
+            finally:run('stop')
           def stub(tool,body):
            p=d/tool;p.write_text('#!/bin/sh\nset -eu\n'+body+'\n');p.chmod(0o700)
           def updates():
@@ -457,6 +468,30 @@ jobs:
            for i in range(40):
             data=json.dumps(dict(conversationId='x',cwd=str(r if i%2 else d/'other'),hookEventName='PreToolUse'),separators=(',',':'));t=time.monotonic();z=sp.run(a,env=env,cwd=d,capture_output=True,input=data,text=True,timeout=3);results.append(round((time.monotonic()-t)*1000,2));errors+=int(bool(z.stdout or z.stderr or z.returncode))
            log('SPEED',sorted(results)[20],sorted(results)[37],errors,z.stdout[:150],z.stderr[:150]);already();updates();locks()
+          def unlisted():
+           vit('unlisted');p='test/e2e/task-cli.test.ts';put(p,'export const n=1\n');put('test/e2e/other.test.ts','export const m=1\n');put('test/registry.test.ts',"import {expect,it} from 'vitest';import {n} from './e2e/task-cli.test';it('reads',()=>expect(n).toBe(1))\n");save()
+           try:
+            run('start');run('run','--all','--wait','12000');status(p);status('--wait','3000',p);status('test/e2e/other.test.ts');run('status',p);put(p,'export const n=2\n');run('status','--wait','9000','test/registry.test.ts');status(p)
+           finally:run('stop')
+           init('load');put('a.test.cjs',"throw Error('load')\n");save()
+           try:
+            run('start');time.sleep(1.3);run('run','--all','--wait','9000');run('run','--fast','--wait','9000');run('retry','a.test.cjs')
+           finally:run('stop')
+           init('holding');put('a.test.cjs',"require('node:test')('one',()=>new Promise(r=>setTimeout(r,4200)))\n");save()
+           try:
+            run('start');time.sleep(1);run('run','--all','--wait','500');run('run','--all','--wait','700');run('status','--wait','250','a.test.cjs');run('retry','a.test.cjs');run('run','--all','--wait','10000');run('status','a.test.cjs','x.cjs','package.json','squeal.config.json','some.test.cjs')
+           finally:run('stop')
+          def dirread():
+           for name in ['pristine','extra']:
+            init(name,{});env['PATH']=str(d)+':'+env['PATH'];deps();stub('npm','ln -s '+str(mods)+' node_modules'+("; if grep -q '=1' src/a.ts; then echo x > test/fixtures/x.log; fi" if name=='extra' else ''));put('package-lock.json','{}');put('.gitignore','node_modules\n*.log\n');put('vitest.config.ts',"export default {test:{include:['test/*.test.ts']}}\n");put('src/a.ts','export const value=1;\n');put('test/fixtures/a','');put('test/fixtures/b','');t='test/a.test.ts';put(t,"import {readdirSync} from 'node:fs';import {value} from '../src/a';import {expect,it} from 'vitest';it('lists',()=>expect(readdirSync(new URL('./fixtures',import.meta.url)).length*value).toBe(4))\n");save();put('src/a.ts','export const value=2;\n');save();log('FOLDER',name)
+            try:
+             run('start');run('run','--all','--wait','10000');run('status','--at','HEAD^','--run','--wait','15000',t);run('status','--at','HEAD^','--run','--wait','6000',t);run('proof',t,'--source','src/a.ts','--base','HEAD^','--case','source',timeout=40)
+            finally:run('stop')
+          def hidden():
+           for name in ['plain','restore']:
+            init(name);env['PATH']=str(d)+':'+env['PATH'];stub('npm','mkdir -p config; echo on > config/local' if name=='restore' else ':');put('package-lock.json','{}');put('config/local','on\n');put('a.test.cjs',"require('node:test')('absent',()=>require('node:assert').equal(require('fs').existsSync('config/local'),false))\n");save();put('a.test.cjs',"require('node:test')('present',()=>require('node:assert').equal(require('./x.cjs')(),1))\n");save();log('HIDE',name)
+            try:run('proof','a.test.cjs','--base','HEAD^','--case','dependency','--without','config',timeout=30)
+            finally:run('stop')
           for side in ('s','b'):
            try:
             smoke()
