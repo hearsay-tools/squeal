@@ -243,6 +243,11 @@ process.exit(listed ? 0 : 1);
 ' "$1"
 }
 
+# Stable releases from 0.2.0 on install the native program.
+stable_release() {
+  case "$SQUEAL_VERSION" in 0.0.*|0.1.*|*-*) return 1 ;; esac
+}
+
 # The hub is private until a public release (spec 005 open question 11).
 hub_failed() {
   if [ "$MARKETPLACE" = "$HUB" ]; then
@@ -564,6 +569,8 @@ uninstall_in() {
     forget "$1"
   else
     say "$2 had $PLUGIN before install.sh ran, so it stays; $1 plugin $3 $PLUGIN removes it"
+    # The plugin brings the program with it (032-1170).
+    if stable_release; then say "Until you remove that plugin, the next $2 session installs Squeal again"; fi
   fi
 }
 
@@ -3181,24 +3188,22 @@ main() {
   # The release pin, not a second user command, selects Rust. Older pins and
   # prereleases keep the installer they shipped with. Check support before
   # invoking any harness command that could displace an existing plugin.
-  case "$SQUEAL_VERSION" in
-    0.0.*|0.1.*|*-*) ;;
-    *)
-      case "$*" in
-        "$COMPLETE"|"--pi $COMPLETE"|"--opencode $COMPLETE"|"--antigravity $COMPLETE")
-          check_node
-          node -e 'if (!["linux","darwin"].includes(process.platform) || !["x64","arm64"].includes(process.arch)) {
-            console.error(`Squeal has no package for ${process.platform}-${process.arch}. Keep 0.1.812.`); process.exit(1);
-          }'
-          if [ "$*" = "$COMPLETE" ]; then
-            if has claude; then install_in claude "Claude Code" install; fi
-            if has codex; then install_in codex Codex add; provision_codex; fi
-            native "$@"
-            say "Next, in each repository: squeal setup"
-          else native --bootstrap "$@"; fi
-          return ;;
-      esac ;;
-  esac
+  if stable_release; then
+    case "$*" in
+      "$COMPLETE"|"--pi $COMPLETE"|"--opencode $COMPLETE"|"--antigravity $COMPLETE")
+        check_node
+        node -e 'if (!["linux","darwin"].includes(process.platform) || !["x64","arm64"].includes(process.arch)) {
+          console.error(`Squeal has no package for ${process.platform}-${process.arch}. Keep 0.1.812.`); process.exit(1);
+        }'
+        if [ "$*" = "$COMPLETE" ]; then
+          if has claude; then install_in claude "Claude Code" install; fi
+          if has codex; then install_in codex Codex add; provision_codex; fi
+          native "$@"
+          say "Next, in each repository: squeal setup"
+        else native --bootstrap "$@"; fi
+        return ;;
+    esac
+  fi
   case "$*" in
   "$COMPLETE") install ;;
   # Only the repair of an interrupted switch. The plugin's own start uses it,
@@ -3206,11 +3211,20 @@ main() {
   "--recover $COMPLETE") native "$@" ;;
   "--uninstall $COMPLETE")
     if [ -f "$NATIVE_HOME/previous.json" ] ||
-       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"
+       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then
+      native "$@"
+      # A prerelease went over an installation that stays. From 0.2.0 on the
+      # plugins belong to this one, and a plugin left behind would install
+      # the program again at the next session (032-1170).
+      stable_release || return 0
     # The repair took the native version away, as one uninstall does.
-    elif [ -n "$recovered" ]; then
+    elif [ -n "$recovered" ] && ! stable_release; then
       say "The native version of Squeal is removed. A Squeal installed before it stays; run install.sh --uninstall again to remove that too."
-    else uninstall; fi ;;
+      return 0
+    fi
+    # What the plugins' own installation last ended with.
+    rm -f "${OWNED%/*}/install.json"
+    uninstall ;;
   "--pi $COMPLETE") install_pi_only ;;
   "--opencode $COMPLETE") install_opencode_only ;;
   "--antigravity $COMPLETE") install_antigravity_only ;;
