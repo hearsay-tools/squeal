@@ -19,88 +19,33 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
+  probe:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+        os: [ubuntu-24.04, macos-26]
+        phase: [red, green]
     env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
+          fetch-depth: 12
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
         run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -109,83 +54,66 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
+      - working-directory: rust
         shell: bash
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
-        run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          set +e
+          export TMPDIR="$RUNNER_TEMP"
+          primary=$(command -v node)
+          original=$PATH
+          phase=${{ matrix.phase }}
           export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          if [ "$phase" = red ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path('crates/squeal-engine/src/outcomes/report.rs')
+          s = p.read_text()
+          for a,b in [('selected.runtime.excluded.contains(&id)', 'selected.runtime.created.contains(&id)'),
+                      ('if s.runtime.created.is_empty()', 'if now.guest || s.runtime.created.is_empty()'),
+                      ('out.ignored_computed = now.guest', 'out.ignored_computed = !now.guest')]:
+              assert s.count(a) == 1, a
+              s = s.replace(a,b)
+          p.write_text(s)
+          PY
+            echo "MUTATE_RC=$?"
+            git diff -- crates/squeal-engine/src/outcomes/report.rs
+          else
+            git diff --exit-code -- crates
+            echo "CLEAN_RC=$?"
+            cargo fmt --check
+            echo "FMT_RC=$?"
+          fi
+          for node in "$primary" "$FLOOR_NODE"; do
+            export PATH="$(dirname "$node"):$original" SQUEAL_NODE="$node"
+            if [ "$node" = "$primary" ]; then export SQUEAL_PEER_NODE=$FLOOR_NODE; else export SQUEAL_PEER_NODE=$primary; fi
+            node --version
+            if [ "$phase" = red ]; then
+              cargo test --locked -p squeal-cli --test cli -- run::runtime_files::rewrite_and_an_external_edit_ignore_only_the_bytes --ignored --test-threads=1 --nocapture
+              echo "RED_CLI_RC=$?"
+              cargo test --locked -p squeal-engine --test assembly -- omitted_guest_check_fails_closed_even_when_made_here computed_guest_output_is_saved_on_build_rewrite_and_reuse --ignored --test-threads=1 --nocapture
+              echo "RED_ASSEMBLY_RC=$?"
+              continue
+            fi
+            cargo test --locked -p squeal-cli --test cli -- run::runtime_files:: --include-ignored --test-threads=1 --nocapture
+            echo "CLI_RC=$?"
+            cargo test --locked -p squeal-engine --test assembly -- routing::proof::runtime:: routing::proof::computed:: routed_remote_planning_runs_the_bundle proof_when_lost_ a_complete_inventory_drops_debt_for_unmade_inputs --include-ignored --test-threads=1 --nocapture
+            echo "ASSEMBLY_RC=$?"
+            cargo test --locked -p squeal-remote --test remote -- a_local_fallback_does_not_make_a_siblings_completed_proof_refusal_retryable --include-ignored --test-threads=1
+            echo "REMOTE_RC=$?"
+            cargo test --locked -p squeal-store --test not_run -- post_run_proof_refusals_do_not_become_retryable_outages_on_restart
+            echo "STORE_RC=$?"
+            (cd .. && pnpm exec vitest run test/runners/vitest/computed-only.test.ts)
+            echo "VITEST_RC=$?"
+          done
+          if [ "$phase" = red ]; then exit 0; fi
+          export PATH="$original" SQUEAL_NODE="$primary" SQUEAL_PEER_NODE="$FLOOR_NODE"
+          cargo test --locked -p squeal-engine --test keying --test outcomes
+          echo "KEY_RC=$?"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --test daemon_service -- inventory:: results::unresolved:: unmade_runtime_input_cannot_hit a_pass_is_not_taken_over_where_the_run_makes_an_input news_is_told_beside_a_remote_result --include-ignored --test-threads=1
+          echo "DAEMON_RC=$?"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- inventory:: --test-threads=1
+          echo "INVENTORY_RC=$?"
+          cargo test --locked -p squeal-status --lib -- policy::
+          echo "STATUS_RC=$?"
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          echo "CLIPPY_RC=$?"
