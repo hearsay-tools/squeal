@@ -156,25 +156,33 @@ fn pytest_on_the_machine_keeps_the_whole_withdrawal() {
     w.e.shutdown().unwrap();
 }
 
-/// The connection ends, and nobody has asked the new one for its files.
+/// The connection died unnoticed, so the edit takes its readers as before. The
+/// listing after it fails, and then no file has a result to show. Another
+/// machine may be back later: its listing replaces every key.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_lane_without_the_session_that_listed_withdraws_everything() {
-    let t = Scratch::new("reconnected");
+fn a_lost_machine_withholds_every_file_after_the_edit() {
+    let t = Scratch::new("lost");
     let mut w = started(&t, None);
+    let before = keys(&w);
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
-    let pid = |l: &&str| l.ends_with("there testFiles");
-    let line = calls.lines().rev().find(pid).unwrap();
+    let listed = |l: &&str| l.ends_with("there testFiles");
+    let line = calls.lines().rev().find(listed).unwrap();
     let peer = line.split_once(' ').unwrap().0;
+    fs::write(t.0.join("no-ssh"), "").unwrap();
     let kill = Command::new("/bin/kill").args(["-KILL", peer]).status();
     assert!(kill.unwrap().success());
     until(|| !crate::discovery::busy::alive(peer.parse().unwrap()));
-    // Its pipe tells the lane a moment later.
-    std::thread::sleep(Duration::from_millis(200));
-    let before = keys(&w);
     t.write("src.mjs", "export default 2;");
-    assert_eq!(withdrawn(&mut w), None);
+    assert_eq!(withdrawn(&mut w), Some(vec![name(0)]));
+    w.until("lost", |w| w.e.control().problem.is_some());
+    assert!(w.e.withheld().covers("app") && !w.e.control().ready);
+    fs::remove_file(t.0.join("no-ssh")).unwrap();
+    fs::write(t.0.join("resolved"), r#"{"alias":"moved"}"#).unwrap();
+    w.e.remote().unwrap().reach_now();
+    w.e.reconcile();
     w.settled();
-    assert_eq!(moved(&w, &before), 1);
+    assert!(w.e.withheld().is_empty());
+    assert_eq!(moved(&w, &before), FILES);
     w.e.shutdown().unwrap();
 }

@@ -27,7 +27,7 @@ exec sh -c "$cmd"
 '''); (s.dir/'ssh').chmod(0o755)
         s.env=dict(HOME=str(s.dir),PATH=f"{s.dir}:{os.environ['PATH']}",TMPDIR=str(s.dir/'tmp'),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RUNNER_HOST=str(bundle),RAYON_NUM_THREADS='2',**{f'GIT_{a}_{b}':c for a in('AUTHOR','COMMITTER') for b,c in(('NAME','T'),('EMAIL','t@example.org'))})
     def route(s,root):
-        s.repos[str(root)]=dict(provider='command',providerConfig=dict(acquire=['/bin/sh','-c','echo \'{"v":1,"id":"box%d","destination":"fake","sleepOnIdle":true}\''%len(s.repos)],wake=['/bin/true'],sleep=['/bin/sh','-c','touch "$HOME/asleep"']),
+        s.repos[str(root)]=dict(provider='command',providerConfig=dict(acquire=['/bin/sh','-c','echo \'{"v":1,"id":"box\'"$(echo "$SQUEAL_WORKTREE_ROOT$SQUEAL_WORKTREE_ID" | cksum | cut -d" " -f1)"\'","destination":"fake","sleepOnIdle":true}\''],wake=['/bin/true'],sleep=['/bin/sh','-c','touch "$HOME/asleep"']),
             runners=['vitest' if world=='vitest' else 'node-test'],lanes='all',start='eager',planning='remote',environmentMode='remote-key',whenLost='not-run',diskCheck=dict(enabled=False))
         (s.dir/'.config/squeal/pools.json').write_text(json.dumps(dict(repositories=s.repos)))
     def image(s,name): (s.dir/'frames.sed').write_text(IMAGES[name])
