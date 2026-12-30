@@ -3,8 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 import math, shutil, threading
 from observe import *
 
-LIMITS = dict(start=dict(rows=1.5, wchar=2.1, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
-              edit=dict(rows=1.5, wchar=1.5, cpu_s=1.5), block_edit=False)
+LIMITS = dict(start=dict(rows=1.5, wchar=2.1, total_cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
+              edit=dict(rows=1.5, wchar=1.5, total_cpu_s=1.5), block_edit=False)
 STEAL = 5; DURATION = 1200
 
 def compare(stable, beta, note, other=(), phase='start'):
@@ -45,13 +45,44 @@ def changed(stable, pins):
 def steal():
     return int(P('/proc/stat').read_text().splitlines()[0].split()[8]) / os.sysconf('SC_CLK_TCK')
 
+def family(ps, roots):
+    if any(pid not in ps or ps[pid][1] != start for pid, start in roots.items()):
+        raise ValueError('daemon changed during CPU measurement')
+    tree = set(roots)
+    while more := {pid for pid, (parent, *_) in ps.items() if parent in tree} - tree:
+        tree.update(more)
+    return {pid: ps[pid] for pid in tree}
+
+def cpu_ticks(tree, roots):
+    """Live descendants plus waited CPU at each level, not a sum across samples."""
+    daemon = sum(tree[p][2] for p in roots)
+    return daemon, sum(own + waited for _, _, own, waited in tree.values()) - daemon
+
+def cpu_snapshot(roots):
+    # A child can move into its parent's waited ticks during a scan. Require
+    # the same family and waited ticks twice. Running ticks may advance.
+    previous = None
+    for _ in range(8):
+        ps = {}
+        for p in P('/proc').glob('[0-9]*'):
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                st = (p / 'stat').read_bytes().rsplit(b')', 1)[1].split()
+                ps[int(p.name)] = (int(st[1]), int(st[19]), sum(map(int, st[11:13])), sum(map(int, st[13:15])))
+        tree = family(ps, roots)
+        stamp = {pid: (parent, start, waited) for pid, (parent, start, _, waited) in tree.items()}
+        if stamp == previous:
+            return cpu_ticks(tree, roots)
+        previous = stamp
+    raise ValueError('unstable CPU measurement')
+
 class Meter:
     def __init__(s):
-        s.open = {}; s.previous = {}; s.lock = threading.Lock(); s.longest = 0
-        s.cpu = s.wchar = s.peak = s.all = s.hosts = s.hooks = 0; s.busy = set()
+        s.open = {}; s.daemons = {}; s.lock = threading.Lock(); s.longest = 0
+        s.wchar = s.peak = s.all = s.hosts = s.hooks = 0; s.busy = set()
     def sample(s):
         """One clone daemon or several engines and a store process. PSS in bytes, including their helpers separately."""
         roots = (b'daemon', b'store-process', b'--serve-live-inherited', b'--serve-live')
+        s.wchar = 0
         total = daemon = hosts = hooks = 0
         for p in P('/proc').glob('[0-9]*'):
             with contextlib.suppress(FileNotFoundError, ProcessLookupError, PermissionError):
@@ -71,10 +102,10 @@ class Meter:
                         hooks += size
                     continue
                 daemon += size
-                stat = (p / 'stat').read_text().rsplit(')', 1)[1].split()
-                ticks = sum(map(int, stat[11:13])); written = int(re.search(r'wchar: (\d+)', (p / 'io').read_text())[1])
-                key = (p.name, stat[19]); old, before = s.previous.get(key, (0, 0)); s.previous[key] = (ticks, written)
-                s.cpu += ticks - old; s.wchar += written - before
+                stat = (p / 'stat').read_bytes().rsplit(b')', 1)[1].split()
+                written = int(re.search(r'wchar: (\d+)', (p / 'io').read_text())[1])
+                s.daemons.setdefault(int(p.name), int(stat[19]))
+                s.wchar += written
         s.hosts = max(s.hosts, hosts); s.hooks = max(s.hooks, hooks)
         s.peak = max(s.peak, daemon); s.all = max(s.all, total)
     def watch(s, done):
@@ -159,13 +190,19 @@ def play(trees, stable, pool, meter, b, c):
         wait_for(answered, end, f'edit {index}', .05 if index >= 3 else .5)
     def snapshot(out, n=1):
         with meter.lock:
-            meter.sample(); cpu, written = meter.cpu, meter.wchar
+            meter.sample()
+            cpu, children = cpu_snapshot(meter.daemons)
+            written = meter.wchar
+        scale = os.sysconf('SC_CLK_TCK') * n
+        if children < child_ticks or cpu < ticks:
+            raise ValueError('CPU counters moved backwards')
         total = store("select count(*) from results r indexed by results_by_time cross join checks c on c.id=r.check_id where r.recorded_at>=? and c.kind='test'", start)[0][0]
         rows = changed(stable, pins) if 'timeout' not in b or stable else None; seconds = now()-t; loss = steal()-stolen
-        out.update(seconds=round(seconds, 3), tests=total-tests, rows=(rows-changes)/n if rows is not None else None, cpu_s=(cpu-ticks)/os.sysconf('SC_CLK_TCK')/n,
+        out.update(seconds=round(seconds, 3), tests=total-tests, rows=(rows-changes)/n if rows is not None else None,
+                   cpu_s=(cpu-ticks)/scale, children_cpu_s=(children-child_ticks)/scale, total_cpu_s=(cpu-ticks+children-child_ticks)/scale,
                    wchar=(written-chars)/n, daemon_pss=meter.peak, total_pss=meter.all, hosts_pss=meter.hosts, hooks_pss=meter.hooks, oom=oom()-kills, steal_s=round(loss, 2), steal_pct=round(100*loss/(os.cpu_count()*seconds), 3))
-        return total, rows, cpu, written
-    ready = {}; keyed = {}; b.update(ready=ready, first={}, second={}); tests = changes = ticks = chars = 0
+        return total, rows, cpu, children, written
+    ready = {}; keyed = {}; b.update(ready=ready, first={}, second={}); tests = changes = ticks = child_ticks = chars = 0
     try:
         hooks('SessionStart'); b['start_silent'] = b['silent']
         if max(spent[w][-1][0] for w in trees) - start > 60000:
@@ -185,7 +222,7 @@ def play(trees, stable, pool, meter, b, c):
         sleep(5); wait_for(listed, end, 'still busy')
     except TimeoutError as e:
         b['timeout'] = str(e)
-    tests, changes, ticks, chars = snapshot(b)
+    tests, changes, ticks, child_ticks, chars = snapshot(b)
     b['lock_ms'] = round(1000*meter.longest)
     states = [store("select count(*),count(*) filter(where validity='current') from known_states where worktree_id=?", k)[0] for k in keys]
     b['states_min'], b['current_min'] = map(min, zip(*states))
