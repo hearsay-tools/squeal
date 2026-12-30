@@ -2,8 +2,8 @@
 //! then SQLite BINARY order, independent of how the edit is partitioned.
 use super::{Entry, Id, Pass, Round};
 use crate::{
-    count::{CodeRange, FunctionCount},
-    store::{CodeCheck, CodeState, Measure, Outcome, Transition},
+    count::{CodeRange, FileCount, FunctionCount},
+    store::{CodeCheck, CodeFile, CodeState, Measure, Outcome, Transition},
 };
 use rusqlite::Result;
 use std::collections::{HashMap, HashSet};
@@ -99,6 +99,49 @@ fn outcome(cc: i64, threshold: i64) -> Outcome {
         Outcome::Pass
     }
 }
+fn judged(count: &FileCount, f: &FunctionCount, threshold: i64) -> Outcome {
+    if count.errors.iter().any(|&err| overlaps(f.range, err)) {
+        Outcome::Unknown
+    } else {
+        outcome(f.complexity, threshold)
+    }
+}
+/// Whether the stored rows of `file` are what judging it again would write,
+/// but for the revision. The files row alone does not say so: it is written
+/// also for a file that could not be counted, whose states are then older.
+pub(super) fn settled(r: &Round, file: &CodeFile) -> Result<bool> {
+    let same = r.db.files.get(&file.path).is_some_and(|old| {
+        let revision = file.revision;
+        CodeFile {
+            revision,
+            ..old.clone()
+        } == *file
+    });
+    if !same {
+        return Ok(false);
+    }
+    let states: HashMap<_, _> = (r.db.states(&file.path).iter())
+        .filter(|s| s.measure == Measure::Complexity)
+        .map(|s| (&s.check, s))
+        .collect();
+    if file.too_big {
+        return Ok(states.is_empty());
+    }
+    let row = super::Language::of(&file.path).and_then(|lang| r.db.count(&file.blob, lang));
+    let Some(count) = row.map(|row| row.decode()).transpose()? else {
+        return Ok(false);
+    };
+    let threshold = r.policy.threshold;
+    Ok(count.functions.len() == states.len()
+        && count.functions.iter().all(|f| {
+            states.get(&check(&file.path, f)).is_some_and(|s| {
+                s.blob == file.blob
+                    && s.value == Some(f.complexity as f64)
+                    && s.threshold == Some(threshold as f64)
+                    && s.outcome == judged(&count, f, threshold)
+            })
+        }))
+}
 
 pub(super) fn judge(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Judged> {
     let mut old = before(p, r, entries)?;
@@ -140,11 +183,7 @@ pub(super) fn judge(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Judged> {
                 result.edited.push(id.clone());
             }
             let value = f.complexity;
-            let now = if count.errors.iter().any(|&err| overlaps(f.range, err)) {
-                Outcome::Unknown
-            } else {
-                outcome(value, r.policy.threshold)
-            };
+            let now = judged(count, f, r.policy.threshold);
             let state = CodeState {
                 check: id,
                 measure: Measure::Complexity,
