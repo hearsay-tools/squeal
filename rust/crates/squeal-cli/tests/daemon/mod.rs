@@ -213,7 +213,14 @@ fn native_hooks_share_detached_clone() {
     seed(&repo.root, &repo.runtime);
     let mut first = None;
     for h in ["claude-code", "codex", "antigravity"] {
+        // Include process startup and exit, before waiting for Ready or trying another hook.
+        let began = Instant::now();
         let start = repo.hook(h, "session-start", "SessionStart");
+        let elapsed = began.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(1800),
+            "{h} first hook: {elapsed:?}"
+        );
         let (layout, owner) = repo.ready();
         assert_eq!(first.get_or_insert_with(|| owner.clone()), &owner);
         assert!(start.contains("SQUEAL"), "{h} {start:?}");

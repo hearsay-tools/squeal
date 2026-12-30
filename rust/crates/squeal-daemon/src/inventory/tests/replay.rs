@@ -110,3 +110,22 @@ fn a_recursive_promotion_needs_the_directory_from_the_full_union() {
     assert_eq!(history.since(1, 2).err(), Some("recursive"));
     assert_eq!(load(&db.transaction().unwrap()).unwrap().stamp, 2);
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn declarations_cover_project_and_withdrawal_stamps_even_without_growth() {
+    use crate::inventory::replay::digest;
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    for key in [
+        "dev.inventory.project.app.ui",
+        "dev.inventory.withdrawn.peer",
+    ] {
+        tx.execute("INSERT INTO meta VALUES (?, '1')", [key])
+            .unwrap();
+        let before = digest(&tx).unwrap();
+        tx.execute("UPDATE meta SET value='2' WHERE key=?", [key])
+            .unwrap();
+        assert!(before != digest(&tx).unwrap(), "unchanged digest for {key}");
+    }
+}

@@ -6,12 +6,21 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  debug:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
+  cuts:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - uses: actions/cache/restore@v4
+        timeout-minutes: 4
+        continue-on-error: true
         with:
           path: |
             ~/.cargo/registry/index
@@ -19,12 +28,26 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-      - run: pnpm install --frozen-lockfile
-      - run: cd rust && cargo build --locked -p squeal-cli
       - run: |
-          export TMPDIR="$RUNNER_TEMP/work"; mkdir -p "$TMPDIR"
-          pnpm exec vitest run test/cli/install-sh-rust.test.ts -t "Codex's own plugin files, squeal update" --reporter=verbose
+          cd rust
+          set +e
+          if [ "$RUNNER_OS" = macOS ]; then
+            cargo test --locked -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture; echo first=$?
+            sed -i '' '/let elapsed = began.elapsed();/i\
+                    std::thread::sleep(Duration::from_millis(1801));
+            ' crates/squeal-cli/tests/daemon/mod.rs
+            cargo test --locked -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture; echo delayed=$?
+          else
+            cargo test --locked -p squeal-daemon --features dev-harness --lib -- publication:: declarations_cover --nocapture; echo original=$?
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path('crates/squeal-daemon/src/writer/transaction.rs')
+          s=p.read_text();i=s.index('        db.execute_batch("COMMIT")?;',s.index('impl Fence {'))
+          s=s[:i]+'''        let epoch = &mut state.2;
+                  *epoch = Arc::new(epoch.successor(root, effect));
+          '''+s[i:s.index('        if prior.is_some()',i)]+'''        state.1 = data_version(&state.0);
+          '''+s[s.index('        Ok(())\n    }',i):]
+          p.write_text(s)
+          PY
+            cargo test --locked -p squeal-daemon --features dev-harness --lib -- rejected_commit_never --nocapture; echo mutant=$?
+          fi

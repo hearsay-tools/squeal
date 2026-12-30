@@ -609,3 +609,6 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
         assert!(matches!(worker.run(write), Completion::Committed(0)));
     }
 }
+
+#[cfg(test)]
+mod publication;
