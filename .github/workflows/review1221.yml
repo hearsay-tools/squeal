@@ -1,0 +1,51 @@
+name: Review 1221 readers
+on:
+  push:
+    branches: ['probe/review-1221w-read*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  readers:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base, stable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52829918471
+          pattern: '*-bin'
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD^
+          git diff --exit-code HEAD^ -- rust plugins
+          chmod +x "$TMPDIR/head-bin" "$TMPDIR/base-bin"
+          sha256sum "$TMPDIR/head-bin" "$TMPDIR/base-bin"
+          mkdir "$TMPDIR/stable"
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C "$TMPDIR/stable"
+          pnpm install --frozen-lockfile
+          python3 -uB .github/review1221/read.py ${{ matrix.side }}
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '207f3485400eb8a4b9056184176671209d225245', persist-credentials: false }
+      - run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/test" CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+          git rev-parse HEAD
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --lib inventory::tests::mirror
