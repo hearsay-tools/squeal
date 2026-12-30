@@ -299,13 +299,15 @@ function wrapFs(api) {
 const VALUES = 10_000;
 
 /**
- * Row 032-784: which paths hold a value that this process got from `crypto.randomUUID`. No later run
- * asks for such a path. A fixed name that only looks like one comes from elsewhere, as does what a
- * mock of `randomUUID` returns. The first eight characters are enough (`randomUUID().slice(0, 8)`).
- * Gives `abs` up to its first random part after `from`, or null.
+ * Row 032-784: which paths hold a value that a test file got from `crypto.randomUUID` in this
+ * process. No later run asks for such a path. To another file of the same worker it is a name like
+ * any other (032-1220), so `current` names the file that runs. A fixed name that only looks like one
+ * comes from elsewhere, as does what a mock of `randomUUID` returns. The first eight characters are
+ * enough (`randomUUID().slice(0, 8)`). Gives `abs` up to the first random part of `file` after
+ * `from`, or null.
  */
-function watchRandom() {
-  const known = new Set();
+function watchRandom(current) {
+  const known = new Map();
   for (const target of [crypto, Object.getPrototypeOf(crypto.webcrypto)]) {
     replace(
       target,
@@ -313,18 +315,18 @@ function watchRandom() {
       (original) =>
         function (...args) {
           const value = original.apply(this, args);
-          if (known.size < VALUES) known.add(value.slice(0, 8));
+          if (known.size < VALUES) known.set(value.slice(0, 8), current());
           return value;
         },
     );
   }
-  return (abs, from) => {
+  return (file, abs, from) => {
     if (known.size === 0) return null;
     for (const { 0: text, index } of abs
       .toLowerCase()
       .slice(from)
       .matchAll(/[0-9a-f]{8,}/g)) {
-      if (!known.has(text.slice(0, 8))) continue;
+      if (known.get(text.slice(0, 8)) !== file) continue;
       const end = abs.indexOf(path.sep, from + index);
       return end === -1 ? abs : abs.slice(0, end);
     }

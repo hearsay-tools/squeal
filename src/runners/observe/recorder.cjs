@@ -250,9 +250,9 @@ function install(settings) {
     if (typeof file === "string") add(file, "g", gitEntry);
   };
 
-  const randomPart = watchRandom();
+  const randomPart = watchRandom(current);
   const addRandom = (file, abs) => {
-    const made = randomPart(abs, root.length);
+    const made = randomPart(file, abs, root.length);
     if (made !== null) add(file, "n", made);
   };
 

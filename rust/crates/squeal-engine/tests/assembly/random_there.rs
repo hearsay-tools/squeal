@@ -41,8 +41,23 @@ fn taught(e: &mut WorktreeEngine, of: &str) -> Vec<String> {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_made_up_folder_costs_a_remote_run_no_second_one() {
-    let t = Scratch::new("random-there");
-    repo(&t, IGNORE, &scratch(UUID));
+    no_second_run("random-there", &scratch(UUID));
+}
+
+/// The shortest use of one: write a file there and read it back.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn nor_does_one_that_is_only_written_and_read_back() {
+    let body = format!(
+        "const d='fix/.tmp/s-'+{UUID};fs.mkdirSync(d,{{recursive:true}});fs.writeFileSync(d+'/f','1');\
+read(d+'/f','1');fs.rmSync(d,{{recursive:true}});"
+    );
+    no_second_run("random-plain", &body);
+}
+
+fn no_second_run(name: &str, body: &str) {
+    let t = Scratch::new(name);
+    repo(&t, IGNORE, body);
     let mut e = there(&t);
     for n in 0..3 {
         // Each file has its result at the first go.

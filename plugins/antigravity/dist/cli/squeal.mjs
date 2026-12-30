@@ -35152,10 +35152,11 @@ function observedInputs(recorded2, completed2, paths) {
     const outside2 = outsideOf(entry4.outside, paths);
     if (read8.length + listed17.length + rewritten.length + outside2.length > 0) {
       const written2 = writtenAbove([...read8, ...listed17], entry4.written, paths);
+      const named5 = [...read8, ...listed17, ...rewritten];
       const temporary = [
         .../* @__PURE__ */ new Set([
-          ...writtenAbove([...read8, ...listed17], entry4.temporary, paths),
-          ...[...read8, ...listed17].filter((path) => entry4.temporary.has(paths.toAbsolute(path)))
+          ...writtenAbove(named5, entry4.temporary, paths),
+          ...named5.filter((path) => entry4.temporary.has(paths.toAbsolute(path)))
         ])
       ].sort(compare);
       const verifiedScratch = rewritten.filter((path) => {
