@@ -1,0 +1,60 @@
+name: Probe groups
+on:
+  push:
+    branches: ["probe/share-1230-groups"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  BASE: db3bb1e93cfb549f86fc39b9c545b32bbfa6c335
+  T: x86_64-unknown-linux-musl
+jobs:
+  group:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [clone-daemon registration, clone-daemon rest, engine remote, engine files, engine rest, hosted, plain]
+    env: { GROUP: "${{ matrix.group }}" }
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Command
+        working-directory: rust
+        run: cargo build --locked -p squeal-cli
+      - name: Tests
+        working-directory: rust
+        run: |
+          export SQUEAL_BIN="$PWD/target/debug/squeal"
+          case "$GROUP" in
+            hosted) cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted -- --ignored --test-threads=1 ;;
+            plain)
+              rc=0; cargo test --locked --no-fail-fast -p squeal-scheduler -p squeal-engine || rc=1
+              cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness || rc=1; exit $rc ;;
+            *) node ../scripts/check-rust-shards.mjs ${GROUP% *} --run ${GROUP#* } ;;
+          esac
