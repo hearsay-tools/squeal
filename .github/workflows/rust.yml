@@ -17,15 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable
-          persist-credentials: false
-          sparse-checkout: plugins/claude-code/bin/squeal-launcher
-          sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -43,24 +35,14 @@ jobs:
           mkdir "$HOME" || exit 1
           echo "PLATFORM $(uname -sm) Node $(node -v) TMPDIR=$TMPDIR HOME=$HOME"
           pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
+          pnpm run build >"$w/build.log" 2>&1 || { tail -25 "$w/build.log"; exit 1; }
+          git diff --exit-code -- plugins || exit 1
+          git rev-parse HEAD:plugins HEAD:test/harness/claude-native.test.ts
           python3 - <<'PY'
-          import os,pathlib,subprocess as sp,sys
+          import os,pathlib,subprocess as sp
           f=pathlib.Path('test/global-teardown.ts'); f.write_text(f.read_text().replace('root: "/tmp"','root: process.env.TMPDIR!'))
-          f=pathlib.Path('test/harness/bundle-helpers.ts');f.write_text(f.read_text().replace('scratchDir("/tmp/sq-")','scratchDir(process.env.B1_ROOT + "/sq-")'))
-          root=os.environ['TMPDIR']; app=pathlib.Path('plugins/claude-code/bin/squeal-launcher')
-          def test(label,path,tests):
-            print('CASE',label,path,sp.check_output(['git','hash-object',app],text=True).strip(),flush=True)
-            result=sp.run(['pnpm','exec','vitest','run',*tests],env=dict(os.environ,B1_ROOT=path),timeout=90)
-            print('RC',label,result.returncode,flush=True)
-          if sys.platform=='darwin':
-            assert root.startswith('/private/var/')
-            alias=root[len('/private'):]
-            assert os.path.samefile(alias,root)
-            focus=['test/cli/launcher.test.ts','-t','project for this directory first']
-            for ver,blob in [('stable',(pathlib.Path('stable')/app).read_bytes()),('before',sp.check_output(['git','show','12cd91ee25:'+str(app)])),('after',app.read_bytes())]:
-              app.write_bytes(blob)
-              test(ver+'-alias',alias,focus)
-              test(ver+'-physical',root,focus)
-          test('physical-all',root,['test/harness/claude-native.test.ts','test/harness/launcher-copy.test.ts','test/cli/launcher.test.ts','test/cli/launcher-one-node.test.ts','--reporter=verbose'])
+          f=pathlib.Path('test/harness/bundle-helpers.ts');f.write_text(f.read_text().replace('scratchDir("/tmp/sq-")','scratchDir(process.env.TMPDIR + "/sq-")'))
+          result=sp.run(['pnpm','exec','vitest','run','test/harness/claude-native.test.ts','test/harness/launcher-copy.test.ts','test/cli/launcher.test.ts','test/cli/launcher-one-node.test.ts','--reporter=verbose'], timeout=90)
+          print('RC',result.returncode,flush=True)
+          raise SystemExit(result.returncode)
           PY
-          echo "CONTROL RC $?"

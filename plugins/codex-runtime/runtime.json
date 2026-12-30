@@ -16,7 +16,7 @@
       "mode": 420
     },
     "bin/squeal-launcher": {
-      "sha256": "e264357956be8edeac85f20cd7f41cbaf813162ff3e7adad34bf933d68effe82",
+      "sha256": "ecd1f75bb5a3c6b0281e173a80d3de75f52df8b2d5ef63132c3977ca54a90e18",
       "mode": 493
     },
     "dist/ci/attribution.cjs": {
