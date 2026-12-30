@@ -1,0 +1,64 @@
+name: Review1253
+on:
+  push:
+    branches: ['probe/review-1253-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, os: ubuntu-24.04, sha: 1d83d89f1bddfa5324c4b4a29702af96e59372ea}
+          - {which: base, os: ubuntu-24.04, sha: 20f0c70849115ddfb0c41dffb1f5af388d3567ca}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      WH: ${{ matrix.which }}
+      REV: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - run: |
+          cp .github/review.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          test "$(git rev-parse HEAD)" = "$REV"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.which != 'stable'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: matrix.which != 'stable'
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli --quiet
+          target/debug/squeal --version
+      - run: |
+          test -z "$(git status --porcelain)"
+          mkdir "$TMPDIR/stable"
+          git archive ace84ed8f3eb094a23aca0bf28fb20aa36366dfe plugins/pi/dist | tar -C "$TMPDIR/stable" -xf -
+          python3 -u "$TMPDIR/review.py"
+          git status --short
+          test -z "$(git status --porcelain)"
