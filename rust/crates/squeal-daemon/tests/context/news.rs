@@ -99,12 +99,27 @@ fn native_edit_lifecycle_resolves_from_fresh_results_without_rewriting_marks() {
 }
 
 fn edit_lifecycle(native: bool) {
+    lifecycle_owner(native, true);
+}
+
+#[test]
+fn another_sessions_edit_is_not_own_progress() {
+    lifecycle_owner(true, false);
+}
+
+fn lifecycle_owner(native: bool, wrote: bool) {
     let (tmp, s, _guard) = fixture();
     let e = env(tmp.path());
     let w = Writers::open(&s).unwrap();
     let pin = startup(&s, &w, &e);
+    let owner = pin.clone();
     let id = pin.key().identity().worktree_id.clone();
     write(&w, move |tx| {
+        if wrote {
+            let mut value = owner.read(tx, Slot::Edits)?.stored().unwrap().as_object().unwrap().clone();
+            value.insert("write", 0);
+            put(tx, &format!("edits:{id}"), object! {"s\nmain"=>value})?;
+        }
         tx.execute(
             "INSERT INTO revisions VALUES(?,1,10,NULL,0,'watch','[{\"path\":\"x.ts\"}]')",
             [&id],
@@ -176,6 +191,15 @@ fn edit_lifecycle(native: bool) {
         .unwrap()
     };
     let first = read(50, false, Event::Tool);
+    if !wrote {
+        assert_eq!(first.news().saw_edit, None);
+        assert!(first.news().late.is_none());
+        let done = read(100_000, true, Event::Tool);
+        assert!(!done.news().caught_up);
+        assert_eq!(done.news().saw_edit, None);
+        w.close().unwrap();
+        return;
+    }
     assert_eq!(first.news().saw_edit, Some(1));
     assert!(first.news().late.is_none());
     assert!(write(&w, move |tx| apply(tx, &first.held)));
