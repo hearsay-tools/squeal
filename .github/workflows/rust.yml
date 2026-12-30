@@ -66,14 +66,14 @@ jobs:
       - name: Build exact products
         shell: bash
         run: |
-          for label in a b; do
+          for label in a base; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Own long preparation with a valid synthetic file check
-        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from owned1188 import case;[case(label,0,harness,count=3,ended=True,large=True) for label in ['a','b'] for harness in ['claude-code','codex']]"
+      - name: Three cold crash-WAL rounds per exact A, base and stable
+        run: python3 .github/probes/wal_matrix1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ownedfixed1188-${{ matrix.os }}-${{ matrix.node }}
+          name: walmatrix1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
