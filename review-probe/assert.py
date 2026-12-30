@@ -7,7 +7,7 @@ mon=[x for x in v if x.get('monitor')]; assert any(x['rows']>=300 for x in mon),
 if mode=='smoke':
  b=[x for x in v if 'burst' in x]; assert b and all(x['same'] for x in b), b
  print('SMOKE: real daemon, >=300 rows, fresh-list match')
-elif mode=='timing':
- edits=[x for x in v if 'edit' in x]; assert len(edits)==30, len(edits)
+elif mode in ('timing','cost-smoke'):
+ edits=[x for x in v if 'edit' in x]; assert len(edits)==(1 if mode=='cost-smoke' else 30), len(edits)
  assert all(x['status']['json'].get('selection',{}).get('result')=='pass' for x in edits), 'an ordinary edit had no pass'
  print('TIMING: 30 current pass outcomes')

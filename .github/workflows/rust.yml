@@ -199,6 +199,7 @@ jobs:
     - prepare-parent
     - smoke-shipping
     - smoke-interruptions
+    - smoke-cost
   watcher:
     name: ${{ matrix.version }} / ${{ matrix.trees }} roots / chunk ${{ matrix.chunk }} / ${{ matrix.mode }}
     runs-on: ubuntu-24.04
@@ -331,6 +332,7 @@ jobs:
     - prepare-parent
     - smoke-shipping
     - smoke-interruptions
+    - smoke-cost
   interruptions:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -385,6 +387,42 @@ jobs:
         path: ${{ runner.temp }}/review1165/output/
     needs:
     - smoke-interruptions
+  smoke-cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      GH_TOKEN: ${{ github.token }}
+      PROBE_TIMING_EDITS: '1'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - run: pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@v4
+      with:
+        name: parent-binary
+        path: ${{ runner.temp }}/parent-binary
+    - name: One current edit before timing matrix
+      run: "mkdir -p \"$TMPDIR\"\nexport PROBE_PARENT_PACKAGE=\"$RUNNER_TEMP/parent-binary\"\n          bash review-probe/setup.sh\
+        \ parent\nbash review-probe/setup.sh candidate\nset -eu\nfor version in parent candidate; do\n  source \"$TMPDIR/$version/env.sh\"\
+        \n  timeout 900 python3 -u review-probe/watch.py \"$version\" 1 timing > \"$PROBE_OUTPUT/probe.log\" 2>&1\n  echo\
+        \ \"$?\" > \"$PROBE_OUTPUT/exit.txt\"\n            python3 review-probe/assert.py cost-smoke \"$PROBE_OUTPUT/answers.jsonl\"\
+        \n  tail -c 1000 \"$PROBE_OUTPUT/probe.log\"\ndone\n"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: smoke-cost
+        path: ${{ runner.temp }}/review1165/*/output/
+    needs:
+    - prepare-parent
+    - smoke-shipping
 'on':
   push:
     branches:
