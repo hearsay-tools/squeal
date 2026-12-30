@@ -1,0 +1,61 @@
+name: Review 1223
+on:
+  push:
+    branches: ['probe/review-1223-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  named:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [parent, candidate]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: probe1223-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Pin product sources
+        run: |
+          test "$(git rev-parse HEAD^)" = 70918dd50450af3c2e8ababd944c0bb067439914
+          rev=HEAD^
+          if [[ '${{ matrix.side }}' == 'parent' ]]; then
+            rev=HEAD^^
+            git restore --source="$rev" -- rust/crates/squeal-cli/src
+          fi
+          git rev-parse "$rev"
+          git diff --exit-code "$rev" -- rust ':(exclude)rust/crates/squeal-cli/tests'
+          cd rust && rustc --version
+      - name: Four shared cases
+        working-directory: rust
+        run: |
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli --no-run
+          set +e
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait::shared:: --include-ignored --test-threads=1 > "$TMPDIR/results" 2>&1
+          rc=$?
+          cat "$TMPDIR/results" | cut -c1-400
+          if [[ '${{ matrix.side }}' == 'parent' ]]; then grep -q '1 passed; 3 failed' "$TMPDIR/results"; else exit $rc; fi
+      - name: Simultaneous and sequential cases
+        run: python3 -u review-1223.py
