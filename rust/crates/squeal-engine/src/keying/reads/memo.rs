@@ -9,6 +9,7 @@ pub(in crate::keying) struct Memo {
     #[cfg(test)]
     pub(in crate::keying) hits: usize,
     projects: HashMap<String, Common>,
+    segments: HashMap<String, Segments>,
     files: HashMap<TestFileRef, Saved>,
     pub(super) graphs: Graphs,
     pub(super) sums: Sums,
@@ -40,6 +41,20 @@ impl Graphs {
     }
 }
 
+/// What each input of a project added to the keys of one whole pass, by name.
+/// A pass finds it once for a name, and each file in `Memo` is made or compared
+/// in that pass. So one table speaks for all of them, and no file needs a list
+/// of its own: 2,550 lists held 40 MB (032-1247).
+struct Segments(Vec<Option<Option<Arc<str>>>>);
+impl Segments {
+    fn note(&mut self, name: Name, segment: &Option<Arc<str>>) {
+        self.0[name.slot()].get_or_insert_with(|| segment.clone());
+    }
+    fn of(&self, name: Name) -> Option<&Option<Arc<str>>> {
+        self.0.get(name.slot())?.as_ref()
+    }
+}
+
 #[derive(PartialEq)]
 struct Common {
     environment: squeal_keys::environment::EnvironmentRecord,
@@ -51,7 +66,6 @@ struct Common {
 
 struct Saved {
     paths: Vec<Name>,
-    hashes: Vec<Option<Arc<str>>>,
     views: Vec<ViewRead>,
     runtime: Vec<(PathId, bool, Option<String>)>,
     partial: bool,
@@ -87,6 +101,8 @@ impl Memo {
         };
         let same = old.projects.get(name) == Some(&common);
         self.projects.insert(name.clone(), common);
+        let segments = Segments(vec![None; inputs.names.count()]);
+        self.segments.insert(name.clone(), segments);
         Ok(Attempt {
             old: same.then_some(old),
             next: whole.then_some(self),
@@ -123,11 +139,19 @@ impl Inputs<'_> {
         }) else {
             return self.file(source, file, project, shared, dependencies, imports);
         };
-        let inputs = file
-            .paths
-            .iter()
-            .map(|&p| Ok(self.fact(p)?.segment.clone()))
-            .collect::<io::Result<Vec<_>>>()?;
+        let mut equal = true;
+        let before = attempt.old.as_ref();
+        let before = before.and_then(|m| m.segments.get(&test.project));
+        let now = attempt.next.as_mut();
+        let mut now = now.and_then(|m| m.segments.get_mut(&test.project));
+        for &p in &file.paths {
+            let segment = &self.fact(p)?.segment;
+            // A name that the last whole pass did not have is no equal one.
+            equal = equal && before.is_some_and(|b| b.of(p) == Some(segment));
+            if let Some(now) = &mut now {
+                now.note(p, segment);
+            }
+        }
         let views = file
             .paths
             .iter()
@@ -154,7 +178,7 @@ impl Inputs<'_> {
             && saved.key.dependencies == dependencies
             && saved.key.imports == imports
             && saved.paths == file.paths
-            && saved.hashes == inputs
+            && equal
             && saved.views == views
             && saved.runtime == runtime
             && saved.partial == file.partial
@@ -204,7 +228,6 @@ impl Inputs<'_> {
             test.clone(),
             Saved {
                 paths,
-                hashes: inputs,
                 views,
                 runtime,
                 partial,
