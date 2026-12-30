@@ -318,6 +318,25 @@ impl Inputs<'_> {
             })
         };
 
+        // A byte edit cannot add a glob match. Require evidence that the
+        // module and every reported directory made it into this walk. The
+        // revision guard still checks listing movement, users of changed
+        // files and dynamic targets, and refuses all additions and deletions.
+        let listed = |name: &String| {
+            listings.iter().any(|(dir, _)| match dir {
+                None => name.is_empty(),
+                Some(id) => self.ledger.paths().resolve(*id) == Some(name.as_bytes()),
+            })
+        };
+        let unproven_globs = file.closure.globs.as_ref().is_some_and(|reports| {
+            reports.is_empty()
+                || !loose.is_empty()
+                || reports.iter().any(|g| {
+                    !file.closure.names(&g.path)
+                        || g.directories.is_empty()
+                        || !g.directories.iter().all(listed)
+                })
+        });
         Ok(FileKey {
             git: closure.contains(&ClosurePath::Git),
             closure: closure.into(),
@@ -334,7 +353,7 @@ impl Inputs<'_> {
             imports,
             pack: Default::default(),
             view,
-            globs: file.closure.globs.is_some(),
+            unproven_globs,
             unmade,
             declared: file
                 .declared

@@ -367,6 +367,12 @@ Even growth for an unlisted file conservatively requests one reconciliation.
 - `pending_withdrawal` first needs an ordinary edit with a bounded set of
   possible users. It asks `installs_match` outside SQL. No earlier lookup,
   stored row, partial index or surviving process supplies this answer.
+- A module glob alone need not withdraw a key for a byte-only rewrite
+  (032-1183). The walk must name the module, key each reported directory
+  and have no loose segments. An empty report proves nothing. The index
+  still takes every reader of the changed file. A missing dynamic target,
+  unmade input or gap still takes the key. An addition, deletion, relink,
+  moved listing or config change still prevents the subset.
 - Read each distinct project search root afresh. The npm or pnpm graph starts
   with the same parsed lock and folder observations for that root, but each
   project gets **empty** scans and visited locations. Replay the environment,
