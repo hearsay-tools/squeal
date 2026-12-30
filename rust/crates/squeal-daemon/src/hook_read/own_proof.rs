@@ -8,7 +8,7 @@ use super::*;
 use crate::ledger;
 use rusqlite::{OptionalExtension, Result, Transaction, params};
 use squeal_engine::revision::{Disk, FileStat, Source};
-use squeal_keys::files::ObjectFormat;
+use squeal_keys::files::{IN_GIT, ObjectFormat};
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -299,6 +299,8 @@ impl Store {
             for name in f.inputs.iter().flatten().chain([&file.path]) {
                 let look = if name == ".git" {
                     Look::Same // Its content is in no key.
+                } else if IN_GIT.contains(&name.as_str()) {
+                    Look::Unknown // Wherever that is, the engine reads it.
                 } else if name.ends_with('/') {
                     listing(root, name, f.since)
                 } else {

@@ -19,8 +19,9 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub(crate) use index::Lazy;
+pub use index::KeyedGit;
 pub use index::{ClosureList, FileKey, Impact, Index, Pack, Packed, ProjectKey};
+pub(crate) use index::{Commit, Head, Lazy, NO_HEAD};
 pub use modules::Imports;
 pub(crate) use names::walks;
 pub use observed::GlobListings;
@@ -244,7 +245,7 @@ impl Keying {
                     unobserved = true;
                     answered |= plan.answered.contains(input);
                 }
-            } else if name != ".git" {
+            } else if !reads::of_git(name) {
                 extras.insert(ledger.intern(name.as_bytes())?);
             }
         }

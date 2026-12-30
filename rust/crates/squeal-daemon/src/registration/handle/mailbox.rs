@@ -2,6 +2,7 @@
 use super::*;
 mod tickets;
 use crate::bell::Sleeper;
+use squeal_engine::keying::KeyedGit;
 use std::{cell::Cell, os::fd::BorrowedFd};
 pub(super) use tickets::Tickets;
 
@@ -186,6 +187,9 @@ impl Mailbox {
     }
     pub fn looked(&self) {
         self.shared.after_rest.store(false, Ordering::Release);
+    }
+    pub fn keyed_git(&self, keyed: Option<KeyedGit>) {
+        *self.shared.keyed_git.lock().unwrap() = keyed;
     }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);

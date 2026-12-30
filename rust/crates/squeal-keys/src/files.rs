@@ -104,6 +104,35 @@ pub fn git_entry_hash(entry: Option<GitEntry>) -> Option<String> {
     Some(sha1_hex(&[format!(".git {kind}").as_bytes()]))
 }
 
+/// The path that stands for what `HEAD` says, wherever the worktree has it.
+pub const GIT_HEAD_PATH: &str = ".git/HEAD";
+
+/// Its hash. `pointer` is the text of a `.git` that is a file, which names the
+/// worktree: a run that looked into `.git` may rest on it too (032-1021).
+pub fn git_head_hash(pointer: &str, head: &str) -> String {
+    sha1_hex(&[format!(".git HEAD {head}\0{pointer}").as_bytes()])
+}
+
+/// The path that stands for the settings of the repository: its `config`, and
+/// that it has none of the files beside it.
+pub const GIT_CONFIG_PATH: &str = ".git/config";
+
+/// No file: the path that stands for the commit of the branch in `HEAD`, for a
+/// run that read the branch's ref file.
+pub const GIT_COMMIT_PATH: &str = ".git/HEAD^{commit}";
+
+/// Inputs in `.git`. None is a file that the ledger holds.
+pub const IN_GIT: [&str; 3] = [GIT_HEAD_PATH, GIT_CONFIG_PATH, GIT_COMMIT_PATH];
+
+pub fn git_config_hash(config: &str) -> String {
+    sha1_hex(&[format!(".git config {config}").as_bytes()])
+}
+
+/// `loose`: the branch has a ref file, not only a line in `packed-refs`.
+pub fn git_commit_hash(commit: &str, loose: bool) -> String {
+    sha1_hex(&[format!(".git commit {commit} {loose}").as_bytes()])
+}
+
 /// A worktree's id: the first 16 hex characters of sha256 over its real path.
 pub fn worktree_id(real_path: &str) -> String {
     first_16_of_sha256(real_path)

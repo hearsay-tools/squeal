@@ -305,6 +305,8 @@ mod folder_packages;
 mod gathered;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
+#[path = "assembly/git_look.rs"]
+mod git_look;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]

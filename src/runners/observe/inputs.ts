@@ -1,6 +1,8 @@
-import { statSync } from "node:fs";
-import { dirname } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { compare } from "../../core/fs/compare.js";
+import { gitDirOf } from "../../core/fs/git-layout.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { testFileId } from "../../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
@@ -30,7 +32,8 @@ import type { RecordedFile } from "./read.js";
  * `absent` names the kept paths that were not there when a load looked for them, and that
  * nothing else asked for (032-886).
  * `outside` names the modules loaded from outside the worktree (032-880).
- * `gitKind` says that `.git` was asked for its presence or kind alone (032-787).
+ * `gitKind` says that `.git` was asked for its presence or kind alone (032-787),
+ * `gitLook` what else was asked of it, and the `HEAD` that stood there (032-1021).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
  */
@@ -41,6 +44,7 @@ export function observedInputs(
 ): ObservedInputs[] {
   const out: ObservedInputs[] = [];
   const git = paths.toAbsolute(".git");
+  let now: ReturnType<typeof repositoryNow> | undefined;
   const directories = new Map<AbsolutePath, boolean>();
   const isDirectory = (abs: AbsolutePath) => {
     let known = directories.get(abs);
@@ -110,6 +114,10 @@ export function observedInputs(
         const abs = paths.toAbsolute(path);
         return isDirectory(abs) && !entry.listed.has(abs) && !entry.recursive.has(abs);
       });
+      // Row 032-1021: a run that asked only for names below `.git` stays as it always was.
+      const looked =
+        entry.used.has(git) && named.concat(recursive).includes(".git" as RelativePath);
+      if (looked) now ??= repositoryNow(paths.root);
       const absent = read.filter((path) => !entry.paths.has(paths.toAbsolute(path)));
       out.push({
         testFile,
@@ -124,12 +132,52 @@ export function observedInputs(
         ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
-        ...(read.includes(".git") && !entry.used.has(git) ? { gitKind: true } : {}),
+        ...(read.includes(".git") && !looked ? { gitKind: true } : {}),
+        ...(now !== undefined && looked ? { gitLook: gitLookOf(entry, now) } : {}),
         ...(outside.length > 0 ? { outside } : {}),
       });
     }
   }
   return out;
+}
+
+/** Each value with what it is after the run, so one that moved has two. */
+function gitLookOf(entry: RecordedFile, now: ReturnType<typeof repositoryNow>) {
+  const { configs, commits, unheld } = entry;
+  return {
+    looks: [...entry.looks].slice(0, 3),
+    heads: [...new Set([...entry.heads, now.head])],
+    ...(configs.size > 0 ? { configs: [...new Set([...configs, now.config])] } : {}),
+    ...(commits.size > 0 ? { commits: [...new Set([...commits, now.commit])] } : {}),
+    ...(unheld.size > 0 ? { unheld: [...unheld] } : {}),
+  };
+}
+
+/** What the worktree's repository says, as `recorder.cjs` reads it at a look. */
+function repositoryNow(root: AbsolutePath) {
+  const read = (name: string): Buffer | null => {
+    try {
+      const dir = gitDirOf(root);
+      return dir === null ? null : readFileSync(join(dir, name));
+    } catch {
+      return null;
+    }
+  };
+  const text = (name: string) => read(name)?.toString("utf8").trim() ?? "none";
+  const head = text("HEAD");
+  const plain = !["commondir", "config.worktree", "reftable/tables.list"].some((name) =>
+    existsSync(join(root, ".git", name)),
+  );
+  const config = read("config");
+  return {
+    head,
+    config: !plain
+      ? "other"
+      : config === null
+        ? "none"
+        : createHash("sha1").update(config).digest("hex"),
+    commit: head.startsWith("ref: ") ? text(head.slice("ref: ".length)) : "none",
+  };
 }
 
 /**

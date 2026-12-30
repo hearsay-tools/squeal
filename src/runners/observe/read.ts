@@ -17,6 +17,16 @@ export interface RecordedFile {
   readonly modules: Set<AbsolutePath>;
   /** The worktree's `.git`, when more than its presence or kind was asked for (032-787). */
   readonly used: Set<AbsolutePath>;
+  /** The first of those looks, a function and a path below the worktree (032-1021). */
+  readonly looks: Set<string>;
+  /** What `HEAD` said at each of `looks`, `none` without one. */
+  readonly heads: Set<string>;
+  /** The hash of `.git/config` at each look at it, `none` without one, `other` if not plain. */
+  readonly configs: Set<string>;
+  /** What the ref file of the checked-out branch said at each look at it, `none` without one. */
+  readonly commits: Set<string>;
+  /** The first looks at anything in the folder `.git` that no key holds. */
+  readonly unheld: Set<string>;
   /** Of `written`, what `mkdtemp` made: no later run finds these names (032-784). */
   readonly temporary: Set<AbsolutePath>;
   /**
@@ -86,6 +96,11 @@ export function recordedFile(
       direct: new Set(),
       modules: new Set(),
       used: new Set(),
+      looks: new Set(),
+      heads: new Set(),
+      configs: new Set(),
+      commits: new Set(),
+      unheld: new Set(),
       temporary: new Set(),
       missed: new Set(),
       outside: new Set(),
@@ -109,6 +124,11 @@ function addLine(
     d?: unknown;
     m?: unknown;
     g?: unknown;
+    k?: unknown;
+    h?: unknown;
+    c?: unknown;
+    e?: unknown;
+    u?: unknown;
     n?: unknown;
     a?: unknown;
     o?: unknown;
@@ -138,6 +158,11 @@ function addLine(
   addAll(entry.direct, value.d);
   addAll(entry.modules, value.m);
   addAll(entry.used, value.g);
+  addAll(entry.looks, value.k);
+  addAll(entry.heads, value.h);
+  addAll(entry.configs, value.c);
+  addAll(entry.commits, value.e);
+  addAll(entry.unheld, value.u);
   addAll(entry.temporary, value.n);
   addAll(entry.missed, value.a);
   addAll(entry.outside, value.o);
