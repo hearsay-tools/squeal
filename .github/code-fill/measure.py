@@ -57,7 +57,7 @@ print('TABLES', {x[0]:c.execute('select count(*) from '+x[0]).fetchone()[0] for 
 print('PAGES',dict(c.execute('select name,sum(pgsize) from dbstat group by name')))
 print('COUNT_WIDTH',c.execute('select sum(length(functions)),sum(length(errors)) from counts').fetchone())'''
         sp.run(['python3','-c',prog,(g/'code.sqlite').as_uri()+'?mode=ro'],check=True)
-        edit=t();f=root/'tests/c0.test.mjs';f.write_text(f.read_text()+'// edited\n')
+        print('pre-edit direct SQL observer', (temp/'tx-files').read_text()[-240:]);edit=t();f=root/'tests/c0.test.mjs';f.write_text(f.read_text()+'// edited\n')
         while t()<edit+40:
             db=sqlite3.connect((g/'store.sqlite').as_uri()+'?mode=ro',uri=True)
             ok=db.execute('select exists(select 1 from results)').fetchone()[0];db.close()

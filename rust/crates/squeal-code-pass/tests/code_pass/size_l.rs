@@ -231,7 +231,7 @@ fn first_fill_writes_each_file_only_at_publication() {
         db.query_row(
             "SELECT count(*), count(*) FILTER (WHERE worktree=?1) FROM writes",
             [W],
-            |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)),
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )
         .unwrap()
     };

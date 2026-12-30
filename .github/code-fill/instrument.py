@@ -55,13 +55,13 @@ patch(p,'this.#statement(MARK_WRITE).run(markKey(worktreeId), seq);','probe(MARK
 patch(p,'      ended?.();\n    }\n  }\n  #statement(sql)', '      doneio();ended?.();\n    }\n  }\n  #statement(sql)')
 # Direct statement observer also sees writes made locally before batched dispatch.
 for bundle in ['squeal','store-writer']:
- p=P('stable/plugins/claude-code/dist/cli/'+bundle+'.mjs');s=p.read_text();s+='''
+ p=P('stable/plugins/claude-code/dist/cli/'+bundle+'.mjs');s=p.read_text();prefix='''
 import {StatementSync as ProbeStmt} from 'node:sqlite';
 import {appendFileSync as probeAppend} from 'node:fs';
-const probeRun=ProbeStmt.prototype.run;
+const probeRun=ProbeStmt.prototype.run;let probeFiles=0;
 ProbeStmt.prototype.run=function(...params){
   const r=probeRun.apply(this,params);
-  if(this.sourceSQL.includes('INTO files ')) probeAppend('@LOG@-files',String(r.changes)+' '+process.pid+'\\n');
+  if(/into\\s+files\\b/i.test(this.sourceSQL)) {probeFiles+=Number(r.changes); if(probeFiles===1 || probeFiles%1000===0) probeAppend('@LOG@-files',String(probeFiles)+' '+process.pid+' '+this.sourceSQL.slice(0,20)+'\\n');}
   return r;
 };
-'''.replace('@LOG@',log);p.write_text(s)
+'''.replace('@LOG@',log);at=s.find('\n')+1 if s.startswith('#!') else 0;p.write_text(s[:at]+prefix+s[at:])
