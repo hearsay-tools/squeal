@@ -58,6 +58,10 @@ store, socket or host wait inside a transaction.
    does not decode ends it. An older build writes the first row alone, which
    is such a gap. The limit bounds the row, not a rule: 32 openings within one
    Stop only cost it its answer.
+7. The end that a session's own hook tells adds `[id, id before it, sha256 of
+   its slot, "ended"]`, also when the session has no row (032-1232). So a start
+   on its way cannot register it afterwards: its `Absence` falls, and
+   `key.ended_since(tx, &look)` says why. A sweep adds nothing.
 
 The durable debt is a primer choice, not rendered text or a receipt. A
 lifecycle-only owner cannot transfer a prepared vote. Assembly must reconcile

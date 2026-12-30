@@ -15,7 +15,7 @@ mod stamp;
 mod turn;
 mod view;
 
-pub use absence::Absence;
+pub use absence::{Absence, Look};
 pub use comparison::{compare_prior, preflight};
 pub(crate) use departure::retire_legacy_consumers;
 pub use departure::{Candidate, Cleanup, candidates, end_session};

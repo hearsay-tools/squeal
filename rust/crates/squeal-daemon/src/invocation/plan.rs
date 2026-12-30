@@ -1,7 +1,7 @@
 //! Decide which stamped operations an event needs before it can be admitted.
 use super::Admission;
 use crate::{
-    consumers::{self, Key},
+    consumers::{self, Key, Look},
     lifecycle::OpenPrior,
     scratch::Scratch,
     socket::{
@@ -43,6 +43,17 @@ pub fn observed(scratch: &Scratch, call: &Call) -> Result<Option<Stamp>, Fault> 
         consumers::preflight(tx, &key, local.as_ref(), call.harness)
     })
     .map_err(|_| MISS)
+}
+
+/// What stands as a call begins. Fails without an initialized store.
+pub fn look(scratch: &Scratch, call: &Call) -> Result<Look, Fault> {
+    let key = key(call)?;
+    writer::snapshot(scratch, StoreKind::Main, |tx| key.look(tx)).map_err(|_| MISS)
+}
+
+pub fn ended(scratch: &Scratch, call: &Call, since: &Look) -> Result<bool, Fault> {
+    let key = key(call)?;
+    writer::snapshot(scratch, StoreKind::Main, |tx| key.ended_since(tx, since)).map_err(|_| MISS)
 }
 
 pub fn plan(

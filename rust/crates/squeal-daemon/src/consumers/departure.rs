@@ -1,5 +1,5 @@
 //! Main-store removal. Return pins for post-commit side-store and lock cleanup.
-use super::{Key, Pin, ProcessId, Slot, evidence, slots, snapshots, view};
+use super::{Key, Pin, ProcessId, Slot, absence, evidence, slots, snapshots, view};
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Generation;
 use std::collections::HashSet;
@@ -129,7 +129,14 @@ pub fn end_session(
     {
         return Ok(None);
     }
-    sweep(tx, main, false, at).map(Some)
+    let removed = sweep(tx, main, false, at)?;
+    absence::ended(tx, main)?;
+    // The same session in other worktrees.
+    let others = removed.iter().map(Pin::key).filter(|key| *key != main);
+    for key in others.filter(|key| key.0.agent_id == "main") {
+        absence::ended(tx, key)?;
+    }
+    Ok(Some(removed))
 }
 
 impl Key {
