@@ -149,11 +149,18 @@ fn raising_in_a_computed_declaration_is_pytests_error() {
 #[ignore = "requires uv and Python 3.13"]
 fn an_installed_plugin_edited_in_place_withdraws_its_pass() {
     let t = project(false, "conftest.py", COMPUTED);
+    // A child conftest replaces its parent in sys.modules, not in pytest.
+    t.write("tests/conftest.py", "");
     let plugin = python::site(&t).join("plug.py");
     fs::write(&plugin, GOOD).unwrap();
     let mut e = start(&t);
     let key = verdict(&mut e, Outcome::Pass);
+    let mtime = fs::metadata(&plugin).unwrap().modified().unwrap();
     fs::write(&plugin, BAD).unwrap();
+    fs::File::open(&plugin)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
     e.reconcile();
     assert_ne!(key, verdict(&mut e, Outcome::Fail));
     e.shutdown().unwrap();
@@ -173,5 +180,17 @@ fn a_new_local_module_shadows_the_installed_plugin() {
     t.write("plug.py", BAD);
     e.reconcile();
     assert_ne!(key, verdict(&mut e, Outcome::Fail));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires uv and Python 3.13"]
+fn a_literal_declaration_keeps_its_static_key() {
+    let t = project(false, "conftest.py", "pytest_plugins = ['plug']\n");
+    fs::write(python::site(&t).join("plug.py"), GOOD).unwrap();
+    let mut e = start(&t);
+    let original = e.status().files[0].key.clone();
+    assert_eq!(verdict(&mut e, Outcome::Pass), original);
+    assert!(e.take_remarks().is_empty());
     e.shutdown().unwrap();
 }
