@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, type Metafile } from "esbuild";
 
@@ -40,7 +40,17 @@ export async function nativeDist(
       `cli/${name}.mjs`,
       '#!/usr/bin/env node\nimport { cli } from "../native.mjs"; cli(process.argv.slice(2));',
     );
-    chmodSync(join(out, "cli", name + ".mjs"), 0o755);
+    chmodSync(join(out, "cli", `${name}.mjs`), 0o755);
+  }
+  if (harness === "claude-code") {
+    // CI exposes this reporter even when the action passes through offline.
+    for (const [source, dir, file] of [
+      ["ci-runtime", "ci", "node-test-reporter.mjs"],
+      ["runtime", "node-test", "reporter.mjs"],
+    ] as const) {
+      mkdirSync(join(out, dir));
+      copyFileSync(join(root, "src/runners/node-test", source, file), join(out, dir, file));
+    }
   }
   if (harness === "codex") emit("runtime.mjs", 'export { runRuntimeHook } from "./native.mjs";');
   if (harness === "pi" || harness === "opencode") {

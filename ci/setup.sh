@@ -26,12 +26,20 @@ fi
 
 squeal_ci_passes="The squeal command passes through: squeal ci record runs the command without recording, squeal ci select plans the full suite, squeal ci proof proves nothing, and squeal ci export and squeal ci publish do nothing. Each squeal call checks again, so a Node that a later step puts on the PATH counts there."
 
+# 032-1170: fetch and verify the tag's package in job storage. Do not
+# activate a launcher or attach to a daemon on a self-hosted runner.
+if [ -f "$squeal_ci_installer" ]; then
+  squeal_ci_native=$(sh "$squeal_ci_installer" --ci) || squeal_ci_native=
+  if [ -n "${GITHUB_ENV-}" ]; then
+    printf 'SQUEAL_CI_NATIVE=%s\n' "$squeal_ci_native" >>"$GITHUB_ENV"
+  fi
+fi
 if ! squeal_ci_ready; then
   squeal_ci_warn "Squeal cannot run here: $squeal_ci_problem. $squeal_ci_passes"
   exit 0
 fi
 squeal_ci_node=$(node -v)
-if squeal_ci_version=$(node --disable-warning=ExperimentalWarning "$squeal_ci_cli" --version 2>&1); then
+if squeal_ci_version=$(squeal_ci_run --version 2>&1); then
   echo "Squeal $squeal_ci_version on Node $squeal_ci_node: squeal ci record, select, export, publish and proof are on the PATH."
   exit 0
 fi

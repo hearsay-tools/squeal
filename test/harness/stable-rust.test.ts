@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { buildPlugin } from "../../src/harness/build.js";
@@ -95,6 +103,33 @@ cat >> "$HOME/events"
     out: env.SQUEAL_RELEASE_SOURCE,
     commit: "a".repeat(40),
   });
+  // The public action uses its tag's exact package, never a user's
+  // installation or plugin. It must not create one even on a fresh runner.
+  const checkout = join(home, "action");
+  cpSync("ci", join(checkout, "ci"), { recursive: true });
+  cpSync(claude, join(checkout, "plugins/claude-code"), { recursive: true });
+  cpSync("package.json", join(checkout, "package.json"));
+  const actionEnv = { ...env, GITHUB_ENV: join(home, "github.env"), RUNNER_TEMP: home };
+  const setup = spawnSync("sh", [join(checkout, "ci/setup.sh")], {
+    env: actionEnv,
+    encoding: "utf8",
+  });
+  expect(setup.stdout, setup.stderr).toContain(`Squeal ${version} on Node`);
+  expect(existsSync(join(home, ".local"))).toBe(false);
+  const exports = Object.fromEntries(
+    readFileSync(actionEnv.GITHUB_ENV, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split("=")),
+  );
+  expect(existsSync(exports.SQUEAL_NODE_TEST_REPORTER)).toBe(true);
+  expect(
+    spawnSync(join(checkout, "ci/bin/squeal"), ["--version"], {
+      env: { ...actionEnv, ...exports },
+      encoding: "utf8",
+    }).stdout.trim(),
+  ).toBe(version);
+  expect(existsSync(join(home, ".local"))).toBe(false);
   mkdirSync(join(claude, "bin"), { recursive: true });
   writeFileSync(
     join(claude, "bin/squeal-launcher"),

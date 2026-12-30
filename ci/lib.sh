@@ -4,6 +4,13 @@
 # the PATH.
 
 squeal_ci_cli=$squeal_ci_root/plugins/claude-code/dist/cli/squeal.mjs
+squeal_ci_installer=$squeal_ci_root/plugins/claude-code/dist/install.sh
+squeal_ci_native=
+if [ -f "$squeal_ci_installer" ]; then squeal_ci_native=${SQUEAL_CI_NATIVE-}; fi
+squeal_ci_run() {
+  if [ -n "$squeal_ci_native" ]; then "$squeal_ci_native" "$@"
+  else node --disable-warning=ExperimentalWarning "$squeal_ci_cli" "$@"; fi
+}
 . "$squeal_ci_root/ci/args.sh"
 . "$squeal_ci_root/ci/fallback.sh"
 
@@ -55,6 +62,10 @@ squeal_ci_escape() {
 squeal_ci_ready() {
   if [ -n "${SQUEAL_CI_SETUP_FAILED-}" ]; then
     squeal_ci_problem=$(squeal_ci_line "$SQUEAL_CI_SETUP_FAILED")
+    return 1
+  fi
+  if [ -f "$squeal_ci_installer" ] && [ ! -x "$squeal_ci_native" ]; then
+    squeal_ci_problem="the Rust package for this action is unavailable"
     return 1
   fi
   if ! command -v node >/dev/null 2>&1; then
@@ -116,7 +127,7 @@ squeal_ci_shared() {
   squeal_ci_before=$(squeal_ci_count_lines "${GITHUB_OUTPUT-}")
   {
     {
-      node --disable-warning=ExperimentalWarning "$squeal_ci_cli" "$@" 2>&1 1>&3 3>&-
+      squeal_ci_run "$@" 2>&1 1>&3 3>&-
       echo $? >"$squeal_ci_err.code"
     } | tee "$squeal_ci_err" >&2
   } 3>&1
