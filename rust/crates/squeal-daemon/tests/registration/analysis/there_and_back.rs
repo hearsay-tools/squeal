@@ -5,7 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 
 /// Holds the armed lint call before oxlint reads, and again before it returns.
 const NODE: &str = r#"#!/bin/sh
-[ "$2" = --format ] && [ -f ../arm ] || exec NODE_BIN "$@"
+case " $* " in *" --format "*) ;; *) exec NODE_BIN "$@" ;; esac
+[ -f ../arm ] || exec NODE_BIN "$@"
 : > ../entered
 while [ ! -f ../read ]; do /bin/sleep .005; done
 NODE_BIN "$@" > ../report
