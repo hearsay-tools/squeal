@@ -1,29 +1,7 @@
 name: Random hunt
-
-# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
 on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
+  push:
+    branches: ["probe/random-hunt-2"]
 
 run-name: Random hunt on ${{ github.ref_name }}
 
@@ -34,10 +12,10 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
+  SEEDS: 6
+  HUNT_STEPS: 28
+  HUNT_ONLY: ""
+  SHADOW: true
 
 jobs:
   plan:
@@ -51,7 +29,7 @@ jobs:
       - id: plan
         env:
           # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name' || '' }}
+          FAULTS: 
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os
