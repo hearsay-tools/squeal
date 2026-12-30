@@ -40,6 +40,7 @@ mod named;
 mod pace;
 mod phases;
 mod promote;
+mod readers;
 mod records;
 mod report;
 mod selection;
@@ -211,7 +212,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let readers = live
             .as_ref()
             .filter(|_| refreshed)
-            .map(|l| store.live_readers(l, obs, by))
+            .map(|l| store.live_readers(l, obs, by, opts.wait.is_none()))
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.

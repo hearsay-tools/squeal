@@ -186,34 +186,6 @@ impl Store {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
     }
-    // Pin each live source query to the same revision. The checkpoint's tests
-    // are paths, not project/path pairs, so prefer the exact stored pairs.
-    pub fn live_readers(&self, live: &Live, obs: &Value, end: Instant) -> HashMap<String, Value> {
-        let mut readers = HashMap::new();
-        // Before the inventory is ready a checkpoint can return an empty
-        // list and a zero total without having selected any readers.
-        if !yes(&obs["ready"]) || yes(&obs["quiet"]) || yes(&obs["conflict"]) {
-            return readers;
-        }
-        for (p, dir) in &self.names {
-            if *dir || readers.contains_key(p) || Instant::now() >= end {
-                continue;
-            }
-            let q = Checkpoint {
-                files: [p.clone()].into(),
-                selection: true,
-                ..Default::default()
-            };
-            if let Ok(answer) = live.checkpoint(q, end)
-                && answer["revision"] == obs["revision"]
-                && let Some(tests) = answer["tests"].as_array()
-                && answer["total"].as_i64() == Some(tests.len() as i64)
-            {
-                readers.insert(p.clone(), answer);
-            }
-        }
-        readers
-    }
     pub fn read(
         &self,
         live: &HashMap<String, Value>,
@@ -285,7 +257,7 @@ impl Store {
                 && file
                 && !Path::new(path).is_absolute()
                 && !path.split('/').any(|part| part == ".."))
-            .then(|| walks::declared(&policy["inputs"], path));
+            .then(|| readers::declared(&policy["inputs"], path));
             let mut selects = vec![];
             for (i, row) in rows.iter().enumerate() {
                 let p = &row.test_file.path;
