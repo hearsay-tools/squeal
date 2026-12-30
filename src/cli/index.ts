@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import "./claude-native.js";
 import { main } from "./main.js";
 
 // Review wave 3, N6: a reader that closed early (`squeal start | head -1`) is not an error of

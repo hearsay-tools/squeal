@@ -29,6 +29,7 @@ export const VERSIONED_PLUGIN_FILES = [".claude-plugin/plugin.json", "package.js
 export const CLAUDE_CODE_PLUGIN: PluginBuild = {
   pluginDir: PLUGIN_DIR,
   entriesDir: "src/harness/claude-code/entries",
+  cliDir: "src/harness/claude-code/cli",
   versionedFiles: VERSIONED_PLUGIN_FILES,
   copies: [...LICENSE_COPIES],
 };

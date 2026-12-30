@@ -33,7 +33,7 @@ set -eu
 # The versions directory and the shell's ownership list can outlive rollback.
 # An interrupted switch is for the installer to repair, never a reason to run TS.
 repair() {
-  message='SQUEAL · Native Squeal is unavailable or the switch is incomplete. Mount the native installation or rerun install.sh --native --version <installed-version> with the original installation paths.'
+  message='SQUEAL · Native Squeal is unavailable or the switch is incomplete. Restore or mount the original native installation at the same path. For an interrupted switch, rerun the same install.sh command.'
   if [ "${1-}" != hook ]; then printf '%s\n' "$message" >&2; exit 1; fi
   [ "${3-}" = session-start ] || exit 0
   if [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
@@ -44,7 +44,8 @@ native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/nat
 if [ -e "$native/pending.json" ] || [ -L "$native/pending.json" ]; then repair "$@"; fi
 history=$native/previous.json
 if [ -L "$native/current" ] || [ -e "$native/current" ] || [ -e "$history" ] || [ -L "$history" ]; then
-  case $native in /*) ;; *) repair "$@" ;; esac
+  [ "$(cd -P "$native" && pwd -P)" = "$native" ] || repair "$@"
+  [ -L "$native/current" ] || repair "$@"
   target=$(readlink "$native/current") || repair "$@"
   version=${target#versions/}
   case $version in *[!0-9A-Za-z.-]*) repair "$@" ;; esac
@@ -53,7 +54,8 @@ if [ -L "$native/current" ] || [ -e "$native/current" ] || [ -e "$history" ] || 
   # Both installers write this compact header before potentially large backups.
   prefix='{"schemaVersion":1,"version":"'"$version"'","originals":['
   [ -f "$history" ] && [ ! -L "$history" ] &&
-    [ "$(head -c "${#prefix}" "$history")" = "$prefix" ] || repair "$@"
+    [ "$(head -c "${#prefix}" "$history")" = "$prefix" ] &&
+    [ "$(tail -c 2 "$history")" = ']}' ] || repair "$@"
   exe=$native/$target/bin/squeal
   for path in "$native/versions" "$native/$target" "$native/$target/bin" "$exe"; do
     [ ! -L "$path" ] || repair "$@"

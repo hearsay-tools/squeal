@@ -16,13 +16,17 @@ jobs:
           - {route: stable-claude, version: '0.2.0'}
         include:
           - {route: claude, version: '0.1.813', rollback: shell}
-          - {route: claude, version: '0.1.813', rollback: forward}
+          - {route: claude, version: '0.1.813', rollback: forward, beta: 217}
+          - {route: claude, version: '0.1.813', rollback: forward, beta: 240}
+          - {route: claude, version: '0.1.813', rollback: forward, beta: 255}
+          - {route: update, version: '0.1.813', rollback: none}
           - {route: codex, version: '0.1.813', rollback: rust}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       STAMP: ${{ matrix.version }}
       ROUTE: ${{ matrix.route }}
       ROLLBACK: ${{ matrix.rollback }}
+      BETA: ${{ matrix.beta || 255 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: cd67d09146002c60db4092edb2645aa9b73f8d60
+          ref: ${{ matrix.beta == 217 && 'cfbb659833480f75830ffd6a139457aeda8325dc' || matrix.beta == 240 && '03a4c6a40d4494c0ad4ccd1b3e6f62242c2f8fe5' || 'cd67d09146002c60db4092edb2645aa9b73f8d60' }}
           path: beta
           persist-credentials: false
           sparse-checkout: install.sh
@@ -91,6 +95,30 @@ jobs:
           data=$CODEX_HOME/plugins/data/squeal-hearsay
           ccache=$HOME/.claude/plugins/cache/hearsay/squeal
           xcache=$CODEX_HOME/plugins/cache/hearsay/squeal/1.0.4
+          if [[ $ROUTE = update || $ROUTE = fresh ]]; then
+            node "$src/node_modules/opencode-ai/postinstall.mjs"
+            for x in pi opencode; do ln -s "$src/node_modules/.bin/$x" "$w/bin/$x"; done
+            export SQUEAL_SOURCE=file://$w
+            for v in 0.1.812 0.1.813; do
+              root=$src; if [[ $v = 0.1.812 ]]; then root=$src/stable; fi
+              git -C "$root" archive --format=tar.gz --prefix=src/ HEAD plugins/pi plugins/opencode plugins/antigravity >"$w/squeal--v$v.tar.gz"
+            done
+          fi
+          cat >"$w/local.cjs" <<'JS'
+          const fs = require('node:fs');
+          const w=process.env.MIRROR;
+          const real=global.fetch;
+          fs.appendFileSync(w+'/events', 'NODE '+process.argv.slice(1,3).join(' ')+'\n');
+          global.fetch=async (url,...args)=>{
+            if(String(url).includes('hearsay-tools/squeal/releases/')) {
+              fs.appendFileSync(w+'/events','GET '+url+'\n');
+              if(url.endsWith('/latest')) return Response.json({tag_name:'squeal--v0.1.813',draft:false,prerelease:false,assets:fs.readdirSync(w+'/latest').map(name=>({name}))});
+              if(url.includes('/squeal--v0.1.813/')) return new Response(fs.readFileSync(w+'/latest/'+new URL(url).pathname.split('/').pop()));
+              throw Error('unexpected asset');
+            }
+            return real(url,...args);
+          };
+          JS
           cat >"$w/hook.py" <<'PY'
           import os,json,sys,subprocess,pathlib
           h,e,session=sys.argv[1:]; p=os.environ['CLAUDE_PLUGIN_ROOT' if h=='claude' else 'PLUGIN_ROOT']
@@ -124,10 +152,13 @@ jobs:
             snap initial
           fi
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
-            mkdir "$w/bundle"
-            for f in squeal-linux-x64.tar.gz squeal-linux-x64.sha256.json; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.255/$f" -o "$w/bundle/$f"; done
-            echo "dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  $w/bundle/squeal-linux-x64.tar.gz" | sha256sum -c - || exit 1
-            check sh "$src/beta/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle" --yes
+            for ver in $(printf '%s\n' "$BETA" 255 | sort -u); do
+              mkdir "$w/bundle-$ver"
+              for f in squeal-linux-x64.tar.gz squeal-linux-x64.sha256.json; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.$ver/$f" -o "$w/bundle-$ver/$f" || exit 1; done
+              echo "BETA $ver"; sha256sum "$w/bundle-$ver/squeal-linux-x64.tar.gz"; head -c 360 "$w/bundle-$ver/squeal-linux-x64.sha256.json"; echo
+            done
+            echo "dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  $w/bundle-255/squeal-linux-x64.tar.gz" | sha256sum -c - || exit 1
+            check sh "$src/beta/install.sh" --native --version "0.2.0-beta.$BETA" --release-source "$w/bundle-$BETA" --yes
             check squeal --version
             check squeal start
             check squeal status --wait 10000 a.test.mjs
@@ -136,12 +167,19 @@ jobs:
             *claude|*codex) hook "${ROUTE#stable-}" SessionStart before; sleep 1; snap before; hook "${ROUTE#stable-}" SessionEnd before;;
           esac
           pin "$src" "$STAMP"
-          check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay
+          if [[ $ROUTE = update ]]; then
+            export SQUEAL_INSTALL_SH=file://$w/latest/install.sh MIRROR=$w NODE_OPTIONS=--require=$w/local.cjs
+            check squeal update
+            unset NODE_OPTIONS
+          else
+            check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay
+          fi
           sleep 1; snap refresh
           users='claude codex'; case "$ROUTE" in *claude|*codex) users=${ROUTE#stable-};; esac
           for h in $users; do hook "$h" SessionStart "after-$h"; sleep 2; snap "$h"; done
           check squeal --version; check squeal ps --repo
           entry=$ccache/$STAMP
+          sha256sum "$src/stable/plugins/claude-code/bin/squeal" "$entry/bin/squeal"
           check "$entry/bin/squeal" --version
           check "$entry/bin/squeal-launcher" --version
           check "$src/stable/plugins/claude-code/bin/squeal-launcher" --version
@@ -172,17 +210,60 @@ jobs:
             check squeal stop
           fi
 
+          if [[ $ROUTE = claude && $ROLLBACK = forward ]]; then
+            python3 - "$entry/bin/squeal" "$HOME/.local/bin/squeal" <<'PY'
+          import os,sys,subprocess,signal,statistics,time,pathlib,select
+          cli,direct=sys.argv[1:]
+          for cmd in [direct,cli]:
+            args=['hold','--','sh','-c','printf "<%s>" "$@"; cat; exit 7','sh','a b','',"'x$foo",'--']
+            r=subprocess.run([cmd,*args],input=b'input bytes\n',capture_output=True,timeout=8)
+            print('ARGS',cmd,r.returncode,r.stdout,r.stderr,flush=True)
+            p=subprocess.Popen([cmd,'hold','--','sh','-c','echo $$; exec sleep 15'],start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.DEVNULL)
+            if select.select([p.stdout],[],[],5)[0]:
+              child=p.stdout.readline().strip().decode(); pid=p.pid
+              print('BEFORE-INT',cmd,pid,os.readlink('/proc/%s/exe'%pid),child,flush=True)
+              os.killpg(pid,signal.SIGINT);out,err=p.communicate(timeout=6)
+              print('AFTER-INT',p.returncode,'parent-live',os.path.exists('/proc/%s'%pid),'child-live',os.path.exists('/proc/'+child),out,err,flush=True)
+            else: print('INT not ready',cmd,p.communicate(timeout=18))
+          pairs=[]
+          for i in range(34):
+            pair=[0,0]
+            for idx in [i%2,1-i%2]:
+              start=time.perf_counter_ns(); res=subprocess.run([[direct,cli][idx],'--version'],capture_output=True,timeout=4); pair[idx]=round((time.perf_counter_ns()-start)/1e6,3)
+              assert res.returncode==0 and res.stdout.strip()==('0.2.0-beta.'+os.environ['BETA']).encode(),res
+            if i>=4: pairs.append(pair)
+          b,a=map(statistics.median,zip(*pairs));print('BASH-COST',len(pairs),b,a,'delta',round(a-b,3),'paired',statistics.median(y-x for x,y in pairs),pairs)
+          PY
+            echo "Bash test RC $?"
+          fi
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
             case "$ROLLBACK" in
               shell) check sh "$src/beta/install.sh" --rollback --yes ;;
               forward)
-                check squeal update --source "$w/bundle" --version 0.2.0-beta.255 --yes
-                check sh "$src/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle" --yes
+                cp -p "$entry/bin/squeal" "$w/clean"
+                echo 'echo custom' >> "$entry/bin/squeal"
+                echo TEST-CUSTOM
+                check squeal update --source "$w/bundle-255" --version 0.2.0-beta.255 --yes
+                tail -1 "$entry/bin/squeal"
+                cp -p "$w/clean" "$entry/bin/squeal"
+                echo TEST-FORWARD
+                check squeal update --source "$w/bundle-255" --version 0.2.0-beta.255 --yes
+                check squeal --version
+                check "$entry/bin/squeal" --version
+                check "$src/plugins/claude-code/bin/squeal" --version
+                hook claude SessionStart forward
+                sleep 2
+                snap forward
+                check squeal ps --repo
+                check squeal stop
                 check squeal update --rollback --yes ;;
               rust) check squeal update --rollback --yes ;;
             esac
             check squeal --version
             snap rollback
+            hook claude SessionStart rollback
+            sleep 2; snap rollback-hook
+            check "$entry/bin/squeal" --version
             check squeal start
             check squeal ps --repo
             check squeal stop
@@ -238,7 +319,7 @@ jobs:
             check pnpm exec vitest run test/cli/install-sh-claude-cached.test.ts
             exit 0
           fi
-          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/harness/plugin.test.ts test/harness/fast-path.test.ts test/harness/dropped-args.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts test/cli/launcher-antigravity.test.ts test/cli/install-sh-claude-cached.test.ts
+          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/harness/plugin.test.ts test/harness/fast-path.test.ts test/harness/dropped-args.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts test/cli/launcher-antigravity.test.ts test/cli/startup-env.test.ts test/cli/install-sh-claude-cached.test.ts
           check pnpm exec vitest run test/cli/install-sh-rust.test.ts -t 'wrappers|harness-local launchers'
           if [[ $CELL = 26* ]]; then
             git show HEAD:plugins/claude-code/hooks/run | sed '/^# A marketplace refresh/,/^done$/d' >"$TMPDIR/before"; chmod +x "$TMPDIR/before"

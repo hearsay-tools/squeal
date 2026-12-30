@@ -48,7 +48,7 @@ for marker in current previous.json pending.json; do
   [ "$#" -gt 0 ] || exit 0
   for arg do :; done
   case "$arg" in
-    *.mjs) event=${arg##*/}; exec "${0%/*}/../bin/squeal-launcher" hook claude-code "${event%.mjs}" ;;
+    *.mjs) event=${arg##*/}; exec "$(dirname "$0")/../bin/squeal-launcher" hook claude-code "${event%.mjs}" ;;
     *) exit 0 ;;
   esac
 done
