@@ -206,11 +206,15 @@ impl Journal {
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
                         dirty.extend(removed);
                         if partial {
+                            // Its rows alone have the new revision (032-1235).
+                            dirty.extend(inventory.listed().cloned());
+                        }
+                        if partial && dirty.is_empty() {
                             Effect::Verified
                         } else {
                             Effect::Files {
                                 dirty,
-                                inventory: Some(revision),
+                                inventory: (!partial).then_some(revision),
                             }
                         }
                     } else if partial && known && retained.is_empty() && removed.is_empty() {
