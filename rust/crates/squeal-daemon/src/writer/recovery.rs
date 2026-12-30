@@ -48,17 +48,8 @@ pub fn before_start(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The daemon also starts on its own, without the `start` command.
 #[cfg(feature = "daemon-allocator")]
-pub(crate) fn on_launch(layout: Scratch, root: &Path, guard: &ServerGuard) -> io::Result<Scratch> {
-    if layout.is_live() && suspect(&layout)? {
-        return recover(&layout, root, guard);
-    }
-    Ok(layout)
-}
-
-#[cfg(feature = "daemon-allocator")]
-fn suspect(layout: &Scratch) -> io::Result<bool> {
+pub(crate) fn suspect(layout: &Scratch) -> io::Result<bool> {
     for kind in StoreKind::ALL {
         let path = layout.database(kind)?;
         if fault(&path, kind).is_some() {
@@ -68,7 +59,7 @@ fn suspect(layout: &Scratch) -> io::Result<bool> {
     Ok(false)
 }
 
-fn recover(layout: &Scratch, root: &Path, _owner: &ServerGuard) -> io::Result<Scratch> {
+pub(crate) fn recover(layout: &Scratch, root: &Path, _owner: &ServerGuard) -> io::Result<Scratch> {
     let _locks = recovery_locks(layout.common_dir()).map_err(|e| {
         io::Error::other(format!("could not lock the clone for store recovery: {e}"))
     })?;

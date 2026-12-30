@@ -53,7 +53,8 @@ jobs:
               cargo fmt --check; echo fmt=$?
               cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
               cargo test --locked -p squeal-daemon --features dev-harness --lib -- results::inventory::tests::upgrade socket::intake service::intake --nocapture; echo sql=$?
-              cargo test --locked -p squeal-cli --test startup -- --nocapture; echo held=$? ;;
+              cargo test --locked -p squeal-cli --test startup -- --nocapture; echo held=$?
+              cargo test --locked -p squeal-cli --test lifecycle -- damaged:: --nocapture; echo damaged=$? ;;
             wal)
               set -e
               export TMPDIR="$RUNNER_TEMP/r1188"

@@ -108,8 +108,8 @@ impl Intake {
         }
     }
 
-    pub fn preparing(&self) {
-        self.queue.lock().unwrap().preparing = true;
+    pub fn preparing(&self, active: bool) {
+        self.queue.lock().unwrap().preparing = active;
     }
 
     /// `ready` is a confirmed nonacceptance on this incarnation. Every other
