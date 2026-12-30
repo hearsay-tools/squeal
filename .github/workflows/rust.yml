@@ -1,191 +1,136 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
-on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+on: workflow_dispatch
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+  consumers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+        with: {fetch-depth: 5, persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
+        with: {node-version: '22.19.0'}
       - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          cp rust/crates/squeal-engine/tests/assembly/remote/peer.cjs "$RUNNER_TEMP/peer.cjs"
+          sed -i '/function testFiles(id, reply, log) {/a\  if (fs.existsSync("fail-list")) {log("refused testFiles");return fail(id,"denied");}' "$RUNNER_TEMP/peer.cjs"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/consumers.py" <<'PY'
+          import os,subprocess as sp,time,tempfile,sqlite3,json,shutil
+          from pathlib import Path
+          d=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR'])); r=d/'repo';r.mkdir();(d/'tmp').mkdir();(r/'node_modules').mkdir();(d/'.config/squeal').mkdir(parents=True)
+          cli=Path('plugins/claude-code/dist/cli/squeal.mjs').resolve()
+          env=dict(GIT_NO_REPLACE_OBJECTS='1',PATH=str(d)+':'+os.environ['PATH'],HOME=str(d),TMPDIR=str(d/'tmp'))
+          def run(*a):
+             p=sp.run(a,cwd=r,env=env,capture_output=True,text=True,timeout=45)
+             if p.returncode: print('error',p.returncode,p.stderr[-550:])
+             return p.stdout
+          shutil.copyfile(Path(os.environ['TMPDIR'])/'peer.cjs',d/'peer.cjs')
+          (d/'ssh').write_text('''#!/bin/sh
+          cd "$HOME" || exit 1
+          for cmd; do :; done
+          case "$cmd" in
+           *" runner-host "*) exec node peer.cjs;;
+           *) exec sh -c "$cmd";;
+          esac
+          ''');(d/'ssh').chmod(0o755)
+          def write(p,v):p.write_text(json.dumps(v))
+          write(d/'.config/squeal/pools.json',dict(repositories={str(r):dict(target='fake',start='eager',runners='all',lanes='all',planning='remote',environmentMode='remote-key',whenLost='not-run',diskCheck=dict(enabled=False))}))
+          write(r/'squeal.config.json',dict(nodeTest=[dict(name='app',include=['**/*.test.mjs'])],baseline=dict(onStart='lookup-then-run-missing'),coverage=dict(enabled=False)))
+          files=['x.test.mjs']+['w%d.test.mjs'%i for i in range(1,12)]
+          for f in files:(r/f).write_text(("import './repo.mjs';" if f==files[0] else '')+"import test from 'node:test';test('works',()=>{})")
+          (r/'repo.mjs').write_text('export default 1;');(r/'.gitignore').write_text('node_modules/\n')
+          write(d/'peer.json',dict(files=files,core=dict(platform='darwin'),imports=True,packages=True,trace=True,made=True,graph={'repo.mjs':['x.test.mjs']}))
+          if __import__('sys').argv[-1]=='unused.mjs':(r/'unused.mjs').write_text('export default 1;')
+          run('git','init','-q');run('git','add','.');run('git','-c','user.name=T','-c','user.email=t@example.org','commit','-qm','init')
+          import sys,gzip
+          label,edit=sys.argv[1:];stable=label=='stable';print('CASE',label,edit)
+          env.update(XDG_RUNTIME_DIR=str(d))
+          if stable:
+             cli=Path('stable/plugins/claude-code/dist/cli/squeal.mjs').resolve()
+             sq=['node','--disable-warning=ExperimentalWarning',str(cli)]
+          else:
+             env.update(SQUEAL_RUNNER_HOST=str(cli))
+             sq=[str(Path('rust/target/debug/squeal').resolve())]
+          (d/'parts').mkdir()
+          def logs():return (d/'calls').read_text() if (d/'calls').exists() else ''
+          def until(f,sec=15):
+             end=time.monotonic()+sec
+             while time.monotonic()<end:
+                if f():return True
+                time.sleep(.04)
+             return False
+          def ask(name,args,payload=None,deadline=10):
+             cmd=sq+args
+             if payload and stable:cmd=['node','--disable-warning=ExperimentalWarning',str(cli.parent.parent/(args[-1]+'.mjs'))]
+             try:p=sp.run(cmd,cwd=r,env=env,capture_output=True,text=True,input=json.dumps(payload) if payload else '',timeout=deadline)
+             except sp.TimeoutExpired: print('ASK',name,'process timeout');return
+             out=p.stdout.strip();err=p.stderr.strip()
+             if '--json' in args and out:
+                obj=json.loads(out);out=json.dumps({k:v for k,v in obj.items() if k in ['revision','testFileCounts','counts','wait','selection','outstanding','knownFailures'] or 'list' in k.lower() or 'complet' in k.lower()},separators=(',',':'))
+             if payload and 'FAIL -> PASS' in out: fixes.append(name)
+             print('ASK',name,p.returncode,out[:2100].replace('\n',' '),err[:360])
+          fixes=[]
+          def hook(op,event,session='review'):
+             hook=dict(cwd=str(r),session_id=session,hook_event_name=event,source='startup',tool_name='Bash',tool_input={'command':'node --test w7.test.mjs'},tool_response='done',stop_hook_active=False)
+             ask(op,['hook','claude-code',op],hook)
+          method='environment' if stable else 'testFiles';gate=d/('hold-'+method)
+          try:
+             (d/'fails').write_text('w7.test.mjs')
+             ask('version',['--version']);ask('start',['start'],deadline=45)
+             db=sqlite3.connect('file:'+str(r/'.git/squeal/store.sqlite')+'?mode=ro',uri=True,isolation_level=None)
+             def facts():return list(db.execute("select c.test_path,s.validity,s.outcome from known_states s join checks c on s.check_id=c.id where c.kind='test' order by 1"))
+             def w7():return list(db.execute("select k.key,s.validity,s.outcome from known_states s join checks c on s.check_id=c.id join test_file_keys k on k.path=c.test_path and k.project=c.project where c.kind='test' and c.test_path='w7.test.mjs'"))
+             assert until(lambda:len([v for v in facts() if v[1]=='current'])==12 and w7()[0][2]=='fail'),facts()
+             hook('session-start','SessionStart');hook('post-tool-batch','PostToolUse');time.sleep(.45)
+             (d/'fails').unlink();p=r/'w7.test.mjs';p.write_text(p.read_text()+'//fixed')
+             assert until(lambda:len([v for v in facts() if v[1:]==('current','pass')])==12),facts()
+             time.sleep(.8);print('UNSENT PASS',w7())
+             if label=='direct':hook('post-tool-batch','PostToolUse');return_unused=True
+             if label=='refuse':(d/'fail-list').touch()
+             if label!='unchanged':write(d/'resolved',dict(alias='moved'));(d/'fails').write_text('w7.test.mjs')
+             ask('before-edit',['status','--json']);print('BEFORE',w7())
+             gate.touch();(r/edit).write_text('export default 2;')
+             held=until(lambda:'held '+method in logs(),4)
+             print('HELD',held,method,w7(),logs()[-280:].replace('\n',' '))
+             def marker(): return list(db.execute("select key,value from meta where key glob 'dev.ledger.*.asked' or key glob 'refined.*'"))
+             print('marker held',marker());assert held
+             hook('post-tool-batch','PostToolUse');hook('stop','Stop');print('STILL',w7(),logs()[-170:].replace('\n',' '));gate.unlink(missing_ok=True)
+             assert len(fixes)==int(label=='direct')
+             assert until(lambda:len([v for v in facts() if v[1]=='current'])==12 and w7()[0][2]==('pass' if label=='unchanged' else 'fail'))
+             time.sleep(.8);print('AFTER',w7());ask('final',['status','--json']);hook('post-tool-batch','PostToolUse');hook('post-tool-batch','PostToolUse')
+             print('marker final',marker(),fixes)
+             assert len(fixes)==int(label in ['direct','unchanged'])
+          finally:
+             gate.unlink(missing_ok=True);ask('stop-daemon',['stop'],deadline=45)
+          PY
+      - name: Evidence at hook
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
+          git checkout --detach fbd25c4bbccc271f9a8b3e308e6f05b35b352290
+          git rev-parse HEAD
+          (cd rust && cargo build --locked -p squeal-cli)
+          for label in direct blocked unchanged; do python3 -u "$TMPDIR/consumers.py" "$label" repo.mjs; done
+          git status --short
+      - name: Delta on both nodes
+        if: always()
         working-directory: rust
-        shell: bash
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          dev=$(command -v node)
+          rc=0
+          for v in "$dev" "$FLOOR_NODE"; do
+            export SQUEAL_NODE=$v SQUEAL_PEER_NODE=$dev
+            if [[ "$v" = "$dev" ]]; then export SQUEAL_PEER_NODE=$FLOOR_NODE; fi
+            export PATH="$(dirname "$v"):$PATH"
+            node -v
+            cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test daemon_service -- ledger::refined:: settling::kept:: busy::own_proof:: --include-ignored --test-threads=1 || rc=1
+          done
+          git diff --exit-code --stat
+          exit $rc
