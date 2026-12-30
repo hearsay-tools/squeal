@@ -127,7 +127,7 @@ pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
     for u in marked {
         let mut row = object! {
             "testFile"=>u.file.json(),"key"=>u.key.as_deref(),"reason"=>&u.reason,"ran"=>u.ran,
-            "samples"=>array![],"notRun"=>Value::Null,"revision"=>b.revision,"at"=>b.at
+            "samples"=>u.samples.clone(),"notRun"=>Value::Null,"revision"=>b.revision,"at"=>b.at
         };
         if let Value::Object(row) = &mut row {
             if u.timed_out {

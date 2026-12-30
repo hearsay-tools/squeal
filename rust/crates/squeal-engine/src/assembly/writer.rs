@@ -567,6 +567,16 @@ impl WorktreeEngine {
             && !batch.force_withdrawal
             && !env.is_empty()
             && batch.pass.redeclared().is_empty();
+        // A byte-only rewrite can share the batch of a created output. A
+        // presence change is safe to defer only for createdByRun itself.
+        let mut presence = HashSet::new();
+        if named && !self.flights.is_empty() {
+            for change in rev.changes() {
+                if change.old_hash.is_none() || change.new_hash.is_none() {
+                    presence.insert(change.path);
+                }
+            }
+        }
         let settings = named && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
         let numbered = rev.number().is_some();
         if numbered {
@@ -631,7 +641,13 @@ impl WorktreeEngine {
                             .index
                             .as_ref()
                             .and_then(|i| i.get(&self.ledger, file))
-                            .is_some_and(|k| env.iter().all(|p| k.created.contains(p)))
+                            .is_some_and(|k| {
+                                env.iter().any(|p| k.created.contains(p))
+                                    && env.iter().all(|p| {
+                                        k.created.contains(p)
+                                            || (k.excluded.contains(p) && !presence.contains(p))
+                                    })
+                            })
                     {
                         affected.remove(&id);
                         continue;

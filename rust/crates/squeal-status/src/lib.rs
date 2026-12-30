@@ -31,7 +31,7 @@ use squeal_store::repos::wait_consumer;
 use squeal_text::work::next_step_text::posix_relative;
 
 pub use json::status_snapshot_json;
-pub use policy::Policies;
+pub use policy::{Policies, runtime_signature};
 pub use snapshot::ImportsDetail;
 
 /// What `status --json` reads beside the stores.

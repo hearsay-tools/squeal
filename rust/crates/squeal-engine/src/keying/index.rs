@@ -106,8 +106,8 @@ pub struct FileKey {
     pub(crate) git: bool,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
-    pub(crate) created: Vec<PathId>,
-    pub(crate) excluded: Vec<PathId>,
+    pub created: Vec<PathId>,
+    pub excluded: Vec<PathId>,
 }
 
 /// The ordered list of a key, for a reader that names its paths later.
@@ -222,6 +222,8 @@ use patch::PatchDelta;
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
     pub projects: HashMap<String, ProjectKey>,
+    pub runtime_notes: Vec<String>,
+    pub conflicts: HashMap<TestFileRef, Vec<(String, &'static str)>>,
     pub(crate) shared: HashSet<PathId>,
     live: Weak<()>,
     epoch: u64,
@@ -258,6 +260,8 @@ impl Index {
             git: None,
             beyond: HashSet::new(),
             projects: HashMap::new(),
+            runtime_notes: vec![],
+            conflicts: HashMap::new(),
             shared: HashSet::new(),
             files: vec![],
             slots: HashMap::new(),
@@ -447,7 +451,17 @@ impl Index {
                 continue;
             }
             if let Some(readers) = readers {
-                affected.extend(readers);
+                // Ignore only byte changes for this reader. Presence still
+                // matters. The writer defers created outputs of active runs
+                // to the end check, including a deletion or a change of kind.
+                affected.extend(readers.iter().copied().filter(|&slot| {
+                    let key = &self.files[slot as usize].1;
+                    !key.excluded.contains(&id)
+                        || key.created.contains(&id)
+                        || matches!(kind, Change::Delete)
+                        || (matches!(kind, Change::Add)
+                            && ledger.hash(id) == crate::revision::Content::Absent)
+                }));
             }
             if name == "squeal.config.json" || name.ends_with(".gitignore") {
                 affected.extend(self.slots.values());

@@ -135,6 +135,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
     };
     (
         Inventory {
+            runtime: None,
             tentative: false,
             partial: false,
             worktree: ROOT.into(),
