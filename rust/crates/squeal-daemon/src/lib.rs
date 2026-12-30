@@ -68,6 +68,14 @@ mod prove;
 #[cfg(test)]
 #[path = "../tests/common/random.rs"]
 mod random;
+// The random hunt of the reviews: tests/hunt/README.md.
+#[cfg(all(test, feature = "dev-harness"))]
+#[path = "../tests/hunt/mod.rs"]
+mod hunt;
+#[cfg(all(test, feature = "dev-harness"))]
+#[allow(dead_code, clippy::duplicate_mod)] // The hunt drives journals only.
+#[path = "../tests/common/engine/mod.rs"]
+mod hunt_engine;
 
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../tests/common/isolation.rs"]

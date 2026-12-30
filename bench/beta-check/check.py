@@ -118,6 +118,19 @@ def reuse():
             ran = selected(w, STARTED)
             note.append(f'tests by state {states}; since the start {len(ran)} of {sum(listing(w).values())} test files ran, in {sum(map(len, ran.values()))} runs of a file')
 
+beside = []                       # the load check that runs on GitHub meanwhile
+def load_check(run):
+    """What the beta costs in use beside stable: a run on GitHub that went on beside this one. load/README.md."""
+    with step('load check') as note:
+        try:
+            text, _ = run.communicate(timeout=80 * 60)
+        except sp.TimeoutExpired:
+            run.kill(); raise RuntimeError('no end of the load check')
+        keep('load-check.txt', text); note.append(text.split('\n', 1)[0])
+        if run.returncode not in (0, 1):
+            raise RuntimeError('no verdict of the load check, see load-check.txt')
+        check(run.returncode == 0, 'red, see load-check.txt')
+
 def trial():
     if opt.local:
         print('left out without a remote machine:', *LEFT_OUT, sep='\n  ', flush=True)
@@ -125,6 +138,9 @@ def trial():
         note.append(prepare.package())
     if not passed('package verified'):
         return
+    if not opt.local and not opt.setup_only and not opt.store:
+        script = P(__file__).with_name('load') / 'dispatch.py'
+        beside.append(sp.Popen([sys.executable, '-B', script, release['commit'], EV / 'load'], stdout=sp.PIPE, stderr=sp.STDOUT, text=True))
     with step('two disposable worktrees with locked dependencies'):
         prepare.clones()
     if not passed('two disposable worktrees with locked dependencies'):
@@ -333,6 +349,8 @@ if __name__ == '__main__':
     try:
         if opt.command == 'run':
             create(); save(); lock.claim(); print('work directory:', W, flush=True); trial()
+            for x in beside:
+                load_check(x)
             if opt.local and suspects:
                 stop_sessions(); alone()
         if opt.command == 'measure-stable':
@@ -352,6 +370,9 @@ if __name__ == '__main__':
             raise e
     finally:
         deaf()
+        for x in beside:
+            if x.poll() is None:
+                x.kill()               # the run on GitHub ends by itself
         clean = EV.is_dir() and cleanup()
         if clean:
             lock.release()

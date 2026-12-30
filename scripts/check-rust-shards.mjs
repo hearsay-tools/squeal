@@ -25,6 +25,8 @@ const jobs = {
       ...["--skip", "launch::process::real_scope_"],
       ...["--skip", "dev_hook::pair::respond"],
       ...["--skip", "kit::"],
+      // random-hunt.yml runs it, for as long as a review wants.
+      ...["--skip", "hunt::"],
     ],
   },
   // 8.7, 9.4 and 9.0 minutes of tests, from the time of each test in a run at beta.233's code,
