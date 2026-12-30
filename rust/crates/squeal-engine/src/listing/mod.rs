@@ -12,7 +12,7 @@ mod subscription;
 mod top;
 mod trees;
 mod views;
-pub(crate) use scratch::{Launch, Own, Scratch, Unmoved, gone};
+pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;
 pub use top::Stamp;
 

@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { compare } from "../../core/fs/compare.js";
 import { gitDirOf } from "../../core/fs/git-layout.js";
@@ -43,7 +44,7 @@ export function observedInputs(
 ): ObservedInputs[] {
   const out: ObservedInputs[] = [];
   const git = paths.toAbsolute(".git");
-  let head: string | undefined;
+  let now: ReturnType<typeof repositoryNow> | undefined;
   const directories = new Map<AbsolutePath, boolean>();
   const isDirectory = (abs: AbsolutePath) => {
     let known = directories.get(abs);
@@ -79,9 +80,7 @@ export function observedInputs(
     const recursive = relative(entry.recursive, () => true);
     const rewritten = rewrittenOf(asked, entry.written, paths);
     const outside = outsideOf(entry.outside, paths);
-    const looked = entry.used.has(git);
-    if (looked) head ??= headOf(paths.root);
-    if (looked || read.length + listed.length + rewritten.length + outside.length > 0) {
+    if (read.length + listed.length + rewritten.length + outside.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
       // Also of a name that the run only wrote and read back (032-1220).
       const named = [...read, ...listed, ...rewritten];
@@ -115,6 +114,10 @@ export function observedInputs(
         const abs = paths.toAbsolute(path);
         return isDirectory(abs) && !entry.listed.has(abs) && !entry.recursive.has(abs);
       });
+      // Row 032-1021: a run that asked only for names below `.git` stays as it always was.
+      const looked =
+        entry.used.has(git) && named.concat(recursive).includes(".git" as RelativePath);
+      if (looked) now ??= repositoryNow(paths.root);
       const absent = read.filter((path) => !entry.paths.has(paths.toAbsolute(path)));
       out.push({
         testFile,
@@ -130,9 +133,7 @@ export function observedInputs(
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
         ...(read.includes(".git") && !looked ? { gitKind: true } : {}),
-        ...(head !== undefined && looked
-          ? { gitLook: { looks: [...entry.looks], heads: [...new Set([...entry.heads, head])] } }
-          : {}),
+        ...(now !== undefined && looked ? { gitLook: gitLookOf(entry, now) } : {}),
         ...(outside.length > 0 ? { outside } : {}),
       });
     }
@@ -140,14 +141,43 @@ export function observedInputs(
   return out;
 }
 
-/** What the worktree's `HEAD` says, as `recorder.cjs` reads it: `none` where there is none. */
-function headOf(root: AbsolutePath): string {
-  try {
-    const dir = gitDirOf(root);
-    return dir === null ? "none" : readFileSync(join(dir, "HEAD"), "utf8").trim();
-  } catch {
-    return "none";
-  }
+/** Each value with what it is after the run, so one that moved has two. */
+function gitLookOf(entry: RecordedFile, now: ReturnType<typeof repositoryNow>) {
+  const { configs, commits, unheld } = entry;
+  return {
+    looks: [...entry.looks].slice(0, 3),
+    heads: [...new Set([...entry.heads, now.head])],
+    ...(configs.size > 0 ? { configs: [...new Set([...configs, now.config])] } : {}),
+    ...(commits.size > 0 ? { commits: [...new Set([...commits, now.commit])] } : {}),
+    ...(unheld.size > 0 ? { unheld: [...unheld] } : {}),
+  };
+}
+
+/** What the worktree's repository says, as `recorder.cjs` reads it at a look. */
+function repositoryNow(root: AbsolutePath) {
+  const read = (name: string): Buffer | null => {
+    try {
+      const dir = gitDirOf(root);
+      return dir === null ? null : readFileSync(join(dir, name));
+    } catch {
+      return null;
+    }
+  };
+  const text = (name: string) => read(name)?.toString("utf8").trim() ?? "none";
+  const head = text("HEAD");
+  const plain = !["commondir", "config.worktree", "reftable/tables.list"].some((name) =>
+    existsSync(join(root, ".git", name)),
+  );
+  const config = read("config");
+  return {
+    head,
+    config: !plain
+      ? "other"
+      : config === null
+        ? "none"
+        : createHash("sha1").update(config).digest("hex"),
+    commit: head.startsWith("ref: ") ? text(head.slice("ref: ".length)) : "none",
+  };
 }
 
 /**

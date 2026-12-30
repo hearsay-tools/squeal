@@ -40,7 +40,7 @@ impl Keying {
             // A file in the ledger is there, or was: its edit is not read yet.
             // Of the folders that git ignores the watch knows only the names
             // it was told, so a new one there needs a new watch. It covers no
-            // name in `.git`, so `.git/HEAD` goes the long way (032-1021).
+            // name in `.git`, so what is said there goes the long way (032-1021).
             let gone = held
                 && ledger.record(id).is_none()
                 && !lockfile(text)

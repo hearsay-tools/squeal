@@ -15,7 +15,7 @@ pub(super) struct PendingPass {
     reached_aside: Option<Vec<TestFileRef>>,
     lost: bool,
     revealed: bool,
-    /// Another branch is checked out, and a key says which one was.
+    /// Another branch is checked out, or what else a key has of `.git` moved.
     switched: Option<Head>,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
@@ -517,10 +517,8 @@ impl WorktreeEngine {
         let index = self.inventory.index.as_ref();
         let switched = index.and_then(|i| i.switched(self.reg.env.root()));
         let switched = switched.filter(|head| self.switched.as_ref() != Some(head));
-        if switched.is_some()
-            && let (Some(impact), Some(index)) = (&mut impact, index)
-        {
-            let readers = index.head_readers(&self.ledger)?;
+        if let (Some(now), Some(impact), Some(index)) = (&switched, &mut impact, index) {
+            let readers = index.head_readers(&self.ledger, now)?;
             let new = readers.into_iter().filter(|f| !impact.affected.contains(f));
             let new: Vec<_> = new.collect();
             impact.affected.extend(new);

@@ -7,9 +7,12 @@ use crate::{
     listing::Listing,
     revision::Content,
 };
-use squeal_keys::packages::{InstallSource, installed_dependencies};
+use squeal_keys::{
+    digest::sha1_hex,
+    packages::{InstallSource, installed_dependencies},
+};
 use squeal_store::layout::git_dir_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What a run says where it found no `HEAD`.
 pub(crate) const NO_HEAD: &str = "none";
@@ -19,49 +22,172 @@ fn git_kind(root: &Path) -> Option<bool> {
     meta.ok().map(|m| m.is_dir())
 }
 
+/// What a key has beside `HEAD`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Wants {
+    pub config: bool,
+    pub commit: bool,
+}
+impl Wants {
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            config: self.config || other.config,
+            commit: self.commit || other.commit,
+        }
+    }
+}
+
+/// The settings of the repository.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Config {
+    /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
+    /// folder. Then it is all that the others say, too.
+    pub here: Option<String>,
+    /// The hash of the text, with that of `config.worktree`, wherever they are.
+    pub hash: String,
+}
+
+/// The commit of the branch in `HEAD`, by its text alone.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Commit {
+    pub id: String,
+    pub loose: bool,
+}
+
 /// What the worktree's `HEAD` says, and the text of a `.git` that is a file.
+/// The rest only where a key has it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Head {
     pub text: Arc<str>,
     pub pointer: String,
+    pub config: Option<Config>,
+    pub commit: Option<Commit>,
 }
 impl Default for Head {
     fn default() -> Self {
         Self {
             text: NO_HEAD.into(),
             pointer: String::new(),
+            config: None,
+            commit: None,
         }
     }
 }
 impl Head {
-    /// One that cannot be read is none, as the recorder of a run says it.
-    pub fn read(root: &Path) -> Self {
-        let text = || std::fs::read_to_string(git_dir_of(root).ok()??.join("HEAD")).ok();
+    /// What cannot be read is none, as the recorder of a run says it.
+    pub fn read(root: &Path, wants: Wants) -> Self {
+        let dir = git_dir_of(root).ok().flatten();
+        let text = |path: &Path| {
+            let text = std::fs::read_to_string(path).ok()?;
+            Some(text.trim().to_owned())
+        };
+        let head = dir.as_ref().and_then(|dir| text(&dir.join("HEAD")));
+        let head = head.unwrap_or_else(|| NO_HEAD.into());
+        let dirs = dir.filter(|_| wants != Wants::default());
+        let dirs = dirs.map(|dir| match text(&dir.join("commondir")) {
+            Some(to) => (dir.join(to), dir),
+            None => (dir.clone(), dir),
+        });
+        let config = |(common, dir): &(PathBuf, PathBuf)| {
+            let hash = |path: &Path| match std::fs::read(path) {
+                Ok(bytes) => sha1_hex(&[&bytes]),
+                Err(_) => NO_HEAD.into(),
+            };
+            let own = hash(&common.join("config"));
+            let more = hash(&dir.join("config.worktree"));
+            let table = common.join("reftable/tables.list").symlink_metadata();
+            let (table, linked) = (table.is_ok(), dir != common);
+            let folder = git_kind(root) == Some(true);
+            let plain = more == NO_HEAD && !table && !linked;
+            Config {
+                hash: format!("{own} {more} {table}"),
+                here: folder.then(|| if plain { own } else { "other".into() }),
+            }
+        };
+        let commit = |(common, _): &(PathBuf, PathBuf)| {
+            let name = head.strip_prefix("ref: ").unwrap_or_default();
+            let loose = (!name.is_empty()).then(|| text(&common.join(name)));
+            let loose = loose.flatten();
+            let packed = || {
+                let refs = text(&common.join("packed-refs"))?;
+                let of = |line: &str| {
+                    let (id, at) = line.split_once(' ')?;
+                    (at == name).then(|| id.to_owned())
+                };
+                refs.lines().find_map(of)
+            };
+            Commit {
+                loose: loose.is_some(),
+                id: loose.or_else(packed).unwrap_or_else(|| NO_HEAD.into()),
+            }
+        };
         Self {
             pointer: std::fs::read_to_string(root.join(".git")).unwrap_or_default(),
-            text: text().as_deref().map_or(NO_HEAD, str::trim).into(),
+            config: (dirs.as_ref().filter(|_| wants.config)).map(config),
+            commit: (dirs.as_ref().filter(|_| wants.commit)).map(commit),
+            text: head.into(),
         }
+    }
+
+    pub fn wants(&self) -> Wants {
+        Wants {
+            config: self.config.is_some(),
+            commit: self.commit.is_some(),
+        }
+    }
+
+    /// Only that much of it.
+    pub fn of(&self, wants: Wants) -> Self {
+        Self {
+            config: self.config.clone().filter(|_| wants.config),
+            commit: self.commit.clone().filter(|_| wants.commit),
+            ..self.clone()
+        }
+    }
+}
+
+/// What the published keys have of the repository. No watch tells of a change.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeyedGit {
+    head: Head,
+    wants: Wants,
+}
+impl KeyedGit {
+    pub fn stands(&self, root: &Path) -> bool {
+        Head::read(root, self.wants) == self.head
     }
 }
 
 impl Index {
     /// Once for each `build`, whose keys all take these answers.
-    pub(in crate::keying) fn observe_git(&mut self, root: &Path) -> (Option<bool>, Head) {
+    pub(in crate::keying) fn observe_git(
+        &mut self,
+        root: &Path,
+        wants: Wants,
+    ) -> (Option<bool>, Head) {
         self.git = git_kind(root);
-        self.head = Head::read(root);
+        self.head = Head::read(root, wants);
         (self.git, self.head.clone())
     }
 
-    /// What `HEAD` says now, if a key here says something else.
-    pub(crate) fn switched(&self, root: &Path) -> Option<Head> {
-        let now = (!self.heads.is_empty()).then(|| Head::read(root));
-        now.filter(|now| *now != self.head)
+    pub(crate) fn keyed_git(&self) -> Option<KeyedGit> {
+        (!self.heads.is_empty()).then(|| KeyedGit {
+            head: self.head.of(self.wants),
+            wants: self.wants,
+        })
     }
 
-    /// For later: does `HEAD` still say what the keys here say?
-    pub(crate) fn same_branch(&self, root: &Path) -> impl Fn() -> bool + use<> {
-        let made = (!self.heads.is_empty()).then(|| (root.to_owned(), self.head.clone()));
-        move || made.iter().all(|(root, head)| Head::read(root) == *head)
+    /// What the repository says now, if a key here says something else.
+    pub(crate) fn switched(&self, root: &Path) -> Option<Head> {
+        let keyed = self.keyed_git()?;
+        let now = Head::read(root, keyed.wants);
+        (now != keyed.head).then_some(now)
+    }
+
+    /// For later: does the repository still say what the keys here say?
+    pub(crate) fn same_git(&self, root: &Path) -> impl Fn() -> bool + use<> {
+        let made = self.keyed_git().map(|keyed| (root.to_owned(), keyed));
+        move || made.iter().all(|(root, keyed)| keyed.stands(root))
     }
 
     /// `read` is what made this index, and the caller has just compared the

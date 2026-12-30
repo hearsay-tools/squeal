@@ -245,7 +245,7 @@ impl Outcomes {
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
             selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
-            selected.unmoved.git = launch.as_ref().and_then(|launch| launch.git);
+            selected.unmoved.git = launch.as_ref().and_then(|launch| launch.git.clone());
         }
         if let Some(launch) = &launch {
             flight.root.clone_from(&launch.root);

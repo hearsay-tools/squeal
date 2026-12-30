@@ -18,7 +18,12 @@ pub(in crate::keying) fn build(
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
-    let (git, head) = index.observe_git(listing.root());
+    let named = |path| names.find(path).is_some();
+    let wants = Wants {
+        config: named(GIT_CONFIG_PATH),
+        commit: named(GIT_COMMIT_PATH),
+    };
+    let (git, head) = index.observe_git(listing.root(), wants);
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
     let (mut beyond, mut boundaries) = (HashSet::new(), BTreeMap::new());

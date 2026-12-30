@@ -1,10 +1,27 @@
-//! 032-1021 beside 032-1220. What `HEAD` says is an input that no watch tells
-//! of and no list has. It is never a name that is nowhere, and keys that have
-//! it stand only as long as the branch is checked out.
-use super::super::{git_entry::link, git_look::switch};
+//! 032-1021 beside 032-1220. What `HEAD`, the config and the branch's ref file
+//! say are inputs that no watch tells of and no list has. They are never names
+//! that are nowhere, and keys that have them stand only as long as they say it.
+use super::super::{
+    git_entry::link,
+    git_look::{commit, switch},
+    scratch::git,
+};
 use super::*;
 
 const HEAD: &str = ".git/HEAD";
+const CONFIG: &str = ".git/config";
+const ALL: [&str; 3] = [HEAD, CONFIG, ".git/HEAD^{commit}"];
+
+type Moves = [(&'static str, fn(&Scratch)); 3];
+/// Each changes one of `ALL`, and no file that a watch tells of.
+const MOVES: Moves = [
+    ("checkout", |t| switch(t, "two")),
+    ("config", configure),
+    ("commit", |t| commit(t, "next")),
+];
+fn configure(t: &Scratch) {
+    git(t, &["config", "test.allowed", "no"]);
+}
 
 /// On the branch `one`, as a main checkout or a linked worktree.
 fn on_one(name: &str, linked: bool) -> Scratch {
@@ -21,10 +38,10 @@ fn tell(e: &mut WorktreeEngine, paths: &[&str]) -> bool {
     news(e, &reads)
 }
 
-/// The published key has what `HEAD` says.
-fn reader(t: &Scratch) -> (WorktreeEngine, String) {
+/// The published key has these.
+fn reader(t: &Scratch, names: &[&str]) -> (WorktreeEngine, String) {
     let (mut e, _) = started(t);
-    assert!(tell(&mut e, &[HEAD]));
+    assert!(tell(&mut e, names));
     let key = settle(&mut e, 0).key;
     (e, key)
 }
@@ -46,8 +63,9 @@ fn what_head_says_is_never_a_name_that_is_nowhere() {
         seen.looks
     };
     let file = looks(&on_one("head-file", false), &["src/one"], &[], "one");
-    let cases: [(&[&str], &[&str]); 3] = [
+    let cases: [(&[&str], &[&str]); 4] = [
         (&[HEAD], &[]),
+        (&ALL, &[]),
         (&["src/none", HEAD], &[]),
         // Who lists it looks into it.
         (&[".git"], &[".git"]),
@@ -72,29 +90,31 @@ fn what_head_says_is_never_a_name_that_is_nowhere() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_checkout_before_the_write_leaves_no_key_of_the_other_branch() {
     for linked in [false, true] {
-        let t = on_one("head-race", linked);
-        let (mut e, before) = reader(&t);
-        assert!(tell(&mut e, &["src/none"]));
-        assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
-        let stands = e.kept_absence();
-        assert!(stands());
-        switch(&t, "two");
-        assert!(!stands(), "{linked}");
-        // As the daemon does it then.
-        let (token, _) = e.pending().unwrap();
-        e.ack(token).unwrap();
-        let file = e.status().files[0].file.clone();
-        e.restore_keys(&[file], false).unwrap();
-        let seen = settle(&mut e, 0);
-        assert_eq!(seen.kept, 0);
-        assert_ne!(seen.key, before);
-        let whole = evidence(&e, &[HEAD, "src/none"], &[]);
-        assert_eq!(fresh(&t, whole), (seen.key, seen.inputs));
-        e.shutdown().unwrap();
+        for (what, change) in MOVES {
+            let t = on_one("head-race", linked);
+            let (mut e, before) = reader(&t, &ALL);
+            assert!(tell(&mut e, &["src/none"]));
+            assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
+            let stands = e.kept_absence();
+            assert!(stands());
+            change(&t);
+            assert!(!stands(), "{linked} {what}");
+            // As the daemon does it then.
+            let (token, _) = e.pending().unwrap();
+            e.ack(token).unwrap();
+            let file = e.status().files[0].file.clone();
+            e.restore_keys(&[file], false).unwrap();
+            let seen = settle(&mut e, 0);
+            assert_eq!(seen.kept, 0);
+            assert_ne!(seen.key, before);
+            let whole = evidence(&e, &[&ALL[..], &["src/none"]].concat(), &[]);
+            assert_eq!(fresh(&t, whole), (seen.key, seen.inputs));
+            e.shutdown().unwrap();
+        }
     }
 }
 
-/// Only keys that have what `HEAD` says ask for it.
+/// Only keys that have something of `.git` ask for it, and only for that.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_checkout_costs_the_other_tests_no_look() {
@@ -109,6 +129,15 @@ fn a_checkout_costs_the_other_tests_no_look() {
     assert_eq!((seen.looks, seen.kept), (0, 1));
     assert_eq!(seen.key, before);
     e.shutdown().unwrap();
+    let t = on_one("head-alone", false);
+    let (mut e, before) = reader(&t, &[HEAD]);
+    configure(&t);
+    assert!(tell(&mut e, &["src/none"]));
+    assert!(e.kept_absence()());
+    let seen = settle(&mut e, 0);
+    assert_eq!((seen.looks, seen.kept), (0, 1));
+    assert_eq!(seen.key, before);
+    e.shutdown().unwrap();
 }
 
 /// Nobody has seen the checkout yet, or the look has and the keys are to come.
@@ -116,16 +145,16 @@ fn a_checkout_costs_the_other_tests_no_look() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn news_after_a_checkout_do_not_take_the_short_way() {
     for linked in [false, true] {
-        for noticed in [false, true] {
+        for (noticed, (what, change)) in [false, true].iter().flat_map(|n| MOVES.map(|m| (*n, m))) {
             let t = on_one("head-late", linked);
-            let (mut e, one) = reader(&t);
+            let (mut e, one) = reader(&t, &ALL);
             // On the same branch they do, and the checkout is seen after it.
             assert!(tell(&mut e, &["src/none"]));
             let seen = settle(&mut e, 0);
             assert_eq!((seen.looks, seen.kept), (0, 1));
             assert_eq!(seen.key, one);
-            assert_eq!(e.keyed_head().map(|h| &**h), Some("ref: refs/heads/one"));
-            switch(&t, "two");
+            assert!(e.keyed_git().unwrap().stands(&t.0.join("repo")));
+            change(&t);
             if noticed {
                 e.reconcile();
                 until(|| {
@@ -139,12 +168,12 @@ fn news_after_a_checkout_do_not_take_the_short_way() {
                 });
             }
             assert!(tell(&mut e, &["later/none"]));
-            assert!(e.pending().is_none(), "{linked} {noticed}");
+            assert!(e.pending().is_none(), "{linked} {noticed} {what}");
             let seen = settle(&mut e, 0);
             assert_eq!(seen.kept, 0);
             assert_ne!(seen.key, one);
-            assert_eq!(e.keyed_head().map(|h| &**h), Some("ref: refs/heads/two"));
-            let whole = evidence(&e, &[HEAD, "src/none", "later/none"], &[]);
+            assert!(e.keyed_git().unwrap().stands(&t.0.join("repo")));
+            let whole = evidence(&e, &[&ALL[..], &["src/none", "later/none"]].concat(), &[]);
             assert_eq!(fresh(&t, whole), (seen.key, seen.inputs));
             e.shutdown().unwrap();
         }

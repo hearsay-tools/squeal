@@ -8,7 +8,7 @@ use crate::{
 use squeal_json::JsString;
 use squeal_keys::{
     environment::EnvironmentRecord,
-    files::{GIT_ENTRY_PATH, GIT_HEAD_PATH},
+    files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH},
     js::compare_utf16,
 };
 use squeal_store::repos::TestFileRef;
@@ -85,6 +85,10 @@ pub(super) enum ClosurePath {
     Git,
     /// What `HEAD` says, for a test that looks into `.git`.
     Head,
+    /// The repository's settings, for one that reads them there.
+    Config,
+    /// The commit of the branch, for one that reads the branch's ref file.
+    Commit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -112,8 +116,9 @@ pub struct FileKey {
     /// It says what kind of entry the worktree's `.git` is. No path id stands
     /// for that one.
     pub(crate) git: bool,
-    /// What `HEAD` says, if it is an input (032-1021). Nor for this one.
-    pub(crate) head: Option<Arc<str>>,
+    /// What it has of the repository, if `HEAD` is an input (032-1021). Nor for
+    /// this one.
+    pub(crate) head: Option<Arc<Head>>,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub created: Vec<PathId>,
@@ -130,8 +135,10 @@ impl ClosureList {
             ClosurePath::Git => 0,
             ClosurePath::Listing(None) | ClosurePath::Top => 1,
             ClosurePath::Head => 2,
-            ClosurePath::File(id) => 3 + 2 * id.slot() as usize,
-            ClosurePath::Listing(Some(id)) => 4 + 2 * id.slot() as usize,
+            ClosurePath::Config => 3,
+            ClosurePath::Commit => 4,
+            ClosurePath::File(id) => 5 + 2 * id.slot() as usize,
+            ClosurePath::Listing(Some(id)) => 6 + 2 * id.slot() as usize,
         })
     }
     /// The name of the entry at this position.
@@ -215,6 +222,8 @@ fn name(ledger: &Ledger, entry: &ClosurePath) -> io::Result<String> {
         ClosurePath::Top => super::marker(ledger, None),
         ClosurePath::Git => Ok(GIT_ENTRY_PATH.into()),
         ClosurePath::Head => Ok(GIT_HEAD_PATH.into()),
+        ClosurePath::Config => Ok(GIT_CONFIG_PATH.into()),
+        ClosurePath::Commit => Ok(GIT_COMMIT_PATH.into()),
     }
 }
 
@@ -230,7 +239,8 @@ mod first;
 mod patch;
 mod stands;
 use patch::PatchDelta;
-pub(crate) use stands::{Head, NO_HEAD};
+pub use stands::KeyedGit;
+pub(crate) use stands::{Commit, Head, NO_HEAD, Wants};
 
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
@@ -251,8 +261,9 @@ pub struct Index {
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
     head: Head,
-    /// The files whose key has what `HEAD` says.
+    /// The files whose key has what `HEAD` says, and what else these have.
     heads: Vec<u32>,
+    wants: Wants,
     /// Inputs that are known to be there, though the ledger has them absent.
     pub(super) beyond: HashSet<PathId>,
 }
@@ -276,6 +287,7 @@ impl Index {
             git: None,
             head: Head::default(),
             heads: vec![],
+            wants: Wants::default(),
             beyond: HashSet::new(),
             projects: HashMap::new(),
             runtime_notes: vec![],
@@ -302,19 +314,20 @@ impl Index {
         if entry.top.is_some() {
             self.tops.push(slot);
         }
-        if entry.head.is_some() {
+        if let Some(head) = &entry.head {
             self.heads.push(slot);
+            self.wants = self.wants.and(head.wants());
         }
         self.files.push((id, entry));
         Ok(())
     }
-    /// What `HEAD` said when these keys were made, if one of them has it.
-    pub(crate) fn head(&self) -> Option<&Arc<str>> {
-        (!self.heads.is_empty()).then_some(&self.head.text)
-    }
-    /// The files whose key has it.
-    pub(crate) fn head_readers(&self, ledger: &Ledger) -> io::Result<Vec<TestFileRef>> {
-        self.refs(ledger, self.heads.iter().copied().collect())
+    /// The files whose key has something that is not so `now`.
+    pub(crate) fn head_readers(&self, ledger: &Ledger, now: &Head) -> io::Result<Vec<TestFileRef>> {
+        let moved = |slot: &u32| {
+            let head = self.files[*slot as usize].1.head.as_ref();
+            head.is_some_and(|head| **head != now.of(head.wants()))
+        };
+        self.refs(ledger, self.heads.iter().copied().filter(moved).collect())
     }
     pub(super) fn of(&self, id: &Id) -> Option<&FileKey> {
         Some(&self.files[*self.slots.get(id)? as usize].1)

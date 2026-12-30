@@ -1,7 +1,7 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
 use crate::{keying::Growth, listing::Scratch};
-use squeal_keys::files::{GIT_ENTRY_PATH, GIT_HEAD_PATH};
+use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH};
 use std::collections::BTreeSet;
 
 /// `Write::Kept`, and the names that it rests on.
@@ -38,8 +38,8 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
     Value::Object(fields.collect())
 }
 
-/// Whoever looked into `.git` has what `HEAD` says as an input. No list has the
-/// names in there.
+/// Whoever looked into `.git` has what `HEAD` says as an input, and what else of
+/// it was read and a key can hold. No list has the names in there.
 fn with_head(row: &mut Value) {
     let Some(mut fields) = row
         .as_object()
@@ -54,7 +54,14 @@ fn with_head(row: &mut Value) {
             fields.insert(field, paths);
         }
     };
-    set("paths", &|paths| paths.push(GIT_HEAD_PATH.into()));
+    set("paths", &|paths| {
+        paths.push(GIT_HEAD_PATH.into());
+        for (field, path) in [("configs", GIT_CONFIG_PATH), ("commits", GIT_COMMIT_PATH)] {
+            if row["gitLook"].get(field).is_some() {
+                paths.push(path.into());
+            }
+        }
+    });
     set("directories", &|dirs| {
         dirs.retain(|dir| *dir != GIT_ENTRY_PATH)
     });
@@ -234,15 +241,15 @@ impl WorktreeEngine {
     }
 
     /// For the writer to ask inside the transaction, also on a retry: are the
-    /// names of `Write::Kept` still nowhere? And does `HEAD` say what it said
+    /// names of `Write::Kept` still nowhere? And does `.git` say what it said
     /// when the keys were made? No event tells of a checkout (032-1021).
     pub fn kept_absence(&self) -> impl Fn() -> bool + use<> {
         let names = self.kept.as_ref().map(|k| k.names.clone());
         let (root, format) = (self.listing.root().to_owned(), self.listing.format());
         let index = self.inventory.index.as_ref();
-        let same_branch = index.map(|i| i.same_branch(&root));
+        let same_git = index.map(|i| i.same_git(&root));
         move || {
-            if same_branch.as_ref().is_some_and(|same| !same()) {
+            if same_git.as_ref().is_some_and(|same| !same()) {
                 return false;
             }
             let disk = crate::revision::Disk::new(&root, format, || 0);
