@@ -257,9 +257,13 @@ fn orders(seed: u64, missing: bool) {
         let at = ran.take().unwrap_or_else(|| (r.below(2), r.below(8) == 0));
         if missing && at.1 && r.below(2) == 0 {
             // Then the other one takes the news with nothing else under way.
+            let stood = std::cell::Cell::new(false);
             drive(&mut trees[1 - at.0].j, |j| {
-                j.engine().control().ready && j.engine().pending().is_none()
+                let pending = j.engine().pending();
+                stood.set(stood.get() || matches!(pending, Some((_, Write::Kept(..)))));
+                j.engine().control().ready && pending.is_none()
             });
+            kept += usize::from(stood.get());
         }
         let tree = &mut trees[at.0];
         if at.1 && tree.j.engine().pending().is_none() {
