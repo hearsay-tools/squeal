@@ -66,20 +66,14 @@ jobs:
       - name: Build exact products
         shell: bash
         run: |
-          for label in b base; do
+          for label in a b; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Exact candidate lint and typecheck
-        working-directory: ${{ runner.temp }}/r1188/b
-        shell: bash
-        run: |
-          pnpm run lint > "$TMPDIR/results/lint.log" 2>&1
-          pnpm run typecheck > "$TMPDIR/results/typecheck.log" 2>&1
-      - name: Reopen populated reset store in beta255 and stable
-        run: python3 .github/probes/rollback1188.py
+      - name: Own long preparation with a valid synthetic file check
+        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from owned1188 import case;[case(label,0,harness,count=3,ended=True,large=True) for label in ['a','b'] for harness in ['claude-code','codex']]"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rollback1188-${{ matrix.os }}-${{ matrix.node }}
+          name: ownedfixed1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results

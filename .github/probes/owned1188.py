@@ -61,8 +61,9 @@ def case(label,seconds,harness,count=3,ended=True,crash=False,large=False):
   with sqlite3.connect(dbpath) as db:
    db.execute("DELETE FROM meta WHERE key='dev.upgrade.032-1108'");db.execute("INSERT OR REPLACE INTO meta VALUES('remote-machine:old','{}')")
    if large:
+    db.execute("INSERT OR IGNORE INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1000000,'file','app','x.test.cjs','synthetic',0,0)")
     # Real SQLite pages, not an in-memory or sparse store: 3 GiB of old result payload.
-    db.executemany("INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at,location_path) VALUES(?,?,'pass',0,'other',0,0,'0123456789abcdef0123456789abcdef-1',0,0,?)",((db.execute("SELECT id FROM checks WHERE kind IN ('file','test') LIMIT 1").fetchone()[0],str(900000+i),'x'*32768) for i in range(98304)))
+    db.executemany("INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at,location_path) VALUES(?,?,'pass',0,'other',0,0,'0123456789abcdef0123456789abcdef-1',0,0,?)",((1000000,str(900000+i),'x'*32768) for i in range(98304)))
    db.commit();db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
   x['bytes']=dbpath.stat().st_size
   began=time.monotonic()
