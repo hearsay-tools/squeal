@@ -608,6 +608,31 @@ fn only_a_name_that_a_guest_run_made_up_is_its_own() {
     assert!(t.own(&guest, &[seen]).is_empty());
 }
 
+/// What it wrote is on the other machine's disk. A run here that makes the same
+/// folder beside it keeps the folder as its own.
+#[test]
+fn a_guests_own_name_takes_none_from_a_run_here() {
+    let t = Tree::new("guest-beside", ".tmp/\n", &["a", "b", "src/f"]);
+    let mut here = t.launch();
+    let mut there = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    let made_up = |file: &str, dir: &str| {
+        let name = format!("{dir}/none");
+        let row = row(file, &[&name], &["src/.tmp"], &[]);
+        let mut fields = row.as_object().unwrap().clone();
+        fields.insert("temporary", array![dir]);
+        Value::Object(fields)
+    };
+    let guest = t.scratch(&there, &[made_up("a", "src/.tmp/s-1f2e3d4c")]);
+    assert_eq!(guest.files.len(), 1);
+    here.share(&guest);
+    let b = row("b", &[], &["src/.tmp"], &["src/.tmp", "src/.tmp/out"]);
+    assert_eq!(t.own(&here, &[b]), ["b src/.tmp", "b src/.tmp/out"]);
+    // Nor from another run there, which made up its own.
+    there.share(&guest);
+    let own = t.own(&there, &[made_up("b", "src/.tmp/s-5a6b7c8d")]);
+    assert_eq!(own, ["b src/.tmp/s-5a6b7c8d/none"]);
+}
+
 /// A file of the repository in such a folder is an input, whatever its name.
 #[test]
 fn a_tracked_file_in_an_ignored_folder_is_no_guests_own() {
