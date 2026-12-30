@@ -308,3 +308,50 @@ fn an_outside_writer_stops_after_five_runs() {
     );
     e.shutdown().unwrap();
 }
+
+/// 032-872. No key holds such a name, so another run at the same key is refused as
+/// well. After its three runs the file costs nothing until an edit, or until somebody
+/// asks for it: time and what git writes there start none.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_asks_for_a_name_in_git_that_no_key_holds_rests_until_an_edit() {
+    const HOUR: u64 = 3_600_000;
+    for body in [
+        "fs.readFileSync('.git/index');",
+        "fs.existsSync('.git/packed-refs');",
+        "fs.existsSync('.git');fs.existsSync('.git/packed-refs');",
+    ] {
+        println!("{body}");
+        let t = Scratch::new("git-rests");
+        let mut e = start(&t, "", &[], &[], body);
+        let mut now = rests(&mut e, 0);
+        let why = reason(&e);
+        assert!(why.contains("names in .git that no key holds"), "{why}");
+        assert!(why.ends_with("; it runs again after an edit, or when you ask"));
+        let runs = |e: &WorktreeEngine| e.handover().queued.len();
+        let owed = runs(&e);
+        for wait in [31_000, HOUR, 2 * HOUR, 30 * HOUR] {
+            now += wait;
+            quiet(&mut e, now);
+        }
+        scratch::git(&t, &["pack-refs", "--all"]);
+        scratch::git(&t, &["update-index", "--index-version=4"]);
+        e.reconcile();
+        now += HOUR;
+        quiet(&mut e, now);
+        assert_eq!(runs(&e), owed);
+        // An edit is one more run, and then it rests again.
+        scratch::spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
+        e.reconcile();
+        now += HOLD;
+        assert!(refused(&mut e, now));
+        now += 30 * HOUR;
+        quiet(&mut e, now);
+        // Nothing in there is read any more: it is saved.
+        scratch::spec(&t, "a.test.mjs", "");
+        e.reconcile();
+        now += HOLD;
+        assert_eq!(result(&mut e, now).files[0].decision, Decision::Accepted);
+        e.shutdown().unwrap();
+    }
+}

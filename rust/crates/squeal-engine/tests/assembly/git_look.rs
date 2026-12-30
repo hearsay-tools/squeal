@@ -18,6 +18,8 @@ const TOOL: &str = "const text=p=>{try{return fs.readFileSync('.git/'+p,'utf8').
 fs.statSync('.git');text('config');for(const p of ['commondir','config.worktree','reftable/tables.list'])fs.existsSync('.git/'+p);\
 const head=text('HEAD');if(head.startsWith('ref: '))text(head.slice(5));";
 const READ_HEAD: &str = "fs.existsSync('.git');try{fs.readFileSync('.git/HEAD')}catch{}";
+/// The same without a question for `.git` itself (032-872).
+const ONLY_HEAD: &str = "try{fs.readFileSync('.git/HEAD')}catch{}";
 
 pub(super) fn switch(t: &Scratch, branch: &str) {
     git(
@@ -54,6 +56,7 @@ fn a_pass_holds_for_the_branch_that_was_checked_out() {
         "fs.realpathSync('.git');",
         "try{fs.readFileSync('.git','utf8')}catch{}",
         READ_HEAD,
+        ONLY_HEAD,
         WALK_UP,
     ] {
         for linked in [false, true] {
@@ -113,6 +116,13 @@ fn the_settings_and_the_commit_are_inputs_of_who_reads_them() {
             false,
         ),
         (commit_file, false, true),
+        (ONLY_HEAD, false, false),
+        ("fs.readFileSync('.git/config');", true, false),
+        (
+            "try{fs.readFileSync('.git/refs/heads/one')}catch{}",
+            false,
+            true,
+        ),
         (TOOL, true, true),
     ] {
         println!("{body}");
@@ -219,30 +229,47 @@ fn a_look_that_no_key_holds_saves_nothing_and_is_named() {
 }
 const NOT_HELD: &str = "3 runs in a row looked at names in .git that no key holds";
 
-/// Who asks only for a name below `.git` was always saved, by a key that says
-/// nothing of it. That stays so: a test that is never saved runs again and again.
+/// 032-872. A name below `.git` is a look into it, also of a test that never asks for
+/// `.git` itself: its key said nothing of it, and the pass stayed.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_test_that_does_not_ask_for_git_itself_is_saved_as_ever() {
-    for body in [
-        "fs.readFileSync('.git/index');",
-        "fs.readFileSync('.git/HEAD');",
-        "fs.existsSync('.git/packed-refs');fs.readdirSync('.git/refs');",
+fn a_test_that_asks_only_for_other_names_in_git_is_not_saved() {
+    for (body, look) in [
+        ("fs.readFileSync('.git/index');", "readFileSync .git/index"),
+        (
+            "fs.existsSync('.git/packed-refs');",
+            "existsSync .git/packed-refs",
+        ),
+        (
+            "execFileSync('/bin/cat',['.git/HEAD']);",
+            "a command with .git/HEAD",
+        ),
     ] {
         println!("{body}");
-        let (t, mut e) = with_git("git-below", false, body);
-        assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
-        assert!(e.keyed_git().is_none());
-        switch(&t, "two");
-        git(&t, &["config", "test.allowed", "no"]);
-        stays(&mut e);
+        let (_t, mut e) = with_git("git-below", false, body);
+        gives_up(&mut e, &format!("{NOT_HELD} ({look}"));
         e.shutdown().unwrap();
         // A machine gets no index.
         let body = &format!("try{{{body}}}catch{{}}");
         let (_t, mut e) = on_machine("git-there-below", false, ONE, body);
-        assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+        for _ in 0..3 {
+            assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+        }
         e.shutdown().unwrap();
     }
+}
+
+/// As `rsync --exclude .git`: a program that gets the name may never look.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_command_with_git_alone_is_saved_as_ever() {
+    let (t, mut e) = with_git("git-named", false, "execFileSync('/bin/echo',['.git']);");
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    assert!(e.keyed_git().is_none());
+    switch(&t, "two");
+    git(&t, &["config", "test.allowed", "no"]);
+    stays(&mut e);
+    e.shutdown().unwrap();
 }
 
 /// `git pack-refs` makes a name in `.git`, and the branch stays. The pass from
@@ -369,7 +396,7 @@ const ONE: &str = "ref: refs/heads/one\n";
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_run_on_a_machine_with_the_same_branch_is_saved() {
-    for body in [WALK_UP, READ_HEAD, "fs.realpathSync('.git');"] {
+    for body in [WALK_UP, READ_HEAD, ONLY_HEAD, "fs.realpathSync('.git');"] {
         for linked in [true, false] {
             println!("{linked} {body}");
             let (_t, mut e) = on_machine("git-there", linked, ONE, body);

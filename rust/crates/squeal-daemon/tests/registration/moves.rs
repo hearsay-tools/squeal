@@ -178,14 +178,11 @@ fn a_move_that_the_reflog_does_not_explain_waits() {
     bed.ends();
 }
 
-/// 032-1021: another branch at the same commit changes no file and no commit.
-/// The hook alone tells the engine, and only a test that read `HEAD` runs.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
-    let looks = "import {it} from 'vitest';import fs from 'node:fs';\
-        it('works',()=>{fs.existsSync('.git');fs.readFileSync('.git/HEAD','utf8')});";
-    let repo = Repo::init(|root| {
+const OTHER: &str = "import {it} from 'vitest';it('works',()=>{});";
+
+/// With Vitest, and with these files beside the policy.
+fn vitest(files: &[(&str, &str)]) -> Repo {
+    Repo::init(|root| {
         fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
         fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
         fs::create_dir(root.join("node_modules")).unwrap();
@@ -196,10 +193,20 @@ fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
         .unwrap();
         let policy = r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"lint":{"enabled":false}}"#;
         fs::write(root.join("squeal.config.json"), policy).unwrap();
-        fs::write(root.join("looks.test.mjs"), looks).unwrap();
-        let other = "import {it} from 'vitest';it('works',()=>{});";
-        fs::write(root.join("other.test.mjs"), other).unwrap();
-    });
+        for (name, text) in files {
+            fs::write(root.join(name), text).unwrap();
+        }
+    })
+}
+
+/// 032-1021: another branch at the same commit changes no file and no commit.
+/// The hook alone tells the engine, and only a test that read `HEAD` runs.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
+    let looks = "import {it} from 'vitest';import fs from 'node:fs';\
+        it('works',()=>{fs.existsSync('.git');fs.readFileSync('.git/HEAD','utf8')});";
+    let repo = vitest(&[("looks.test.mjs", looks), ("other.test.mjs", OTHER)]);
     let saved = |file: &str| -> i64 {
         let sql = "SELECT count(DISTINCT r.key) FROM results r JOIN checks c ON c.id=r.check_id
             WHERE c.test_path=?1 AND c.kind='test' AND r.outcome='pass'";
@@ -227,5 +234,80 @@ fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
     std::thread::sleep(Duration::from_secs(1));
     wait(rests);
     assert_eq!((runs(), saved("looks.test.mjs")), (before, 2));
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// 032-872: neither test asks for `.git` itself. Its pass is of the branch and of the
+/// settings that it read, also when a file that it imports is as it was before.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_that_reads_only_a_name_below_git_keeps_no_old_pass() {
+    let reads = |name: &str, bad: &str| {
+        format!(
+            "import {{it}} from 'vitest';import fs from 'node:fs';import './both.mjs';\
+             it('works',()=>{{if(fs.readFileSync('.git/{name}','utf8').includes('{bad}'))throw Error('{bad}')}});"
+        )
+    };
+    let (branch, setting) = (reads("HEAD", "another"), reads("config", "red"));
+    let repo = vitest(&[
+        ("both.mjs", "export default 0;"),
+        ("branch.test.mjs", &branch),
+        ("setting.test.mjs", &setting),
+        ("other.test.mjs", OTHER),
+    ]);
+    let root = &repo.root;
+    git(root, &["config", "test.mode", "blue"]);
+    // The key now, and what is known at it.
+    let now = |file: &str| -> Option<(String, String)> {
+        let sql = "SELECT k.key,s.outcome FROM test_file_keys k
+            JOIN checks c ON c.project=k.project AND c.test_path=k.path AND c.kind='test'
+            JOIN known_states s ON s.check_id=c.id AND s.worktree_id=k.worktree_id
+            WHERE k.path=?1 AND s.validity='current'";
+        repo.read(|tx| {
+            tx.query_row(sql, [file], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()
+        })
+    };
+    let pool = owners(&repo);
+    let h = pool.start(settings(root)).unwrap();
+    let reaches = |file: &str, outcome: &str, not: &str| -> String {
+        let mut key = String::new();
+        wait(|| {
+            let rests = h.last().is_ok_and(|o| o.ready && !o.running);
+            let Some((at, said)) = now(file).filter(|_| rests) else {
+                return false;
+            };
+            key = at;
+            key != not && said == outcome
+        });
+        key
+    };
+    let files = ["branch.test.mjs", "setting.test.mjs", "other.test.mjs"];
+    let [one, blue, other] = files.map(|file| reaches(file, "pass", ""));
+
+    git(root, &["checkout", "-qb", "another"]);
+    h.sync_on_head_move(end());
+    let another = reaches(files[0], "fail", &one);
+    git(root, &["config", "test.mode", "red"]);
+    h.sync_on_head_move(end());
+    let red = reaches(files[1], "fail", &blue);
+    // Neither was news for who reads none of it.
+    assert_eq!(reaches(files[2], "pass", ""), other);
+
+    // The shared import changes, and is as before again: the passes of before
+    // are of another branch and of other settings.
+    for (text, back) in [("export default 1;", false), ("export default 0;", true)] {
+        fs::write(root.join("both.mjs"), text).unwrap();
+        h.refresh(false, end()).unwrap();
+        for (file, last) in [(files[0], &another), (files[1], &red)] {
+            let key = reaches(file, "fail", if back { "" } else { last });
+            assert!(!back || key == *last, "{file}");
+        }
+    }
+    git(root, &["checkout", "-q", "-"]);
+    git(root, &["config", "test.mode", "blue"]);
+    h.sync_on_head_move(end());
+    assert_eq!(reaches(files[0], "pass", &another), one);
+    assert_eq!(reaches(files[1], "pass", &red), blue);
     assert!(!h.retire(end()).unwrap().failed);
 }

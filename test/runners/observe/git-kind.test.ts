@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { WorktreePaths } from "../../../src/core/fs/worktree-paths.js";
+import type { AbsolutePath, RelativePath } from "../../../src/core/types/common.js";
+import { observedInputs } from "../../../src/runners/observe/inputs.js";
+import { recordedFile } from "../../../src/runners/observe/read.js";
 import { observe } from "./helpers.js";
 
 /*
@@ -63,10 +67,44 @@ describe("observedInputs: `.git` (032-787)", { timeout: 60_000 }, () => {
     expect(row).not.toHaveProperty("gitKind");
   });
 
-  it("a run that names only something below it reports nothing of it", () => {
-    const row = rowOf('fs.readFileSync(".git/HEAD");', "folder");
-    expect(row?.paths).not.toContain(".git");
-    expect(row).not.toHaveProperty("gitKind");
+  it.each([
+    ['fs.readFileSync(".git/HEAD");', {}],
+    ['fs.existsSync(".git/config");', { configs: ["none"] }],
+    ['fs.existsSync(".git/index");', { unheld: ["existsSync .git/index"] }],
+    ['execFileSync("cat", [".git/HEAD"]);', { unheld: ["a command with .git/HEAD"] }],
+  ])(
+    "a run that names only something below it says what it looked at (032-872): %s",
+    (body, said) => {
+      const row = rowOf(body, "folder");
+      expect(row?.paths).not.toContain(".git");
+      expect(row).not.toHaveProperty("gitKind");
+      expect(row?.gitLook).toEqual({ looks: row?.gitLook?.looks, heads: [HEAD.trim()], ...said });
+    },
+  );
+
+  it("a look below it is told also when the run read nothing else (032-872)", () => {
+    const root = "/w" as AbsolutePath;
+    const recorded = new Map();
+    const entry = recordedFile(recorded, "/w/a.test.ts" as AbsolutePath);
+    const testFile = { project: "p", path: "a.test.ts" as RelativePath };
+    const rows = () => observedInputs(recorded, [testFile], new WorktreePaths(root));
+    expect(rows()).toEqual([]);
+    entry.used.add("/w/.git" as AbsolutePath);
+    entry.looks.add("readFileSync .git/HEAD");
+    entry.heads.add("ref: refs/heads/main");
+    expect(rows()).toEqual([
+      {
+        testFile,
+        paths: [],
+        directories: [],
+        gitLook: { looks: ["readFileSync .git/HEAD"], heads: ["ref: refs/heads/main", "none"] },
+      },
+    ]);
+  });
+
+  it("a command that has only `.git` itself as an argument tells nothing of it", () => {
+    const row = rowOf('fs.readFileSync("main.mjs"); execFileSync("echo", [".git"]);', "folder");
+    expect(row?.paths).toContain("main.mjs");
     expect(row).not.toHaveProperty("gitLook");
   });
 
