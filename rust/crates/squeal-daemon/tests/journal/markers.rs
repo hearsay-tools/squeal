@@ -178,3 +178,107 @@ fn restart_on_either_side_of_the_revision_cannot_reuse_marker_proof() {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+enum Late {
+    Imports,
+    Exports,
+    Lock,
+    PnpmLayout,
+    Tsconfig,
+    Head,
+    NearerManifest,
+}
+
+fn late(change: Late) {
+    let repo = Repo::live(PASS, true);
+    let root = &repo.root;
+    let write = |path: &str, value: &str| fs::write(root.join(path), value).unwrap();
+    let manifest =
+        r##"{"name":"self","imports":{"#v":"./good.cjs"},"exports":{"./v":"./good.cjs"}}"##;
+    if matches!(change, Late::PnpmLayout) {
+        fs::create_dir(root.join("node_modules/.pnpm")).unwrap();
+        write("node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\nimporters:\n  .: {}\n");
+        write("node_modules/.modules.yaml", r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#);
+    }
+    write("package.json", manifest);
+    write("package-lock.json", r#"{"lockfileVersion":3}"#);
+    write("tsconfig.json", "{}");
+    write("good.cjs", "module.exports = 1;");
+    write("bad.cjs", "throw Error('wrong package');");
+    fs::create_dir(root.join("sub")).unwrap();
+    let specifier = if matches!(change, Late::Exports) {
+        "self/v"
+    } else {
+        "#v"
+    };
+    for i in 1..8 {
+        write(
+            &format!("sub/{i}.test.mjs"),
+            &format!("import 'node:module'; import '{specifier}'; {PASS}"),
+        );
+    }
+    let mut j = repo.start("owner");
+    drive(&mut j, |j| {
+        j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
+    });
+    let before = keys(&j);
+    assert_eq!(before.len(), 8);
+    write("x.test.mjs", &format!("{PASS}// edit"));
+    assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    assert_eq!(j.engine().pending_withdrawal().unwrap().len(), 1);
+    match change {
+        Late::Imports => write("package.json", &manifest.replacen("good", "bad", 1)),
+        Late::Exports => write("package.json", &manifest.replace(r#""./v":"./good"#, r#""./v":"./bad"#)),
+        Late::PnpmLayout => write("node_modules/.modules.yaml", "{}"),
+        Late::Lock => write("package-lock.json", r#"{"lockfileVersion":2}"#),
+        Late::Tsconfig => write("tsconfig.json", r#"{"compilerOptions":{"baseUrl":"."}}"#),
+        Late::Head => {
+            crate::common::git(
+                root,
+                &[
+                    "-c",
+                    "user.name=T",
+                    "-c",
+                    "user.email=t@example.org",
+                    "commit",
+                    "-qm",
+                    "next",
+                    "--allow-empty",
+                ],
+            );
+        }
+        Late::NearerManifest => write("sub/package.json", r##"{"imports":{"#v":"./bad.cjs"}}"##),
+    }
+    commit(&mut j);
+    let count: i64 =
+        repo.read(|tx| tx.query_row("SELECT count(key) FROM test_file_keys", [], |r| r.get(0)));
+    assert_eq!(count, 0, "{change:?}");
+    j.retire().unwrap();
+    if matches!(change, Late::Imports | Late::Exports | Late::NearerManifest) {
+        let mut cold = repo.start("cold");
+        ready(&mut cold);
+        assert_ne!(before["sub/1.test.mjs"], keys(&cold)["sub/1.test.mjs"]);
+        cold.retire().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn manifest_after_confirmation_must_not_keep_old_keys() {
+    late(Late::Imports);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn exports_after_confirmation_must_not_keep_old_keys() {
+    late(Late::Exports);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn shared_inputs_after_confirmation_must_not_keep_old_keys() {
+    for change in [Late::Lock, Late::PnpmLayout, Late::Tsconfig, Late::Head, Late::NearerManifest] {
+        late(change);
+    }
+}
