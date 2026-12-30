@@ -205,6 +205,13 @@ impl Host {
         } else {
             common_of(path)?
         };
+        // Another installation's daemon holds nothing up here, wherever its
+        // clone is now.
+        if let Some(common) = &known
+            && !self.in_scope(common, &self.endpoint(Kind::Native, common))
+        {
+            return Ok(None);
+        }
         let place = || self.place(row.pid, Kind::Native, path, known.as_deref());
         let Some(now) = place()? else {
             if prefix.is_some() {

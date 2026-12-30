@@ -260,7 +260,11 @@ fn stable_switch(installer: bool) {
         Repo { home, root }
     });
     for repo in [&linked[0], &linked[1], &kept, &gone] {
-        ok(repo.ts().arg("start"));
+        // The bundle that has its file watcher in CI on macOS.
+        ok(repo
+            .cmd("node")
+            .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"))
+            .arg("start"));
     }
     let check = || {
         let mut cmd = isolated(home, BIN);
