@@ -134,7 +134,7 @@ pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
     pub(super) key: String,
-    pub(super) inputs: Vec<PathId>,
+    pub(super) inputs: Arc<[PathId]>,
     facts: Facts,
     pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
@@ -300,7 +300,7 @@ impl Selection {
     }
 
     /// Judge the run as one of the key of `now`. Returns what it was before.
-    pub(super) fn grow(&mut self, now: &Current) -> (Vec<PathId>, Listings) {
+    pub(super) fn grow(&mut self, now: &Current) -> (Arc<[PathId]>, Listings) {
         let listings = Listings {
             epoch: self.listings.epoch,
             unmoved: self.listings.unmoved,
@@ -316,12 +316,16 @@ impl Selection {
     }
 
     /// All regular and absent file inputs of the key, including the test.
-    pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
+    pub fn new(
+        file: TestFileRef,
+        key: impl Into<String>,
+        inputs: impl Into<Arc<[PathId]>>,
+    ) -> Self {
         Self {
             file,
             allow_empty: true,
             key: key.into(),
-            inputs,
+            inputs: inputs.into(),
             facts: None,
             runtime: Runtime::default(),
             remote: None,
@@ -367,7 +371,7 @@ pub struct Current {
     pub(super) unmade: Vec<PathId>,
     pub(super) guest: bool,
     pub(super) key: String,
-    pub(super) inputs: Vec<PathId>,
+    pub(super) inputs: Arc<[PathId]>,
     facts: Facts,
     pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
@@ -386,7 +390,7 @@ impl Current {
             unmade: vec![],
             guest: false,
             key: key.into(),
-            inputs: vec![],
+            inputs: Arc::default(),
             facts: None,
             runtime: Runtime::default(),
             remote: None,
