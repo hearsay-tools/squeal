@@ -25,7 +25,12 @@ async function fixture(name,opts={}){
  const dir=path.join(base,randomUUID()),repo=path.join(dir,'repo'), home=path.join(dir,'home');fs.mkdirSync(repo,{recursive:true});fs.mkdirSync(home,{recursive:true});
  const env={...process.env,HOME:home,XDG_CONFIG_HOME:path.join(home,'config'),XDG_STATE_HOME:path.join(home,'state'),XDG_CACHE_HOME:path.join(home,'cache'),XDG_RUNTIME_DIR:path.join(dir,'runtime'),TMPDIR:path.join(dir,'tmp'),PATH:`${sshd.bin}:${process.env.PATH}`,SQUEAL_RUNNER_HOST:bundle};
  for(const k of Object.keys(env))if(/^(HSQ_|CLAUDE|CODEX|PI_SESSION|OPENCODE_SESSION|ANTIGRAVITY|SQUEAL_DAEMON_CHILD)/.test(k))delete env[k];
- const sshPids=path.join(dir,'ssh-pids');if(opts.dropSsh){const bin=path.join(dir,'bin');fs.mkdirSync(bin);write(path.join(bin,'ssh'),`#!/bin/sh\nprintf '%s\\n' \"$$\" >> ${JSON.stringify(sshPids)}\nexec ${JSON.stringify(path.join(sshd.bin,'ssh'))} \"$@\"\n`);fs.chmodSync(path.join(bin,'ssh'),0o755);env.PATH=bin+':'+env.PATH;}
+ const sshPids=path.join(dir,'ssh-pids');
+ if(opts.dropSsh){
+  const bin=path.join(dir,'bin');fs.mkdirSync(bin);
+  write(path.join(bin,'ssh'),`#!/bin/sh\nprintf '%s\\n' "$$" >> ${JSON.stringify(sshPids)}\nexec ${JSON.stringify(path.join(sshd.bin,'ssh'))} "$@"\n`);
+  fs.chmodSync(path.join(bin,'ssh'),0o755);env.PATH=bin+':'+env.PATH;
+ }
  const dropSSH=()=>{let killed=0;for(const raw of new Set(fs.existsSync(sshPids)?fs.readFileSync(sshPids,'utf8').trim().split(/\s+/):[])){const pid=Number(raw);if(!pid)continue;try{const argv=fs.readFileSync('/proc/'+pid+'/cmdline','utf8');if(argv.includes(sshd.key)){process.kill(pid,'SIGTERM');killed++;}}catch{}}return killed;};
  for(const p of [env.XDG_RUNTIME_DIR,env.TMPDIR])fs.mkdirSync(p,{recursive:true,mode:0o700});
  const ignored=opts.ignore===false?'node_modules/\n': 'node_modules/\noutput/\n';
