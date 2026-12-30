@@ -170,7 +170,7 @@ fn a_daemon_that_waits_for_a_store_leaves_a_deleted_clone() {
     let r = stopped();
     let writing = Writing::to(&r, "store.sqlite");
     let (start, lock) = waiting(&r);
-    fs::remove_dir_all(&r.root).unwrap();
+    gone::deleted(&r);
     ends(&lock);
     assert!(!start.wait_with_output().unwrap().status.success());
     assert!(!r.root.exists(), "it wrote into the deleted clone");
