@@ -1,0 +1,128 @@
+[
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 39,
+    "title": "tests/auth/login.test.ts",
+    "literal": true,
+    "ordinal": 1
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 59,
+    "title": "[expression: `tests/f${i}.test.ts`]",
+    "literal": false,
+    "ordinal": 2
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 77,
+    "title": "tests/auth/logout.test.ts",
+    "literal": true,
+    "ordinal": 3
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 105,
+    "title": "formatDelta > tests/b.test.ts",
+    "literal": true,
+    "ordinal": 6
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 119,
+    "title": "formatDelta > tests/a.test.ts",
+    "literal": true,
+    "ordinal": 8
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 225,
+    "title": "formatDelta > [expression: path]",
+    "literal": false,
+    "ordinal": 15
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 305,
+    "title": "formatDelta > [expression: `tests/f${i}.test.ts`]",
+    "literal": false,
+    "ordinal": 20
+  },
+  {
+    "file": "test/delivery/format.test.ts",
+    "line": 331,
+    "title": "formatDelta > tests/a.test.ts",
+    "literal": true,
+    "ordinal": 22
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 68,
+    "title": "[expression: path]",
+    "literal": false,
+    "ordinal": 1
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 68,
+    "title": "[expression: path]",
+    "literal": false,
+    "ordinal": 2
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 68,
+    "title": "[expression: path]",
+    "literal": false,
+    "ordinal": 3
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 76,
+    "title": "split counts in deliveries (spec 005 D1, review wave 3 B1) > tests/a.test.ts",
+    "literal": true,
+    "ordinal": 5
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 88,
+    "title": "split counts in deliveries (spec 005 D1, review wave 3 B1) > tests/x.test.ts",
+    "literal": true,
+    "ordinal": 7
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 112,
+    "title": "split counts in deliveries (spec 005 D1, review wave 3 B1) > tests/u.test.ts",
+    "literal": true,
+    "ordinal": 10
+  },
+  {
+    "file": "test/delivery/split-counts.test.ts",
+    "line": 114,
+    "title": "split counts in deliveries (spec 005 D1, review wave 3 B1) > tests/v.test.ts",
+    "literal": true,
+    "ordinal": 11
+  },
+  {
+    "file": "test/status/focused.test.ts",
+    "line": 91,
+    "title": "status shows a focused run while it applies (011 C6, row 011-146) > [expression: OTHER]",
+    "literal": false,
+    "ordinal": 4
+  },
+  {
+    "file": "test/status/why-focused.test.ts",
+    "line": 67,
+    "title": "why names a focused run of the check (011 C6, row 011-146) > [expression: PARITY]",
+    "literal": false,
+    "ordinal": 3
+  },
+  {
+    "file": "test/status/why-focused.test.ts",
+    "line": 109,
+    "title": "why finds a check first seen in a focused run (011 C6, review 0.1.286 B3) > [expression: PARITY]",
+    "literal": false,
+    "ordinal": 6
+  }
+]
