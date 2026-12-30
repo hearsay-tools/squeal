@@ -73,13 +73,13 @@ jobs:
 
         python3 -u bins/probes/logical.py
 
+        cp -a "$RUNNER_TEMP/logical" bins/logical
+
         '
     - uses: actions/upload-artifact@v4
       with:
         name: independent-binaries
-        path: 'bins
-
-          ${{ runner.temp }}/logical'
+        path: bins
         retention-days: 7
     timeout-minutes: 30
   cases:
