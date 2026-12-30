@@ -16,6 +16,7 @@ jobs:
           - {route: stable-claude, version: '0.2.0'}
         include:
           - {route: claude, version: '0.1.813', rollback: shell}
+          - {route: claude, version: '0.1.813', rollback: reinstall}
           - {route: claude, version: '0.1.813', rollback: forward, beta: 217}
           - {route: claude, version: '0.1.813', rollback: forward, beta: 240}
           - {route: claude, version: '0.1.813', rollback: forward, beta: 255}
@@ -239,6 +240,13 @@ jobs:
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
             case "$ROLLBACK" in
               shell) check sh "$src/beta/install.sh" --rollback --yes ;;
+              reinstall)
+                echo TEST-OLD-INSTALLER
+                check sh "$src/beta/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle-255" --yes
+                echo TEST-NEW-INSTALLER
+                check sh "$src/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle-255" --yes
+                check squeal --version
+                check sh "$src/install.sh" --rollback --yes ;;
               forward)
                 cp -p "$entry/bin/squeal" "$w/clean"
                 echo 'echo custom' >> "$entry/bin/squeal"
@@ -251,9 +259,12 @@ jobs:
                 check squeal --version
                 check "$entry/bin/squeal" --version
                 check "$src/plugins/claude-code/bin/squeal" --version
+                mkdir "$w/forward"; cd "$w/forward"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
+                git add .; git commit -qm forward
                 hook claude SessionStart forward
                 sleep 2
                 snap forward
+                check squeal status --wait 10000 a.test.mjs
                 check squeal ps --repo
                 check squeal stop
                 check squeal update --rollback --yes ;;
@@ -261,10 +272,12 @@ jobs:
             esac
             check squeal --version
             snap rollback
+            mkdir "$w/rollback"; cd "$w/rollback"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
+            git add .; git commit -qm rollback
             hook claude SessionStart rollback
             sleep 2; snap rollback-hook
             check "$entry/bin/squeal" --version
-            check squeal start
+            check squeal status --wait 10000 a.test.mjs
             check squeal ps --repo
             check squeal stop
           fi

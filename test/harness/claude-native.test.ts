@@ -36,6 +36,7 @@ function fixture() {
     exe,
     `#!/bin/sh
 if [ "$1" = --version ]; then echo ${version}; exit; fi
+[ -z "\${SQUEAL_OWN_COMPILE_CACHE-}" ] || exit 78
 printf 'native <%s>\\n' "$@"
 cat
 exit "\${NATIVE_EXIT:-0}"
