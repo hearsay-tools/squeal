@@ -94,6 +94,18 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
         self
     }
 
+    pub(crate) fn small_source(&self, path: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        self.at(path, |dir, name| {
+            let file = File::from(openat(dir, name, READ, Mode::empty())?);
+            if !file.metadata()?.is_file() {
+                return Ok(None);
+            }
+            let mut bytes = vec![];
+            file.take(65537).read_to_end(&mut bytes)?;
+            Ok((bytes.len() <= 65536).then_some(bytes))
+        })
+    }
+
     fn at<T>(
         &self,
         name: &[u8],

@@ -107,9 +107,8 @@ impl WorktreeEngine {
         let index = self.inventory.index.as_ref()?;
         let impact = batch.impact.as_ref()?;
         if !batch.environment_confirmed
-            || !self.can_confirm_refresh()
             || !self.hosts.iter().all(Host::healthy)
-            || !index.fresh(&self.ledger)
+            || !self.can_withdraw(index, &batch.pass)
             || self.tentative_inventory()
             || self.inventory.partial
             || self.restart
@@ -135,6 +134,7 @@ impl WorktreeEngine {
         let limit = self.inventory.len() / 4;
         let mut lazy = Lazy::default();
         let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
+        files.extend(self.burst.withdrawn().cloned());
         for (id, _, key) in self.inventory.rows() {
             if key.globs
                 || !key.unmade.is_empty()
@@ -220,12 +220,27 @@ impl WorktreeEngine {
         token: u64,
         retained: Vec<(TestFileRef, Option<Known>)>,
     ) -> io::Result<()> {
+        self.ack_journal(token, retained, None)
+    }
+    /// `withdrawn` is the subset actually withdrawn in the revision transaction.
+    pub fn ack_journal(
+        &mut self,
+        token: u64,
+        retained: Vec<(TestFileRef, Option<Known>)>,
+        withdrawn: Option<Vec<TestFileRef>>,
+    ) -> io::Result<()> {
+        self.burst.end();
         if token != self.token || self.pending().is_none() {
             return Err(io::Error::other("no matching writer submission"));
         }
         self.check_project_nodes();
         if let Some(batch) = self.pass.take() {
-            return self.accept_pass(batch);
+            let next = withdrawn
+                .filter(|_| self.state == State::Dirty || self.state == State::Ready)
+                .filter(|_| self.imports_stand(batch.pass.revision()));
+            self.accept_pass(batch)?;
+            self.burst.accept(self.ledger.epoch(), next);
+            return Ok(());
         }
         if let Some(mut next) = self.publishing.take() {
             for (file, kept) in retained {
@@ -359,12 +374,11 @@ impl WorktreeEngine {
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
         if check.pass.revision().number().is_some()
-            && self.can_confirm_refresh()
             && self
                 .inventory
                 .index
                 .as_ref()
-                .is_some_and(|i| i.fresh(&self.ledger))
+                .is_some_and(|i| self.can_withdraw(i, &check.pass))
         {
             // `pending_withdrawal` compares the packages, later than here and
             // for each file.
@@ -503,6 +517,7 @@ impl WorktreeEngine {
     }
     // A withdrawn key can be republished unchanged, even without a numbered revision.
     pub(super) fn note_withdrawal(&mut self) -> io::Result<()> {
+        self.burst.end();
         self.withdrawals = self
             .withdrawals
             .checked_add(1)

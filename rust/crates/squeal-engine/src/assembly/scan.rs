@@ -425,6 +425,7 @@ impl Scan {
                             return Ok(Poll::Progressed);
                         }
                         self.moved |= cache.moved;
+                        cache.owner = None;
                         let known = std::mem::take(&mut cache.files);
                         if std::mem::take(&mut self.listed) {
                             self.moved |= self.files != known;
