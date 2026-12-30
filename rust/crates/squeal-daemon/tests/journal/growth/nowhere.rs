@@ -72,7 +72,7 @@ fn a_name_that_is_nowhere_here_costs_no_listing_and_no_run() {
     // After a restart it still looks for the names, those of the past too.
     idle.j.retire().unwrap();
     fs::create_dir(peer.join("none1")).unwrap();
-    fs::write(peer.join("none1/file"), "now").unwrap();
+    fs::write(peer.join("none1/file.mjs"), "export default 1;").unwrap();
     idle.j = repo.at(&peer, "again");
     producer.j.retire().unwrap();
     settled(idle, &keys, "once more");
@@ -89,7 +89,7 @@ fn a_name_that_comes_later_takes_the_key() {
     kept(&mut idle);
     commit(&mut idle.j);
     fs::create_dir(peer.join("none1")).unwrap();
-    assert_eq!(idle.edit("none1/file", "now"), ["x.test.mjs"]);
+    assert_eq!(idle.edit("none1/file.mjs", "export default 1;"), ["x.test.mjs"]);
     producer.j.retire().unwrap();
     settled(idle, &keys, "again");
 }
@@ -109,7 +109,7 @@ fn a_key_that_does_not_stand_any_more_is_not_written() {
         match come {
             "name" => {
                 fs::create_dir(peer.join("none1")).unwrap();
-                fs::write(peer.join("none1/file"), "now").unwrap();
+                fs::write(peer.join("none1/file.mjs"), "export default 1;").unwrap();
             }
             "news" => {
                 producer.edit("x.test.mjs", &reads(1));

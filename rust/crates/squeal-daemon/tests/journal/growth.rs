@@ -28,12 +28,12 @@ test('loads', async () => {{ await eval(load); }});"
     )
 }
 
-/// It only asks if there is a `none<n>/file`.
+/// It loads `none<n>/file.mjs`, and passes without it.
 fn asks(n: usize) -> String {
     format!(
         "import test from 'node:test';
-import fs from 'node:fs';
-test('asks', () => {{ fs.existsSync('none{n}/file'); }});"
+const load = 'imp' + 'ort(\"./none' + {n} + '/file.mjs\")';
+test('asks', async () => {{ await eval(load).catch(() => 0); }});"
     )
 }
 
@@ -262,7 +262,7 @@ fn orders(seed: u64, missing: bool) {
                     format!("m{}.cjs", r.below(4)),
                     format!("module.exports = {edits};"),
                 ),
-                1 if missing => (format!("none{}/file", r.below(6)), format!("{edits}")),
+                1 if missing => (format!("none{}/file.mjs", r.below(6)), format!("{edits}")),
                 _ => {
                     let name = r.of(&["x.test.mjs", "1.test.mjs", "2.test.mjs"]);
                     let text = match missing && r.below(4) != 0 {
@@ -319,7 +319,10 @@ fn orders(seed: u64, missing: bool) {
     let (own, other) = (trees.next().unwrap(), trees.next().unwrap());
     // Each has all news of the other, and then says what a restart does.
     for (mut tree, name) in [(own, "own again"), (other, "other again")] {
-        tree.rested();
+        // The clock of `rested`.
+        drive_at(&mut tree.j, 2_000_000, |j| {
+            j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
+        });
         let keys = tree.keys();
         tree.j.retire().unwrap();
         tree.j = repo.at(tree.root, name);
