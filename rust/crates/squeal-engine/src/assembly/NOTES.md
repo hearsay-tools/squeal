@@ -533,16 +533,42 @@ a project with 1,000 test files every fifth edit, some 10 seconds.
   walks of a part know how many had come when they were read (`Age`). A listing
   tells the runners all of these edits first, so its walks are as true as those
   of a listing that goes on to its end. Only an edit that came later ends them.
-- A file that comes or goes, or a setting, ends all walks of before it, as
-  always. It does so once, not again at each edit after it.
+- A file that goes, or a setting, ends all walks of before it, as always. It
+  does so once, not again at each edit after it. For one that comes, see below.
 - On doubt a walk counts as older: an edit without a number (the kit's), walks
   of two ages in one part, and a listing that begins while the edits of a first
   part wait to be told again (`First::owes_edits`).
 - An edit that ends a first part and gets none itself goes on from the walks
   that were put aside (`begin_first`).
-- Not covered: a new file with every edit, since each is news to all walks. And
-  a setting that makes the runner start its project anew: it does so whenever it
-  is told, and a new project is listed from the start.
+- Not covered: a setting that makes the runner start its project anew: it does so
+  whenever it is told, and a new project is listed from the start.
+
+**What a new file ends (032-1227).** A new file ended every walk, so a project
+with thousands of tests was read again for one component. Now it ends those that
+it can lead elsewhere, by the rules of "Walks that worktrees share", asked the
+other way round (`shared_walks/came.rs`, `Came`).
+
+- **When it asks.** Every edit since the walks were read is a change of bytes or a
+  new regular file. One other edit ends all walks: a file that went or moved, a
+  link, a manifest or any other `.json`, a setting, a new name beside a folder or
+  a link of nearly that name.
+- **Which walks go.** Those that name a path that the file, or a folder it stands
+  in, has nearly the name of: a walk names also what it looked for in vain. Those
+  below a manifest that names the file, or below a link. Those that import a
+  package of the project itself by its name. All of a project where an alias
+  names the file, or that has it in its public folder.
+- **What is never kept.** A walk whose lists do not say all: with a folder listing
+  (`import.meta.glob`, an import with a variable), or with a file from outside.
+  And each walk of a project without `Environment::walks`: a plugin that nobody
+  read, Vitest before 4, another runner.
+- An alias to a folder (`@` for `src`) names nothing by itself. It ends the
+  project's walks only when the folder is new, or has a new index.
+- The test files are listed again all the same (`Part::unlisted`), also when an
+  edit ends that listing: the new file can be a test.
+- The runner is told of the file as before, so a walk that is read again is read
+  with it.
+- A file that Git ignores is not heard of, as before. Before, it was found by
+  chance when some other file came.
 
 ## An edited tsconfig (032-614)
 
