@@ -1,0 +1,1219 @@
+{
+  "side": "beta",
+  "cases": {
+    "unmarked-leftover-warning": {
+      "ids": [
+        440,
+        444,
+        239
+      ],
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/unmarked/work\n\nRevision: 0 · d4ba370b + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "child": {
+        "worker": 3063,
+        "child": 3070,
+        "mark": "native-2987-13522-52619b743d57c22d.1:vitest"
+      },
+      "before": {
+        "alive": true,
+        "stat": "3070 (sleep) S 3063 3070 3070 0 -1 4194304 183 0 1 0 0 0 0 0 30 10 1 0 13622 2772992 397 18446744073709551615 94164089446400 94164089460401 140732285388144 0 0 0 0 0 0 1 0 0 17 3 0 0 0 0 0 94164089469904 94164089471128 94164287610880 140732285394891 140732285394906 140732285394906 140732285394925 0\n",
+        "env": [
+          "PATH=/usr/bin:/bin",
+          ""
+        ]
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/unmarked/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": ""
+      },
+      "run": {
+        "code": 3,
+        "signal": null,
+        "stdout": "Checkpoint 93c29f72-ff55-4f6f-ae46-6fb939d3d4c2 has no verdict: the daemon ended its work on this worktree before it answered: No such file or directory (os error 2)\nCheckpoint 93c29f72-ff55-4f6f-ae46-6fb939d3d4c2 started at revision 0: 1 test file to run, 0 already current\n",
+        "stderr": ""
+      },
+      "after": true,
+      "notes": {
+        "code": 0,
+        "signal": null,
+        "stdout": "[]\n",
+        "stderr": ""
+      }
+    },
+    "ci-complete": {
+      "ids": [
+        1449
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 205ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci record: wrote 1 part with 2 test files to $FIXTURE/ci-complete/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.01 s in 2 processes and threads, 4.0% of the test time (0.12 s); 0.01 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "recordedFiles": 2,
+        "exported": {
+          "code": 0,
+          "signal": null,
+          "stdout": "Exported 2 test files, 4 results, to $FIXTURE/ci-complete/private-tmp/results.json.gz.\n",
+          "stderr": "squeal ci export: Squeal's recording took 0.01 s in 2 processes and threads, 4.0% of the test time (0.12 s); 0.01 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "bundle": {
+          "format": "squeal-results/1",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "b2140a244f139fbc124d49a5bce5473ee5cb2c35",
+            "dirty": false,
+            "createdAt": 1798610751413,
+            "source": {
+              "kind": "github",
+              "repository": "s5/fixture",
+              "runId": "7",
+              "ref": "refs/heads/main",
+              "event": "push",
+              "sha": "b2140a244f139fbc124d49a5bce5473ee5cb2c35"
+            },
+            "wholeSets": true
+          },
+          "environments": [
+            {
+              "project": "node",
+              "hash": "b9c53e6d8079a369089c54f6ed785145f788c32da5e46ed654559fe56b2bd28d",
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "node",
+                "runnerName": "node-test",
+                "runnerVersion": "v26.13.0",
+                "adapterVersion": "14",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "installedDependencies": "none",
+                "env": {
+                  "names": [],
+                  "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+                },
+                "config": {
+                  "argv": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "cwd": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "env": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "exclude": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "include": "966a71dcf317abc3d9951550147442f0227be728508a326d4226e7cf925b7887",
+                  "node": "0f61677887e8c665271ec70d4b9e18812f4528206ad3161dc70021a0b1bda2e3",
+                  "nodeBuild": "c7c9a9579985925eb0afda22dc88710589c1965e881bbcde48977a0493b91091"
+                },
+                "files": [],
+                "ci": true,
+                "browser": false
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules",
+                  "**/node_modules/**",
+                  "**/.git",
+                  "**/.git/**"
+                ],
+                "dot": true
+              }
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "node",
+              "path": "test/a.test.mjs",
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/a.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            },
+            {
+              "project": "node",
+              "path": "test/plain.test.mjs",
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/plain.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            }
+          ],
+          "observedStartup": [],
+          "results": [
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "outcome": "pass",
+              "durationMs": 64.018045
+            },
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "test",
+              "fullName": "a",
+              "location": {
+                "path": "test/a.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "outcome": "pass",
+              "durationMs": 0.6485
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 60.235078
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "test",
+              "fullName": "plain",
+              "location": {
+                "path": "test/plain.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 0.651704
+            }
+          ]
+        }
+      },
+      "publish": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Published refs/squeal/b2140a244f139fbc124d49a5bce5473ee5cb2c35; deleted 0 refs beyond the newest 100 main commits.\n",
+        "stderr": ""
+      },
+      "a": "b2140a244f139fbc124d49a5bce5473ee5cb2c35",
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/ci-complete/work\n\nRevision: 0 · 1773c60a + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"b25d54aaa735fb2b\",\n  \"worktreeRoot\": \"$FIXTURE/ci-complete/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"1773c60aecc416f052f719796cd6f20055764355\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 2\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"1773c60aecc416f052f719796cd6f20055764355\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610752038\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 2,\n    \"testFilesWithoutChecks\": 2,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 2,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 2\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 4,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "before": {
+        "refs": "refs/heads/main 1773c60aecc416f052f719796cd6f20055764355\nrefs/remotes/origin/HEAD b2140a244f139fbc124d49a5bce5473ee5cb2c35\nrefs/remotes/origin/main b2140a244f139fbc124d49a5bce5473ee5cb2c35\nrefs/squeal/b2140a244f139fbc124d49a5bce5473ee5cb2c35 f0802794fb2f20c4431658cd31f9401d3d0612ec",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-complete-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "b2140a244f139fbc124d49a5bce5473ee5cb2c35\t\tbranch 'main' of $FIXTURE/ci-complete-origin\n"
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"b2140a244f139fbc124d49a5bce5473ee5cb2c35\",\n  \"commitTime\": \"2026-12-30T06:05:48.000Z\",\n  \"head\": \"1773c60aecc416f052f719796cd6f20055764355\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 279,\n  \"inputCheckMs\": null,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": \"install: npm ci: exit 7\",\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/plain.test.mjs\"\n    ],\n    \"files\": 2,\n    \"selects\": null,\n    \"command\": \"squeal status --at b2140a244f139fbc124d49a5bce5473ee5cb2c35\"\n  },\n  \"run\": null,\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"not determined\",\n        \"reason\": \"install: npm ci: exit 7\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"7005079bf24af9003b409bdccdc215d5afac282f162c510528ab32b0b7f25184\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"not determined\",\n        \"reason\": \"install: npm ci: exit 7\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"8489dc21891be171590639b38feecfa6973bdf472926edcb0a8e549344279770\"\n      }\n    }\n  ]\n}\n",
+        "stderr": "S5-INSTALL-TAIL\nnpm error code 7\nnpm error path $FIXTURE/ci-complete/private-tmp/.tmpZIDrvh/tree\nnpm error command failed\nnpm error command sh -c node install.cjs\nnpm error A complete log of this run can be found in: $FIXTURE/ci-complete/private-home/.npm/_logs/2026-12-30T06_05_53_134Z-debug-0.log\n"
+      },
+      "after": {
+        "refs": "refs/heads/main 1773c60aecc416f052f719796cd6f20055764355\nrefs/remotes/origin/HEAD b2140a244f139fbc124d49a5bce5473ee5cb2c35\nrefs/remotes/origin/main b2140a244f139fbc124d49a5bce5473ee5cb2c35\nrefs/squeal/b2140a244f139fbc124d49a5bce5473ee5cb2c35 f0802794fb2f20c4431658cd31f9401d3d0612ec",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-complete-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "b2140a244f139fbc124d49a5bce5473ee5cb2c35\t\tbranch 'main' of $FIXTURE/ci-complete-origin\n"
+      },
+      "fetches": [],
+      "noPaths": null
+    },
+    "ci-partial": {
+      "ids": [
+        1450
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 205ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci record: wrote 1 part with 1 test file to $FIXTURE/ci-partial/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.00 s in 1 process or thread, 3.3% of the test time (0.06 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "recordedFiles": 1,
+        "exported": {
+          "code": 0,
+          "signal": null,
+          "stdout": "Exported 1 test file, 2 results, to $FIXTURE/ci-partial/private-tmp/results.json.gz.\n",
+          "stderr": "squeal ci export: Squeal's recording took 0.00 s in 1 process or thread, 3.3% of the test time (0.06 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "bundle": {
+          "format": "squeal-results/1",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "365925b09a8f6f3e9dbb9811d36fa250730b208a",
+            "dirty": false,
+            "createdAt": 1798610756689,
+            "source": {
+              "kind": "github",
+              "repository": "s5/fixture",
+              "runId": "7",
+              "ref": "refs/heads/main",
+              "event": "push",
+              "sha": "365925b09a8f6f3e9dbb9811d36fa250730b208a"
+            },
+            "wholeSets": true
+          },
+          "environments": [
+            {
+              "project": "node",
+              "hash": "b9c53e6d8079a369089c54f6ed785145f788c32da5e46ed654559fe56b2bd28d",
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "node",
+                "runnerName": "node-test",
+                "runnerVersion": "v26.13.0",
+                "adapterVersion": "14",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "installedDependencies": "none",
+                "env": {
+                  "names": [],
+                  "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+                },
+                "config": {
+                  "argv": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "cwd": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "env": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "exclude": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "include": "966a71dcf317abc3d9951550147442f0227be728508a326d4226e7cf925b7887",
+                  "node": "0f61677887e8c665271ec70d4b9e18812f4528206ad3161dc70021a0b1bda2e3",
+                  "nodeBuild": "c7c9a9579985925eb0afda22dc88710589c1965e881bbcde48977a0493b91091"
+                },
+                "files": [],
+                "ci": true,
+                "browser": false
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules",
+                  "**/node_modules/**",
+                  "**/.git",
+                  "**/.git/**"
+                ],
+                "dot": true
+              }
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "node",
+              "path": "test/plain.test.mjs",
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/plain.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            }
+          ],
+          "observedStartup": [],
+          "results": [
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 59.87457
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "test",
+              "fullName": "plain",
+              "location": {
+                "path": "test/plain.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 0.676672
+            }
+          ]
+        }
+      },
+      "publish": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Published refs/squeal/365925b09a8f6f3e9dbb9811d36fa250730b208a; deleted 0 refs beyond the newest 100 main commits.\n",
+        "stderr": ""
+      },
+      "a": "365925b09a8f6f3e9dbb9811d36fa250730b208a",
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/ci-partial/work\n\nRevision: 0 · 33393bd5 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"f3245e1419d75707\",\n  \"worktreeRoot\": \"$FIXTURE/ci-partial/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"33393bd5a8463702e73eabf38b052d28af4a1d95\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 2\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"33393bd5a8463702e73eabf38b052d28af4a1d95\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610757625\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 2,\n    \"testFilesWithoutChecks\": 2,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 2,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 2\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 4,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "before": {
+        "refs": "refs/heads/main 33393bd5a8463702e73eabf38b052d28af4a1d95\nrefs/remotes/origin/HEAD 365925b09a8f6f3e9dbb9811d36fa250730b208a\nrefs/remotes/origin/main 365925b09a8f6f3e9dbb9811d36fa250730b208a\nrefs/squeal/365925b09a8f6f3e9dbb9811d36fa250730b208a aafd65f506450d28be67bc243ef8cb38a5a5a3dd",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-partial-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "365925b09a8f6f3e9dbb9811d36fa250730b208a\t\tbranch 'main' of $FIXTURE/ci-partial-origin\n"
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"365925b09a8f6f3e9dbb9811d36fa250730b208a\",\n  \"commitTime\": \"2026-12-30T06:05:54.000Z\",\n  \"head\": \"33393bd5a8463702e73eabf38b052d28af4a1d95\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 494,\n  \"inputCheckMs\": 8,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/plain.test.mjs\"\n    ],\n    \"files\": 2,\n    \"selects\": null,\n    \"command\": \"squeal status --at 365925b09a8f6f3e9dbb9811d36fa250730b208a\"\n  },\n  \"run\": null,\n  \"next\": {\n    \"run\": {\n      \"command\": \"squeal status --at 365925b09a8f6f3e9dbb9811d36fa250730b208a test/a.test.mjs test/plain.test.mjs --run\",\n      \"files\": 2,\n      \"seconds\": null\n    },\n    \"allMissing\": null\n  },\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"7005079bf24af9003b409bdccdc215d5afac282f162c510528ab32b0b7f25184\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"8489dc21891be171590639b38feecfa6973bdf472926edcb0a8e549344279770\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      },
+      "after": {
+        "refs": "refs/heads/main 33393bd5a8463702e73eabf38b052d28af4a1d95\nrefs/remotes/origin/HEAD 365925b09a8f6f3e9dbb9811d36fa250730b208a\nrefs/remotes/origin/main 365925b09a8f6f3e9dbb9811d36fa250730b208a\nrefs/squeal/365925b09a8f6f3e9dbb9811d36fa250730b208a aafd65f506450d28be67bc243ef8cb38a5a5a3dd",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-partial-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "365925b09a8f6f3e9dbb9811d36fa250730b208a\t\tbranch 'main' of $FIXTURE/ci-partial-origin\n"
+      },
+      "fetches": [],
+      "noPaths": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"365925b09a8f6f3e9dbb9811d36fa250730b208a\",\n  \"commitTime\": \"2026-12-30T06:05:54.000Z\",\n  \"head\": \"33393bd5a8463702e73eabf38b052d28af4a1d95\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 424,\n  \"inputCheckMs\": 3,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": null,\n  \"run\": null,\n  \"next\": {\n    \"run\": {\n      \"command\": \"squeal status --at 365925b09a8f6f3e9dbb9811d36fa250730b208a --run\",\n      \"files\": 2,\n      \"seconds\": null\n    },\n    \"allMissing\": null\n  },\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"7005079bf24af9003b409bdccdc215d5afac282f162c510528ab32b0b7f25184\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"8489dc21891be171590639b38feecfa6973bdf472926edcb0a8e549344279770\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      }
+    },
+    "ci-environment": {
+      "ids": [
+        1451
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 201ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci record: wrote 1 part with 2 test files to $FIXTURE/ci-environment/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.01 s in 2 processes and threads, 3.6% of the test time (0.14 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "recordedFiles": 2,
+        "exported": {
+          "code": 0,
+          "signal": null,
+          "stdout": "Exported 2 test files, 4 results, to $FIXTURE/ci-environment/private-tmp/results.json.gz.\n",
+          "stderr": "squeal ci export: Squeal's recording took 0.01 s in 2 processes and threads, 3.6% of the test time (0.14 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "bundle": {
+          "format": "squeal-results/1",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "067ea12666341a38a62e97b3bf4c46d4c663c50b",
+            "dirty": false,
+            "createdAt": 1798610762337,
+            "source": {
+              "kind": "github",
+              "repository": "s5/fixture",
+              "runId": "7",
+              "ref": "refs/heads/main",
+              "event": "push",
+              "sha": "067ea12666341a38a62e97b3bf4c46d4c663c50b"
+            },
+            "wholeSets": true
+          },
+          "environments": [
+            {
+              "project": "node",
+              "hash": "307b6b7973d1fac0f9e9f9fe409695cd3a8cb7091d26f5be3d98f34e12123af3",
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "node",
+                "runnerName": "node-test",
+                "runnerVersion": "v26.13.0",
+                "adapterVersion": "14",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "installedDependencies": "none",
+                "env": {
+                  "names": [
+                    "S5_FLAVOR"
+                  ],
+                  "hash": "e9552d9b1c9eec71a67a16e2a79bed34bd090ad6a2014ec39edca0c168baa3b7"
+                },
+                "config": {
+                  "argv": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "cwd": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "env": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "exclude": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "include": "966a71dcf317abc3d9951550147442f0227be728508a326d4226e7cf925b7887",
+                  "node": "0f61677887e8c665271ec70d4b9e18812f4528206ad3161dc70021a0b1bda2e3",
+                  "nodeBuild": "c7c9a9579985925eb0afda22dc88710589c1965e881bbcde48977a0493b91091"
+                },
+                "files": [],
+                "ci": true,
+                "browser": false
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules",
+                  "**/node_modules/**",
+                  "**/.git",
+                  "**/.git/**"
+                ],
+                "dot": true
+              }
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "node",
+              "path": "test/a.test.mjs",
+              "key": "e727ce67ec7cb8942bee41a4fabed385fad40d3bc13e42dff4358e2019a1f758",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/a.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            },
+            {
+              "project": "node",
+              "path": "test/plain.test.mjs",
+              "key": "a89c9c0aae5814f49b2115cc753e380d745db63bcd5b010987e44e168b3d41b9",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/plain.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            }
+          ],
+          "observedStartup": [],
+          "results": [
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "e727ce67ec7cb8942bee41a4fabed385fad40d3bc13e42dff4358e2019a1f758",
+              "outcome": "pass",
+              "durationMs": 72.281954
+            },
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "test",
+              "fullName": "a",
+              "location": {
+                "path": "test/a.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "e727ce67ec7cb8942bee41a4fabed385fad40d3bc13e42dff4358e2019a1f758",
+              "outcome": "pass",
+              "durationMs": 0.569243
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "a89c9c0aae5814f49b2115cc753e380d745db63bcd5b010987e44e168b3d41b9",
+              "outcome": "pass",
+              "durationMs": 65.722109
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "test",
+              "fullName": "plain",
+              "location": {
+                "path": "test/plain.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "a89c9c0aae5814f49b2115cc753e380d745db63bcd5b010987e44e168b3d41b9",
+              "outcome": "pass",
+              "durationMs": 0.813814
+            }
+          ]
+        }
+      },
+      "publish": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Published refs/squeal/067ea12666341a38a62e97b3bf4c46d4c663c50b; deleted 0 refs beyond the newest 100 main commits.\n",
+        "stderr": ""
+      },
+      "a": "067ea12666341a38a62e97b3bf4c46d4c663c50b",
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/ci-environment/work\n\nRevision: 0 · f0692454 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"44693f48d9c6a87b\",\n  \"worktreeRoot\": \"$FIXTURE/ci-environment/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"f0692454b259ddfbd85a820ab96afe2ac2852873\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 2\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"f0692454b259ddfbd85a820ab96afe2ac2852873\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610762909\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 2,\n    \"testFilesWithoutChecks\": 2,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 2,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 2\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 4,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "before": {
+        "refs": "refs/heads/main f0692454b259ddfbd85a820ab96afe2ac2852873\nrefs/remotes/origin/HEAD 067ea12666341a38a62e97b3bf4c46d4c663c50b\nrefs/remotes/origin/main 067ea12666341a38a62e97b3bf4c46d4c663c50b\nrefs/squeal/067ea12666341a38a62e97b3bf4c46d4c663c50b a9c4709860208a9bc541e5bb74f3c137e966c3be",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-environment-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "067ea12666341a38a62e97b3bf4c46d4c663c50b\t\tbranch 'main' of $FIXTURE/ci-environment-origin\n"
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"067ea12666341a38a62e97b3bf4c46d4c663c50b\",\n  \"commitTime\": \"2026-12-30T06:05:59.000Z\",\n  \"head\": \"f0692454b259ddfbd85a820ab96afe2ac2852873\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 382,\n  \"inputCheckMs\": 3,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/plain.test.mjs\"\n    ],\n    \"files\": 2,\n    \"selects\": null,\n    \"command\": \"squeal status --at 067ea12666341a38a62e97b3bf4c46d4c663c50b\"\n  },\n  \"run\": null,\n  \"next\": {\n    \"run\": {\n      \"command\": \"squeal status --at 067ea12666341a38a62e97b3bf4c46d4c663c50b test/a.test.mjs test/plain.test.mjs --run\",\n      \"files\": 2,\n      \"seconds\": null\n    },\n    \"allMissing\": null\n  },\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"f1518de6b3d64609a2403922b374258e48a7ad0678b86f5921e91f9fbc4763cd\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"be2eb29b2e6341ce37dbd073295d91439a1fab21d2ffb3e596ddd6d66ba7a0cc\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"no result\",\n        \"key\": \"c03ba8de7a957ab4eccc7bd66fcfc3d5e5d212ac0bce7b0ac3446e5ec56247f8\"\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"04fd3ae82aa39057a0f24d357593f2817943da433af0bdce7a923d8c35e97c3e\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      },
+      "after": {
+        "refs": "refs/heads/main f0692454b259ddfbd85a820ab96afe2ac2852873\nrefs/remotes/origin/HEAD 067ea12666341a38a62e97b3bf4c46d4c663c50b\nrefs/remotes/origin/main 067ea12666341a38a62e97b3bf4c46d4c663c50b\nrefs/squeal/067ea12666341a38a62e97b3bf4c46d4c663c50b a9c4709860208a9bc541e5bb74f3c137e966c3be",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-environment-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "067ea12666341a38a62e97b3bf4c46d4c663c50b\t\tbranch 'main' of $FIXTURE/ci-environment-origin\n"
+      },
+      "fetches": [],
+      "noPaths": null
+    },
+    "ci-remote": {
+      "ids": [
+        1452
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 205ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci record: wrote 1 part with 2 test files to $FIXTURE/ci-remote/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.01 s in 2 processes and threads, 3.9% of the test time (0.13 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "recordedFiles": 2,
+        "exported": {
+          "code": 0,
+          "signal": null,
+          "stdout": "Exported 2 test files, 4 results, to $FIXTURE/ci-remote/private-tmp/results.json.gz.\n",
+          "stderr": "squeal ci export: Squeal's recording took 0.01 s in 2 processes and threads, 3.9% of the test time (0.13 s); 0.00 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "bundle": {
+          "format": "squeal-results/1",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "18d9e61487aab5b322415a133153b38020d64e43",
+            "dirty": false,
+            "createdAt": 1798610767057,
+            "source": {
+              "kind": "github",
+              "repository": "s5/fixture",
+              "runId": "7",
+              "ref": "refs/heads/main",
+              "event": "push",
+              "sha": "18d9e61487aab5b322415a133153b38020d64e43"
+            },
+            "wholeSets": true
+          },
+          "environments": [
+            {
+              "project": "node",
+              "hash": "b9c53e6d8079a369089c54f6ed785145f788c32da5e46ed654559fe56b2bd28d",
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "node",
+                "runnerName": "node-test",
+                "runnerVersion": "v26.13.0",
+                "adapterVersion": "14",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "installedDependencies": "none",
+                "env": {
+                  "names": [],
+                  "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+                },
+                "config": {
+                  "argv": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "cwd": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "env": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "exclude": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "include": "966a71dcf317abc3d9951550147442f0227be728508a326d4226e7cf925b7887",
+                  "node": "0f61677887e8c665271ec70d4b9e18812f4528206ad3161dc70021a0b1bda2e3",
+                  "nodeBuild": "c7c9a9579985925eb0afda22dc88710589c1965e881bbcde48977a0493b91091"
+                },
+                "files": [],
+                "ci": true,
+                "browser": false
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules",
+                  "**/node_modules/**",
+                  "**/.git",
+                  "**/.git/**"
+                ],
+                "dot": true
+              }
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "node",
+              "path": "test/a.test.mjs",
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/a.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            },
+            {
+              "project": "node",
+              "path": "test/plain.test.mjs",
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/plain.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            }
+          ],
+          "observedStartup": [],
+          "results": [
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "outcome": "pass",
+              "durationMs": 68.241347
+            },
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "test",
+              "fullName": "a",
+              "location": {
+                "path": "test/a.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233",
+              "outcome": "pass",
+              "durationMs": 0.66911
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 61.466743
+            },
+            {
+              "project": "node",
+              "testPath": "test/plain.test.mjs",
+              "kind": "test",
+              "fullName": "plain",
+              "location": {
+                "path": "test/plain.test.mjs",
+                "line": 1,
+                "column": 96
+              },
+              "key": "8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612",
+              "outcome": "pass",
+              "durationMs": 0.656471
+            }
+          ]
+        }
+      },
+      "publish": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Published refs/squeal/18d9e61487aab5b322415a133153b38020d64e43; deleted 0 refs beyond the newest 100 main commits.\n",
+        "stderr": ""
+      },
+      "a": "18d9e61487aab5b322415a133153b38020d64e43",
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/ci-remote/work\n\nRevision: 0 · 6e405cd0 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "current": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"69f4af88f94747ee\",\n  \"worktreeRoot\": \"$FIXTURE/ci-remote/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"6e405cd0d6b76c52f1deca7efdbd25bcb988d4f3\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 2\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 2\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"6e405cd0d6b76c52f1deca7efdbd25bcb988d4f3\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610767688\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"shared\": {\n    \"ref\": \"refs/squeal\"\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 2,\n    \"testFilesWithoutChecks\": 2,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 2,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 2\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/plain.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 4,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "before": {
+        "refs": "refs/heads/main 6e405cd0d6b76c52f1deca7efdbd25bcb988d4f3\nrefs/remotes/origin/HEAD 18d9e61487aab5b322415a133153b38020d64e43\nrefs/remotes/origin/main 18d9e61487aab5b322415a133153b38020d64e43",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-remote-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "18d9e61487aab5b322415a133153b38020d64e43\t\tbranch 'main' of $FIXTURE/ci-remote-origin\n"
+      },
+      "query": {
+        "code": 3,
+        "signal": null,
+        "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"18d9e61487aab5b322415a133153b38020d64e43\",\n  \"commitTime\": \"2026-12-30T06:06:04.000Z\",\n  \"head\": \"6e405cd0d6b76c52f1deca7efdbd25bcb988d4f3\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": 581,\n  \"inputCheckMs\": 3,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 0,\n    \"unknown\": 2\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/a.test.mjs\",\n      \"test/plain.test.mjs\"\n    ],\n    \"files\": 2,\n    \"selects\": null,\n    \"command\": \"squeal status --at 18d9e61487aab5b322415a133153b38020d64e43\"\n  },\n  \"run\": null,\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"4369f44c832f0314c2e1eabab40c315692e81dc6eef3ffb634ff0b74a479a233\",\n        \"origin\": {\n          \"kind\": \"import\",\n          \"worktreeId\": \"import:38a4cf85f102e0d6\",\n          \"commit\": \"18d9e61487aab5b322415a133153b38020d64e43\"\n        }\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"7005079bf24af9003b409bdccdc215d5afac282f162c510528ab32b0b7f25184\"\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/plain.test.mjs\",\n      \"change\": \"unknown\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"8c9972ea5a7d23e710bf014d2b0ba0c8e3329a1a33e1686645e5dc3a68820612\",\n        \"origin\": {\n          \"kind\": \"import\",\n          \"worktreeId\": \"import:38a4cf85f102e0d6\",\n          \"commit\": \"18d9e61487aab5b322415a133153b38020d64e43\"\n        }\n      },\n      \"now\": {\n        \"state\": \"no result\",\n        \"key\": \"8489dc21891be171590639b38feecfa6973bdf472926edcb0a8e549344279770\"\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+      },
+      "after": {
+        "refs": "refs/heads/main 6e405cd0d6b76c52f1deca7efdbd25bcb988d4f3\nrefs/remotes/origin/HEAD 18d9e61487aab5b322415a133153b38020d64e43\nrefs/remotes/origin/main 18d9e61487aab5b322415a133153b38020d64e43",
+        "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[user]\n\temail = probe@example.invalid\n\tname = Probe\n[remote \"origin\"]\n\turl = $FIXTURE/ci-remote-origin.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        "fetch": "18d9e61487aab5b322415a133153b38020d64e43\t\tbranch 'main' of $FIXTURE/ci-remote-origin\n"
+      },
+      "fetches": [],
+      "noPaths": null
+    },
+    "import-busy-rekey": {
+      "ids": [
+        2030,
+        2044
+      ],
+      "setup": {
+        "lock": {
+          "code": 0,
+          "signal": null,
+          "stdout": "\nup to date, audited 1 package in 202ms\n\nfound 0 vulnerabilities\n",
+          "stderr": ""
+        },
+        "record": {
+          "code": 0,
+          "signal": null,
+          "stdout": "",
+          "stderr": "squeal ci record: wrote 1 part with 3 test files to $FIXTURE/import-busy/private-tmp/parts\nsqueal ci record: Squeal's recording took 0.01 s in 3 processes and threads, 4.8% of the test time (0.23 s); 0.01 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "recordedFiles": 3,
+        "exported": {
+          "code": 0,
+          "signal": null,
+          "stdout": "Exported 3 test files, 6 results, to $FIXTURE/import-busy/private-tmp/results.json.gz.\n",
+          "stderr": "squeal ci export: Squeal's recording took 0.01 s in 3 processes and threads, 4.8% of the test time (0.23 s); 0.01 s more after the command; 0.01 s hashing the checkout before and after it\n"
+        },
+        "bundle": {
+          "format": "squeal-results/1",
+          "header": {
+            "squealVersion": "0.2.0-beta.255",
+            "keyFormat": 21,
+            "commit": "07b402992f53c57e7f30100d9c0d00d4f847e48b",
+            "dirty": false,
+            "createdAt": 1798610771923,
+            "source": {
+              "kind": "github",
+              "repository": "s5/fixture",
+              "runId": "7",
+              "ref": "refs/heads/main",
+              "event": "push",
+              "sha": "07b402992f53c57e7f30100d9c0d00d4f847e48b"
+            },
+            "wholeSets": true
+          },
+          "environments": [
+            {
+              "project": "node",
+              "hash": "b9c53e6d8079a369089c54f6ed785145f788c32da5e46ed654559fe56b2bd28d",
+              "descriptor": {
+                "keyFormat": 21,
+                "project": "node",
+                "runnerName": "node-test",
+                "runnerVersion": "v26.13.0",
+                "adapterVersion": "14",
+                "nodeVersion": "v26.13.0",
+                "platform": "linux",
+                "arch": "x64",
+                "installedDependencies": "none",
+                "env": {
+                  "names": [],
+                  "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+                },
+                "config": {
+                  "argv": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "cwd": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+                  "env": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "exclude": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+                  "include": "966a71dcf317abc3d9951550147442f0227be728508a326d4226e7cf925b7887",
+                  "node": "0f61677887e8c665271ec70d4b9e18812f4528206ad3161dc70021a0b1bda2e3",
+                  "nodeBuild": "c7c9a9579985925eb0afda22dc88710589c1965e881bbcde48977a0493b91091"
+                },
+                "files": [],
+                "ci": true,
+                "browser": false
+              },
+              "testPatterns": {
+                "include": [
+                  "test/*.test.mjs"
+                ],
+                "exclude": [
+                  "**/node_modules",
+                  "**/node_modules/**",
+                  "**/.git",
+                  "**/.git/**"
+                ],
+                "dot": true
+              }
+            }
+          ],
+          "testFiles": [
+            {
+              "project": "node",
+              "path": "test/a.test.mjs",
+              "key": "2a9f227794b6afadb49d9efeac00bce0d7c9920f3eca9b8c922489c608238a31",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/a.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            },
+            {
+              "project": "node",
+              "path": "test/b.test.mjs",
+              "key": "67cfa0c9e90d9146a34501084279c8aaf31a2f94066afa63c475b8c9a9f4fbb4",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/b.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            },
+            {
+              "project": "node",
+              "path": "test/c.test.mjs",
+              "key": "6b9c1f7a623e76b962874b29b2240c87c5223f24e86c8de1694a0796f7a1ea77",
+              "closure": {
+                "paths": [
+                  "package.json",
+                  "src/a.mjs",
+                  "test/c.test.mjs"
+                ],
+                "complete": false,
+                "method": "static imports plus declared inputs"
+              },
+              "keyParts": {
+                "dependencies": "",
+                "runtime": ""
+              },
+              "observed": {}
+            }
+          ],
+          "observedStartup": [],
+          "results": [
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "2a9f227794b6afadb49d9efeac00bce0d7c9920f3eca9b8c922489c608238a31",
+              "outcome": "pass",
+              "durationMs": 81.426652
+            },
+            {
+              "project": "node",
+              "testPath": "test/a.test.mjs",
+              "kind": "test",
+              "fullName": "a",
+              "location": {
+                "path": "test/a.test.mjs",
+                "line": 1,
+                "column": 130
+              },
+              "key": "2a9f227794b6afadb49d9efeac00bce0d7c9920f3eca9b8c922489c608238a31",
+              "outcome": "pass",
+              "durationMs": 1.186546
+            },
+            {
+              "project": "node",
+              "testPath": "test/b.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "67cfa0c9e90d9146a34501084279c8aaf31a2f94066afa63c475b8c9a9f4fbb4",
+              "outcome": "pass",
+              "durationMs": 74.15976
+            },
+            {
+              "project": "node",
+              "testPath": "test/b.test.mjs",
+              "kind": "test",
+              "fullName": "b",
+              "location": {
+                "path": "test/b.test.mjs",
+                "line": 1,
+                "column": 130
+              },
+              "key": "67cfa0c9e90d9146a34501084279c8aaf31a2f94066afa63c475b8c9a9f4fbb4",
+              "outcome": "pass",
+              "durationMs": 0.922325
+            },
+            {
+              "project": "node",
+              "testPath": "test/c.test.mjs",
+              "kind": "file",
+              "fullName": null,
+              "location": null,
+              "key": "6b9c1f7a623e76b962874b29b2240c87c5223f24e86c8de1694a0796f7a1ea77",
+              "outcome": "pass",
+              "durationMs": 73.130047
+            },
+            {
+              "project": "node",
+              "testPath": "test/c.test.mjs",
+              "kind": "test",
+              "fullName": "c",
+              "location": {
+                "path": "test/c.test.mjs",
+                "line": 1,
+                "column": 130
+              },
+              "key": "6b9c1f7a623e76b962874b29b2240c87c5223f24e86c8de1694a0796f7a1ea77",
+              "outcome": "pass",
+              "durationMs": 0.66925
+            }
+          ]
+        }
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/import-busy/work\n\nRevision: 0 · 07b40299 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "before": {
+        "code": 0,
+        "signal": null,
+        "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610772413\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+        "stderr": ""
+      },
+      "during": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0 · 07b40299 + 0, dirty not known\nKnown failures: 0; not current: 3 of 3 test files (3 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  3 test files never run at their inputs, nothing queued them (the baseline is lookup-only): node: test/a.test.mjs, node: test/b.test.mjs, node: test/c.test.mjs; `squeal retry test/a.test.mjs test/b.test.mjs test/c.test.mjs` runs each once\nComplexity: 0 functions over 20; squeal code lists them.\n\nWorktree: $FIXTURE/import-busy/work (HEAD 07b4029, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nTest files without checks: 0 pending, 3 unknown\nTest files without a result: 3 (nothing current at their inputs, none queued)\n  node: test/a.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/b.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/c.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n",
+        "stderr": ""
+      },
+      "imported": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Imported 6 results of 3 test files from CI run 7 on s5/fixture at 07b40299.\nRe-keyed 3 of 3 test files to this worktree's closure lists and environment at 07b40299.\nEnvironment of project \"node\": equal to this worktree's\n",
+        "stderr": ""
+      },
+      "lock": {
+        "code": 0,
+        "signal": null
+      },
+      "samples": [
+        {
+          "ms": 2204,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610775402\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 2516,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610775686\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 2828,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610776000\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 3140,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610776400\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 3452,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610776623\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 3764,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610776935\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 4076,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610777248\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        },
+        {
+          "ms": 4388,
+          "status": {
+            "code": 0,
+            "signal": null,
+            "stdout": "{\n  \"schemaVersion\": 1,\n  \"available\": true,\n  \"worktreeId\": \"543fa6c68a43f790\",\n  \"worktreeRoot\": \"$FIXTURE/import-busy/work\",\n  \"revision\": 0,\n  \"commit\": {\n    \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n    \"sinceHead\": 0,\n    \"dirty\": false\n  },\n  \"counts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"fileLevelCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 0\n  },\n  \"testFilesWithoutChecks\": {\n    \"pending\": 0,\n    \"unknown\": 3\n  },\n  \"testFileCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0,\n    \"unknown\": 3\n  },\n  \"testFilesByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"testsByPhase\": {\n    \"running\": 0,\n    \"queued\": 0\n  },\n  \"fullSuite\": {\n    \"atCurrentRevision\": false,\n    \"lastCompletedRevision\": null\n  },\n  \"testFilesListed\": true,\n  \"inheritedCount\": 0,\n  \"inheritedFileLevelCount\": 0,\n  \"refinedRevision\": 0,\n  \"runnerPartPending\": false,\n  \"head\": \"07b402992f53c57e7f30100d9c0d00d4f847e48b\",\n  \"dirty\": null,\n  \"dirtyObservedAt\": null,\n  \"daemon\": {\n    \"state\": \"alive\",\n    \"lastHeartbeatAt\": 1798610777559\n  },\n  \"knownFailures\": [],\n  \"knownFailureCounts\": {\n    \"current\": 0,\n    \"pending\": 0,\n    \"stale\": 0\n  },\n  \"inherited\": {\n    \"count\": 0,\n    \"sources\": []\n  },\n  \"breakdown\": {\n    \"currentByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"pendingByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"fileLevelByOutcome\": {\n      \"pass\": 0,\n      \"fail\": 0,\n      \"skip\": 0,\n      \"unknown\": 0\n    },\n    \"fileLevelByPhase\": {\n      \"queued\": 0,\n      \"running\": 0\n    },\n    \"testFiles\": 3,\n    \"testFilesWithoutChecks\": 3,\n    \"testFilesWithoutChecksRunning\": 0\n  },\n  \"closureMethod\": \"static imports plus declared inputs\",\n  \"storeSchemaVersion\": 1,\n  \"notes\": [\n    \"no revision recorded for this worktree yet\"\n  ],\n  \"daemonNotes\": [],\n  \"unknownTestFiles\": {\n    \"total\": 3,\n    \"files\": [\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      },\n      {\n        \"testFile\": {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        },\n        \"ran\": false,\n        \"samples\": [],\n        \"reason\": \"never run at this key: the baseline is lookup-only, so nothing queued it\",\n        \"cause\": \"never-run\"\n      }\n    ]\n  },\n  \"runsOpen\": 0,\n  \"outstanding\": [\n    {\n      \"standing\": {\n        \"kind\": \"never-run\",\n        \"lookupOnly\": true,\n        \"notCurrent\": 3\n      },\n      \"files\": [\n        {\n          \"project\": \"node\",\n          \"path\": \"test/a.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/b.test.mjs\"\n        },\n        {\n          \"project\": \"node\",\n          \"path\": \"test/c.test.mjs\"\n        }\n      ]\n    }\n  ],\n  \"pendingTestFiles\": {\n    \"running\": {\n      \"files\": [],\n      \"omitted\": 0\n    },\n    \"queued\": {\n      \"files\": [],\n      \"omitted\": 0\n    }\n  },\n  \"code\": {\n    \"v\": 1,\n    \"threshold\": 20,\n    \"over\": 0,\n    \"sinceRegistration\": 0,\n    \"since\": null,\n    \"pending\": 0,\n    \"files\": 5,\n    \"unknown\": 0\n  }\n}\n",
+            "stderr": ""
+          }
+        }
+      ],
+      "after": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0 · 07b40299 + 0, dirty not known\nKnown failures: 0; not current: 3 of 3 test files (3 unknown)\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  3 test files never run at their inputs, nothing queued them (the baseline is lookup-only): node: test/a.test.mjs, node: test/b.test.mjs, node: test/c.test.mjs; `squeal retry test/a.test.mjs test/b.test.mjs test/c.test.mjs` runs each once\nComplexity: 0 functions over 20; squeal code lists them.\n\nWorktree: $FIXTURE/import-busy/work (HEAD 07b4029, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nImported: 0 of 3 test files current from CI run 7 on s5/fixture at 07b40299 (0 current results)\n  Not current: 3 not adopted yet\nTest files without checks: 0 pending, 3 unknown\nTest files without a result: 3 (nothing current at their inputs, none queued)\n  node: test/a.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/b.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\n  node: test/c.test.mjs: no result: never run at this key: the baseline is lookup-only, so nothing queued it\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n",
+        "stderr": ""
+      }
+    }
+  }
+}

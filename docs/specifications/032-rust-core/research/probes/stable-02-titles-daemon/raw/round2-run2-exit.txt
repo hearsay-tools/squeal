@@ -1,0 +1,4 @@
+s5-daemon (beta)	Temp refusal in isolated mount namespaces	2026-12-30T06:00:43.9966374Z temp_case=foreign probe_exit=0
+s5-daemon (beta)	Temp refusal in isolated mount namespaces	2026-12-30T06:00:44.6696534Z temp_case=writable probe_exit=0
+s5-daemon (stable)	Temp refusal in isolated mount namespaces	2026-12-30T06:01:10.0134502Z temp_case=foreign probe_exit=0
+s5-daemon (stable)	Temp refusal in isolated mount namespaces	2026-12-30T06:01:12.6685368Z temp_case=writable probe_exit=0

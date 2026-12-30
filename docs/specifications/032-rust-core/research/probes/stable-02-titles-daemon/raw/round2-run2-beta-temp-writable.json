@@ -1,0 +1,60 @@
+{
+  "side": "beta",
+  "cases": {
+    "writable": {
+      "ids": [
+        799
+      ],
+      "uid": 1001,
+      "before": {
+        "mode": 511,
+        "uid": 1001,
+        "ino": 5022415,
+        "names": [
+          "sentinel"
+        ]
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/temp-writable/work\n\nRevision: 0 · ba82caf5 + 0, dirty not known\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+        "stderr": ""
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint 2ec827f2-388c-4710-946b-cdca6ec5554b completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 2ec827f2-388c-4710-946b-cdca6ec5554b started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0 · ba82caf5 + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n\n",
+        "stderr": ""
+      },
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0 · ba82caf5 + 0, dirty not known\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for coverage records; squeal code lists them.\n\nWorktree: $FIXTURE/temp-writable/work (HEAD ba82caf, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:00:44.420Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n",
+        "stderr": ""
+      },
+      "marker": {
+        "temp": "$TMPDIR/xdg/squeal/owners-f425a4ddf45552fb/registration-661a06c87567e5ae2813e89bc1cdf86c",
+        "made": "$TMPDIR/xdg/squeal/owners-f425a4ddf45552fb/registration-661a06c87567e5ae2813e89bc1cdf86c/x-lptrel",
+        "mode": 448,
+        "uid": 1001,
+        "actualUid": 1001,
+        "cwd": "$FIXTURE/temp-writable/work"
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/temp-writable/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": ""
+      },
+      "tempExistsAfter": false,
+      "after": {
+        "mode": 511,
+        "uid": 1001,
+        "ino": 5022415,
+        "names": [
+          "sentinel"
+        ]
+      }
+    }
+  }
+}
