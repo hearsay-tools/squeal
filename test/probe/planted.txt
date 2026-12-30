@@ -1,0 +1,3 @@
+alias~mod.rs~any(|(_, name)| p.aliases.take(name))~any(|(_, name)| p.aliases.take(name) && name.is_empty())
+ending~print.rs~(own, ".js" | ".jsx" | ".mjs" | ".cjs") => own,~(own, ".none") => own,
+index~print.rs~stem(&e.name.to_lowercase()) == "index"~stem(&e.name.to_lowercase()) == "no index"
