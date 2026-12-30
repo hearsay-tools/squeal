@@ -66,7 +66,7 @@ tar cf "$STAGE/bc.tar" -C "$STAGE" --owner=0 --group=0 bc
 SENT=$(sha256sum <"$STAGE/bc.tar" | cut -d' ' -f1)
 
 CREATED=1
-ID=$(timeout 300 boat new "${FROM[@]}" --type large --no-env --no-snapshots --no-monitoring --ttl 3600 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
+ID=$(timeout 300 boat new "${FROM[@]}" --type large --no-env --no-snapshots --no-monitoring --ttl 4800 --name "$NAME" --label "run=$NAME" --json | tail -n 1 |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])') || exit 3
 echo "$NAME started"
 arrived() { boat ssh "$ID" -- 'sha256sum <bc.tar' 2>/dev/null | grep -q "$SENT"; }
@@ -84,7 +84,7 @@ for _ in 1 2 3 4 5; do
 done
 
 CODE=""
-END=$(($(date +%s) + 3000))
+END=$(($(date +%s) + 4200))
 while [ "$(date +%s)" -lt "$END" ]; do
   CODE=$(boat ssh "$ID" -- 'cat bc/FINISHED' 2>/dev/null) && [[ $CODE =~ ^[0-9]+$ ]] && break
   CODE=""
@@ -100,7 +100,7 @@ if [ -d "$OUT/w" ]; then
   rmdir "$OUT/w"
 fi
 if [ -z "$CODE" ]; then
-  echo "no end of the check within 50 minutes, or the sandbox was lost" >&2
+  echo "no end of the check within 70 minutes, or the sandbox was lost" >&2
   exit 2
 fi
 grep VERDICT "$OUT/run.log" || tail -n 5 "$OUT/run.log"

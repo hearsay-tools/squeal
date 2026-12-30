@@ -63,7 +63,7 @@ One command runs it on a boat.dev sandbox of its own (`large`, 8 processors, 16 
 bench/beta-check/boat-run.sh <package dir> <full commit> <sha256 of squeal-linux-x64.tar.gz> <new out dir> [stable version]
 ```
 
-It uploads the Linux x64 package and the scripts of this folder, nothing else. The sandbox gets none of the account's stored secrets, clones both public repositories itself, and is always deleted at the end, also after a failure or a signal. `<out dir>` then has `result.json`, `evidence/`, `run.log`, `machine.txt` (processor, memory, speed of the disk) and `sandbox.txt` (seconds paid). The exit codes are those below; 2 is also a lost sandbox, 3 also a failed start or upload, and 4 a sandbox that may still exist. After `SIGKILL` nobody deletes the sandbox: it ends by itself an hour after its start.
+It uploads the Linux x64 package and the scripts of this folder, nothing else. The sandbox gets none of the account's stored secrets, clones both public repositories itself, and is always deleted at the end, also after a failure or a signal. `<out dir>` then has `result.json`, `evidence/`, `run.log`, `machine.txt` (processor, memory, speed of the disk) and `sandbox.txt` (seconds paid). The exit codes are those below; 2 is also a lost sandbox, 3 also a failed start or upload, and 4 a sandbox that may still exist. After `SIGKILL` nobody deletes the sandbox: it ends by itself 80 minutes after its start.
 
 Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
 
@@ -87,6 +87,17 @@ What this mode does not cover:
 
 - Everything about the remote machine: starting it, connecting, its lease, that the tests really ran there, a second worktree that waits for the only guest, and that the guest is removed. A bug in Squeal's remote runner passes here.
 - One speed. The processor differs from sandbox to sandbox, so compare a beta's times only with the stable's times of the same run.
+
+### Busy worktrees (032-1166)
+
+`Quick saves` is required after the second upgrade. In A it saves five short web tests at 100, 300, 500, 800 ms and mixed gaps. Each burst breaks a different last test. Within 45 seconds the hook must name its failure, its status must be current and failing, and `test_file_keys` must have the original count. Every complete `status --json .` sample must select that many files, including the manual browser group.
+
+With `--local --store`, two more required steps run before the ordinary sessions. The stable is 0.1.812. Even betas run stable first, odd betas second. Each starts from the same sanitized store with pruning deferred. The full pinned selection starts lookup-only. The time limit is 20 minutes per version for both steps together. `ERROR` means the comparison is missing, a version ran out of time, CPU steal exceeded 5%, or the test counts differ by over 10%. On high steal use a new machine. Limits are in `many.py`.
+
+- `Many worktrees`: ten simultaneous SessionStarts, two rounds of edits, one batch hook per worktree per round, plus a batch at 120 s if the list is late. `silent` counts empty stdout, `late` counts hooks over 1.8 s. `answer_s` runs from the starts until all ten have the second edit's own current pass. `ready`, `first` and `second` give seconds since start by worktree number, even for an incomplete arm. Each edit changes a module imported by one short node:test, whose title identifies that edit.
+- `Cost per edit`: ten single edits, one per worktree, after the runs settle. Committed row changes, logical bytes and daemon CPU seconds are per edit. Each fails above 1.5 times stable.
+
+Daemon totals include stable's store process. Linux `/proc` provides CPU ticks, `wchar` (includes reaped children), steal seconds and sampled peak PSS in bytes for daemons and all trial processes. The longest WAL write lock is sampled as in `bench/lock-watch.mjs`: gaps shorter than a sample can merge. SQLite triggers count committed row writes in the disposable copies of `store.sqlite`, including rewrites. The ordinary check gets the original store, without counters.
 
 ## Read the result
 
@@ -156,7 +167,7 @@ The longer installed scenarios. Their last drivers were not saved in full, and w
 | Losing it on first connection | a verdict; the check of the replacement's timing |
 | Losing it for a short time | a verdict; the check that work is not duplicated |
 
-Also not covered: the idle wake and its waiter, a real model session, lint verdicts, browser tests, more than two worktrees, macOS, arm64, and Codex, Pi, OpenCode or Antigravity.
+Also not covered: the idle wake and its waiter, a real model session, lint verdicts, browser tests, more than two worktrees outside the used-store comparison, macOS, arm64, and Codex, Pi, OpenCode or Antigravity.
 
 ## Maintenance
 

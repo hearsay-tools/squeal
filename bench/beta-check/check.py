@@ -4,6 +4,7 @@ sys.dont_write_bytecode = True   # no __pycache__ in the checkout
 from scenario import *
 import prepare
 from load import quick
+from many import many
 from alone import alone
 
 def sampler():
@@ -132,7 +133,11 @@ def trial():
         return
     with step(f'stable {STABLE} installed, then upgraded to the package') as note:
         note.append(prepare.installs())
-    if not passed(f'stable {STABLE} installed, then upgraded to the package') or not begin():
+    if not passed(f'stable {STABLE} installed, then upgraded to the package'):
+        return
+    if opt.local and opt.store and not opt.setup_only and not many():
+        return
+    if not begin():
         return
     if opt.setup_only:
         return

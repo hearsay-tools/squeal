@@ -60,7 +60,7 @@ def lifetime():
 # Since 032-949 the command first asks whether the native program is there. Claude Code runs it in a shell, so do we.
 NATIVE = re.escape(f"'{native_hook}'")
 GUARDED = re.compile(rf"if \[ ! -x {NATIVE} \]; then (?:printf '%s\\n' '[^']*'; )?exit 0; fi; {NATIVE} [a-z-]+")
-def event(w, kind, tool='Read', old='', new='', path=None):
+def event(w, kind, tool='Read', old='', new='', path=None, root=plugin, answer=False):
     """Run the installed synchronous hook command, as Claude Code does. No model, no asyncRewake waiter."""
     target = str(w / (path or files[w]))
     data = dict(cwd=str(w), session_id=sessions[w], hook_event_name=kind)
@@ -72,16 +72,16 @@ def event(w, kind, tool='Read', old='', new='', path=None):
     if kind == 'PostToolBatch':
         data.update(tool_calls=[dict(tool_name=tool, tool_use_id=str(uuid.uuid4()),
                                      tool_input=change if tool == 'Edit' else dict(file_path=target))])
-    entry = json.loads(hooks.read_text())['hooks'][kind][0]['hooks'][0]
+    entry = json.loads((root / 'hooks/hooks.json').read_text())['hooks'][kind][0]['hooks'][0]
     if entry.get('asyncRewake'):
         raise RuntimeError('first hook entry is the waiter')
-    args = [a.replace('${CLAUDE_PLUGIN_ROOT}', str(plugin)) for a in shlex.split(entry['command']) + entry.get('args', [])]
+    args = [a.replace('${CLAUDE_PLUGIN_ROOT}', str(root)) for a in shlex.split(entry['command']) + entry.get('args', [])]
     if GUARDED.fullmatch(entry['command']) and not entry.get('args'):
         args = ['/bin/sh', '-c', entry['command']]
-    elif P(args[0]) not in (runner, native_hook):
+    elif P(args[0]) not in (root / 'hooks/run', native_hook):
         raise RuntimeError('unexpected hook command')
     t = now()
-    p = sp.run(args, cwd=w, env={**env, **extra, 'CLAUDE_PLUGIN_ROOT': str(plugin), 'CLAUDE_PROJECT_DIR': str(w)},
+    p = sp.run(args, cwd=w, env={**env, **extra, 'CLAUDE_PLUGIN_ROOT': str(root), 'CLAUDE_PROJECT_DIR': str(w)},
                input=json.dumps(data), text=True, capture_output=True)
     text = (p.stdout + '\n' + p.stderr).strip().replace('\\n', '\n')
     took = now() - t; heard[w].append((now(), kind + ' ' + tool, text)); spent[w].append((time.time() * 1000 - took * 1000, took))
@@ -91,7 +91,7 @@ def event(w, kind, tool='Read', old='', new='', path=None):
         'empty' if not text else f'{len(text)} chars, own target FAIL {f} PASS {g}')
     if p.returncode:
         raise Product(f'{kind} hook exited {p.returncode}')
-    return text
+    return bool(p.stdout.strip()) if answer else text
 def heads(text, w):
     """How many FAIL and PASS blocks name w's target test."""
     lines = [l for l in text.splitlines() if titles[w] in l and files[w] in l]
