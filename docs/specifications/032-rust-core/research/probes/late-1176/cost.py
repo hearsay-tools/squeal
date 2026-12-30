@@ -55,15 +55,20 @@ try:
     affected=len([k for k in json.loads(marks[0][0]) if '\x00' in k]) if marks else 0
     hook('post-tool-batch','PostToolBatch')
     # CLI CPU includes its children. Daemon CPU is measured independently.
-    def daemon_cpu():
-     total=0
+    def daemon_pids():
+     found=[]
      for proc in Path('/proc').iterdir():
       if not proc.name.isdigit():continue
       try:
-       envb=(proc/'environ').read_bytes().split(b'\0')
-       if ('HOME='+str(home)).encode() not in envb:continue
-       for task in (proc/'task').iterdir():total+=int((task/'schedstat').read_text().split()[0])
-      except (OSError,ValueError):pass
+       if any(os.readlink(fd) in [str(db),str(db)+'-wal',str(db)+'-shm'] for fd in (proc/'fd').iterdir()):found.append(proc)
+      except OSError:pass
+     assert found,('no store-owning daemon',side)
+     return found
+    owners=daemon_pids()
+    def daemon_cpu():
+     total=0
+     for proc in owners:
+      for task in (proc/'task').iterdir():total+=int((task/'schedstat').read_text().split()[0])
      return total/1e6
     before=resource.getrusage(resource.RUSAGE_CHILDREN);dc=daemon_cpu();start=time.monotonic()
     for _ in range(10):

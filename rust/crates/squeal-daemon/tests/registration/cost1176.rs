@@ -1,7 +1,7 @@
 //! 032-1176. Paired logical-write measurement. No physical WAL claim.
 //! Copy this test unchanged onto beta.255 for the before leg. Test files are
 //! held, so only one shared-module edit's publication is counted.
-use crate::faults::fixture::journal as fixture;
+use crate::registration::faults::fixture::journal as fixture;
 use fixture::*;
 #[path = "../journal/cost.rs"]
 mod cost;
