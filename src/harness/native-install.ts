@@ -25,8 +25,7 @@ export const version = __SQUEAL_VERSION__;
 export const env = withoutOwnCompileCache(process.env);
 const HOME = env.HOME || "/";
 export const home =
-  env.SQUEAL_NATIVE_HOME ||
-  join(env.XDG_DATA_HOME || join(HOME, ".local/share"), "squeal/native");
+  env.SQUEAL_NATIVE_HOME || join(env.XDG_DATA_HOME || join(HOME, ".local/share"), "squeal/native");
 const state = join(env.XDG_STATE_HOME || join(HOME, ".local/state"), "squeal");
 const installer = join(import.meta.dirname, "install.sh");
 export const launcher = join(import.meta.dirname, "../bin/squeal-launcher");
@@ -226,7 +225,8 @@ export async function install(harness: string, update: boolean) {
     // An unwritable folder: the hook that starts the next attempt says so.
   }
   if (!harness) {
-    process.stdout.write(JSON.stringify({ installed, output, error } satisfies Result));
+    const result: Result = { installed, output, ...(error === undefined ? {} : { error }) };
+    process.stdout.write(JSON.stringify(result));
     return;
   }
   // Also after a failed update: the session belongs to the version it keeps.

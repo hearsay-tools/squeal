@@ -42,9 +42,7 @@ it("tells both first sessions that validation is paused, without waiting for a d
     const result = run(args);
     expect(Date.now() - start).toBeLessThan(1800);
     expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toMatch(
-      /not watching/i,
-    );
+    expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toMatch(/not watching/i);
   }
 });
 

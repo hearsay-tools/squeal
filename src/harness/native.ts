@@ -11,6 +11,7 @@ import {
   exists,
   failure,
   home,
+  install,
   installLater,
   installNow,
   launcher,
@@ -23,7 +24,7 @@ import {
 } from "./native-install.js";
 
 /** The background process imports this bundle for it. */
-export { install } from "./native-install.js";
+export { install };
 
 const supported =
   ["linux", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);

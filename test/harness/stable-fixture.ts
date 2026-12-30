@@ -50,9 +50,13 @@ export async function release(
 ) {
   const { packageRustBundle } = await import("../../scripts/package-rust-bundle.js");
   const binary = join(home, "program");
-  writeFileSync(binary, `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit; fi\n${script}`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    binary,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit; fi\n${script}`,
+    {
+      mode: 0o755,
+    },
+  );
   // Also a pause in the middle of an installation: it lasts while `held` exists.
   writeFileSync(
     join(tools, "ps"),
