@@ -8,6 +8,9 @@ struct Quiet {
     code: &'static str,
     had: &'static [&'static str],
     change: fn(&Scratch),
+    /// A file of an ignored folder is no input any more. The engine sees that
+    /// itself and says that the file is gone, which ends every list.
+    drops: bool,
 }
 
 const QUIET: [Quiet; 8] = [
@@ -15,38 +18,45 @@ const QUIET: [Quiet; 8] = [
         code: "import './pkg/choice'",
         had: &["pkg/choice.js"],
         change: |t| t.write("pkg/choice.mjs", "export default 2;"),
+        drops: false,
     },
     // The whole folder is ignored.
     Quiet {
         code: "import './build/choice'",
         had: &["build/choice.js"],
         change: |t| t.write("build/choice.mjs", "export default 2;"),
+        drops: true,
     },
     Quiet {
         code: "import '~/gen'",
         had: &["src/gen.js"],
         change: |t| t.write("src/gen.mjs", "export default 2;"),
+        drops: false,
     },
     Quiet {
         code: "import './ix'",
         had: &["ix/index.js"],
         change: |t| t.write("ix/index.mjs", "export default 2;"),
+        drops: false,
     },
     // What a compiler writes beside its source.
     Quiet {
         code: "import '~/made.js'",
         had: &["src/made.ts"],
         change: |t| t.write("src/made.js", "export default 2;"),
+        drops: false,
     },
     Quiet {
         code: "import('./build/late.mjs').catch(()=>0)",
         had: &[],
         change: |t| t.write("build/late.mjs", "export default 2;"),
+        drops: false,
     },
     Quiet {
         code: "import './build/goes'",
         had: &["build/goes.mjs", "build/goes.js"],
         change: |t| fs::remove_file(t.0.join("repo/build/goes.mjs")).unwrap(),
+        drops: true,
     },
     // Old files at a new place.
     Quiet {
@@ -56,6 +66,7 @@ const QUIET: [Quiet; 8] = [
             let build = t.0.join("repo/build");
             fs::rename(build.join("old"), build.join("new")).unwrap();
         },
+        drops: false,
     },
 ];
 
@@ -106,9 +117,7 @@ fn a_new_file_brings_out_what_git_ignores() {
             assert!(walked.contains(&own), "{}: {walked:?}", case.code);
             assert_ne!(keys[&own], before[&own], "{}", case.code);
             let others = walked.iter().filter(|p| p.starts_with('t')).count();
-            // `build/choice.js` is of no use to anybody then, which the engine
-            // says to itself as it says that a file is gone: all are read.
-            let gone = 6 * usize::from(case.code.contains("build/choice"));
+            let gone = 6 * usize::from(case.drops);
             assert_eq!(others, gone, "{}: {walked:?}", case.code);
             let again = format!("again/{at}.json");
             o.all_again(&again, &keys, case.code);
@@ -170,8 +179,8 @@ fn an_edit_during_a_long_listing_brings_it_out_too() {
             let own = format!("u{at}.test.mjs");
             assert_ne!(keys[&own], before[&own], "{}", case.code);
             assert!(answers(&o.t, &own) >= 2, "{}", case.code);
-            // Once for the name, and as above.
-            let gone = 6 * usize::from(case.code.contains("build/choice"));
+            // Once for the name.
+            let gone = 6 * usize::from(case.drops);
             assert_eq!(answers(&o.t, "t"), 6 + gone, "{}: kept", case.code);
             before = keys;
         }
