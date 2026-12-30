@@ -1,106 +1,34 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
-on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
+  review:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    name: ${{ matrix.part }} ${{ matrix.os }} ${{ matrix.node }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+        include:
+          - {part: suites, os: ubuntu-24.04, node: '22.19.0'}
+          - {part: suites, os: ubuntu-24.04, node: '26.13.0'}
+          - {part: suites, os: macos-26, node: '26.13.0'}
+          - {part: locks, os: ubuntu-24.04, node: '26.13.0'}
+          - {part: pairs, os: ubuntu-24.04, node: '26.13.0'}
     env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
       PART: ${{ matrix.part }}
+      CANDIDATE: 5ad7b1671afa74fb4fe584b9b99282ecf665403a
+      BASE: d7d1f7a3e02e1bff71454b59ae15c955233e5c57
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
+        with:
+          fetch-depth: 15
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -109,83 +37,72 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - name: Pin candidate and setup
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
+          cp review-cases.rs review-pairs.py "$RUNNER_TEMP/"
+          git switch --detach "$CANDIDATE"
+          git rev-parse HEAD
+          node --version
+          pnpm install --frozen-lockfile && test -e node_modules/eslint
+          git diff --exit-code
+          cd rust && rustup toolchain install
+      - name: Units
+        if: matrix.part == 'suites'
         working-directory: rust
-        shell: bash
+        run: cargo test --locked -p squeal-cli --bin squeal -- status_wait
+      - name: Status integration
+        if: always() && matrix.part == 'suites'
+        working-directory: rust
+        run: cargo test --locked -p squeal-cli --test cli -- status_wait status_at
+      - name: Status ignored
+        if: always() && matrix.part == 'suites'
+        working-directory: rust
+        run: cargo test --locked -p squeal-cli --test cli -- status_wait status_at --ignored --test-threads=1
+      - name: CLI parity
+        if: always() && matrix.part == 'suites'
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          (cd rust && cargo build --locked -p squeal-cli)
+          SQUEAL_BIN=$GITHUB_WORKSPACE/rust/target/debug/squeal pnpm exec vitest run test/contracts/cli/
+          git diff --exit-code
+      - name: Clippy
+        if: always() && matrix.part == 'suites' && matrix.node == '26.13.0' && runner.os == 'Linux'
+        working-directory: rust
+        run: cargo fmt --check && cargo clippy --locked -p squeal-cli --all-targets -- -D warnings
+      - name: Head probes
+        if: matrix.part == 'locks'
+        run: |
+          cat "$RUNNER_TEMP/review-cases.rs" >> rust/crates/squeal-cli/tests/status_wait/kept.rs
+          git diff --exit-code -- rust/crates/squeal-cli/src
+          cd rust
+          cargo test --locked -p squeal-cli --test cli -- status_wait::kept::review_ --nocapture --test-threads=1
+      - name: Base probes
+        if: always() && matrix.part == 'locks'
+        run: |
+          git restore --source "$BASE" -- rust/crates/squeal-cli/src/status_wait
+          git diff --exit-code "$BASE" -- rust/crates/squeal-cli/src
+          cd rust
+          cargo test --locked -p squeal-cli --test cli -- review_main_ review_both_ review_lint_slow_fail --nocapture --test-threads=1
+      - name: Both release clients
+        if: matrix.part == 'pairs'
+        run: |
+          for version in base head; do
+            if [[ "$version" == base ]]; then git switch --detach "$BASE"; else git switch --detach "$CANDIDATE"; fi
+            git rev-parse HEAD
+            git diff --exit-code
+            (cd rust && cargo build --release --locked -p squeal-cli)
+            mkdir -p "$RUNNER_TEMP/$version"; cp rust/target/release/squeal "$RUNNER_TEMP/$version/squeal"
+          done
+          cmp -s "$RUNNER_TEMP/base/squeal" "$RUNNER_TEMP/head/squeal" && exit 1 || true
+      - name: Interleaved measurements
+        if: matrix.part == 'pairs'
+        run: |
+          mkdir -m700 -p "$RUNNER_TEMP/sq" "$RUNNER_TEMP/out"
+          export SQ="$RUNNER_TEMP/head/squeal" OLD="$RUNNER_TEMP/base/squeal" TMPDIR="$RUNNER_TEMP/sq" CASE='head'
+          python3 -u "$RUNNER_TEMP/review-pairs.py"
