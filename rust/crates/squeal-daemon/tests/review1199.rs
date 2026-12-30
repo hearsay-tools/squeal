@@ -28,7 +28,7 @@ fn compare(repo:&Repo,root:&Path,j:&crate::journal::Journal,label:&str) {
   if cold.control().ready { break; }
   std::thread::sleep(Duration::from_millis(2));
  }
- let keys:BTreeMap<_,_>=cold.status().files.into_iter().map(|f|(f.file,f.key)).collect();
+ let keys:std::collections::HashMap<_,_>=cold.status().files.into_iter().map(|f|(f.file,f.key)).collect();
  for f in j.engine().status().files { if f.current { assert_eq!(Some(&f.key),keys.get(&f.file),"WRONG_PASS {label} {:?}",f.file); } }
  cold.shutdown().unwrap();
  // Independent durable oracle. Reclassification on the copy cannot perturb
@@ -42,7 +42,7 @@ fn compare(repo:&Repo,root:&Path,j:&crate::journal::Journal,label:&str) {
  };
  let mut q=tx.prepare("SELECT DISTINCT k.project,k.path,k.key FROM known_states s JOIN checks c ON c.id=s.check_id JOIN test_file_keys k ON k.worktree_id=s.worktree_id AND k.project=c.project AND k.path=c.test_path WHERE s.worktree_id=? AND s.validity='current'").unwrap();
  let durable:Vec<(String,String,Option<String>)>=q.query_map([j.engine().worktree()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap().collect::<Result<_,_>>().unwrap();
- for (project,path,key) in durable {let file=squeal_store::repos::TestFileRef::new(project,path); assert_eq!(Some(&key),keys.get(&file),"DURABLE_COLD_WRONG_PASS {label} {file:?}");}
+ for (project,path,key) in durable {let file=squeal_store::repos::TestFileRef::new(project,path); assert_eq!(key.as_ref(),keys.get(&file),"DURABLE_COLD_WRONG_PASS {label} {file:?}");}
  drop(q);
  let kept=states(&tx).unwrap(); crate::results::reclassify(&tx,j.engine().worktree(),&[]).unwrap(); let whole=states(&tx).unwrap();
  for (id,state) in kept { if state.0=="current" {assert_eq!(state,whole[&id],"DURABLE_WRONG_PASS {label} {id}");} }
