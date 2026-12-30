@@ -14,8 +14,8 @@ import { join } from "node:path";
 /** How many of each lib/ file exist, and how many one test file uses. */
 export const LIB = {
   variants: 16,
-  units: { count: 400, each: 220 },
-  rules: { count: 700, each: 340 },
+  units: process.env.SHAPE === "large" ? { count: 500, each: 285 } : { count: 400, each: 220 },
+  rules: process.env.SHAPE === "large" ? { count: 1000, each: 510 } : { count: 700, each: 340 },
   records: { count: 200, each: 72 },
 };
 /** Every test file i with i % CHILD_EVERY === CHILD_AT starts a Node process. */

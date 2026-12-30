@@ -16,7 +16,8 @@ def log(*a):
 class Run:
     def __init__(self, kind, package):
         self.kind, self.bin = kind, Path(package).resolve() / 'bin/squeal'
-        self.trees = [BASE / f'w{i}' for i in range(1, 6)]
+        self.trees = [BASE / f'w{i}' for i in range(1, 8)]
+        self.files, self.goals = (2780, (1, 2, 3, 5, 7)) if kind in ('large', 'aged') else (2550, (1, 2, 3, 5))
         self.ids = {t: str(uuid.uuid4()) for t in self.trees}
         node = os.path.dirname(shutil.which('node'))
         who = {f'GIT_{a}_{b}': v for a in ('AUTHOR', 'COMMITTER') for b, v in (('NAME', 'probe'), ('EMAIL', 'probe@example.org'))}
@@ -58,7 +59,8 @@ class Run:
             (w / 'squeal.config.json').write_text(json.dumps(c, indent=2) + '\n')
             self.sh(w, 'git', 'commit', '-qam', 'shared results')
         else:
-            self.sh(BASE, 'node', REPO / 'bench/gen-project.mjs', w, 2550, '--cases', 17, *([] if self.kind == 'thin' else ['--shape', 'used-plain']))
+            self.env['SHAPE'] = 'large' if self.kind in ('large', 'aged') else ''
+            self.sh(BASE, 'node', REPO / 'bench/gen-project.mjs', w, self.files, '--cases', 17, *([] if self.kind == 'thin' else ['--shape', 'used-plain']))
             # `aged` keeps the defaults: coverage and complexity on.
             (w / 'squeal.config.json').write_text(json.dumps({} if self.kind == 'aged' else dict(coverage=dict(enabled=False))) + '\n')
             self.sh(w, 'npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
@@ -86,7 +88,7 @@ class Run:
         while now() < end:
             sleep(5)
             n = self.sql('select count(key) from test_file_keys')[0][0]
-            if n != 2550:
+            if n != self.files:
                 log('listed', n)
                 continue
             said = self.sq(w, 'run', '--all', '--wait', '1200000', ok=False, wait=1300)
@@ -94,6 +96,8 @@ class Run:
             if 'completed' in said:
                 break
         log(self.sq(w, 'status', '--full', ok=False)[:1500])
+        log('shape', self.sql("select substr(key,1,instr(key,'.')-1),count(*),sum(length(value)),max(length(value)) from meta where key glob 'observed*.*' group by 1"),
+            self.sql('select count(*),sum(length(closure_paths)),max(length(closure_paths)) from test_files'))
         if self.kind == 'aged':
             for _ in range(60):
                 sleep(10)
@@ -244,7 +248,7 @@ class Run:
         log('edits', files)
         threading.Thread(target=self.sampler, daemon=True).start()
         n = 0
-        for goal in (1, 2, 3, 5):
+        for goal in self.goals:
             if mode != 'release' and n:
                 (ASK / 'ask').write_text('again')
             self.phase = f'list{goal}'
@@ -279,6 +283,8 @@ class Run:
             f.writelines(','.join(map(str, s)) + '\n' for s in self.samples)
         sizes = {p.name: p.stat().st_size >> 20 for p in self.state.glob('*.sqlite*')}
         log('store MB', sizes)
+        log('shape', self.sql("select substr(key,1,instr(key,'.')-1),count(*),sum(length(value)),max(length(value)) from meta where key glob 'observed*.*' group by 1"),
+            self.sql('select count(*),sum(length(closure_paths)),max(length(closure_paths)) from test_files'))
         (self.out / 'stats.txt').write_text(self.sq(self.trees[0], 'ps', '--json', ok=False))
         if mode != 'release':
             for p in ASK.iterdir():
