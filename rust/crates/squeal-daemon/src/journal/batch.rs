@@ -82,9 +82,9 @@ impl Journal {
                 let changed =
                     engine.install_changed() && (missing.is_some() || self.awaiting_install);
                 let narrow = engine.pending_revocation();
-                // Of a machine, only its next listing confirms the rest.
+                // Of these, only the next listing confirms the rest.
                 let asked = (stage.number().zip(narrow.as_ref()))
-                    .and_then(|(n, _)| ledger::refined::asks(n, &engine.projects_on_a_machine()));
+                    .and_then(|(n, _)| ledger::refined::asks(n, &engine.unconfirmed_projects()));
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
                 // must be as it was, or the first listing is the look.

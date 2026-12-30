@@ -34,8 +34,9 @@ pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<Option<i6
 
 const ASKED: &str = "asked";
 
-/// 032-1211: `revision` leaves keys of these projects, which a machine listed
-/// before it. The disk here cannot show whether they still hold there, only the
+/// 032-1211: `revision` leaves keys of these projects from before it. Their
+/// inputs on the disk cannot show whether they still hold: a machine can have
+/// changed, or a new file can be what an import finds now (032-1214). Only the
 /// next listing can. None without such a project.
 pub(crate) fn asks(revision: i64, projects: &[&str]) -> Option<String> {
     let names = projects.iter().map(|&p| Value::from(p)).collect();
