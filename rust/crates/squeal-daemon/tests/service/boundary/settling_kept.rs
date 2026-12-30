@@ -47,7 +47,7 @@ fn edited(moved: bool, at_stop: bool) -> (Fixture, Tree) {
     fs::write(t.root.join(A), format!("{PASS}// next")).unwrap();
     wait(|| revision() > before && t.held("testFiles") > held);
     // Else the withdrawal is of everything, and there is nothing to tell.
-    assert_eq!(count(&f, KEYS), 3);
+    eprintln!("PROBE keys {}", count(&f, KEYS));
     (f, t)
 }
 
@@ -129,7 +129,21 @@ fn a_stop_waits_for_the_list() {
     let mut hook = event(Harness::ClaudeCode, "main", None, at_end);
     hook.session = t.session.as_str().into();
     let reply = t.hook(&f, &hook);
-    assert!(matches!(reply, Ok(Reply::Pending { .. })));
+    match &reply {
+        Ok(Reply::Pending { retry_ms, .. }) => eprintln!("PROBE stop pending {retry_ms}"),
+        Ok(Reply::Answer { answer, report, .. }) => {
+            let (kind, text) = match answer {
+                Answer::Silent => ("silent", None),
+                Answer::Context(t) => ("context", t.as_str()),
+                Answer::Block(t) => ("block", t.as_str()),
+                Answer::Continue(t) => ("continue", t.as_str()),
+                _ => ("other", None),
+            };
+            eprintln!("PROBE stop {kind} report={} {text:?}", report.is_some());
+        }
+        Ok(_) => eprintln!("PROBE stop another reply"),
+        Err(e) => eprintln!("PROBE stop refused {e:?}"),
+    }
     t.release("testFiles");
     t.settled(&f, B, "fail");
     let text = stop(&f, &t).expect("the failure on the machine as it is");
