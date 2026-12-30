@@ -133,7 +133,9 @@ impl Journal {
             let awaiting_install = install::waiting(tx, &id)?;
             Ok((id, owed, unlooked, installs, awaiting_install))
         })
-        .declared(|| writer::Effect::NoObservations);
+        // The worktrees row and all markers above belong to this root.
+        // Forget its predecessor, not the proof of every served neighbour.
+        .declared(|| writer::Effect::Worktree);
         let (id, owed, unlooked, installs, awaiting_install) =
             Request::new(register).wait(writer)?;
         start.done("recording the worktree");

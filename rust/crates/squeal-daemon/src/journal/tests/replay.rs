@@ -234,3 +234,25 @@ fn the_declared_effect_is_checked_before_commit() {
         assert!(error.to_string().contains("writer job panicked"), "{error}");
     });
 }
+
+#[test]
+fn remote_status_writes_preserve_the_verified_root_but_unknown_metadata_does_not() {
+    peers(1, |_, writers, _, _| {
+        let writer = writers.writer(StoreKind::Main);
+        Request::new(publish("first", false)).wait(&writer).unwrap();
+        for prefix in ["remote-summary", "remote-pool", "remote-machine", "other"] {
+            for value in ["line", ""] {
+                let note = notes::remote("publisher", format!("{prefix}:x"), value.into());
+                Request::new(note).wait(&writer).unwrap();
+                let check = Job::journal("publisher", Priority::Ledger, |_, verified| {
+                    Ok((verified, Effect::Unchanged))
+                });
+                assert_eq!(
+                    Request::new(check).wait(&writer).unwrap(),
+                    prefix != "other",
+                    "{prefix} {value:?}"
+                );
+            }
+        }
+    });
+}

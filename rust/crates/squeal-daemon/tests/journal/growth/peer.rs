@@ -137,3 +137,48 @@ fn peer_inventory_waiting_to_publish_misses_two_reads() {
     producer.j.retire().unwrap();
     idle.j.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn peer_registration_does_not_forget_a_verified_inventory() {
+    let repo = repo();
+    let peer = repo.linked();
+    let mut own = Tree {
+        repo: &repo,
+        root: &repo.root,
+        j: repo.start("own"),
+    };
+    own.current();
+    let keys = |tree: &Tree<'_>| {
+        tree.j
+            .engine()
+            .status()
+            .files
+            .into_iter()
+            .map(|f| (f.file.path, f.key))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let mut random = Random::seeded(1199);
+    for i in 0..6 {
+        let idle = repo.at(&peer, &format!("idle{i}"));
+        let mut kept = keys(&own);
+        let name = format!("{}.test.mjs", 1 + random.below(FILES - 1));
+        let edit = format!("{}\n// step {i}", reads(random.below(9)));
+        assert_eq!(own.edit(&name, &edit), [name.clone()]);
+        kept.remove(&name);
+        own.proven();
+        own.current();
+        let warm = keys(&own);
+        idle.retire().unwrap();
+        own.j.retire().unwrap();
+        own.j = repo.start(&format!("cold{i}"));
+        own.current();
+        own.proven();
+        let cold = keys(&own);
+        assert_eq!(warm, cold);
+        for (file, key) in kept {
+            assert_eq!(key, cold[&file], "step {i}: {file}");
+        }
+    }
+    own.j.retire().unwrap();
+}
