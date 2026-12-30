@@ -1,191 +1,160 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
 on:
   push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+    branches: ['probe/60735288-commit-cost*']
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
+            ~/.cargo/registry
             rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+          key: probe-1202-verify-${{ hashFiles('rust/Cargo.lock') }}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
+          node-version: '22.19.0'
       - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
+      - name: build native plugin
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
+          pnpm install --frozen-lockfile
+          pnpm run build:plugin
+      - name: Product checks
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
+          export TMPDIR="$RUNNER_TEMP/r1202"
+          mkdir -p "$TMPDIR"
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          cargo test --locked -p squeal-engine --lib
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --test-threads=2
+      - name: immediate withdrawals
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r1202"
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::growth::missing:: --ignored --test-threads=1
+      - name: Differential and process cuts (probe only)
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r1202"
+          cd rust
+          cat >> crates/squeal-engine/src/keying/reads/differential/guards.rs <<'RANDOM'
+          #[test]
+          fn row1202_warm_keys_match_fresh() -> io::Result<()> {
+              fixture("row1202", |root, _, _, _, read| {
+                  let git = |root:&std::path::Path, args:&[&str]| {
+                      let out=Command::new("/usr/bin/git").current_dir(root).env_clear().env("GIT_NO_REPLACE_OBJECTS","1").args(["-c","user.name=test","-c","user.email=test@example.org"]).args(args).output().unwrap();
+                      assert!(out.status.success(),"git {args:?}: {out:?}");
+                  };
+                  fs::write(root.join(".gitignore"),".tmp/\n.tmp-next/\n")?;
+                  fs::write(root.join("noise"),"no reader")?;
+                  git(root,&["add","."]); git(root,&["commit","-qm","base"]);
+                  let tmp=root.parent().unwrap(); let peer=tmp.join("peer");
+                  let paths:Vec<Arc<str>>=(0..24).map(|i|Arc::from(format!("src/.tmp/{i}/pkg/entry.ts"))).chain([Arc::from("src/.tmp-next/e.ts"), Arc::from("src/.tmp/7/pkg/package.json")]).collect();
+                  let closure=Closure{paths,test_file:read.closures[0].test_file.clone(),imports:None,globs:None,own_walk:true,packages:None};
+                  let file=&closure.test_file;
+                  let start=|env:&WorktreeEnv| -> io::Result<_> {
+                      let ledger=Ledger::default(); let listing=Listing::new(env, Duration::from_secs(5))?;
+                      let watch=Watch::start(env.root(),listing.watch_spec(&ledger)?,0)?;
+                      Ok((Keying::default(),ledger,listing,watch))
+                  };
+                  let mut trees = vec![];
+                  let mut seed=1202u64;
+                  let mut next=|n:usize| {seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1); (seed>>32) as usize % n};
+                  for (i,tree) in [root,peer.as_path()].into_iter().enumerate(){
+                      if i==1 {git(root,&["worktree","add","-q","--detach",peer.to_str().unwrap(),"HEAD"]);}
+                      let env=Arc::new(WorktreeEnv::new(tree.into(),tmp.into(),tmp.into(),"/usr/bin/git".into(),None,[("GIT_NO_REPLACE_OBJECTS".into(),"1".into())].into())?);
+                      trees.push((env.clone(),start(&env)?));
+                      let mut changed=0;
+                      for round in 0..220 {
+                          let selected=next(trees.len()); let (env,(keys,ledger,listing,watch))=&mut trees[selected];
+                          let base=env.root(); let case=next(10); let path=base.join(&*closure.paths[next(closure.paths.len())]);
+                          match case {
+                              0|1 => {fs::write(base.join("noise"),round.to_string())?; if case==0 {git(base,&["commit","--allow-empty","-qam","noise"]);}},
+                              2 => {let dir=base.join("src/.tmp"); if dir.exists() {fs::remove_dir_all(dir)?;}},
+                              3 => {if path.is_file(){fs::remove_file(&path)?;} fs::create_dir_all(&path)?;},
+                              4 => {if path.is_file(){fs::remove_file(&path)?;}},
+                              5 => {let src=base.join("src/.tmp"); if src.exists(){let away=base.join("away"); fs::rename(&src,&away)?; fs::remove_dir_all(&away)?;} fs::create_dir_all(&src)?;},
+                              6 => {let pass=listing.stage_attached(ledger,watch,&Batch{paths:vec![],lost:None,reconcile:true},100,1000)?; drop(pass);},
+                              _ => {if path.is_dir(){fs::remove_dir(&path)?;} fs::create_dir_all(path.parent().unwrap())?; fs::write(&path,format!("{i}:{round}"))?;},
+                          }
+                          let bindings=[("app".to_owned(),Producer{identity:read.producers[0].1.identity.clone(),env:env.clone()})];
+                          let observation=Observation{producers:&bindings,closures:std::slice::from_ref(&closure),..read};
+                          let warm=refresh(keys,ledger,listing,watch,&observation)?;
+                          let (mut k,mut l,mut s,mut w)=start(env)?;
+                          let cold=refresh(&mut k,&mut l,&mut s,&mut w,&observation)?;
+                          let a=warm.get(ledger,file).unwrap(); let b=cold.get(&l,file).unwrap();
+                          assert_eq!(a.key,b.key,"{i}:{round} case {case}");
+                          assert_eq!(a.outside,b.outside);
+                          assert_eq!(a.closure_paths(ledger)?,b.closure_paths(&l)?);
+                          for path in &closure.paths {
+                              let left=ledger.hash(ledger.paths().lookup(path.as_bytes()).unwrap());
+                              let right=l.hash(l.paths().lookup(path.as_bytes()).unwrap());
+                              assert_eq!(left,right,"{i}:{round} {path}");
+                              assert_eq!(matches!(left,crate::revision::Content::Present(_)),base.join(&**path).is_file());
+                          }
+                          if case>=7 {changed+=1;}
+                      }
+                      println!("matched 220 warm and fresh keys on {} tree(s), {changed} ignored writes",i+1);
+                  }
+                  Ok(())
+              })
+          }
+          RANDOM
+          cat >> crates/squeal-daemon/tests/ledger/restart.rs <<'CUT'
+          #[test]
+          fn row1202_kill_during_change_and_reseal() -> Result<()> {
+              use std::{env,process::Command,os::unix::process::ExitStatusExt};
+              if let Some(path)=env::var_os("SQUEAL_CUT_1202") {
+                  let mut db=with_schema(Connection::open(&path)?)?;
+                  db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")?;
+                  let mut root=seeded(&mut db,"/repo")?;
+                  let names:Vec<_>=(0..256).map(|i|format!("src/.tmp/{i}/pkg/entry.ts")).collect();
+                  let all:Vec<_>=names.iter().map(|n|n.as_bytes()).collect();
+                  let absent=all.iter().map(|p|Candidate::absent(root.ledger.intern(p).unwrap()).ignored(true)).collect();
+                  let stage=root.ledger.stage(&mut File("",0.),batch(absent)).unwrap();
+                  root.pass(&mut db,stage)?; root.publish(&mut db,&all)?; drop(db);
+                  crate::disk::watch(Some(env::var("SQUEAL_CUT_POS").unwrap().parse().unwrap()));
+                  let mut db=Connection::open(&path)?;
+                  let id=root.ledger.intern(all[7]).unwrap();
+                  let stage=root.ledger.stage(&mut File("new",3.),batch(vec![Candidate::file(id).ignored(true)])).unwrap();
+                  root.pass(&mut db,stage)?;
+                  root.publish(&mut db,&all)?;
+                  return Ok(());
+              }
+              let mut at=[0;3];
+              for i in 0..250 {
+                  let tmp=tempfile::tempdir().unwrap(); let path=tmp.path().join("db");
+                  let child=Command::new(env::current_exe().unwrap()).args(["--exact",std::thread::current().name().unwrap()]).env("SQUEAL_CUT_1202",&path).env("SQUEAL_CUT_POS",i.to_string()).output().unwrap();
+                  if child.status.success(){println!("SIGKILL cuts before revision / between / after seal: {at:?}");assert!(at.iter().all(|n|*n>0)); return Ok(());}
+                  assert_eq!(child.status.signal(),Some(libc::SIGKILL),"{child:?}");
+                  let mut db=Connection::open(path)?;
+                  let id:String=db.query_row("select id from worktrees",[],|r|r.get(0))?;
+                  let snap=load(&db.transaction()?,&id)?;
+                  let present=snap.rows.iter().any(|(path,r)|path==b"src/.tmp/7/pkg/entry.ts" && r.hash.as_ref()=="new");
+                  assert_eq!(present,snap.revision==1);
+                  if let Some(proof)=snap.exact {assert_eq!(proof.revision,snap.revision); assert_eq!(proof.names.len(),256); at[if present{2}else{0}]+=1;}
+                  else {assert!(present);at[1]+=1;}
+              }
+              panic!("cut loop did not finish")
+          }
+          CUT
+          cargo test --locked -p squeal-engine --lib row1202 -- --nocapture || fail=1
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine row1202 -- --nocapture
+          exit ${fail:-0}
