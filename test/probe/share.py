@@ -46,8 +46,9 @@ must(one, 'git', 'worktree', 'add', '-q', '-b', 'two', two)
 (two / 'src/later.ts').write_text('export const v = 2;\n'); (two / 'src/twin.ts').write_text('export const v = 2;\n')
 must(two, 'git', 'add', '.'); must(two, 'git', 'commit', '-qm', 'two')
 must(B, 'cp', '-a', one / 'node_modules', two / 'node_modules')
-c, o = run(two, 'node', 'node_modules/vitest/vitest.mjs', 'run', 'test/alias.test.ts', 'test/ending.test.ts', '--reporter=json')
-say(plain={Path(r['name']).name: r['status'] for r in json.loads(o[o.index('{"num'):]).get('testResults', [])})
+c, o = run(two, 'node', 'node_modules/vitest/vitest.mjs', 'run', 'test/alias.test.ts', 'test/ending.test.ts', '--reporter=json', f'--outputFile={B}/plain.json')
+if not (B / 'plain.json').exists(): raise SystemExit(f'plain Vitest: {c} {o[-1500:]}')
+say(plain={Path(r['name']).name: r['status'] for r in json.loads((B / 'plain.json').read_text())['testResults']})
 Q = """select c.test_path,s.outcome,s.validity,s.origin_kind,k.key from known_states s join checks c on c.id=s.check_id join worktrees w on w.id=s.worktree_id
  left join test_file_keys k on k.worktree_id=s.worktree_id and k.path=c.test_path where w.root=? and c.test_path in ('test/alias.test.ts','test/ending.test.ts')"""
 zero = time.time(); stop = threading.Event(); line = {}
