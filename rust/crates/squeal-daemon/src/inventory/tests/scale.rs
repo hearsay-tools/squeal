@@ -129,7 +129,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         roots: "[]".into(),
         imports: Packed {
             hash: String::new(),
-            bytes: vec![],
+            bytes: Box::default(),
         }
         .into(),
     };

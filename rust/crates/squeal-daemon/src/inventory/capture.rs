@@ -43,7 +43,7 @@ pub(super) fn pack(ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Pack
     let bytes = compress_to_vec(json.as_bytes(), 3);
     Ok(Packed {
         hash: walk_hash(json.as_bytes()),
-        bytes,
+        bytes: bytes.into(),
     })
 }
 

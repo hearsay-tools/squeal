@@ -18,7 +18,9 @@ use std::{
 /// An import graph as the store keeps it.
 pub struct Packed {
     pub hash: String,
-    pub bytes: Vec<u8>,
+    /// A box owns no room beyond its bytes. The one of a compressor owns half
+    /// of the text that went in, and this is kept for each test (032-1247).
+    pub bytes: Box<[u8]>,
 }
 /// Made once for a graph, however often its file is keyed (032-548).
 #[derive(Clone, Default)]

@@ -19,7 +19,7 @@ fn pack(t: &Fixture, index: &squeal_engine::keying::Index, make: &str) -> String
     let made = || {
         Ok(Packed {
             hash: make.into(),
-            bytes: vec![],
+            bytes: Box::default(),
         })
     };
     let key = index.get(&t.ledger, &file("a")).unwrap();

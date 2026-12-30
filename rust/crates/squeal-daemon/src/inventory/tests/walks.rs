@@ -251,7 +251,21 @@ fn new_graphs_use_level_three_without_changing_the_walk_hash() {
     let raw = decompress_to_vec(&packed.bytes).unwrap();
     assert_eq!(packed.hash, walk_hash(&raw));
     assert_ne!(compress_to_vec(&raw, 6), compress_to_vec(&raw, 3));
-    assert!(packed.bytes == compress_to_vec(&raw, 3));
+    assert!(*packed.bytes == *compress_to_vec(&raw, 3));
+}
+
+/// 032-1247: with 2,550 tests the room beyond the bytes was 75 MB for each worktree.
+#[test]
+fn a_kept_graph_owns_no_room_beyond_its_bytes() {
+    let raw = vec![b'a'; 100_000];
+    let made = miniz_oxide::deflate::compress_to_vec(&raw, 3);
+    assert!(
+        made.capacity() > 10 * made.len(),
+        "the compressor gives its room back"
+    );
+    let walk = view("a", "same", "a").files.remove(&file()).unwrap().walk;
+    // A vector would have a third word, for its capacity.
+    assert_eq!(size_of_val(&walk.unwrap().bytes), size_of::<&[u8]>());
 }
 
 #[test]
@@ -260,7 +274,7 @@ fn an_old_encoding_keeps_the_binding_only_for_one_exact_graph_and_environment() 
     let a = view("a", "same", "a");
     let raw = br#"[["t",["a"],["t"]],["a",[],[]]]"#;
     let old = compress_to_vec(raw, 0);
-    assert_ne!(a.files[&file()].walk.as_ref().unwrap().bytes, old);
+    assert_ne!(*a.files[&file()].walk.as_ref().unwrap().bytes, *old);
     let bound = "SELECT count(*) FROM test_file_list_walks";
     for (bytes, env, expected) in [
         (old.clone(), "env", 1),

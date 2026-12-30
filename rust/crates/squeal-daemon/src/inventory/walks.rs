@@ -12,7 +12,7 @@ use rusqlite::{Result, Statement, Transaction, params};
 /// On a mismatch bound the store read by the graph we just packed. A prefix,
 /// sync flush or trailing bytes never prove equality, even if a reader accepts them.
 fn same_walk(stored: &[u8], packed: &Packed) -> bool {
-    if stored == packed.bytes {
+    if *stored == *packed.bytes {
         return true;
     }
     let Ok(raw) = decompress_to_vec(&packed.bytes) else {

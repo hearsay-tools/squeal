@@ -105,7 +105,7 @@ pub(super) fn committed(
                 path,
                 key,
                 text("env"),
-                Sql::Blob(walk.bytes.clone()),
+                Sql::Blob(walk.bytes.to_vec()),
                 if i == 0 { inv.at.into() } else { 100.into() }
             ]
         );

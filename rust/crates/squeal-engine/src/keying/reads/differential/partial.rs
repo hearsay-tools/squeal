@@ -89,7 +89,7 @@ fn a_first_part_leaves_the_other_walks_for_the_next_whole_listing() -> io::Resul
                     packs += 1;
                     Ok(Packed {
                         hash: String::new(),
-                        bytes: vec![],
+                        bytes: Box::default(),
                     })
                 })?;
                 if file.path == "v" {
@@ -172,7 +172,7 @@ fn a_first_part_reads_the_whole_memo_before_the_edit_runs() -> io::Result<()> {
                                 packs += 1;
                                 Ok(Packed {
                                     hash: String::new(),
-                                    bytes: vec![],
+                                    bytes: Box::default(),
                                 })
                             })?;
                         }

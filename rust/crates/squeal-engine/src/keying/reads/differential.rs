@@ -189,7 +189,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
                 assert_eq!(step, 0, "the graph never moved (032-559)");
                 Ok(crate::keying::Packed {
                     hash: String::new(),
-                    bytes: vec![],
+                    bytes: Box::default(),
                 })
             })?;
             drop(packed);
