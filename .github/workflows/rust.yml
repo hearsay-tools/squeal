@@ -29,7 +29,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - working-directory: rust
-        run: cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- parity::kept:: test_news::images:: --test-threads=2
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- parity::kept:: test_news::images:: --test-threads=2
       - if: always()
         working-directory: rust
         run: |
