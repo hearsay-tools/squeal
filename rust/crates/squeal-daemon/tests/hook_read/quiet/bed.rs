@@ -437,7 +437,8 @@ fn a_silent_native_edit_caches_no_owed_files_until_work_starts() {
     let patch = quiet
         .progress
         .expect("cache this quiet edit without consuming its cursor");
-    bed.r.write(move |tx| consumers::apply(tx, &[patch]));
+    bed.r
+        .write(move |tx| consumers::apply(tx, std::slice::from_ref(&patch)));
     bed.meta("rekeyed.", Some("must not be read".into()));
     assert!(read(false).unwrap().is_ok());
     assert!(read(true).is_err());
