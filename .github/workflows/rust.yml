@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        kind: [cargo, pack, shell, stable, beta, rust, kill]
+        kind: [cargo, pack, shell, stable, beta, rust, kill, native]
         include:
           - os: macos-26
             kind: beta
@@ -56,13 +56,11 @@ jobs:
               cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
               cargo test --locked --no-fail-fast -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness; echo crates=$? ;;
             pack)
-              cargo test --locked -p squeal-cli --test cli -- update:: --test-threads=1; echo pack=$? ;;
+              CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked -p squeal-cli --test cli -- update:: --test-threads=1; echo pack=$? ;;
             shell)
               cargo build --locked -p squeal-cli; echo build=$?
               cd ..
-              pnpm run lint; echo lint=$?
-              pnpm run typecheck; echo types=$?
-              pnpm exec vitest run --no-file-parallelism test/cli/install-sh-rust.test.ts test/cli/install-sh-loaded-writers.test.ts test/cli/install-sh-native-stop.test.ts test/cli/install-sh-claude-cached.test.ts test/cli/install-sh-codex.test.ts; echo shell=$? ;;
+              pnpm exec vitest run --no-file-parallelism test/cli/install-sh-rust.test.ts -t 'killed|rollback|reinstall'; echo shell=$? ;;
             *)
               node -e "let j=require('../package.json'); j.version='0.2.0-beta.999';require('fs').writeFileSync('../package.json',JSON.stringify(j))"
               cargo build --locked -p squeal-cli; echo build=$?

@@ -126,7 +126,6 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         | "--serve-live"
         | "--serve-live-inherited"
         | "run"
-        | "status"
         | "warmup"
         | "retry"
             if update::switching() =>

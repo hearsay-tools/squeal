@@ -64,12 +64,13 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
     new=['sh',repo/'install.sh','--version',ver,'--yes','--claude','--release-source',candidate]
     rollback=['sh',repo/'install.sh','--rollback','--yes']
     rust=[candidate.parent/'squeal','update','--version',ver,'--source',candidate,'--yes']
+    if kind=='native': print(run(*new).stdout)
     if kind=='beta': print(run(*install).stdout)
     smoke()
     if kind=='kill':
         js=h/'kill.cjs'
         js.write_text('''const fs=require('fs'); const rename=fs.renameSync; let step=-1;
-fs.renameSync=(a,b)=>{ const x=rename(a,b); if(b.endsWith('/pending.json')) step=0;
+fs.renameSync=(a,b)=>{ const x=rename(a,b); if(step<0 && b.endsWith('/pending.json')) step=0;
 if(step>=0 && step++===Number(process.env.AT)) { console.error('stage',b); process.kill(process.pid,'SIGKILL') } return x; }''')
         for n in range(20):
             env.update(NODE_OPTIONS='--require='+str(js),AT=str(n%10))
@@ -77,7 +78,8 @@ if(step>=0 && step++===Number(process.env.AT)) { console.error('stage',b); proce
             del env['NODE_OPTIONS'];del env['AT']
             print('active',run(bin,'--version').stdout)
             q=hook(r);print('after kill',q.returncode,q.stdout[:100],q.stderr[:200]);assert q.returncode==0
-            assert json.loads(run(bin,'status','--json').stdout)['daemon']['state']=='alive'
+            time.sleep(2)
+            owner=json.loads(run(bin,'status','--json').stdout)['daemon'];print('owner',owner);assert owner['state']=='alive'
             run(*new);run(*rollback)
         print('20 kills OK')
         js.write_text('''const fs=require('fs'), rename=fs.renameSync;
@@ -92,11 +94,12 @@ fs.renameSync=(a,b)=>{let x=rename(a,b); if(b.endsWith('/native/current')) { fs.
         assert first.wait(timeout=15)==0;smoke();print('race OK');exit()
     count=0
     for n in range(10):
-        if not busy(rust if kind=='rust' else new): break
+        cmd=[bin,'update','--version',version,'--source',h,'--yes'] if kind=='native' else rust if kind=='rust' else new
+        if not busy(cmd): break
         count+=1
         smoke()
         if n<9:
-            run(*(install if kind=='beta' else rollback));smoke()
+            run(*(new if kind=='native' else install if kind=='beta' else rollback));smoke()
     print('first try successes',count)
     for w in roots:run(bin,'stop',cwd=w,check=False)
     assert count==10

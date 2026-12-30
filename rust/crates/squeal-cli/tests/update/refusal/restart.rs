@@ -2,12 +2,12 @@
 use super::*;
 
 #[test]
-fn shell_rechecks_a_restarted_daemon_before_rollback() {
+fn shell_prevents_a_restart_before_rollback() {
     restart(&["--rollback", "--yes"]);
 }
 
 #[test]
-fn shell_rechecks_a_restarted_daemon_before_upgrade() {
+fn shell_prevents_a_restart_before_upgrade() {
     restart(&[
         "--native",
         "--version",
@@ -18,7 +18,7 @@ fn shell_rechecks_a_restarted_daemon_before_upgrade() {
 }
 
 #[test]
-fn shell_rechecks_a_restarted_daemon_before_uninstall() {
+fn shell_prevents_a_restart_before_uninstall() {
     restart(&["--uninstall", "--yes"]);
 }
 
@@ -47,7 +47,7 @@ fn restart(args: &[&str]) {
         .unwrap()
         .0;
     // Launch from the old version exactly once, between its exit and the
-    // installer's final census. The real endpoint has to drain both times.
+    // installer's final census. The launch must return at once without a new PID.
     write(
         h,
         "restart.cjs",
@@ -56,16 +56,16 @@ const cp = require('node:child_process'), fs = require('node:fs');
 const {HOME,OLD_PID} = process.env;
 const exec = cp.execFileSync;
 cp.execFileSync = (cmd,args,...rest) => {
-  if (cmd==='ps' && args.includes('pid=,args=') && !fs.existsSync(HOME+'/restarted')) {
+  if (cmd==='ps' && args.includes('pid=,args=') && !fs.existsSync(HOME+'/attempted')) {
     const stat='/proc/'+OLD_PID+'/stat';
     if (!fs.existsSync(stat) || /\) [ZXx] /.test(fs.readFileSync(stat,'utf8'))) {
       const opts={cwd:HOME+'/repo',timeout:20000,encoding:'utf8',env:{...process.env,NODE_OPTIONS:''}};
       const run=(...args)=>exec(HOME+'/bin/squeal',args,opts);
-      const start=run('start');
-      const status=run('status','--wait','15000','a.test.mjs');
+      const start=cp.spawnSync(HOME+'/bin/squeal',['start'],{...opts,timeout:2000});
+      if (start.status!==3 || !start.stderr.includes('switching')) throw Error(JSON.stringify(start));
       const report=run('update','--check');
-      if (!report.includes('native clone daemon PID') || report.includes('PID '+OLD_PID+':')) throw Error(start+status+report);
-      fs.writeFileSync(HOME+'/restarted',report);
+      if (report.includes('native clone daemon PID')) throw Error(report);
+      fs.writeFileSync(HOME+'/attempted',report);
     }
   }
   return exec(cmd,args,...rest);
@@ -76,7 +76,7 @@ cp.execFileSync = (cmd,args,...rest) => {
         "NODE_OPTIONS",
         format!("--require={}", h.join("restart.cjs").display()),
     ));
-    assert!(h.join("restarted").exists());
+    assert!(h.join("attempted").exists());
     assert!(!check().contains("native clone daemon PID"));
     if args[0] == "--native" {
         assert_eq!(

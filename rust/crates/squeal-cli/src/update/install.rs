@@ -314,7 +314,17 @@ esac
         }
         fs::create_dir_all(&self.native)?;
         let lock = fs::File::open(&self.native)?;
-        lock.try_lock().map_err(|_| "another update in progress")?;
+        // A hook probes this lock briefly in shared mode.
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(100);
+        while lock.try_lock().is_err() {
+            if std::time::Instant::now() >= until {
+                return Err("another update in progress".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if self.native.join(pending::FILE).try_exists()? {
+            return Err("interrupted installation; retry".into());
+        }
         let active = Node::read(&current)?;
         if !matches!(active, Link(_) | Missing) {
             return Err("expected a current symlink".into());
@@ -458,20 +468,26 @@ esac
             .iter()
             .position(|c| c.path == current)
             .unwrap_or(changes.len());
-        pending::write(
-            &self.native,
-            seals.iter().chain(&changes),
-            publish.as_ref().map(|(_, dir)| dir.as_path()),
-        )?;
         let done = (|| {
-            for seal in &seals {
-                seal.apply()?;
+            if !seals.is_empty() {
+                pending::write(&self.native, &seals, None)?;
+                for seal in &seals {
+                    seal.apply()?;
+                }
             }
             let guards = stop()?;
+            let start = seals.len();
+            let mut all = seals;
+            all.extend(changes);
+            pending::write(
+                &self.native,
+                &all,
+                publish.as_ref().map(|(_, dir)| dir.as_path()),
+            )?;
             if let Some((stage, dir)) = &publish {
                 fs::rename(stage.path(), dir)?;
             }
-            commit(&changes, usable, gate)?;
+            commit(&all[start..], usable, gate)?;
             Ok::<_, Box<dyn std::error::Error>>(guards)
         })();
         if let Err(e) = done {

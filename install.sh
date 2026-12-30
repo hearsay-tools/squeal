@@ -1894,6 +1894,7 @@ function empty(dir) {
   for (const path of children(dir)) empty(path);
   try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
 }
+let recoveredBundle;
 function recover() {
   const found = snapshot(pending);
   if (!found) return false;
@@ -1906,6 +1907,7 @@ function recover() {
   // Another installation has finished since when one record is not known.
   if (known(moved) && known(record)) {
     const finish = moved ? same(look(current),moved.after) : gone.length>0;
+    if (finish && moved) recoveredBundle = made.find(path=>path===join(home,moved.after?.link || ""));
     for (const {path,before,after} of finish ? changes : changes.reverse()) {
       const [from,to] = finish ? [before,after] : [after,before];
       if (removed(path)) continue;
@@ -2018,7 +2020,10 @@ fi
 ${old}`,before.mode);
   }
   if (path.endsWith('.mjs') && after.includes('spawnSync')) {
+    const load = `await import('data:text/javascript;base64,${next.file}')`;
+    const call = path.endsWith('/dist/runtime.mjs') ? `runRuntimeHook = (${load}).runRuntimeHook` : `${load}; globalThis.process.exit()`;
     return regular(`if (Date.now()<${Date.now()+120000}) try { globalThis.process.kill(${process.pid},0); globalThis.process.exit(0); } catch {}
+if (globalThis.process.getBuiltinModule('fs').existsSync(${JSON.stringify(exe)})) { ${call} }
 ${old}`,before.mode);
   }
 }
@@ -2035,7 +2040,7 @@ function replace(path,before,next) {
   if (same(before,next)) return;
   const held = seal(path,before,next);
   if (held) seals.push(change(path,before,held));
-  const group = held && !path.endsWith('.mjs') ? finish : changes;
+  const group = held ? finish : changes;
   group.push(change(path,held || before,next));
 }
 function validOriginal(node) {
@@ -2181,11 +2186,12 @@ function tree(path,bundle,shim) {
   const record = {path,files:names,hashes,modes,bundle:!shim};
   checkDirectory(path);
   if (stat(path)) {
-    check(old && stat(path).isDirectory() && same(old.files,names), 'unowned directory: '+path);
+    // A killed Rust install recorded its bundle in pending, not the shell manifest.
+    check(old ? same(old.files,names) : path===recoveredBundle, 'unowned directory: '+path);
     // Older manifests knew only names. Adopt hashes only after comparison
     // against the independently verified release, never from installed bytes.
-    check(!old.hashes || same(old.hashes,hashes),'modified release: '+path);
-    check(!old.modes || same(old.modes,modes),'modified release: '+path);
+    check(!old?.hashes || same(old.hashes,hashes),'modified release: '+path);
+    check(!old?.modes || same(old.modes,modes),'modified release: '+path);
     for (const f of parts) {
       const file = join(path,f.path);
       check(ownedFile(record,f.path),'modified installed file: '+file);
@@ -2272,13 +2278,15 @@ async function commit(gate,afterSwitch,processes) {
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
   const bare = prune(pending);
-  write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned}),0o600));
+  const journal = made => write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned,made}),0o600));
   try {
+    if (seals.length) journal([]);
     for (const apply of seals) apply();
     if (processes) {
       if (processes.some(p=>p.kind==='TS daemon')) await drain(true,processes);
       afterSwitch = await stop(processes);
     }
+    journal(planned.made);
     for (const [i,apply] of changes.entries()) {
       if (i===gate) await drain(false);
       apply();
