@@ -4,7 +4,7 @@ use super::*;
 // Vite for the entry by a computed name; the recorder sees no file read.
 fn reporter(name: &str, extra: &str) -> Scratch {
     let t = Scratch::new(name);
-    t.write(".gitignore", "output/\n");
+    crate::scratch::project(&t, "output/\n", &[], &[], "");
     t.write("squeal.config.json",r#"{"inputs":["source.txt"],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
     t.write("source.txt", "ok");
     t.write(
