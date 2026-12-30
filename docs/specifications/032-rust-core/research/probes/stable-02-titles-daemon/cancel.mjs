@@ -43,7 +43,7 @@ try {
   const marker=path.join(f.root,'private-tmp','prepare.json');
   fs.writeFileSync(path.join(f.root,'prepare.cjs'),"const fs=require('node:fs');const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});fs.writeFileSync(process.env.PREPARE_MARKER,JSON.stringify({parent:process.pid,child:child.pid}));setInterval(()=>{},1000);\n");
   f.env.PREPARE_MARKER=marker;
-  configure(f,c=>c.nodeTest[0].prepare=[process.execPath,'prepare.cjs']);
+  configure(f,c=>c.nodeTest[0].prepare={command:[process.execPath,'prepare.cjs']});
   let ended=null, stdout='',stderr='';
   const child=spawn(side==='stable'?process.execPath:executable,[...(side==='stable'?[executable]:[]),'code','--base','HEAD','--test','test/a.test.mjs','--json'],{cwd:f.root,env:f.env,stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',s=>stdout+=s);child.stderr.on('data',s=>stderr+=s);
