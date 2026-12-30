@@ -21,21 +21,24 @@ jobs:
       - run: |
           cd rust; b="$RUNNER_TEMP/bins"; mkdir -p "$b/one" "$b/two"
           cargo build --locked --release -p squeal-cli; cp target/release/squeal "$b/two/"
-          git fetch -q --depth=1 origin 1219be42aaddc41cd5ac53e89bd1766af018f5ad
-          git rm -rq --cached crates; rm -r crates; git checkout -q FETCH_HEAD -- crates; find crates/squeal-lint crates/squeal-daemon -name '*.rs' -exec touch {} +
-          cargo build --locked --release -p squeal-cli; cp target/release/squeal "$b/one/"
+          mkdir -p "$b/zero"
+          for side in one=1219be42aaddc41cd5ac53e89bd1766af018f5ad zero=d7d1f7a3e02e1bff71454b59ae15c955233e5c57; do
+            git fetch -q --depth=1 origin "${side#*=}"
+            git rm -rq --cached crates; rm -r crates; git checkout -q FETCH_HEAD -- crates; find crates/squeal-lint crates/squeal-daemon -name '*.rs' -exec touch {} +
+            cargo build --locked --release -p squeal-cli; cp target/release/squeal "$b/${side%%=*}/"
+          done
           git checkout -qf HEAD -- .; git status --short; sha256sum "$b"/*/squeal
       - shell: bash
         run: |
           set -e
           export TMPDIR="$RUNNER_TEMP/w" PHASES=first,busy,save,gone; mkdir -p "$TMPDIR"
           pnpm install --frozen-lockfile >/dev/null; pnpm run build:plugin >/dev/null
-          for v in one two; do
+          for v in zero one two; do
             t="$TMPDIR/tree-$v"; mkdir -p "$t/rust/target/release"; git archive HEAD | tar -x -C "$t"; rm -rf "$t/plugins"; cp -a plugins "$t/plugins"
             cp "$RUNNER_TEMP/bins/$v/squeal" "$t/rust/target/release/"; chmod +x "$t/rust/target/release/squeal"; ln -s "$PWD/node_modules" "$t/node_modules"
           done
           n=0
-          for order in 'two one'; do
+          for order in 'two one zero'; do
             n=$((n+1)); args=(); for v in $order; do args+=("$v=[\"$TMPDIR/tree-$v/rust/target/release/squeal\"]"); done
             echo "ROUND $n $order"; python3 -I -u .github/probe/run.py "$TMPDIR/m$n" 600 400 "${args[@]}"
           done
