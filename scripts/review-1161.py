@@ -387,8 +387,24 @@ def final_checks():
             if step>=n:break
         finally:h.close()
 
+def retry_kill():
+    for step in [0,1]:
+        for trial in range(3):
+            h=Home('retry-kill')
+            try:
+                r=h.switch(method='cli',extra={'SQUEAL_TEST_CRASH_AT':str(step)})
+                emit('retry-kill',step=step,trial=trial,**r);assert r['rc']==-9,r
+                emit('retry-kill-hook',step=step,trial=trial,**h.hook(0))
+                for attempt in range(3):
+                    r=h.switch(method='cli')
+                    emit('retry-kill-ordinary-update',step=step,trial=trial,attempt=attempt+1,pending=(h.h/'native/pending.json').exists(),**r)
+                    if not r['rc']:break
+                assert r['rc']==0,('all ordinary retries refused',step,trial,r)
+            finally:h.close()
+
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
+    if a.mode=='retrykill':retry_kill()
     if a.mode=='final':final_checks()
     if a.mode=='smoke':smoke()
     if a.mode=='busy':
