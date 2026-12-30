@@ -25,6 +25,32 @@ describe("observedInputs: folders that `mkdtemp` named", { timeout: 60_000 }, ()
   });
 });
 
+// Row 032-1220: without it a run on another machine cannot say that it made up this name.
+describe("observedInputs: a made-up folder that is only written and read back", {
+  timeout: 60_000,
+}, () => {
+  it.each(['fs.mkdtempSync("s-")', "`s-${randomUUID()}`"])("%s", (name) => {
+    const seen = observe({
+      "main.mjs": [
+        'import * as fs from "node:fs";',
+        'import { randomUUID } from "node:crypto";',
+        `const d = ${name};`,
+        'for (const dir of [d, "made"]) {',
+        "  fs.mkdirSync(dir, { recursive: true });",
+        '  fs.writeFileSync(`${dir}/f`, "x");',
+        "  fs.readFileSync(`${dir}/f`);",
+        "}",
+        "fs.rmSync(d, { recursive: true });",
+        "process.stdout.write(d);",
+      ].join("\n"),
+    });
+    const [row] = seen.inputs;
+    expect(row?.rewritten).toEqual(expect.arrayContaining(["made/f", `${seen.stdout}/f`]));
+    expect(row?.paths).not.toContain(`${seen.stdout}/f`);
+    expect(row?.temporary).toEqual([seen.stdout]);
+  });
+});
+
 describe("observedInputs: names that hold a value of `randomUUID`", { timeout: 60_000 }, () => {
   const run = (make: string) =>
     observe({
