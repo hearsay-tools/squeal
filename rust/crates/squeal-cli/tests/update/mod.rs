@@ -1,5 +1,6 @@
 mod channel;
 mod deleted;
+mod ending;
 mod fixture;
 mod launchers;
 mod live;
@@ -157,6 +158,7 @@ fn has_packer() -> bool {
 mod harness;
 mod stopped;
 mod switch;
+mod writers;
 
 #[test]
 fn prerelease_fetches_only_the_two_pinned_assets() {
