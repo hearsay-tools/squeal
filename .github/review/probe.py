@@ -235,6 +235,25 @@ def case(variant, cli, kind):
     finally:
         for f in ('go', 'end'): (t.hold / f).write_text('')
         t.stop()
+def passes(t, variant, since=0):
+    f = t.home / 'T1225.log'
+    for l in (f.read_text(errors='replace').splitlines() if f.exists() else ['0 none']):
+        if int(l.split(' ', 1)[0]) >= since: say('PASS', variant, l[:900])
+def lost(variant, cli, seed):
+    g = random.Random(seed); t = Tree(f'{variant}-l{seed}', cli); n = bad = 0; end = now() + 420
+    try:
+        t.start(); t.settle(60)
+        while now() < end and bad < 3:
+            n += 1; a, b = g.uniform(0, .25), g.uniform(.005, .2); at = int(time.time() * 1000); f = t.root / 'src/f01.js'; c = t.root / 'base.json'; old = c.read_bytes()
+            f.write_text(src(f'lost {seed}.{n}')); time.sleep(a); c.write_text(BASECFG(False)); time.sleep(b); c.write_bytes(old)
+            if t.settle(15, 1.0): continue
+            d = t.compare(t.root)
+            if not d: continue
+            time.sleep(20); d = t.compare(t.root)
+            if d: bad += 1; say('LOST', variant, seed, n, f'config {a * 1000:.0f} ms after the edit, back after {b * 1000:.0f} ms', brief(d)); passes(t, variant, at - 50); c.write_text(BASECFG(False)); t.settle(30); c.write_bytes(old); t.settle(30)
+        say('LOSTS', variant, seed, 'tries', n, 'lost', bad)
+    except Exception as e: say('LOSTS', variant, seed, 'ERROR', repr(e))
+    finally: t.stop()
 # ---------------------------------------------------------------- random
 def series(variant, cli, seed, rounds):
     seed, _, copy = seed.partition(':'); seed = int(seed); variant += copy; g = random.Random(seed); t = Tree(f'{variant}-r{seed}', cli, slow=500, each=15, files=30, second=seed % 3 == 0); tally = {}; kept = 0
@@ -297,9 +316,7 @@ def series(variant, cli, seed, rounds):
     finally:
         t.stop()
         if wrong:
-            for f in sorted(t.root.glob('.git/squeal/**/*.log')):
-                for l in f.read_text(errors='replace').splitlines():
-                    if 'T1225' in l: say('PASS', variant, f.name[7:13], l[:900])
+            passes(t, variant)
         say('TALLY', variant, seed, 'wrong rests', wrong, json.dumps(tally))
 # ---------------------------------------------------------------- what a plugin remembers of one file for the next
 MEMORY = '''const seen = new Map(); const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); nap(SLOW); nap(EACH);
@@ -327,6 +344,7 @@ deps = work / 'deps'; deps.mkdir(parents=True)
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
 if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.environ['KINDS'].split(',') if os.environ.get('KINDS') else CASES) for v, c in variants]
 if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
+if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:

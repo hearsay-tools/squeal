@@ -50,9 +50,10 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - {name: traced head, cmd: random, v: head, seeds: '6:a,6:b,6:c,6:d'}
-          - {name: traced base, cmd: random, v: base, seeds: '6:a,6:b,6:c,6:d'}
-          - {name: plain base, cmd: random, v: base, seeds: '6:p,6:q,6:r,6:s'}
+          - {name: traced head, cmd: random, v: head, seeds: '6:a,6:b,6:c,6:d,6:e,6:f,6:g,6:h'}
+          - {name: traced base, cmd: random, v: base, seeds: '6:a,6:b,6:c,6:d,6:e,6:f,6:g,6:h'}
+          - {name: traced lost head, cmd: lost, v: head, seeds: '1,2,3,4'}
+          - {name: traced lost base, cmd: lost, v: base, seeds: '1,2,3,4'}
     steps:
       - &checkout
         uses: actions/checkout@v4
