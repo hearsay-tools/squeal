@@ -59,25 +59,35 @@ fn resolve_command(env: Env<'_>, exe: &Path, installed: &dyn Fn(&Path) -> bool) 
         }
         // Pi and OpenCode relaunch their own CLI, not an outer shell's plugin.
         if matches!(key, "CODEX_SESSION_ID" | "ANTIGRAVITY_CONVERSATION_ID") {
-            for variable in ["PLUGIN_DATA", "PLUGIN_ROOT"] {
-                if let Some(dir) = set(env, variable) {
-                    let launcher = join(&dir, "bin/squeal");
-                    if installed(Path::new(&launcher)) {
-                        return word(&launcher).into();
-                    }
-                    if variable == "PLUGIN_ROOT" {
-                        return format!(
-                            "node --disable-warning=ExperimentalWarning {}",
-                            word(&join(&dir, "dist/cli/squeal.mjs"))
-                        )
-                        .into();
-                    }
-                }
-            }
+            return plugin_command(env, exe, installed);
         }
         return word(&exe.to_string_lossy()).into();
     }
     "squeal".into()
+}
+
+/// A Codex hook names its launcher even when it receives no CODEX_SESSION_ID.
+pub fn codex_command(env: Env<'_>, exe: &Path) -> JsString {
+    plugin_command(env, exe, &|path| path.is_file())
+}
+
+fn plugin_command(env: Env<'_>, exe: &Path, installed: &dyn Fn(&Path) -> bool) -> JsString {
+    for variable in ["PLUGIN_DATA", "PLUGIN_ROOT"] {
+        if let Some(dir) = set(env, variable) {
+            let launcher = join(&dir, "bin/squeal");
+            if installed(Path::new(&launcher)) {
+                return word(&launcher).into();
+            }
+            if variable == "PLUGIN_ROOT" {
+                return format!(
+                    "node --disable-warning=ExperimentalWarning {}",
+                    word(&join(&dir, "dist/cli/squeal.mjs"))
+                )
+                .into();
+            }
+        }
+    }
+    word(&exe.to_string_lossy()).into()
 }
 
 /// The first harness line that applies: Codex's, Pi's, OpenCode's, then Antigravity's.

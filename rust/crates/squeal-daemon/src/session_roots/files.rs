@@ -52,7 +52,7 @@ impl Key {
 }
 
 pub(super) struct Directory {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     dev: u64,
     ino: u64,
     /// How long a change waits for its turn. Without one, 250 ms from each change.

@@ -98,3 +98,15 @@ forgets children. These are private isolation constraints, not D15 waivers
 for shipping. Tests pin live-marker exclusion, stale scratch, nested and
 linked selection, changed cwd, concurrent sibling edits, precise Antigravity
 byte offsets and Claude versus Codex fallback. No process or launcher proof.
+
+## Live linked worktrees (032-1179)
+
+Unlike the private fixture, the shipping adapter starts with the entry root
+and Claude project, not every linked root. A tool or Stop can name only the
+parent after SubagentStart named a child. Only on a retained digest missing
+from those bindings, try the main root and Git's linked worktrees of the
+bound clones. Require the same canonical root, backlinks, live layout and
+identity digest as at Start. No path is taken from a saved session. The
+ordinary match and an absent key do not list worktrees. A deleted root
+cannot match. Its child stop forgets the route, and SessionEnd sweeps the
+clone's remaining consumers, including the removed tree's, as in 0.1.812.

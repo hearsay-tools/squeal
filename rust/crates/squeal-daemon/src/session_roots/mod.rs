@@ -168,7 +168,36 @@ impl SessionRoots {
         self.error.take()
     }
 
-    fn attempt<T: Default>(&mut self, f: impl FnOnce(&Self) -> io::Result<T>) -> T {
+    /// Only the live adapter can supply another candidate from a bound clone.
+    fn retained(
+        &mut self,
+        key: &JsString,
+        recover: impl FnOnce(&Self, Id) -> Option<Binding>,
+    ) -> Option<Location> {
+        self.attempt(|s| {
+            let key = Key::new(s.harness, key)?;
+            let Some(id) = s.directory.get(&key)? else {
+                return Ok(None);
+            };
+            if let Some(binding) = s.bindings.iter().find(|b| b.id == id) {
+                binding.check()?;
+                return Ok(Some(binding.location.clone()));
+            }
+            let Some(binding) = recover(s, id) else {
+                // An unfinished search does not justify opening a child at its parent.
+                if s.directory.by.is_some_and(|by| Instant::now() >= by) {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                return Ok(None);
+            };
+            require(binding.id == id && s.bindings.len() < MAX_ROOTS)?;
+            let at = binding.location.clone();
+            s.bindings.push(binding);
+            Ok(Some(at))
+        })
+    }
+
+    fn attempt<T: Default>(&mut self, f: impl FnOnce(&mut Self) -> io::Result<T>) -> T {
         f(self).unwrap_or_else(|e| {
             self.error.get_or_insert(e);
             T::default()
@@ -199,17 +228,7 @@ impl Roots for SessionRoots {
     }
 
     fn get(&mut self, key: &JsString) -> Option<Location> {
-        self.attempt(|s| {
-            let key = Key::new(s.harness, key)?;
-            let Some(id) = s.directory.get(&key)? else {
-                return Ok(None);
-            };
-            let Some(binding) = s.bindings.iter().find(|b| b.id == id) else {
-                return Ok(None);
-            };
-            binding.check()?;
-            Ok(Some(binding.location.clone()))
-        })
+        self.retained(key, |_, _| None)
     }
 
     fn set(&mut self, key: &JsString, at: &Location) {

@@ -27,6 +27,8 @@ mod run_logs;
 #[cfg(target_os = "linux")]
 mod saturation;
 mod sessions;
+#[cfg(target_os = "linux")]
+mod subagents;
 mod together;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
