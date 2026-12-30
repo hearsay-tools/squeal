@@ -9,7 +9,39 @@ env:
   CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
   BUILT: '52811787373'
 jobs:
+  traced:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      matrix:
+        include:
+          - {which: head, sha: 24e74de4ece38dedc8a2c148a610e78059eccdc0}
+          - {which: base, sha: 7752fe856fb59b945589302d9a7f031aa639ae2a}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; python3 -I "$RUNNER_TEMP/trace.py"; git diff --stat
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'traced-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
   probe:
+    needs: traced
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -18,11 +50,9 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - {name: again, cmd: cases, v: head base, kinds: 'stat-ignored-new,stat,touch-ignored-extends,hardlink-config', modes: 'back,back,back,rename-back'}
-          - {name: random head c, cmd: random, v: head, seeds: '6,12,18,21'}
-          - {name: random base c, cmd: random, v: base, seeds: '6,12,18,21'}
-          - {name: random head d, cmd: random, v: head, seeds: '24,27,31,32'}
-          - {name: random base d, cmd: random, v: base, seeds: '24,27,31,32'}
+          - {name: traced head, cmd: random, v: head, seeds: '6:a,6:b,6:c,6:d'}
+          - {name: traced base, cmd: random, v: base, seeds: '6:a,6:b,6:c,6:d'}
+          - {name: plain base, cmd: random, v: base, seeds: '6:p,6:q,6:r,6:s'}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -30,6 +60,9 @@ jobs:
       - &built
         uses: actions/download-artifact@v4
         with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
+      - if: startsWith(matrix.name, 'traced')
+        uses: actions/download-artifact@v4
+        with: {name: 'traced-${{ matrix.v }}', path: '${{ runner.temp }}/out'}
       - &pnpm
         uses: pnpm/action-setup@v6.1.0
       - &node
@@ -37,7 +70,7 @@ jobs:
         with: {node-version-file: .node-version}
       - &go
         shell: bash
-        env: {ROUNDS: '10', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
+        env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
           set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
           git fetch -q --depth=1 origin "$CANDIDATE" tag squeal--v0.1.812

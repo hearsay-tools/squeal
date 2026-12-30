@@ -237,7 +237,7 @@ def case(variant, cli, kind):
         t.stop()
 # ---------------------------------------------------------------- random
 def series(variant, cli, seed, rounds):
-    g = random.Random(seed); t = Tree(f'{variant}-r{seed}', cli, slow=500, each=15, files=30, second=seed % 3 == 0); tally = {}; kept = 0
+    seed, _, copy = seed.partition(':'); seed = int(seed); variant += copy; g = random.Random(seed); t = Tree(f'{variant}-r{seed}', cli, slow=500, each=15, files=30, second=seed % 3 == 0); tally = {}; kept = 0
     wrong = 0; count = [0]; trace = []; t0 = now()
     def tag(): count[0] += 1; return f'{seed}.{count[0]}'
     def text(p):
@@ -294,7 +294,13 @@ def series(variant, cli, seed, rounds):
             say('REST', variant, seed, n, 'equal' if ok and not d else 'WRONG' if ok else 'NOT-SETTLED', 'steps', steps, 'calls', len(t.lints()) - before, '' if ok and not d else [brief(x) for x in d])
         (t.root / 'data/sync.txt').write_text('planted'); d = t.compare(t.root); say('PLANT', variant, seed, 'found' if d else 'MISSED')
     except Exception as e: say('SERIES', variant, seed, 'ERROR', repr(e), traceback.format_exc()[-500:])
-    finally: t.stop(); say('TALLY', variant, seed, 'wrong rests', wrong, json.dumps(tally))
+    finally:
+        t.stop()
+        if wrong:
+            for f in sorted(t.root.glob('.git/squeal/**/*.log')):
+                for l in f.read_text(errors='replace').splitlines():
+                    if 'T1225' in l: say('PASS', variant, f.name[7:13], l[:900])
+        say('TALLY', variant, seed, 'wrong rests', wrong, json.dumps(tally))
 # ---------------------------------------------------------------- what a plugin remembers of one file for the next
 MEMORY = '''const seen = new Map(); const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); nap(SLOW); nap(EACH);
 export default { meta: { name: 'local' }, rules: { d: { create: (c) => ({ Program(node) { const own = c.sourceCode.text.split('\\n')[0]; seen.set(c.filename.split('/').pop(), own); EXTRA
@@ -320,7 +326,7 @@ deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
 if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.environ['KINDS'].split(',') if os.environ.get('KINDS') else CASES) for v, c in variants]
-if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
+if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
