@@ -186,8 +186,7 @@ impl Analysis {
                     self.rejudge = true;
                 }
             }
-            // No list and no walk moved.
-            Write::Kept(..) => (),
+            Write::Kept(_, files) => self.walks.grow(e.ledger(), files)?,
             Write::Results(_) => self.pace.result(e.pending_hurries()),
         }
         Ok(())
@@ -198,7 +197,22 @@ impl Analysis {
     pub fn committed(&mut self) {
         self.reports.acknowledge();
         self.token = None;
-        self.walks.acknowledge();
+        let grown = self.walks.acknowledge();
+        if !grown.is_empty()
+            && let Some(last) = &mut self.last
+        {
+            // A name without a file is no code: no new pass for it alone. An
+            // edit that makes the file is a pass with these lists.
+            let last = Arc::make_mut(last);
+            last.names = self.walks.names();
+            for test in &mut last.tests {
+                let row = (test.project.as_str(), test.path.as_str());
+                let grown = grown.iter().find(|(f, _)| (f.project.as_str(), f.path.as_str()) == row);
+                if let (Some(old), Some((_, new))) = (&mut test.imports, grown) {
+                    *old = new.clone();
+                }
+            }
+        }
         self.refresh = true;
     }
     /// Acknowledged paths of this exact key, for a kept narrow request.

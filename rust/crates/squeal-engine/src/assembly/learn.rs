@@ -1,12 +1,27 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
 use crate::{keying::Growth, listing::Scratch};
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-/// `Write::Kept`, and the names that it rests on.
+/// A file whose published key stands.
+pub struct Stands {
+    pub file: TestFileRef,
+    /// Its new inputs. Each is a file that is nowhere here.
+    pub names: Vec<PathId>,
+}
+
+/// `Write::Kept`, and what it rests on.
 pub(super) struct Kept {
-    pub files: Vec<TestFileRef>,
+    pub files: Vec<Stands>,
     names: BTreeSet<Vec<u8>>,
+    /// The watch told of an edit since.
+    pub edited: Arc<AtomicBool>,
 }
 
 /// The row as evidence of inputs: without the paths that are the run's own,
@@ -163,6 +178,7 @@ impl WorktreeEngine {
     /// The published keys are those of now, and nothing is under way for new ones.
     fn keeps_keys(&self) -> bool {
         self.pending().is_none()
+            && self.deferred.is_none()
             && self.settled_inventory()
             && self.can_grow_files()
             && self.grown.is_empty()
@@ -188,33 +204,58 @@ impl WorktreeEngine {
         let names = found.iter().flat_map(|(_, names)| names);
         let names = names.map(|&id| self.ledger.paths().require(id).map(<[u8]>::to_vec));
         let names = names.collect::<io::Result<_>>()?;
-        let grown = found.iter().filter_map(|(f, _)| self.inventory.listed(f));
-        let ids = withdrawn.iter();
-        let ids = ids.filter_map(|f| self.inventory.id(&self.ledger, f));
-        // One that the store never had a key of was not taken now.
+        let mut files = BTreeMap::<_, Vec<_>>::new();
+        for (id, new) in found {
+            if let Some(id) = self.inventory.listed(&id) {
+                files.entry(id).or_default().extend(new);
+            }
+        }
+        for file in withdrawn {
+            if let Some(id) = self.inventory.id(&self.ledger, file) {
+                files.entry(id).or_default();
+            }
+        }
+        // One that the store never had a key of was not taken now, but its list
+        // grows as well.
         let index = self.inventory.index.as_ref().unwrap();
-        let files: BTreeMap<_, _> = (grown.chain(ids))
-            .map(|id| self.inventory.file(&self.ledger, id))
-            .filter(|f| index.get(&self.ledger, f).is_some_and(|k| self.keyed(f, k)))
-            .map(|f| ((f.project.clone(), f.path.clone()), f))
+        let files = files.into_iter().map(|(id, names)| Stands {
+            file: self.inventory.file(&self.ledger, id),
+            names,
+        });
+        let mut files: Vec<_> = files
+            .filter(|s| {
+                let key = index.get(&self.ledger, &s.file);
+                key.is_some_and(|key| !s.names.is_empty() || self.keyed(&s.file, key))
+            })
             .collect();
+        files.sort_unstable_by(|Stands { file: a, .. }, Stands { file: b, .. }| {
+            (&a.project, &a.path).cmp(&(&b.project, &b.path))
+        });
         if !files.is_empty() {
-            let files = files.into_values().collect();
-            self.kept = Some(Kept { files, names });
+            self.kept = Some(Kept {
+                files,
+                names,
+                edited: Arc::default(),
+            });
             self.submit()?;
         }
         Ok(true)
     }
 
     /// For the writer to ask inside the transaction, also on a retry: are the
-    /// names of `Write::Kept` still nowhere?
-    pub fn kept_absence(&self) -> impl Fn() -> bool + use<> {
-        let names = self.kept.as_ref().map(|k| k.names.clone());
+    /// names of `Write::Kept` still nowhere, and does no edit wait for the end
+    /// of this write? It would take the keys again at once.
+    pub fn kept_stands(&self) -> impl Fn() -> bool + use<> {
+        let kept = self.kept.as_ref();
+        let kept = kept.map(|k| (k.names.clone(), k.edited.clone()));
         let (root, format) = (self.listing.root().to_owned(), self.listing.format());
         move || {
+            if (kept.iter()).any(|(_, edited)| edited.load(Ordering::Acquire)) {
+                return false;
+            }
             let disk = crate::revision::Disk::new(&root, format, || 0);
             disk.is_ok_and(|d| {
-                let mut names = names.iter().flatten();
+                let mut names = kept.iter().flat_map(|(names, _)| names);
                 names.all(|n| str::from_utf8(n).is_ok_and(|n| d.missing(n)))
             })
         }

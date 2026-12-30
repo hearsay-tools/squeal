@@ -2,7 +2,7 @@
 //! nowhere here moves no key, so the published keys stand: no look at the
 //! worktree, no listing and no plan, but the name is an input from then on.
 use super::*;
-use squeal_engine::keying::Index;
+use squeal_engine::keying::{ClosureList, Index};
 use std::{collections::BTreeSet, os::unix::fs::symlink};
 #[path = "nowhere/random.rs"]
 mod random;
@@ -59,15 +59,22 @@ fn evidence(e: &WorktreeEngine, paths: &[&str], folders: &[&str]) -> squeal_json
 
 /// With all of these reads from the start, and none of the past.
 fn fresh(t: &Scratch, observed: squeal_json::Value) -> (String, Names) {
+    let (key, (_, inputs)) = whole(t, observed);
+    (key, inputs)
+}
+
+fn whole(t: &Scratch, observed: squeal_json::Value) -> (String, (Vec<String>, Names)) {
     let seed = Seed {
         observed: Some(observed),
         ..Seed::default()
     };
     let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
     e.hold_until(Some(u64::MAX));
-    let seen = settle(&mut e, 0);
+    let mut reads = Reads::default();
+    let seen = settle_with(&mut e, 0, &mut reads);
+    let told = reads.told(&e);
     e.shutdown().unwrap();
-    (seen.key, seen.inputs)
+    (seen.key, told)
 }
 
 /// The writes until the worktree is ready, and what the last list says.
@@ -88,9 +95,48 @@ impl Seen {
 }
 
 fn settle(e: &mut WorktreeEngine, now: u64) -> Seen {
+    settle_with(e, now, &mut Reads::default())
+}
+
+/// What a copy of the test file's list says, as the daemon keeps one.
+#[derive(Default)]
+struct Reads {
+    list: Option<ClosureList>,
+    inputs: Names,
+}
+impl Reads {
+    fn take(&mut self, e: &WorktreeEngine) {
+        let (index, list) = match e.pending() {
+            Some((_, Write::Inventory(index))) => {
+                let file = e.inventory_files().next().unwrap();
+                let key = index.get(e.ledger(), &file).unwrap();
+                (index, Some(key.closure().unwrap()))
+            }
+            Some((_, Write::Kept(index, files))) => {
+                let old = self.list.as_ref();
+                let list = old.map(|l| l.with(e.ledger(), &files[0].names).unwrap());
+                (index, list)
+            }
+            _ => return,
+        };
+        let mut seen = Seen::default();
+        seen.list(e, index);
+        (self.list, self.inputs) = (list, seen.inputs);
+    }
+    /// The list in its order, and the paths that count as inputs.
+    fn told(&self, e: &WorktreeEngine) -> (Vec<String>, Names) {
+        let list = self.list.as_ref().unwrap();
+        let names = list.slots().enumerate();
+        let names = names.map(|(at, _)| list.name(e.ledger(), at).unwrap());
+        (names.collect(), self.inputs.clone())
+    }
+}
+
+fn settle_with(e: &mut WorktreeEngine, now: u64, reads: &mut Reads) -> Seen {
     let mut seen = Seen::default();
     until(|| {
         e.step(now, 1000).unwrap();
+        reads.take(e);
         if let Some((token, write)) = e.pending() {
             match write {
                 Write::Revision(_) => seen.looks += 1,
@@ -191,7 +237,7 @@ fn names_that_are_nowhere_here_move_nothing_until_they_come() {
         let reads = evidence(&e, paths, &[]);
         assert!(news(&mut e, &reads), "{paths:?}");
         assert!(matches!(e.pending(), Some((_, Write::Kept(..)))), "{n}");
-        assert!(e.kept_absence()());
+        assert!(e.kept_stands()());
         let seen = settle(&mut e, 0);
         assert_eq!((seen.looks, seen.kept), (0, 1), "{n}: {paths:?}");
         assert_eq!(seen.key, before, "{n}: {paths:?}");
@@ -318,7 +364,7 @@ fn a_name_that_comes_before_the_write_is_seen_by_it() {
         let (mut e, _) = started(&t);
         let reads = evidence(&e, &["src/none"], &[]);
         assert!(news(&mut e, &reads));
-        let absent = e.kept_absence();
+        let absent = e.kept_stands();
         assert!(absent());
         later(&t);
         assert!(!absent());
@@ -332,6 +378,46 @@ fn a_name_that_comes_before_the_write_is_seen_by_it() {
         assert_eq!(fresh(&t, reads).0, seen.key);
         e.shutdown().unwrap();
     }
+}
+
+/// The watch tells of an edit while the store does not take the write yet. The
+/// key would come back only to go again.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_that_is_known_before_the_write_is_seen_by_it() {
+    let t = worktree("edit", "");
+    let (mut e, _) = started(&t);
+    let reads = evidence(&e, &["src/none", "src/one"], &[]);
+    assert!(news(&mut e, &reads));
+    settle(&mut e, 0);
+    let more = evidence(&e, &["src/later"], &[]);
+    assert!(news(&mut e, &more));
+    let stands = e.kept_stands();
+    let mut now = 0;
+    for _ in 0..5 {
+        now += 50;
+        e.step(now, 1000).unwrap();
+        assert!(stands());
+    }
+    t.write("src/one", "edited");
+    until(|| {
+        now += 50;
+        e.step(now, 1000).unwrap();
+        assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
+        !stands()
+    });
+    // No other news goes the short way before that edit is looked at.
+    let (token, _) = e.pending().unwrap();
+    e.ack(token).unwrap();
+    let last = evidence(&e, &["src/last"], &[]);
+    assert!(news(&mut e, &last));
+    assert!(e.pending().is_none());
+    let seen = settle(&mut e, now);
+    assert!(seen.looks > 0);
+    let paths = ["src/none", "src/one", "src/later", "src/last"];
+    let all = evidence(&e, &paths, &[]);
+    assert_eq!(fresh(&t, all).0, seen.key);
+    e.shutdown().unwrap();
 }
 
 /// The run goes on, and its result is the one of the key that stands. A name

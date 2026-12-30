@@ -43,6 +43,16 @@ fn kept(tree: &mut Tree<'_>) {
     });
 }
 
+/// A start lists all files again, and finds the same lists.
+fn restarted<'a>(mut tree: Tree<'a>, name: &str) -> Tree<'a> {
+    let lists = tree.lists();
+    tree.j.retire().unwrap();
+    tree.j = tree.repo.at(tree.root, name);
+    tree.current();
+    tree.listed(&lists);
+    tree
+}
+
 /// It has another key than `old` after the news, and the one of a restart.
 fn settled(mut idle: Tree<'_>, old: &BTreeMap<String, String>, name: &str) {
     idle.current();
@@ -50,9 +60,7 @@ fn settled(mut idle: Tree<'_>, old: &BTreeMap<String, String>, name: &str) {
     let new = idle.keys();
     let changed = new.iter().filter(|(file, key)| old[*file] != **key);
     assert_eq!(changed.count(), 1);
-    idle.j.retire().unwrap();
-    idle.j = idle.repo.at(idle.root, name);
-    idle.current();
+    let idle = restarted(idle, name);
     assert_eq!(idle.keys(), new);
     idle.j.retire().unwrap();
 }
@@ -75,6 +83,7 @@ fn a_name_that_is_nowhere_here_costs_no_listing_and_no_run() {
         commit(&mut idle.j);
         assert!(held(&idle, &name));
         assert!(idle.without_key().is_empty(), "{n}");
+        assert!(idle.lists()["x.test.mjs"].contains(&name), "{n}");
         assert_eq!(classified(&idle.id()) - before, 1, "{n}");
         idle.proven();
         assert!(idle.j.engine().control().ready);
@@ -83,10 +92,15 @@ fn a_name_that_is_nowhere_here_costs_no_listing_and_no_run() {
         assert_eq!(runs(&repo), ran);
     }
     // After a restart it still looks for the names, those of the past too.
+    let idle = restarted(idle, "between");
+    assert_eq!(idle.keys(), keys);
     idle.j.retire().unwrap();
     fs::create_dir(peer.join("none1")).unwrap();
     fs::write(peer.join("none1/file.mjs"), "export default 1;").unwrap();
-    idle.j = repo.at(&peer, "again");
+    let idle = Tree {
+        j: repo.at(&peer, "again"),
+        ..idle
+    };
     producer.j.retire().unwrap();
     settled(idle, &keys, "once more");
 }
@@ -143,6 +157,10 @@ fn a_key_that_does_not_stand_any_more_is_not_written() {
         }
         commit(&mut idle.j);
         assert_eq!(idle.without_key(), ["x.test.mjs"], "{come}");
+        // Its list is right without a key too. Where the name came, a listing
+        // follows.
+        let grown = idle.lists()["x.test.mjs"].contains("none1/file.mjs");
+        assert_eq!(grown, come != "name", "{come}");
         idle.proven();
         producer.j.retire().unwrap();
         if come == "nowhere" {
@@ -150,7 +168,9 @@ fn a_key_that_does_not_stand_any_more_is_not_written() {
             idle.proven();
             assert!(idle.without_key().is_empty());
             assert_eq!(idle.keys(), keys);
-            idle.j.retire().unwrap();
+            let names = &idle.lists()["x.test.mjs"];
+            assert!(names.contains("none1/") && names.contains("none2/"));
+            restarted(idle, "again").j.retire().unwrap();
         } else {
             settled(idle, &keys, "again");
         }

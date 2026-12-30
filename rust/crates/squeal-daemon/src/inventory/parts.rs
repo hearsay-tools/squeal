@@ -1,7 +1,7 @@
 //! What a publication shares with other worktrees, in short transactions.
 //! A large repository has 80 MB of lists: one transaction held the main lock
 //! for 20 s, and every hook of the clone missed its time (032-546).
-use super::{File, Inventory, mirror::Mirror, rows::Rows};
+use super::{File, Inventory, mirror::Mirror, rows::{Rows, Source}};
 use rusqlite::{Result, Transaction};
 use squeal_store::repos::TestFileRef;
 use std::time::{Duration, Instant};
@@ -22,6 +22,15 @@ impl Inventory {
         files
     }
 
+    pub(super) fn source(&self) -> Source<'_> {
+        let projects = self.projects.iter();
+        Source {
+            worktree: &self.worktree,
+            at: self.at,
+            environments: projects.map(|(n, p)| (n.as_str(), p.hash.as_str())).collect(),
+        }
+    }
+
     /// Store lists and walks from file `from` on, ahead of `replace_tracked`.
     /// It returns the file to go on from. No key names these rows yet. Nobody
     /// is the producer of the lists, so no reader trusts them, and a peer can
@@ -36,7 +45,7 @@ impl Inventory {
             return Ok(None);
         }
         let mut mirror = Mirror::take(tx)?;
-        let mut rows = Rows::new(tx, self)?;
+        let mut rows = Rows::new(tx, self.source())?;
         let mut next = None;
         for (i, (file, row)) in self.sorted().into_iter().enumerate().skip(from) {
             if i > from && Instant::now() >= end {

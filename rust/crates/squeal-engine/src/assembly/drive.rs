@@ -188,6 +188,11 @@ impl WorktreeEngine {
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
+            if let (Some(kept), Some(batch)) = (&self.kept, &self.deferred)
+                && !batch.paths.is_empty()
+            {
+                kept.edited.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.

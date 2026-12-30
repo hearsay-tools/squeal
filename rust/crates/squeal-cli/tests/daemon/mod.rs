@@ -11,6 +11,8 @@ mod deadline;
 #[cfg(target_os = "linux")]
 mod first_look;
 #[cfg(target_os = "linux")]
+mod foreign_reader;
+#[cfg(target_os = "linux")]
 mod hung;
 #[cfg(target_os = "linux")]
 mod no_watcher;

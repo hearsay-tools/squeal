@@ -4,6 +4,7 @@
 use super::*;
 use squeal_code_pass::crap::{Names, Walk};
 use squeal_engine::{
+    assembly::Stands,
     keying::{ClosureList, FileKey},
     revision::Ledger,
 };
@@ -36,11 +37,14 @@ impl Walk for List {
     }
 }
 type Lists = HashMap<TestFileRef, (String, Arc<List>)>;
+/// Longer lists of keys that stand.
+type Grown = Vec<(TestFileRef, Arc<List>)>;
 
 #[derive(Default)]
 pub(super) struct Walks {
     lists: Arc<Lists>,
     staged: Option<Lists>,
+    grown: Grown,
     names: Arc<Names>,
     /// Names resolved so far.
     pub named: usize,
@@ -70,6 +74,21 @@ impl Walks {
         self.staged = Some(lists);
         Ok(moved)
     }
+    /// Before the acknowledgement of keys that stand (032-1220).
+    pub fn grow(&mut self, ledger: &Ledger, files: &[Stands]) -> io::Result<()> {
+        self.grown.clear();
+        for Stands { file, names } in files.iter().filter(|s| !s.names.is_empty()) {
+            let old = self.lists.get(file);
+            let (_, old) = old.ok_or_else(|| io::Error::other(format!("no list of {file:?}")))?;
+            let own = old.own.with(ledger, names)?;
+            let slots: HashSet<_> = own.slots().collect();
+            let before = old.before.iter().copied();
+            let before = before.filter(|slot| !slots.contains(slot)).collect();
+            self.name(ledger, &own)?;
+            self.grown.push((file.clone(), Arc::new(List { own, before })));
+        }
+        Ok(())
+    }
     fn name(&mut self, ledger: &Ledger, list: &ClosureList) -> io::Result<()> {
         for (at, slot) in list.slots().enumerate() {
             if self.names.get(slot).is_none() {
@@ -81,10 +100,21 @@ impl Walks {
         }
         Ok(())
     }
-    pub fn acknowledge(&mut self) {
+    /// The lists that `grow` made, now in force.
+    pub fn acknowledge(&mut self) -> Grown {
         if let Some(lists) = self.staged.take() {
             self.lists = Arc::new(lists);
         }
+        let grown = std::mem::take(&mut self.grown);
+        if !grown.is_empty() {
+            let lists = Arc::make_mut(&mut self.lists);
+            for (file, new) in &grown {
+                if let Some((_, list)) = lists.get_mut(file) {
+                    *list = new.clone();
+                }
+            }
+        }
+        grown
     }
     pub fn names(&self) -> Arc<Names> {
         self.names.clone()
