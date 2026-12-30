@@ -45,9 +45,7 @@ impl Pending {
             }
             notes::set(tx, &key, &to_string(&Value::Array(rows)))
         });
-        Some(Request::new(
-            job.declared(|| crate::writer::Effect::NoObservations),
-        ))
+        Some(Request::new(job.declared(notes::note_only)))
     }
 
     pub fn tick(&mut self, owner: &Owner) {

@@ -60,9 +60,9 @@ fn wrong_pass_random_interleavings() {
  let roots=[repo.root.clone(),repo.root.parent().unwrap().join("peer1"),repo.root.parent().unwrap().join("peer2")];
  for root in &roots[1..] {crate::common::git(&repo.root,&["worktree","add","-qd",root.to_str().unwrap()]);fs::create_dir(root.join("node_modules")).unwrap();fs::create_dir(root.join(".hidden")).unwrap();}
  let mut js:Vec<Option<crate::journal::Journal>>=vec![Some(repo.at(&roots[0],"start")),None,None]; settled(js[0].as_mut().unwrap());
- let mut counts=[0usize;15];
+ let mut counts=[0usize;19];
  for step in 0..120 {
-  let op=if step==0 {0} else {rng.below(counts.len())}; counts[op]+=1;
+  let op=if step<4 {15+step} else {rng.below(counts.len())}; counts[op]+=1;
   let at=if op<5 {0} else {rng.below(3)};
   match op {
    0|1|2|3|4 => {
@@ -104,6 +104,20 @@ fn wrong_pass_random_interleavings() {
     let alternate=std::process::Command::new("git").args(["rev-parse","HEAD"]).current_dir(&roots[at]).output().unwrap();let alternate=String::from_utf8(alternate.stdout).unwrap();
     crate::common::git(&roots[at],&["checkout","-qf",original.trim()]);
     let j=std::thread::scope(|s|{let join=s.spawn(||repo.at(&roots[at],&format!("switch-{step}")));crate::common::git(&roots[at],&["checkout","-qf",alternate.trim()]);join.join().unwrap()});js[at]=Some(j);
+   },
+   15..=18 => {
+    let id=js[0].as_ref().unwrap().engine().worktree().to_owned();
+    let allowed=match op {15=>format!("commit-reports:{id}"),16|17=>format!("notes.{id}"),_=>format!("shared-refused:{id}")};
+    let before=footprint(&repo,&allowed);let verified=proof(&repo.writer,&id);
+    match op {
+     15=>{Request::new(notes::commit_report(&id,format!(r#"{{"seen":"head{step}","reports":[{{"commit":"{step}"}}]}}"#))).wait(&repo.writer).unwrap();},
+     16=>crate::registration::review_runner_notes(&repo,&id,step),
+     17=>{for text in ["unread folder",""] {Request::new(crate::journal::review_linked(&id,text)).wait(&repo.writer).unwrap();}},
+     _=>{for text in [format!("refused {step}"),String::new()] {noted(&repo,&id,allowed.clone(),text);}},
+    }
+    assert_eq!(before,footprint(&repo,&allowed),"DECLARED WRITER {op} touched a result/key/witness/inventory");
+    assert_eq!(proof(&repo.writer,&id),verified,"DECLARED WRITER {op} lost verified proof");
+    eprintln!("DECLARED WRITER op={op} step={step} exact single-meta-row footprint OK");
    },
    _ => {let id=js[0].as_ref().unwrap().engine().worktree().to_owned();Request::new(Job::new(id.clone(),Priority::Ledger,|tx|tx.execute("INSERT OR REPLACE INTO meta VALUES('review-arbitrary','1')",[]))).wait(&repo.writer).unwrap();assert!(!proof(&repo.writer,&id));},
   }
@@ -151,4 +165,21 @@ fn measurement_single_file_with_joined_worktrees(){
  ACTIVE.store(false,Ordering::Relaxed);let elapsed=wall.elapsed().as_secs_f64();let used=cpu()-cpu0;
  eprintln!("MEASURE verified={verified} rows={} logical_bytes={} cpu_s={used:.6} wall_s={elapsed:.6} steal_ticks={} files=80 checks=4800 peers=4",ROWS.load(Ordering::Relaxed),BYTES.load(Ordering::Relaxed),steal()-steal0);
  for peer in peers{peer.retire().unwrap();}own.retire().unwrap();
+}
+
+fn footprint(repo:&Repo,allowed:&str)->Vec<String> {
+ repo.read(|tx|{
+  let tables:Vec<String>=tx.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?.query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
+  let mut output=vec![];
+  for table in tables {
+   let mut q=tx.prepare(&format!("SELECT * FROM \"{table}\""))?;
+   let n=q.column_count();let mut rows=q.query([])?;
+   while let Some(row)=rows.next()? {
+    if table=="meta" && row.get_ref(0)?.as_str()?==allowed {continue}
+    let values=(0..n).map(|i|row.get_ref(i).map(|v|format!("{v:?}"))).collect::<rusqlite::Result<Vec<_>>>()?;
+    output.push(format!("{table}:{values:?}"));
+   }
+  }
+  output.sort();Ok(output)
+ })
 }

@@ -559,3 +559,6 @@ impl Journal {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) fn review_linked(id:&str,note:&str)->Job<()> { linked::review_save(id,note) }

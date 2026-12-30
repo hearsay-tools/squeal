@@ -799,3 +799,10 @@ fn absolute_wakes_charge_elapsed_work_and_limit_even_a_saturated_inbox() {
     assert!(driver.throttle(50_010));
     assert!(!driver.throttle(50_011));
 }
+
+#[cfg(test)]
+pub(super) fn review_batch(owner:&Owner,step:usize) {
+ let mut p=runner_notes::Pending::default();
+ for n in 0..26 {p.push(n,2,format!("batch {step}/{n}").into(),Some(format!("topic{}",n%4).into()));}
+ p.stop(owner);
+}

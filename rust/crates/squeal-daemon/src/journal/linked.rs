@@ -48,5 +48,8 @@ fn save(id: &str, note: &str) -> io::Result<Job<()>> {
     }
     let own = id.to_owned();
     let clear = move |tx: &Transaction<'_>| notes::clear(tx, &own, TOPIC);
-    Ok(Job::new(id.to_owned(), Priority::Ledger, clear))
+    Ok(Job::new(id.to_owned(), Priority::Ledger, clear).declared(notes::note_only))
 }
+
+#[cfg(test)]
+pub(super) fn review_save(id:&str,note:&str)->Job<()> { save(id,note).unwrap() }

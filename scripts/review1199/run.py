@@ -26,7 +26,10 @@ def exact(sha,label,probe=False):
  return d
 
 env=os.environ.copy();env['SQUEAL_BIN']=str(ROOT/'rust/target/debug/squeal')
-if KIND=='random':
+if KIND=='delta':
+ run(['cargo','test','--locked','-p','squeal-daemon','--features','dev-harness','--lib','review1199::wrong_pass_random_interleavings','--','--ignored','--nocapture','--test-threads=1'],ROOT/'rust',env=env)
+ run(['cargo','test','--locked','-p','squeal-daemon','--features','dev-harness','--lib','--','journal::tests::replay::','registration::drive::runner_notes::','--nocapture','--test-threads=1'],ROOT/'rust',env=env)
+elif KIND=='random':
  cmd=['cargo','test','--locked','-p','squeal-daemon','--features','dev-harness','--lib','review1199::wrong_pass_random_interleavings','--','--ignored','--nocapture','--test-threads=1']
  run(cmd,ROOT/'rust',env=env)
  if os.environ['REVIEW_SEED']=='1199':

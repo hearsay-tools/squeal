@@ -417,3 +417,13 @@ thread_local! {
 #[cfg(test)]
 #[path = "../../tests/registration/faults.rs"]
 mod faults;
+
+#[cfg(all(test, feature="dev-harness"))]
+pub(crate) fn review_runner_notes(repo:&crate::review_engine::journal::Repo,id:&str,step:usize) {
+ let tmp=tempfile::tempdir().unwrap();let path=tmp.path().canonicalize().unwrap();
+ let owners=Owners::new(repo.scratch.clone(),repo.writer.clone(),squeal_scheduler::capacity::Capacity::new(1.try_into().unwrap(),2.try_into().unwrap()),path,std::time::Duration::from_secs(30)).unwrap();
+ let temp=Arc::new(Temp::create(&owners.0.temp_parent).unwrap());
+ let (_,mail)=Handle::channel(&temp,&crate::review_engine::settings(&repo.root),Instant::now()).unwrap();
+ let owner=Owner{pool:owners.0.clone(),id:id.to_owned(),temp:temp.clone(),mail};
+ drive::review_batch(&owner,step);drop(owner);temp.cleanup().unwrap();
+}

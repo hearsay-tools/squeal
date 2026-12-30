@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    journal::queue::{Request, Step},
-    writer::{Job, Priority},
-};
+use crate::journal::queue::{Request, Step};
 use rusqlite::OptionalExtension;
 use squeal_json::to_string;
 
@@ -100,14 +97,7 @@ impl Reports {
             }
         }
         let value = to_string(&object! {"seen"=>head,"reports"=>rows.clone()});
-        let key = format!("commit-reports:{id}");
-        let request = Request::new(Job::new(id.to_owned(), Priority::Ledger, move |tx| {
-            tx.execute(
-                "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
-                (&key, &value),
-            )?;
-            Ok(())
-        }));
+        let request = Request::new(crate::registration::notes::commit_report(id, value));
         self.saving = Some(Saving {
             head: head.to_owned(),
             rows,
