@@ -1,7 +1,7 @@
 name: Probe busy measure
 on:
   push:
-    branches: ["probe/busy-measure-1220*"]
+    branches: ["probe/busy-measure-1220-j"]
 permissions:
   contents: read
   actions: read
@@ -11,8 +11,8 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { order: ['prev next stable', 'next stable prev', 'stable prev next'], junk: [0] } }
-    env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "1" }
+    strategy: { fail-fast: false, matrix: { order: [stable], n: [1, 2], junk: [0], loop: ['1'], secs: [420] } }
+    env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "${{ matrix.loop }}" }
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
         with: { node-version-file: project/.node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         timeout-minutes: 45
-        run: until gh run download 52782881376 -R "$GITHUB_REPOSITORY" -n package -D new 2>/dev/null; do sleep 20; done; mv new/*.tar.gz .
+        run: gh run download 52800035935 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/cnext.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
@@ -37,7 +37,7 @@ jobs:
             mkdir /home/runner/pkg; : > /home/runner/probe.log
             if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
             else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
-            python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 420 "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
+            python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg ${{ matrix.secs }} "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
             sudo pkill -f /home/runner/pkg/ || true; sleep 5
             chmod -R u+w /home/runner/w; rm -rf /home/runner/w /home/runner/pkg /home/runner/perf.data
           done

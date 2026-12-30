@@ -129,7 +129,8 @@ def measure(name, secs, perf=False):
     a = {p: threads(p) for p in pids if Path(f'/proc/{p}').exists()}; s0 = stat(); t0 = time.time(); ms = int(t0 * 1000)
     l0, e0 = learned(); i0 = io()
     mark = probe.stat().st_size if probe.exists() else 0
-    rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '49', '-g', '-o', '/home/runner/perf.data', '-p', ','.join(map(str, pids)), '--', 'sleep', str(secs)]) if perf else None
+    late = 60 if name == 'loop' else 0
+    rec = sp.Popen(['sudo', 'sh', '-c', f'sleep {late}; exec "$@"', 'sh', 'perf', 'record', '-q', '-F', '49', '-g', '-o', '/home/runner/perf.data', '-p', ','.join(map(str, pids)), '--', 'sleep', str(secs - late)]) if perf else None
     series = []; last = a
     while time.time() - t0 < secs:
         time.sleep(2)
@@ -160,16 +161,22 @@ def measure(name, secs, perf=False):
     (out / f'{name}.json').write_text(json.dumps(res))
     if probe.exists():
         with open(probe) as f: f.seek(mark); (out / f'{name}.probe').write_text(f.read())
+def reports():
+    if Path('/home/runner/perf.data').exists():
+        for a, n in ((['--no-children', '--sort', 'comm', '-g', 'none'], 'comm'), (['--no-children', '--sort', 'symbol', '-g', 'none'], 'self'), (['--children', '--sort', 'symbol', '-g', 'none'], 'total')):
+            with open(out / f'perf-{n}.txt', 'w') as f: sp.run(['sudo', 'perf', 'report', '-i', '/home/runner/perf.data', '--stdio', '--percent-limit', '0.4', *a], stdout=f, stderr=sp.DEVNULL)
 measure('rest', 40)
 if os.environ.get('LOOP'):                      # test files that keep their scratch under random names in the project
     names = [f'test/scheduler/{x}.test.ts' for x in 'scratch-inputs slow-tier slow-activity checkpoints held-heal observed-inputs backlog-tiers timed-out-tier'.split()]
     names += [f'test/runners/vitest/{x}.test.ts' for x in 'reresolution affected observe sources run'.split()] + [f'test/daemon/{x}.test.ts' for x in 'handover died open'.split()] + ['test/integration/optimizer-off.test.ts']
     for t in trees:
         for f in names: (t / f).write_text((t / f).read_text() + f'// {t.name}\n')
-    measure('loop', seconds)
+    measure('loop', seconds, perf=True)
     for l in sorted((state / 'logs').glob('*.log')): say(l.name, l.read_text()[-2500:])
     say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
     for t in trees: run(t, *sq, 'stop', ok=False)
+    if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
+    reports()
     raise SystemExit
 for t, f in zip(trees, ['src/core/fs/json.ts', 'src/core/keys/key-format.ts', 'src/core/status/format.ts']):
     p = t / f
@@ -193,6 +200,4 @@ for back in filter(None, os.environ.get('BACK', '').split(',')):    # an older v
     say(''.join(l.read_text()[-3000:] for l in (state / 'logs').glob('*.log')) if (state / 'logs').exists() else 'no log')
     run(trees[0], *sq, 'stop', ok=False); time.sleep(3)
 if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
-if Path('/home/runner/perf.data').exists():
-    for a, n in ((['--no-children', '--sort', 'comm', '-g', 'none'], 'comm'), (['--no-children', '--sort', 'symbol', '-g', 'none'], 'self'), (['--children', '--sort', 'symbol', '-g', 'none'], 'total')):
-        with open(out / f'perf-{n}.txt', 'w') as f: sp.run(['sudo', 'perf', 'report', '-i', '/home/runner/perf.data', '--stdio', '--percent-limit', '0.4', *a], stdout=f, stderr=sp.DEVNULL)
+reports()
