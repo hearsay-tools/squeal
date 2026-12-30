@@ -104,7 +104,8 @@ fn started(t: &Scratch) -> (WorktreeEngine, String) {
 /// As the daemon hands it over: the store has no key for the file any more.
 fn news(e: &mut WorktreeEngine, told: &squeal_json::Value) -> bool {
     let file = e.status().files[0].file.clone();
-    e.take_news(&[(Some(told), &[])], Some(&[file]), false).unwrap()
+    e.take_news(&[(Some(told), &[])], Some(&[file]), false)
+        .unwrap()
 }
 
 /// What the watch tells comes a little later, and only the time that a step is
@@ -274,7 +275,10 @@ fn a_name_that_comes_before_the_write_is_seen_by_it() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_run_of_meanwhile_keeps_its_result_unless_the_name_comes() {
     for comes in [false, true] {
-        let t = worktree("meanwhile", "fs.appendFileSync('../ran','1');await pause();");
+        let t = worktree(
+            "meanwhile",
+            "fs.appendFileSync('../ran','1');await pause();",
+        );
         fs::write(t.0.join("gate"), "").unwrap();
         let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         settle(&mut e, 0);
@@ -289,10 +293,7 @@ fn a_run_of_meanwhile_keeps_its_result_unless_the_name_comes() {
         assert!(news(&mut e, &reads));
         assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
         assert!(pump(&mut e, 0).is_none());
-        assert!(matches!(
-            e.status().files[0].phase,
-            Some(Phase::Running(_))
-        ));
+        assert!(matches!(e.status().files[0].phase, Some(Phase::Running(_))));
         if comes {
             t.write("src/none", "now");
         }

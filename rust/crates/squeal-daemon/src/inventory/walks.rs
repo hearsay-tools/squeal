@@ -101,14 +101,8 @@ impl<'a> Writer<'a> {
             }
         }
         if matches.is_none() {
-            self.insert.execute(params![
-                file.project,
-                file.path,
-                key,
-                env,
-                walk.bytes,
-                at
-            ])?;
+            self.insert
+                .execute(params![file.project, file.path, key, env, walk.bytes, at])?;
         }
         Ok(matches.unwrap_or(true))
     }

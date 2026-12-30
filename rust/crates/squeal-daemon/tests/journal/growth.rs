@@ -299,7 +299,10 @@ fn orders(seed: u64, missing: bool) {
             if matches!(tree.j.engine().pending(), Some((_, Write::Results(_)))) {
                 ran = Some((at.0, r.below(2) == 0));
             }
-            kept += usize::from(matches!(tree.j.engine().pending(), Some((_, Write::Kept(..)))));
+            kept += usize::from(matches!(
+                tree.j.engine().pending(),
+                Some((_, Write::Kept(..)))
+            ));
             commit(&mut tree.j);
             saves += 1;
             narrow += usize::from(classified(&tree.id()) - before < FILES);

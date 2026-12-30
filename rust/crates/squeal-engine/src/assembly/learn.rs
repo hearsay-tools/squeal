@@ -220,11 +220,7 @@ impl WorktreeEngine {
         }
     }
 
-    fn merge(
-        &mut self,
-        observed: Option<&Value>,
-        globs: &[GlobListings],
-    ) -> io::Result<Growth> {
+    fn merge(&mut self, observed: Option<&Value>, globs: &[GlobListings]) -> io::Result<Growth> {
         if self.pending().is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
