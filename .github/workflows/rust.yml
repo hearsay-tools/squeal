@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: review-1160-${{ github.ref }}
+  group: review-1160-${{ github.ref }}-${{ inputs.group }}
   cancel-in-progress: false
 jobs:
   probe:
