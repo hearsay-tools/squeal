@@ -54,7 +54,7 @@ pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option
                 // Ignore each outcome: the hook that sent it is gone and
                 // nothing waits on it. Later hooks read real state.
                 run_batch(service, intents, |service, intent| {
-                    let r=service.start_intent(intent); crate::mark(&format!("handoff-{r:?}"),0);
+                    let _ = service.start_intent(intent);
                 });
             }
         });
@@ -181,7 +181,7 @@ impl Service {
         if intent.conflicted() || intent.expired(now) || self.registry.lock().unwrap().stopping {
             return Ok(Started::Skipped);
         }
-        let end = (intent.accepted + INTENT_LIFETIME).min(now + ATTEMPT);
+        let end = (intent.ready + INTENT_LIFETIME).min(now + ATTEMPT);
         // A root with an engine or a transition is not this intent's.
         if self
             .registry

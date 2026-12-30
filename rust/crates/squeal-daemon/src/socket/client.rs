@@ -233,7 +233,7 @@ pub(super) fn checked_exchange(
     let asks = match current.lifecycle {
         Lifecycle::Ready => true,
         // A stop ends a start that waits for a store (032-592).
-        Lifecycle::Starting => matches!(request, Request::Abandon),
+        Lifecycle::Starting => matches!(request, Request::Abandon) || request.shell_end().is_some(),
         Lifecycle::Stopping => false,
     };
     if !asks {

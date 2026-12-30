@@ -55,7 +55,6 @@ impl<'a> Start<'a> {
     }
 
     fn say(&self, part: &str, took: Duration) {
-        if !self.stops { crate::mark(part,took.as_millis()); }
         if self.stops {
             self.scratch.log_stop(self.worktree, part, took);
         } else if let Some(line) = slow(part, took) {

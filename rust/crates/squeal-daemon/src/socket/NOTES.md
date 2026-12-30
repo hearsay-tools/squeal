@@ -42,8 +42,9 @@ temp directory or server log in this layer.
   `Request::Shutdown` sets Stopping before replying: acknowledge **acceptance**
   with `Ok(object! {})`, not completed teardown. 69 must serialize shutdown
   against registration and cancel/wake outstanding service waits. While
-  `Starting` the desk itself takes `Abandon` (tag 20), the only request beside
-  an intent that a client sends then. It ends the start, and a Ready desk
+  `Starting` the desk takes validation intents and a shell SessionEnd that
+  withdraws its session from the queue (032-1188). It answers `Miss`: there
+  is no consumer to end. `Abandon` (tag 20) ends the start, and a Ready desk
   refuses it with `Conflict` (032-592). No new
   dispatch after the desk observes Stopping. Drain the service, then call
   `server.close()?` to stop accepting, drain remaining socket workers (2 s

@@ -87,8 +87,8 @@ fn an_equal_duplicate_coalesces_without_renewal_and_a_conflict_voids_the_root() 
     assert_eq!(taken.len(), 1);
     assert_eq!(taken[0].accepted, first, "a duplicate never renews");
     assert!(taken[0].conflicted());
-    assert!(!taken[0].expired(first + LIFETIME - Duration::from_millis(1)));
-    assert!(taken[0].expired(first + LIFETIME));
+    assert!(!taken[0].expired(taken[0].ready + LIFETIME - Duration::from_millis(1)));
+    assert!(taken[0].expired(taken[0].ready + LIFETIME));
 }
 
 #[test]
@@ -212,4 +212,31 @@ fn a_cold_store_does_not_spend_the_validation_handoff_budget() {
         assert!(!intent.conflicted());
         assert!(intent.expired(Instant::now() + LIFETIME));
     }
+}
+
+#[test]
+fn a_session_end_withdraws_only_that_session_and_releases_its_budget() {
+    let i = intake();
+    let root = std::path::Path::new("/a");
+    let mut second = hook();
+    second.session = "other".into();
+    i.admit(settings("/a", 1), hook(), Instant::now()).unwrap();
+    i.admit(settings("/a", 1), second.clone(), Instant::now())
+        .unwrap();
+    let mut end = Hook {
+        harness: Harness::Codex,
+        session: hook().session,
+        agent: "main".into(),
+        action: squeal_hooks::Lifecycle::EndSession { generation: None },
+    };
+    let both = i.pending();
+    assert!(i.withdraw(root, &end));
+    assert_eq!(i.pending(), both);
+    end.harness = Harness::ClaudeCode;
+    assert!(i.withdraw(root, &end));
+    assert_eq!(i.pending(), (1, size(&settings("/a", 1), &second).unwrap()));
+    let taken = i.ready();
+    assert_eq!(taken.len(), 1);
+    assert!(taken[0].hook == second);
+    assert!(!i.withdraw(root, &end));
 }

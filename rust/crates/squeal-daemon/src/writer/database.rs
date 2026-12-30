@@ -178,16 +178,7 @@ impl Database {
         // `Connection` is not `Sync`. SQLite's own mutex, taken for every cell,
         // was a third of a hook's CPU time with 46,000 checks (032-549).
         let own = OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let mut db = Connection::open_with_flags(path, flags | own).map_err(io::Error::other)?;
-        use rusqlite::trace::{TraceEvent,TraceEventCodes};
-        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE,Some(|e:TraceEvent<'_>| {
-            if let TraceEvent::Profile(stmt,dur)=e && dur.as_millis()>=50 {
-                let sql=stmt.sql().to_ascii_lowercase();
-                let table=["results","runs","checks","meta","worktrees","test_file_keys","known_states","consumers","states","coverage_parts","environments","test_file_imports","test_file_closure_paths","state_born"].into_iter().find(|t| sql.contains(t)).unwrap_or("etc");
-                let op=["delete","select","update","insert","commit","pragma","create"].into_iter().find(|t|sql.trim().starts_with(t)).unwrap_or("etc");
-                crate::mark(&format!("sql-{op}-{table}"),dur.as_millis());
-            }
-        })).unwrap();
+        let db = Connection::open_with_flags(path, flags | own).map_err(io::Error::other)?;
         db.busy_timeout(Duration::ZERO).map_err(io::Error::other)?;
         db.execute_batch("PRAGMA foreign_keys=ON")
             .map_err(io::Error::other)?;
