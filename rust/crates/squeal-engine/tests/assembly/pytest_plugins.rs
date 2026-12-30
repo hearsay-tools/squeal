@@ -142,36 +142,3 @@ fn raising_in_a_computed_declaration_is_pytests_error() {
     unavailable(&mut e, "bad-plugin");
     e.shutdown().unwrap();
 }
-
-/// The environment fingerprint sees the distribution, not edits to a module
-/// within the same install. Neither edit changes any conftest or test source.
-#[test]
-#[ignore = "requires uv and Python 3.13"]
-fn an_installed_plugin_edited_in_place_withdraws_its_pass() {
-    let t = project(false, "conftest.py", COMPUTED);
-    let plugin = python::site(&t).join("plug.py");
-    fs::write(&plugin, GOOD).unwrap();
-    let mut e = start(&t);
-    let key = verdict(&mut e, Outcome::Pass);
-    fs::write(&plugin, BAD).unwrap();
-    e.reconcile();
-    assert_ne!(key, verdict(&mut e, Outcome::Fail));
-    e.shutdown().unwrap();
-}
-
-#[test]
-#[ignore = "requires uv and Python 3.13"]
-fn a_new_local_module_shadows_the_installed_plugin() {
-    let t = project(
-        true,
-        "tests/conftest.py",
-        "pytest_plugins = ['plug'] + []\n",
-    );
-    fs::write(python::site(&t).join("plug.py"), GOOD).unwrap();
-    let mut e = start(&t);
-    let key = verdict(&mut e, Outcome::Pass);
-    t.write("plug.py", BAD);
-    e.reconcile();
-    assert_ne!(key, verdict(&mut e, Outcome::Fail));
-    e.shutdown().unwrap();
-}

@@ -17,6 +17,7 @@ pub(super) struct Graph {
     paths: Vec<Vec<String>>,
     incomplete: HashMap<TestFileRef, Gap>,
     pub plugins: Vec<String>,
+    pub computed_plugins: bool,
     pub image: Value,
 }
 impl Graph {
@@ -29,11 +30,36 @@ impl Graph {
         }
         d
     }
+    /// As in stable, name at most three incomplete walks, in listing order.
+    pub fn note(&self, project: &str, previous: Option<&Packed>) -> Option<String> {
+        if !self.computed_plugins || previous.is_some_and(|p| p.incomplete == self.incomplete) {
+            return None;
+        }
+        let count = self.incomplete.len();
+        let named = self
+            .files
+            .iter()
+            .filter_map(|path| {
+                let Gap::Learned(reason) = self.incomplete.get(&TestFileRef::new(project, path))?
+                else {
+                    return None;
+                };
+                Some(format!("{path} ({reason})"))
+            })
+            .take(3)
+            .collect::<Vec<_>>();
+        let more = if count > 3 { ", ..." } else { "" };
+        Some(format!(
+            "pytest project {project:?}: {count} test file(s) with an incomplete static closure, keyed by what their runs import: {}{more}",
+            named.join(", ")
+        ))
+    }
     pub fn pack(&self) -> Packed {
         let mut packed = Packed {
             files: self.files.clone(),
             incomplete: self.incomplete.clone(),
             plugins: self.plugins.clone(),
+            computed_plugins: self.computed_plugins,
             ..Default::default()
         };
         let mut known = HashMap::new();
@@ -59,6 +85,7 @@ pub(super) struct Packed {
     files: Vec<String>,
     incomplete: HashMap<TestFileRef, Gap>,
     plugins: Vec<String>,
+    pub computed_plugins: bool,
 }
 impl Packed {
     pub fn unpack(&self) -> Graph {
@@ -70,6 +97,7 @@ impl Packed {
                 .collect(),
             incomplete: self.incomplete.clone(),
             plugins: self.plugins.clone(),
+            computed_plugins: self.computed_plugins,
             image: Value::Null,
         }
     }
@@ -186,6 +214,7 @@ pub(super) fn build(
         paths: groups,
         incomplete,
         plugins: paths(&reply["plugins"])?,
+        computed_plugins: reply["computed"].as_bool().ok_or_else(invalid)?,
     })
 }
 

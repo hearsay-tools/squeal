@@ -144,6 +144,9 @@ def call_import(path, node, issues):
     return ()
 
 
+computed_plugins = set()
+
+
 def plugin_imports(path, node, issues):
     # Never evaluate a declaration. Pytest registers the computed names and
     # the runtime reporter records their imports for the reaching tests.
@@ -158,6 +161,7 @@ def plugin_imports(path, node, issues):
         if isinstance(name, str) and all(part.isidentifier() for part in name.split('.')):
             yield from anywhere(name)
         else:
+            computed_plugins.add(path)
             issues.add(f'{relative(path)}:{node.lineno}: computed pytest_plugins')
 
 
@@ -269,4 +273,4 @@ files = []
 for start in starts:
     paths, own = closure(start)
     files.append(dict(paths=paths, incomplete=own + issues))
-print(json.dumps(dict(image=image, files=files, plugins=shared)))
+print(json.dumps(dict(image=image, files=files, plugins=shared, computed=bool(computed_plugins))))
