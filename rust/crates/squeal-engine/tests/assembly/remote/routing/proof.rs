@@ -161,3 +161,8 @@ fn a_guest_run_that_an_edit_overtook_starts_again_at_once() {
         e.shutdown().unwrap();
     }
 }
+
+#[path = "proof/computed.rs"]
+mod computed;
+#[path = "proof/runtime.rs"]
+mod runtime;

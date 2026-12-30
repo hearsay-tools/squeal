@@ -322,3 +322,20 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
         assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
     }
 }
+
+#[test]
+fn a_runtime_proof_needs_unique_rows_and_an_array_of_paths() {
+    let mut t = Tree::new("bad-proof");
+    let row = object! {"testFile"=>file().json(),"paths"=>array![]};
+    for (n, rows) in [
+        array![row.clone(), row.clone()],
+        array![with(row.clone(), "paths", true)],
+        array![with(row, "paths", array![false])],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let report = with(pass(), "remoteRuntimeUnmade", rows);
+        assert_eq!(t.run(n as u64 + 1, &report).decision, Decision::Invalid);
+    }
+}

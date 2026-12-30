@@ -2,6 +2,7 @@
 //! of its first host. Reports and calls retain ordered protocol-1 JSON.
 mod attempt;
 mod compare;
+mod computed;
 mod env_files;
 mod lifecycle;
 mod outcome;

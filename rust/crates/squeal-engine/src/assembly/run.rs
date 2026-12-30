@@ -149,7 +149,7 @@ impl WorktreeEngine {
                         .remote_current(&self.ledger, file, machine)
                         .map(of_key);
                 }
-                let mut current = of_key(index.current(&self.ledger, file)?);
+                let mut current = of_key(index.finishing(&self.ledger, file)?);
                 if let Some(paths) = f.env.get(&id) {
                     for &p in paths {
                         if !self.keying.is_setting(&self.ledger, file, index, p) {
@@ -175,6 +175,24 @@ impl WorktreeEngine {
                 .files
                 .iter()
                 .any(|file| file.decision == Decision::Invalid);
+        if invalid {
+            (self.reg.log_host)(&format!("run {}: invalid run report", f.run));
+        } else if let Some(reason) = batch
+            .failure
+            .as_ref()
+            .filter(|_| f.valid_report().is_some_and(|r| r.get("notRun").is_some()))
+        {
+            (self.reg.log_host)(&format!("run {}: {reason}", f.run));
+        } else {
+            for file in &batch.files {
+                if file.decision == Decision::Unknown
+                    && batch.end == End::Completed
+                    && let Some(reason) = file.states.iter().find_map(|s| s.summary.as_ref())
+                {
+                    (self.reg.log_host)(&format!("run {}: {}: {reason}", f.run, file.file.path));
+                }
+            }
+        }
         if !f.others.is_empty() {
             self.outcomes
                 .other_machines(&f.others, inv.index.as_ref().unwrap());

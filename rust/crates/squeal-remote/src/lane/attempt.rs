@@ -8,6 +8,7 @@ pub(super) enum AttemptOutcome {
 #[derive(Default)]
 pub(super) struct Tally {
     pub parts: Vec<Value>,
+    pub completed_refusals: Vec<Value>,
     pub coverage: Vec<RemoteRecord>,
     pub ignored: Vec<Value>,
     pub refused: Vec<Value>,
@@ -84,7 +85,7 @@ impl Lane {
             let mut asked = need.iter().flatten().cloned().collect::<Vec<_>>();
             asked.sort();
             asked.dedup();
-            let Some((reply, sent)) =
+            let Some((mut reply, sent)) =
                 self.admitted(h, &files, run, &inputs.for_files(&files), &asked)?
             else {
                 return Ok(AttemptOutcome::Cancelled);
@@ -98,6 +99,7 @@ impl Lane {
                 return Err(e);
             }
             let ran = reply.get("refused").is_none();
+            self.omit_computed(&mut reply, &sent);
             let split = self.split(&files, &inputs, &reply, &sent, &resent)?;
             if ran && !split.proven.is_empty() {
                 self.part(&snapshot, &files, &need, &reply, &split.proven, &mut tally);
@@ -139,6 +141,19 @@ impl Lane {
                 tally.ignored.clear();
                 tally.refused.clear();
                 break;
+            }
+            // The test finished, even when its proof failed. A refusal
+            // before admission, or a crash without completion, did not.
+            if ran && reply["end"] == "completed" {
+                tally.completed_refusals.extend(
+                    split
+                        .only_there
+                        .iter()
+                        .chain(&split.ignored)
+                        .chain(&split.stayed)
+                        .filter(|file| contains(list(&reply["completedFiles"]), file))
+                        .cloned(),
+                );
             }
             tally.refused.extend(split.only_there);
             tally.remote_paths.extend(split.remote_paths);

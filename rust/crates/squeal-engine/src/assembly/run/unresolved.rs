@@ -96,9 +96,15 @@ impl WorktreeEngine {
             .map(|(file, &id)| {
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
                 let refusal = self.saves(id).and_then(Saving::refusal);
-                let (reason, ran) = match (&batch.failure, refusal) {
-                    (Some(failure), _) => (failure.clone(), false),
-                    (_, Some(why)) => (why.into(), batch.end == End::Completed),
+                let summary = file.states.iter().find_map(|s| s.summary.as_ref());
+                let (reason, ran) = match (&batch.failure, refusal, summary) {
+                    (Some(failure), _, _) => (failure.clone(), batch.end == End::Completed),
+                    (_, Some(why), _) => (why.into(), batch.end == End::Completed),
+                    (_, _, Some(why))
+                        if file.decision == Decision::Unknown && batch.end == End::Completed =>
+                    {
+                        (why.clone(), true)
+                    }
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {

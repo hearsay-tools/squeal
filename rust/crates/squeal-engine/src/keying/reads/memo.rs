@@ -176,10 +176,15 @@ impl Inputs<'_> {
                 .zip(&file.paths)
                 .all(|(entry, &p)| self.fact(p).is_ok_and(|f| f.entry == *entry))
         {
-            for name in file.runtime.keys() {
-                self.verify_runtime(source, name)?;
+            // A directory and an absent path have the same ledger hash.
+            // Never reuse the previous end-of-run check of a created file.
+            let mut key = saved.key.clone();
+            key.unmade.clear();
+            for (name, &created) in &file.runtime {
+                if !self.verify_runtime(source, name, created)? && created {
+                    key.unmade.push(self.id(name)?);
+                }
             }
-            let key = saved.key.clone();
             if let (Some(next), Some(row)) = (&mut attempt.next, taken) {
                 #[cfg(test)]
                 {

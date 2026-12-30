@@ -165,6 +165,14 @@ impl DiskInstall {
         Ok(self.observe("directory", path, optional(result))? == Some(true))
     }
 
+    /// A runtime output must itself be a regular file, not a link to one.
+    pub(crate) fn regular(&self, path: &str) -> io::Result<bool> {
+        let result = self.root.at(path, false, |_, _, s| {
+            Ok(FileType::from_raw_mode(s.st_mode) == FileType::RegularFile)
+        });
+        Ok(self.observe("lstat", path, optional(result))? == Some(true))
+    }
+
     /// The times of a file, not of what a link at its place leads to.
     pub(crate) fn stat(&self, path: &str) -> io::Result<Option<FileStat>> {
         let result = (self.root).at(path, false, |_, _, s| FileStat::from_disk(&s));

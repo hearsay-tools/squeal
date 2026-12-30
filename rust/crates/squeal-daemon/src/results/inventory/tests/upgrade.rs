@@ -12,6 +12,7 @@ fn save(tx: &Transaction<'_>, run: &str, remote: bool) {
     batch.selection = to_string(&Value::Array(vec![stored::recorded(
         &c.file,
         [(K, c.states.as_slice())].into_iter(),
+        false,
     )]));
     apply(tx, &batch).unwrap();
 }
@@ -313,4 +314,22 @@ fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
         // Root can still open it.
         check(true);
     }
+}
+
+#[test]
+fn a_guest_omission_is_recorded_beside_the_set_and_does_not_change_its_digest() {
+    let batch = late("output.js");
+    let c = &batch.changes[0];
+    let record =
+        |ignored| stored::recorded(&c.file, [(K, c.states.as_slice())].into_iter(), ignored);
+    let noted = record(true);
+    let ordinary = record(false);
+    assert_eq!(noted["ignoredComputed"].as_bool(), Some(true));
+    assert!(ordinary.get("ignoredComputed").is_none());
+    assert_eq!(ordinary["sets"], noted["sets"]);
+    assert_eq!(TestFileRef::from_json(&noted).as_ref(), Some(&c.file));
+    assert_eq!(
+        stored::recorded(&c.file, std::iter::empty(), true),
+        c.file.json()
+    );
 }

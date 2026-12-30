@@ -168,10 +168,36 @@ fn remote_only_refusal(hide_git: bool) {
         .unwrap();
     assert_eq!(out["completedFiles"], array![file()]);
     assert_eq!(out["notRun"]["kind"], "remote-refused");
+    assert_eq!(out["notRun"]["proofRefused"].as_bool(), Some(true));
     assert_eq!(
         *covered.lock().unwrap(),
         [("r".into(), "a.test.mjs".into())]
     );
+    lane.close().unwrap();
+}
+#[test]
+fn a_local_fallback_does_not_make_a_siblings_completed_proof_refusal_retryable() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    fs::write(env.root().join(".gitignore"), "private\n").unwrap();
+    fs::write(env.root().join("private"), "here").unwrap();
+    let lane = Lane::new(peer(
+        &env,
+        r#"
+ if(m==='run')return done({proof:{...a[1].expected,private:null,generated:'blob'},
+   observed:[{testFile:a[0][0],paths:['private']},{testFile:a[0][1],paths:['generated']}],
+   unsynced:['generated']});
+ "#,
+    ));
+    let out = lane
+        .run(
+            &[file(), object! {"project"=>"unit","path"=>"b"}],
+            &request(&env, "mixed"),
+        )
+        .unwrap();
+    assert_eq!(out["completedFiles"], array![file()], "{out}");
+    assert_eq!(out["notRun"]["kind"], "remote-refused");
+    assert_eq!(out["notRun"]["proofRefused"].as_bool(), Some(true), "{out}");
     lane.close().unwrap();
 }
 #[test]

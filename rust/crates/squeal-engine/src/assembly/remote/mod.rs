@@ -328,10 +328,18 @@ impl WorktreeEngine {
     }
 }
 pub fn heals(reason: &Value) -> bool {
+    remote_reason(reason, false)
+}
+
+/// Even an unrepeatable post-run refusal leaves a remote file unknown.
+pub(crate) fn remote_reason(reason: &Value, include_completed: bool) -> bool {
     match reason["kind"].as_str() {
         Some("several") => reason["reasons"]
             .as_array()
-            .is_some_and(|rs| rs.iter().any(heals)),
+            .is_some_and(|rs| rs.iter().any(|r| remote_reason(r, include_completed))),
+        Some("remote-refused") if reason["proofRefused"].as_bool() == Some(true) => {
+            include_completed
+        }
         Some(kind) => squeal_scheduler::heals_on_recovery(kind, reason["state"].as_str()),
         None => false,
     }

@@ -535,11 +535,11 @@ impl WorktreeEngine {
         // Even a touch may have crossed a package import. Wait for the
         // current run as for a byte change, then replace the entire host.
         let anew = index.is_some_and(|i| env.iter().any(|&p| i.starts_with(p)));
-        let settings = !batch.lost
+        let named = !batch.lost
             && !batch.force_withdrawal
             && !env.is_empty()
-            && batch.pass.redeclared().is_empty()
-            && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
+            && batch.pass.redeclared().is_empty();
+        let settings = named && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
         let numbered = rev.number().is_some();
         if numbered {
             self.note_edit(rev);
@@ -582,21 +582,35 @@ impl WorktreeEngine {
             self.restart = true;
         }
         if let Some(impact) = batch.impact {
-            let affected: HashSet<_> = impact
+            let mut affected: HashSet<_> = impact
                 .affected
                 .iter()
                 .filter_map(|file| self.inventory.id(&self.ledger, file))
                 .collect();
-            self.affected.extend(&affected);
             for f in &mut self.flights {
                 for (&id, file) in f.tier.files.iter().zip(&f.files) {
                     if !affected.contains(&id) {
                         continue;
                     }
+                    let files_only = !impact.patches && !impact.listing_readers.contains(file);
+                    // A declared output is checked when the run ends. Its own
+                    // creation or replacement must not cut or bar the run first.
+                    if named
+                        && !anew
+                        && files_only
+                        && self
+                            .inventory
+                            .index
+                            .as_ref()
+                            .and_then(|i| i.get(&self.ledger, file))
+                            .is_some_and(|k| env.iter().all(|p| k.created.contains(p)))
+                    {
+                        affected.remove(&id);
+                        continue;
+                    }
                     if settings
                         && !f.routed
-                        && !impact.patches
-                        && !impact.listing_readers.contains(file)
+                        && files_only
                         && self.inventory.index.as_ref().is_some_and(|i| {
                             i.projects
                                 .get(&file.project)
@@ -609,6 +623,7 @@ impl WorktreeEngine {
                     }
                 }
             }
+            self.affected.extend(affected);
             if !impact.invalidations.is_empty() {
                 // The next scan tells the hosts every edit since the last
                 // complete one again, the newest kind of each path last.

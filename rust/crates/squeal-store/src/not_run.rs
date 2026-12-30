@@ -58,7 +58,14 @@ fn parse_one(value: &Value) -> Option<Value> {
             }
         }
         "remote-refused" => {
-            object! { "kind" => kind, "remote" => text("remote")?, "why" => text("why")? }
+            let mut reason =
+                object! { "kind" => kind, "remote" => text("remote")?, "why" => text("why")? };
+            if value["proofRefused"].as_bool() == Some(true)
+                && let Value::Object(o) = &mut reason
+            {
+                o.insert("proofRefused", true);
+            }
+            reason
         }
         "pool-full" => pool_full(v)?,
         "unbound" => {

@@ -37,6 +37,9 @@ export function withLoaded(
       ...(found ?? { testFile, directories: [] }),
       paths: union(found?.paths ?? [], loaded),
       modules: union(found?.modules ?? [], loaded),
+      ...(found?.computedOnly && {
+        computedOnly: found.computedOnly.filter((p) => !loaded.includes(p)),
+      }),
     });
   }
   return { ...report, observed: [...observed.values()], loaded: lists };

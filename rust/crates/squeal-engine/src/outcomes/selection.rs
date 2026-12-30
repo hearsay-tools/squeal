@@ -112,6 +112,7 @@ pub struct Selection {
     pub(crate) allow_empty: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
+    pub(super) created: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
     /// It can keep no result, and its own file need not be in the ledger.
@@ -228,6 +229,7 @@ impl Selection {
             allow_empty: true,
             key: key.into(),
             inputs,
+            created: vec![],
             facts: None,
             remote: None,
             outside: false,
@@ -245,6 +247,7 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
+        self.created.clone_from(&key.created);
         self.outside = key.outside.is_some();
         self
     }
@@ -265,8 +268,11 @@ impl Selection {
 /// The independently revalidated key. None at the call site means no proof.
 pub struct Current {
     pub(crate) loaded: Vec<PathId>,
+    pub(super) unmade: Vec<PathId>,
+    pub(super) guest: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
+    pub(super) created: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
     /// It keeps no result.
@@ -283,6 +289,9 @@ impl Current {
             loaded: vec![],
             key: key.into(),
             inputs: vec![],
+            created: vec![],
+            unmade: vec![],
+            guest: false,
             facts: None,
             remote: None,
             outside: false,
@@ -299,8 +308,10 @@ impl Current {
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.outside = key.outside.is_some();
         self.inputs = key.inputs.clone();
+        self.unmade.clone_from(&key.unmade);
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
+        self.created.clone_from(&key.created);
         self
     }
 
@@ -327,7 +338,10 @@ impl Current {
     /// Only after independent proof of the executed tree, runtime and declared
     /// inputs on this machine. A host's `remote` field is NOT such proof.
     pub fn verified_remote(key: impl Into<String>, machine: impl Into<String>) -> Self {
-        Self::local(key).on_remote(machine)
+        Self {
+            guest: true,
+            ..Self::local(key).on_remote(machine)
+        }
     }
 
     /// `verified_remote`, needing the same proof, that keeps the listings.

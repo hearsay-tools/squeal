@@ -16,6 +16,7 @@ import {
   unobservedEnv,
 } from "../observe/runtime.js";
 import { ownNodeOptions } from "../process/recorders.js";
+import { plainModules } from "./packages.js";
 import type { ImportReads } from "./runtime-imports.js";
 
 /**
@@ -135,8 +136,18 @@ export class VitestObserver {
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
-    for (const [file, { paths, missed, modules }] of imported) {
+    const plain = plainModules(imported.keys(), this.paths);
+    const only = new Map<AbsolutePath, Set<AbsolutePath>>();
+    for (const [file, { paths, missed, modules, other }] of imported) {
       const entry = recordedFile(recorded, file);
+      // Before unioning the recorder and Vite. A worker read, even of the
+      // same module, has to survive a remote proof (026-38).
+      const late = new Set<AbsolutePath>();
+      for (const path of modules) {
+        if (!entry.paths.has(path) && !entry.missed.has(path) && !other.has(path) && plain(path))
+          late.add(path);
+      }
+      if (late.size > 0) only.set(file, late);
       for (const path of paths) {
         entry.paths.add(path);
         entry.used.add(path);
@@ -144,7 +155,11 @@ export class VitestObserver {
       for (const path of missed) entry.missed.add(path);
       for (const path of modules) entry.modules.add(path);
     }
-    return observedInputs(recorded, completed, this.paths);
+    return observedInputs(recorded, completed, this.paths).map((row) => {
+      const late = only.get(this.paths.toAbsolute(row.testFile.path));
+      const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
+      return computedOnly?.length ? { ...row, computedOnly } : row;
+    });
   }
 
   /** Drops the current instance's directory. */

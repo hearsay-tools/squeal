@@ -386,10 +386,20 @@ impl Outcomes {
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
+            // Presence does not enter the key for createdByRun. A change of
+            // policy still invalidates the pick, including an old unmade list.
+            let now = now.filter(|now| now.created == s.created);
             let outside = now.as_ref().is_some_and(|now| now.outside);
             s.settle_scratch(&flight.root, ledger);
             s.never = reply.never(&s, ledger, flight.launch.as_ref());
-            let own = s.own(ledger);
+            let mut own = s.own(ledger);
+            // A run can create or replace these paths. Its end check, not
+            // their original bytes, is the evidence. Keep late local edits.
+            own.extend(
+                s.created
+                    .iter()
+                    .filter(|id| s.remote.is_some() || !moved.contains(id)),
+            );
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
@@ -435,7 +445,10 @@ impl Outcomes {
                     } else {
                         Decision::Unstable
                     };
-                    out.compare(previous, reply.failure.as_ref(), &self.roots);
+                    // A failed runtime proof already has its per-file reason.
+                    if out.decision != Decision::Unknown || out.states.is_empty() {
+                        out.compare(previous, reply.failure.as_ref(), &self.roots);
+                    }
                     if reply.outage && out.decision == Decision::Unknown && out.states.is_empty() {
                         out.states.push(State {
                             check: Check::File,

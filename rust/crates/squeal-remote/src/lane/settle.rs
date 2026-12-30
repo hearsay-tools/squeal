@@ -90,9 +90,29 @@ impl Lane {
             withheld.extend(tally.deferred);
             set(r, "withheld", withheld)
         }
+        // A reconnect cannot repair a proof of inputs read by a completed
+        // run. Keep its reason, but do not report an outage or retry it.
+        let completed = !tally.refused.is_empty()
+            && tally
+                .refused
+                .iter()
+                .all(|f| contains(&tally.completed_refusals, f));
+        let refusal = || {
+            let mut r = refused(self.target(), &reason);
+            if completed {
+                set(&mut r, "end", "completed");
+                let mut why = r["notRun"].clone();
+                set(&mut why, "proofRefused", true);
+                set(&mut r, "notRun", why);
+            }
+            r
+        };
         let Some(mut report) = report else {
             if run.interrupted() || self.ending() {
                 return Ok(cancelled());
+            }
+            if !local && completed {
+                return Ok(refusal());
             }
             return self.instead(
                 &tally.refused,
@@ -113,9 +133,10 @@ impl Lane {
             report = merge_reports(&[(&name, report), ("here", self.local(&again, run, "here")?)])
         }
         if !local && !tally.refused.is_empty() {
-            self.left(tally.refused.len());
-            let why = refused(self.target(), &reason);
-            add_reason(&mut report, &why);
+            if !completed {
+                self.left(tally.refused.len());
+            }
+            add_reason(&mut report, &refusal());
         }
         Ok(report)
     }
