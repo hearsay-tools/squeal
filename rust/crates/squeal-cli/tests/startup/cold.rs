@@ -21,7 +21,7 @@ fn primed() -> (Held, [PathBuf; 2]) {
         .query_row(
             "SELECT count(*) FROM meta WHERE key GLOB 'dev.ledger.*.stamp'",
             [],
-            |r| r.get::<_, usize>(0),
+            |r| r.get::<_, i64>(0),
         )
         .unwrap()
         != 2

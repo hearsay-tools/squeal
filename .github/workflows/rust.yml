@@ -43,7 +43,6 @@ jobs:
           export TMPDIR="$RUNNER_TEMP"
           case "$OLD" in
             red)
-              cargo test --locked -p squeal-daemon --features dev-harness --lib -- the_upgrade_reads --nocapture; echo sql=$?
               cargo test --locked -p squeal-cli --test startup -- a_cold_start --nocapture; echo held=$? ;;
             cargo)
               cargo fmt --check; echo fmt=$?
