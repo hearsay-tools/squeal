@@ -258,7 +258,21 @@ fn a_list_that_is_not_bound_to_its_peer_is_repaired() {
         assert_eq!(writer(&store, 1), "a", "{damage}");
         assert_eq!(trusted(&store, "a"), 1, "{damage}");
     }
-    // The same for a list that never had a binding.
+    // Its own row is repaired too, with nothing new to say.
+    let (mut store, _, mut b) = pair(4);
+    let damage = "UPDATE test_files SET closure_paths='[]' WHERE path='t1'";
+    store.other.execute(damage, []).unwrap();
+    b.at += 1;
+    prepare(&mut store, &b);
+    store.publish(&b);
+    let left = "SELECT count(*) FROM test_files WHERE closure_paths='[]'";
+    assert_eq!((store.count(left), trusted(&store, "b")), (0, 4));
+}
+
+/// It is left only as the very write that is remembered, and as long as its
+/// writer is there with the same key, or with none if it had none.
+#[test]
+fn a_list_without_a_binding_is_taken_when_its_writer_moves_or_goes() {
     for damage in [
         "UPDATE test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t1'",
         "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t1'",
@@ -272,32 +286,31 @@ fn a_list_that_is_not_bound_to_its_peer_is_repaired() {
         "INSERT INTO test_file_list_walks SELECT project,'t1',key,walk_hash,list_updated_at,
              list_updated_by,recorded_at FROM test_file_list_walks WHERE path='t2'",
     ] {
-        let mut store = store();
-        let mut trees = ["a", "b"].map(|name| at_commit(name, 4, 2));
-        for tree in &mut trees {
-            tree.files.get_mut(&file(1)).unwrap().has_view = false;
-            store.publish(tree);
-        }
-        let [a, _] = &mut trees;
-        for _ in 0..2 {
+        for has_key in [true, false] {
+            let mut store = store();
+            let mut trees = ["a", "b"].map(|name| at_commit(name, 4, 2));
+            for tree in &mut trees {
+                let row = tree.files.get_mut(&file(1)).unwrap();
+                row.has_view = false;
+                if !has_key {
+                    (row.key, row.walk) = (None, None);
+                }
+                store.publish(tree);
+            }
+            let [a, _] = &mut trees;
+            for _ in 0..2 {
+                a.at += 1;
+                assert_eq!(changes(&mut store, a)[0], 0, "left to b");
+            }
+            store.other.execute(damage, []).unwrap();
             a.at += 1;
-            assert_eq!(changes(&mut store, a)[0], 0, "left to b");
+            prepare(&mut store, a);
+            store.publish(a);
+            let same = !has_key && damage.contains("key=NULL");
+            let by = if same { "b" } else { "a" };
+            assert_eq!(writer(&store, 1), by, "{damage}, a key: {has_key}");
         }
-        store.other.execute(damage, []).unwrap();
-        a.at += 1;
-        prepare(&mut store, a);
-        store.publish(a);
-        assert_eq!(writer(&store, 1), "a", "{damage}");
     }
-    // Its own row is repaired too, with nothing new to say.
-    let (mut store, _, mut b) = pair(4);
-    let damage = "UPDATE test_files SET closure_paths='[]' WHERE path='t1'";
-    store.other.execute(damage, []).unwrap();
-    b.at += 1;
-    prepare(&mut store, &b);
-    store.publish(&b);
-    let left = "SELECT count(*) FROM test_files WHERE closure_paths='[]'";
-    assert_eq!((store.count(left), trusted(&store, "b")), (0, 4));
 }
 
 #[test]
