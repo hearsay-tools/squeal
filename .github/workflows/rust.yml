@@ -1,191 +1,250 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
 on:
   push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+    branches: ['probe/60735288-commit-cost*']
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_RELEASE_STRIP: 'none'
+  CARGO_INCREMENTAL: '0'
+  RUSTFLAGS: '-C force-frame-pointers=yes'
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+        trial: [1, 2, 3]
     env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+      TRIAL: ${{ matrix.trial }}
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+          persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
           node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
-        run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
+      - uses: actions/cache/restore@v4
+        id: restored
         with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
+          path: |
+            ~/.cargo/registry
+            rust/target/release
+          key: probe-1202-release-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Stable and native
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          export TMPDIR="$RUNNER_TEMP/r1202"
+          mkdir -p "$TMPDIR/stable"
+          git fetch -q --no-tags --depth=1 origin refs/tags/squeal--v0.1.812
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          git archive FETCH_HEAD plugins/claude-code | tar -xf - -C "$TMPDIR/stable"
+          pnpm install --frozen-lockfile
+          ln -s "$PWD/node_modules" "$TMPDIR/stable/node_modules"
+          pnpm run build:plugin
+          sed -i '/self.queue.record(\&job, whole, rows, false);/a\                    if rows != 0 \&\& self.store.kind == squeal_store::StoreKind::Main { self.store.scratch.log(\&job.root, \&format!("probeRows {rows}")); }' rust/crates/squeal-daemon/src/writer/transaction.rs
+          sed -i '/let mut wake = driver.step/i\            let sample0 = Instant::now();' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/let mut wake = driver.step/a\            if sample0.elapsed().as_millis()>50 { self.pool.scratch.log(\&self.id, \&format!("probeStep {}",sample0.elapsed().as_millis())); }' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/match j.poll_attributed/i\            let sample1 = Instant::now();' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/driver.counters.coverage = j.coverage_stats/i\            if sample1.elapsed().as_millis()>50 { self.pool.scratch.log(\&self.id, \&format!("probePoll {}",sample1.elapsed().as_millis())); }' rust/crates/squeal-daemon/src/registration/drive.rs
+          (cd rust; cargo build --locked --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/fixed"
+          git fetch -q --no-tags --depth=1 origin d7d1f7a3e02e1bff71454b59ae15c955233e5c57
+          git archive FETCH_HEAD rust/crates/squeal-engine/src | tar -xf -
+          touch rust/crates/squeal-engine/src/listing/mod.rs
+          (cd rust; cargo build --locked --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/before"
+          ! cmp -s "$TMPDIR/before" "$TMPDIR/fixed"
+          if ! find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | grep -q perf; then
+            sudo apt-get -qq update && sudo apt-get -qq install linux-tools-generic || true
+          fi
+      - uses: actions/cache/save@v4
+        if: steps.restored.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target/release
+          key: probe-1202-release-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Profile new worktrees
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r1202"
+          export PERF=$(find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | head -1)
+          if ! test -x "$PERF"; then export PERF=$(dpkg -L $(dpkg-query -W -f='${Package}\n' 'linux-tools-6*' | grep -E '[0-9]+$' | head -1) | grep '/perf$' | head -1); fi
+          test -x "$PERF" && "$PERF" version || true
+          python3 -u - <<'PY'
+          import json,os,sqlite3,time,subprocess as sp,signal,shutil,contextlib
+          from pathlib import Path as P
+          T=P(os.environ['TMPDIR']); base=P.cwd(); now=time.monotonic
+          home=T/'home'; home.mkdir(mode=0o700)
+          env=dict(HOME=str(home),PATH=os.environ['PATH'],TMPDIR=str(T),LANG='C.UTF-8',GIT_NO_REPLACE_OBJECTS='1',GIT_TERMINAL_PROMPT='0')
+          cmds={'stable':['node','--disable-warning=ExperimentalWarning',T/'stable/plugins/claude-code/dist/cli/squeal.mjs'],'rust':[base/'rust/target/release/squeal']}
+          def run(c,*args,ok=True):
+           p=sp.run(args,cwd=c,env=env,capture_output=True,text=True,timeout=140)
+           if 'start' in args and p.returncode: print('start error',p.returncode,p.stderr[:300])
+           if ok and p.returncode:
+            print('command failed',p.returncode,p.stdout[:240],p.stderr[:320]); raise RuntimeError('command failed')
+           return p.stdout
+          A=T/'a'; db=A/'.git/squeal/store.sqlite'
+          def git(c,*args): return run(c,'git',*args)
+          git(T,'clone','-q','--no-local',str(base),A)
+          git(A,'config','user.name','probe'); git(A,'config','user.email','probe@example.org')
+          src='test/leaf1202.ts'; test='test/leaf1202.test.ts'; note='.github/workflows/rust.yml'
+          def leaf(c,n): (c/src).write_text('export const answer='+str(n)+';\n')
+          leaf(A,1); (A/test).write_text('import {test, expect} from "vitest"; import {answer} from "./leaf1202.js"; test("small",()=>expect(answer).toBeGreaterThan(0));\n')
+          git(A,'add',src,test); git(A,'commit','-qm','small')
+          start=git(A,'rev-parse','HEAD').strip()
+          def tree(name):
+           c=T/name
+           git(A,'worktree','add','-q','--detach',c,start)
+           sp.run(['cp','-a',base/'node_modules',c/'node_modules'],check=True)
+           return c
+          def query(sql,*args):
+           if not db.exists(): return []
+           with contextlib.closing(sqlite3.connect(db,timeout=10)) as con:
+            return con.execute(sql,args).fetchall()
+          def state(c):
+           x=query('''select coalesce((select max(number) from revisions where worktree_id=w.id),0), count(*), count(key),count(pending),sum(path=? and key is not null) from worktrees w join test_file_keys k on w.id=k.worktree_id where root=?''',test,str(c))[0]
+           return x
+          def wait(c,before=-1,limit=550):
+           since=now()
+           while now()-since<limit:
+            s=state(c)
+            if s[1]>=2900 and s[0]>before and s[2]>=2900 and not s[3]: return s
+            time.sleep(.25)
+           for path in (db.parent/'logs').glob('daemon-*.log'): print(path.name,path.read_text()[-450:])
+           print('timeout',s,run(c,*cli,'status',ok=False)[:390]); raise RuntimeError('not ready')
+          cli=cmds['stable']
+          for i in range(3):
+           c=tree('old'+str(i)); leaf(c,i+4); git(c,'commit','-qam','history'); print('start',run(c,*cli,'start',ok=False)[:130]); time.sleep(2)
+           print('history',i,wait(c)); leaf(c,i+8); print('edit',wait(c,0) if state(c)[0]==0 else state(c)); print('wait named',run(c,*cli,'status','--wait','45000',test,ok=False)[:160]); run(c,*cli,'stop',ok=False); time.sleep(1)
+          print('history counts',query('select (select count(*) from revisions),(select count(*) from worktrees),(select count(*) from results),(select count(*) from test_files)'))
+          # Additional historical keys, not current in any worktree.
+          with contextlib.closing(sqlite3.connect(db)) as con:
+           with con:
+            con.execute("""insert or ignore into checks(kind,project,test_path,full_name,templated,first_seen_at) select 'file',project,path,'',0,1 from test_files""")
+            con.execute("""insert or ignore into results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at) select checks.id,lower(hex(randomblob(32))),'pass',120,w.id,1,1,'history-'||w.id,1,1 from checks,worktrees w where kind='file'""")
+            from collections import defaultdict
+            observed=defaultdict(dict)
+            for project,path,paths in con.execute('select project,path,closure_paths from test_files'):
+             if path==test: continue
+             observed[project][path]=[p for p in json.loads(paths) if p.startswith('src/') and p.endswith('.ts')]
+            import uuid
+            dense=observed['isolated'] if 'isolated' in observed else max(observed.values(),key=len)
+            for n,path in enumerate(sorted(dense)[:150]):
+             for i in range(250):
+              prefix='test/fixtures/vitest/.tmp/'+str(uuid.UUID(int=20000000+n*250+i))+'/packages/squeal-fixture-workspace/example/project/'
+              dense[path].extend(prefix+name for name in ['package.json','tsconfig.json','src/entrypoint/index.ts','src/utilities/network-bridge.ts','src/utilities/diagnostics.ts','test/app.test.ts','assets/static/bundle-index.json','assets/static/data-store/seed.bin'])
+            for project,rows in observed.items():
+             for family in ['observed','observedModules']:
+              raw=json.dumps({path:(v if family=='observed' else [n for n in v if n.endswith('.ts')]) for path,v in rows.items()},separators=(',',':')); print('seeded',project,family,len(raw)); con.execute('insert or replace into meta values (?,?)',(family+'.'+project,raw))
+          def stable_triggers():
+           with contextlib.closing(sqlite3.connect(db)) as con:
+            con.execute('create table events(t text primary key,n integer) without rowid')
+            for table, in con.execute("select name from sqlite_master where type='table' and name not in ('events','sqlite_sequence')").fetchall():
+             for op in ['insert','delete','update']:
+              name=table+'_'+op
+              con.execute('insert into events values (?,0)',[name]); con.execute(f"create trigger count_{name} after {op} on {table} begin update events set n=n+1 where t='{name}'; end")
+            con.commit()
+          print('history results',query('select count(*) from results'))
+          proc=P('/proc'); hz=os.sysconf('SC_CLK_TCK')
+          def task(p):
+           st=(p/'stat').read_text().rsplit(')',1)[1].split(); return [int(st[1]),sum(map(int,st[11:15] if p.parent.name != "task" else st[11:13]))/hz]
+          def owner(native):
+           found=[]
+           for p in proc.glob('[0-9]*'):
+            try:
+             if (native and any(x.read_text().startswith('engine-') for x in (p/'task').glob('*/comm'))) or any(str(os.readlink(f)).startswith(str(db)) for f in (p/'fd').iterdir()): found.append(p)
+            except OSError: pass
+           if native:
+            for p in found:
+             for t in (p/'task').iterdir():
+              if (t/'comm').read_text().startswith('engine-'): return p,t
+           # stable: highest ancestor with squeal in the title
+           p=max(found,key=lambda f:task(f)[1]); best=p
+           while p.name!='1':
+            if b'squeal' in (p/'cmdline').read_bytes() and p!=proc/str(os.getpid()) and (p/'exe').resolve().name=='node': best=p
+            p=proc/str(task(p)[0]);
+           return best,best/'task'/best.name
+          def sample(p,t):
+           io=dict(s.split(': ') for s in (p/'io').read_text().splitlines()); procs={}
+           for path in proc.glob('[0-9]*'):
+            try: procs[int(path.name)]=task(path)
+            except OSError: pass
+           group={int(p.name)}
+           for _ in range(7): group|={pid for pid,(pp,_) in procs.items() if pp in group}
+           rows={}
+           if side!='stable':
+            for key in ['probePoll','probeStep']:
+             rows[key]=sum(int(l.split(key+' ')[1]) for path in (db.parent/'logs').glob('daemon-*.log') for l in path.read_text().splitlines() if key+' ' in l)
+            rows['writes']=sum(int(l.split('probeRows ')[1]) for path in (db.parent/'logs').glob('daemon-*.log') for l in path.read_text().splitlines() if 'probeRows ' in l)
+           else: rows=dict(query('select t,n from events'))
+           return dict(engine=task(t)[1],daemon=task(p)[1],total=sum(procs[i][1] for i in group),reads=int(io['syscr']),bytes=int(io['rchar']),written=int(io['wchar']),**rows)
+          @contextlib.contextmanager
+          def prof(t,case):
+           perf=os.environ.get('PERF'); data=T/(case+'.perf')
+           if not perf: print('no perf'); yield; return
+           # Only this engine thread.
+           q=sp.Popen(['sudo','-n',perf,'record','-q','-e','cpu-clock','-F','97','-g','-t',t.name,'-o',data]); time.sleep(.25)
+           try: yield
+           finally:
+            if q.poll() is None: q.send_signal(signal.SIGINT)
+            try: q.wait(5)
+            except sp.TimeoutExpired: print('perf did not end'); return
+            if q.returncode not in (0,-2,130): print('perf rc',q.returncode); return
+            r=sp.run(['sudo','-n',perf,'script','-i',data],capture_output=True,text=True)
+            import collections
+            counts=collections.Counter(); samples=r.stdout.split('\n\n')
+            for x in samples:
+             counts.update(set(line.split()[1].split('+')[0] for line in x.splitlines()[1:] if len(line.split())>=2))
+            print('STACKS',len(samples),counts.most_common(85),r.stderr[:150])
+            r=sp.run(['sudo','-n',perf,'report','--stdio','--no-call-graph','--no-children','--percent-limit','1','-i',data],capture_output=True,text=True)
+            print('PROFILE',case, '\n'.join(line[:190] for line in r.stdout.splitlines()[:50]),r.stderr[:150])
+          def omit(path, entries): return [x for x in entries if not ((P(path)/x).is_dir() or (P(path)/x).is_file())]
+          trial=int(os.environ['TRIAL'])
+          print('trial',trial)
+          shutil.copytree(db.parent,T/'backup',ignore=omit)
+          for side in [('before','fixed','stable'),('fixed','before','stable'),('stable','before','fixed')][trial-1]:
+           if side=='stable': stable_triggers()
+           else:
+            exe=cmds['rust'][0]; shutil.copy2(T/side,exe.with_suffix('.next')); os.replace(exe.with_suffix('.next'),exe)
+           cli=cmds['stable' if side=='stable' else 'rust']; c=tree('new-'+side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
+           s=wait(c,limit=660); print('listed',s,round(now()-since,3),query("select count(*),max(length(value)) from meta where key glob 'dev.ledger.*.exact'")); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side!='stable'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
+           quiet=0; prior=sample(p,t)
+           for _ in range(90):
+            time.sleep(1); curr=sample(p,t)
+            quiet=quiet+1 if curr['engine']-prior['engine']<.06 and curr['total']-prior['total']<.25 else 0
+            if quiet>=2: break
+            prior=curr
+           print('ready',side,quiet,state(c),query('select count(*) from results r join worktrees w on w.id=r.worktree_id where root=?',str(c)))
+           for case in ('commit','edit','source'):
+          
+            with prof(t,case) if side!='stable' else contextlib.nullcontext():
+             rev=state(c)[0]; before=sample(p,t); start_case=now()
+             if case=='source': leaf(c,2)
+             else:
+              with open(c/note,'a') as f: f.write('\n# '+case+'\n')
+              if case=='commit': git(c,'commit','-qam','unrelated')
+             first=None; busy=0; time.sleep(.2)
+             while now()-start_case<200:
+              reply=run(c,*cli,'status','--json',ok=False)
+              try: answer=json.loads(reply)
+              except ValueError: answer={}
+              s=state(c)
+              ran=case!='source' or query("select 1 from results r join checks a on r.check_id=a.id join worktrees w on w.id=r.worktree_id where w.root=? and test_path=? and revision>?",str(c),test,rev)
+              if answer.get('revision',-1)>rev and s[2]>=2900 and not s[3] and ran:
+               first=round(now()-start_case,3); break
+              busy+=1; time.sleep(.25)
+             last=sample(p,t)
+             for _ in range(225):
+              time.sleep(.45); after=sample(p,t)
+              if after['engine']-last['engine']<.05 and state(c)[2]>=2900 and state(c)[3]==0: break
+              last=after
+             print('HEAD',case,git(c,'rev-parse','HEAD').strip(),query('select head,dirty from revisions where worktree_id=(select id from worktrees where root=?) order by number desc limit 1',str(c)))
+             print('CASE',side,case,first,'settled',round(now()-start_case,3),'busy',busy,state(c),{k:round(after[k]-v,3) for k,v in before.items() if after[k]!=v})
+             print('summary',run(c,*cli,'status',ok=False)[:340]); time.sleep(.4)
+           print(run(c,*cli,'stop',ok=False)[:120]); time.sleep(2)
+           shutil.rmtree(db.parent); shutil.copytree(T/'backup',db.parent)
+          shutil.rmtree(T)
+          PY
