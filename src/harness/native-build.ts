@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, type Metafile } from "esbuild";
 
@@ -35,8 +35,13 @@ export async function nativeDist(
     "install.sh",
     installer.replace(/^SQUEAL_VERSION=.*$/m, `SQUEAL_VERSION=${version}`).trimEnd(),
   );
-  for (const name of ["squeal", "ps"])
-    emit(`cli/${name}.mjs`, 'import { cli } from "../native.mjs"; cli(process.argv.slice(2));');
+  for (const name of ["squeal", "ps"]) {
+    emit(
+      `cli/${name}.mjs`,
+      '#!/usr/bin/env node\nimport { cli } from "../native.mjs"; cli(process.argv.slice(2));',
+    );
+    chmodSync(join(out, "cli", name + ".mjs"), 0o755);
+  }
   if (harness === "codex") emit("runtime.mjs", 'export { runRuntimeHook } from "./native.mjs";');
   if (harness === "pi" || harness === "opencode") {
     // The installer adds the verified shims beside the binary. A package
