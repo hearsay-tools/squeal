@@ -70,6 +70,11 @@ pub(super) fn named(
         let path = s(&p["path"]);
         let k = n(&p["selects"]);
         if k == 0 {
+            if p["kind"] == "pending-discovery" {
+                lines.push(format!(
+                    "Selection: the test files that read {path} are not known yet"
+                ));
+            }
             continue;
         }
         match s(&p["kind"]) {
