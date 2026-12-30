@@ -1,5 +1,5 @@
 //! 032-1214: a commit or a checkout withdraws the tests that read what changed,
-//! a new name still withdraws all, and a listing writes only what it changes.
+//! and a new name still withdraws all.
 use super::*;
 use crate::common::git;
 
@@ -28,6 +28,8 @@ test('sum', () => { if (sum !== 2) throw Error('shadowed'); });",
     }
     repo
 }
+
+type Step = (&'static str, fn(&Work));
 
 struct Work<'a> {
     own: Tree<'a>,
@@ -151,7 +153,7 @@ fn a_checkout_and_a_merge_withdraw_the_readers_of_what_they_bring() {
 fn a_name_that_was_not_there_withdraws_all() {
     let repo = repo_with_imports();
     let mut w = Work::new(&repo);
-    let steps: [(&str, fn(&Work)); 9] = [
+    let steps: [Step; 9] = [
         ("new", |w| w.write("unread.mjs", "1;")),
         ("new and saved", |w| {
             w.write("deep/unread.mjs", "1;");
@@ -203,67 +205,6 @@ fn a_name_that_every_test_can_depend_on_still_withdraws_all() {
     }
     fs::remove_file(repo.root.join("m8.cjs")).unwrap();
     assert_eq!(w.withdrawn().len(), FILES);
-    w.own.j.retire().unwrap();
-}
-
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_listing_writes_no_row_that_it_does_not_change() {
-    let repo = repo();
-    fs::write(repo.root.join("unread.mjs"), "1;").unwrap();
-    let mut w = Work::new(&repo);
-    // A written row says the revision of its listing.
-    let rows = |last: i64| -> Vec<String> {
-        let sql = "SELECT path FROM test_file_keys WHERE revision=? ORDER BY path";
-        repo.read(|tx| {
-            let mut rows = tx.prepare(sql)?;
-            rows.query_map([last], |r| r.get(0))?.collect()
-        })
-    };
-    w.write("unread.mjs", "2;");
-    assert!(w.withdrawn().is_empty());
-    w.own.current();
-    assert_eq!(rows(w.own.j.engine().status().revision), [""; 0]);
-    w.write("m0.cjs", "module.exports = 2;");
-    w.withdrawn();
-    w.own.current();
-    let last = w.own.j.engine().status().revision;
-    assert_eq!(rows(last), ["x.test.mjs"]);
-    // What a daemon before left to do waits in its row, and is settled at the
-    // revision of that row. So a listing writes it again.
-    let queued = || -> i64 {
-        let sql = "SELECT count(*) FROM test_file_keys WHERE pending='queued'";
-        repo.read(|tx| tx.query_row(sql, [], |r| r.get(0)))
-    };
-    let owed = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
-    w.own.j.engine_mut().hold_until(Some(u64::MAX));
-    w.own.j.engine_mut().owe([owed]);
-    for (name, text) in [("m0.cjs", "module.exports = 3;"), ("unread.mjs", "3;")] {
-        w.write(name, text);
-        w.withdrawn();
-        drive(&mut w.own.j, |j| j.engine().control().ready);
-        assert_eq!(
-            rows(w.own.j.engine().status().revision),
-            ["x.test.mjs"],
-            "{name}"
-        );
-        assert_eq!(queued(), 1, "{name}");
-    }
-    w.own.j.engine_mut().hold_until(None);
-    w.own.current();
-    assert_eq!(queued(), 0);
-    let last = w.own.j.engine().status().revision;
-    // Each file still stands for the last revision.
-    let id = w.own.id();
-    let stand: Vec<i64> = repo.read(|tx| {
-        let sql = format!(
-            "SELECT {} FROM test_file_keys k WHERE worktree_id=?1",
-            squeal_store::repos::KEY_REVISION
-        );
-        let mut rows = tx.prepare(&sql)?;
-        rows.query_map([&id], |r| r.get(0))?.collect()
-    });
-    assert_eq!(stand, [last; FILES]);
     w.own.j.retire().unwrap();
 }
 

@@ -163,7 +163,7 @@ class Check:
         trace = Path('/tmp/trace1219.log').read_text().splitlines()
         print('TRACE LINES', len(trace), flush=True)
         for x in trace:
-            if int(x.split()[0]) >= self.edited * 1000 - 500:
+            if int(x.split()[0]) >= self.edited * 1000 - 500 or ' save ' in x or ' list ' in x or ' refresh ' in x:
                 print(x, flush=True)
 
     def main(self):

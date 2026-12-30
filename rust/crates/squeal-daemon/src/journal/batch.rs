@@ -104,6 +104,12 @@ impl Journal {
                             (format!("head-move.{id}"), value),
                         )?;
                     }
+                    squeal_engine::trace1219!(
+                        "TRACE1219 {id} save revoke={revoke} verified={verified} narrow={:?} stamp={stamp} now={} absent={:?}",
+                        narrow.as_ref().map(|(files, _)| files.len()),
+                        inventory::stamp(tx)?,
+                        narrow.as_ref().map(|(_, still)| still())
+                    );
                     let effect = if !revoke {
                         Effect::Unchanged
                     } else if verified
@@ -168,6 +174,7 @@ impl Journal {
                 let delta = inventory::Delta::capture(engine)?;
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
+                squeal_engine::trace1219!("TRACE1219 {id} list from stamp={applied}");
                 let origin = self.origin.clone();
                 let revision = engine.ledger().number();
                 let partial = engine.partial_inventory();

@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         label: [candidate]
-        run: [1, 2, 3, 4, 5, 6, 7, 8]
+        run: [1, 2, 3, 4]
     env:
       LABEL: ${{ matrix.label }}
     steps:

@@ -528,6 +528,11 @@ impl Journal {
         if let Some(files) = &restore {
             self.engine.restore_keys(files, changed)?;
         }
+        squeal_engine::trace1219!(
+            "TRACE1219 {} refresh stamp {} -> {stamp}",
+            self.engine.worktree(),
+            self.stamp
+        );
         self.stamp = stamp;
         self.origin = origin;
         // A learned list can give a miss a *different* key. Only an unchanged
