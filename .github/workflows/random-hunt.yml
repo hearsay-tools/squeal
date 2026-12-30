@@ -1,0 +1,166 @@
+name: Random hunt
+
+# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
+on:
+  push:
+    branches: ['probe/review-1214-*']
+
+run-name: Random hunt on ${{ github.ref_name }}
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SEEDS: '6'
+  HUNT_STEPS: '4'
+  HEAD_UNDER_REVIEW: f562a9f9e080a8f1ca5e5abe8f7cb34413971b9c
+  BASE: 43a43d66c53f2da8feb989107e82b793a4636f9f
+  TESTS: rust/crates/squeal-daemon/tests/hunt
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      builds: ${{ steps.plan.outputs.builds }}
+      hunts: ${{ steps.plan.outputs.hunts }}
+    steps:
+      - id: plan
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import os,json
+          hunts=[{'build':b,'seed':' '.join(['44']*6),'case':'random_steps'} for b in ['clean','base']]
+          print('builds='+json.dumps(sorted({h['build'] for h in hunts})))
+          print('hunts='+json.dumps(hunts))
+          PY
+
+  build:
+    name: Build ${{ matrix.build }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - name: Pin product and add only test modules
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          ref="$HEAD_UNDER_REVIEW"
+          if [ "$BUILD" = base ]; then ref="$BASE"; fi
+          git checkout --detach "$ref"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$ref"
+          git restore --source "$GITHUB_SHA" -- "$TESTS"
+          cat >> rust/crates/squeal-daemon/src/lib.rs <<'RS'
+          #[cfg(all(test, feature = "dev-harness"))]
+          #[path = "../tests/hunt/mod.rs"]
+          mod hunt;
+          #[cfg(all(test, feature = "dev-harness"))]
+          #[allow(dead_code, clippy::duplicate_mod)]
+          #[path = "../tests/common/engine/mod.rs"]
+          mod hunt_engine;
+          RS
+          git diff --stat
+      - name: Put the known fault in
+        if: matrix.build == 'readers'
+        env:
+          FAULT: ${{ matrix.build }}
+        run: git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"
+      - name: Put the fault of a moved HEAD in
+        if: matrix.build == 'blind'
+        run: |
+          f=rust/crates/squeal-engine/src/assembly/writer.rs
+          sed -i 's|^        let mut files: Vec<_> = files.into_iter().collect();|        if batch.head_moved(\&self.ledger) { files.clear(); }\n&|' $f
+          git diff $f
+          test "$(grep -c 'files.clear()' $f)" = 1
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build the test program
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hunt-${{ matrix.build }}
+          path: ${{ runner.temp }}/hunt
+          retention-days: 3
+
+  hunt:
+    name: ${{ matrix.build }} ${{ matrix.case }} ${{ matrix.seed }}
+    needs: [plan, build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.hunts) }}
+    env:
+      BUILD: ${{ matrix.build }}
+      SEED: ${{ matrix.seed }}
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - name: Pin runtime tree
+        run: |
+          ref="$HEAD_UNDER_REVIEW"
+          if [ "$BUILD" = base ]; then ref="$BASE"; fi
+          git checkout --detach "$ref"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$ref"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: hunt-${{ matrix.build }}
+          path: ${{ runner.temp }}/hunt
+      - name: Hunt
+        working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          set +e # Its red runs are what a fault is for.
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x "$RUNNER_TEMP/hunt/hunt"
+          export TMPDIR="$RUNNER_TEMP"
+          if [ "$BUILD" = readers ]; then export HUNT_ONLY=edit HUNT_STEPS=4; fi
+          worst=0
+          for one in $SEED; do
+            HUNT_SEED=$one "$RUNNER_TEMP/hunt/hunt" "hunt::$CASE" --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
+            result=${PIPESTATUS[0]}
+            if [ "$BUILD" = readers ]; then
+              test "$result" != 0 && grep -q 'HUNT FOUND OLD KEY' "$RUNNER_TEMP/said" || exit 1
+              echo 'Hunt caught reader fault.'
+            else
+              grep -q 'test result: ok. 1 passed' "$RUNNER_TEMP/said" || worst=1
+              test "$result" = 0 || worst=1
+            fi
+          done
+          exit $worst
