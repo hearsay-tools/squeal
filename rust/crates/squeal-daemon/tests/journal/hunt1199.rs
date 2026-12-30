@@ -915,24 +915,27 @@ fn random_moves() {
 #[ignore = "a measurement on Linux"]
 fn cost_of_ten_new_files() {
     let repo = Repo::init(|root| {
-        let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
         let put = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
         put(
             "squeal.config.json",
-            &format!(
-                r#"{{"nodeTest":[{{"name":"app","node":"{node}","include":["*.test.mjs"]}}],
-                "baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}}}}"#
-            ),
+            r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
         );
         put(".gitignore", "node_modules/\n.build/\n");
-        fs::create_dir(root.join("node_modules")).unwrap();
-        fs::create_dir_all(root.join(L)).unwrap();
+        put("package.json", r#"{"type":"module"}"#);
+        put(
+            "vitest.config.mjs",
+            "export default {test:{cache:false,include:['*.test.mjs']}};",
+        );
+        ignored(root);
         for i in 0..39 {
-            put(&format!("t{i}.test.mjs"), PASS);
+            put(
+                &format!("t{i}.test.mjs"),
+                "import {test} from 'vitest';test('t',()=>{});",
+            );
         }
         put(
             "list.test.mjs",
-            "import test from 'node:test';import fs from 'node:fs';test('t',()=>{fs.readdirSync('.build/listed')});",
+            "import {test} from 'vitest';import fs from 'node:fs';test('t',()=>{fs.readdirSync('.build/listed')});",
         );
     });
     let mut j = repo.start("own");
