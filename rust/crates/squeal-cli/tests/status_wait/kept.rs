@@ -125,13 +125,13 @@ fn a_last_proof_past_the_deadline_does_not_lose_the_proved_list() {
     proved_earlier(&sel, &why);
 }
 
-// The plain call takes 500 ms, but 300 ms in the last look, which so ends with
+// The first call takes 500 ms, but 300 ms in the last look, which so ends with
 // too little time for another one.
 #[test]
 fn no_look_starts_with_less_time_than_the_fastest_one_took() {
     let r = reader("");
     let relay = Relay::new(&r, |s: &Seen| {
-        if s.tag == STATUS {
+        if [STATUS, REFRESH].contains(&s.tag) {
             sleep(ms(if s.pass < ms(WAIT - 800) { 500 } else { 300 }));
         }
         false

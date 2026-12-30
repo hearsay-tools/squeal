@@ -11,6 +11,7 @@ mod kept;
 mod late;
 mod left_out;
 mod lint;
+mod locked;
 mod looks;
 mod merge;
 mod moments;
