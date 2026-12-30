@@ -240,7 +240,13 @@ fn remote_status_writes_preserve_the_verified_root_but_unknown_metadata_does_not
     peers(1, |_, writers, _, _| {
         let writer = writers.writer(StoreKind::Main);
         Request::new(publish("first", false)).wait(&writer).unwrap();
-        for prefix in ["remote-summary", "remote-pool", "remote-machine", "other"] {
+        for prefix in [
+            "remote-summary",
+            "remote-pool",
+            "remote-machine",
+            "shared-refused",
+            "other",
+        ] {
             for value in ["line", ""] {
                 let note = notes::remote("publisher", format!("{prefix}:x"), value.into());
                 Request::new(note).wait(&writer).unwrap();
@@ -253,6 +259,22 @@ fn remote_status_writes_preserve_the_verified_root_but_unknown_metadata_does_not
                     "{prefix} {value:?}"
                 );
             }
+        }
+    });
+}
+
+#[test]
+fn a_commit_report_keeps_the_verified_files_of_all_worktrees() {
+    peers(1, |_, writers, _, _| {
+        let writer = writers.writer(StoreKind::Main);
+        Request::new(publish("first", false)).wait(&writer).unwrap();
+        for id in ["other", "publisher", "publisher"] {
+            let report = notes::commit_report(id, r#"{"seen":"next","reports":[]}"#.into());
+            Request::new(report).wait(&writer).unwrap();
+            let check = Job::journal("publisher", Priority::Ledger, |_, verified| {
+                Ok((verified, Effect::Unchanged))
+            });
+            assert!(Request::new(check).wait(&writer).unwrap(), "{id}");
         }
     });
 }
