@@ -1,5 +1,6 @@
 use super::{
-    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, legacy, marks, native, now, store,
+    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, guard, legacy, marks, native, now,
+    store,
 };
 use squeal_daemon::{
     launch::{self, Registration, Target},
@@ -14,13 +15,14 @@ pub(super) use checkout::at;
 use squeal_store::layout;
 
 pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
-    let _hold = until.then(|| marks::holding(repo)).transpose()?;
+    let hold = if until { guard::holding(repo)? } else { None };
+    let permit = hold.as_ref().and_then(|_| guard::arm(repo).ok());
     let tree = marks::print(repo);
     // Install the mark once the socket closes, before waiting for a legacy
     // lock or children. A hook during that wait must not restart this root.
     let mut mark = None;
     let stopped = retire(repo, io, until, |at, end| {
-        mark = Some(marks::leave(repo, tree, until, at, end));
+        mark = Some(marks::leave(repo, tree, until, at, end, permit));
     })?;
     let root = repo.root.display();
     let line = if stopped {

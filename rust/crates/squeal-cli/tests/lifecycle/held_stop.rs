@@ -1,4 +1,5 @@
 //! 032-1191: the stop's protection must span retirement, not begin after it.
+mod start;
 use super::{
     busy_store::{Writing, owner},
     leaving::{Owner, STATS, send},
