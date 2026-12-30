@@ -153,7 +153,10 @@ fn rounds(seed: u64, node: bool, listed: bool) -> (Vec<String>, usize) {
             }
         }
         if node {
-            let before = (!edited && e.control().ready).then(|| reads.told(&e));
+            let before = (!edited).then(|| {
+                settle_with(&mut e, now, &mut reads);
+                reads.told(&e)
+            });
             e.reconcile();
             keys.push(settle_with(&mut e, now, &mut reads).key);
             if let Some(before) = before {

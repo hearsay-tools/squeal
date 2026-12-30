@@ -99,7 +99,7 @@ impl Trees {
             assert!(files.iter().all(|f| text.contains(f)), "{when}: {text}");
         }
         // Its own text, which was edited, and the file that is gone.
-        let text = self.here(&["why", "both"], 1);
+        let text = self.here(&["why", "both"], 0);
         let why = text.lines().find(|l| l.contains("Its imports include"));
         let why = why.unwrap_or_else(|| panic!("{when}: {text}"));
         assert!(why.contains(NEW) && why.contains(FILE), "{when}: {text}");

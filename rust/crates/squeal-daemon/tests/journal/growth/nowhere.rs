@@ -158,8 +158,10 @@ fn a_key_that_does_not_stand_any_more_is_not_written() {
         commit(&mut idle.j);
         assert_eq!(idle.without_key(), ["x.test.mjs"], "{come}");
         // Its list is right without a key too. Where the name came, a listing
-        // follows.
-        let grown = idle.lists()["x.test.mjs"].contains("none1/file.mjs");
+        // follows, and nobody trusts the list of before.
+        let lists = idle.lists();
+        let list = lists.get("x.test.mjs");
+        let grown = list.is_some_and(|list| list.contains("none1/file.mjs"));
         assert_eq!(grown, come != "name", "{come}");
         idle.proven();
         producer.j.retire().unwrap();
