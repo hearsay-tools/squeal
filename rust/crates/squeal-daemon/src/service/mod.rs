@@ -463,6 +463,7 @@ pub fn serve_live(
     inherited: bool,
     initial: Option<crate::socket::Settings>,
 ) -> io::Result<()> {
+    allocator::probe::start();
     let scratch = if inherited {
         Scratch::open_live(anchor)?
     } else {

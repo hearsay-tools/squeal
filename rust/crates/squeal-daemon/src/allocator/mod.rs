@@ -1,6 +1,8 @@
 //! Installed by each executable that can serve a clone.
 #![allow(unsafe_code)]
 
+pub mod probe;
+
 use std::io;
 use std::ptr::null_mut;
 use tikv_jemalloc_ctl as ctl;
@@ -13,7 +15,7 @@ pub use tikv_jemallocator::Jemalloc;
 macro_rules! install_daemon_allocator {
     () => {
         #[global_allocator]
-        static ALLOCATOR: $crate::allocator::Jemalloc = $crate::allocator::Jemalloc;
+        static ALLOCATOR: $crate::allocator::probe::Tracked = $crate::allocator::probe::Tracked;
 
         // SAFETY: supply the prefixed jemalloc startup symbol exactly once
         // in this executable. A thin pointer to a static NUL-terminated

@@ -1,0 +1,103 @@
+name: Memory 1245
+on:
+  push:
+    branches: ["probe/memory-1245-*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: memory1245-${{ github.sha }}
+          restore-keys: memory1245-
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CFLAGS_x86_64_unknown_linux_musl: -fno-omit-frame-pointer
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+          TARGET: x86_64-unknown-linux-musl
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
+            --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          ls -l bundles
+      - uses: actions/upload-artifact@v4
+        with: { name: probe, path: bundles/squeal-linux-x64.tar.gz, retention-days: 7 }
+  made:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - name: Project with real results of beta.259
+        run: |
+          set -euo pipefail
+          gh release download squeal--v0.2.0-beta.259 -p squeal-linux-x64.tar.gz -D "$RUNNER_TEMP/in"
+          mkdir "$RUNNER_TEMP/pkg" && tar xzf "$RUNNER_TEMP/in/squeal-linux-x64.tar.gz" -C "$RUNNER_TEMP/pkg"
+          python3 -uB .github/memory1245/run.py setup made "$RUNNER_TEMP/pkg"
+          tar cf - -C /home/runner p | zstd -3 -T0 -o "$RUNNER_TEMP/made.tar.zst"
+          ls -l "$RUNNER_TEMP/made.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with: { name: made, path: "${{ runner.temp }}/made.tar.zst", retention-days: 7, compression-level: 0 }
+  measure:
+    needs: [build, made]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        kind: [real, made]
+        mode: [track, plain]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: probe, path: in }
+      - uses: actions/download-artifact@v4
+        if: matrix.kind == 'made'
+        with: { name: made, path: in }
+      - name: Measure
+        env: { KIND: "${{ matrix.kind }}", MODE: "${{ matrix.mode }}" }
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/pkg" && tar xzf in/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/pkg"
+          C=73af11115a1b99360b21102962241357a57fc5d6
+          git fetch -q origin "+$C:refs/probe/base" "+refs/squeal/$C:refs/squeal/$C"
+          if [ "$KIND" = made ]; then zstd -dc in/made.tar.zst | tar xf - -C /home/runner
+          else python3 -uB .github/memory1245/run.py setup real "$RUNNER_TEMP/pkg"; fi
+          free -m; nproc
+          python3 -uB .github/memory1245/run.py measure "$KIND" "$RUNNER_TEMP/pkg" "$MODE" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.kind }}-${{ matrix.mode }}", path: "${{ runner.temp }}/out", retention-days: 14 }
