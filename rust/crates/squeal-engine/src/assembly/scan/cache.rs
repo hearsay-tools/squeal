@@ -23,6 +23,10 @@ pub(in crate::assembly) struct Part {
 }
 
 impl Part {
+    /// These are the walks of the published listing.
+    pub(in crate::assembly) fn is_published(&self) -> bool {
+        !self.moved
+    }
     pub(in crate::assembly) fn forget(&mut self, files: &[TestFileRef]) {
         for file in files {
             self.closures.remove(file);
