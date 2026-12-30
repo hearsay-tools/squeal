@@ -77,8 +77,8 @@ jobs:
           cd rust
           if [ "${{ inputs.kind }}" = series ] && [ "${{ inputs.variant }}" = head ]; then
             git worktree add "$RUNNER_TEMP/old-core" 53a04aa2f0
-            cargo build --locked -p squeal-cli --manifest-path "$RUNNER_TEMP/old-core/rust/Cargo.toml" --target-dir "$PWD/target"
-            cp target/debug/squeal "$RUNNER_TEMP/beta255"
+            cargo build --locked -p squeal-cli --manifest-path "$RUNNER_TEMP/old-core/rust/Cargo.toml" --target-dir "$RUNNER_TEMP/old-core-target"
+            cp "$RUNNER_TEMP/old-core-target/debug/squeal" "$RUNNER_TEMP/beta255"
           fi
           cargo build --locked -p squeal-cli
           cd ..
