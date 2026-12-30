@@ -1,7 +1,8 @@
 //! D7 step 4. Feed changed program texts first, then edits, backlog, and stale files.
 use super::*;
 use crate::surface::LintWaitCause;
-const PART_FILES: usize = 16;
+use pace::{PART_FILES, Pace};
+use std::time::Instant;
 #[derive(Default)]
 struct Part {
     unavailable: Vec<(Id, &'static str)>,
@@ -39,6 +40,7 @@ impl Round<'_> {
         &mut self,
         p: &mut dyn LintProvider,
         keys: &mut Keys,
+        pace: &mut Pace,
         interrupted: &mut dyn FnMut() -> bool,
         admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<bool> {
@@ -79,20 +81,33 @@ impl Round<'_> {
                 self.cpu_wait(None)?;
             }
             let judged = part.len() <= PART_FILES;
+            // Only a first or config keying's files: an edit's wait for no more.
+            let anew = p.starts_anew().filter(|_| kind == 1);
+            let most = anew.map_or(PART_FILES, |_| pace.take(&queue[kind], self.paths));
             part.extend(
                 queue[kind]
                     .iter()
-                    .take(PART_FILES)
+                    .take(most)
                     .filter(|id| !self.session.feed.contains(id)),
             );
-            part.truncate(PART_FILES);
+            part.truncate(most);
+            // Several of the groups that parts of today would take. If none of its
+            // files has an answer, nothing of it counts and the groups go one by one.
+            let large = part.len() > PART_FILES;
+            let mut failed = false;
             let mut retry = Set::new();
-            if let Err(why) = keys.inputs(self, p, &part) {
+            p.trial(large);
+            let given = keys.inputs(self, p, &part);
+            p.trial(false);
+            if let Err(why) = given {
                 if why.starts_with(source::INPUT_ERROR) {
                     self.unavailable(p, why)?;
                     return Ok(false);
                 }
-                self.unknown_part(&part, why)?;
+                failed = large;
+                if !failed {
+                    self.unknown_part(&part, why)?;
+                }
             } else {
                 keys.key(self, &part);
                 let files = self.files(&part, keys)?;
@@ -106,7 +121,11 @@ impl Round<'_> {
                 let mut results = Default::default();
                 let mut observed = held::Observed::default();
                 if !files.call.is_empty() {
-                    let report = match p.lint(&files.call) {
+                    let began = Instant::now();
+                    p.trial(large);
+                    let answer = p.lint(&files.call);
+                    p.trial(false);
+                    let report = match answer {
                         Ok(report) => report,
                         Err(e) if e.off.starts_with(source::INPUT_ERROR) => {
                             self.unavailable(p, e.off)?;
@@ -117,6 +136,7 @@ impl Round<'_> {
                             break;
                         }
                     };
+                    let took = began.elapsed();
                     if let Err(e) = self
                         .prove_after(&report.environment)
                         .and_then(|_| self.prove_configs(p, keys, &part))
@@ -130,8 +150,23 @@ impl Round<'_> {
                     if !observed.spoiled.is_empty() {
                         self.wake(1000);
                     }
+                    let unknown = |r| matches!(r, &LintFileResult::Unknown { .. });
+                    let none = results.values().all(unknown);
+                    failed = large && none;
+                    if let Some(limit) = anew.filter(|_| !none) {
+                        pace.answered(files.call.len(), took, limit);
+                    }
                 }
-                retry = self.commit_part(keys, files, observed, results, judged)?;
+                if !failed {
+                    retry = self.commit_part(keys, files, observed, results, judged)?;
+                }
+            }
+            if failed {
+                pace.failed(part.len());
+                retry.extend(&part);
+            }
+            if kind == 1 {
+                pace.settled(part.len() - retry.len());
             }
             drop(permit);
             self.report.interrupted = interrupted();
