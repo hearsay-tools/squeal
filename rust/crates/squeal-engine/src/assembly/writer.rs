@@ -6,6 +6,7 @@ use crate::{
 };
 use squeal_watch::Batch;
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+mod first;
 
 pub(super) struct PendingPass {
     pass: Pass,
@@ -102,10 +103,31 @@ impl WorktreeEngine {
     /// A subset is valid only for this exact revision, and only if the
     /// writer still sees the same shared-input stamp and verified lineage.
     pub fn pending_withdrawal(&self) -> Option<Vec<TestFileRef>> {
+        self.pending_revocation().map(|(files, _)| files)
+    }
+
+    /// The writer must repeat any absence checks inside the transaction,
+    /// also on a retry. The captured files belong only to this revision.
+    pub fn pending_revocation(&self) -> Option<(Vec<TestFileRef>, impl Fn() -> bool + use<>)> {
+        let mut missing = vec![];
+        let files = self.subset(&mut missing)?;
+        let root = self.listing.root().to_owned();
+        let format = self.listing.format();
+        Some((files, move || {
+            missing.is_empty()
+                || crate::revision::Disk::new(&root, format, || 0)
+                    .is_ok_and(|d| missing.iter().all(|p| d.missing(p)))
+        }))
+    }
+
+    fn subset(&self, missing: &mut Vec<String>) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
         let index = self.inventory.index.as_ref()?;
         let impact = batch.impact.as_ref()?;
+        if batch.first {
+            return self.first_withdrawal(batch, index, impact, missing);
+        }
         if !batch.environment_confirmed
             || !self.can_confirm_refresh()
             || !self.hosts.iter().all(Host::healthy)
@@ -150,7 +172,10 @@ impl WorktreeEngine {
         // This is the last comparison before journal capture, outside SQL.
         // On any uncertainty the Revision still commits, withdrawing all.
         if !matches!(index.installs_match(self.reg.env.root()), Ok(true))
-            || !matches!(self.shared_stands(index, &batch.pass), Ok(true))
+            || !matches!(
+                self.shared_stands(index, &batch.pass, |_, _| false),
+                Ok(true)
+            )
         {
             return None;
         }
@@ -456,11 +481,11 @@ impl WorktreeEngine {
         let unproven = |id: &PathId| {
             self.ledger.hash(*id) == crate::revision::Content::Unknown && !self.is_lockfile(*id)
         };
-        let force_withdrawal =
-            pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
+        let appeared = self.absent_input_appeared(&pass)?;
+        let force_withdrawal = pass.unseen().iter().any(unproven) || appeared;
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),
-            first,
+            first: first && !appeared,
             pass,
             impact,
             lost: batch.lost.is_some(),
@@ -522,7 +547,8 @@ impl WorktreeEngine {
             self.regrown = false;
             self.note_withdrawal()?;
         }
-        self.bare |= batch.force_withdrawal;
+        // A first look can leave keys behind. Keep checking published absences.
+        self.bare |= batch.force_withdrawal && !batch.first;
         let index = self.inventory.index.as_ref();
         // Delay the decision on a writer until the report tells what the
         // executing process loaded. A listing, patch or other input still bars.

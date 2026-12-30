@@ -2,7 +2,7 @@ use super::{Journal, queue::Request, shared};
 use crate::{
     inventory::{self, parts::PART, sweep::Sweep},
     ledger, results,
-    writer::{Effect, Job, Priority},
+    writer::{Before, Effect, Job, Priority},
 };
 use rusqlite::Transaction;
 use squeal_engine::{
@@ -74,7 +74,7 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
-                let narrow = engine.pending_withdrawal();
+                let narrow = engine.pending_revocation();
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
                 // must be as it was, or the first listing is the look.
@@ -94,8 +94,9 @@ impl Journal {
                     let effect = if !revoke {
                         Effect::Unchanged
                     } else if verified
-                        && let Some(files) = &narrow
+                        && let Some((files, still_absent)) = &narrow
                         && inventory::stamp(tx)? == stamp
+                        && still_absent()
                     {
                         results::invalidate_files(tx, &id, files)?;
                         Effect::Files {
@@ -145,14 +146,21 @@ impl Journal {
                 let delta = inventory::Delta::capture(engine)?;
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
+                let origin = self.origin.clone();
                 let revision = engine.ledger().number();
                 let partial = engine.partial_inventory();
                 let installs = engine.inventory_installs()?;
                 let unfinished = engine.has_unfinished_work();
                 let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
-                let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
+                let last = Arc::new(move |tx: &Transaction<'_>, proof: Before, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
-                    let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
+                    let mut publication = shared::Publication {
+                        stamp: applied,
+                        history: proof.history.filter(|h| Arc::ptr_eq(&origin, &h.origin)),
+                        missed: Some(vec![]),
+                    };
+                    let (growth, taken, step) =
+                        shared::publish(tx, &id, &delta, Some(&mut publication))?;
                     let (retained, notifications) = results::dormant::adopt_inventory(
                         tx, &id, &inherited, revision, at, tentative, &payable,
                     )?;
@@ -161,7 +169,17 @@ impl Journal {
                     // just added, so only the rows that moved can have a new state.
                     // After a growth it did not know, `publish` took keys again.
                     let known = applied == growth.before;
-                    let effect = if verified && known && retained.is_empty() {
+                    let effect = if proof.verified
+                        && retained.is_empty()
+                        && let Some(missed) = publication.missed
+                    {
+                        if !missed.is_empty() {
+                            dirty.extend(missed);
+                            dirty.sort_unstable_by(|a, b| {
+                                (&a.project, &a.path).cmp(&(&b.project, &b.path))
+                            });
+                            dirty.dedup();
+                        }
                         dirty.extend(inherited.keys().cloned());
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
                         dirty.extend(removed);
@@ -213,15 +231,15 @@ impl Journal {
                 });
                 let next: Arc<Parts> = Arc::new(move |from| {
                     let (shared, last) = (shared.clone(), last.clone());
-                    Job::journal(root.clone(), Priority::Reconcile, move |tx, verified| {
+                    Job::with_history(root.clone(), Priority::Reconcile, move |tx, proof| {
                         let start = Instant::now();
                         let Some(from) = from else {
-                            return last(tx, verified, start);
+                            return last(tx, proof, start);
                         };
                         let next = shared.prepare(tx, from, start + PART)?;
                         // An ordinary repository needs one transaction.
                         if (from, next) == (0, None) {
-                            return last(tx, verified, start + PART);
+                            return last(tx, proof, start + PART);
                         }
                         let commit = Commit {
                             part: Some(next),

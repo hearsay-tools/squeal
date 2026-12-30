@@ -241,6 +241,7 @@ impl WorktreeEngine {
 
     pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
         self.note_names();
+        let peer_growth = std::mem::take(&mut self.peer_growth);
         for (f, k) in self.remote.lookup.inherited.drain() {
             next.record_taken(&self.ledger, &f);
             self.outcomes.take_over(&self.ledger, &f, k)?;
@@ -393,7 +394,29 @@ impl WorktreeEngine {
                         self.scheduler.state(id),
                         Some((_, Phase::Queued | Phase::Running(_)))
                     );
-                if (baseline || lookup) && !warm && !edited && !owed && !follows && !waited {
+                // A peer extends the key, not the work (032-1186). Still take a
+                // hit above. A lost result, an edit or a request still needs a
+                // run. Never start a lookup-only miss just for another read.
+                let peer = peer_growth.contains(&id)
+                    && last.is_some()
+                    && !changed_selection
+                    && !work.outside
+                    && !back
+                    && !owed
+                    && !waited
+                    && !edited
+                    && self.changed.is_empty()
+                    && !self.reschedule.contains_key(&id);
+                let untouched = peer
+                    && self.scheduler.state(id).is_none()
+                    && self.outcomes.known(&self.ledger, &file).is_none();
+                if (baseline || lookup || untouched)
+                    && !warm
+                    && !edited
+                    && !owed
+                    && !follows
+                    && !waited
+                {
                     continue;
                 }
                 if back && changed.contains(&entry.path) {
@@ -443,7 +466,11 @@ impl WorktreeEngine {
                 } else {
                     Origin::Edit
                 };
-                self.scheduler.enqueue(self.now, work, origin);
+                if peer {
+                    self.scheduler.enqueue_peer(self.now, work);
+                } else {
+                    self.scheduler.enqueue(self.now, work, origin);
+                }
                 if owed && !edited {
                     self.scheduler.left_waiting(id);
                 }

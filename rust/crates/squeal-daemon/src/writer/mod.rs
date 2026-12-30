@@ -77,8 +77,15 @@ pub(crate) enum Effect {
 /// at it again whatever the epoch says of its worktree (032-1031).
 pub(crate) type Taken = (Arc<str>, Option<Vec<TestFileRef>>);
 
+use crate::inventory::replay::History;
+
+pub(crate) struct Before<'a> {
+    pub verified: bool,
+    pub history: Option<&'a History>,
+}
+
 type Mutation<T> =
-    dyn Fn(&Transaction<'_>, bool, &mut Effect) -> rusqlite::Result<Option<T>> + Send;
+    dyn Fn(&Transaction<'_>, Before<'_>, &mut Effect) -> rusqlite::Result<Option<T>> + Send;
 type Apply<T> = dyn Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send;
 
 /// Capture immutable owned inputs. No transaction control, waits, schema or
@@ -155,11 +162,19 @@ impl<T> Job<T> {
         priority: Priority,
         apply: impl Fn(&Transaction<'_>, bool) -> rusqlite::Result<(T, Effect)> + Send + 'static,
     ) -> Self {
+        Self::with_history(root, priority, move |tx, before| apply(tx, before.verified))
+    }
+
+    pub(crate) fn with_history(
+        root: impl Into<Arc<str>>,
+        priority: Priority,
+        apply: impl Fn(&Transaction<'_>, Before<'_>) -> rusqlite::Result<(T, Effect)> + Send + 'static,
+    ) -> Self {
         Self::mutation(
             root,
             priority,
-            Box::new(move |tx, verified, effect| {
-                let (value, changes) = apply(tx, verified)?;
+            Box::new(move |tx, before, effect| {
+                let (value, changes) = apply(tx, before)?;
                 *effect = changes;
                 Ok(Some(value))
             }),
@@ -179,8 +194,8 @@ impl<T> Job<T> {
         T: 'static,
     {
         let apply = self.apply;
-        self.apply = Box::new(move |tx, verified, effect| {
-            let value = apply(tx, verified, effect)?;
+        self.apply = Box::new(move |tx, before, effect| {
+            let value = apply(tx, before, effect)?;
             *effect = touches();
             Ok(value)
         });

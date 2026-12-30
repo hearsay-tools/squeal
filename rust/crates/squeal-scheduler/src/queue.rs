@@ -205,7 +205,17 @@ impl Scheduler {
 
     /// Supply a miss, including the content key. Only an actual input change
     /// supersedes a run: a newer revision alone does not invalidate the key.
-    pub fn enqueue(&mut self, now: u64, work: Work, mut origin: Origin) {
+    pub fn enqueue(&mut self, now: u64, work: Work, origin: Origin) {
+        self.miss(now, work, origin, false);
+    }
+
+    /// A peer added reads between runs. Keep any count and rest, including
+    /// the original deadline: another report cannot postpone the next try.
+    pub fn enqueue_peer(&mut self, now: u64, work: Work) {
+        self.miss(now, work, Origin::Backlog, true);
+    }
+
+    fn miss(&mut self, now: u64, work: Work, mut origin: Origin, peer: bool) {
         if let Some(group) = work.group {
             assert!(
                 self.groups.contains_key(&group),
@@ -240,7 +250,7 @@ impl Scheduler {
             let names_only =
                 old.by_names && old.phase != Phase::Settled && entry.work.same_but_names(&old.work);
             let outside = entry.work.outside && !open && !names_only;
-            let ours = open || names_only || outside;
+            let ours = open || names_only || outside || peer;
             if !same && ours && !entry.work.forced && !entry.work.edited {
                 entry.carry(old, (asked, cut), outside, names.as_ref());
                 if entry.rest.is_some() {
