@@ -70,7 +70,7 @@ fn passes(j: &mut Journal) {
         match j.engine().pending().unwrap().1 {
             Write::Revision(_) => assert!(commit(j).is_empty()),
             Write::Inventory(_) => return,
-            Write::Results(_) => panic!("a run before the keys"),
+            Write::Results(_) | Write::Kept(..) => panic!("a run before the keys"),
         }
     }
 }

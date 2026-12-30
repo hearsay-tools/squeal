@@ -86,12 +86,11 @@ impl<'a> Writer<'a> {
     /// Whether the store has exactly this walk at this key now.
     pub fn store(
         &mut self,
-        inv: &Inventory,
+        (env, at): (&str, i64),
         file: &TestFileRef,
         key: &str,
         walk: &Packed,
     ) -> Result<bool> {
-        let env = &inv.projects[&file.project].hash;
         let mut matches = None;
         if !self.fresh {
             let mut rows = self.prior.query([&file.project, &file.path, key])?;
@@ -102,14 +101,8 @@ impl<'a> Writer<'a> {
             }
         }
         if matches.is_none() {
-            self.insert.execute(params![
-                file.project,
-                file.path,
-                key,
-                env,
-                walk.bytes,
-                inv.at
-            ])?;
+            self.insert
+                .execute(params![file.project, file.path, key, env, walk.bytes, at])?;
         }
         Ok(matches.unwrap_or(true))
     }

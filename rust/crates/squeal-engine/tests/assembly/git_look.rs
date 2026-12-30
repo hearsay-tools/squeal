@@ -13,7 +13,7 @@ const g=path.join(d,'.git');const dir=fs.statSync(g).isFile()?path.resolve(d,/gi
 if(!fs.readFileSync(path.join(dir,'HEAD'),'utf8'))throw Error('empty');";
 const READ_HEAD: &str = "try{fs.readFileSync('.git/HEAD')}catch{}";
 
-fn switch(t: &Scratch, branch: &str) {
+pub(super) fn switch(t: &Scratch, branch: &str) {
     git(
         t,
         &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],

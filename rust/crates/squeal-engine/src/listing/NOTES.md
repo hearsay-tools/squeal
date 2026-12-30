@@ -315,6 +315,12 @@ the text of `HEAD`, with the text of the `.git` file of a linked worktree. So:
 `HEAD` is not watched. The daemon compares it with the key when a hook asks and
 at each reconciliation.
 
+So the short way of news that move no key (`keying/nowhere.rs`, 032-1220) asks
+`HEAD` itself, if one of the keys has it: before it is taken, and once more in
+the transaction that gives a key back. After a checkout the news go the long
+way. `.git/HEAD` as news goes that way too, and no pass is asked to look at it
+as a file (`Keying::foresee`).
+
 A `.git` that a test asked for below the root is an absent name like any other.
 When it appears, also as a folder, the key moves (`Root::repository`). For the
 folder a report with neither field is refused, also one of an older recorder.

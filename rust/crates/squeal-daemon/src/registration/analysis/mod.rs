@@ -186,6 +186,8 @@ impl Analysis {
                     self.rejudge = true;
                 }
             }
+            // No list and no walk moved.
+            Write::Kept(..) => (),
             Write::Results(_) => self.pace.result(e.pending_hurries()),
         }
         Ok(())

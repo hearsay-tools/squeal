@@ -58,6 +58,12 @@ impl Index {
         now.filter(|now| *now != self.head)
     }
 
+    /// For later: does `HEAD` still say what the keys here say?
+    pub(crate) fn same_branch(&self, root: &Path) -> impl Fn() -> bool + use<> {
+        let made = (!self.heads.is_empty()).then(|| (root.to_owned(), self.head.clone()));
+        move || made.iter().all(|(root, head)| Head::read(root) == *head)
+    }
+
     /// `read` is what made this index, and the caller has just compared the
     /// ledger with the disk. What is left is what `build` reads beside the
     /// ledger: `.git`, the install, and the paths that the ledger holds as

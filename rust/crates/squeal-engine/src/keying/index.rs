@@ -58,6 +58,8 @@ pub struct ProjectKey {
     pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
+    /// `Environment::observed_loads`.
+    pub(super) observed_loads: bool,
     /// `Environment::optional_files`. The runner reads them once, as it starts.
     pub(crate) optional: Box<[PathId]>,
     pub installed: String,
@@ -313,6 +315,24 @@ impl Index {
     /// The files whose key has it.
     pub(crate) fn head_readers(&self, ledger: &Ledger) -> io::Result<Vec<TestFileRef>> {
         self.refs(ledger, self.heads.iter().copied().collect())
+    }
+    pub(super) fn of(&self, id: &Id) -> Option<&FileKey> {
+        Some(&self.files[*self.slots.get(id)? as usize].1)
+    }
+    /// The keys rest on the absence of these names too (`nowhere.rs`). Only on
+    /// a fresh index, right after the ledger took them.
+    pub(super) fn hold(&mut self, ledger: &Ledger, found: &super::News) {
+        self.epoch = ledger.epoch();
+        for (file, names) in found {
+            let slot = self.slots[file];
+            let inputs = &mut self.files[slot as usize].1.inputs;
+            for id in names {
+                if let Err(at) = inputs.binary_search(id) {
+                    inputs.insert(at, *id);
+                    self.readers.entry(*id).or_default().push(slot);
+                }
+            }
+        }
     }
     /// Snapshot lookup, including old keys for diffing. Not a currentness claim.
     pub fn get(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&FileKey> {

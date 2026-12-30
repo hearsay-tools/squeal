@@ -519,6 +519,9 @@ impl WorktreeEngine {
             }
             State::Fence => {
                 // Always close the discovery window, even when no native hint arrived.
+                if self.foresee()? {
+                    return Ok(now);
+                }
                 self.stage(
                     Batch {
                         reconcile: true,
