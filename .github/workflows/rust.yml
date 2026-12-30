@@ -59,7 +59,7 @@ jobs:
           pnpm run build > "$RUNNER_TEMP/package/build.log" 2>&1
           echo "build=$?" >> "$RUNNER_TEMP/package/exits"
           git status --short > "$RUNNER_TEMP/package/drift"
-          cp plugins/claude-code/dist/cli/squeal.mjs "$RUNNER_TEMP/package/squeal.mjs"
+          cp -R plugins/claude-code/dist "$RUNNER_TEMP/package/dist"
           if [ "$VERSION" != stable ]; then
             (cd rust && cargo build --locked -p squeal-cli) > "$RUNNER_TEMP/package/cargo.log" 2>&1
             echo "cargo=$?" >> "$RUNNER_TEMP/package/exits"
@@ -79,7 +79,10 @@ jobs:
       fail-fast: false
       matrix:
         version: [candidate, base, stable]
-        group: [corners, round]
+        group: [corners, round, local-cli]
+        exclude:
+          - {version: base, group: local-cli}
+          - {version: stable, group: local-cli}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       VERSION: ${{ matrix.version }}
@@ -109,7 +112,8 @@ jobs:
           sudo mkdir -p /run/sshd
           export TMPDIR="$RUNNER_TEMP/data" REVIEW_ROOT="$PWD" REVIEW_OUT="$RUNNER_TEMP/results"
           export SQUEAL_BIN_PATH="$RUNNER_TEMP/packages/package-$VERSION/squeal"
-          export SQUEAL_BUNDLE="$RUNNER_TEMP/packages/package-$VERSION/squeal.mjs"
+          export SQUEAL_BUNDLE="$RUNNER_TEMP/packages/package-$VERSION/dist/cli/squeal.mjs"
+          for pkg in "$RUNNER_TEMP/packages"/package-*; do ln -s "$PWD/node_modules" "$pkg/node_modules"; if [ -f "$pkg/squeal" ]; then chmod +x "$pkg/squeal"; fi; done
           chmod +x "$SQUEAL_BIN_PATH" 2>/dev/null
           node --import tsx "$RUNNER_TEMP/probes/remote.mjs" > "$REVIEW_OUT/probe.log" 2>&1
           echo "probe=$?" > "$REVIEW_OUT/exit"
