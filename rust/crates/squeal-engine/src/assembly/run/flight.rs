@@ -340,6 +340,14 @@ impl Flight {
     pub(in crate::assembly) fn valid_report(&self) -> Option<&Value> {
         self.report.as_ref().filter(|_| self.loss.is_none())
     }
+    /// See `Selection::saw_head`: the report names looks as `unheld`.
+    pub(super) fn looked_in_vain(&self, file: &TestFileRef) -> bool {
+        let rows = self.valid_report().and_then(|r| r["observed"].as_array());
+        rows.into_iter().flatten().any(|row| {
+            row["gitLook"].get("unheld").is_some()
+                && TestFileRef::from_json(&row["testFile"]).as_ref() == Some(file)
+        })
+    }
     /// Files that the remote machine did not run are queued again to run here.
     pub(super) fn returned(&self) -> bool {
         self.valid_report()

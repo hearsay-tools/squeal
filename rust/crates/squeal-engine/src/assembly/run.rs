@@ -55,6 +55,16 @@ impl WorktreeEngine {
         }
         f.valid_report()?.get("notRun")
     }
+    /// The run looked at a name in `.git` that no key holds. At the same key the
+    /// next one does so too, so if this file rests, no time ends that (032-872).
+    fn waits_for_edit(&self, f: &Flight, file: &TestFileRef, id: FileId) -> bool {
+        let sent = self.scheduler.selected(f.tier.id, id);
+        let now = self.inventory.index.as_ref();
+        let now = now.and_then(|i| i.get(&self.ledger, file));
+        let still = || sent.zip(now).is_some_and(|(sent, now)| sent.key == now.key);
+        !f.bar_all && !f.barred.contains(&id) && f.looked_in_vain(file) && still()
+    }
+
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
         self.finish_after(at, false)
     }
@@ -89,6 +99,7 @@ impl WorktreeEngine {
                     Some(_) if f.env.contains_key(&id) && !f.barred.contains(&id) && !f.bar_all => {
                         Next::Env
                     }
+                    Some(_) if self.waits_for_edit(f, file, id) => Next::Names,
                     Some(_) if rest.names => Next::Names,
                     Some(ms) => Next::At(at.saturating_add(ms as i64)),
                     None => {
@@ -108,7 +119,8 @@ impl WorktreeEngine {
             };
             Some((file.clone(), rest))
         });
-        self.outcomes.rests(f.sequence, rests.collect());
+        let rests = rests.collect();
+        self.outcomes.rests(f.sequence, rests);
         let words = Words {
             runner: self.config.hosts[f.part].runner().into(),
             loss: f.loss.clone(),
@@ -253,6 +265,11 @@ impl WorktreeEngine {
             self.remote.inputs.lock().unwrap().release(&f.run);
             self.remote.remember(f.valid_report(), batch);
         }
+        let pairs = batch.files.iter().zip(&f.tier.files);
+        let still: Vec<_> = pairs
+            .filter(|(file, id)| self.waits_for_edit(&f, &file.file, **id))
+            .map(|(_, &id)| id)
+            .collect();
         let end = f.end(batch);
         let outdated = self.outdated(&f, batch);
         if let Some(kit) = &mut self.kit {
@@ -283,6 +300,9 @@ impl WorktreeEngine {
             self.scheduler.took(f.tier.id, ms);
         }
         self.scheduler.finish(f.tier.id, end, reports);
+        for id in still {
+            self.scheduler.wait_for_edit(id);
+        }
         if !f.bar_all {
             for id in f.env.keys().filter(|id| !f.barred.contains(id)) {
                 self.scheduler.wait_for_edit(*id);

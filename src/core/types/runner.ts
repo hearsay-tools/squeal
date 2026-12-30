@@ -592,7 +592,8 @@ export interface ObservedInputs {
    */
   readonly gitKind?: boolean;
   /**
-   * Row 032-1021: the run asked for `.git`, and for more of it than `gitKind` says. `looks` names
+   * Row 032-1021: the run asked for `.git` and for more of it than `gitKind` says, or for a name
+   * below it (032-872), and then `.git` need not be among `paths`. `looks` names
    * the first such calls, a function and a path (`readFileSync .git/HEAD`). `heads` holds what the
    * worktree's `HEAD` said where the run took place, at those calls and after the run: one text
    * when it did not move, `none` where there is no repository. `configs` is the same for the hash

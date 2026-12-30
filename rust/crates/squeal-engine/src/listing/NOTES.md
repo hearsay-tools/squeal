@@ -296,7 +296,8 @@ folder, missing. `gitKind: true` in the report says that the test asked for no
 more: it only looked if `.git` is there and of which kind (stat, lstat, access,
 exists), or listed the root.
 
-A test that asked for `.git` and looked into it has `gitLook` in the report. Three
+A test that asked for `.git` and looked into it has `gitLook` in the report, and so
+has one that asked only for a name below it (032-872). Three
 things in there can be inputs, each only of a test that asked for them:
 
 - `.git/HEAD` (`ClosurePath::Head`): what `HEAD` says, with the text of the
@@ -309,7 +310,9 @@ things in there can be inputs, each only of a test that asked for them:
 Any other look in the folder is one that no key holds: a list of it, another
 name, a write, a copy, a command with a name in `.git` as an argument. Then the
 run proves nothing, and the text names the look (`unheld`). A key by the branch
-alone kept a pass after `git pack-refs` had made a new name in the folder. In a
+alone kept a pass after `git pack-refs` had made a new name in the folder. After
+three such runs the file rests until its key moves or somebody asks: at the same
+key another run is refused as well (`WorktreeEngine::waits_for_edit`). In a
 linked worktree `.git` is a file, nothing is below it, and the key has its text.
 So:
 
@@ -349,10 +352,9 @@ When it appears, also as a folder, the key moves (`Root::repository`). For the
 folder a report with neither field is refused, also one of an older recorder.
 Known limits:
 
-- A test that asks only for names below `.git`, and never for `.git` itself, is
-  saved, and its key says nothing of what it read there: the report has no
-  `gitLook`. That was always so. To refuse it would make a test that is saved
-  today run again and again.
+- A command that has only `.git` itself as an argument is no look, if nothing else
+  asked for `.git`: `rsync --exclude .git` never reads it. So a test that only
+  starts `ls .git` is saved, and its key says nothing of what it read there.
 - `.git/HEAD` of a repository with the reftable format always says the same. A test
   that finds its `tables.list` is refused.
 - A process such as `git rev-parse` is not seen: only the names in its arguments
@@ -361,7 +363,10 @@ Known limits:
   asserts which of the two it is fails there, and is saved so while the project
   runs there. A run of such a project that takes place here has the key of there.
 - A pass that was saved without `.git/HEAD` (by the stable, by a beta before,
-  or by CI) is used until that test has run here once.
+  or by CI) is used until that test has run here once. Nothing in an old store says
+  which tests looked below `.git`: the recorder left those names out. Who comes from
+  stable 0.1.812 runs everything once anyway, so for a test that asks only for names
+  below `.git` this concerns stores of earlier betas (032-872).
 - Only the reads of Vitest and Jest are seen. Runs of node:test and pytest
   report the files they import, so there a look at `.git` is no input.
 - `stat('.git').size` counts as a question for the kind.

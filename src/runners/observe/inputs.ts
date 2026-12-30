@@ -33,7 +33,8 @@ import type { RecordedFile } from "./read.js";
  * nothing else asked for (032-886).
  * `outside` names the modules loaded from outside the worktree (032-880).
  * `gitKind` says that `.git` was asked for its presence or kind alone (032-787),
- * `gitLook` what else was asked of it, and the `HEAD` that stood there (032-1021).
+ * `gitLook` what else was asked of it or of a name below it (032-872), and the `HEAD`
+ * that stood there (032-1021).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
  */
@@ -80,10 +81,16 @@ export function observedInputs(
     const recursive = relative(entry.recursive, () => true);
     const rewritten = rewrittenOf(asked, entry.written, paths);
     const outside = outsideOf(entry.outside, paths);
-    if (read.length + listed.length + rewritten.length + outside.length > 0) {
+    // Also of a name that the run only wrote and read back (032-1220).
+    const named = [...read, ...listed, ...rewritten];
+    // Row 032-872: a name below `.git` is a look into it, also when nothing asked for `.git`
+    // itself. A command that got only that name (`rsync --exclude .git`) may never look.
+    const looked =
+      entry.used.has(git) &&
+      (named.concat(recursive).includes(".git" as RelativePath) ||
+        [...entry.looks].some((look) => look.includes(" .git/")));
+    if (named.length + outside.length > 0 || looked) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
-      // Also of a name that the run only wrote and read back (032-1220).
-      const named = [...read, ...listed, ...rewritten];
       const temporary = [
         ...new Set([
           ...writtenAbove(named, entry.temporary, paths),
@@ -114,9 +121,6 @@ export function observedInputs(
         const abs = paths.toAbsolute(path);
         return isDirectory(abs) && !entry.listed.has(abs) && !entry.recursive.has(abs);
       });
-      // Row 032-1021: a run that asked only for names below `.git` stays as it always was.
-      const looked =
-        entry.used.has(git) && named.concat(recursive).includes(".git" as RelativePath);
       if (looked) now ??= repositoryNow(paths.root);
       const absent = read.filter((path) => !entry.paths.has(paths.toAbsolute(path)));
       out.push({
