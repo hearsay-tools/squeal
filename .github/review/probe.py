@@ -224,8 +224,10 @@ def case(variant, cli, kind):
             if m in ('back', 'rename-back', 'quick'): back(); time.sleep(gap)
             (t.hold / 'end').write_text(''); ok = t.settle(25); d = t.compare(t.root)
             if d and ok: time.sleep(5); ok = t.settle(25); d = t.compare(t.root)
+            t1 = now(); late = None
+            if not ok: late = t.settle(60); late = f'after another {now() - t1:.0f} s: {late}, ' + ('equal' if not t.compare(t.root) else 'differs')
             verdict = 'right' if ok and not d else 'WRONG' if ok else 'NOT-SETTLED'
-            say('CASE', variant, kind, m, verdict, 'calls', [len(x) for x in t.lints()[calls:]], '' if verdict == 'right' else brief(d))
+            say('CASE', variant, kind, m, verdict, 'calls', [len(x) for x in t.lints()[calls:]], late or '', '' if verdict == 'right' else brief(d))
             if m in ('after', 'stays'):
                 back(); ok = t.settle(25); d = t.compare(t.root)
                 if d or not ok: say('CASE', variant, kind, m + '+undone', 'WRONG' if ok else 'NOT-SETTLED', brief(d))
@@ -236,7 +238,7 @@ def case(variant, cli, kind):
 # ---------------------------------------------------------------- random
 def series(variant, cli, seed, rounds):
     g = random.Random(seed); t = Tree(f'{variant}-r{seed}', cli, slow=500, each=15, files=30, second=seed % 3 == 0); tally = {}; kept = 0
-    wrong = 0; count = [0]
+    wrong = 0; count = [0]; trace = []; t0 = now()
     def tag(): count[0] += 1; return f'{seed}.{count[0]}'
     def text(p):
         v = tag()
@@ -250,7 +252,8 @@ def series(variant, cli, seed, rounds):
     INPUT = ['.oxlintrc.json', 'base.json', 'lib/static.mjs', 'lib/dyn.mjs', 'lib/req.cjs', 'lib/table.json', 'packages/linked/index.mjs', 'data/sync.txt', 'data/late.txt', 'data/prom.txt']
     def step(r):
         k = g.choices(['note', 'linted', 'linted-back', 'linted-swap', 'input', 'input-back', 'input-swap', 'nested', 'nested-flash', 'touch', 'stash', 'switch', 'commit', 'new', 'gone', 'kill'], [4, 4, 4, 2, 2, 6, 2, 1, 2, 1, 1, 1, 1, 1, 1, .3])[0]
-        tally[k] = tally.get(k, 0) + 1; hold = g.choice([0, .03, .2, .5, .9]); f = r / f'src/f{g.randrange(30):02}.js'; p = r / g.choice(INPUT); nested = r / 'src/sub/.oxlintrc.json'
+        tally[k] = tally.get(k, 0) + 1; began = now(); hold = g.choice([0, .03, .2, .5, .9]); f = r / f'src/f{g.randrange(30):02}.js'; p = r / g.choice(INPUT); nested = r / 'src/sub/.oxlintrc.json'
+        trace.append([round(began - t0, 2), r.name, k, hold, f.name, str(p.relative_to(r))])
         if k == 'note': (r / 'note.txt').write_text(tag())
         if k == 'linted': f.write_text(src(tag()))
         if k == 'linted-swap': swap(f, src(tag()))
@@ -272,12 +275,22 @@ def series(variant, cli, seed, rounds):
     try:
         t.start(); ok = t.settle(90); d = [t.compare(r) for r in t.roots]; say('SERIES', variant, seed, 'start', ok, 'equal' if not any(d) else [brief(x) for x in d if x])
         for n in range(rounds):
-            before = len(t.lints()); (t.root / '.oxlintrc.json').write_text(ROOTCFG(10000 + n)); end, steps = now() + g.uniform(4, 9), 0
+            trace.clear(); before = len(t.lints()); (t.root / '.oxlintrc.json').write_text(ROOTCFG(10000 + n)); end, steps = now() + g.uniform(4, 9), 0
             while now() < end: time.sleep(g.choice([.02, .1, .3, .7])); step(g.choice(t.roots)); steps += 1
             ok = t.settle(75)
             d = [x for x in (t.compare(r) for r in t.roots) if x]
             if d and ok: time.sleep(6); ok = t.settle(40); d = [x for x in (t.compare(r) for r in t.roots) if x]
             wrong += bool(d) or not ok
+            if d or not ok:
+                say('TRACE', variant, seed, n, 'at', round(now() - t0, 1), json.dumps(trace))
+                bad = sorted({p for x in d if isinstance(x, dict) for p in x})
+                for q in bad[:2]:
+                    for r in t.roots: say('LOOK', variant, seed, n, r.name, q, 'disk', blob(r / q) if (r / q).exists() else None, 'mtime', (r / q).stat().st_ctime if (r / q).exists() else None, 'now', time.time(), 'status', run(r, t.env, *t.cli, 'status', q, ok=False)[:900].replace('\n', ' / '))
+                    for w, rows in t.states().items(): say('LOOK', variant, seed, n, w[:6], q, json.dumps([x for i, x in enumerate(rows.get(q, [])) if i != 4]))
+                for w, k, v in t.query("select 1, key, value from meta where key like 'lint-cursor%' or key like 'lint-failed%' or key like 'lint-quiet%'"): say('META', variant, seed, n, k[:18], v[:300])
+                for f in sorted(t.root.glob('.git/squeal/**/*.log'))[-3:]: say('LOG', variant, seed, n, f.name, f.read_text(errors='replace')[-900:].replace('\n', ' / '))
+                late = t.settle(90); d2 = [x for x in (t.compare(r) for r in t.roots) if x]; say('LATER', variant, seed, n, late, 'equal' if not d2 else [brief(x) for x in d2])
+                (t.root / 'note.txt').write_text(tag()); late = t.settle(40); d2 = [x for x in (t.compare(r) for r in t.roots) if x]; say('AFTER-NOTE', variant, seed, n, late, 'equal' if not d2 else [brief(x) for x in d2])
             say('REST', variant, seed, n, 'equal' if ok and not d else 'WRONG' if ok else 'NOT-SETTLED', 'steps', steps, 'calls', len(t.lints()) - before, '' if ok and not d else [brief(x) for x in d])
         (t.root / 'data/sync.txt').write_text('planted'); d = t.compare(t.root); say('PLANT', variant, seed, 'found' if d else 'MISSED')
     except Exception as e: say('SERIES', variant, seed, 'ERROR', repr(e), traceback.format_exc()[-500:])
