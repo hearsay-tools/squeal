@@ -12,6 +12,11 @@ on:
       - "rust/**"
       - "bench/*.mjs"
       - "src/**"
+      - "install.sh"
+      - "scripts/package-rust-bundle.ts"
+      - "scripts/verify-rust-binary.ts"
+      - "plugins/codex/**"
+      - "plugins/antigravity/hooks/hooks.json"
       - "plugins/claude-code/dist/**"
       - "test/**"
       - ".node-version"
@@ -27,6 +32,11 @@ on:
       - "rust/**"
       - "bench/*.mjs"
       - "src/**"
+      - "install.sh"
+      - "scripts/package-rust-bundle.ts"
+      - "scripts/verify-rust-binary.ts"
+      - "plugins/codex/**"
+      - "plugins/antigravity/hooks/hooks.json"
       - "plugins/claude-code/dist/**"
       - "test/**"
       - ".node-version"
@@ -158,6 +168,36 @@ jobs:
       - name: Lint the development daemon and process tests
         working-directory: rust
         run: cargo clippy --locked -j 2 -p squeal-daemon --features dev-harness --all-targets -- -D warnings
+
+  installer:
+    name: Native installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - *toolchain
+      - *cargo-cache
+      - *pnpm
+      - *floor
+      - *install
+      - *cli
+      - name: Check native switches, rollback and crash recovery
+        run: |
+          file=test/cli/install-sh-rust.test.ts
+          # Dynamic collection expands the cases in loops and excludes skips.
+          SQUEAL_BIN= pnpm exec vitest list "$file" --no-staticParse --json="$RUNNER_TEMP/shell.json"
+          SQUEAL_BIN="$PWD/rust/target/debug/squeal" pnpm exec vitest run "$file" \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/installer.json"
+          node <<'JS'
+          const { strictEqual } = require('node:assert');
+          const shell = require(`${process.env.RUNNER_TEMP}/shell.json`);
+          const run = require(`${process.env.RUNNER_TEMP}/installer.json`);
+          const native = run.numPassedTests - shell.length;
+          console.log(`${native} native installer cases passed, ${shell.length} shell-only`);
+          strictEqual(native, 68);
+          // Only install.sh has a test of resuming an interrupted uninstall.
+          strictEqual(run.numPendingTests, 1);
+          JS
 
   kit:
     name: Rust kit
