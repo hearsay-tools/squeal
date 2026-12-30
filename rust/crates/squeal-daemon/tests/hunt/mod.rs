@@ -40,6 +40,7 @@ type Keys = BTreeMap<String, String>;
 type Observed = Vec<(String, String)>;
 
 const DIRECTLY: &str = "directly after the step";
+const UNREAD: &str = "no read";
 
 /// The keys that a cold engine made, for one disk and one list of reads.
 struct Cold {
@@ -150,6 +151,12 @@ impl Hunt {
             let mut db = self.repo.fault_db();
             let tx = db.transaction().unwrap();
             let fresh = told(&tx, pin);
+            if let Some(error) = [&cached, &fresh].iter().find(|t| t.starts_with(UNREAD)) {
+                self.found(
+                    &format!("NO NEWS in {}: {error}", tree.root.display()),
+                    when,
+                );
+            }
             if cached != fresh {
                 let what = format!(
                     "OLD NEWS in {}\ncached {cached}\nin the store {fresh}",
@@ -275,11 +282,12 @@ impl Hunt {
         *self.counts.entry("results compared".into()).or_default() += says.len() - excused;
     }
 
-    fn settle(&mut self, at: usize) {
+    fn settle(&mut self, at: usize) -> bool {
         let files = world::truth(&self.root(at)).len();
         let whole = self.trees[at].settle(files);
         self.count(if whole { "settled" } else { "not settled" });
         self.check(at, "after settling", whole);
+        whole
     }
 
     fn step(&mut self, step: &Step, r: &mut Random) {
@@ -290,7 +298,17 @@ impl Hunt {
         }
         self.now = step.name;
         let did = (step.run)(self, at, r);
-        self.count(format!("step {}", step.name));
+        let nothing = did.starts_with(steps::NOTHING);
+        self.count(if nothing {
+            "steps that did nothing"
+        } else {
+            "steps done"
+        });
+        self.count(format!(
+            "{} {}",
+            if nothing { "skipped" } else { "step" },
+            step.name
+        ));
         self.log
             .push(format!("{} in worktree {at}: {did}", step.name));
         eprintln!("seed {} {}", self.seed, self.log.last().unwrap());
@@ -320,7 +338,7 @@ impl Hunt {
 fn told(tx: &Transaction<'_>, pin: &Pin) -> String {
     let read = match test_news::read(tx, pin, 200, None) {
         Ok(read) => read,
-        Err(e) => return format!("no read: {e}"),
+        Err(e) => return format!("{UNREAD}: {e}"),
     };
     let roots = TempRoots::new::<&str>(&[]);
     let now = read.snapshot(&roots);
@@ -382,7 +400,9 @@ fn random_steps() {
     }
     for at in 0..h.trees.len() {
         h.trees[at].look();
-        h.settle(at);
+        if !h.settle(at) {
+            h.found("NO ANSWER for some tests", "at the end");
+        }
         let root = h.root(at);
         assert_eq!(world::plain(&root), world::truth(&root), "HUNT's own idea");
     }

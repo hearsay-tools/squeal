@@ -7,6 +7,9 @@ use squeal_keys::digest::sha256_hex;
 use squeal_store::StoreKind;
 use std::{fs, path::Path, process::Command};
 
+/// So begins what a step says that found nothing to do.
+pub const NOTHING: &str = "nothing";
+
 pub struct Step {
     pub name: &'static str,
     /// How often it comes, against the others.
@@ -117,7 +120,7 @@ fn deleted_file(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let plain = |n: &&String| n[1..2].parse::<u8>().is_ok();
     let names: Vec<_> = names.iter().filter(plain).collect();
     if names.len() < world::MODULES / 2 {
-        return "nothing: few are left".into();
+        return format!("{NOTHING}: few are left");
     }
     let name = names[r.below(names.len())];
     fs::remove_file(root.join(name)).unwrap();
@@ -168,7 +171,7 @@ fn foreign_writer(h: &mut Hunt, at: usize, r: &mut Random) -> String {
         rows.unwrap().map(Result::unwrap).collect()
     };
     if rows.is_empty() {
-        return "nothing: no file has a key".into();
+        return format!("{NOTHING}: no file has a key");
     }
     let (path, key) = &rows[r.below(rows.len())];
     let set = |key: Option<&str>| {
