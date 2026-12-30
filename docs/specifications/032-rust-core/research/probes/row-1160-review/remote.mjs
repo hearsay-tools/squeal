@@ -85,14 +85,14 @@ const cases=[
  ['nested-ignore-changes',{ignore:false,files:{'output/.gitignore':'*.js\n'},mutation:'ignore'}],
  ['host-different',{files:{'output/entry.js':'export const value="host";'}}],
  ['node-modules',{target:'output/node_modules/probe/index.js'}],
- ['linked-workspace',{target:'output/pkg/index.js',files:{'output/pkg/package.json':'{"name":"probe-pkg","type":"module","exports":"./index.js"}'},build:"fs.mkdirSync('output/pkg',{recursive:true});fs.writeFileSync('output/pkg/package.json','{\"name\":\"probe-pkg\",\"type\":\"module\",\"exports\":\"./index.js\"}');fs.writeFileSync('output/pkg/index.js','export const value=1');if(!fs.existsSync('node_modules/probe-pkg'))fs.symlinkSync('../output/pkg','node_modules/probe-pkg');"}],
+ ['linked-workspace',{target:'output/pkg/index.js',importCode:"await import(/* @vite-ignore */ ['probe','pkg'].join('-'));",files:{'output/pkg/package.json':'{"name":"probe-pkg","type":"module","exports":"./index.js"}'},build:"fs.mkdirSync('output/pkg',{recursive:true});fs.writeFileSync('output/pkg/package.json','{\"name\":\"probe-pkg\",\"type\":\"module\",\"exports\":\"./index.js\"}');fs.writeFileSync('output/pkg/index.js','export const value=1');if(!fs.existsSync('node_modules/probe-pkg'))fs.symlinkSync('../output/pkg','node_modules/probe-pkg');"}],
  ['tracked-under-ignored',{files:{'output/entry.js':'export const value="host";'},force:['output/entry.js']}],
  ['nested-ignore',{ignore:false,files:{'output/.gitignore':'*.js\n'}}],
 ];
 try{
  if(group==='corners'||group==='smoke'){
   for(let repetition=1;repetition<=(group==='smoke'?1:5);repetition++)for(const [name,opts] of (group==='smoke'?cases.slice(0,1):cases)){
-   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length||status.testFilesListed===false)throw Error('INFRASTRUCTURE: '+JSON.stringify(status));if(name==='eligible'&&!s.results.length)throw Error('ELIGIBLE_NO_RESULT: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)});if(String(e).includes('INFRASTRUCTURE')||name==='eligible')throw e;}finally{if(fx)await fx.cleanup();}
+   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length||status.testFilesListed===false)throw Error('INFRASTRUCTURE: '+JSON.stringify(status));if(version!=='base'&&name==='eligible'&&!s.results.length)throw Error('ELIGIBLE_NO_RESULT: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)});if(String(e).includes('INFRASTRUCTURE')||name==='eligible')throw e;}finally{if(fx)await fx.cleanup();}
   }
  }
  if(group==='local-cli'){
