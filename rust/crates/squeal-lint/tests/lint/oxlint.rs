@@ -297,5 +297,6 @@ fn borrowed_oxlint_results_and_cache_replay_as_owned_batches() {
     });
 }
 
+mod asked;
 mod borrowed;
 mod source;

@@ -20,6 +20,7 @@ pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
 mod host;
+mod in_place;
 use host::{Host, Spec};
 pub use host::{LocalCoverage, ProcessProject};
 mod install_wait;

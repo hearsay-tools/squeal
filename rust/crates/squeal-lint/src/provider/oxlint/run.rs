@@ -60,23 +60,24 @@ fn relative(root: &Path, path: &Path) -> String {
     }
     path.display().to_string()
 }
+fn named(roots: [&Path; 2], package: &Path, path: &str) -> Option<String> {
+    let p = Path::new(path);
+    if p.starts_with(package) {
+        return None;
+    }
+    roots
+        .into_iter()
+        .map(|r| relative(r, p))
+        .min_by_key(|s| (s.starts_with(".."), s.encode_utf16().count()))
+        .filter(|s| !s.is_empty() && !s.split('/').any(|part| part == "node_modules"))
+}
 fn held_of(
     root: &Path,
     package: &Path,
     observed: &Value,
 ) -> (BTreeMap<String, LintHeld>, Vec<String>) {
     let real = root.canonicalize().unwrap_or_else(|_| root.into());
-    let rel = |path: &str| {
-        let p = Path::new(path);
-        if p.starts_with(package) {
-            return None;
-        }
-        [root, &real]
-            .into_iter()
-            .map(|r| relative(r, p))
-            .min_by_key(|s| (s.starts_with(".."), s.encode_utf16().count()))
-            .filter(|s| !s.is_empty() && !s.split('/').any(|part| part == "node_modules"))
-    };
+    let rel = |path: &str| named([root, &real], package, path);
     let mut held = BTreeMap::new();
     let mut order = Vec::new();
     for row in observed["reads"].as_array().into_iter().flatten() {
@@ -156,6 +157,7 @@ impl OxlintProvider {
         args.extend(paths.iter().map(OsString::from));
         let observing = observe.then_some((install.package_dir.as_path(), self.format_name()));
         let names: Vec<_> = paths.iter().map(String::as_str).collect();
+        let stamps = configs.stamps(&self.options.root);
         configs.verify(&self.options.root, self.format, &names)?;
         let mut process = self
             .options
@@ -170,7 +172,22 @@ impl OxlintProvider {
             .as_ref()
             .map(|o| held_of(&self.options.root, &install.package_dir, o))
             .unwrap_or_default();
+        let root = &self.options.root;
+        let real = root.canonicalize().unwrap_or_else(|_| root.clone());
+        self.asked.clear();
+        for path in process.asked.iter().flat_map(strings) {
+            // An edit is told of the file itself, not of a link to it.
+            let target = Path::new(path).canonicalize().ok();
+            let target = target.as_ref().and_then(|p| p.to_str());
+            let both = std::iter::once(path).chain(target);
+            let names = both.filter_map(|p| named([root, &real], &install.package_dir, p));
+            self.asked.extend(names);
+        }
         configs.verify(&self.options.root, self.format, &names)?;
+        let after = configs.stamps(&self.options.root);
+        if let Some(n) = after.iter().zip(&stamps).position(|(a, b)| a != b) {
+            return Err(source::unavailable(configs.hashes.keys().nth(n).unwrap()));
+        }
         for (path, read) in &held {
             let hash = disk(&self.options.root, path, self.format)?;
             if read.unobserved || read.others.iter().any(|h| h != &hash) {
