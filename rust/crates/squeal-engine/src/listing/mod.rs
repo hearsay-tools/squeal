@@ -284,15 +284,22 @@ impl Listing {
         };
         let seed =
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
-        let selection = self.select(ledger, hints, full, &membership.ids, &status)?;
+        let mut root = Root::open(&self.repo.root)?;
+        root.moving = self.moving;
+        let mut walk = inspect::Walk::default();
+        let selection =
+            self.select(ledger, hints, full, &membership.ids, &status, |id, name| {
+                Ok(!root.moving
+                    && self.plain_absence(ledger, id)
+                    && walk.below_missing(&root, name)?
+                    && !watch.hold_temp(now, name, false, false))
+            })?;
+        let missing = walk.take_missing();
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
         let mut candidates = Vec::with_capacity(selection.len());
-        let mut root = Root::open(&self.repo.root)?;
-        root.moving = self.moving;
         let threads = split::Threads::new(self.threads);
-        let mut walk = inspect::Walk::default();
         let mut inner = inspect::Walk::into_nested();
         let mut through = HashSet::new();
         let preflight = selection
@@ -440,6 +447,7 @@ impl Listing {
             head: status.into_head(ledger)?,
             candidates,
         };
+        walk.confirm_missing(&root, missing)?;
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
@@ -497,6 +505,21 @@ impl Listing {
         })
     }
 
+    // 032-1202: never shortcut a first look, restored name, or a name whose
+    // absence can still change a rule (e.g. a folder where a file was read).
+    fn plain_absence(&self, ledger: &Ledger, id: PathId) -> bool {
+        let rules = &self.rules;
+        ledger.hash(id) == Content::Absent
+            && !rules.held.contains(&id)
+            && !rules.standing.contains(&id)
+            && !rules.nested.contains(&id)
+            && !rules.outside.contains(&id)
+            && !rules.leading.contains(&id)
+            && !rules.unlisted_links.contains(&id)
+            && !rules.links.contains_key(&id)
+            && !rules.executable.contains(&id)
+    }
+
     /// Recompute the non-git tail even on a cache hit: the ledger, held
     /// temporaries and exact inputs can change without a membership change.
     fn select(
@@ -506,6 +529,7 @@ impl Listing {
         full: bool,
         members: &[PathId],
         status: &Status,
+        mut unchanged: impl FnMut(PathId, &Path) -> io::Result<bool>,
     ) -> io::Result<Vec<(PathId, Scope)>> {
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
@@ -527,6 +551,9 @@ impl Listing {
         {
             if members.binary_search(&id).is_err() && selected(id)? {
                 let rel = path(ledger.paths().require(id)?);
+                if unchanged(id, rel)? {
+                    continue;
+                }
                 let scope = if rel.ancestors().any(|p| status.excluded.contains(p)) {
                     Scope::Excluded
                 } else {

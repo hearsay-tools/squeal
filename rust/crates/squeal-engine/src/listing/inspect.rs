@@ -218,6 +218,8 @@ pub(super) struct Walk {
     // Folders that were not there, until the walk rests. A missing file is
     // no proof here: the ledger asks the disk again.
     gone: HashSet<PathBuf>,
+    // Last such prefix, with its slash. Names from one test often come together.
+    recent: Vec<u8>,
 }
 impl Walk {
     /// For exact inputs only. It names each file it is asked for, so nothing
@@ -341,20 +343,55 @@ impl Walk {
         leaf(&self.dirs[parent].0, name, self.nested)
     }
 
+    /// Only a missing parent proves all its descendants absent. Keep the
+    /// successful opens for the final swap check, as on any other walk.
+    pub fn below_missing(&mut self, root: &Root, name: &Path) -> io::Result<bool> {
+        if !self.recent.is_empty()
+            && name
+                .as_os_str()
+                .as_encoded_bytes()
+                .starts_with(&self.recent)
+        {
+            return Ok(true);
+        }
+        Ok(matches!(
+            self.guard(root, name.parent().unwrap())?,
+            Some(Entry::Missing)
+        ))
+    }
+
+    pub fn take_missing(&mut self) -> HashSet<PathBuf> {
+        let missing = std::mem::take(&mut self.gone);
+        self.spill();
+        missing
+    }
+
+    /// A second independent look, after Git, instead of a ledger stat of
+    /// each name below. Even a link or a new boundary calls for a retry.
+    pub fn confirm_missing(&mut self, root: &Root, missing: HashSet<PathBuf>) -> io::Result<()> {
+        for dir in missing {
+            if !matches!(self.guard(root, &dir)?, Some(Entry::Missing)) {
+                return Err(moved());
+            }
+        }
+        self.spill();
+        Ok(())
+    }
+
     // Keep ancestor swap detection across Git, without statting every leaf
     // before the wait. A boundary is not a directory to cache or walk into.
     fn guard(&mut self, root: &Root, parent: &Path) -> io::Result<Option<Entry>> {
         if parent.as_os_str().is_empty() || self.dirs.contains_key(parent) {
             return Ok(None);
         }
-        if self.gone.contains(parent) {
-            return Ok(Some(Entry::Missing));
-        }
         let mut prefix = PathBuf::new();
         for part in parent {
             prefix.push(part);
             if self.dirs.contains_key(&prefix) {
                 continue;
+            }
+            if self.gone.contains(&prefix) {
+                return Ok(Some(Entry::Missing));
             }
             // Bound even a single deep descent. Only the next open needs
             // its parent pinned; the other edges can be checked by name.
@@ -379,7 +416,11 @@ impl Walk {
                 }
                 boundary => {
                     if matches!(boundary, Entry::Missing) {
-                        self.gone.insert(parent.into());
+                        self.recent.clear();
+                        self.recent
+                            .extend_from_slice(prefix.as_os_str().as_encoded_bytes());
+                        self.recent.push(b'/');
+                        self.gone.insert(prefix);
                     }
                     return Ok(Some(boundary));
                 }
@@ -396,6 +437,7 @@ impl Walk {
 
     pub fn spill(&mut self) {
         self.gone.clear();
+        self.recent.clear();
         self.spill_except(None);
     }
 

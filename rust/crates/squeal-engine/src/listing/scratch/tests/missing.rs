@@ -7,10 +7,17 @@ use crate::revision::{CANDIDATES, Content};
 fn a_gone_folder_answers_for_its_absent_descendants() -> io::Result<()> {
     let mut t = Tree::new("gone-extras", ".tmp/\n", &["src/file"]);
     let ids = (0..256)
-        .map(|n| t.ledger.intern(format!("src/.tmp/{n}/pkg/src/index.ts").as_bytes()))
+        .map(|n| {
+            t.ledger
+                .intern(format!("src/.tmp/{n}/pkg/src/index.ts").as_bytes())
+        })
         .collect::<io::Result<Vec<_>>>()?;
     t.listing.set_extras(&ids);
-    let batch = Batch { paths: vec![], reconcile: true, lost: None };
+    let batch = Batch {
+        paths: vec![],
+        reconcile: true,
+        lost: None,
+    };
     for i in 0..4 {
         let new = "src/.tmp/7/pkg/src/index.ts";
         if i == 2 {
@@ -19,7 +26,9 @@ fn a_gone_folder_answers_for_its_absent_descendants() -> io::Result<()> {
             fs::remove_dir_all(t.root().join("src/.tmp"))?;
         }
         CANDIDATES.set(0);
-        let pass = t.listing.stage_attached(&mut t.ledger, &mut t.watch, &batch, 100, i64::MAX / 2)?;
+        let pass =
+            t.listing
+                .stage_attached(&mut t.ledger, &mut t.watch, &batch, 100, i64::MAX / 2)?;
         if i == 1 {
             assert_eq!(CANDIDATES.get(), 0);
         }
