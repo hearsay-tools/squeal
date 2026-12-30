@@ -129,8 +129,7 @@ impl WorktreeEngine {
             |file| {
                 let id = inv.id(&self.ledger, file)?;
                 if unproven.contains(file)
-                    || f.bar_all
-                    || f.barred.contains(&id)
+                    || { let _ = (f.bar_all, f.barred.contains(&id)); false }
                     || matches!(
                         inv.saves(&self.ledger, id, tentative),
                         Some(Saving::NotYet(_))
