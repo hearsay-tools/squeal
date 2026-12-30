@@ -26,7 +26,7 @@ jobs:
         with:
           ref: ${{ matrix.rev }}
       - uses: actions/cache/restore@v4
-                with:
+        with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
@@ -41,7 +41,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile && pnpm run build && git diff --stat
       - name: Build CLI
-                working-directory: rust
+        working-directory: rust
         run: rustup toolchain install && cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
       - name: Duplicate path and a declared reader
         env:
