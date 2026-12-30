@@ -1,0 +1,55 @@
+name: Probe race
+on:
+  push:
+    branches: ["probe/stale-1223-race*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  OLD: 9eafc047bd
+jobs:
+  t:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { part: [red, cases, status, run, vitest, lint] } }
+    env: { PART: "${{ matrix.part }}" }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Tests
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          t() { cargo test --locked --no-fail-fast -p squeal-cli --test cli -- "$@"; }
+          race=status_wait::shared::waits_that_start_together
+          case $PART in
+            red) git checkout "$OLD" -- crates/squeal-cli/src; t $race ;;
+            cases)
+              rc=0
+              for _ in 1 2 3 4 5; do t $race || rc=1; done
+              t status_wait::shared:: --include-ignored || rc=1
+              PATH="${FLOOR_NODE%/*}:$PATH" t status_wait::shared:: --include-ignored || rc=1
+              exit $rc ;;
+            status) t status_wait:: ;;
+            run) t run:: ;;
+            vitest) t status_wait::readers:: status_wait::pruned:: status_wait::imported:: run::rests:: run::never_saved:: run::nested_repository:: --ignored --test-threads=1 ;;
+            lint) cargo fmt --check; cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings ;;
+          esac
