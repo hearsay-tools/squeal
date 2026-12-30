@@ -194,7 +194,7 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     if let Some(run) = DECODING.take() {
         run();
     }
-    if kept.is_none() {
+    if kept.is_none() && epoch.images.fits(wt) {
         epoch.images.room(wt);
         let base = Arc::new(Base::load(tx, key, None)?);
         epoch.images.keep(wt, epoch.commit, &base);
@@ -207,11 +207,15 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     Ok(())
 }
 
-/// Whether the next Stop would have to decode or to count every result.
+/// Whether the next Stop would have to decode or to count every result, and
+/// that can be done now. For a hook of an agent at work.
 #[cfg(feature = "daemon-allocator")]
 pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
     let wt = &pin.key().identity().worktree_id;
-    crate::writer::epoch(tx).is_some_and(|e| e.images.missing(wt, e.context.get().is_none()))
+    crate::writer::epoch(tx).is_some_and(|e| {
+        e.images.used(wt);
+        e.images.missing(wt, e.context.get().is_none())
+    })
 }
 
 /// The recorded results of these files alone, for the planner. No other read
