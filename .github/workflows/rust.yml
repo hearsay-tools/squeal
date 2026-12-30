@@ -42,6 +42,7 @@ jobs:
           git worktree add --detach "$TMPDIR/base" 53a04aa2f0
           mkdir -p "$TMPDIR/stable"
           git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$TMPDIR/stable"
+          ln -s "$TMPDIR/head/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target" >> "$GITHUB_ENV"
       - name: Bundles and static TypeScript checks on exact candidate
         working-directory: ${{ runner.temp }}/review1171/head
@@ -72,6 +73,13 @@ jobs:
         run: |
           cargo build --locked -p squeal-cli
           cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/base-squeal"
+      - name: Smoke corrected fixtures
+        shell: bash
+        run: python3 .github/probes/smoke1171.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke1171-${{ matrix.os }}
+          path: ${{ runner.temp }}/review1171/results
       - name: Independent probes
         shell: bash
         run: python3 .github/probes/review1171.py

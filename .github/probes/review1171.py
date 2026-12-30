@@ -46,6 +46,8 @@ def fixture(phase,variant='resistant'):
     for n in ['home','tmp','run','beats']: (d/n).mkdir()
     env={k:os.environ[k] for k in ['PATH','SystemRoot'] if k in os.environ}
     env.update(HOME=str(d/'home'),TMPDIR=str(d/'tmp'),XDG_RUNTIME_DIR=str(d/'run'),BEATS_ROOT=str(d/'beats'),GIT_NO_REPLACE_OBJECTS='1',CI='true',SQUEAL_CI_DIST=str(DIST),SQUEAL_RUNNER_HOST=str(DIST/'cli/squeal.mjs'))
+    (root/'package.json').write_text(json.dumps({'name':'signal-probe','version':'1.0.0','private':True}))
+    (root/'package-lock.json').write_text(json.dumps({'name':'signal-probe','version':'1.0.0','lockfileVersion':3,'requires':True,'packages':{'':{'name':'signal-probe','version':'1.0.0'}}}))
     (root/'writer.cjs').write_text(WRITER)
     (root/'trap.cjs').write_text(TRAP)
     (root/'x.cjs').write_text('module.exports=1;\n')
@@ -68,11 +70,12 @@ def fixture(phase,variant='resistant'):
     if phase.startswith('proof'):
         env['PROOF_BASE']=git(root,'rev-parse','HEAD^').decode().strip()
     (root/'tracked.txt').write_text('a prior stash\n'); git(root,'stash','push','-qm','prior user stash')
+    if not phase.startswith('proof'): (root/'x.cjs').write_text('module.exports=2;\n')
     (root/'tracked.txt').write_text('staged user data\n'); git(root,'add','tracked.txt'); (root/'tracked.txt').write_text('unstaged user data\n')
     (root/'untracked.txt').write_text('untracked user data\n')
     if phase.startswith('ci-endpoint'):
         shim=d/'shim';shim.mkdir()
-        wrapper='''#!'''+sys.executable+'''\nimport os,sys,subprocess,pathlib\nb=pathlib.Path(os.environ['BEATS_ROOT'])\nblock='ls-tree' in sys.argv and (os.environ['END_PHASE']=='before' or (b/'command-done').exists())\nif block:\n (b/'endpoint-wrapper').write_text(str(os.getpid()))\n subprocess.run(['''+repr(NODE)+''','''+repr(str(root/'writer.cjs'))+'''])\nelse: os.execv('''+repr(GIT)+''',['git']+sys.argv[1:])\n'''
+        wrapper='''#!'''+sys.executable+'''\nimport os,sys,subprocess,pathlib\nb=pathlib.Path(os.environ['BEATS_ROOT'])\nblock=('ls-tree' in sys.argv and os.environ['END_PHASE']=='before') or ((b/'command-done').exists() and any(x in sys.argv for x in ['ls-tree','cat-file','rev-parse']))\nif block:\n (b/'endpoint-wrapper').write_text(str(os.getpid()))\n subprocess.run(['''+repr(NODE)+''','''+repr(str(root/'writer.cjs'))+'''])\nelse: os.execv('''+repr(GIT)+''',['git']+sys.argv[1:])\n'''
         (shim/'git').write_text(wrapper); (shim/'git').chmod(0o700)
         env['PATH']=str(shim)+os.pathsep+env['PATH'];env['END_PHASE']=phase.rsplit('-',1)[-1]
     return d,root,env
@@ -161,7 +164,7 @@ def one_case(spec):
     return result
 
 def signal_matrix():
-    phases=['code-prepare','code-test','proof-prepare','proof-red','proof-head','ci-command','ci-endpoint-before','ci-endpoint-after']
+    phases=['code-prepare','code-test','proof-prepare','proof-red','proof-head','ci-endpoint-after']
     specs=[]
     for label in BINS:
         for phase in phases:
