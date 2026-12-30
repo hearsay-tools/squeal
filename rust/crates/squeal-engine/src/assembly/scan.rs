@@ -7,7 +7,7 @@ mod window;
 pub(super) use arrivals::{Age, Arrivals};
 pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
-use super::shared_walks::{Stored, Unconfirmed, Walks};
+use super::shared_walks::{Came, Stored, Unconfirmed, Walks};
 use super::*;
 use crate::keying::{Identity, Producer};
 use host::worker::Asked;
@@ -194,6 +194,15 @@ impl Scan {
         self.left_out = true;
     }
 
+    /// The kept list of the runner's test files holds unless a file came.
+    fn list_or_keep(&self, host: &mut Session, budget: Duration) -> Result<Call, ClientError> {
+        let kept = self.cache.get(&self.part);
+        Ok(match kept.is_some_and(|kept| !kept.unlisted) {
+            true => Call::Environment(host.environment(budget)?),
+            false => Call::List(host.test_files(budget)?),
+        })
+    }
+
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
         &mut self,
@@ -334,9 +343,7 @@ impl Scan {
                 }
                 // Only new runtime inputs. The environment decides whether the
                 // published list and walks still hold.
-                Call::Begin if !self.relist && self.cache.contains_key(&self.part) => {
-                    Call::Environment(host.environment(budget)?)
-                }
+                Call::Begin if !self.relist => self.list_or_keep(host, budget)?,
                 Call::Begin => Call::List(host.test_files(budget)?),
                 Call::Invalidate(p) => {
                     let reply = take!(p);
@@ -346,12 +353,11 @@ impl Scan {
                     if let Some(edit) = edit.as_deref_mut().filter(|e| !e.external()) {
                         edit.invalidated.entry(self.part).or_insert(reply);
                         Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
-                    } else if let Some(cache) = self.cache.get_mut(&self.part) {
-                        let known = cache.reached(changes);
-                        self.affected.extend(known.map(|reply| (self.part, reply)));
-                        Call::Environment(host.environment(budget)?)
                     } else {
-                        Call::List(host.test_files(budget)?)
+                        let cache = self.cache.get_mut(&self.part);
+                        let known = cache.and_then(|cache| cache.reached(changes));
+                        self.affected.extend(known.map(|reply| (self.part, reply)));
+                        self.list_or_keep(host, budget)?
                     }
                 }
                 // Only the kit asks before the walks.
@@ -367,11 +373,7 @@ impl Scan {
                         });
                     }
                     self.affected.insert(self.part, reply);
-                    if self.cache.contains_key(&self.part) {
-                        Call::Environment(host.environment(budget)?)
-                    } else {
-                        Call::List(host.test_files(budget)?)
-                    }
+                    self.list_or_keep(host, budget)?
                 }
                 Call::Recheck(p) => {
                     let reply = take!(p);
@@ -395,6 +397,9 @@ impl Scan {
                     }
                     self.files = files.into();
                     self.listed = true;
+                    if let Some(kept) = self.cache.get_mut(&self.part) {
+                        kept.unlisted = false;
+                    }
                     Call::Environment(host.environment(budget)?)
                 }
                 Call::Environment(p) => {

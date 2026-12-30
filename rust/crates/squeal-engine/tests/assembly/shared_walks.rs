@@ -19,7 +19,7 @@ mod pnpm;
 const TESTS: usize = 6;
 
 /// Another worktree with the same files.
-fn worktree(name: &str) -> Scratch {
+pub(super) fn worktree(name: &str) -> Scratch {
     let t = Scratch::new(name);
     for old in ["a.test.mjs", "n.mjs"] {
         fs::remove_file(t.0.join("repo").join(old)).unwrap();

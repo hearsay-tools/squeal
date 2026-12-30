@@ -71,6 +71,7 @@ struct Walk {
     paths: Ids,
     packages: Option<Packages>,
     imports: Option<Ids>,
+    own_walk: bool,
 }
 
 #[derive(Default)]
@@ -95,6 +96,7 @@ impl Packed {
                 debug_assert!(c.globs.is_none());
                 Walk {
                     file: c.test_file,
+                    own_walk: c.own_walk,
                     paths: names.all(c.paths),
                     imports: c.imports.map(|list| modules.all(list)),
                     packages: c.packages.map(|p| Packages {
@@ -135,7 +137,7 @@ impl Packed {
             }),
             imports: w.imports.map(|ids| all(&modules, &ids)),
             globs: None,
-            own_walk: true,
+            own_walk: w.own_walk,
         })
     }
 }
@@ -182,6 +184,7 @@ mod tests {
             let mut bare = walk("c.test.ts", "n.ts");
             bare.packages = None;
             bare.imports = Some(vec![]);
+            bare.own_walk = false;
             [walk("a.test.ts", "m.ts"), walk("b.test.ts", "m.ts"), bare]
         };
         let packed = Packed::new(walks().into_iter());
