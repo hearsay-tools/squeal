@@ -1,0 +1,735 @@
+{
+  "head": "52a57d0154b40a0c2b629d3748ececb413965bc7",
+  "base": "9ccf0532af1b804653e4665a830b75d497a20989",
+  "beta256": "6872ed569a35401136ea70aa7b2df8f0a7df68f5",
+  "original": {
+    "workflow": 52725801526,
+    "artifact": "1196-random_case-53",
+    "current_key_rows": [
+      {
+        "project": "one",
+        "path": "app/a.test.mjs",
+        "key": "fb9567dea41749f7d1ed2f62f91d3e65ee89745dbbb23c0dc521f722bd68cb23",
+        "revision": 2,
+        "pending": null,
+        "full_name": "generated",
+        "outcome": "pass",
+        "run_id": "7f881fb1d58695a6c8c20435c6d47b45-5",
+        "recorded_at": 1798624831670
+      },
+      {
+        "project": "two",
+        "path": "app/a.test.mjs",
+        "key": "062b3ae71543b52c53a543580989b2bb21dbd44344db102bd5fe4424c0c5bf4e",
+        "revision": 2,
+        "pending": null,
+        "full_name": "generated",
+        "outcome": "pass",
+        "run_id": "7f881fb1d58695a6c8c20435c6d47b45-5",
+        "recorded_at": 1798624831670
+      }
+    ],
+    "cold": [
+      {
+        "project": "one",
+        "exit": 0,
+        "passed": 1,
+        "failed": 0,
+        "assertions": [
+          {
+            "name": "generated",
+            "status": "passed",
+            "errors": []
+          }
+        ]
+      },
+      {
+        "project": "two",
+        "exit": 1,
+        "passed": 0,
+        "failed": 1,
+        "assertions": [
+          {
+            "name": "generated",
+            "status": "failed",
+            "errors": [
+              "AssertionError: expected 2 to be 1 // Object.is equality"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "replays": {
+    "workflow": 52727041413,
+    "head_wrong_pass": 5,
+    "head_attempts": 8,
+    "base_saved_results": 0,
+    "base_attempts": 4
+  },
+  "controls": {
+    "workflow": 52727502386,
+    "cases": [
+      {
+        "artifact": "variant-daemon-base-false-false-0",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-base-false-false-1",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-beta-false-false-0",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-beta-false-false-1",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-false-false-0",
+        "wrong_pass": true
+      },
+      {
+        "artifact": "variant-daemon-head-false-false-1",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-false-false-2",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-false-true-0",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-false-true-1",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-false-true-2",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-true-false-0",
+        "wrong_pass": true
+      },
+      {
+        "artifact": "variant-daemon-head-true-false-1",
+        "wrong_pass": true
+      },
+      {
+        "artifact": "variant-daemon-head-true-false-2",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": "fail"
+            },
+            {
+              "project": "two",
+              "outcome": "fail"
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-true-true-0",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-true-true-1",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-daemon-head-true-true-2",
+        "wrong_pass": false,
+        "saved_outcomes_by_stage": {
+          "initial": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "generator-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "hand-edit": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ],
+          "restart": [
+            {
+              "project": "one",
+              "outcome": null
+            },
+            {
+              "project": "two",
+              "outcome": null
+            }
+          ]
+        }
+      },
+      {
+        "artifact": "variant-plain-head-false-false-0",
+        "cold_joint": [
+          {
+            "passed": 0,
+            "failed": 2,
+            "repetitions": 11
+          },
+          {
+            "passed": 2,
+            "failed": 0,
+            "repetitions": 9
+          }
+        ]
+      },
+      {
+        "artifact": "variant-plain-head-false-true-0",
+        "cold_joint": [
+          {
+            "passed": 1,
+            "failed": 1,
+            "repetitions": 20
+          }
+        ]
+      },
+      {
+        "artifact": "variant-plain-head-true-false-0",
+        "cold_joint": [
+          {
+            "passed": 0,
+            "failed": 2,
+            "repetitions": 5
+          },
+          {
+            "passed": 2,
+            "failed": 0,
+            "repetitions": 15
+          }
+        ]
+      },
+      {
+        "artifact": "variant-plain-head-true-true-0",
+        "cold_joint": [
+          {
+            "passed": 1,
+            "failed": 1,
+            "repetitions": 20
+          }
+        ]
+      }
+    ]
+  }
+}
