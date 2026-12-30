@@ -1,0 +1,58 @@
+name: Probe 1021
+on:
+  push: {branches: ['probe/1021-*']}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_TERM_COLOR: never}
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: cd rust && cargo fmt --check
+      - if: always()
+        run: cd rust && cargo clippy --locked -p squeal-keys -p squeal-engine -p squeal-daemon -p squeal-remote --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - if: always()
+        run: |
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"; cd rust
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness -- moves:: --ignored --test-threads=2
+      - if: always()
+        run: cd rust && cargo test --locked --no-fail-fast -p squeal-keys -p squeal-engine --lib
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - run: |
+          export SQUEAL_NODE="$(command -v node)"; cd rust
+          cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 git_look:: git_entry::
+      - if: always()
+        run: |
+          export SQUEAL_NODE="$(command -v node)"; cd rust
+          cargo test --locked --no-fail-fast -p squeal-engine --test keying --test listing --test outcomes --test revision
