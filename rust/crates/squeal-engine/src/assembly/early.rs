@@ -78,6 +78,19 @@ impl WorktreeEngine {
                 let Some(id) = self.inventory.id(&self.ledger, &file) else {
                     continue;
                 };
+                // A background run may have rebuilt its own import. The
+                // writer still checks the reply before any result counts.
+                if self
+                    .generated
+                    .get(&file)
+                    .is_some_and(|paths| paths.contains(&path))
+                    && self
+                        .flights
+                        .iter()
+                        .any(|f| !f.routed && f.cuttable() && f.tier.files.contains(&id))
+                {
+                    eprintln!("E1196 guarded {path:?}"); continue;
+                }
                 let owner = self.inventory.owner(id);
                 if let Some(lane) = self.fast_lane(self.inventory.part(id), owner)
                     && !lanes.contains(&lane)
@@ -152,7 +165,7 @@ impl WorktreeEngine {
         for run in runs {
             let now = self.now;
             if (lanes.iter()).any(|&lane| self.scheduler.edit_comes(now, run, lane)) {
-                self.yields.push(run);
+                eprintln!("E1196 yield {run:?}"); self.yields.push(run);
             }
         }
     }
