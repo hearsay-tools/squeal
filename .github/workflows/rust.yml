@@ -75,17 +75,22 @@ jobs:
         if: inputs.kind == 'driver' || inputs.kind == 'series'
         run: |
           cd rust
+          if [ "${{ inputs.kind }}" = series ] && [ "${{ inputs.variant }}" = head ]; then
+            git worktree add "$RUNNER_TEMP/old-core" 53a04aa2f0
+            cargo build --locked -p squeal-cli --manifest-path "$RUNNER_TEMP/old-core/rust/Cargo.toml" --target-dir "$PWD/target"
+            cp target/debug/squeal "$RUNNER_TEMP/beta255"
+          fi
           cargo build --locked -p squeal-cli
           cd ..
-          if [ "${{ inputs.variant }}" = stable ]; then
+          if [ "${{ inputs.variant }}" = stable ] || [ "${{ inputs.variant }}" = head ]; then
             mkdir stable-bundle
             git archive squeal--v0.1.812 plugins/claude-code | tar -x -C stable-bundle
           fi
           steps=2
           if [ "${{ inputs.kind }}" = series ]; then steps=50; fi
-          python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps "$steps" --seed '${{ matrix.seed }}' --variant '${{ inputs.variant }}' $([ "${{ inputs.kind }}" != series ] || echo --interruptions)
+          python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps "$steps" --seed '${{ matrix.seed }}' --variant '${{ inputs.variant }}' $([ "${{ inputs.kind }}" != series ] || echo --interruptions) $([ ! -f "$RUNNER_TEMP/beta255" ] || echo "--old-bin $RUNNER_TEMP/beta255")
           if [ "${{ inputs.kind }}" = series ]; then
-            python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps 50 --seed "$(( ${{ matrix.seed }} + 1 ))" --variant '${{ inputs.variant }}' --interruptions
+            python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps 50 --seed "$(( ${{ matrix.seed }} + 1 ))" --variant '${{ inputs.variant }}' --interruptions $([ ! -f "$RUNNER_TEMP/beta255" ] || echo "--old-bin $RUNNER_TEMP/beta255")
           fi
       - name: Mutations
         if: inputs.kind == 'mutate'

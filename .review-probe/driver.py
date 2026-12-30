@@ -8,6 +8,7 @@ parser.add_argument('--steps', type=int, default=50)
 parser.add_argument('--seed', type=int, default=1)
 parser.add_argument('--variant', default='head')
 parser.add_argument('--interruptions', action='store_true')
+parser.add_argument('--old-bin')
 args = parser.parse_args()
 source = P(args.source).resolve()
 out = P(os.environ['RUNNER_TEMP']) / 'probe-results'
@@ -290,6 +291,16 @@ try:
                 proc.terminate()
                 proc.wait(timeout=10)
             target.close()
+    if args.variant == 'head' and args.old_bin:
+        leg.close()
+        for name, cli in [('stable', ['node', str(source / 'stable-bundle/plugins/claude-code/dist/cli/squeal.mjs')]), ('beta255', [args.old_bin]), ('head-again', [str(source / 'rust/target/debug/squeal')])]:
+            leg.cli = cli
+            for tree in leg.roots:
+                p = leg.call(tree, 'start')
+                assert p.returncode == 0, (name, p.stdout, p.stderr)
+                leg.compare(tree, leg.settle(tree), 'reopen-' + name)
+            leg.close()
+            record(event='reopen-PASS', version=name)
     record(event='PASS', steps=args.steps, trees=len(leg.roots), seed=args.seed, variant=args.variant)
 except Exception:
     record(event='FAIL', error=traceback.format_exc())
