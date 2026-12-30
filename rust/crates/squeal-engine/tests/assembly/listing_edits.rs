@@ -9,6 +9,9 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+#[path = "listing_edits/kept.rs"]
+mod kept;
+
 /// Notes every question. Holds back the walk of the file that `../hold` names.
 /// `../busy` is a runner that reads for what an edit reaches and can do nothing
 /// beside it.
@@ -105,6 +108,28 @@ impl Open {
         let old: Vec<_> = files.into_iter().map(|f| f.file.path).collect();
         assert_eq!(old, [test(13)]);
     }
+    /// How often the runner was asked for the walk of this test.
+    fn walks(&self, n: usize) -> usize {
+        let name = format!("\"{}\"", test(n));
+        let questions = read(&self.t, "questions");
+        let asked = questions.lines().filter(|l| l.starts_with("closure "));
+        asked.filter(|l| l.contains(&name)).count()
+    }
+    /// A new start on the same files has the same keys and runs the same tests.
+    fn ends_as_a_new_start(self, what: &str) {
+        let found = |e: &WorktreeEngine| -> Vec<_> {
+            let files = e.status().files.into_iter();
+            files.map(|f| (f.file.path, f.key, f.current)).collect()
+        };
+        let during = found(&self.e);
+        self.e.shutdown().unwrap();
+        let mut cold = WorktreeEngine::start(reg(&self.t, 99), self.seed.clone(), 0).unwrap();
+        let mut log = Log::default();
+        log.rest(&mut cold);
+        assert_eq!(during, found(&cold), "{what}");
+        assert_eq!(self.log.ran(), log.ran(), "{what}");
+        cold.shutdown().unwrap();
+    }
     /// Until the engine has seen the edit.
     fn edit(&mut self, name: &str) {
         let before = self.e.status().revision;
@@ -127,12 +152,8 @@ fn no_runner_is_asked_what_the_edits_during_a_listing_reach() {
         let questions = read(&o.t, "questions");
         assert!(!questions.contains("affected"), "{over}: {questions}");
         // Of the others none is walked again.
-        let walks = |n: usize| {
-            let name = format!("\"{}\"", test(n));
-            let asked = questions.lines().filter(|l| l.starts_with("closure "));
-            asked.filter(|l| l.contains(&name)).count()
-        };
-        assert!(walks(9) > 1 && walks(5) > 1 && walks(4) == 1, "{questions}");
+        let walks = [9, 5, 4].map(|n| o.walks(n));
+        assert!(walks[0] > 1 && walks[1] > 1 && walks[2] == 1, "{questions}");
         assert_eq!(o.log.ran(), names(&set([5, 6, 7])), "{over}");
         o.settled();
         o.e.shutdown().unwrap();
@@ -231,18 +252,7 @@ fn an_edit_during_a_listing_selects_what_a_new_start_selects() {
             o.edit("t05.mjs");
             o.go_on();
             o.log.rest(&mut o.e);
-            let found = |e: &WorktreeEngine| -> Vec<_> {
-                let files = e.status().files.into_iter();
-                files.map(|f| (f.file.path, f.key, f.current)).collect()
-            };
-            let during = found(&o.e);
-            o.e.shutdown().unwrap();
-            let mut cold = WorktreeEngine::start(reg(&o.t, 99), o.seed.clone(), 0).unwrap();
-            let mut log = Log::default();
-            log.rest(&mut cold);
-            assert_eq!(during, found(&cold), "{name} {over}");
-            assert_eq!(o.log.ran(), log.ran(), "{name} {over}");
-            cold.shutdown().unwrap();
+            o.ends_as_a_new_start(&format!("{name} {over}"));
         }
     }
 }

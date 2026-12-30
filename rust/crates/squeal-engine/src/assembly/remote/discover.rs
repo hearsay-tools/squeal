@@ -29,6 +29,8 @@ struct Progress {
     /// Not the published files, environment and machine once more.
     moved: bool,
     walks: Walks,
+    /// The scan's own (`Scan::at`).
+    at: scan::Moment,
 }
 
 /// What the lane has answered so far. An edit can end the scan at any call;
@@ -152,7 +154,8 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
-        known: Option<scan::Part>,
+        // Kept walks, and how many edits had come when the scan began.
+        (known, at): (Option<scan::Part>, scan::Moment),
         pick: Option<first::Pick>,
         // The part, and what the first part had of it.
         first: Option<(usize, Arc<first::Lanes>)>,
@@ -180,6 +183,7 @@ impl Discovery {
                 known,
                 ..Walks::default()
             },
+            at,
         }));
         // A superseding edit can discard the scan without retiring the host.
         // Don't keep walking its old inventory ahead of the replacement.
@@ -357,7 +361,8 @@ impl Discovery {
     /// The walks this call has answered or kept. Not for a native runner: its
     /// own proof goes with the whole answer.
     pub(in crate::assembly) fn walks(&self) -> Option<scan::Part> {
-        let mut walks = std::mem::take(&mut self.progress.lock().unwrap().walks);
+        let mut progress = self.progress.lock().unwrap();
+        let mut walks = std::mem::take(&mut progress.walks);
         if walks.projects.is_empty() {
             return walks.known;
         }
@@ -370,6 +375,7 @@ impl Discovery {
             walks.projects,
             walks.closures.into_iter().flatten().collect(),
             walks.known,
+            progress.at,
         ))
     }
 
@@ -531,6 +537,7 @@ mod tests {
                         known: None,
                         left_out,
                     },
+                    at: scan::Moment::default(),
                 })),
                 budget: Duration::from_secs(1),
             };
@@ -551,6 +558,7 @@ mod tests {
                 closures: vec![None, None],
                 ..Walks::default()
             },
+            at: scan::Moment::default(),
         }));
         let worker = Arc::downgrade(&progress).upgrade().unwrap();
         let (_tx, rx) = mpsc::channel();
