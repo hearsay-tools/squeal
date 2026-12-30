@@ -169,6 +169,25 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
         Ok(true)
     }
 
+    /// Only ENOENT proves absence. No directory links or nested repositories.
+    pub(crate) fn missing(&self, name: &str) -> bool {
+        let path = Path::new(name);
+        if validate(name.as_bytes()).is_err() {
+            return false;
+        }
+        match self.listed_parent(path.parent().unwrap(), false) {
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+            Ok(dir) => matches!(
+                statat(
+                    dir.as_ref().unwrap_or(&self.fd),
+                    path.file_name().unwrap(),
+                    AtFlags::SYMLINK_NOFOLLOW
+                ),
+                Err(Errno::NOENT)
+            ),
+        }
+    }
+
     fn linked(&self, dir: &Path) -> bool {
         let mut dirs = dir.ancestors().filter(|d| !d.as_os_str().is_empty());
         dirs.any(|d| {

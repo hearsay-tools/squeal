@@ -74,7 +74,7 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
-                let narrow = engine.pending_withdrawal();
+                let narrow = engine.pending_revocation();
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
                 // must be as it was, or the first listing is the look.
@@ -94,8 +94,9 @@ impl Journal {
                     let effect = if !revoke {
                         Effect::Unchanged
                     } else if verified
-                        && let Some(files) = &narrow
+                        && let Some((files, still_absent)) = &narrow
                         && inventory::stamp(tx)? == stamp
+                        && still_absent()
                     {
                         results::invalidate_files(tx, &id, files)?;
                         Effect::Files {

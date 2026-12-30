@@ -26,6 +26,7 @@ impl WorktreeEngine {
         batch: &PendingPass,
         index: &Index,
         impact: &Impact,
+        missing: &mut Vec<String>,
     ) -> Option<Vec<TestFileRef>> {
         use crate::revision::Content;
         let pass = &batch.pass;
@@ -76,10 +77,31 @@ impl WorktreeEngine {
             }
             found = true;
         }
+        let absent = |id, name: &str| {
+            let new = stage
+                .updates()
+                .iter()
+                .any(|u| u.path == id && u.record.is_none());
+            if !new
+                || !index.unclaimed(&self.ledger, id)
+                || self.ledger.record(id).is_some()
+                || !files
+                    .iter()
+                    .any(|f| self.keying.observed_path(&self.ledger, f, id))
+            {
+                return false;
+            }
+            // Bound the final look under the writer lock.
+            if missing.len() >= 256 {
+                return false;
+            }
+            missing.push(name.to_owned());
+            true
+        };
         if !found
             || self.settings_moved()
             || !index.installs_match(self.reg.env.root()).ok()?
-            || !self.shared_stands(index, pass).ok()?
+            || !self.shared_stands(index, pass, absent).ok()?
         {
             return None;
         }
