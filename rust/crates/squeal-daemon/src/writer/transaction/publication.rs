@@ -24,9 +24,11 @@ fn publish(db: &mut Connection, fence: &Fence) {
     let mut added = Additions::default();
     let (growth, _) = delta.merge_projects(&tx, &mut added).unwrap();
     let step = added.step(growth).unwrap();
-    tx.execute_batch("INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at)
-        VALUES (1,'key','pass',0,'w',1,0,'r',1,1);
-        INSERT INTO meta VALUES ('notes.w','[\"not committed\"]');").unwrap();
+    tx.execute_batch(
+        r#"INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at)
+            VALUES (1,'key','pass',0,'w',1,0,'r',1,1);
+           INSERT INTO meta VALUES ('notes.w','[{"at":1,"revision":1,"text":"not committed"}]');"#,
+    ).unwrap();
     let effect = Effect::Worktree.and_taken(vec![], Some(step));
     let err = fence
         .commit(&tx, version, Some(prior.clone()), &"w".into(), effect)
