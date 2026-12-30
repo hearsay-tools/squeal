@@ -179,6 +179,17 @@ impl WorktreeEngine {
 
     /// After `begin_scan`: whether that scan is about an edit's own tests.
     pub(super) fn begin_first(&mut self) {
+        self.pick_first();
+        if self.first.left_out && self.scan.pick.is_none() {
+            // An edit may have interrupted a first part and made another
+            // impossible (e.g. more tests than a tier). Its cached lists are
+            // subsets. Restore the edits, but ask for the whole lists anew.
+            self.restore_first();
+            self.scan.cache.clear();
+        }
+    }
+
+    fn pick_first(&mut self) {
         let due = std::mem::take(&mut self.first.due);
         let waiting = self.first.after_cut.take();
         let unlisted =
