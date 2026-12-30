@@ -22,6 +22,10 @@ impl Inventory {
         files
     }
 
+    pub(crate) fn listed(&self) -> impl Iterator<Item = &TestFileRef> {
+        self.files.keys()
+    }
+
     /// Store lists and walks from file `from` on, ahead of `replace_tracked`.
     /// It returns the file to go on from. No key names these rows yet. Nobody
     /// is the producer of the lists, so no reader trusts them, and a peer can

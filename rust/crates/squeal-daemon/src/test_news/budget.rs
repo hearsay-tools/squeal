@@ -186,12 +186,16 @@ impl Feed {
             text: before - limit.remaining(),
         })
     }
+    /// `revision`: of the last whole list. A first part after it gave its own
+    /// rows a newer one, which this row then has already (032-1235).
     pub fn replay(&self, b: &mut Budget, revision: Option<i64>) -> Result<()> {
         b.budget.begin_row()?;
         b.charge(self.text)?;
         if let Some(rev) = revision {
             let end = self.bytes.len() - 8;
             debug_assert_eq!(self.bytes[end - 1], b'I');
+            let own = i64::from_le_bytes(self.bytes[end..].try_into().unwrap());
+            let rev = rev.max(own);
             b.hash.update(&self.bytes[..end]);
             b.hash.update(rev.to_le_bytes());
         } else {
