@@ -4,20 +4,20 @@ impl Runner {
     pub fn prepare(
         &mut self,
         project: &str,
-        policy: Option<&squeal_json::Object>,
+        gate: Option<(&squeal_json::Object, usize)>,
         reports: &mut Vec<Value>,
     ) -> bool {
         if let Some(ok) = self.prepared {
             return ok;
         }
-        let ok = self.prepare_once(project, policy, reports);
+        let ok = self.prepare_once(project, gate, reports);
         self.prepared = Some(ok);
         ok
     }
     fn prepare_once(
-        &self,
+        &mut self,
         project: &str,
-        policy: Option<&squeal_json::Object>,
+        gate: Option<(&squeal_json::Object, usize)>,
         reports: &mut Vec<Value>,
     ) -> bool {
         if self.name != "node-test" || self.container {
@@ -27,8 +27,8 @@ impl Runner {
         let Some(current) = list(&self.policy["nodeTest"]).iter().find(|p| entry(p)) else {
             return false;
         };
-        let base = policy
-            .and_then(|p| p.get("nodeTest"))
+        let base = gate
+            .and_then(|(p, _)| p.get("nodeTest"))
             .unwrap_or(&self.policy["nodeTest"]);
         let declared = list(base)
             .iter()
@@ -49,13 +49,24 @@ impl Runner {
         let outcome = if declared.is_none() {
             "not-at-base"
         } else {
+            if gate.is_some() {
+                eprintln!(
+                    "squeal code: node:test entry {}: prepare: {}",
+                    squeal_json::to_string(&current["name"]),
+                    args.join(" ")
+                );
+            }
             let mut cmd = std::process::Command::new(&args[0]);
             cmd.env_clear()
                 .envs(&self.vars)
                 .args(&args[1..])
                 .current_dir(self.root.join(current["cwd"].as_str().unwrap_or(".")))
                 .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null());
+                .stdout(if gate.is_some() {
+                    std::process::Stdio::from(std::io::stderr())
+                } else {
+                    std::process::Stdio::null()
+                });
             if let Some(o) = current["env"].as_object() {
                 for (k, v) in o.iter() {
                     if let Some(value) = v.as_str() {
@@ -72,6 +83,24 @@ impl Runner {
                 Err(_) => "failed",
             }
         };
+        if let Some((_, n)) = gate
+            && outcome == "timed-out"
+        {
+            self.prepare_budget = until == self.end;
+            let limit = if self.prepare_budget {
+                format!("the budget (after {:.1} s)", start.elapsed().as_secs_f64())
+            } else {
+                format!(
+                    "its timeoutSeconds, {}",
+                    squeal_json::to_string(&prepare["timeoutSeconds"])
+                )
+            };
+            let files = if n == 1 { "file does" } else { "files do" };
+            eprintln!(
+                "squeal code: node:test entry {}: prepare did not finish within {limit}: its {n} selected test {files} not run",
+                squeal_json::to_string(&current["name"])
+            );
+        }
         reports.push(object!{"project"=>project,"command"=>args,"outcome"=>outcome,"exit"=>exit.map(i64::from),"durationMs"=>declared.is_some().then(||start.elapsed().as_millis() as i64),"notRun"=>Vec::<String>::new()});
         outcome == "passed"
     }
