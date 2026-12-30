@@ -142,6 +142,11 @@ impl LintProvider for OxlintProvider {
         }
         Ok(self.report(&ready, results, run.held))
     }
+    fn starts_anew(&self) -> Option<Duration> {
+        // With code of the project the parts stay as they were (032-1209).
+        let native = self.ready.as_ref().is_some_and(|r| r.configs.native);
+        native.then_some(self.options.guard)
+    }
     fn close(&mut self) {
         self.ready = None;
         self.cache.store = None;
