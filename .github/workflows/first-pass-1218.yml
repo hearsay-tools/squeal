@@ -1,0 +1,93 @@
+name: First pass 1218 (branch only)
+on:
+  push:
+    branches: ["probe/first-pass-1218*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  BASE: d586f9388de660b85e16a24ea261fe8653981b37
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [red, green, clippy, daemon, hooks, measure]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        if: matrix.part != 'measure'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Run
+        shell: bash
+        working-directory: rust
+        env: { PART: "${{ matrix.part }}" }
+        run: |
+          SRC=crates/squeal-code-pass/src
+          case "$PART" in
+            red)
+              git checkout -q $BASE -- $SRC
+              cargo test --locked -p squeal-code-pass --test code_pass restart || echo "UNIT RED"
+              cargo test --locked -p squeal-daemon --test store_and_engine -- registration::analysis::restart::a_start --ignored || echo "DAEMON RED"
+              ;;
+            green)
+              cargo test --locked -p squeal-code-pass
+              cargo test --locked -p squeal-daemon --lib analysis
+              ;;
+            clippy)
+              cargo fmt --check || true
+              cargo clippy --locked -p squeal-code-pass -p squeal-daemon --all-targets -- -D warnings
+              ;;
+            daemon)
+              cargo test --locked -p squeal-daemon --test store_and_engine -- registration::analysis:: registration::coverage:: registration::other_runners:: --skip measure_probe --ignored --test-threads=2
+              ;;
+            hooks)
+              cargo build --locked -p squeal-cli
+              cargo test --locked -p squeal-daemon --test store_and_engine -- hook_read:: hook_view:: registration::later --include-ignored --test-threads=2
+              SQUEAL_BIN="$PWD/target/debug/squeal" cargo test --locked -p squeal-daemon --features dev-harness --test hook_process -- native::analysis --ignored --test-threads=1
+              ;;
+            measure)
+              export CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+              mkdir -p $RUNNER_TEMP/corpus $RUNNER_TEMP/bin
+              git -C .. archive $BASE src test bench evals scripts plugins | tar x -C $RUNNER_TEMP/corpus
+              find $RUNNER_TEMP/corpus -type l -delete
+              export CORPUS=$RUNNER_TEMP/corpus
+              build() {
+                cargo test --locked -p squeal-daemon --test store_and_engine --no-run --message-format=json \
+                  | jq -r 'select(.executable and .target.name=="store_and_engine").executable' | tail -1 | xargs -I{} cp {} $RUNNER_TEMP/bin/$1
+              }
+              build head
+              git checkout -q $BASE -- $SRC && find $SRC -name '*.rs' -exec touch {} +
+              build base
+              cmp $RUNNER_TEMP/bin/head $RUNNER_TEMP/bin/base && exit 1
+              cd crates/squeal-daemon
+              for i in 1 2 3 4; do
+                order="base head"; [ $((i % 2)) = 0 ] && order="head base"
+                for s in $order; do
+                  SIDE=$s $RUNNER_TEMP/bin/$s registration::analysis::restart::measure_probe --exact --ignored --nocapture 2>&1 | grep -E 'RESULT|lock held|panicked|test result'
+                done
+              done
+              ;;
+          esac
