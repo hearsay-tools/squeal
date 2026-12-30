@@ -311,12 +311,11 @@ impl<'a> Report<'a> {
                     && id.is_none_or(|id| !s.inputs.contains(&id))
             })
             .collect();
-        let (cause, reason, paths) = if let (true, true, Some(what), Some(row)) =
-            (changed.is_empty(), unread.is_empty(), head, row)
+        let (cause, reason, paths) = if let (true, true, Some((what, looks))) =
+            (changed.is_empty(), unread.is_empty(), head.clone())
         {
-            let looks = row["gitLook"]["looks"].as_array().into_iter().flatten();
-            let looks = looks.filter_map(|look| look.as_str().map(str::to_owned));
-            (RestCause::NewReads, what, looks.collect())
+            let looks = looks.into_iter().map(str::to_owned).collect();
+            (RestCause::NewReads, what, looks)
         } else if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
             let left = s.left.values();
             let left = left.map(|own| own.top.to_string_lossy().into_owned());

@@ -39,7 +39,9 @@
 // row 016-22). Its file reads are no import, so they stay `f` alone. `g` holds the
 // worktree's `.git` when more than its presence or kind was asked for: its key says
 // no more (032-787). A name below `.git` counts, and so does a link to it. `k` names the
-// first such looks, `h` holds what `HEAD` said then (032-1021). `n` holds
+// first such looks, `h` holds what `HEAD` said then (032-1021), `c` the hash of the
+// `config` for a look at it, `e` what the ref file of the branch said. `u` names the first
+// looks at anything else in the folder `.git`, which no key can hold. `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
 // this process got from `randomUUID` (032-784). `a` holds a name that was not there when
 // Node looked for it, and is in `f` only if another read asked for it too. Not only at
@@ -58,6 +60,7 @@
 "use strict";
 const { parse, stringify } = JSON;
 const { now } = Date;
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const module_ = require("node:module");
@@ -73,9 +76,11 @@ const SHARED = "squeal.observe.settings";
 const SELF = __filename;
 /** The looks into `.git` that a test file's lines name. */
 const LOOKS = 3;
+/** Tools ask for them beside `config`, and a plain repository has none: that is part of its hash. */
+const NOT_PLAIN = ["commondir", "config.worktree", "reftable/tables.list"];
 /** Squeal's own runtimes, beside this file's folder. */
 const OWN = path.dirname(__dirname) + path.sep;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "k", "h", "n", "a", "o", "v", "x"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "k", "h", "c", "e", "u", "n", "a", "o", "v", "x"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -187,7 +192,7 @@ function install(settings) {
   };
 
   /** The call that a wrapper is about to record. */
-  const calls = { name: "import" };
+  const calls = { name: "import", kind: "m" };
   const branched = new Set();
   const flush = () => {
     scheduled = false;
@@ -221,6 +226,9 @@ function install(settings) {
         g: new Set(),
         k: new Set(),
         h: new Set(),
+        c: new Set(),
+        e: new Set(),
+        u: new Set(),
         n: new Set(),
         a: new Set(),
         o: new Set(),
@@ -251,6 +259,20 @@ function install(settings) {
     return true;
   };
 
+  const isThere = (abs) => {
+    try {
+      return statSync(abs, { throwIfNoEntry: false });
+    } catch {
+      return undefined;
+    }
+  };
+  const textOf = (abs) => {
+    try {
+      return readFileSync(abs, "utf8").trim();
+    } catch {
+      return "none";
+    }
+  };
   /** What the worktree's `HEAD` says now, `none` where there is none to read. */
   const headNow = () => {
     let dir = gitEntry;
@@ -259,26 +281,57 @@ function install(settings) {
     } catch {
       // a folder
     }
+    return textOf(path.join(dir, "HEAD"));
+  };
+  /** The hash of `.git/config`, `none` without one, `other` in a repository that is not plain. */
+  const configNow = () => {
+    if (NOT_PLAIN.some((name) => isThere(gitDir + name))) return "other";
     try {
-      return readFileSync(path.join(dir, "HEAD"), "utf8").trim();
+      return createHash("sha1")
+        .update(readFileSync(`${gitDir}config`))
+        .digest("hex");
     } catch {
       return "none";
     }
   };
   /**
+   * What a key can hold of this look: `h` what `HEAD` says, `c` also the `config`, `e` also the
+   * ref file of the branch. Null: nothing, as for a listing, a write or any other name.
+   */
+  const heldBy = (abs) => {
+    // Nothing is below a file, and the key has its text.
+    if (!isThere(gitEntry)?.isDirectory()) return "h";
+    if (!"fs".includes(calls.kind) || calls.name.startsWith("cp")) return null;
+    const name = abs === gitEntry ? "HEAD" : abs.slice(gitDir.length).split(path.sep).join("/");
+    if (name === "HEAD") return "h";
+    if (name === "config" || (NOT_PLAIN.includes(name) && !isThere(abs))) return "c";
+    return name.startsWith("refs/heads/") && headNow() === `ref: ${name}` ? "e" : null;
+  };
+  /**
    * The current file used more of `.git` than its kind: `abs`, which is it or below it. The
    * first few say what the call was, for the text that tells why no result was saved.
    */
-  const usesGit = (abs) => {
+  const usesGit = (abs, held = heldBy(abs)) => {
     const file = current();
     if (typeof file !== "string") return;
     add(file, "g", gitEntry);
-    const looks = [...seen.get(file).k];
+    const { k, u } = seen.get(file);
     const name = ` ${path.relative(top, abs).split(path.sep).join("/")}`;
     // Node calls `openSync` in its own `readFileSync`: name a path once.
-    if (looks.length >= LOOKS || looks.some((look) => look.endsWith(name))) return;
+    const has = (looks) => [...looks].some((look) => look.endsWith(name));
+    if (held === null && u.size < LOOKS && !has(u)) add(file, "u", calls.name + name);
+    if (has(k) || (held === null && k.size >= LOOKS)) return;
     add(file, "k", calls.name + name);
     add(file, "h", headNow());
+    if (held === "c") add(file, "c", configNow());
+    if (held === "e") add(file, "e", textOf(abs));
+  };
+
+  /** The same for what a link leads to. Later looks through it go unseen, so no key holds the folder. */
+  const linksToGit = (target) => {
+    if (!`${target}${path.sep}`.startsWith(gitDir)) return;
+    if (target === gitEntry && isThere(target)?.isDirectory()) usesGit(target, null);
+    else usesGit(target);
   };
 
   const randomPart = watchRandom(current);
@@ -309,7 +362,7 @@ function install(settings) {
         target = path.join(top, target.slice(realRoot.length));
       }
       // Asked through a link too: a later read through it adds nothing new and would go unseen.
-      if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit(target);
+      if (target !== abs) linksToGit(target);
       if (target !== abs && kept(target)) {
         for (const kind of added) add(file, kind, target);
       }
@@ -410,7 +463,7 @@ function install(settings) {
 
   /** A module load or the entry point: in a process the test file started, `d` too. */
   const load = (p, real = false) => {
-    calls.name = "import";
+    Object.assign(calls, { name: "import", kind: "m" });
     recordKinds(settings.started ? ["f", "m", "d"] : ["f", "m"], p, real);
   };
 

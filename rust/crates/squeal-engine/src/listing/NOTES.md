@@ -296,34 +296,56 @@ folder, missing. `gitKind: true` in the report says that the test asked for no
 more: it only looked if `.git` is there and of which kind (stat, lstat, access,
 exists), or listed the root.
 
-A test that looked into it (it listed `.git`, opened it, resolved it, or named
-something below it) has `gitLook` in the report: the first looks, and what
-`HEAD` said at each. It gets one more input, `.git/HEAD` (`ClosurePath::Head`):
-the text of `HEAD`, with the text of the `.git` file of a linked worktree. So:
+A test that asked for `.git` and looked into it has `gitLook` in the report. Three
+things in there can be inputs, each only of a test that asked for them:
 
-- Its pass holds for the branch that was checked out. A checkout runs it again;
-  a commit, a new ref or `git status` does not. With a detached `HEAD` the
-  commit is the text.
-- Two worktrees never share its pass, also not when both are detached at one
+- `.git/HEAD` (`ClosurePath::Head`): what `HEAD` says, with the text of the
+  `.git` file of a linked worktree. Every such test has it.
+- `.git/config` (`Config`): its hash, and that `commondir`, `config.worktree` and
+  `reftable/tables.list` are absent, which tools ask for beside it.
+- `.git/HEAD^{commit}` (`Commit`, a name that no file has): the ref file of the
+  branch in `HEAD`.
+
+Any other look in the folder is one that no key holds: a list of it, another
+name, a write, a copy, a command with a name in `.git` as an argument. Then the
+run proves nothing, and the text names the look (`unheld`). A key by the branch
+alone kept a pass after `git pack-refs` had made a new name in the folder. In a
+linked worktree `.git` is a file, nothing is below it, and the key has its text.
+So:
+
+- A checkout runs all of them again, `git config` only who read the settings, a
+  commit only who read the ref file. A new ref or `git status` runs none. With a
+  detached `HEAD` the commit is its text.
+- Two worktrees never share such a pass, also not when both are detached at one
   commit: the text of the `.git` file is different.
-- The first run teaches the name, as with every new input. The second is saved.
-- `HEAD` must have stood still. Here its times and inode, and those of the
-  `.git` file, are the same from the launch to the judgement (`unmoved::Git`).
-  On a machine the report says what `HEAD` said there. Another branch, no
-  repository, or two texts in one run: refused, and the text says which.
+- The first run teaches the names, as with every new input. The second is saved.
+- All of it must have stood still. Here the times and inodes of those files are
+  the same from the launch to the judgement (`unmoved::Git`). On a machine the
+  report says what they said there. Another branch or commit, no repository, or
+  two texts in one run: refused, and the text says which.
+- The settings on a machine are never ours: they can hold a password. They are
+  what `git init` writes (`MACHINE_CONFIG`), or the run is refused. So a test
+  that reads `.git/config` gets that text there, and its pass is about that text:
+  no remote, no branch. A test that asserts something about remotes has to run
+  here. The key cannot say which of the two it was, since it is made before the
+  place is known.
 
-`HEAD` is not watched. The daemon compares it with the key when a hook asks and
-at each reconciliation.
+None of them is watched. The daemon compares them with the key when a hook asks
+and at each reconciliation.
 
 A `.git` that a test asked for below the root is an absent name like any other.
 When it appears, also as a folder, the key moves (`Root::repository`). For the
 folder a report with neither field is refused, also one of an older recorder.
-Known limits, all as in the stable:
+Known limits:
 
-- Of what is in `.git` only `HEAD` is an input. A test that reads the commit, a
-  list of branches, the index or the config keeps its pass when that changes.
-- `.git/HEAD` of a repository with the reftable format always says the same.
-- A process such as `git rev-parse` is not seen.
+- A test that asks only for names below `.git`, and never for `.git` itself, is
+  saved, and its key says nothing of what it read there: the report has no
+  `gitLook`. That was always so. To refuse it would make a test that is saved
+  today run again and again.
+- `.git/HEAD` of a repository with the reftable format always says the same. A test
+  that finds its `tables.list` is refused.
+- A process such as `git rev-parse` is not seen: only the names in its arguments
+  are.
 - `.git` is a file in a linked worktree and a folder on a machine, under one
   key. A test that asserts which of the two it is fails there, and is saved so.
 - A pass that was saved without `.git/HEAD` (by the stable, by a beta before,

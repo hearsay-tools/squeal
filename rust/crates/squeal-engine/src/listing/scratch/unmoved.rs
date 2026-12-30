@@ -44,46 +44,90 @@ impl Stamp {
     }
 }
 
-/// Why a `HEAD` that says what the key says did so all the time (032-1021).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Files that must not change while a run lasts, each if there is one. None: one
+/// did, or had right before.
+type Still = Option<Vec<Option<Stamp>>>;
+
+/// Why the repository said the same all the time (032-1021).
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Git {
     /// The run is on a machine. Squeal writes no repository there meanwhile
     /// (`GitLease`), and the run tells what it found.
     There,
-    /// The file `.git` of a linked worktree, and the file `HEAD`, each if there
-    /// is one.
-    Here([Option<Stamp>; 2]),
+    /// For `HEAD`: that file, and the file `.git` of a linked worktree. For the
+    /// settings: `config`, and the files that a plain repository has not. For
+    /// the commit: the ref file of the branch.
+    Here([Still; 3]),
 }
 
 impl Git {
     fn look(root: &Path) -> io::Result<Self> {
-        let of = |path: &Path| match fs::lstat(path) {
-            Ok(s) => Ok(Some(s)),
-            Err(rustix::io::Errno::NOENT) => Ok(None),
+        let stamp = |path: &Path| match fs::lstat(path) {
+            Ok(s) => Ok(Some(Stamp::new(&s))),
+            Err(rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR) => Ok(None),
             Err(e) => Err(e),
         };
-        let file = |s: &fs::Stat| fs::FileType::from_raw_mode(s.st_mode).is_file();
-        let pointer = of(&root.join(".git"))?.filter(file);
-        let head = match squeal_store::layout::git_dir_of(root)? {
-            Some(dir) => of(&dir.join("HEAD"))?,
-            None => None,
+        let dir = squeal_store::layout::git_dir_of(root)?;
+        let all = |names: &[&str]| -> Still {
+            let dir = dir.as_ref()?;
+            let stamps = names.iter().map(|name| stamp(&dir.join(name)));
+            stamps.collect::<Result<_, _>>().ok()
         };
-        Ok(Self::Here(
-            [pointer, head].map(|s| s.map(|s| Stamp::new(&s))),
-        ))
+        // A folder changes with each file that git makes in it.
+        let entry = root.join(".git");
+        let pointer = if entry.is_dir() { None } else { stamp(&entry)? };
+        let mut head = all(&["HEAD"]).unwrap_or_default();
+        head.push(pointer);
+        let text = dir
+            .as_ref()
+            .map(|dir| std::fs::read_to_string(dir.join("HEAD")));
+        let text = text.and_then(Result::ok).unwrap_or_default();
+        let branch = text.trim().strip_prefix("ref: ");
+        Ok(Self::Here([
+            Some(head),
+            all(&[
+                "config",
+                "commondir",
+                "config.worktree",
+                "reftable/tables.list",
+            ]),
+            branch.and_then(|name| all(&[name])),
+        ]))
     }
 
     /// At launch, as `Stamp::settled`.
     pub(super) fn settled(root: &Path) -> Option<Self> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        let git = Self::look(root).ok()?;
-        let Self::Here(stamps) = git else { return None };
-        let mut stamps = stamps.into_iter().flatten();
-        stamps.all(|s| s.proof(now).is_some()).then_some(git)
+        let Self::Here(parts) = Self::look(root).ok()? else {
+            return None;
+        };
+        let old = |s: &Stamp| s.proof(now).is_some();
+        Some(Self::Here(parts.map(|still| {
+            still.filter(|stamps| stamps.iter().flatten().all(old))
+        })))
     }
 
-    fn stands(&self, root: &Path) -> bool {
-        *self == Self::There || Self::look(root).is_ok_and(|now| now == *self)
+    /// What is still so.
+    fn settle(self, root: &Path) -> Option<Self> {
+        let Self::Here(parts) = self else {
+            return Some(self);
+        };
+        let Self::Here(now) = Self::look(root).ok()? else {
+            return None;
+        };
+        let mut now = now.into_iter();
+        Some(Self::Here(parts.map(|was| {
+            let same = now.next().is_some_and(|now| now == was);
+            was.filter(|_| same)
+        })))
+    }
+
+    /// `HEAD`, the settings, the commit.
+    pub fn still(&self) -> [bool; 3] {
+        match self {
+            Self::There => [true; 3],
+            Self::Here(parts) => parts.each_ref().map(Option::is_some),
+        }
     }
 }
 
@@ -103,7 +147,7 @@ pub(crate) struct Unmoved {
 impl Unmoved {
     /// When the run is judged. An error is no proof.
     pub fn settle(&mut self, root: &Path) {
-        self.git = self.git.filter(|git| git.stands(root));
+        self.git = self.git.take().and_then(|git| git.settle(root));
         if self.folders.is_empty() && self.absent.is_empty() {
             return;
         }
