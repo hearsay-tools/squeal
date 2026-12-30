@@ -1,0 +1,144 @@
+//! 032-1173. The bytes a test replaces are not evidence for its own run
+//! when the runtime rule applies. A runner import is always evidence.
+use super::{nested_repository::git, repo::Repo};
+use std::fs;
+
+const WRITE: &str =
+    "fs.writeFileSync('data.json',JSON.stringify(Date.now()));fs.readFileSync('data.json');";
+const RUN: &[&str] = &["run", "browser", "a.test.mjs", "--wait", "15000"];
+
+fn repo(path: &str, creates: bool, body: &str, node: bool) -> Repo {
+    let r = Repo::new();
+    let (from, runner, project, more) = if node {
+        (
+            "node:test",
+            "nodeTest",
+            "app",
+            r#""nodeTest":[{"name":"app","include":["*.test.mjs"]}],"#,
+        )
+    } else {
+        r.only_vitest("maxWorkers:2", "");
+        ("vitest", "vitest", "", "")
+    };
+    r.put(
+        "squeal.config.json",
+        &format!(
+            r#"{{{more}
+        "baseline":{{"onStart":"lookup-only"}}, "coverage":{{"enabled":false}},
+        "complexity":{{"enabled":false}}, "observe":{{"runtimeInputs":true}},
+        "checks":[{{"name":"browser","runner":"{runner}","at":"manual"}}],
+        "runtimeFiles":[{{"project":"{project}","tests":["**/a.test.mjs"],
+          "paths":["{path}"],"createdByRun":{creates}}}]}}"#
+        ),
+    );
+    r.put("dep.mjs", "export const value = true;");
+    r.put("a.test.mjs", &format!("import {{test}} from '{from}'; import fs from 'node:fs'; import {{value}} from './dep.mjs'; test('works',()=>{{fs.appendFileSync('../runs','x'); if(!value)throw Error('wrong'); {body}}});"));
+    if !creates {
+        r.put("data.json", "0");
+    }
+    git(&r, &r.root, &["add", "."]);
+    git(&r, &r.root, &["commit", "-qm", "fixture"]);
+    r
+}
+fn runs(r: &Repo) -> usize {
+    fs::read(r.root.join("../runs")).unwrap().len()
+}
+#[track_caller]
+fn full(r: &Repo, line: &str) {
+    let text = r.cli(&["status", "--full"], 0);
+    assert!(text.contains(line), "{text}");
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn rewrite_and_an_external_edit_ignore_only_the_bytes() {
+    let r = repo("data.json", false, WRITE, false);
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
+    r.put("data.json", "7");
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
+    full(
+        &r,
+        "Runtime file: data.json (observed bytes excluded by policy) [:a.test.mjs]",
+    );
+    fs::remove_file(r.root.join("data.json")).unwrap();
+    // The run at the missing key brings it back. The previous pass applies again.
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 2);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn conflict_keeps_the_import_and_its_bytes() {
+    let r = repo("dep.mjs", true, "", false);
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
+    full(
+        &r,
+        "Runtime file conflict: dep.mjs (runner import, snapshot or unresolved candidate) [:a.test.mjs]",
+    );
+    r.put("dep.mjs", "export const value = false;");
+    r.cli(RUN, 1);
+    assert_eq!(runs(&r), 2);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn missing_at_first_and_made_by_the_run() {
+    let r = repo("data.json", true, WRITE, false);
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn still_missing_at_the_end() {
+    let r = repo("data.json", true, "", false);
+    r.cli(RUN, 3);
+    assert_eq!(runs(&r), 1);
+    full(
+        &r,
+        "runtime files declared createdByRun were missing or not regular files when the run ended (data.json)",
+    );
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn an_ordinary_read_is_still_unproven() {
+    let r = repo("other.json", false, WRITE, false);
+    r.cli(RUN, 3);
+    assert_eq!(runs(&r), 3);
+    full(&r, "inputs changed during 3 runs in a row");
+}
+
+#[test]
+fn node_test_rewrite() {
+    let r = repo("data.json", false, WRITE, true);
+    r.cli(RUN, 0);
+    assert_eq!(runs(&r), 1);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_rule_in_one_project_does_not_cover_the_other() {
+    let r = repo("data.json", false, WRITE, false);
+    r.put("vitest.config.mjs", "export default {test:{projects:['left','right'].map(name=>({test:{name,include:['*.test.mjs']}}))}};");
+    let config = fs::read_to_string(r.root.join("squeal.config.json")).unwrap();
+    r.put(
+        "squeal.config.json",
+        &config.replace(r#""project":"""#, r#""project":"left""#),
+    );
+    r.cli(RUN, 3);
+    let status = r.json(&["status", "--json"], 0);
+    let rows = status["files"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(
+            row["current"].as_bool(),
+            Some(row["project"] == "left"),
+            "{row:?}"
+        );
+    }
+    assert_eq!(runs(&r), 4);
+}
