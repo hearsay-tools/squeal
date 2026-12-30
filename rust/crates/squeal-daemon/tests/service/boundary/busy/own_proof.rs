@@ -159,6 +159,17 @@ fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
     assert_eq!(rows.unwrap(), 0);
 }
 
+/// The list after the next edit names the fixed file too and leaves its row
+/// alone, so that row has an older revision than the list (032-1233).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_is_told_whose_row_a_later_list_left() {
+    let b = bed();
+    left(&b.f, "x.test.mjs");
+    let text = b.fix();
+    assert!(text.contains("FAIL -> PASS"), "{text}");
+}
+
 /// The engine has not read any of these changes.
 #[test]
 #[ignore = "requires paired Node executables"]

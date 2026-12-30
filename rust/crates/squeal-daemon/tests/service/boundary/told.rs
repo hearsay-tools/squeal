@@ -318,3 +318,18 @@ fn unmarked(f: &Fixture) {
     let done = writer.submit(job).unwrap().wait_until(end());
     assert!(matches!(done, writer::Completion::Committed(1)));
 }
+
+/// The row has an older revision than the read (032-1233).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_result_is_told_whose_row_a_later_list_left() {
+    let (f, t) = start(peer_config());
+    t.edit(&f, A, "broken", "fail");
+    super::left(&f, A);
+    told(t.batch(&f), FAILED, ENTRY_A);
+    t.silent(&f);
+    t.edit(&f, A, "repaired", "pass");
+    super::left(&f, A);
+    told(t.batch(&f), FIXED, ENTRY_A);
+    t.silent(&f);
+}
