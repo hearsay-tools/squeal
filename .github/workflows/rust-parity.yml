@@ -336,8 +336,7 @@ jobs:
             set -e
             cat "$TMPDIR/$test.log"
             test "$code" -eq 101
-            rg 'test result: FAILED\. 0 passed; 1 failed;' "$TMPDIR/$test.log"
-            rg -F "$message" "$TMPDIR/$test.log"
+            python3 -c 'import sys; s=open(sys.argv[1]).read(); assert "test result: FAILED. 0 passed; 1 failed;" in s, s; assert sys.argv[2] in s, s' "$TMPDIR/$test.log" "$message"
           }
           red --lib review1176_late_note_and_an_accepted_recovery 'duplicate recovery'
           red --lib review1176_no_op_and_reader_batches_do_not_claim_the_next_edit 'no-op claimed later edit'
@@ -354,7 +353,7 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/1176-green-tmp"
           mkdir -p "$TMPDIR"
           cargo fmt --all -- --check
-          cargo test --locked -j 2 -p squeal-daemon --features dev-harness --lib -- review1176_ service::driver::fast::live::readers:: service::driver::boundary::late hook_read::quiet:: --include-ignored --test-threads=1
+          cargo test --locked -j 2 -p squeal-daemon --features dev-harness --lib -- review1176_ service::faults::hooks_test::driver::fast::live::readers:: service::faults::hooks_test::driver::boundary::live::late:: hook_read::quiet:: --include-ignored --test-threads=1
           cargo test --locked -j 2 -p squeal-daemon --features dev-harness --test hooks_and_settlement --test store_and_engine -- --test-threads=1
           PATH="${SQUEAL_NODE%/*}:$PATH" pnpm --dir .. exec vitest run test/harness/work-per-call.test.ts
       - name: Require review 1176 behavior proofs
