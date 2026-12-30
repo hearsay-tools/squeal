@@ -1,0 +1,56 @@
+{
+  "side": "stable",
+  "cases": {
+    "foreign": {
+      "ids": [
+        792
+      ],
+      "uid": 1001,
+      "before": {
+        "mode": 448,
+        "uid": 0,
+        "ino": 5027567,
+        "names": "EACCES"
+      },
+      "start": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon spawned for $FIXTURE/temp-foreign/work\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+        "stderr": "(node:8545) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "run": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Checkpoint 00570b84-1144-4e96-a8a6-0e239ab3a2a1 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 00570b84-1144-4e96-a8a6-0e239ab3a2a1 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+        "stderr": "(node:8567) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "status": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\n\nWorktree: $FIXTURE/temp-foreign/work (HEAD 3667813, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 2 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T06:01:07.867Z: temp directory $TMPDIR/squeal-1001 is owned by uid 0, not 1001; refusing to use it; using $TMPDIR/squeal-1001-6dc07ce9f39acaef-XjNvh0 instead\n  2026-12-30T06:01:08.523Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n",
+        "stderr": "(node:8651) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "marker": {
+        "temp": "$TMPDIR/squeal-1001-6dc07ce9f39acaef-XjNvh0",
+        "made": "$TMPDIR/squeal-1001-6dc07ce9f39acaef-XjNvh0/x-yjHXOg",
+        "mode": 448,
+        "uid": 1001,
+        "actualUid": 1001,
+        "cwd": "$FIXTURE/temp-foreign/work"
+      },
+      "stop": {
+        "code": 0,
+        "signal": null,
+        "stdout": "Squeal daemon stopped for $FIXTURE/temp-foreign/work; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+        "stderr": "(node:8659) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n"
+      },
+      "tempExistsAfter": false,
+      "after": {
+        "mode": 448,
+        "uid": 0,
+        "ino": 5027567,
+        "names": "EACCES"
+      }
+    }
+  }
+}

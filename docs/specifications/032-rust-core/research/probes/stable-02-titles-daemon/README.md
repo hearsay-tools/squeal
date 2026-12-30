@@ -127,3 +127,115 @@ to retire public diagnostics. A negative safety title may be preserved by omissi
 of an entire feature; its rationale explicitly limits that claim and keeps the
 positive feature titles missing. No test result or full-suite pass is inferred
 from source review. No source-only candidate is a proven release blocker.
+
+## Round2: ordinary-use safety probes
+
+The second round uses the same pinned inputs above. Its temporary matrix was
+inside `.github/workflows/rust.yml` on `probe/s5r2-6524.181`. Only research files
+are in the final branch. These are paired Linux observations, not a full-suite
+or macOS result. Squeal stayed stopped in the investigator's worktree.
+
+| Run | Probe commit | Evidence and invalid cells |
+|---|---|---|
+| [52689445295](https://github.com/hearsay-tools/squeal/actions/runs/52689445295) | `739f07683a603ce4f4e981c0fb47431780f39b38` | Initial gate controls. Runtime-read assertions used node:test, whose stable contract observes module loads rather than arbitrary fs reads. CI parts also refused evidence under 2000 ms old. Neither establishes the corresponding generic Keeper or reuse promise. |
+| [52690741770](https://github.com/hearsay-tools/squeal/actions/runs/52690741770) | `9d9737f1eb8274f2eee828464b18845326c09e05` | Corrected Vitest gate controls, load retry, actual process cleanup, real partial code-pass interruption, checkout failures and private temp namespaces. Its node:test CI recorder omitted the reporter and exported zero files, so CI/import cells are invalid. Its survivor note query used a nonexistent table. |
+| [52691618294](https://github.com/hearsay-tools/squeal/actions/runs/52691618294) | `0c67fee776dcc48bb36de4ba4867162b4d16f6d3` | Corrected node:test reporter, nonempty part/export assertions and persisted notes query. Complete CI has 2 files/4 results, partial has 1/2, shared import has 3/6 on each version. The parent explicitly authorized this short correction run beyond the initial two. |
+
+The investigator read both versions' artifacts and raw workflow logs for all
+three runs. The fetched logs have no executed `probe_exit=N` marker for the
+ordinary command steps, despite containing the shell's marker instruction.
+Only the four temp namespace markers were present; their exact lines are in
+`raw/round2-run2-exit.txt`. No ordinary wrapper exit number is reconstructed.
+All three Actions runs concluded success, but fixture errors and prerequisite
+failures in the raw rows remain invalid or not determined.
+
+The final scripts are `round2-kit.mjs`, `round2-gate.mjs`,
+`round2-system.mjs` and `round2-temp.mjs`. Earlier revisions remain pinned by
+the probe commits above. After isolated runtime setup, the public probes ran as:
+
+```sh
+node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-gate.mjs "$SIDE" "$PROBE_EXE" "$PROBE_ROOT/gate-control.json"
+node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs "$SIDE" "$PROBE_EXE" "$PROBE_ROOT/result.json"
+```
+
+The last run sets `S5_CASES` to
+`ci-complete,ci-partial,ci-environment,ci-remote,import-busy-rekey,unmarked-leftover-warning`.
+`PROBE_DEPS` names the isolated stable toolchain's node_modules;
+`PROBE_VITEST` names its Vitest entry point. The corrected CI command is:
+
+```sh
+squeal ci record --out "$PARTS" -- sh -c 'exec "$S5_NODE" --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr "$@"' s5-node-tests test/a.test.mjs test/plain.test.mjs
+squeal ci export --parts "$PARTS" --out "$BUNDLE"
+```
+
+The fixture waits 2300 ms after writes before recording. It asserts recorded
+files, exported files and exported results are all nonzero. Positive compatible
+parts are reused; mismatched environment/config parts and a snapshot-update
+part are compared with fresh no-parts gates. Fresh controls remove only their
+own stopped scratch stores, so a preceding failed gate cannot seed their result.
+
+The process cells prove the marked detached child is alive before its run ends
+and gone afterwards, while an outside unmarked control stays alive. A separate
+unmarked forced-stop probe leaves the child alive on both sides, as stable's
+report-without-kill policy allows. Persisted notes are under `meta` keys
+`notes.<worktree-id>`. Neither side produced a survivor warning in that fixture;
+stable's `beforeForce` discovery path was not independently observed. Concurrent
+lane isolation and the full run-group holder progression remain source claims.
+
+The recount cell starts with 4800 published failing complexity rows, observes a
+real partial passing stage before and after SIGKILL, changes policy while the
+daemon is dead and restarts. Final publication is 4800 failing rows at the new
+threshold, with no reserved stage. It does not inspect every transition/history
+row or prove every possible intermediate read atomic.
+
+Temp cases run only on a disposable Actions runner. A private mount namespace
+binds a job-owned directory under its TMPDIR onto `/tmp`. It creates either a
+root-owned mode 0700 blocked base or a mode 0777 base with a sentinel, then drops
+to the runner's uid 1001 before starting Squeal. The actual test checks its uid
+and private scratch mode 0700. Both sides preserve the blocked inode/owner/mode
+and remove their actual scratch at stop. A safe short private XDG runtime is
+provided; no recovery claim is made when no safe socket location exists. The
+host's shared temp directory is never altered.
+
+[round2-outcomes.jsonl](round2-outcomes.jsonl) is the authoritative 26-row result
+index: 25 primary rows plus the optional stored-schema row. It records exact
+stable title identity, same/different/not-determined, release class, both raw
+files, their case selector and the scope limit. Full source correspondence is
+kept separate from an observed safety subset. Missing named variable/config
+and setup-selection diagnostics are class 2 under D15 because they lose
+information, even though the verdict remains honest.
+
+The original inventory now has 328 `inner` and 352 `missing` rows. Title 1394
+was corrected to `inner`: stable's captured install log is a helper return
+that its public commit checkout caller discards. That no-CI control does not
+describe every beta route; the complete-CI fixture does print beta's npm tail.
+The stable public status command also still checks out/installs even with
+CI evidence; its helper-only no-checkout shortcut is not a public baseline.
+All 24 read-only helper fixture-design rows were checked against pinned source
+by the investigator; [round2-audit.json](round2-audit.json) records the audit.
+
+Two cells remain not determined. The import fixture did not capture a stable
+completed-import/pending-key window for 2044. The newer-schema fixture 3055
+could inject stable's store, but beta had created no code store to inject.
+The observed beta import adoption delay ends at 4.4 s and is not proof of
+permanent evidence loss. No additional paired run is required by these claims.
+
+## Research validation
+
+Data checks found 3283 unique, unchanged `(id,file,line,title)` identities and
+exact class counts 210/2286/107/328/352. All 26 outcome identities match the
+original inventory; all 52 raw side/case references exist without a cell error.
+All 24 indexed raw JSON snapshots match SHA256. The 10 corrected CI export
+controls have nonzero recorded files and the expected file/result counts.
+The 352 missing IDs agree in the findings, main JSONL and source-only JSONL.
+Local Markdown links resolve. The only classification change is 1394, from
+`missing` to `inner`.
+
+`node --check` passed for all four round2 scripts. `git diff --check` passed.
+The workflow is unchanged from the research branch's base. A recursive scan
+of new/changed research files, including decoded JSON strings, found no private
+home/worktree prefix or credential pattern. `pnpm run check:private` passed
+before committing; it checks committed HEAD, so it is repeated after the
+research commit. Its private denylist rule is skipped because
+`SQUEAL_PRIVATE_DENYLIST` is empty. No product test, full suite, build or local
+daemon execution is claimed for this documentation change.
