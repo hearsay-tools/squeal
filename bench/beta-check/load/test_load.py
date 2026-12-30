@@ -56,14 +56,15 @@ class Processes(unittest.TestCase):
         lines = [start(1, 10, '/p/bin/squeal', 'start'), 'F 2 10 20', start(3, 20, '/p/bin/squeal', 'daemon', '/p/w1'),
                  'F 4 20 21', start(5, 21, '/usr/bin/env', 'node', 'oxlint'), start(6, 21, 'node', '/p/oxlint', '-c'), 'Q 7 21 2000000000',
                  'F 6 20 22', start(7, 22, '/bin/sh', '/p/home/ssh', 'host', 'node x'), start(8, 22, 'sh', '-c', 'node x'), 'F 9 22 23',
-                 start(9, 23, 'node', 'x.mjs'), 'Q 10 23 5000000000']
+                 start(9, 23, 'node', 'x.mjs'), 'Q 10 23 5000000000',
+                 'F 10 20 24', start(10, 24, '/bin/sh', '-c', 'umask 077; exec "$@"', 'stop-git', 'git', 'status'), start(11, 24, 'git', 'status')]
         text = '\n'.join(reversed(lines[:4])) + '\n' + '\n'.join(lines[4:])   # the processors report in any order
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'p'
             path.write_text(text)
             cpu, starts = processes.between(*processes.read(path, '/p/'), (0, {}), (11, {20: 10 ** 9}))
         self.assertEqual(cpu, {'child': 2.0, 'remote': 5.0, 'daemon': 1.0})
-        self.assertEqual(starts['child'], {'node oxlint': 1, 'ssh': 1})
+        self.assertEqual(starts['child'], {'node oxlint': 1, 'ssh': 1, 'git status': 1})
 
 
 def thrice(run):
@@ -184,9 +185,9 @@ class Verdict(unittest.TestCase):
         same = dict(self.results, candidate=self.results['stable'])
         self.assertEqual(code(same), 0)
         self.assertEqual(code(self.results), 1)
-        self.assertEqual(code(self.results, '--expect', 'start,edit,break,repair,lint,commit,import'), 0)
+        self.assertEqual(code(self.results, '--expect', 'edit,break,repair,lint,commit,import'), 0)
         self.assertEqual(code(self.results, '--expect', 'edit'), 1)
-        self.assertEqual(code(dict(self.results, previous=[]), '--expect', 'start,edit,break,repair,lint,commit,import'), 2)
+        self.assertEqual(code(dict(self.results, previous=[]), '--expect', 'edit,break,repair,lint,commit,import'), 2)
         self.assertEqual([code(x) for x in (dict(same, previous=[]), dict(same, candidate=['{']), dict(same, candidate=['[]']), {})], [2] * 4)
 
     def test_a_failed_workflow_gives_no_green(self):

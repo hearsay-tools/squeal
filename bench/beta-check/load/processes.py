@@ -4,14 +4,15 @@ import collections, os, re, subprocess as sp, time
 from pathlib import Path
 
 # Each event is one line with its time: lines of different processors arrive out of order. The arguments of a started
-# program are read from its new memory, 200 bytes at a time, which is the most bpftrace takes at once. Never more than the
-# arguments: the environment follows them.
+# program are read from its new memory, 200 bytes at a time, which is the most bpftrace takes at once and
+# must be a fixed number. So a part can hold some of the environment behind the arguments: events() cuts it off, and
+# load-check.yml does not keep this file.
 TRACE = '''
 tracepoint:sched:sched_process_fork { printf("F %llu %d %d\\n", nsecs, pid, args.child_pid); }
 tracepoint:sched:sched_process_exec {
   $t = nsecs; $a = curtask->mm->arg_start; $n = curtask->mm->arg_end - $a;
-  printf("E %llu %d 0 %d %r\\n", $t, pid, $n, buf(uptr($a), $n < 200 ? $n : 200));
-  if ($n > 200) { printf("E %llu %d 1 %d %r\\n", $t, pid, $n, buf(uptr($a + 200), $n < 400 ? $n - 200 : 200)); }
+  printf("E %llu %d 0 %d %r\\n", $t, pid, $n, buf(uptr($a), 200));
+  if ($n > 200) { printf("E %llu %d 1 %d %r\\n", $t, pid, $n, buf(uptr($a + 200), 200)); }
 }
 tracepoint:sched:sched_process_exit { printf("Q %llu %d %llu\\n", nsecs, pid, curtask->se.sum_exec_runtime); }
 '''
@@ -87,12 +88,14 @@ def events(path):
 
 
 def read(path, base):
-    """All starts as (time, kind, command, pid), all thread ends as (time, pid, ns), and the kind of each pid by time."""
-    kind, starts, ends, kinds = {}, [], [], collections.defaultdict(list)
+    """All started processes as (time, kind, command, pid), all thread ends as (time, pid, ns), and the kind of each pid by time."""
+    kind, starts, ends, kinds, place = {}, [], [], collections.defaultdict(list), {}
     def set_kind(at, pid, now):
         kind[pid] = now
         kinds[pid].append((at, now))
     for at, letter, pid, x in events(path):
+        if letter == 'F':
+            place.pop(x, None)                  # a process number that is used again
         if letter == 'F' and pid in kind and x != pid:
             set_kind(at, x, 'child' if kind[pid] == 'daemon' else kind[pid])
         elif letter == 'Q':
@@ -111,7 +114,11 @@ def read(path, base):
                     if 'squeal' not in line and base not in line:
                         continue
                     set_kind(at, pid, 'session')
-            if os.path.basename(x[0]) != 'env':     # `env node` becomes node: one start
+            # `sh -c 'umask 077; exec "$@"' stop-git git status` and `env node` become git and node: one process, not two.
+            if pid in place:
+                starts[place[pid]] = (starts[place[pid]][0], kind[pid], command(x), pid)
+            else:
+                place[pid] = len(starts)
                 starts.append((at, kind[pid], command(x), pid))
     return starts, ends, kinds
 
