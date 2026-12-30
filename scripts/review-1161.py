@@ -170,6 +170,49 @@ def normal():
         nd=h.h/'native';nd.chmod(0o555)
         emit('normal-readonly-hook',**h.hook(0,'pre-tool-use'));nd.chmod(0o700)
     finally:h.close()
+def kill_shell():
+    for back in [False,True]:
+        stages=['first-journal','sealed','full-journal','history','current','entrypoint','before-journal-removal','enospc'] if not back else ['first-journal','entrypoint','current','before-journal-removal','enospc']
+        for stage in stages:
+            h=Home('kill')
+            try:
+                if back:need(h.switch(),'kill prep')
+                need(h.call([h.launch,'start']),'pre-kill start')
+                trace=OUT/('kill-'+str(back)+'-'+stage+'.jsonl')
+                extra={'NODE_OPTIONS':'--require='+str(ROOT/'scripts/review-1161-kill.cjs'),'REVIEW_STAGE':stage,'REVIEW_TRACE':str(trace)}
+                r=h.switch(back=back,extra=extra)
+                emit('kill-shell',back=back,stage=stage,trace=trace.read_text() if trace.exists() else '',**r)
+                # Nothing but sessions after the interruption. Capture immediate and bounded recovery.
+                a=h.hook(0);emit('kill-session-alone',back=back,stage=stage,**a)
+                emit('kill-session-status',back=back,stage=stage,**h.call([h.launch,'status','--json','--wait','5000','a.test.mjs'],timeout=10))
+                r=h.switch(back=back);emit('kill-next-installer',back=back,stage=stage,pending=(h.h/'native/pending.json').exists(),**r)
+            finally:h.close()
+    # First journal interrupted, then a reboot clears runtime sockets only.
+    h=Home('reboot')
+    try:
+        trace=OUT/'reboot.jsonl'
+        emit('reboot-kill',**h.switch(extra={'NODE_OPTIONS':'--require='+str(ROOT/'scripts/review-1161-kill.cjs'),'REVIEW_STAGE':'sealed','REVIEW_TRACE':str(trace)}))
+        h.stop();shutil.rmtree(h.h/'run');(h.h/'run').mkdir(mode=0o700)
+        emit('reboot-next-installer',**h.switch())
+    finally:h.close()
+    # A stale dead-owner record and a record whose PID is a later process.
+    for owner in ['dead','reused']:
+        h=Home('stale')
+        sleeper=subprocess.Popen(['sleep','30'])
+        try:
+            j=h.h/'native/pending.json'
+            j.write_text(json.dumps({'schemaVersion':1,'pid':99999999 if owner=='dead' else sleeper.pid,'changes':[],'made':[],'gone':[]}))
+            if owner=='reused':os.utime(j,(time.time()-30,time.time()-30))
+            emit('stale-next-installer',owner=owner,**h.switch())
+        finally:sleeper.terminate();sleeper.wait();h.close()
+    h=Home('two')
+    try:
+        def one():return h.switch()
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results=list(pool.map(lambda _:one(),range(2)))
+        emit('two-installers',results=results)
+        emit('two-installers-recover',**h.switch())
+    finally:h.close()
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
@@ -179,6 +222,7 @@ def main():
             for old in ['stable','beta']:
                 for method in ['shell','cli']:busy(who,old,method,n if who=='head' else 2)
     if a.mode=='normal':normal()
+    if a.mode=='kill':kill_shell()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
