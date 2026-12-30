@@ -69,8 +69,10 @@ impl Paths {
     // Released betas predate TARGET. A shell install tracks the bundle and
     // its checksums in installed. Only a single retained beta is unambiguous.
     fn beta_backup(&self) -> Result<Option<(String, String)>> {
-        let File(bytes, _) = Node::read(&self.owned)? else {
-            return Ok(None);
+        let bytes = match Node::read(&self.owned)? {
+            File(bytes, _) => bytes,
+            Missing => Vec::new(),
+            Link(_) => return Err("unsafe installation inventory".into()),
         };
         let mut backup = None;
         for json in std::str::from_utf8(&bytes)?
