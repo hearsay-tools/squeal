@@ -50,12 +50,6 @@ jobs:
           mkdir -p "$TMPDIR/stable"
           git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/seed plugins/codex-runtime | tar -x -C "$TMPDIR/stable"
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target" >> "$GITHUB_ENV"
-      - name: Independent generated-store equivalence and transaction crash
-        run: python3 .github/probes/sql1188.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sql1188-${{ matrix.os }}-${{ matrix.node }}
-          path: ${{ runner.temp }}/r1188/results
       - name: Candidate bundles
         working-directory: ${{ runner.temp }}/r1188/c
         run: pnpm install --frozen-lockfile && pnpm run build
@@ -70,16 +64,49 @@ jobs:
       - name: Build exact products
         shell: bash
         run: |
-          for label in a c base; do
+          for label in c; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
       - name: Bundle dependency shared by unchanged runner host
         run: ln -s "$TMPDIR/c/node_modules" "$TMPDIR/b/node_modules"
-      - name: Three cold crash-WAL rounds per exact A, C and stable
-        run: python3 .github/probes/wal_c1188.py
+      - name: Shipping foreign writer lock 35s both harnesses
+        run: python3 .github/probes/lock_c1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: walc1188-${{ matrix.os }}-${{ matrix.node }}
+          name: lockc1188-${{ matrix.os }}-${{ matrix.node }}
+          path: ${{ runner.temp }}/r1188/results
+      - name: Exact C focused checks
+        working-directory: ${{ runner.temp }}/r1188/c/rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          cargo test --locked -p squeal-daemon --features dev-harness --lib socket::intake:: -- --test-threads=1
+          cargo test --locked -p squeal-cli --test cli lifecycle::damaged:: -- --test-threads=1 --nocapture
+      - name: Install only independent test module in private checkout
+        shell: bash
+        run: |
+          cat .github/probes/window_c.rs >> "$TMPDIR/c/rust/crates/squeal-cli/tests/startup/cold.rs"
+          python3 - <<'PYTEST'
+          import os,pathlib
+          t=pathlib.Path(os.environ['TMPDIR'])/'c/rust/crates/squeal-cli/tests'
+          p=t/'startup.rs';p.write_text(p.read_text().replace('#[cfg(target_os = "linux")]','#[cfg(unix)]'))
+          p=t/'startup/first_edit.rs';p.write_text(p.read_text().replace('tempfile::tempdir_in("/tmp")','tempfile::tempdir_in(std::env::temp_dir())'))
+          PYTEST
+      - name: Own pre-probe window tests
+        working-directory: ${{ runner.temp }}/r1188/c/rust
+        env:
+          REVIEW_STABLE_CLAUDE: ${{ runner.temp }}/r1188/stable/plugins/claude-code/dist/session-start.mjs
+        run: |
+          set +e
+          cargo test --locked -p squeal-cli --test startup first_edit::cold::review_c:: -- --test-threads=1 --nocapture > "$TMPDIR/results/window.txt" 2>&1
+          code=$?
+          cat "$TMPDIR/results/window.txt"
+          echo "$code" > "$TMPDIR/results/window.exit"
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windowc1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
