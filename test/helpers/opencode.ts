@@ -185,7 +185,8 @@ export async function runOpenCode(options: OpenCodeRunOptions): Promise<OpenCode
   if (!binary) throw new Error(opencodeUnavailable());
   const earlier = options.continue;
   if (earlier !== undefined && options.mode !== "run") throw new Error("only run continues");
-  const dir = earlier?.dir ?? mkdtempSync(join(runBase(), "squeal-opencode-"));
+  // OpenCode cannot install a plugin under a link, and /tmp is one on macOS.
+  const dir = earlier?.dir ?? realpathSync(mkdtempSync(join(runBase(), "squeal-opencode-")));
   const provider = await startScriptedProvider({ plan: options.plan });
   let child: ChildProcess | undefined;
   let ending: Promise<void> | undefined;
