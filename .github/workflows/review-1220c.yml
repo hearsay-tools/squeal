@@ -1,0 +1,205 @@
+name: Review closing look
+on:
+  push:
+    branches: ["probe/review-1220c-hunt1"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+          ref: 8b98974621fb696f38c3acae3e4b3482c45cc311
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '8b98974621fb696f38c3acae3e4b3482c45cc311'
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cd rust && rustup toolchain install
+      - name: Focused tests
+        shell: bash
+        run: |
+          set -eo pipefail
+          cd rust && cargo test --locked -p squeal-engine --test assembly rests::peer:: -- --ignored --nocapture --test-threads=2
+      - name: More and fewer guesses
+        shell: bash
+        run: |
+          set -eo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-engine/src/keying/mod.rs')
+          s=p.read_text().replace('if held && text != ".git" && (!self.names.package(name) || listing.ignores(text)) {','''if held && text != ".git" && (!self.names.package(name) || listing.ignores(text)) && text != ".tmp/skip" || text == "node_modules/unused/a.js" {''')
+          assert '.tmp/skip' in s
+          p.write_text(s)
+          p=Path('rust/crates/squeal-engine/tests/assembly/rests/peer.rs')
+          p.write_text(p.read_text()+r'''
+          #[test]
+          #[ignore]
+          fn review_guesses(){
+              for path in [".git","node_modules/unused/a.js","peer\\name","../beyond",".tmp/skip",".tmp/input"]{
+                  let t=Scratch::new("guesses");
+                  let mut e=lookup(&t,"");
+                  t.write(".tmp/skip","value");
+                  let evidence=reads(&e,&[path],&[]);
+                  assert!(e.merge_shared(Some(&evidence),&[]).unwrap());
+                  let n=looks(&mut e);
+                  let k=e.status().files[0].key.clone();
+                  e.shutdown().unwrap();
+                  let seed=Seed{observed:Some(evidence),..Seed::default()};
+                  let mut cold=WorktreeEngine::start(t.reg(),seed,0).unwrap();
+                  ready(&mut cold,0);
+                  let other=cold.status().files[0].key.clone();
+                  eprintln!("GUESS {path:?} looks={n} cold_equal={} key={k}",other==k);
+                  assert_eq!(k,other,"{path}");
+                  cold.shutdown().unwrap();
+              }
+          }
+          ''')
+
+          PY
+          cd rust && cargo test --locked -p squeal-engine --test assembly review_guesses -- --ignored --nocapture
+      - name: End guess probe
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          git restore --source=HEAD -- rust/crates/squeal-engine/src/keying/mod.rs rust/crates/squeal-engine/tests/assembly/rests/peer.rs; git diff --exit-code -- rust
+      - name: Build clean
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-daemon/tests/hunt/mod.rs')
+          s=p.read_text().replace('        h.step(step, &mut r);','''        h.step(step, &mut r);
+                  if h.log.len().is_multiple_of(5) {
+                      let peer=if h.log.last().unwrap().contains("worktree 0:"){1}else{0};
+                      let n=h.fresh();
+                      let root=h.root(peer);
+                      let path=format!(".build/d{n}.txt");
+                      world::put(&root,&path,"2");
+                      world::put(&root,"src/pick.txt",&n.to_string());
+                      h.log.push(format!("neighbour {peer} reads {path}"));
+                      h.now="neighbour";
+                      h.trees[peer].look();
+                      h.check(peer,DIRECTLY,false);
+                      if h.settle(peer) && h.observed().iter().any(|r|r.1.contains(&path)) {h.count("neighbour finished");}
+                      let other=1-peer;
+                      for _ in 0..5 {h.trees[other].turn();}
+                      h.check(other,"after neighbour",false);
+                  }''').replace('    eprintln!("HUNT CLEAN', '''    assert!(settled("neighbour finished")>0);
+              eprintln!("HUNT CLEAN''')
+          assert 'neighbour finished' in s
+          p.write_text(s)
+
+          PY
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+          cp "$program" "$TMPDIR/hunt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hunt
+          path: ${{ runner.temp }}/hunt
+          retention-days: 1
+      - name: Machine reader fault
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          git apply rust/crates/squeal-daemon/tests/hunt/faults/machine.patch
+          export HUNT_MACHINE=1 HUNT_STEPS=28
+          cd rust
+          for seed in 1 2 3 4; do
+            HUNT_SEED=$seed cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/log" || true
+            if grep -F 'HUNT FOUND OLD KEY' "$TMPDIR/log"; then exit 0; fi
+          done
+          exit 1
+      - name: Static checks
+        if: always()
+        shell: bash
+        run: |
+          set -eo pipefail
+          git restore --source=HEAD -- rust/crates/squeal-engine/src/assembly/writer.rs rust/crates/squeal-daemon/tests/hunt/mod.rs; git diff --exit-code -- rust; pnpm run lint && pnpm run typecheck
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        seed: [1,2,3,4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+          ref: 8b98974621fb696f38c3acae3e4b3482c45cc311
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '8b98974621fb696f38c3acae3e4b3482c45cc311'
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cd rust && rustup toolchain install
+      - uses: actions/download-artifact@v4
+        with:
+          name: hunt
+          path: ${{ runner.temp }}/program
+      - name: Machine clean
+        shell: bash
+        run: |
+          set -eo pipefail
+          export HUNT_MACHINE=1 HUNT_STEPS=28 HUNT_SEED=${{ matrix.seed }}
+          cd rust/crates/squeal-daemon
+          chmod +x "$TMPDIR/program/hunt"
+          "$TMPDIR/program/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/log"
+          grep 'HUNT CLEAN' "$TMPDIR/log"
