@@ -1,6 +1,6 @@
 //! What can happen to a worktree. Each step says in words what it did.
 //! Add your own in `extra.rs`.
-use super::{Hunt, known, life::Life, world};
+use super::{Hunt, known, life::Life, walks, world};
 use crate::{common::git, hunt_engine::journal::Repo, random::Random};
 use squeal_ci::{endpoints::blobs_of, transfer};
 use squeal_keys::digest::sha256_hex;
@@ -31,6 +31,8 @@ pub const STEPS: &[Step] = &[
     step("build", 3, build),
     step("folder", 4, folder),
     step(known::SHADOW, 3, shadow),
+    step("walk", 4, walks::walk),
+    step("walk-tree", 3, walks::tree),
     step("commit", 3, commit),
     step("checkout", 2, checkout),
     step("new-file", 2, new_file),

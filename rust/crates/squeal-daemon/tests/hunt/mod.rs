@@ -37,6 +37,7 @@ mod known;
 mod life;
 mod machine;
 mod steps;
+mod walks;
 mod world;
 
 type Keys = BTreeMap<String, String>;
