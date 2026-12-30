@@ -8,6 +8,7 @@ mod edits;
 mod guard;
 mod imported;
 mod kept;
+mod late;
 mod left_out;
 mod lint;
 mod looks;

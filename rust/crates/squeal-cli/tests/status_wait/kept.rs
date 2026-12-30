@@ -16,18 +16,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-const WAIT: u64 = 6000;
+pub(super) const WAIT: u64 = 6000;
 const FROM: Duration = Duration::from_millis(2000);
-const PASSED: &str = "a.test.mjs";
-const RUNS: &str = "x.test.mjs";
+pub(super) const PASSED: &str = "a.test.mjs";
+pub(super) const RUNS: &str = "x.test.mjs";
 
-fn ms(n: u64) -> Duration {
+pub(super) fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
 /// Two tests declare `data.txt`. One has passed, the other one runs until it
 /// is released, then `verdict`.
-fn reader(verdict: &str) -> Repo {
+pub(super) fn reader(verdict: &str) -> Repo {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),
@@ -48,7 +48,7 @@ fn reader(verdict: &str) -> Repo {
     r
 }
 
-fn moving(r: &Repo) -> Relay {
+pub(super) fn moving(r: &Repo) -> Relay {
     Relay::new(r, |s: &Seen| s.checkpoint == 2 && s.pass >= FROM)
 }
 
@@ -70,7 +70,7 @@ fn wait(r: &Repo, relay: &Relay, meanwhile: impl FnOnce()) -> (Value, String) {
     (sel, why)
 }
 
-fn state<'a>(sel: &'a Value, path: &str) -> &'a Value {
+pub(super) fn state<'a>(sel: &'a Value, path: &str) -> &'a Value {
     let files = sel["testFiles"].as_array().unwrap();
     files.iter().find(|f| f["path"] == path).unwrap()
 }
