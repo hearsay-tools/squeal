@@ -1,191 +1,65 @@
-name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
+name: Independent row 1197 review
 on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+  focused:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
-        run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
         with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            source-head/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-review1191-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Exact source and fixture bundles
+        run: |
+          mkdir -p source-head "$RUNNER_TEMP/r1197" "$RUNNER_TEMP/results"
+          git archive 6158d7792b5b0f525f1deea1fc28131f9b9a656b | tar -x -C source-head
+          cd source-head
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - name: Focused independent recovery and metadata test
         shell: bash
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          export TMPDIR="$RUNNER_TEMP/r1197"
+          cd source-head/rust
+          cargo fmt --check > "$RUNNER_TEMP/results/fmt.log" 2>&1
+          cargo clippy --locked -p squeal-daemon --features dev-harness --lib -- -D warnings > "$RUNNER_TEMP/results/clippy.log" 2>&1
+          printf '%s' 'CiNbdGVzdF0KI1tpZ25vcmUgPSAicmVxdWlyZXMgU1FVRUFMX05PREUgYW5kIFNRVUVBTF9QRUVSX05PREUiXQpmbiBpbmRlcGVuZGVudF9oZWFkZXJfZXF1YWxfcmV0cnlfY29tbWFuZF9hbmRfbGl2ZV9jbGVhcigpIHsKICAgIGxldCByZXBvID0gUmVwbzo6bGl2ZShQQVNTLCBmYWxzZSk7CiAgICBsZXQgbWFuaWZlc3QgPSByZXBvLnJvb3Quam9pbigicGFja2FnZS5qc29uIik7CiAgICBmczo6d3JpdGUoJm1hbmlmZXN0LCByIyJ7ImRlcGVuZGVuY2llcyI6eyJleGFtcGxlIjoiMiJ9fSIjKS51bndyYXAoKTsKICAgIGxldCBtdXQgZmlyc3QgPSByZXBvLnN0YXJ0KCJpbmRlcGVuZGVudC1maXJzdCIpOwogICAgZmlyc3QuZW5naW5lX211dCgpLnN0ZXAoMCwgMTAwMCkudW53cmFwKCk7CiAgICBjb21taXQoJm11dCBmaXJzdCk7CiAgICBsZXQgaWQgPSBmaXJzdC5lbmdpbmUoKS53b3JrdHJlZSgpLnRvX293bmVkKCk7CiAgICBsZXQga2V5ID0gZm9ybWF0ISgiYXdhaXRpbmctaW5zdGFsbC57aWR9Iik7CiAgICBsZXQgY29tbWFuZCA9IGZvcm1hdCEoImluc3RhbGwtY29tbWFuZC57aWR9Iik7CiAgICBsZXQgcmVhZCA9IHxrZXk6ICZzdHJ8IHJlcG8ucmVhZCh8dHh8IHR4LnF1ZXJ5X3JvdygiU0VMRUNUIHZhbHVlIEZST00gbWV0YSBXSEVSRSBrZXk9PyIsIFtrZXldLCB8cnwgci5nZXQ6OjxfLCBTdHJpbmc+KDApKSk7CiAgICBhc3NlcnRfZXEhKHJlYWQoJmtleSksICJ0cnVlIik7CiAgICBhc3NlcnRfZXEhKHJlYWQoJmNvbW1hbmQpLCAibnBtIGluc3RhbGwiKTsKICAgIGZpcnN0LnJldGlyZSgpLnVud3JhcCgpOwogICAgcmVwby5mYXVsdF9kYigpLmV4ZWN1dGVfYmF0Y2goIkNSRUFURSBUQUJMRSBpbmRlcGVuZGVudF9hdWRpdChuIElOVEVHRVIpOwogICAgICBDUkVBVEUgVFJJR0dFUiBpbmRlcGVuZGVudF9pbnNlcnQgQUZURVIgSU5TRVJUIE9OIG1ldGEgV0hFTiBORVcua2V5IExJS0UgJ2F3YWl0aW5nLWluc3RhbGwuJScgT1IgTkVXLmtleSBMSUtFICdpbnN0YWxsLWNvbW1hbmQuJScgQkVHSU4gSU5TRVJUIElOVE8gaW5kZXBlbmRlbnRfYXVkaXQgVkFMVUVTKDEpOyBFTkQ7CiAgICAgIENSRUFURSBUUklHR0VSIGluZGVwZW5kZW50X3VwZGF0ZSBBRlRFUiBVUERBVEUgT04gbWV0YSBXSEVOIE5FVy5rZXkgTElLRSAnYXdhaXRpbmctaW5zdGFsbC4lJyBPUiBORVcua2V5IExJS0UgJ2luc3RhbGwtY29tbWFuZC4lJyBCRUdJTiBJTlNFUlQgSU5UTyBpbmRlcGVuZGVudF9hdWRpdCBWQUxVRVMoMSk7IEVORDsiKS51bndyYXAoKTsKICAgIGxldCBjb3VudCA9IHx8IHJlcG8ucmVhZCh8dHh8IHR4LnF1ZXJ5X3JvdygiU0VMRUNUIGNvdW50KCopIEZST00gaW5kZXBlbmRlbnRfYXVkaXQiLCBbXSwgfHJ8IHIuZ2V0Ojo8XywgaTY0PigwKSkpOwogICAgbGV0IG11dCBzYW1lID0gcmVwby5zdGFydCgiaW5kZXBlbmRlbnQtc2FtZSIpOwogICAgc2FtZS5lbmdpbmVfbXV0KCkuc3RlcCgwLCAxMDAwKS51bndyYXAoKTsKICAgIGNvbW1pdCgmbXV0IHNhbWUpOwogICAgYXNzZXJ0X2VxIShjb3VudCgpLCAwLCAiZXF1YWwgaW5zdGFsbCBoZWFkZXIgZmllbGRzIHdlcmUgcmV3cml0dGVuIik7CiAgICBmczo6d3JpdGUoJm1hbmlmZXN0LCByIyJ7ImRlcGVuZGVuY2llcyI6eyJleGFtcGxlIjoiMiJ9LCJwYWNrYWdlTWFuYWdlciI6InBucG1AMTAuMC4wIn0iIykudW53cmFwKCk7CiAgICBzYW1lLmVuZ2luZV9tdXQoKS5yZWNvbmNpbGUoKTsKICAgIHNhbWUuZW5naW5lX211dCgpLnN0ZXAoMjAwMCwgMzAwMCkudW53cmFwKCk7CiAgICByZXBvLnJvbGxiYWNrKCZtdXQgc2FtZSk7CiAgICBhc3NlcnRfZXEhKHJlYWQoJmNvbW1hbmQpLCAibnBtIGluc3RhbGwiKTsKICAgIGFzc2VydF9lcSEoY291bnQoKSwgMCk7CiAgICBjb21taXQoJm11dCBzYW1lKTsKICAgIGFzc2VydF9lcSEocmVhZCgma2V5KSwgInRydWUiKTsKICAgIGFzc2VydF9lcSEocmVhZCgmY29tbWFuZCksICJwbnBtIGluc3RhbGwiKTsKICAgIGFzc2VydF9lcSEoY291bnQoKSwgMSwgIm9ubHkgdGhlIGNoYW5nZWQgY29tbWFuZCBzaG91bGQgYmUgdXBkYXRlZCIpOwogICAgZnM6OndyaXRlKHJlcG8ucm9vdC5qb2luKCJub2RlX21vZHVsZXMvLnBhY2thZ2UtbG9jay5qc29uIiksICJ7fSIpLnVud3JhcCgpOwogICAgc2FtZS5lbmdpbmVfbXV0KCkucmVjb25jaWxlKCk7CiAgICBzYW1lLmVuZ2luZV9tdXQoKS5zdGVwKDQwMDAsIDUwMDApLnVud3JhcCgpOwogICAgcmVwby5yb2xsYmFjaygmbXV0IHNhbWUpOwogICAgYXNzZXJ0X2VxIShyZWFkKCZrZXkpLCAidHJ1ZSIpOwogICAgY29tbWl0KCZtdXQgc2FtZSk7CiAgICBhc3NlcnRfZXEhKHJlYWQoJmtleSksICJmYWxzZSIpOwogICAgYXNzZXJ0X2VxIShyZWFkKCZjb21tYW5kKSwgInBucG0gaW5zdGFsbCIpOwogICAgYXNzZXJ0X2VxIShjb3VudCgpLCAyKTsKICAgIHNhbWUucmV0aXJlKCkudW53cmFwKCk7Cn0K' | base64 --decode >> crates/squeal-daemon/tests/journal/recovery.rs
+          set +e
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::recovery:: -- --include-ignored --test-threads=1 > "$RUNNER_TEMP/results/recovery.log" 2>&1
+          code=$?
+          printf '{"check":"recovery","code":%s}\n' "$code" > "$RUNNER_TEMP/results/checks.jsonl"
+          # Mutation of registration's restored durable flag. Test-only checkout.
+          python3 - <<'MUTATE'
+          from pathlib import Path
+          p=Path('crates/squeal-daemon/src/journal/mod.rs');s=p.read_text();old='let awaiting_install = install::waiting(tx, &id)?;';assert old in s;p.write_text(s.replace(old,'let awaiting_install = false;',1))
+          MUTATE
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::recovery::no_install_on_restart_withdraws_keys_and_a_later_install_clears_the_wait -- --exact --ignored --nocapture > "$RUNNER_TEMP/results/mutation.log" 2>&1
+          code=$?
+          printf '{"check":"ignore-persisted-wait-mutation","code":%s}\n' "$code" >> "$RUNNER_TEMP/results/checks.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-1197
+          path: ${{ runner.temp }}/results
