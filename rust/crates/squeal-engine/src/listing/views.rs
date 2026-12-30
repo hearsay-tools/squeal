@@ -129,6 +129,31 @@ impl Affected {
 }
 
 impl Listing {
+    /// A named directory in ignored output, readable on both sides. A
+    /// replacement, link, nested repository or unknown view is not proof.
+    pub(crate) fn same_folder(&self, ledger: &Ledger, pass: &super::Pass, name: &str) -> bool {
+        let Ok(dir) = directory(name) else {
+            return false;
+        };
+        let Some(id) = ledger.paths().lookup(dir.as_bytes()) else {
+            return false;
+        };
+        let known = |views: &Views| {
+            let read = views.get(&Some(id))?.as_ref()?;
+            if read.nested || !read.listed() || read.view == ViewRead::Unknown {
+                return None;
+            }
+            read.identity
+        };
+        self.named.contains(&Some(id))
+            && Path::new(dir)
+                .ancestors()
+                .any(|p| pass.names.opaque.contains(p))
+            && known(&self.views)
+                .zip(known(&pass.observed.views))
+                .is_some_and(|(a, b)| a.same_entry(b))
+    }
+
     /// Register the listing path before observing it. No disk reads at key
     /// time. True until a pass has observed it.
     pub fn name(&mut self, ledger: &mut Ledger, listing: &str) -> io::Result<bool> {

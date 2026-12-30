@@ -87,6 +87,17 @@ fn rebuilds_keep_only_keys_a_new_engine_confirms() {
     for i in 0..8 {
         let mut kept = keys(&own);
         let mut readers = vec!["1.test.mjs".to_owned()];
+        if i % 2 == 1 {
+            let entry = repo
+                .root
+                .join(format!(".build/listed/entry{}", random.below(3)));
+            if entry.exists() {
+                fs::remove_file(entry).unwrap();
+            } else {
+                fs::write(entry, "new").unwrap();
+            }
+            readers.push("2.test.mjs".into());
+        }
         fs::write(repo.root.join(".build/output.js"), "same.js").unwrap();
         for _ in 0..random.below(3) {
             let name = format!("{}.test.mjs", 3 + random.below(FILES - 3));
@@ -96,7 +107,11 @@ fn rebuilds_keep_only_keys_a_new_engine_confirms() {
         readers.sort();
         readers.dedup();
         let affected = observe(&mut own);
-        assert_eq!(affected, readers);
+        if readers.len() > FILES / 4 {
+            assert_eq!(affected.len(), FILES);
+        } else {
+            assert_eq!(affected, readers);
+        }
         kept.retain(|name, _| !affected.contains(name));
         own.proven();
         own.current();
@@ -164,4 +179,76 @@ fn switched_branch_new_membership_and_late_commit_stay_broad() {
     assert!(commit(&mut own.j).is_empty());
     assert_eq!(own.without_key().len(), FILES);
     own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn one_listing_moves() {
+    let repo = builds();
+    let mut own = start(&repo);
+    for commit in [false, true] {
+        let before = keys(&own);
+        fs::write(repo.root.join(format!(".build/listed/{commit}")), "new").unwrap();
+        if commit {
+            git(&repo.root, &["commit", "--allow-empty", "-qm", "next"]);
+        }
+        assert_eq!(observe(&mut own), ["2.test.mjs"]);
+        own.proven();
+        own.current();
+        let after = keys(&own);
+        assert_ne!(before["2.test.mjs"], after["2.test.mjs"]);
+        own.j.retire().unwrap();
+        own.j = repo.start(&format!("cold{commit}"));
+        own.current();
+        assert_eq!(after, keys(&own));
+    }
+    own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn uncertain_listing_stays_broad() {
+    let repo = builds();
+    let mut own = start(&repo);
+    let dir = repo.root.join(".build/listed");
+    fs::rename(&dir, repo.root.join(".build/old")).unwrap();
+    fs::create_dir(&dir).unwrap();
+    assert_eq!(observe(&mut own).len(), FILES);
+    own.current();
+    std::os::unix::fs::symlink("../output.js", dir.join("link")).unwrap();
+    assert_eq!(observe(&mut own).len(), FILES);
+    own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn withdraw_every_reader_but_do_not_narrow_two_directories_or_a_glob() {
+    for glob in [false, true] {
+        let repo = builds();
+        let other = repo.root.join(".build/second");
+        fs::create_dir(&other).unwrap();
+        repo.fault_db().execute(
+            "UPDATE meta SET value=? WHERE key='observed.app'",
+            [r#"{"1.test.mjs":[".build/second/"],"2.test.mjs":[".build/listed/"],"3.test.mjs":[".build/listed/"]}"#],
+        ).unwrap();
+        if glob {
+            repo.fault_db()
+                .execute(
+                    "INSERT INTO meta(key,value) VALUES ('globListings.app',?)",
+                    [r#"{"4.test.mjs":[".build/listed/"]}"#],
+                )
+                .unwrap();
+        }
+        let mut own = start(&repo);
+        fs::write(repo.root.join(".build/listed/one"), "new").unwrap();
+        if !glob {
+            assert_eq!(observe(&mut own), ["2.test.mjs", "3.test.mjs"]);
+            own.current();
+            fs::write(repo.root.join(".build/listed/two"), "new").unwrap();
+            fs::write(other.join("two"), "new").unwrap();
+        }
+        assert_eq!(observe(&mut own).len(), FILES);
+        own.proven();
+        own.j.retire().unwrap();
+    }
 }

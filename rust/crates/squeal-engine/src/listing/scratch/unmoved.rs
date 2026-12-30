@@ -9,6 +9,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) struct Stamp([i64; 6]);
 
 impl Stamp {
+    pub(in crate::listing) fn same_entry(self, other: Self) -> bool {
+        self.0[1] != 0 && self.0[..2] == other.0[..2]
+    }
+
     pub fn of(fd: &OwnedFd) -> io::Result<Self> {
         Ok(Self::new(&fs::fstat(fd)?))
     }

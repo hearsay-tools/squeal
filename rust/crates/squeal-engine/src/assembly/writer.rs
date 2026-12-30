@@ -27,6 +27,7 @@ impl PendingPass {
         let rev = self.pass.revision();
         rev.number().is_some()
             || !rev.touched().is_empty()
+            || (!self.pass.first_seen() && self.pass.moved().len() == 1)
             || ledger.head().is_some_and(|h| h.head != rev.head().head)
     }
 
@@ -147,6 +148,27 @@ impl WorktreeEngine {
             })
     }
 
+    // Index::impact includes every reader of the folder. A module named
+    // later by glob expansion was not in that calculation: stay broad.
+    fn known_listings(&self, pass: &Pass, impact: &Impact) -> bool {
+        use squeal_wire::runner::Change;
+        match pass.moved() {
+            [] => impact.listing_readers.is_empty(),
+            [name] => {
+                pass.revision().number().is_none()
+                    && !pass.first_seen()
+                    && pass.redeclared().is_empty()
+                    && !impact.listing_readers.is_empty()
+                    && impact
+                        .invalidations
+                        .iter()
+                        .all(|i| i.kind == Change::Touch || i.path == *name)
+                    && self.listing.same_folder(&self.ledger, pass, name)
+            }
+            _ => false,
+        }
+    }
+
     fn subset(&self, missing: &mut Vec<String>) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
@@ -167,7 +189,7 @@ impl WorktreeEngine {
             || batch.force_withdrawal
             || self.withdraw_next
             || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
-            || !batch.pass.moved().is_empty()
+            || !self.known_listings(&batch.pass, impact)
             || if stage.changes().is_empty() {
                 !self.same_bytes(batch, index)
             } else {
@@ -178,7 +200,6 @@ impl WorktreeEngine {
                 .iter()
                 .any(|c| c.old_hash.is_none() || c.new_hash.is_none())
             || impact.patches
-            || !impact.listing_readers.is_empty()
             || !impact.invalidations.iter().all(scan::incremental)
         {
             return None;
