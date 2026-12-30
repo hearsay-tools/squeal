@@ -32,6 +32,17 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - uses: actions/setup-node@v4
         with: {node-version: "22.19.0"}
+      - uses: pnpm/action-setup@v6.1.0
+        if: runner.os == 'macOS'
+      - name: The watcher of the 0.1 daemon, as rust.yml supplies it
+        if: runner.os == 'macOS'
+        run: |
+          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX"); mkdir -p "$deps/test/fixtures/lint/toolchain"
+          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
+          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
+          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
+          mkdir -p plugins/claude-code/node_modules/@parcel
+          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
       - name: What the system shows of a deleted clone
         run: |
           (cd rust && cargo build --locked -p squeal-cli)
