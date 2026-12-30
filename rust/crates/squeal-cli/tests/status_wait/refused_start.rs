@@ -1,6 +1,7 @@
 //! 032-1232: a daemon refuses one step of a session start, or its answer gets
 //! lost. The start printed nothing then, with exit 0. It has a second try, and
 //! when that fails too the session hears it.
+mod crossed;
 use super::{
     Repo,
     relay::{Instead, Relay},
@@ -34,11 +35,16 @@ fn hook(r: &Repo, at: &Path, name: &str) -> Command {
     hook
 }
 
-fn sent(mut hook: Command, at: &Path, session: &str, event: &str) -> Output {
+fn sent(hook: Command, at: &Path, session: &str, event: &str) -> Output {
+    sent_from(hook, at, session, event, "startup")
+}
+
+fn sent_from(mut hook: Command, at: &Path, session: &str, event: &str, source: &str) -> Output {
     let payload = object! {
         "cwd"=>at.to_str().unwrap(),
         "session_id"=>session,
-        "hook_event_name"=>event, "source"=>"startup"
+        "hook_event_name"=>event, "source"=>source, "prompt"=>"go on",
+        "tool_calls"=>squeal_json::array![]
     };
     let mut child = hook
         .stdin(Stdio::piped())
