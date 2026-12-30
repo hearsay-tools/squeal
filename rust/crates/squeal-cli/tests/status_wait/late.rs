@@ -147,7 +147,7 @@ fn an_edit_that_only_the_disk_tells_is_not_hidden() {
 
 /// The last look ends some 200 ms before the deadline, too little for another
 /// one: the plain call takes 500 ms, but 300 ms in that look.
-fn ends_early(r: &Repo) -> Relay {
+pub(super) fn ends_early(r: &Repo) -> Relay {
     Relay::new(r, |s: &Seen| {
         if [STATUS, REFRESH].contains(&s.tag) {
             sleep(ms(if s.pass < ms(WAIT - 800) { 500 } else { 300 }));

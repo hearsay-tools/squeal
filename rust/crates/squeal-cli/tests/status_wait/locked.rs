@@ -3,28 +3,66 @@
 use super::{
     Repo,
     boundary::spawn_via,
-    kept::{RUNS, ms},
-    late::{linted, signal},
-    pace::finish,
+    kept::{PASSED, RUNS, WAIT, ms, state},
+    late::{ends_early, linted, signal},
+    pace::{blocked, finish, release},
     relay::{Relay, STATUS, Seen},
 };
 use squeal_json::Value;
-use std::{fs, process::Child, thread::sleep, time::Instant};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Child,
+    thread::sleep,
+    time::Instant,
+};
 
-/// Holds SQLite's pending byte from `../arm` to `../unlock`: no new
-/// connection can read the store.
+/// Holds SQLite's pending byte of each store from `arm` to `unlock`, but no
+/// longer than so many seconds: no new connection can read the stores.
 const LOCKER: &str = r"
 import fcntl, pathlib, sys, time
-root = pathlib.Path('..')
-until = time.monotonic() + 15
-def wait(name):
-    while not (root / name).exists() and time.monotonic() < until: time.sleep(.001)
-with open(sys.argv[1], 'r+b') as f:
-    wait('arm')
-    fcntl.lockf(f, fcntl.LOCK_EX, 1, 1073741824)
-    (root / 'locked').touch()
-    wait('unlock')
+name, secs, *stores = sys.argv[1:]
+def file(step): return pathlib.Path('..', name + step)
+def wait(step, secs):
+    until = time.monotonic() + secs
+    while not file(step).exists() and time.monotonic() < until: time.sleep(.001)
+files = [open('.git/squeal/' + s, 'r+b') for s in stores]
+wait('arm', 15)
+for f in files: fcntl.lockf(f, fcntl.LOCK_EX, 1, 1073741824)
+file('locked').touch()
+wait('unlock', float(secs))
 ";
+
+struct Lock {
+    at: PathBuf,
+    child: Child,
+}
+
+impl Lock {
+    fn new(r: &Repo, name: &str, stores: &[&str], secs: u64) -> Self {
+        let secs = secs.to_string();
+        let args = ["-c", LOCKER, name, &secs];
+        let child = r.cmd("python3").args(args).args(stores).spawn().unwrap();
+        let at = r.home.join(name);
+        Self { at, child }
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = fs::write(self.at.with_extension("unlock"), "");
+        let _ = self.child.wait();
+    }
+}
+
+/// Comes back once the stores are locked.
+fn lock(at: &Path) {
+    fs::write(at.with_extension("arm"), "").unwrap();
+    let end = Instant::now() + ms(1000);
+    while !at.with_extension("locked").exists() && Instant::now() < end {
+        sleep(ms(1));
+    }
+}
 
 /// A wait whose proof after `from` ms comes back to a locked `store`. The lock
 /// goes 225 ms later, `meanwhile` comes in between.
@@ -35,43 +73,35 @@ fn wait(
     args: &[&str],
     meanwhile: impl FnOnce(),
 ) -> (Option<i32>, Value, String, usize) {
-    let mut locker = r
-        .cmd("python3")
-        .args(["-c", LOCKER, &format!(".git/squeal/{store}")])
-        .spawn()
-        .unwrap();
-    let home = r.home.clone();
+    let locker = Lock::new(r, "proof.", &[store], 15);
+    let at = locker.at.clone();
+    let locked = at.with_extension("locked");
     let relay = Relay::new(r, move |s: &Seen| {
-        let armed = home.join("arm").exists();
+        let armed = at.with_extension("arm").exists();
         if s.tag == STATUS && !armed {
             sleep(ms(850));
         }
         if s.checkpoint == 2 && s.pass >= ms(from) && !armed {
-            fs::write(home.join("arm"), "").unwrap();
-            let end = Instant::now() + ms(1000);
-            while !home.join("locked").exists() && Instant::now() < end {
-                sleep(ms(1));
-            }
+            lock(&at);
         }
         false
     });
     let (mut child, start) = spawn_via(r, &relay, args);
-    while !r.home.join("locked").exists() && start.elapsed() < ms(5000) {
+    while !locked.exists() && start.elapsed() < ms(5000) {
         sleep(ms(2));
     }
     sleep(ms(65));
     assert!(child.try_wait().unwrap().is_none(), "it did not wait");
     meanwhile();
     sleep(ms(160));
-    fs::write(r.home.join("unlock"), "").unwrap();
-    let locked = relay.calls().len();
+    drop(locker);
+    let before = relay.calls().len();
     let (code, v, text) = finish(child);
     // A stopped daemon would hold the calls that the relay waits for.
     signal("-CONT", daemon.id());
     relay.drain();
-    assert!(locker.wait().unwrap().success());
     let calls = relay.calls();
-    let later = calls[locked..].iter();
+    let later = calls[before..].iter();
     let proofs = later.filter(|c| c.checkpoint_proof() && c.success());
     let why = format!("calls:{}\n{text}\n{v}", relay.timeline());
     (code, v, why, proofs.count())
@@ -147,4 +177,117 @@ fn an_edit_while_the_main_store_is_locked_behind_the_proof_is_no_pass() {
     let daemon = r.start();
     r.status(&[RUNS, "--wait=15000"], 0);
     stalled((r, daemon), ("store.sqlite", 0), RUNS, fails);
+}
+
+/// As [`linted`], but its test fails and another one runs.
+fn failed() -> Option<(Repo, Child)> {
+    let (r, daemon) = linted()?;
+    fails(&r);
+    r.status(&["--wait=10000", RUNS], 1);
+    blocked(&r, PASSED, "");
+    r.status(&["--wait=300", PASSED], 3);
+    r.status(&["--wait=5000", RUNS], 1);
+    Some((r, daemon))
+}
+
+/// An answer in time, that is all of the cut with the failure: its revision,
+/// its files and its failures, but no verdict.
+fn whole(v: &Value, code: Option<i32>, why: &str) {
+    let sel = &v["selection"];
+    assert_eq!(code, Some(3), "{why}");
+    assert_eq!(v["available"].as_bool(), Some(true), "{why}");
+    assert_eq!(sel["result"], "none", "{why}");
+    assert_eq!(sel["reason"], "unsynced", "{why}");
+    assert_eq!(state(sel, RUNS)["verdict"], "fail", "{why}");
+    assert_eq!(sel["verdict"]["failures"]["tests"], 1, "{why}");
+    assert!(v["revision"].as_i64() > Some(0), "{why}");
+    assert_eq!(sel["verdict"]["revision"], v["revision"], "{why}");
+    assert!(why.contains("known failures 1"), "{why}");
+    assert!(why.contains("the last look that finished"), "{why}");
+}
+
+/// The stores are locked for `secs` after the last look, over the deadline.
+/// Each of the two reads there waited 5 s. The first one gave up, and what it
+/// lacked stood as zeros beside the files that the second one found.
+fn locked_at_the_deadline(stores: &[&str], secs: u64) {
+    let Some((r, mut daemon)) = failed() else {
+        return;
+    };
+    let locker = Lock::new(&r, "end.", stores, secs);
+    let relay = ends_early(&r);
+    let limit = format!("--wait={WAIT}");
+    let (child, start) = spawn_via(&r, &relay, &[&limit, RUNS, PASSED]);
+    sleep(ms(WAIT - 120).saturating_sub(start.elapsed()));
+    lock(&locker.at);
+    let locked = start.elapsed();
+    let (code, v, text) = finish(child);
+    let took = start.elapsed();
+    drop(locker);
+    release(&r);
+    relay.drain();
+    r.stop();
+    assert!(daemon.wait().unwrap().success());
+    let why = format!(
+        "{locked:?} {took:?} calls:{}\n{text}\n{v}",
+        relay.timeline()
+    );
+    assert!(locked < ms(WAIT), "{why}");
+    whole(&v, code, &why);
+    assert!(took >= ms(WAIT) && took < ms(WAIT + 1500), "{why}");
+}
+
+const MAIN: &str = "store.sqlite";
+
+#[test]
+fn a_main_store_locked_over_the_deadline_makes_up_no_zeros() {
+    locked_at_the_deadline(&[MAIN], 8);
+}
+
+#[test]
+fn both_stores_locked_over_the_deadline_make_up_no_zeros() {
+    locked_at_the_deadline(&[MAIN, LINT.0], 8);
+}
+
+#[test]
+fn a_main_store_locked_for_long_does_not_hold_the_answer() {
+    locked_at_the_deadline(&[MAIN], 12);
+}
+
+// The lint read behind the failure takes all that is left of the wait. The
+// main store is locked meanwhile.
+#[test]
+fn a_failure_behind_two_locked_stores_stays_whole_without_a_verdict() {
+    let Some((r, mut daemon)) = failed() else {
+        return;
+    };
+    let lint = Lock::new(&r, "lint.", &[LINT.0], 8);
+    let main = Lock::new(&r, "main.", &[MAIN], 8);
+    let at = lint.at.clone();
+    let relay = Relay::new(&r, move |s: &Seen| {
+        if s.checkpoint == 2 && !at.with_extension("arm").exists() {
+            lock(&at);
+        }
+        false
+    });
+    let (child, start) = spawn_via(&r, &relay, &["--wait=900", RUNS]);
+    while !lint.at.with_extension("locked").exists() && start.elapsed() < ms(5000) {
+        sleep(ms(2));
+    }
+    sleep(ms(100));
+    lock(&main.at);
+    let locked = start.elapsed();
+    let (code, v, text) = finish(child);
+    let took = start.elapsed();
+    drop((lint, main));
+    release(&r);
+    relay.drain();
+    r.stop();
+    assert!(daemon.wait().unwrap().success());
+    let why = format!(
+        "{locked:?} {took:?} calls:{}\n{text}\n{v}",
+        relay.timeline()
+    );
+    assert!(locked < ms(900), "{why}");
+    whole(&v, code, &why);
+    assert!(took >= ms(900) && took < ms(2400), "{why}");
 }

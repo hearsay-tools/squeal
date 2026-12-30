@@ -1,8 +1,8 @@
 //! One short read transaction on a store opened read-only (spec 032 D8).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,16 @@ static UNSYNCED: AtomicBool = AtomicBool::new(false);
 /// current state as `unknown`. For a command that prints and ends, never for a daemon.
 pub fn unsynced() {
     UNSYNCED.store(true, Ordering::Relaxed);
+}
+
+/// See [`until`].
+static LIMIT: OnceLock<Instant> = OnceLock::new();
+
+/// 032-1207: from now on no read of this process waits for a locked store past `end`; after it
+/// each read still makes one attempt. The first call holds. For a command whose time is up and
+/// that only prints its answer, never for a daemon.
+pub fn until(end: Instant) {
+    let _ = LIMIT.set(end);
 }
 
 /// Hides the table behind a view of this connection. It writes nothing to the store.
@@ -121,6 +131,13 @@ pub fn read_with_setup<T>(
     mut f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
 ) -> Result<T, StoreError> {
     let started = Instant::now();
+    let limit = LIMIT
+        .get()
+        .map(|end| end.saturating_duration_since(started));
+    let options = limit.map_or(options, |left| ReadOptions {
+        retry: options.retry.min(left),
+        busy_timeout: options.busy_timeout.min(left),
+    });
     loop {
         let left = options.retry.saturating_sub(started.elapsed());
         let attempt = if options.retry.is_zero() {

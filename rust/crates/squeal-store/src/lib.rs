@@ -29,6 +29,7 @@ pub use not_run::stored_not_run;
 pub use read::read_with_setup;
 pub use read::{
     BUSY_TIMEOUT, READ_RETRY, ReadOptions, SCHEMA_VERSION, Snapshot, read, read_with, unsynced,
+    until,
 };
 pub use unmade::unmade;
 pub use value::{Row, Stored};

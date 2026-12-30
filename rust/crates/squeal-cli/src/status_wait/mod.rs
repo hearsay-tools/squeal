@@ -65,6 +65,8 @@ use std::{path::Path, time::Instant};
 const SETTLE: Duration = Duration::from_millis(750);
 /// So long a wait asks again which tests a path selects.
 const UNANSWERED: Duration = Duration::from_secs(5);
+/// So long the last reads of a wait may take together behind a locked store.
+const REREAD: Duration = Duration::from_millis(250);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
@@ -506,20 +508,31 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     let old = start.elapsed().saturating_sub(at) >= pace::TAIL * 2;
                     store.moved_on(cut, &status).unwrap_or(old)
                 });
-            if gone {
-                kept = None;
-                synced = false;
+            if opts.wait.is_some() && outcome.is_none() {
+                squeal_store::until(Instant::now() + REREAD);
             }
+            let mut as_of = None;
             // The read above was for the wait: it says current of what no look confirmed.
             if gone || (!refreshed && !look::confirmed(&root, no_daemon)) {
                 if opts.paths.is_empty() {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
-                status = snapshot::read(io, opts, told);
-                selected = match store.read(&readers, true, &mut asks) {
-                    Ok(read) => read,
-                    Err(e) => return unreadable(&e, &store, opts, io),
-                };
+                match reread(&store, &readers, &mut asks, (opts, told), io) {
+                    Ok(read) => (status, selected) = read,
+                    // The whole cut that was proved, and when that was.
+                    Err(_) if gone => {
+                        as_of = Some(looked.duration_since(start));
+                        if let Some(old) = kept.take() {
+                            let old = old.answer(vec![]);
+                            (status, selected, as_of) = (old.status, old.selected, old.as_of);
+                        }
+                    }
+                    Err(status) => return report::unavailable(status, opts, io),
+                }
+            }
+            if gone {
+                kept = None;
+                synced = false;
             }
             let asked = std::mem::take(&mut asks.committed);
             let answer = match kept.take().filter(|_| outcome.is_none()) {
@@ -533,11 +546,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     edit,
                     asked,
                     // No whole look fitted into the rest any more.
-                    as_of: (named_wait
+                    as_of: as_of.or((named_wait
                         && synced
                         && outcome.is_none()
                         && looked.elapsed() >= pace::TAIL * 2)
-                        .then(|| looked.duration_since(start)),
+                        .then(|| looked.duration_since(start))),
                 },
             };
             // Decide tests first: even a busy lint store cannot invalidate a
@@ -581,12 +594,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             // before it: another wait can have proved a failure since.
             if late {
                 std::thread::sleep(end.saturating_duration_since(Instant::now()));
+                squeal_store::until(Instant::now() + REREAD);
                 asks.committed = answer.asked;
-                let status = snapshot::read(io, opts, told);
-                let selected = match store.read(&readers, true, &mut asks) {
-                    Ok(read) => read,
-                    Err(e) => return unreadable(&e, &store, opts, io),
-                };
+                let (status, selected, as_of) =
+                    match reread(&store, &readers, &mut asks, (opts, told), io) {
+                        Ok((status, selected)) => (status, selected, None),
+                        // The whole cut of the verdict, no longer proved.
+                        Err(_) => {
+                            let at = looked.duration_since(start);
+                            (answer.status, answer.selected, Some(at))
+                        }
+                    };
                 let lint = lint::read(&store, &io.cwd, n(&status["revision"]), end);
                 let answer = Answer {
                     status,
@@ -596,7 +614,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     edit: None,
                     synced: false,
                     asked: std::mem::take(&mut asks.committed),
-                    as_of: None,
+                    as_of,
                 };
                 let decided = report::decide(&answer, opts, Instant::now);
                 asks.unheard(io);
@@ -612,9 +630,32 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     }
 }
 
+/// The store once more, for an answer that no look proves. Both reads or none:
+/// the counts of one never stand beside the files of another answer. The error
+/// is the status that says why.
+fn reread(
+    store: &Store,
+    readers: &std::collections::HashMap<String, Value>,
+    asks: &mut ask::Wait,
+    (opts, told): (&Options, &Daemon),
+    io: &Io<'_>,
+) -> Result<(Value, Selection), Value> {
+    let status = snapshot::read(io, opts, told);
+    if !yes(&status["available"]) {
+        return Err(status);
+    }
+    match store.read(readers, true, asks) {
+        Ok(selected) => Ok((status, selected)),
+        Err(e) => Err(unavailable(&e, store)),
+    }
+}
+
+fn unavailable(e: &squeal_store::StoreError, store: &Store) -> Value {
+    Value::Object(squeal_status::open::unavailable_of(e, &store.paths).to_object())
+}
+
 fn unreadable(e: &squeal_store::StoreError, store: &Store, opts: &Options, io: &mut Io<'_>) -> u8 {
-    let v = squeal_status::open::unavailable_of(e, &store.paths);
-    report::unavailable(Value::Object(v.to_object()), opts, io)
+    report::unavailable(unavailable(e, store), opts, io)
 }
 
 /// Render the checkpoint only against its own worktree revision.
