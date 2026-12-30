@@ -15,6 +15,10 @@ jobs:
         path: bins
         run-id: 52712157701
         github-token: ${{ github.token }}
+    - uses: actions/checkout@v4
+      with:
+        ref: 95125ddf01fba39ba749ff1f632003bf5eea630d
+        path: baseline
     - name: Fix private runner-host location in probe configuration
       run: 'python3 - <<''PY''
 
@@ -32,14 +36,52 @@ jobs:
 
         (p/''full.py'').write_bytes(base64.b64decode(''ZnJvbSBwcm9iZSBpbXBvcnQgKgpkZWYgZnVsbCgpOgogcmVzdWx0cz1bXQogZm9yIGtpbmQgaW4gWydiYXNlJywnaGVhZCddOgogIHI9UmVwbygzMDAwLDExKTtyLmtpbmQ9a2luZDtpbWFnZT1yLmJhc2UvJ2Rpc2suaW1nJzttb3VudD1yLmc7bW91bnQubWtkaXIocGFyZW50cz1UcnVlKQogIHRyeToKICAgc2goWyd0cnVuY2F0ZScsJy1zJywnMzJNJyxpbWFnZV0pO3NoKFsnbWtmcy5leHQ0JywnLXEnLCctRicsaW1hZ2VdKTtzaChbJ3N1ZG8nLCdtb3VudCcsJy1vJywnbG9vcCcsaW1hZ2UsbW91bnRdKTtzaChbJ3N1ZG8nLCdjaG93bicsZid7b3MuZ2V0dWlkKCl9Ontvcy5nZXRnaWQoKX0nLG1vdW50XSk7ci5ydW4oJ3N0b3AnLCctLXVudGlsLXN0YXJ0JyxjaGVjaz1GYWxzZSkKICAgZnJlZT1zaHV0aWwuZGlza191c2FnZShtb3VudCkuZnJlZTtzaChbJ2ZhbGxvY2F0ZScsJy1sJyxzdHIobWF4KDAsZnJlZS03NjgqMTAyNCkpLG1vdW50LydmaWxsZXInXSkKICAgcD1zcC5Qb3BlbihbKnIuZXhlKCksJ3N0YXJ0J10sY3dkPXIucm9vdCxlbnY9ci5lbnYsc3Rkb3V0PXNwLkRFVk5VTEwsc3RkZXJyPXNwLkRFVk5VTEwpO3Aud2FpdCh0aW1lb3V0PTYwKTt0aW1lLnNsZWVwKDQpCiAgIHBpZD1kYWVtb25fcGlkKHIpCiAgIGlmIHBpZDpvcy5raWxsKHBpZCxzaWduYWwuU0lHS0lMTCk7dGltZS5zbGVlcCguMykKICAgKG1vdW50LydmaWxsZXInKS51bmxpbmsoKTtjaGVjaz17fQogICBmb3IgbmFtZSBpbiBbJ2NvZGUuc3FsaXRlJywnc3RvcmUuc3FsaXRlJ106CiAgICB4PXNoKFsncHl0aG9uMycsJy1jJywnaW1wb3J0IHNxbGl0ZTMsc3lzOyBwcmludChzcWxpdGUzLmNvbm5lY3Qoc3lzLmFyZ3ZbMV0pLmV4ZWN1dGUoInByYWdtYSBpbnRlZ3JpdHlfY2hlY2siKS5mZXRjaGFsbCgpKScsbW91bnQvbmFtZV0pO2Fzc2VydCB4LnN0ZG91dC5zdHJpcCgpPT0iWygnb2snLCldIjtjaGVja1tuYW1lXT14LnN0ZG91dC5zdHJpcCgpCiAgIHdpdGggci5kYigpIGFzIGM6CiAgICBwdWI9Yy5leGVjdXRlKCdzZWxlY3QgZXhpc3RzKHNlbGVjdCAxIGZyb20gbWV0YSB3aGVyZSBrZXk9PyknLCgncGFzczonK3IuaWQsKSkuZmV0Y2hvbmUoKVswXTtuPWMuZXhlY3V0ZSgnc2VsZWN0IGNvdW50KCopIGZyb20gZmlsZXMgd2hlcmUgd29ya3RyZWVfaWQ9PycsKHIuaWQsKSkuZmV0Y2hvbmUoKVswXTthc3NlcnQgKG5vdCBwdWIgYW5kIG49PTApIG9yIChwdWIgYW5kIG49PTMwMDEpCiAgIHIuc3RhcnQoKTtyLnJlYWR5KCk7c3RhdGU9c2VtYW50aWMocik7ci5zdG9wKCk7X19pbXBvcnRfXygnZ2MnKS5jb2xsZWN0KCk7c2goWydzdWRvJywndW1vdW50Jyxtb3VudF0pO3NodXRpbC5ybXRyZWUobW91bnQpO3Iuc3RhcnQoKTtyLnJlYWR5KCk7YXNzZXJ0IHN0YXRlPT1zZW1hbnRpYyhyKTtyLnN0b3AoKTtyZXN1bHRzLmFwcGVuZCh7J2tpbmQnOmtpbmQsJ2ludGVncml0eSc6Y2hlY2ssJ2xpdmVfYXRfZnVsbCc6biwnY3Vyc29yX2F0X2Z1bGwnOnB1YiwncmVjb3ZlcnlfZXF1YWwnOlRydWV9KQogIGZpbmFsbHk6CiAgIHBpZD1kYWVtb25fcGlkKHIpCiAgIGlmIHBpZDpvcy5raWxsKHBpZCxzaWduYWwuU0lHS0lMTCk7dGltZS5zbGVlcCguMikKICAgc2goWydzdWRvJywndW1vdW50JywnLWwnLG1vdW50XSxjaGVjaz1GYWxzZSk7ci5jbG9zZSgpCiBzYXZlKCdzdW1tYXJ5JyxyZXN1bHRzKQpmdWxsKCkK''))
 
+        (p/''logical.py'').write_bytes(base64.b64decode(''ZnJvbSBwcm9iZSBpbXBvcnQgKgpkZWYgbG9naWNhbCgpOgogcj1SZXBvKDI5OTksMTMpO3Jlc3VsdHM9W10KIHRyeToKICBmb3Iga2luZCBpbiBbJ2Jhc2UnLCdoZWFkJ106CiAgIGQ9UCh0ZW1wZmlsZS5ta2R0ZW1wKGRpcj1ULHByZWZpeD0nbG9naWNhbC0nKSk7KGQvJ3NvdXJjZXMnKS5ta2RpcigpO21hbmlmZXN0PVtdCiAgIGZvciBzb3VyY2UgaW4gc29ydGVkKFsqKHIucm9vdC8nc3JjJykuaXRlcmRpcigpLCooci5yb290Lyd0ZXN0JykuaXRlcmRpcigpXSk6CiAgICBuYW1lPXNvdXJjZS5yZWxhdGl2ZV90byhyLnJvb3QpO2Rlc3Q9ZC8nc291cmNlcycvbmFtZTtkZXN0LnBhcmVudC5ta2RpcihleGlzdF9vaz1UcnVlLHBhcmVudHM9VHJ1ZSk7c2h1dGlsLmNvcHlmaWxlKHNvdXJjZSxkZXN0KTttYW5pZmVzdC5hcHBlbmQoc3RyKG5hbWUpKydcdGJ5dGVzJykKICAgKGQvJ21hbmlmZXN0Jykud3JpdGVfdGV4dCgnXG4nLmpvaW4obWFuaWZlc3QpKydcbicpCiAgIHg9c2goW0IvKGtpbmQrJy1kcml2ZXInKSxkLCd3JywwXSk7c2F2ZShraW5kKyctbG9nJyx4LnN0ZG91dCkKICAgY291bnRzPXt9CiAgIGZvciBsaW5lIGluIHguc3Rkb3V0LnNwbGl0bGluZXMoKToKICAgIGlmIGxpbmUuc3RhcnRzd2l0aCgnQkFUQ0ggJyk6Y291bnRzWydiYXRjaCddPWxpbmUKICAgIGlmIGxpbmUuc3RhcnRzd2l0aCgnUkVTVUxUICcpOmNvdW50cy51cGRhdGUoe2s6aW50KHYpIGZvciBrLHYgaW4gcmUuZmluZGFsbChyJyhcdyspPShcZCspJyxsaW5lKX0pCiAgIGM9c3FsaXRlMy5jb25uZWN0KGQvJ2NvZGUuc3FsaXRlJyk7Y291bnRzWydyb3dzJ109e3Q6Yy5leGVjdXRlKCdzZWxlY3QgY291bnQoKikgZnJvbSAnK3QpLmZldGNob25lKClbMF0gZm9yIHQgaW4gWydmaWxlcycsJ3N0YXRlcycsJ2NvdW50cyddfTtjLmNsb3NlKCk7Y291bnRzWydraW5kJ109a2luZDtyZXN1bHRzLmFwcGVuZChjb3VudHMpO3NodXRpbC5ybXRyZWUoZCkKICBzYXZlKCdzdW1tYXJ5JyxyZXN1bHRzKTtwcmludCgnTE9HSUNBTCcsanNvbi5kdW1wcyhyZXN1bHRzKSxmbHVzaD1UcnVlKQogIGFzc2VydCByZXN1bHRzWzBdWydjaGFuZ2VzJ10tcmVzdWx0c1sxXVsnY2hhbmdlcyddPT02MDAwLHJlc3VsdHMKIGZpbmFsbHk6ci5jbG9zZSgpCmxvZ2ljYWwoKQo=''))
+
         PY
+
+        '
+    - uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db'
+        key: registry-${{ runner.os }}-${{ hashFiles('baseline/rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - name: Build base in an isolated target directory and assert its first-fill mechanism
+      run: 'set -euxo pipefail
+
+        export TMPDIR="$RUNNER_TEMP/build-scratch" CARGO_TARGET_DIR="$RUNNER_TEMP/base-target"
+
+        mkdir -p "$TMPDIR" baseline/rust/crates/squeal-code-pass/examples
+
+        cp bins/probes/driver.rs baseline/rust/crates/squeal-code-pass/examples/review_driver.rs
+
+        (cd baseline/rust && git rev-parse HEAD && sha256sum crates/squeal-code-pass/src/pass/stage.rs && cargo build --locked --release -p squeal-cli && cargo build --locked --release -p squeal-code-pass --example review_driver)
+
+        cp "$CARGO_TARGET_DIR/release/squeal" bins/base
+
+        cp "$CARGO_TARGET_DIR/release/examples/review_driver" bins/base-driver
+
+        chmod +x bins/base bins/head bins/base-driver bins/head-driver
+
+        export BINS="$PWD/bins" OUT="$RUNNER_TEMP/logical"
+
+        mkdir -p "$OUT"
+
+        python3 -u bins/probes/logical.py
 
         '
     - uses: actions/upload-artifact@v4
       with:
         name: independent-binaries
-        path: bins
+        path: 'bins
+
+          ${{ runner.temp }}/logical'
         retention-days: 7
+    timeout-minutes: 30
   cases:
     needs: build
     runs-on: ubuntu-24.04
@@ -169,10 +211,212 @@ jobs:
           case: 58
         - kind: content
           case: 59
+        - kind: interruption
+          case: 0
+        - kind: interruption
+          case: 1
+        - kind: interruption
+          case: 2
+        - kind: interruption
+          case: 3
+        - kind: interruption
+          case: 4
+        - kind: interruption
+          case: 5
+        - kind: interruption
+          case: 6
+        - kind: interruption
+          case: 7
+        - kind: interruption
+          case: 8
+        - kind: interruption
+          case: 9
+        - kind: interruption
+          case: 10
+        - kind: interruption
+          case: 11
+        - kind: interruption
+          case: 12
+        - kind: interruption
+          case: 13
+        - kind: interruption
+          case: 14
+        - kind: interruption
+          case: 15
+        - kind: interruption
+          case: 16
+        - kind: interruption
+          case: 17
+        - kind: interruption
+          case: 18
+        - kind: interruption
+          case: 19
+        - kind: interruption
+          case: 20
+        - kind: interruption
+          case: 21
+        - kind: interruption
+          case: 22
+        - kind: interruption
+          case: 23
+        - kind: interruption
+          case: 24
+        - kind: interruption
+          case: 25
+        - kind: interruption
+          case: 26
+        - kind: interruption
+          case: 27
+        - kind: interruption
+          case: 28
+        - kind: interruption
+          case: 29
+        - kind: interruption
+          case: 30
+        - kind: interruption
+          case: 31
+        - kind: interruption
+          case: 32
+        - kind: interruption
+          case: 33
+        - kind: interruption
+          case: 34
+        - kind: interruption
+          case: 35
+        - kind: interruption
+          case: 36
+        - kind: interruption
+          case: 37
+        - kind: interruption
+          case: 38
+        - kind: interruption
+          case: 39
+        - kind: interruption
+          case: 40
+        - kind: interruption
+          case: 41
+        - kind: interruption
+          case: 42
+        - kind: interruption
+          case: 43
+        - kind: interruption
+          case: 44
+        - kind: interruption
+          case: 45
+        - kind: interruption
+          case: 46
+        - kind: interruption
+          case: 47
+        - kind: interruption
+          case: 48
+        - kind: interruption
+          case: 49
+        - kind: interruption
+          case: 50
+        - kind: interruption
+          case: 51
+        - kind: interruption
+          case: 52
+        - kind: interruption
+          case: 53
+        - kind: interruption
+          case: 54
+        - kind: interruption
+          case: 55
+        - kind: interruption
+          case: 56
+        - kind: interruption
+          case: 57
+        - kind: interruption
+          case: 58
+        - kind: interruption
+          case: 59
+        - kind: boundary
+          case: 0
+        - kind: boundary
+          case: 1
+        - kind: boundary
+          case: 2
+        - kind: boundary
+          case: 3
+        - kind: boundary
+          case: 4
+        - kind: boundary
+          case: 5
+        - kind: boundary
+          case: 6
+        - kind: boundary
+          case: 7
+        - kind: boundary
+          case: 8
+        - kind: boundary
+          case: 9
+        - kind: boundary
+          case: 10
+        - kind: boundary
+          case: 11
+        - kind: boundary
+          case: 12
+        - kind: boundary
+          case: 13
+        - kind: boundary
+          case: 14
+        - kind: boundary
+          case: 15
+        - kind: boundary
+          case: 16
+        - kind: boundary
+          case: 17
+        - kind: boundary
+          case: 18
+        - kind: boundary
+          case: 19
+        - kind: boundary
+          case: 20
+        - kind: boundary
+          case: 21
+        - kind: boundary
+          case: 22
+        - kind: boundary
+          case: 23
+        - kind: boundary
+          case: 24
+        - kind: boundary
+          case: 25
+        - kind: boundary
+          case: 26
+        - kind: boundary
+          case: 27
+        - kind: boundary
+          case: 28
+        - kind: boundary
+          case: 29
+        - kind: boundary
+          case: 30
+        - kind: boundary
+          case: 31
+        - kind: cost
+          case: 0
+        - kind: cost
+          case: 1
+        - kind: cost
+          case: 2
+        - kind: special
+          case: 1
+        - kind: special
+          case: 5
+        - kind: special
+          case: 30
+        - kind: special
+          case: 100
+        - kind: special
+          case: 101
         - kind: special
           case: 105
         - kind: special
           case: 106
+        - kind: full
+          case: 0
     steps:
     - uses: actions/download-artifact@v4
       with:
