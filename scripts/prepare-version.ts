@@ -99,6 +99,18 @@ function prepare(root: string, baseRef: string, target: string, check: boolean):
   const dirty = git("status", "--porcelain", "--untracked-files=all", "-z");
   if (git("rev-parse", "HEAD") !== head) throw new Error("HEAD moved during preparation");
   if (check && changes.size) throw new Error(`build drift: ${[...changes.keys()].join(", ")}`);
+  writeChanges(changes, originals, dirty, check);
+  console.log(
+    `${check ? "verified" : "prepared"} ${target} over ${base} (${changes.size} files written)`,
+  );
+}
+
+function writeChanges(
+  changes: Map<string, Buffer | null>,
+  originals: Map<string, Buffer>,
+  dirty: string,
+  check: boolean,
+) {
   if (dirty) {
     const paths = new Set(dirty.split("\0").filter(Boolean));
     const same =
@@ -120,9 +132,6 @@ function prepare(root: string, baseRef: string, target: string, check: boolean):
       writeFileSync(path, bytes, { flag: originals.has(path) ? "w" : "wx" });
     }
   }
-  console.log(
-    `${check ? "verified" : "prepared"} ${target} over ${base} (${changes.size} files written)`,
-  );
 }
 
 // Export the clean index, never untracked sources or the independently released fixed adapter.
@@ -163,6 +172,11 @@ function exportCandidate(root: string): Map<string, Buffer> {
   return originals;
 }
 
+function matchesIfPresent(path: string, expected: Buffer) {
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  return !info || (info.isFile() && readFileSync(path).equals(expected));
+}
+
 function generatedChanges(root: string, originals: Map<string, Buffer>, cutover: boolean) {
   const changes = new Map<string, Buffer | null>();
   const reshapable = (path: string) =>
@@ -174,7 +188,7 @@ function generatedChanges(root: string, originals: Map<string, Buffer>, cutover:
     if (entry.isDirectory()) continue;
     const path = relative(root, join(entry.parentPath, entry.name));
     if (entry.isFile() && !originals.has(path) && reshapable(path)) {
-      if (lstatSync(path, { throwIfNoEntry: false }))
+      if (!matchesIfPresent(path, readFileSync(join(root, path))))
         throw new Error(`unexpected local file: ${path}`);
       changes.set(path, readFileSync(join(root, path)));
       continue;
@@ -184,8 +198,7 @@ function generatedChanges(root: string, originals: Map<string, Buffer>, cutover:
   }
   for (const [path, original] of originals) {
     if (reshapable(path) && !lstatSync(join(root, path), { throwIfNoEntry: false })) {
-      if (!lstatSync(path).isFile() || !readFileSync(path).equals(original))
-        throw new Error(`dirty candidate: ${path}`);
+      if (!matchesIfPresent(path, original)) throw new Error(`dirty candidate: ${path}`);
       changes.set(path, null);
       continue;
     }
