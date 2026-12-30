@@ -1,0 +1,60 @@
+name: Probe late edits
+on:
+  push:
+    branches: ["probe/late-*-1227"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fmt, clippy, unit, new, planted]
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        if: matrix.part != 'fmt'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: late-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            late-${{ matrix.part }}-
+            late-
+      - run: pnpm install --frozen-lockfile && pnpm run build
+        if: matrix.part != 'fmt' && matrix.part != 'clippy' && matrix.part != 'unit'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          cd rust && rustup toolchain install
+          t() { cargo test --locked --no-fail-fast -p squeal-engine "$@"; }
+          red() {
+            if t --test assembly listing_edits::kept:: -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+            grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt; }
+          case $PART in
+            fmt) cargo fmt --all --check ;;
+            clippy) cargo clippy --locked -p squeal-engine --all-targets -- -D warnings; cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings ;;
+            unit) t --lib ;;
+            new) t --test assembly listing_edits:: -- --ignored --test-threads=2; t --test assembly walks_again:: -- --ignored --test-threads=2; t --test assembly first_part:: -- --ignored --test-threads=2 ;;
+            red) git checkout -q d317669293c3e0690809a51297fe9cada6caa08b -- crates/squeal-engine/src; rm crates/squeal-engine/src/assembly/scan/arrivals.rs; red ;;
+            planted) sed -i 's/|n| n <= self.at/|n| n <= u64::MAX - self.at/' crates/squeal-engine/src/assembly/scan/arrivals.rs; ! git diff --quiet; red ;;
+            engine-*) node ../scripts/check-rust-shards.mjs engine --run ${PART#engine-} ;;
+          esac
