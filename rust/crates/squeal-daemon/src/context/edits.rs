@@ -120,14 +120,7 @@ impl Read<'_> {
                 let resolved = native
                     && (file.current
                         || file.runs_again()
-                        || (missing
-                            && !matches!(
-                                file.phase,
-                                Some(
-                                    squeal_scheduler::Phase::Queued
-                                        | squeal_scheduler::Phase::Running(_)
-                                )
-                            )));
+                        || (missing && file.phase == Some(squeal_scheduler::Phase::Unknown)));
                 if let Some(from) = open.filter(|_| !resolved) {
                     due.push((J::from(&file.path), from.max(first), &k.test_file));
                 } else if !resolved && (k.pending.is_some() || (!file.current && !missing)) {

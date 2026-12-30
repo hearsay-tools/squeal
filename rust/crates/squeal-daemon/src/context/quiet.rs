@@ -111,7 +111,9 @@ impl External {
         // or revision. Silent hooks need neither the file map nor its timings.
         let read = slot(tx, pin, Slot::EditProgress)?;
         let resting = read["rest"].as_bool() == Some(true) && read["busy"].as_bool() == Some(busy);
-        if edits["said"].as_bool() == Some(true) || resting {
+        if (edits["said"].as_bool() == Some(true) && read["rest"].as_bool() != Some(true))
+            || resting
+        {
             if let Some((engine, closed)) = progress
                 && read["engine"].as_str() == Some(engine)
                 && read["revision"].as_i64() == Some(rev)

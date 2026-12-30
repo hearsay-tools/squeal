@@ -441,5 +441,18 @@ fn a_silent_native_edit_caches_no_owed_files_until_work_starts() {
     bed.meta("rekeyed.", Some("must not be read".into()));
     assert!(read(false).unwrap().is_ok());
     assert!(read(true).is_err());
+    // A prior queued line does not let the resting proof survive new work.
+    let pin = bed.agents[0].consumer.clone();
+    bed.r.write(move |tx| {
+        let patch = pin.patch(
+            tx,
+            consumers::Change::Edits {
+                since: 1,
+                said: true,
+            },
+        )?;
+        consumers::apply(tx, &[patch])
+    });
+    assert!(read(true).is_err());
     bed.r.writers.close().unwrap();
 }
