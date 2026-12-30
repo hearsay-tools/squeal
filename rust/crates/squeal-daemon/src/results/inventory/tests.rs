@@ -400,5 +400,6 @@ fn every_withdrawal_stays_on_the_primary_key_prefix() {
 
 mod adopt;
 mod first;
+mod unproved;
 #[cfg(feature = "daemon-allocator")]
 mod upgrade;

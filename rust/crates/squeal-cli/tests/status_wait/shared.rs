@@ -174,3 +174,24 @@ fn a_file_that_never_gets_a_result_is_not_run_by_each_wait() {
     // The edit, and one request, each with its own tries.
     assert_eq!(seen[1], seen[3], "{seen:?}");
 }
+
+/// The stable release writes the states anew and leaves their proof as it was.
+/// After the way back the stored result counts again, without a run.
+#[test]
+fn states_that_another_version_wrote_do_not_hide_the_stored_result() {
+    let two = Two::new("import test from 'node:test'; test('x',()=>{});");
+    let current = "SELECT count(DISTINCT worktree_id) FROM known_states WHERE validity='current'";
+    two.r.status(&["--wait=20000", "x.test.mjs"], 0);
+    ended(two.ask_b("--wait=20000"), 0);
+    two.until(current, 2);
+    two.r.run(&["stop"], 0);
+    assert!(two.in_b(&["stop"]).status().unwrap().success());
+    let db = rusqlite::Connection::open(two.r.root.join(".git/squeal/store.sqlite")).unwrap();
+    let other = "UPDATE known_states SET observed_at=observed_at+1,validity='stale'";
+    assert!(db.execute(other, []).unwrap() > 0);
+    drop(db);
+    two.r.run(&["start"], 0);
+    assert!(two.in_b(&["start"]).status().unwrap().success());
+    two.until(current, 2);
+    assert_eq!(two.runs(), 1);
+}
