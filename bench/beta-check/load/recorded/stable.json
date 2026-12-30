@@ -1,0 +1,459 @@
+{
+  "label": "stable",
+  "version": "0.1.812",
+  "error": null,
+  "hooks": {
+    "run": 106
+  },
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C x4",
+  "steps": [
+    {
+      "name": "start",
+      "seconds": 43.4,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 56828942,
+      "steal": 0.0,
+      "busy": 78.0,
+      "rows": 58888,
+      "tables": {
+        "state_born": 15708,
+        "known_states": 15708,
+        "states": 7402,
+        "results": 6309,
+        "checks": 6202,
+        "test_files": 1280,
+        "file_hashes": 951,
+        "files": 933
+      },
+      "log_bytes": 21204992,
+      "unseen": 0,
+      "cpu": {
+        "session": 1.53,
+        "daemon": 8.12,
+        "child": 96.12,
+        "remote": 11.3
+      },
+      "starts": {
+        "session": {
+          "node squeal.mjs": 3,
+          "dirname": 3
+        },
+        "daemon": {
+          "squeal w1 store": 2,
+          "squeal w1 daemon @1f970d54": 1,
+          "squeal w1 daemon @a892577c": 1,
+          "squeal w1 daemon @c4dc35f5": 1
+        },
+        "child": {
+          "node oxlint": 65,
+          "git ls-files": 36,
+          "git rev-parse": 27,
+          "git status": 24,
+          "git config": 23,
+          "git check-ignore": 15,
+          "git check-attr": 12,
+          "ssh": 10,
+          "git remote": 9,
+          "git merge-base": 9,
+          "git rev-list": 7,
+          "sh": 4,
+          "git-upload-pack": 4,
+          "git": 3,
+          "git ls-tree": 3,
+          "git ls-remote": 2,
+          "git fetch": 2,
+          "git cat-file": 2,
+          "squeal w1 check": 1
+        },
+        "remote": {
+          "sh": 11,
+          "node": 5,
+          "mkdir": 4,
+          "git": 3,
+          "rm": 3,
+          "node squeal.mjs": 3,
+          "true": 3,
+          "node npm": 3,
+          "tar": 1,
+          "mv": 1
+        }
+      },
+      "children": 258,
+      "longest_lock": [365, "store"]
+    },
+    {
+      "name": "rest",
+      "seconds": 60.0,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 1172228,
+      "steal": 0.0,
+      "busy": 0.9,
+      "rows": 121,
+      "tables": {
+        "meta": 85,
+        "worktrees": 36
+      },
+      "log_bytes": 598016,
+      "unseen": 0,
+      "cpu": {
+        "child": 0.04,
+        "daemon": 0.87,
+        "session": 0.7,
+        "remote": 0.0
+      },
+      "starts": {
+        "child": {
+          "git status": 3,
+          "git ls-files": 3,
+          "git config": 3,
+          "git check-ignore": 3,
+          "git remote": 3,
+          "git rev-parse": 3,
+          "git merge-base": 3
+        }
+      },
+      "children": 21,
+      "longest_lock": [0, "store"]
+    },
+    {
+      "name": "edit",
+      "seconds": 19.3,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 1962577,
+      "steal": 0.0,
+      "busy": 7.1,
+      "rows": 871,
+      "tables": {
+        "known_states": 504,
+        "results": 169,
+        "meta": 73,
+        "test_file_keys": 48,
+        "test_files": 16,
+        "worktrees": 12,
+        "consumers": 11,
+        "test_file_imports": 9
+      },
+      "log_bytes": 1953792,
+      "unseen": 0,
+      "cpu": {
+        "child": 1.38,
+        "remote": 1.87,
+        "daemon": 0.31,
+        "session": 0.25
+      },
+      "starts": {
+        "child": {
+          "git check-ignore": 1,
+          "git status": 1,
+          "git ls-files": 1,
+          "git remote": 1,
+          "node oxlint": 1,
+          "git rev-parse": 1,
+          "git merge-base": 1,
+          "git cat-file": 1
+        },
+        "remote": {
+          "node node": 8
+        }
+      },
+      "children": 8,
+      "longest_lock": [15, "store"]
+    },
+    {
+      "name": "break",
+      "seconds": 14.8,
+      "settled": true,
+      "saves": 0,
+      "told": {
+        "f255 reads only": 2.3
+      },
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 2000976,
+      "steal": 0.0,
+      "busy": 5.7,
+      "rows": 261,
+      "tables": {
+        "known_states": 84,
+        "meta": 67,
+        "results": 64,
+        "test_file_keys": 10,
+        "consumers": 9,
+        "worktrees": 9,
+        "runs": 4,
+        "states": 2
+      },
+      "log_bytes": 802816,
+      "unseen": 0,
+      "cpu": {
+        "child": 1.48,
+        "remote": 0.44,
+        "daemon": 0.22,
+        "session": 0.18
+      },
+      "starts": {
+        "child": {
+          "git check-ignore": 1,
+          "git status": 1,
+          "git ls-files": 1,
+          "git remote": 1,
+          "node oxlint": 1,
+          "git rev-parse": 1,
+          "git merge-base": 1
+        },
+        "remote": {
+          "node node": 2
+        }
+      },
+      "children": 7,
+      "longest_lock": [14, "store"]
+    },
+    {
+      "name": "repair",
+      "seconds": 14.8,
+      "settled": true,
+      "saves": 0,
+      "told": {
+        "f255 reads only": 0.2
+      },
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 414508,
+      "steal": 0.0,
+      "busy": 1.9,
+      "rows": 94,
+      "tables": {
+        "meta": 40,
+        "known_states": 21,
+        "consumers": 9,
+        "worktrees": 9,
+        "test_file_keys": 2,
+        "test_files": 2,
+        "consumer_views": 2,
+        "revisions": 1
+      },
+      "log_bytes": 380928,
+      "unseen": 0,
+      "cpu": {
+        "child": 0.01,
+        "daemon": 0.09,
+        "session": 0.17,
+        "remote": 0.01
+      },
+      "starts": {
+        "child": {
+          "git check-ignore": 1,
+          "git status": 1,
+          "git ls-files": 1,
+          "git remote": 1,
+          "git rev-parse": 1,
+          "git merge-base": 1
+        }
+      },
+      "children": 6,
+      "longest_lock": [0, ""]
+    },
+    {
+      "name": "lint",
+      "seconds": 40.5,
+      "settled": true,
+      "saves": 68,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 5831451,
+      "steal": 0.0,
+      "busy": 29.9,
+      "rows": 1869,
+      "tables": {
+        "meta": 745,
+        "states": 622,
+        "results": 311,
+        "revisions": 69,
+        "file_hashes": 69,
+        "consumers": 27,
+        "worktrees": 24,
+        "files": 1
+      },
+      "log_bytes": 4800512,
+      "unseen": 0,
+      "cpu": {
+        "child": 37.15,
+        "daemon": 2.81,
+        "session": 0.78,
+        "remote": 0.86
+      },
+      "starts": {
+        "child": {
+          "git ls-files": 70,
+          "git check-ignore": 69,
+          "git status": 69,
+          "git remote": 69,
+          "git rev-parse": 69,
+          "git merge-base": 69,
+          "node oxlint": 24
+        }
+      },
+      "children": 439,
+      "longest_lock": [0, "store"]
+    },
+    {
+      "name": "commit",
+      "seconds": 21.1,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 210756,
+      "steal": 0.0,
+      "busy": 1.8,
+      "rows": 52,
+      "tables": {
+        "meta": 27,
+        "consumers": 12,
+        "worktrees": 12,
+        "views": 1
+      },
+      "log_bytes": 217088,
+      "unseen": 0,
+      "cpu": {
+        "daemon": 0.05,
+        "session": 0.24,
+        "remote": 0.12
+      },
+      "starts": {},
+      "children": 0,
+      "longest_lock": [0, "lint"]
+    },
+    {
+      "name": "import",
+      "seconds": 25.5,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 3247565,
+      "steal": 0.0,
+      "busy": 5.0,
+      "rows": 1717,
+      "tables": {
+        "known_states": 420,
+        "results": 337,
+        "import_rekeys": 256,
+        "import_exported_files": 256,
+        "import_files": 256,
+        "meta": 72,
+        "test_file_keys": 40,
+        "test_files": 16
+      },
+      "log_bytes": 2531328,
+      "unseen": 0,
+      "cpu": {
+        "session": 0.58,
+        "child": 1.5,
+        "remote": 0.85,
+        "daemon": 0.55
+      },
+      "starts": {
+        "session": {
+          "sh": 4,
+          "git rev-list": 3,
+          "git-receive-pack": 2,
+          "git unpack-objects": 2,
+          "git for-each-ref": 2,
+          "git maintenance": 2,
+          "git-upload-pack": 2,
+          "git pack-objects": 2,
+          "node squeal.mjs": 1,
+          "dirname": 1,
+          "git cat-file": 1,
+          "git hash-object": 1,
+          "git mktree": 1,
+          "git commit-tree": 1,
+          "git config": 1,
+          "git ls-remote": 1,
+          "git rev-parse": 1,
+          "git push": 1
+        },
+        "child": {
+          "git check-ignore": 3,
+          "git status": 3,
+          "git ls-files": 3,
+          "git remote": 3,
+          "git rev-parse": 3,
+          "git merge-base": 3,
+          "git rev-list": 3,
+          "git config": 3,
+          "git ls-tree": 2,
+          "git cat-file": 2,
+          "sh": 2,
+          "git-upload-pack": 2,
+          "node oxlint": 1,
+          "git ls-remote": 1,
+          "git fetch": 1,
+          "git pack-objects": 1,
+          "git unpack-objects": 1
+        },
+        "remote": {
+          "node node": 4
+        }
+      },
+      "children": 37,
+      "longest_lock": [13, "store"]
+    },
+    {
+      "name": "rest after",
+      "seconds": 60.0,
+      "settled": true,
+      "saves": 0,
+      "told": {},
+      "missing": [],
+      "wrong": [],
+      "daemon_wrote": 1797817,
+      "steal": 0.0,
+      "busy": 0.4,
+      "rows": 121,
+      "tables": {
+        "meta": 85,
+        "worktrees": 36
+      },
+      "log_bytes": 512000,
+      "unseen": 0,
+      "cpu": {
+        "child": 0.04,
+        "daemon": 0.4,
+        "session": 0.63,
+        "remote": 0.07
+      },
+      "starts": {
+        "child": {
+          "git check-ignore": 3,
+          "git status": 2,
+          "git ls-files": 2,
+          "git config": 2,
+          "git diff": 2,
+          "git remote": 2,
+          "git rev-parse": 2,
+          "git merge-base": 2,
+          "git ls-tree": 1
+        }
+      },
+      "children": 18,
+      "longest_lock": [0, ""]
+    }
+  ]
+}
