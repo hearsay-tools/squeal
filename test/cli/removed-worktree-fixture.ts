@@ -94,11 +94,13 @@ export type Census = {
   yes?: boolean;
   // A shell command run in HOME by the second census, the stop's, before it scans.
   second?: string;
+  // After that first change, keep replacing a registration on every scan.
+  churn?: boolean;
 };
 
 // The installer's census of one fake native daemon in `work tree`'s clone
 // that registers `work tree` and `gone tree`. The store files stay as made.
-export async function census({ store, setup, yes, second }: Census) {
+export async function census({ store, setup, yes, second, churn }: Census) {
   const { home, env, assets, launcher } = base();
   const main = join(home, "work tree");
   const common = join(main, ".git");
@@ -146,9 +148,11 @@ process.kill = (pid, signal) => {
     { worktree: id(main), phase: "active", registration: "a".repeat(32) },
     { worktree: id(gone), phase: "active", registration: "b".repeat(32) },
   ];
+  let scans = 0;
   const server = createServer((socket) => {
     socket.write(frame([1, version, id(common), "server", "ready"]));
     socket.once("data", () => {
+      if (churn && ++scans > 2 && rows[0]) rows[0].registration = String(scans).padStart(32, "0");
       socket.end(frame([1, "server", true, { pid: 4242, server: "server", roots: rows }]));
     });
   });

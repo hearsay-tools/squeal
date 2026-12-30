@@ -689,6 +689,9 @@ native() {
   # fd 3 can be a terminal for sh install.sh, never consume a piped script.
   node --disable-warning=ExperimentalWarning - "$@" 3<&0 <<'NATIVE'
 const fs = require('node:fs');
+// Only this signal, raised before the first stop, can restart the switch.
+const changed = Error('daemon list changed; retry');
+async function attempt(release,until,cache) {
 const {join, dirname, resolve, isAbsolute} = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {createHash} = require('node:crypto');
@@ -1587,14 +1590,15 @@ async function shutdownNative(p,end,step) {
 // its descriptor through the switch; even SIGKILL releases it (032-1161).
 function claim(path,wait) {
   const fd = fs.openSync(path,fs.constants.O_RDONLY|fs.constants.O_NONBLOCK|fs.constants.O_NOFOLLOW);
-  const until = Date.now()+wait;
+  release.push(()=>fs.closeSync(fd));
+  const end = Math.min(performance.now()+wait,until);
   for (;;) {
     const [tool,...args] = available('flock') ? ['flock','-n','0'] :
       ['/usr/bin/perl','-e','flock(STDIN,6) or exit 1'];
     const r = require('node:child_process').spawnSync(tool,args,{stdio:[fd,'ignore','inherit']});
     if (r.error) throw r.error;
     if (r.status===0) return;
-    check(r.status===1 && Date.now()<until, path===home ? 'another update in progress' : 'busy: '+path);
+    check(r.status===1 && performance.now()<end, path===home ? 'another update in progress' : 'busy: '+path);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
   }
 }
@@ -1606,9 +1610,9 @@ async function stop(processes,scan=discover) {
     if (stat(path)?.isFile()) claim(path,by-Date.now());
   }
   const fresh = await scan();
-  for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
-  const running = p => alive(p.pid);
-  for (const p of processes) check(fresh.some(item=>same(p,item)) || !running(p), 'daemon list changed; retry');
+  // A live writer that disappeared from view makes the census unsafe.
+  for (const p of processes) check(fresh.some(item=>item.pid===p.pid) || !alive(p.pid), changed.message);
+  if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item)))) throw changed;
   // The checked shutdown and all replacements share one minute. Like
   // update/stop.rs, allow no changes in the first confirmed census.
   const deadline = Date.now()+60000;
@@ -1941,7 +1945,6 @@ function recover() {
   fs.unlinkSync(pending);
   return true;
 }
-let recovered = false;
 let locked = false;
 function ownSwitch(before) {
   if (locked) return;
@@ -1949,14 +1952,11 @@ function ownSwitch(before) {
   const bare = prune(pending);
   claim(home,100);
   locked = true;
-  process.on('exit',()=>{ if (stat(home)) bare(); });
+  release.push(()=>{ if (stat(home)) bare(); });
   if (before!==undefined) check(!stat(pending) && same(before,snapshot(history)) && same(owned,snapshot(OWNED)), 'installation changed; retry');
 }
-try {
-  if (stat(pending)) ownSwitch();
-  recovered = recover();
-}
-catch (e) { console.error('squeal install: '+e.message); process.exit(1); }
+if (stat(pending)) ownSwitch();
+const recovered = recover();
 if (recovered) console.log('Repaired an installation of Squeal that was interrupted.');
 const owned = snapshot(OWNED);
 const lines = owned ? content(owned).split('\n').filter(Boolean) : [];
@@ -2296,10 +2296,12 @@ async function commit(gate,afterSwitch,processes) {
     if (afterSwitch) await afterSwitch();
   }
   catch (e) {
-    for (const restore of undo.reverse()) {
-      try { restore(); } catch (error) { console.error('restore failed: '+error.message); }
+    for (const restore of [...undo.reverse(),()=>{ recover(); bare(); }]) {
+      try { restore(); } catch (error) {
+        console.error('restore failed: '+error.message);
+        if (e===changed) e = Error(e.message);
+      }
     }
-    try { recover(); bare(); } catch (error) { console.error('restore failed: '+error.message); }
     throw e;
   }
   for (const finish of cleanup) finish();
@@ -2916,9 +2918,9 @@ async function run() {
     ? env.SQUEAL_VERSION : '0.2.0-beta.104';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
-  const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
-  try {
-    const bundle = download(tmp,version,v['release-source']);
+  cache.tmp ??= fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
+  {
+    const bundle = cache.bundle ??= download(cache.tmp,version,v['release-source']);
     tree(join(home,'versions',version),bundle);
     manageLauncher(launcher);
     integrations(v,bundle);
@@ -2933,9 +2935,29 @@ async function run() {
     await commit(usable,undefined,processes);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
     if (codexApproval) console.log(approveCodex);
-  } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
+  }
 }
-run().catch(e=>{ console.error('squeal install: '+e.message); process.exitCode=1; });
+return run();
+}
+async function install() {
+  const end = performance.now()+30000, cache = {};
+  const clean = ()=>{ if (cache.tmp) fs.rmSync(cache.tmp,{recursive:true,force:true}); };
+  try {
+    for (let round=1;;round++) {
+      const release = [];
+      try { return await attempt(release,round===1 ? Infinity : end,cache); }
+      catch (e) { if (e!==changed || round===3 || performance.now()+1000>=end) throw e; }
+      finally { for (const free of release.reverse()) free(); }
+      const cancel = ()=>{ clean(); process.exit(130); };
+      process.once('SIGINT',cancel);
+      console.error(`Squeal: daemon list changed; retrying (${round+1}/3).`);
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      process.off('SIGINT',cancel);
+      if (performance.now()>=end) throw changed;
+    }
+  } finally { clean(); }
+}
+install().catch(e=>{ console.error('squeal install: '+e.message); process.exitCode=1; });
 NATIVE
 }
 

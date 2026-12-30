@@ -133,8 +133,8 @@ for (const [name, setup, why] of [
 }
 
 // --yes: the stop's own census refuses before any signal or install change.
-async function changedBeforeStop(second: string) {
-  const f = await census({ store, setup: deleted, yes: true, second });
+async function changedBeforeStop(second: string, churn = false) {
+  const f = await census({ store, setup: deleted, yes: true, second, churn });
   expect(f.stderr).not.toContain("unexpected signal");
   expect(
     lstatSync(join(f.env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
@@ -155,8 +155,12 @@ it("refuses before any change when the path reappears before the stop", {
   refusal(stderr, main, gone, "present", true);
 });
 
-it("refuses before any change when Git prunes it before the stop", { timeout: 30000 }, async () => {
+it("stops at three rounds of a changing inventory after Git prunes it", {
+  timeout: 30000,
+}, async () => {
   // Now 032-427's case: the same row, labelled from the store instead.
-  const { stderr } = await changedBeforeStop("git -C 'work tree' worktree prune");
+  const { stderr, gone } = await changedBeforeStop("git -C 'work tree' worktree prune", true);
+  expect(stderr).toContain(`${gone} (removed from Git)`);
+  expect(stderr.match(/retrying/g)).toHaveLength(2);
   expect(stderr).toContain("daemon list changed; retry");
 });

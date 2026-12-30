@@ -1508,7 +1508,7 @@ function tsLaunch(tree: string) {
   return { ...f, cwd, install: () => f.shell("--native", "--version", version, "--pi", "--yes") };
 }
 
-it("refuses a linked store arriving between the two installer scans", {
+it("retries for a linked store arriving between the two installer scans", {
   timeout: 30000,
 }, async () => {
   await lateStore(tsLaunch("linked"));

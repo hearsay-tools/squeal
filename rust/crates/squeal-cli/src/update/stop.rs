@@ -16,6 +16,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Only the initial comparison can restart a switch. Never after a stop.
+#[derive(Debug)]
+pub(super) struct InventoryChanged;
+impl std::fmt::Display for InventoryChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("daemon inventory changed; check again")
+    }
+}
+impl std::error::Error for InventoryChanged {}
+
 impl Host {
     pub(super) fn alive(&self, p: &Active) -> Result<bool> {
         let pid = p.pid as f64;
@@ -25,12 +35,18 @@ impl Host {
             .get(pid)
             .is_some_and(|r| r.start_ticks == p.ticks && r.state.as_ref().is_none_or(|s| s != "Z")))
     }
-    pub fn stop(&self, listed: &[Active], io: &mut super::Io<'_>) -> Result<Guards> {
+    pub fn stop(
+        &self,
+        listed: &[Active],
+        io: &mut super::Io<'_>,
+        retry_until: Option<Instant>,
+    ) -> Result<Guards> {
         // Claim every native launch before stopping anyone. Otherwise the next
         // hook can replace a departing daemon before we even see its exit.
         let mut guards = Guards::default();
         let mut launches = BTreeSet::new();
         let by = Instant::now() + Duration::from_secs(20);
+        let by = retry_until.map_or(by, |end| end.min(by));
         let mut told = false;
         for p in listed.iter().filter(|p| p.kind == Kind::Native) {
             if launches.insert(&p.common) {
@@ -39,8 +55,15 @@ impl Host {
             }
         }
         // The inventory may have changed while waiting for the launchers.
-        if self.discover()? != listed {
-            return Err("daemon inventory changed; check again".into());
+        let fresh = self.discover()?;
+        if fresh != listed || retry_until.is_some_and(|end| Instant::now() >= end) {
+            for old in listed {
+                if !fresh.iter().any(|p| p.pid == old.pid) && self.alive(old)? {
+                    // A scan that missed a live daemon cannot authorize a switch.
+                    return Err(InventoryChanged.to_string().into());
+                }
+            }
+            return Err(InventoryChanged.into());
         }
         let end = Instant::now() + Duration::from_secs(60);
         let mut clones = BTreeSet::new();
@@ -78,7 +101,7 @@ impl Host {
 
 fn native(p: &Active, end: Instant) -> Result<()> {
     let s = p.scratch()?;
-    let owner = socket::ping(&s, end)?;
+    let owner = socket::ping_any(&s, end)?;
     if Some(&owner.incarnation) != p.incarnation.as_ref() {
         return Err("native daemon changed".into());
     }
@@ -274,4 +297,6 @@ mod tests {
             42
         );
     }
+
+    mod other_version;
 }
