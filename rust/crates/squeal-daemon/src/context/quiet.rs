@@ -111,19 +111,17 @@ impl External {
         // or revision. Silent hooks need neither the file map nor its timings.
         let read = slot(tx, pin, Slot::EditProgress)?;
         let resting = read["rest"].as_bool() == Some(true) && read["busy"].as_bool() == Some(busy);
-        if (edits["said"].as_bool() == Some(true) && read["rest"].as_bool() != Some(true))
-            || resting
+        if ((edits["said"].as_bool() == Some(true) && read["rest"].as_bool() != Some(true))
+            || resting)
+            && let Some((engine, closed)) = progress
+            && read["engine"].as_str() == Some(engine)
+            && read["revision"].as_i64() == Some(rev)
+            && read["closed"].as_i64() == Some(closed)
+            && (slot(tx, pin, Slot::Late)?.as_i64().is_some()
+                || read["next"].is_null()
+                || number(&read["next"]).is_some_and(|at| self.at as f64 <= at))
         {
-            if let Some((engine, closed)) = progress
-                && read["engine"].as_str() == Some(engine)
-                && read["revision"].as_i64() == Some(rev)
-                && read["closed"].as_i64() == Some(closed)
-                && (slot(tx, pin, Slot::Late)?.as_i64().is_some()
-                    || read["next"].is_null()
-                    || number(&read["next"]).is_some_and(|at| self.at as f64 <= at))
-            {
-                return Ok(true);
-            }
+            return Ok(true);
         }
         let rekeyed = meta(s, "rekeyed.", id)?;
         if rekeyed.is_null() {
