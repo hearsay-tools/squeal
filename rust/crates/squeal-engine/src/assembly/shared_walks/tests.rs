@@ -4,6 +4,7 @@ use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_wire::runner::FileImports;
 
 const LATER: i128 = i128::MAX;
+const SETTINGS: &str = r#"[{"alias":[["@","src"]]}]"#;
 
 /// What a runner answers for the only test of the fixture.
 fn walk(r: &Repo) -> Closure {
@@ -46,8 +47,9 @@ fn project() -> Project {
         folder: String::new(),
         said: [0; 32],
         files: vec![".env".into()],
+        aliases: Arc::new(Aliases::of(SETTINGS)),
         walks: WalkSettings {
-            settings: "{}".into(),
+            settings: SETTINGS.into(),
             targets: vec!["alias".into()],
             folders: vec!["public".into()],
         },
@@ -237,6 +239,9 @@ fn a_walk_with_a_loose_end_is_not_stored() {
         }),
         ("a folder of the worktree as a package", |c| {
             c.packages.as_mut().unwrap().imports.push(package("p"));
+        }),
+        ("an alias to a file that is not there", |c| {
+            c.packages.as_mut().unwrap().imports.push(package("@"));
         }),
     ];
     for (what, change) in cases {
