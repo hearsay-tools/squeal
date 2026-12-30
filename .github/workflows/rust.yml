@@ -27,11 +27,11 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       GH_TOKEN: ${{ github.token }}
-      TMPDIR: ${{ runner.temp }}/review1165
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0}
+      - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
@@ -67,10 +67,10 @@ jobs:
     timeout-minutes: 40
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
-      TMPDIR: ${{ runner.temp }}/review1165
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
+      - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version: '22.19.0'}
@@ -91,7 +91,7 @@ jobs:
           mkdir -p "$TMPDIR/output"
           cat review-probe/interrupt.rs >> rust/crates/squeal-daemon/tests/journal/growth/first.rs
           cd rust
-          cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test daemon --no-run
+          cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine --no-run
       - name: Every interruption stage and both Node versions
         run: |
           set +e
@@ -102,7 +102,7 @@ jobs:
             for stage in first-part later-part end-fence inventory commit; do
               for repeats in 1 2; do
                 export PROBE_STAGE="$stage" PROBE_REPEATS="$repeats"
-                timeout 120 cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test daemon journal::growth::first::independent_interruption_kill_matrix -- --ignored --exact --nocapture > "$TMPDIR/output/${runtime##*/}-$stage-$repeats-$("$runtime" --version).log" 2>&1
+                timeout 120 cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine journal::growth::first::independent_interruption_kill_matrix -- --ignored --exact --nocapture > "$TMPDIR/output/${runtime##*/}-$stage-$repeats-$("$runtime" --version).log" 2>&1
                 echo "$stage $repeats $("$runtime" --version) $?" >> "$TMPDIR/output/exits.txt"
               done
             done
@@ -116,11 +116,11 @@ jobs:
     timeout-minutes: 60
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
-      TMPDIR: ${{ runner.temp }}/review1165
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0}
+      - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
@@ -154,6 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {ref: 16152f134542f1deae233b99f99ec125987d909c}
+      - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
