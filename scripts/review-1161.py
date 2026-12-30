@@ -151,25 +151,25 @@ def busy(who,old,method,n):
     finally:
         quit.set();h.close()
 def normal():
-    h=Home('normal')
+    homes={who:Home('normal-'+who) for who in ['head','base']}
     try:
-        # Same installed-binary layout, independent from the ambient development binary.
         vals={k:[] for k in ['head-hook','base-hook','head-start','base-start']}
+        for who,h in homes.items():need(h.switch(who=who,method='cli'),'normal install')
         for j in range(30):
-            for who in ['head','base']:
-                need(h.switch(who=who,method='cli'),'normal install')
-                h.stop()
+            for who,h in homes.items():
+                need(h.call([h.launch,'stop']),'normal stop')
                 r=h.call([h.launch,'start']);vals[who+'-start'].append(r['ms']);need(r,'normal start')
                 r=h.hook(0,'pre-tool-use');vals[who+'-hook'].append(r['ms'])
         for k,v in vals.items():emit('normal-cost',cell=k,n=len(v),median_ms=statistics.median(v),max_ms=max(v))
+        h=homes['head']
         before={str(p.relative_to(h.h/'native')):(p.stat().st_size,p.stat().st_mtime_ns) for p in (h.h/'native').rglob('*') if p.is_file()}
         for j in range(30):h.hook(0,'pre-tool-use')
         after={str(p.relative_to(h.h/'native')):(p.stat().st_size,p.stat().st_mtime_ns) for p in (h.h/'native').rglob('*') if p.is_file()}
         emit('normal-native-writes',changed=[k for k in before.keys()|after.keys() if before.get(k)!=after.get(k)])
-        # Read-only native directory must remain readable for shared non-writing probes.
         nd=h.h/'native';nd.chmod(0o555)
         emit('normal-readonly-hook',**h.hook(0,'pre-tool-use'));nd.chmod(0o700)
-    finally:h.close()
+    finally:
+        for h in homes.values():h.close()
 def kill_shell():
     for back in [False,True]:
         stages=['first-journal','sealed','full-journal','history','current','entrypoint','before-journal-removal','enospc'] if not back else ['first-journal','entrypoint','current','before-journal-removal','enospc']
@@ -217,12 +217,15 @@ def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
     if a.mode=='busy':
+        smoke()
         n=20 if os.uname().sysname=='Linux' else 10
         for who in ['head','base']:
             for old in ['stable','beta']:
                 for method in ['shell','cli']:busy(who,old,method,n if who=='head' else 2)
-    if a.mode=='normal':normal()
-    if a.mode=='kill':kill_shell()
+    if a.mode=='normal':
+        smoke();normal()
+    if a.mode=='kill':
+        smoke();kill_shell()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
