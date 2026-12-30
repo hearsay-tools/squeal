@@ -1,0 +1,63 @@
+name: Review Git reads 872
+on:
+  push:
+    branches: ['probe/review-872-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix: {node: ['22.19.0','26.13.0']}
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: aec702effd8df30478c5bdbefbcc0b4db33f1689, persist-credentials: false, fetch-depth: 0}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version: '${{ matrix.node }}'}
+    - uses: astral-sh/setup-uv@v10.3.0
+    - run: |
+        echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"
+        git rev-parse HEAD; git status --porcelain
+        node --version
+        uv python install 3.10 3.13
+        pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@v4
+      with: {name: tests, path: '${{ runner.temp }}/exes', run-id: 52862247283, github-token: '${{ github.token }}'}
+    - run: |
+        export B="$TMPDIR/exes" SQUEAL_NODE="$(command -v node)"
+        mkdir -p "$TMPDIR/t/tmp" "$TMPDIR/process"; ln -s "$PWD/node_modules" "$TMPDIR/t/node_modules"
+        chmod +x "$B"/*
+        cd rust/crates/squeal-engine
+        TMPDIR="$TMPDIR/process" "$B/keying" --test-threads=1 linked_packages::a_linked_package_of_a_workspace_folder_costs_no_result odd_reads::a_module_behind_a_link_that_leads_outside_keeps_no_result
+        if [ '${{ matrix.node }}' = 26.13.0 ]; then
+          cd ../squeal-daemon
+          for file in squeal_daemon store_and_engine hooks_and_settlement daemon_service host_settings; do echo "$file"; "$B/$file" --test-threads=1 moves:: remote:: git_config::; done
+        fi
+    - if: always()
+      run: |
+        git status --porcelain; node --version
+        pnpm exec vitest run test/keys/key-format.test.ts test/keys/validity/{adapters,compare,lock,pytest,reach}.test.ts
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [stale]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits', run-id: 52860916383, github-token: '${{ github.token }}'}
+    - run: |
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        python3 -I -u .github/probe/review872.py ${{ matrix.part }}
