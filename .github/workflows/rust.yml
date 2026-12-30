@@ -2,7 +2,7 @@ name: Rust
 on:
   workflow_dispatch:
     inputs:
-      runs: {type: string, default: '["head vitest 1 40","head node 4 40","base node 4 40","readers vitest 3 25"]'}
+      runs: {type: string, default: '["head vitest 5 50","head node 6 50","base node 6 50","readers node 6 25"]'}
 permissions:
   contents: read
   actions: read
