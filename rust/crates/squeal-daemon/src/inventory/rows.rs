@@ -3,7 +3,7 @@
 use super::{
     File, Inventory, TestFileRef,
     lists::Lists,
-    mirror::{Mirror, Shared, Walk},
+    mirror::{self, Mirror, Own, Shared, Walk},
     walks,
 };
 use rusqlite::{Result, Statement, Transaction};
@@ -15,6 +15,8 @@ pub(super) struct Rows<'a> {
     walks: walks::Writer<'a>,
     by: Arc<str>,
     owner: Statement<'a>,
+    /// What this worktree published last.
+    own: Own,
     /// PROBE: same, left, claimed, published; then written ahead, compared ahead; bytes of the last three writes
     pub n: [usize; 6],
     pub b: [usize; 3],
@@ -30,6 +32,7 @@ impl<'a> Rows<'a> {
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
+            own: mirror::own(&inventory.worktree),
             n: [0; 6],
             b: [0; 3],
         })
@@ -42,6 +45,9 @@ impl<'a> Rows<'a> {
         let same = old.is_some_and(|s| s.list == list);
         let walk = self.walk(old, file, row)?;
         if same && old.is_some_and(|s| s.walk == walk) {
+            return Ok(());
+        }
+        if self.leaves(file, row, walk.as_ref())? {
             return Ok(());
         }
         let by = if same {
@@ -74,6 +80,7 @@ impl<'a> Rows<'a> {
     pub fn last(&mut self, mirror: &mut Mirror, file: &TestFileRef, row: &File) -> Result<()> {
         let old = mirror.files.get(file);
         let walk = self.walk(old, file, row)?;
+        let mine = digest(row, walk.as_ref());
         let shared = Shared {
             list: row.paths.sum(),
             by: Some(self.by.clone()),
@@ -82,6 +89,7 @@ impl<'a> Rows<'a> {
         };
         if old == Some(&shared) {
             self.n[0] += 1;
+            self.own.insert(file.clone(), mine);
             return Ok(());
         }
         let same = old.is_some_and(|s| s.list == shared.list);
@@ -99,6 +107,11 @@ impl<'a> Rows<'a> {
                 .exists([by.as_ref(), &file.project, &file.path, &walk.key])?
         {
             self.n[1] += 1;
+            self.own.insert(file.clone(), mine);
+            return Ok(());
+        }
+        if self.leaves(file, row, shared.walk.as_ref())? {
+            self.n[1] += 1;
             return Ok(());
         }
         if same && self.lists.claim(file)? {
@@ -112,7 +125,18 @@ impl<'a> Rows<'a> {
         let walk = shared.walk.as_ref().filter(|_| shared.bound);
         self.walks.bind(self.inventory, file, walk)?;
         mirror.files.insert(file.clone(), shared);
+        self.own.insert(file.clone(), mine);
         Ok(())
+    }
+
+    /// A worktree that has nothing new to tell of a file leaves the list to a
+    /// peer that is still at the key it wrote it for (032-1221). Else two
+    /// worktrees at different commits take every list from each other at each
+    /// listing. It never makes a reader trust a list: that is by the writer.
+    fn leaves(&mut self, file: &TestFileRef, row: &File, walk: Option<&Walk>) -> Result<bool> {
+        Ok(row.key.is_some()
+            && self.own.get(file) == Some(&digest(row, walk))
+            && self.lists.live(file)?)
     }
 
     /// The walk of this row, if the store has exactly that one at its key.
@@ -133,4 +157,24 @@ impl<'a> Rows<'a> {
         let known = old.is_some_and(|s| s.walk.as_ref() == Some(&walk));
         Ok((known || self.walks.store(self.inventory, file, key, packed)?).then_some(walk))
     }
+}
+
+impl Drop for Rows<'_> {
+    fn drop(&mut self) {
+        mirror::keep_own(&self.by, std::mem::take(&mut self.own));
+    }
+}
+
+/// Of everything that a publication says of a file.
+fn digest(row: &File, walk: Option<&Walk>) -> [u8; 32] {
+    let key = row.key.as_deref().unwrap_or("");
+    let (environment, hash) = walk.map_or(("", ""), |w| (&w.environment, &w.hash));
+    let view = if row.has_view { "view" } else { "" };
+    let mut text = vec![];
+    for part in [key, environment, hash, view] {
+        text.extend_from_slice(part.as_bytes());
+        text.push(0);
+    }
+    text.extend_from_slice(&row.paths.sum());
+    squeal_keys::digest::sha256(&[&text])
 }

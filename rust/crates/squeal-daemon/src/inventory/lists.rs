@@ -6,6 +6,7 @@ pub(super) struct Lists<'a> {
     put: Statement<'a>,
     producer: Statement<'a>,
     claim: Statement<'a>,
+    live: Statement<'a>,
     package: Statement<'a>,
     unpack: Statement<'a>,
     has_packages: bool,
@@ -40,6 +41,15 @@ impl<'a> Lists<'a> {
             claim: tx.prepare(
                 "UPDATE test_files SET complete=0,method='static imports plus declared inputs',
                  updated_at=?3,updated_by=?4 WHERE project=?1 AND path=?2",
+            )?,
+            live: tx.prepare(
+                "SELECT 1 FROM test_files t
+                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 LEFT JOIN test_file_list_walks w ON w.project=t.project AND w.path=t.path
+                 WHERE t.project=?1 AND t.path=?2 AND k.key IS NOT NULL AND t.complete=0
+                   AND t.method='static imports plus declared inputs'
+                   AND (w.key IS NULL OR (w.key=k.key AND w.list_updated_by=t.updated_by
+                       AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at))",
             )?,
             // No package proof is captured. Only invalidate actual rows, not every
             // fresh file, and never rely on local membership to infer shared absence.
@@ -80,6 +90,11 @@ impl<'a> Lists<'a> {
         };
         let id = params![file.project, file.path, walk.key, walk.hash];
         self.producer.query_row(id, |r| r.get(0)).optional()
+    }
+
+    /// Whether the stored list is that of a worktree at its key of now.
+    pub fn live(&mut self, file: &TestFileRef) -> Result<bool> {
+        self.live.exists([&file.project, &file.path])
     }
 
     /// Become the producer of the stored list, without its text. False if the

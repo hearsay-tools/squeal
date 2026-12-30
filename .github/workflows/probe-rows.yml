@@ -42,7 +42,7 @@ jobs:
   measure:
     needs: build
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { code: [head, stable] } }
+    strategy: { fail-fast: false, matrix: { code: [head] } }
     env: { CODE: "${{ matrix.code }}" }
     timeout-minutes: 25
     steps:
@@ -62,3 +62,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ matrix.code }}", path: "${{ runner.temp }}/out", retention-days: 7 }
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1221-test-${{ github.sha }}
+          restore-keys: probe1221-test-
+      - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-daemon --lib inventory:: 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+        shell: bash

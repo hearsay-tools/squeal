@@ -28,11 +28,25 @@ const WHOLE: Duration = Duration::from_mins(10);
 thread_local! {
     static SWEPT: RefCell<HashMap<String, Instant>> = RefCell::default();
     static MIRROR: RefCell<Mirror> = RefCell::default();
+    static OWN: RefCell<HashMap<String, Own>> = RefCell::default();
 }
 
 /// For each new writer connection.
 pub(crate) fn forget() {
     MIRROR.take();
+    OWN.take();
+}
+
+/// What each worktree published last for a file, when the shared list counted
+/// for it (032-1221). It outlives the mirror: it only says that a worktree has
+/// nothing new to tell, never what the store holds.
+pub(super) type Own = HashMap<TestFileRef, [u8; 32]>;
+
+pub(super) fn own(worktree: &str) -> Own {
+    OWN.with_borrow_mut(|all| all.remove(worktree).unwrap_or_default())
+}
+pub(super) fn keep_own(worktree: &str, own: Own) {
+    OWN.with_borrow_mut(|all| all.insert(worktree.into(), own));
 }
 
 #[derive(Default)]
