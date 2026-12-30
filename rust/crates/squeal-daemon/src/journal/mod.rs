@@ -1,6 +1,7 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
 pub(crate) mod coverage;
+mod install;
 mod linked;
 mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};

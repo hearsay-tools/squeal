@@ -23,6 +23,13 @@ impl Driver {
             self.refresh = None;
             return Ok(!j.engine().control().ready);
         }
+        if j.engine().missing_install().is_some() {
+            if j.engine().pending().is_some() {
+                return Ok(false);
+            }
+            self.end_unlisted(j, pool, analysis);
+            return Ok(true);
+        }
         if let Some(since) = refresh.since {
             let e = j.engine();
             if !e.answers_in_turn() {

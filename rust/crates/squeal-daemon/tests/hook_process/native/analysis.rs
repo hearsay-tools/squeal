@@ -200,6 +200,7 @@ fn live_crap() {
         )
         .unwrap();
         fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(root.join("node_modules/.package-lock.json"), "{}").unwrap();
         symlink(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../../node_modules/vitest")

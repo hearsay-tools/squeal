@@ -92,6 +92,7 @@ impl Inventory {
                 tx,
                 &self.worktree,
                 (self.revision, self.at),
+                None,
                 rows.map(|(f, row)| (*f, row.key.is_some(), row.never.as_deref())),
             )?;
         }

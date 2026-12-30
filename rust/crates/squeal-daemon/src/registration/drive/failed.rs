@@ -76,7 +76,9 @@ impl Driver {
         };
         let reply = match &call.command {
             // The observation says that it is not ready, and why.
-            Command::Refresh(_) if call.project => Ok(self.snapshot(j.engine(), pool, &call)),
+            Command::Refresh(_) if call.project || j.engine().missing_install().is_some() => {
+                Ok(self.snapshot(j.engine(), pool, &call))
+            }
             Command::Checkpoint(q) => analysis
                 .checkpoint(pool, j.engine_mut(), q, &self.counters, call.deadline)
                 .map(Response::Checkpoint),

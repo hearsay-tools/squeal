@@ -359,3 +359,43 @@ mod dormant;
 mod results;
 #[path = "remote_taken.rs"]
 mod taken;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn no_install_blocks_remote_only_discovery_and_runs_until_install() {
+    let (repo, settings) = remote_fixture::fixture("not-run", false, "remote");
+    fs::write(
+        repo.root.join("package.json"),
+        r#"{"dependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    // An eager transport may connect before the scheduler, also in stable.
+    // Observe the runner protocol, not the presence of the SSH process.
+    let calls = settings.home.join("calls");
+    let lock = repo.root.join("node_modules/.package-lock.json");
+    fs::write(&lock, "{}").unwrap();
+    let fingerprint = squeal_remote::blob_cache::installed_fingerprint(&repo.root).unwrap();
+    fs::remove_file(&lock).unwrap();
+    let peer = object! {
+        "trace"=>true, "files"=>squeal_json::array!["x.test.mjs","y.test.mjs"],
+        "core"=>object!{"platform"=>remote_fixture::PEER,"installedDependencies"=>fingerprint}
+    };
+    fs::write(
+        settings.home.join("peer.json"),
+        squeal_json::to_string(&peer),
+    )
+    .unwrap();
+    let pool = owners(&repo);
+    let h = pool.start(settings).unwrap();
+    let first = h.refresh(true, end()).unwrap();
+    assert!(first.observation.awaiting_install);
+    assert_eq!(first.observation.hosts, 0);
+    let trace = || fs::read_to_string(&calls).unwrap_or_default();
+    wait(|| trace().contains("start node-test"));
+    assert!(h.refresh(true, end()).unwrap().observation.awaiting_install);
+    assert!(!trace().contains("testFiles"));
+    assert!(!trace().contains("run "));
+    fs::write(lock, "{}").unwrap();
+    wait(|| trace().contains("there run"));
+    assert!(!h.retire(end()).unwrap().failed);
+}

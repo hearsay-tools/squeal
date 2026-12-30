@@ -1,4 +1,5 @@
 mod commit;
+mod no_install;
 use crate::engine as fixture;
 use fixture::*;
 

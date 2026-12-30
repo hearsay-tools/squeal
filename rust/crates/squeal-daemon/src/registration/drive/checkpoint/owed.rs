@@ -135,7 +135,7 @@ impl Tracker {
         let c = view.control();
         // 003-52: no runner is left, so no inventory comes to take it up from.
         // The empty selection is not the original, and the request ends.
-        let unlisted = e.listing_failures() > 0 && c.problem.is_some();
+        let unlisted = c.awaiting_install || e.listing_failures() > 0 && c.problem.is_some();
         if !unlisted
             && (!c.ready
                 || c.quiet
@@ -165,7 +165,7 @@ impl Tracker {
         };
         let forced = debt.original.as_ref().is_some_and(|o| o.forced);
         let mut ran = debt.original.as_ref().map(|o| o.ran.clone());
-        let mut proven = true;
+        let mut proven = !c.awaiting_install;
         for row in view.file_details() {
             if active.fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;

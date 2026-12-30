@@ -83,7 +83,7 @@ pub(crate) fn add(
     .declared(note_only))
 }
 
-pub(super) fn plain(at: i64, text: JsString, topic: Option<JsString>) -> Object {
+pub(crate) fn plain(at: i64, text: JsString, topic: Option<JsString>) -> Object {
     let mut note = Object::new();
     note.insert("at", at);
     if let Some(topic) = topic {
