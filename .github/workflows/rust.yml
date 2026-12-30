@@ -28,5 +28,5 @@ jobs:
         run: |
           t() { cargo test --locked --no-fail-fast "$@" || rc=1; }
 
-          t -p squeal-daemon --features dev-harness --test store_and_engine -- growth::first::a_save_between --include-ignored --test-threads=1
+          t -p squeal-daemon --features dev-harness --test store_and_engine -- growth::first::a_save_between --include-ignored --test-threads=1 --nocapture
           exit ${rc:-0}

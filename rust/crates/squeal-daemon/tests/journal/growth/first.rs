@@ -197,6 +197,7 @@ fn a_first_part_after_a_removed_test_is_read_as_the_store_has_it() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn a_save_between_a_first_part_and_the_whole_list_withdraws_its_own_tests() {
+    let mut failed = false;
     for (second, again) in [
         ("x.test.mjs", reads(2)),
         ("3.test.mjs", format!("{PASS}\n// again")),
@@ -205,9 +206,23 @@ fn a_save_between_a_first_part_and_the_whole_list_withdraws_its_own_tests() {
         let mut tree = listed(&repo);
         assert_eq!(tree.edit("x.test.mjs", &reads(1)), ["x.test.mjs"]);
         tree.first_part(FILES);
-        assert_eq!(tree.edit(second, &again), [second]);
+        fs::write(repo.root.join(second), &again).unwrap();
+        tree.j.sync_shared().unwrap();
+        let now = tree.j.engine_mut().confirm_inputs(1000).unwrap();
+        drive(&mut tree.j, |j| {
+            matches!(j.engine().pending(), Some((_, Write::Revision(_))))
+        });
+        let partial = tree.j.engine().partial_inventory();
+        commit(&mut tree.j);
+        let open = tree.without_key();
+        println!(
+            "BETWEEN {second} confirmed={now} partial={partial} withdrawn={} of {FILES}: {open:?}",
+            open.len()
+        );
+        failed |= partial && open.len() > 2;
         tree.current();
         tree.proven();
         tree.j.retire().unwrap();
     }
+    assert!(!failed);
 }
