@@ -180,7 +180,6 @@ exec cat "$HOME/assets/${url##*/}"
     )
     .unwrap();
     for args in [
-        vec!["--prerelease"],
         vec!["--version", "0.2.0-beta.104"],
         vec!["--version", "squeal--v0.2.0-beta.104", "--prerelease"],
     ] {

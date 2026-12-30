@@ -1,7 +1,8 @@
 use super::{Io, Options, Result, variable};
 
 const RELEASES: &str = "https://github.com/hearsay-tools/squeal/releases";
-const BETA: &str = "0.2.0-beta.104";
+/// What `--prerelease` alone means, as in install.sh: this very release.
+const OWN: &str = env!("SQUEAL_VERSION");
 
 pub(super) fn valid(version: &str) -> bool {
     version.len() <= 128
@@ -63,7 +64,7 @@ impl Source {
         let version = o
             .version
             .clone()
-            .or_else(|| o.prerelease.then(|| BETA.into()));
+            .or_else(|| o.prerelease.then(|| OWN.into()));
         let base = source.unwrap_or_else(|| match &version {
             Some(v) => format!("{RELEASES}/download/squeal--v{v}"),
             None => format!("{RELEASES}/latest/download"),
@@ -100,7 +101,8 @@ impl Source {
         let version = desc["version"].as_str().ok_or("missing release version")?;
         if !valid(version)
             || self.version.as_ref().is_some_and(|v| v != version)
-            || (self.version.is_none() && self.prerelease != version.contains('-'))
+            || (self.prerelease && !version.contains('-'))
+            || (self.version.is_none() && version.contains('-'))
             || desc["schemaVersion"] != 1
             || desc["platform"] != self.platform
             || desc["target"] != self.target
@@ -207,8 +209,10 @@ mod tests {
             now: 0.,
             origin: std::time::Instant::now(),
         };
+        let own = format!("squeal--v{OWN}");
         for (args, tag) in [
-            (vec!["--prerelease"], "squeal--v0.2.0-beta.104"),
+            // A stable release once named the beta that its line began with.
+            (vec!["--prerelease"], own.as_str()),
             (vec!["--version", "0.1.811"], "squeal--v0.1.811"),
             (
                 vec!["--version", "squeal--v0.2.0-rc.3", "--prerelease"],
