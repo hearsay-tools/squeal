@@ -29,7 +29,7 @@ try:
   for args in [['add','.'],['commit','-qm','fixture']]:subprocess.run(['git']+args,cwd=root,env=env,check=True,capture_output=True)
   try:
    call(['start'])
-   dbs=list(home.rglob('store.sqlite'));assert len(dbs)==1,dbs;db=dbs[0]
+   dbs=list(root.rglob('store.sqlite'));assert len(dbs)==1,dbs;db=dbs[0]
    def sql(q):
     r=subprocess.run(['python3','-c',DB,str(db),q],text=True,capture_output=True,check=True);return json.loads(r.stdout) if r.stdout else None
    def ready(after):

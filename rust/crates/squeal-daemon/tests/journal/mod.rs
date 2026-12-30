@@ -45,9 +45,6 @@ mod many_trees;
 #[cfg(target_os = "linux")] // It measures with /proc.
 mod cost;
 
-#[cfg(target_os = "linux")]
-mod cost1176;
-
 mod faults;
 
 mod growth;

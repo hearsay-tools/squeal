@@ -17,6 +17,7 @@ jobs:
         with:
           ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
           path: stable
+      - run: git fetch --no-tags --depth=1 origin fd497441967fa5f3ed9d6a7de4ad67fbb0f9ecee cd67d09146002c60db4092edb2645aa9b73f8d60
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -30,7 +31,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-release
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
       - name: Format and narrow checks
         run: |
           cd rust
@@ -99,17 +101,17 @@ jobs:
         run: |
           export TMPDIR="$RUNNER_TEMP/late"
           export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
-          cp rust/crates/squeal-daemon/tests/journal/cost1176.rs "$RUNNER_TEMP/late/cost1176.rs"
-          cp rust/crates/squeal-daemon/tests/journal/mod.rs "$RUNNER_TEMP/late/journal-mod.rs"
+          cp rust/crates/squeal-daemon/tests/registration/cost1176.rs "$RUNNER_TEMP/late/cost1176.rs"
+          cp rust/crates/squeal-daemon/src/registration/drive.rs "$RUNNER_TEMP/late/drive.rs"
           git restore --source=cd67d09146002c60db4092edb2645aa9b73f8d60 -- rust
-          cp "$RUNNER_TEMP/late/cost1176.rs" rust/crates/squeal-daemon/tests/journal/cost1176.rs
-          cp "$RUNNER_TEMP/late/journal-mod.rs" rust/crates/squeal-daemon/tests/journal/mod.rs
+          cp "$RUNNER_TEMP/late/cost1176.rs" rust/crates/squeal-daemon/tests/registration/cost1176.rs
+          cp "$RUNNER_TEMP/late/drive.rs" rust/crates/squeal-daemon/src/registration/drive.rs
           sed -i 's/^fn publication(/pub(super) fn publication(/' rust/crates/squeal-daemon/tests/journal/cost.rs
           set +e
-          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::cost1176 -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-beta.log" 2>&1
+          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib registration::drive::cost1176::ten_attended -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-beta.log" 2>&1
           beta=$?
           git restore --source=HEAD -- rust
-          (cd rust && EXPECT_NATIVE_EDIT=1 cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::cost1176 -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-fixed.log" 2>&1
+          (cd rust && EXPECT_NATIVE_EDIT=1 cargo test --locked -p squeal-daemon --features dev-harness --lib registration::drive::cost1176::ten_attended -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-fixed.log" 2>&1
           fixed=$?
           cat "$RUNNER_TEMP/late/logical-beta.log" "$RUNNER_TEMP/late/logical-fixed.log"
           echo "LOGICAL_EXITS=$beta,$fixed"
@@ -138,7 +140,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-release
       - uses: actions/upload-artifact@v4
         if: always()
         with:

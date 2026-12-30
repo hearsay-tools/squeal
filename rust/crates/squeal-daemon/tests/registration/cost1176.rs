@@ -1,7 +1,10 @@
 //! 032-1176. Paired logical-write measurement. No physical WAL claim.
 //! Copy this test unchanged onto beta.255 for the before leg. Test files are
 //! held, so only one shared-module edit's publication is counted.
-use super::fixture::*;
+use crate::faults::fixture::journal as fixture;
+use fixture::*;
+#[path = "../journal/cost.rs"]
+mod cost;
 use squeal_daemon::{
     journal::queue::Request,
     writer::{Effect, Job, Priority},
@@ -63,7 +66,7 @@ fn report(repo: &Repo, edit: usize, began: Instant) {
         let files: i64 = tx.query_row("SELECT count(*) FROM meta,json_each(meta.value) WHERE meta.key LIKE 'rekeyed.%' AND instr(json_each.key,char(0))>0", [], |r| r.get(0))?;
         eprintln!(
             "LOGICAL_EDIT {}",
-            squeal_json::object! {"edit"=>edit,"files"=>files,"attribution_rows"=>count,"attribution_bytes"=>bytes,"all_writes"=>rows,"publication_ms"=>began.elapsed().as_secs_f64()*1000.}
+            squeal_json::object! {"edit"=>edit as i64,"files"=>files,"attribution_rows"=>count,"attribution_bytes"=>bytes,"all_writes"=>rows,"publication_ms"=>began.elapsed().as_secs_f64()*1000.}
         );
         if std::env::var_os("EXPECT_NATIVE_EDIT").is_some() {
             assert_eq!((count, files), (1, 2600));
@@ -89,7 +92,7 @@ fn ten_attended_edits_of_2600_files() {
     }
     let mut journal = repo.start("cost");
     journal.engine_mut().hold_until(Some(u64::MAX));
-    super::cost::publication(&repo, &mut journal, "unattended startup");
+    cost::publication(&repo, &mut journal, "unattended startup");
     let id = journal.engine().worktree().to_owned();
     let job = Job::journal("session", Priority::Ledger, move |tx, _| {
         tx.execute(
@@ -114,7 +117,7 @@ fn ten_attended_edits_of_2600_files() {
         .unwrap();
         journal.engine_mut().reconcile();
         let began = Instant::now();
-        super::cost::publication(&repo, &mut journal, "shared module edit");
+        cost::publication(&repo, &mut journal, "shared module edit");
         report(&repo, edit, began);
     }
     journal.retire().unwrap();
