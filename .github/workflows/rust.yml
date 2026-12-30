@@ -160,3 +160,43 @@ jobs:
             "$RUNNER_TEMP/bins/hunt-$label/hunt" journal::hunt1199::cost_of_ten_new_files --exact --ignored --nocapture 2>&1 | grep -E "COST|panicked|assert|test result" || result=1
           done
           exit $result
+
+  shadow:
+    if: inputs.what == 'shadow'
+    strategy: {fail-fast: false, matrix: {label: [base, head], part: [shadow, rests]}}
+    name: ${{ matrix.part }} ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - shell: bash
+        run: |
+          cp rust/crates/squeal-daemon/tests/journal/shadow.rs "$RUNNER_TEMP/"
+          sha=3481f46177a068903ba752a867a805f52559aa91; [ ${{ matrix.label }} = base ] && sha=930410c569564c9e53df11c5cc7cc1615c378c40
+          git checkout -q --detach $sha; git rev-parse HEAD
+          cp "$RUNNER_TEMP/shadow.rs" rust/crates/squeal-daemon/tests/journal/; printf '\nmod shadow;\n' >> rust/crates/squeal-daemon/tests/journal/mod.rs
+          pnpm install --frozen-lockfile && pnpm run build
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          cd rust; result=0
+          if [ ${{ matrix.part }} = shadow ]; then
+            cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test store_and_engine -- journal::shadow --ignored --nocapture --test-threads=1 || result=1
+          else
+            for i in 1 2 3 4 5 6; do cargo test --locked -j 4 -p squeal-engine --test assembly -- regenerated:: --ignored --test-threads=2 || result=1; done
+          fi
+          exit $result
