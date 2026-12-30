@@ -1,0 +1,98 @@
+name: Probe 1216
+on:
+  push:
+    branches: [probe/1216-first-copy]
+permissions:
+  contents: read
+concurrency:
+  group: probe-1216
+  cancel-in-progress: true
+env:
+  BASE: d586f9388de660b85e16a24ea261fe8653981b37
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  test:
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        part: [lint, remote, ps, red, engine-remote, daemon-registration]
+        include:
+          - { os: macos-26, part: remote }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cd rust && rustup toolchain install
+      - if: contains(matrix.part, '-')
+        uses: pnpm/action-setup@v6.1.0
+      - if: contains(matrix.part, '-')
+        uses: actions/setup-node@v4
+        with: { node-version: "22.19.0" }
+      - if: contains(matrix.part, '-')
+        run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - if: contains(matrix.part, '-')
+        uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - if: contains(matrix.part, '-')
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - if: contains(matrix.part, '-')
+        uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - if: contains(matrix.part, '-')
+        run: uv python install 3.10 3.13
+      - working-directory: rust
+        shell: bash
+        env: { PART: "${{ matrix.part }}" }
+        run: |
+          case $PART in
+            lint) cargo fmt --check && cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings ;;
+            remote) cargo test --locked --no-fail-fast -p squeal-remote ;;
+            ps) cargo test --locked --no-fail-fast -p squeal-ps ;;
+            red)
+              t=crates/squeal-remote/tests/remote
+              git checkout -q $BASE -- crates/squeal-remote/src crates/squeal-remote/tests
+              git checkout -q $GITHUB_SHA -- $t/providers_core $t/pool_router/routing.rs
+              cargo test --locked --no-fail-fast -p squeal-remote --test remote -- first_copy the_line_names 2>&1 | tee out || true
+              echo "expected: these fail without the change"
+              grep "^test .*FAILED" out ;;
+            *)
+              export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+              cargo build --locked -p squeal-cli
+              case $PART in
+                engine-*) node ../scripts/check-rust-shards.mjs engine --run remote ;;
+                daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run registration ;;
+              esac ;;
+          esac
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cold, warm]
+    name: measure ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: cd rust && rustup toolchain install
+      - run: |
+          cd rust
+          b() { cargo build --release --locked -p squeal-remote --example first_copy; cp target/release/examples/first_copy "$RUNNER_TEMP/$1"; }
+          b head
+          git checkout -q $BASE -- crates/squeal-remote/src
+          b base
+          git checkout -q $GITHUB_SHA -- .
+      - run: HEAD_SHA=$BASE bash .github/probe-1216.sh ${{ matrix.mode }} "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$GITHUB_WORKSPACE"
