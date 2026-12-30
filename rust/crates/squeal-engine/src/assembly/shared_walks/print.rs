@@ -82,11 +82,22 @@ struct Names {
 
 /// Without its last ending. The dot that hides a name begins none: `.git`, a
 /// file in some worktrees and a folder in others, is not near `.agents`.
+///
+/// `d.js` can mean `d.ts` as well as `d.js.jsx`, and `d.js.jsx` can mean
+/// `d.js.jsx.js`. So no ending of a script is left on it: all that one import
+/// can mean has the same stem, or that stem is its name.
 fn stem(name: &str) -> &str {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => &name[..dot],
-        _ => name,
+    fn cut(name: &str) -> (&str, &str) {
+        match name.rfind('.') {
+            Some(dot) if dot > 0 => name.split_at(dot),
+            _ => (name, ""),
+        }
     }
+    let (mut bare, _) = cut(name);
+    while let (own, ".js" | ".jsx" | ".mjs" | ".cjs") = cut(bare) {
+        bare = own;
+    }
+    bare
 }
 
 /// None in a folder that is not there.
