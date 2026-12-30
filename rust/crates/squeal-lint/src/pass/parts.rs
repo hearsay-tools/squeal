@@ -1,7 +1,8 @@
 //! D7 step 4. Feed changed program texts first, then edits, backlog, and stale files.
 use super::*;
 use crate::surface::LintWaitCause;
-const PART_FILES: usize = 16;
+use pace::{PART_FILES, Pace};
+use std::time::Instant;
 #[derive(Default)]
 struct Part {
     unavailable: Vec<(Id, &'static str)>,
@@ -39,6 +40,7 @@ impl Round<'_> {
         &mut self,
         p: &mut dyn LintProvider,
         keys: &mut Keys,
+        pace: &mut Pace,
         interrupted: &mut dyn FnMut() -> bool,
         admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<bool> {
@@ -79,13 +81,16 @@ impl Round<'_> {
                 self.cpu_wait(None)?;
             }
             let judged = part.len() <= PART_FILES;
+            // Only a first or config keying's files: an edit's wait for no more.
+            let anew = p.starts_anew().filter(|_| kind == 1);
+            let most = anew.map_or(PART_FILES, |_| pace.take(&queue[kind], self.paths));
             part.extend(
                 queue[kind]
                     .iter()
-                    .take(PART_FILES)
+                    .take(most)
                     .filter(|id| !self.session.feed.contains(id)),
             );
-            part.truncate(PART_FILES);
+            part.truncate(most);
             let mut retry = Set::new();
             if let Err(why) = keys.inputs(self, p, &part) {
                 if why.starts_with(source::INPUT_ERROR) {
@@ -96,7 +101,7 @@ impl Round<'_> {
             } else {
                 keys.key(self, &part);
                 let still = self.still(&part);
-                let files = self.files(&part, keys)?;
+                let mut files = self.files(&part, keys)?;
                 if let Err(e) = self
                     .prove()
                     .and_then(|_| self.prove_configs(p, keys, &part))
@@ -107,7 +112,9 @@ impl Round<'_> {
                 let mut results = Default::default();
                 let mut observed = held::Observed::default();
                 let mut kept = HashSet::new();
+                let mut again = vec![];
                 if !files.call.is_empty() {
+                    let began = Instant::now();
                     let report = match p.lint(&files.call) {
                         Ok(report) => report,
                         Err(e) if e.off.starts_with(source::INPUT_ERROR) => {
@@ -119,6 +126,7 @@ impl Round<'_> {
                             break;
                         }
                     };
+                    let took = began.elapsed();
                     if let Err(e) = self
                         .prove_after(&report.environment)
                         .and_then(|_| self.prove_configs(p, keys, &part))
@@ -133,8 +141,18 @@ impl Round<'_> {
                     if !observed.spoiled.is_empty() {
                         self.wake(1000);
                     }
+                    let none = |r| matches!(r, &LintFileResult::Unknown { .. });
+                    if let Some(limit) = anew {
+                        if files.call.len() > PART_FILES && results.values().all(none) {
+                            pace.failed(files.call.len());
+                            again = std::mem::take(&mut files.misses);
+                        } else {
+                            pace.answered(files.call.len(), took, limit);
+                        }
+                    }
                 }
                 retry = self.commit_part(keys, files, observed, results, &kept, judged)?;
+                retry.extend(again);
             }
             drop(permit);
             self.report.interrupted = interrupted();
