@@ -10,8 +10,11 @@ patch(r+'src/writer/database.rs','        Ok(db)\n    }\n\n    pub fn validate',
             use rusqlite::trace::{TraceEvent,TraceEventCodes};
             use std::{collections::BTreeMap,io::Write,time::SystemTime};
             let mut rows = BTreeMap::<String,(i64,i64)>::new();
+            // SAFETY: this observer runs synchronously on that same SQLite connection.
+            #[allow(unsafe_code)]
             let ptr=unsafe{db.handle()} as usize;
             let mut out=std::fs::OpenOptions::new().append(true).create(true).open("@LOG@")?;
+            #[allow(unsafe_code)]
             db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE,Some(move |ev:TraceEvent<'_>| {
                 let TraceEvent::Profile(st,_) = ev else {return};
                 let sql=st.sql();let sql=sql.trim_start();

@@ -6,6 +6,10 @@ jobs:
   measure:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [sn, ns, snsn]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -33,4 +37,4 @@ jobs:
           command -v strace || sudo apt-get install -y strace
           python3 .github/code-fill/instrument.py || exit 1
           (cd rust && cargo build --locked --release -p squeal-cli) || exit 1
-          python3 -u .github/code-fill/measure.py 48 sn; echo smoke=$?
+          python3 -u .github/code-fill/measure.py 3000 ${{ matrix.order }}; echo measure=$?

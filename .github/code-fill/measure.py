@@ -70,4 +70,11 @@ print('COUNT_WIDTH',c.execute('select sum(length(functions)),sum(length(errors))
         cmd.wait(timeout=12)
     if trace:report(temp,cut,log)
     print('OK',seq,kind,n,flush=True)
-for i,k in enumerate(sys.argv[2]):one(i,k,int(sys.argv[1]),len(sys.argv)==3)
+for i,k in enumerate(sys.argv[2]):
+    try:one(i,k,int(sys.argv[1]),len(sys.argv)==3)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        print('ERROR',i,k)
+        for path in [temp/'tx',temp/f'p{i}'/'sys']:
+            if path.exists():print(path.name,path.read_text()[:350])
