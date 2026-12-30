@@ -282,7 +282,7 @@ fn at(t0: Instant, offset: Duration) {
     thread::sleep((t0 + offset).saturating_duration_since(Instant::now()));
 }
 
-/// A session start hands over in its last 150 ms. On a machine that stalls,
+/// A session start hands over in its last 450 ms. On a machine that stalls,
 /// its time can end before that, and then nothing reaches the clone: a known
 /// gap (`research/late-session-start.md`), not what these tests are about. Such
 /// a set-up is made again in a fresh clone. A start that is lost with time left

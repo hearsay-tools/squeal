@@ -59,6 +59,12 @@ fn a_cold_start_says_only_what_it_knows() {
         "{took:?} {out:?}"
     );
     assert!(took < BUDGET, "{took:?}");
+    held.release();
+    let by = Instant::now() + Duration::from_secs(8);
+    while held.lifecycle() != Some(Lifecycle::Ready) {
+        assert!(Instant::now() < by);
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
