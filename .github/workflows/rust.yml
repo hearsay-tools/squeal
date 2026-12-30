@@ -83,10 +83,13 @@ jobs:
           fi
           steps=2
           if [ "${{ inputs.kind }}" = series ]; then steps=50; fi
-          python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps "$steps" --seed '${{ matrix.seed }}' --variant '${{ inputs.variant }}'
+          python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps "$steps" --seed '${{ matrix.seed }}' --variant '${{ inputs.variant }}' $([ "${{ inputs.kind }}" != series ] || echo --interruptions)
           if [ "${{ inputs.kind }}" = series ]; then
-            python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps 50 --seed "$(( ${{ matrix.seed }} + 1 ))" --variant '${{ inputs.variant }}'
+            python3 "$RUNNER_TEMP/probe/driver.py" --source "$PWD" --steps 50 --seed "$(( ${{ matrix.seed }} + 1 ))" --variant '${{ inputs.variant }}' --interruptions
           fi
+      - name: Mutations
+        if: inputs.kind == 'mutate'
+        run: python3 "$RUNNER_TEMP/probe/mutate.py" '${{ inputs.variant }}'
       - name: Independent cost
         if: inputs.kind == 'cost'
         run: |
