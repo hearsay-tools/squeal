@@ -53,7 +53,7 @@ export default {test:{cache:false,projects:[
     def git(self,t,*a): return self.run(t,'git',*a).stdout.strip()
     def sq(self,v,t,*a,**k): return self.run(t,PK/v/'bin/squeal',*a,ok=False,**k)
     def ask(self,v,t,*names,wait=90000):
-        return sp.Popen([str(PK/v/'bin/squeal'),'status','--json',f'--wait={wait}',*names],cwd=self.trees[t],env=self.env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
+        return sp.Popen([str(PK/v/'bin/squeal'),'status','--json',f'--wait={wait//3}',*names],cwd=self.trees[t],env=self.env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
     def truth(self,t):
         w=self.trees[t]; rd=lambda p:(w/p).read_text(); num=lambda p:int(rd(p).split('default ')[1].split(';')[0]); out={}
         for f in w.glob('*.test.mjs'):
@@ -85,14 +85,18 @@ export default {test:{cache:false,projects:[
         miss=[k for k in want if got.get(k,(0,))[0]!='current']
         if miss: fault(why,v,f'w{t}','NO VERDICT for',miss,'exit',p.returncode,json.dumps(sel.get('wait',{}))[:500],err[-300:])
         exp=0 if all(want.values()) else 1
-        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp)
+        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp); print('DETAIL',json.dumps({k:x for k,x in sel.items() if k!='selection'})[:1800],'SEL',json.dumps({k:x for k,x in sel['selection'].items() if k!='testFiles'})[:600],err[-500:],flush=True)
         compared+=len(got); say(why,v,f'w{t}','exit',p.returncode,f'{len(got)} results in {time.monotonic()-s:.1f}s')
     def pids(self):
         for d in os.scandir('/proc'):
             if d.name.isdigit():
-                try:
-                    if f'HOME={self.home}\0'.encode() in Path(d.path,'environ').read_bytes()+b'\0': yield int(d.name)
+                if int(d.name)==os.getpid(): continue
+                try: here=f'HOME={self.home}\0'.encode() in Path(d.path,'environ').read_bytes()+b'\0'
+                except OSError: here=False
+                # The daemon has another environment: it is known by its open files.
+                try: here=here or any(os.readlink(f.path).startswith(str(self.base)+'/') for f in os.scandir(d.path+'/fd'))
                 except OSError: pass
+                if here: yield int(d.name)
     def kill(self):
         n=0
         for _ in range(3):
@@ -108,7 +112,10 @@ export default {test:{cache:false,projects:[
         except sqlite3.Error as e: return str(e)
     def leave(self,v,how):
         b=self.busy()
-        if how=='kill': n=self.kill(); say('killed',n,'processes of',v,'running,queued,keyless',b)
+        if how=='kill':
+            n=self.kill(); left=list(self.pids())
+            if left: fault('PROBE: still alive',left)
+            say('killed',n,'processes of',v,'running,queued,keyless',b)
         else:
             for t in range(len(self.trees)): self.sq(v,t,'stop')
             left=list(self.pids()); say('stopped',v,'running,queued,keyless',b,'left',len(left)); self.kill()
@@ -121,8 +128,9 @@ export default {test:{cache:false,projects:[
         except sp.TimeoutExpired: fault('hook',event,'hung'); return ''
         return p.stdout+p.stderr
     def look(self,v,t): return self.hook(v,t,'PostToolBatch',tool_calls=[dict(tool_name='Read',tool_use_id=str(uuid.uuid4()),tool_input=dict(file_path=str(self.trees[t]/'src/m0.mjs')))])
-    def hear(self,v,t,what,name,why,most=60):
-        s=time.monotonic(); all_=''
+    def hear(self,v,t,what,name,why,most=60,first=''):
+        s=time.monotonic(); all_=first
+        if what in first and name in first: return say(why,f'w{t}',what,name,'told with the prompt')
         while time.monotonic()-s<most:
             text=self.look(v,t); all_+=text
             if what in text and name in text: return say(why,f'w{t}',what,name,f'told after {time.monotonic()-s:.1f}s')
@@ -130,7 +138,20 @@ export default {test:{cache:false,projects:[
         fault(why,v,f'w{t}',what,name,'NEVER TOLD',all_[-600:])
 
 def begin(w,v):
-    for t in range(len(w.trees)): w.sq(v,t,'start')
+    for t in range(len(w.trees)):
+        p=w.sq(v,t,'start'); print('START',v,t,p.returncode,(p.stdout+p.stderr)[:400].replace('\n',' | '),flush=True)
+def inspect(w,v):
+    for a in (['status'],['ps'],['doctor']):
+        try: p=w.sq(v,0,*a,wait=30); print('LOOK',a,p.returncode,(p.stdout+p.stderr)[:2500],flush=True)
+        except Exception as e: print('LOOK',a,e)
+    print('PROCS',sp.run(['ps','-eo','pid,ppid,etimes,args'],capture_output=True,text=True).stdout.replace(str(WORK),'W')[-3000:],flush=True)
+    for root in (w.home,w.base/'r',w.trees[0]/'.git/squeal'):
+        for f in sorted(root.rglob('*')):
+            if f.is_file() or f.is_socket(): print('FILE',f.relative_to(w.base),f.stat().st_size)
+        for f in root.rglob('*.log'): print('LOG',f.name,f.read_text(errors='replace')[-2500:],flush=True)
+    with sqlite3.connect(f'file:{w.trees[0]}/.git/squeal/store.sqlite?mode=ro',uri=True) as d:
+        for (n,) in d.execute("select name from sqlite_master where type='table' and (name like '%daemon%' or name like '%worktree%' or name like '%regist%')").fetchall():
+            print('TABLE',n,[x for x in d.execute(f'select * from {n} limit 4').fetchall()].__repr__()[:900])
 
 def switches(name,order,how):
     """Open work under one version, taken over by the next one in the middle of it."""
@@ -145,9 +166,11 @@ def switches(name,order,how):
         w.leave(v,how)
         w.m(0,2,3 if i%2==0 else 8)              # nobody watches
         if i%2: w.m(0,4,2)
-        v=nxt; begin(w,v)
+        v=nxt; b0=time.monotonic(); begin(w,v); say('started',v,f'in {time.monotonic()-b0:.1f}s')
         ps=[w.ask(v,t,*sorted({n for _,n in w.truth(t)})) for t in (0,1)]
         for t in (0,1): w.judge(v,t,f'{order[i]}->{v} {how}',p=ps[t],names=sorted({n for _,n in w.truth(t)}))
+        
+        if faults: inspect(w,v); w.m(0,6,3 if i%2==0 else 2); w.judge(v,0,f'{v} next edit'); w.kill(); return
         w.m(0,6,3 if i%2==0 else 2); w.judge(v,0,f'{v} next edit')
     for t in (0,1): w.plain(t)
     w.leave(v,'stop')
@@ -193,8 +216,8 @@ def sibling(v):
         if i%2: w.hook(v,1,'Stop',stop_hook_active=False)
         w.hook(v,0,'UserPromptSubmit',prompt='go on'); w.m(0,(k+1)%8 if (k+1)%8>2 else 3,5)
         broken=(k+1)%8 if (k+1)%8>2 else 3
-        w.hear(v,0,'FAIL',f'p{broken}.test',f'sibling {i}'); w.hook(v,1,'UserPromptSubmit',prompt='x'); w.hear(v,1,'FAIL',f'p{k}.test',f'sibling {i} commit')
-        w.git(0,'add','-A'); w.git(0,'commit','-qm','mine'); w.hook(v,1,'UserPromptSubmit',prompt='y'); w.m(0,broken,2); w.hear(v,0,'PASS',f'p{broken}.test',f'sibling {i} repair')
+        w.hear(v,0,'FAIL',f'p{broken}.test',f'sibling {i}'); said=w.hook(v,1,'UserPromptSubmit',prompt='x'); print('PROMPT w1',said[:500]); w.hear(v,1,'FAIL',f'p{k}.test',f'sibling {i} commit',first=said)
+        w.git(0,'add','-A'); w.git(0,'commit','-qm','mine'); print('PROMPT w1 y',w.hook(v,1,'UserPromptSubmit',prompt='y')[:300]); w.m(0,broken,2); w.hear(v,0,'PASS',f'p{broken}.test',f'sibling {i} repair')
         w.m(1,k,2); w.hear(v,1,'PASS',f'p{k}.test',f'sibling {i} commit repair')
         for t in (0,1): w.judge(v,t,f'sibling {i}')
     for t in (0,1): w.plain(t)
