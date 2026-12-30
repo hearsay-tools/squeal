@@ -10,7 +10,7 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  walks:
+  together:
     name: ${{ matrix.beta }} ${{ inputs.image }}
     runs-on: ${{ inputs.image }}
     timeout-minutes: 75
@@ -52,10 +52,18 @@ jobs:
           git rev-parse HEAD; sw_vers; sysctl -n hw.ncpu
           export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/target/debug/squeal
           cargo build --locked -p squeal-cli
-          bin=$(cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json | python3 -c '
+          bin=$(cargo test --locked -p squeal-cli --test cli --features squeal-daemon/dev-harness --no-run --message-format=json | python3 -c '
           import json, sys
           for l in sys.stdin:
               if l.startswith("{"):
                   m = json.loads(l)
-                  if m.get("executable") and m["target"]["name"] == "assembly": print(m["executable"])')
-          cd crates/squeal-engine && python3 -u "$RUNNER_TEMP/repeat.py" "$bin" '${{ inputs.rounds }}'
+                  if m.get("executable") and m["target"]["name"] == "cli": print(m["executable"])')
+          mkdir -p target/tmp; cd crates/squeal-cli; set +e
+          for i in $(seq 1 '${{ inputs.rounds }}'); do
+            for t in status_wait::shared::waits_that_start_together_all_get_a_verdict lifecycle::busy_store::a_daemon_that_waits_for_a_store_leaves_a_deleted_clone; do
+              s=$(date +%s); "$bin" --exact "$t" --nocapture > "$RUNNER_TEMP/o" 2>&1; c=$?
+              echo "ROUND $i $t exit=$c $(( $(date +%s) - s ))s"
+              grep -q "1 passed\|1 failed" "$RUNNER_TEMP/o" || { echo NOTRUN; tail -5 "$RUNNER_TEMP/o"; }
+              [ $c = 0 ] || grep -A4 "panicked at" "$RUNNER_TEMP/o"
+            done
+          done; exit 0
