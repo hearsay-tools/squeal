@@ -16,12 +16,14 @@ import {
   RUNTIME_DESCRIPTOR_ASSET,
 } from "../src/harness/codex/runtime-release/descriptor.js";
 import { sha256Of } from "../src/harness/codex/runtime-release/tree.js";
+import { stableRust } from "../src/harness/native-build.js";
 import {
   type PackageRuntimeOptions,
   packageCodexRuntime,
   parseArgs,
   releaseGit,
 } from "./package-codex-runtime.js";
+import { verifyRustBundle } from "./package-rust-bundle.js";
 
 /*
  * 010 D14. Run in the clone, with a private scratch directory as output:
@@ -75,18 +77,45 @@ function outputDirectory(cwd: string, path: string, verify: boolean): string {
   return out;
 }
 
+// Copy before verifying, then publish only the bytes that were checked. Each
+// descriptor binds its archive, binary, inventory, target and source commit.
+function rustAssets(stage: string, bundles: string | undefined, version: string, commit: string) {
+  if (!stableRust(version)) return [];
+  if (!bundles)
+    throw Error(`Squeal ${version} requires --bundles <four Rust packages from the release run>`);
+  return ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64"].flatMap((platform) => {
+    const stem = `squeal-${platform}`;
+    const archive = `${stem}.tar.gz`,
+      descriptor = `${stem}.sha256.json`;
+    for (const name of [archive, descriptor]) {
+      const path = join(bundles, name);
+      if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
+        throw Error(`missing regular release asset: ${path}`);
+      writeFileSync(join(stage, name), readFileSync(path), { flag: "wx" });
+    }
+    const meta = verifyRustBundle({
+      archive: join(stage, archive),
+      descriptor: join(stage, descriptor),
+    });
+    if (meta.platform !== platform || meta.commit !== commit || meta.version !== version)
+      throw Error(`${stem} does not match ${commit} at ${version}`);
+    return [archive, descriptor];
+  });
+}
+
 /** Pack only in fresh scratch, even on verification. No supplied file or digest selects the expected bytes. */
 export function prepareRelease(
-  options: PackageRuntimeOptions & { readonly verify?: boolean },
+  options: PackageRuntimeOptions & { readonly verify?: boolean; readonly bundles?: string },
 ): string {
   const { commit, cwd = process.cwd(), verify = false } = options;
   const stage = mkdtempSync(join(tmpdir(), "squeal-prepare-release-"));
   try {
     const { version, tag } = packageCodexRuntime({ cwd, commit, out: stage });
     const installer = installerAt(cwd, commit, version);
+    const assets = [...ASSETS, ...rustAssets(stage, options.bundles, version, commit)];
     const out = outputDirectory(cwd, options.out, verify);
     const lines = [`Verified local assets for ${tag} from ${commit} (SHA-256):`];
-    for (const name of ASSETS) {
+    for (const name of assets) {
       const expected = name === INSTALLER ? installer : readFileSync(join(stage, name));
       const path = join(out, name);
       if (!verify) writeFileSync(path, expected, { flag: "wx" });
@@ -98,7 +127,7 @@ export function prepareRelease(
       }
       lines.push(`${sha256Of(expected)}  ${name}`);
     }
-    if (readdirSync(out).length !== ASSETS.length)
+    if (readdirSync(out).length !== assets.length)
       throw new Error(`unexpected release assets in ${out}`);
     return lines.join("\n");
   } finally {
@@ -109,10 +138,15 @@ export function prepareRelease(
 function releaseArgs(argv: readonly string[]) {
   const verify = argv[0] === "--verify";
   try {
-    return { ...parseArgs(verify ? argv.slice(1) : argv), verify };
+    const args = argv.slice(verify ? 1 : 0);
+    const at = args.indexOf("--bundles");
+    if (at < 0) return { ...parseArgs(args), verify };
+    const bundles = args.splice(at, 2)[1];
+    if (!bundles || bundles.startsWith("--")) throw new Error("missing bundle directory");
+    return { ...parseArgs(args), verify, bundles };
   } catch {
     throw new Error(
-      "usage: prepare-release [--verify] --commit <full SHA> --out <scratch directory>",
+      "usage: prepare-release [--verify] --commit <full SHA> --out <scratch directory> [--bundles <directory>]",
     );
   }
 }

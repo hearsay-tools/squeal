@@ -6,6 +6,9 @@ on:
     branches: [main, "cand/**"]
     paths:
       - "rust/**"
+      - "install.sh"
+      - "package.json"
+      - "scripts/prepare-release.ts"
       - "scripts/package-rust-bundle.ts"
       - "scripts/verify-rust-binary.ts"
       - "scripts/smoke-rust-bundle.sh"
@@ -16,6 +19,9 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "install.sh"
+      - "package.json"
+      - "scripts/prepare-release.ts"
       - "scripts/package-rust-bundle.ts"
       - "scripts/verify-rust-binary.ts"
       - "scripts/smoke-rust-bundle.sh"
@@ -169,4 +175,38 @@ jobs:
           path: |
             bundles/squeal-${{ matrix.platform }}.tar.gz
             bundles/squeal-${{ matrix.platform }}.sha256.json
+          if-no-files-found: error
+
+  stable:
+    name: Stable release assets
+    needs: bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: squeal-*
+          merge-multiple: true
+          path: bundles
+      - name: Gate stable publication on the complete checked attachment set
+        id: assets
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          case "$version" in 0.0.*|0.1.*|*-*) exit 0 ;; esac
+          pnpm install --frozen-lockfile
+          args=(--commit "$GITHUB_SHA" --bundles bundles --out "$RUNNER_TEMP/release")
+          pnpm exec tsx scripts/prepare-release.ts "${args[@]}"
+          pnpm exec tsx scripts/prepare-release.ts --verify "${args[@]}"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.assets.outputs.ready == 'true'
+        with:
+          name: stable-release
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
