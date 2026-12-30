@@ -213,13 +213,24 @@ read. A read without an engine has no mark and keeps the row in its digest. So
 do a start and a Stop: a start compares its digest with that of its record.
 The latest 50 results of a failing check, also those of peers, stay in all.
 
-**Memory.** Images together hold at most 262,144 checks, the limit of one
-worktree. The one read last always stays. The oldest read goes first. An image
-that no hook read for 300 s goes with the next commit, and all go with the idle
-shrink, 30 s after the last commit. More than 32,768 touched files or 64
-revisions end an image. One image of 47,000 checks takes at most 67 MB: the
-growth of the daemon at the first hook of each of two worktrees. The bound is
-then about 370 MB, as it was for one worktree of that size.
+**Memory.** Images together hold at most 100,000 checks, two worktrees of 46,000.
+A larger worktree has its image alone. The oldest read goes first. Before a
+whole read `Images::room` lets go of what cannot stay beside its image, so a
+decode does not come on top of all that may be kept. A decode in the background,
+ahead of the next Stop, runs only where it takes no room from an image that a
+hook used in the last 60 s (`Images::fits`). Else the tool calls of five agents
+that only read decoded all checks each time, 0.5 s of work per call. A worktree
+without an image so pays at its Stop: one whole read, and the image used least
+recently goes. A tool hook that has nothing to tell counts as a use. Until
+032-1245 the limit was the 262,144 checks that one worktree may have. Five
+agents at work in 46,000 checks each then held 350 MB more than without images.
+An image that no hook used for 60 s goes with the next commit of any job, also
+of one that changed nothing. With the last image goes all else that was read.
+The trust in the rows stays. All go with the idle shrink too, 30 s after the last
+job. That alone is not enough: the daemon's own small jobs can come more often.
+Before, the limit was 300 s, and only a commit that named files looked at it.
+More than 32,768 touched files or 64 revisions end an image. One image of 46,000
+checks takes 70 to 85 MB.
 
 **What still costs a tool hook its news (032-571).** Measured beside another
 worktree that edits each 0.7 s, 47,000 checks:

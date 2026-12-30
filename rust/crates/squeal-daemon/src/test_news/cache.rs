@@ -194,7 +194,8 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     if let Some(run) = DECODING.take() {
         run();
     }
-    if kept.is_none() {
+    if kept.is_none() && epoch.images.fits(wt) {
+        epoch.images.room(wt);
         let base = Arc::new(Base::load(tx, key, None)?);
         epoch.images.keep(wt, epoch.commit, &base);
     }
@@ -206,11 +207,15 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     Ok(())
 }
 
-/// Whether the next Stop would have to decode or to count every result.
+/// Whether the next Stop would have to decode or to count every result, and
+/// that can be done now. For a hook of an agent at work.
 #[cfg(feature = "daemon-allocator")]
 pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
     let wt = &pin.key().identity().worktree_id;
-    crate::writer::epoch(tx).is_some_and(|e| e.images.missing(wt, e.context.get().is_none()))
+    crate::writer::epoch(tx).is_some_and(|e| {
+        e.images.used(wt);
+        e.images.missing(wt, e.context.get().is_none())
+    })
 }
 
 /// The recorded results of these files alone, for the planner. No other read
@@ -413,6 +418,11 @@ impl Registering {
 }
 
 impl Epoch {
+    /// Whether all that it keeps for the next hook is without use by now.
+    pub(crate) fn unread(&self) -> bool {
+        self.images.age()
+    }
+
     /// Without all that was read. The rows are as they were.
     pub(crate) fn rested(&self) -> Self {
         Self {
@@ -542,11 +552,11 @@ impl Epoch {
             return Ok(base.clone());
         }
         let wt = &key.identity().worktree_id;
-        let base = Arc::new(Base::load(
-            tx,
-            key,
-            self.images.seed(wt, self.commit).as_ref(),
-        )?);
+        let seed = self.images.seed(wt, self.commit);
+        if seed.is_none() {
+            self.images.room(wt);
+        }
+        let base = Arc::new(Base::load(tx, key, seed.as_ref())?);
         // Its rows are what this snapshot holds, also when the proof of the
         // read then finds that the engine has published since.
         self.images.keep(wt, self.commit, &base);
