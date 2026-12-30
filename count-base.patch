@@ -1,0 +1,134 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
+index 0617f519fd..59076fbe9d 100644
+--- a/rust/crates/squeal-engine/src/assembly/complete.rs
++++ b/rust/crates/squeal-engine/src/assembly/complete.rs
+@@ -180,6 +180,20 @@ impl WorktreeEngine {
+     }
+     pub(super) fn key(&mut self) -> io::Result<()> {
+         if let Some(index) = self.refresh()? {
++            let differ = self.inventory.index.as_ref().map(|old| {
++                let rows = index.rows().iter().filter(|((project, id), key)| {
++                    let name = std::str::from_utf8(self.ledger.paths().require(*id).unwrap()).unwrap();
++                    let file = squeal_store::repos::TestFileRef::new(project, name);
++                    old.get(&self.ledger, &file).is_none_or(|k| k.key != key.key)
++                });
++                rows.count()
++            });
++            crate::p1220!(
++                "P1220 key {} differ {differ:?} grown {} learned {}",
++                &self.worktree[..8],
++                self.grown.len(),
++                self.flights.iter().filter(|f| f.learned.is_some()).map(|f| f.files.len()).sum::<usize>()
++            );
+             if !self.check_project_nodes() {
+                 return Ok(());
+             }
+diff --git a/rust/crates/squeal-engine/src/assembly/learn.rs b/rust/crates/squeal-engine/src/assembly/learn.rs
+index 3e5445209d..5fad244ccb 100644
+--- a/rust/crates/squeal-engine/src/assembly/learn.rs
++++ b/rust/crates/squeal-engine/src/assembly/learn.rs
+@@ -283,6 +283,7 @@ impl WorktreeEngine {
+             self.stands = Some(self.withdrawals);
+         }
+         self.grown.extend(ids);
++        crate::p1220!("P1220 news {} grown {} ready {}", &self.worktree[..8], self.grown.len(), self.state == State::Ready);
+         if self.state == State::Ready {
+             self.regrow();
+         }
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index 02af17f977..ef07f923b6 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -435,9 +435,11 @@ impl WorktreeEngine {
+             squeal_scheduler::Allocation::Remote(_) => 0,
+         });
+         self.listing.set_threads((self.reg.threads)(ended.sum()));
++        let t0 = std::time::Instant::now();
+         let pass =
+             self.listing
+                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
++        crate::p1220!("P1220 stage {} us", t0.elapsed().as_micros());
+         let pass = self.looked(pass)?;
+         let impact = match &self.inventory.index {
+             Some(i) => i.impact(&self.ledger, &pass).map(Some),
+@@ -569,6 +571,14 @@ impl WorktreeEngine {
+         }
+         let rev = batch.pass.revision();
+         let changed = batch.changed();
++        crate::p1220!(
++            "P1220 look {} {} first {} withdraws {} changes {} touched {} moved {} updates {} force {} lost {}",
++            &self.worktree[..8],
++            match self.state { State::Dirty => "dirty", State::Fence => "fence", State::Key => "key", State::Ready => "ready", _ => "other" },
++            batch.first, batch.withdraws(&self.ledger), rev.changes().len(), rev.touched().len(), batch.pass.moved().len(),
++            rev.updates().iter().filter(|u| u.record.is_none() || u.record.as_ref() != self.ledger.record(u.path)).count(),
++            batch.force_withdrawal, batch.lost
++        );
+         if batch.withdraws(&self.ledger) {
+             self.regrown = false;
+             self.note_withdrawal()?;
+diff --git a/rust/crates/squeal-engine/src/keying/mod.rs b/rust/crates/squeal-engine/src/keying/mod.rs
+index 27bd8d8201..b8668365e1 100644
+--- a/rust/crates/squeal-engine/src/keying/mod.rs
++++ b/rust/crates/squeal-engine/src/keying/mod.rs
+@@ -191,6 +191,7 @@ impl Keying {
+         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
+             return Ok(None);
+         }
++        let t0 = std::time::Instant::now();
+         let plan = Plan::new(
+             ledger,
+             listing,
+@@ -225,12 +226,14 @@ impl Keying {
+             extras.extend(&self.extras);
+             extras.extend(ledger.unverified());
+         }
++        let t1 = t0.elapsed().as_micros();
+         if extras != self.extras || declared != self.declared || unobserved {
+             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+             self.declared = declared;
+             self.extras = extras;
+             self.waiting = Some(ledger.epoch());
+             self.answered = answered;
++            crate::p1220!("P1220 plan {t1} thrown {}", read.closures.len());
+             return Ok(None);
+         }
+         self.waiting = None;
+@@ -251,6 +254,7 @@ impl Keying {
+             &self.names,
+             (&mut self.memo, whole),
+         )?;
++        crate::p1220!("P1220 plan {t1} build {} n {}", t0.elapsed().as_micros() - t1, read.closures.len());
+         index.unmatched = unmatched;
+         index.runtime_notes = runtime_notes;
+         Ok(Some(index))
+diff --git a/rust/crates/squeal-engine/src/lib.rs b/rust/crates/squeal-engine/src/lib.rs
+index f1447a6b4a..5bb3f13286 100644
+--- a/rust/crates/squeal-engine/src/lib.rs
++++ b/rust/crates/squeal-engine/src/lib.rs
+@@ -8,3 +8,12 @@ pub mod listing;
+ pub mod outcomes;
+ pub mod paths;
+ pub mod revision;
++
++#[macro_export]
++macro_rules! p1220 {
++    ($($a:tt)*) => {{
++        use std::io::Write as _;
++        let line = format!("{} {:?} {}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), std::thread::current().name(), format!($($a)*));
++        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open("/home/runner/probe.log") { let _ = f.write_all(line.as_bytes()); }
++    }};
++}
+diff --git a/rust/crates/squeal-engine/src/listing/subscription.rs b/rust/crates/squeal-engine/src/listing/subscription.rs
+index 2f658bf3da..9fa61eb4f3 100644
+--- a/rust/crates/squeal-engine/src/listing/subscription.rs
++++ b/rust/crates/squeal-engine/src/listing/subscription.rs
+@@ -70,7 +70,9 @@ impl Listing {
+         }
+         let spec = self.spec(ledger, &old.excluded, &self.rules)?;
+         let mut synced = self.synced.take().unwrap();
++        let t0 = std::time::Instant::now();
+         watch.update(spec).inspect_err(|_| failed(watch))?;
++        crate::p1220!("P1220 watch_extras {} us", t0.elapsed().as_micros());
+         synced.registration = self.registration.clone();
+         self.synced = Some(synced);
+         Ok(())

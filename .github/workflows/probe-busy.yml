@@ -36,8 +36,10 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
           pnpm install --frozen-lockfile
           (cd rust && rustup toolchain install && rustup target add "$T")
-          for v in count; do
-            if [ $v = count ]; then git apply count2.patch; fi
+          cp count-next.patch count-base.patch "$RUNNER_TEMP"
+          for v in cnext cbase; do
+            if [ $v = cnext ]; then git apply "$RUNNER_TEMP/count-next.patch"
+            else git fetch -q --depth 1 origin 809b0ad25ce1f07ad71f5f54bfdec116858cbe76; git checkout -q -f 809b0ad25ce1f07ad71f5f54bfdec116858cbe76; git apply "$RUNNER_TEMP/count-base.patch"; fi
             (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
             pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
             mkdir -p out && mv bundles/squeal-linux-x64.tar.gz out/$v.tar.gz && rm -rf bundles
