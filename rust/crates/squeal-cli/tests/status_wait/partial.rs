@@ -147,3 +147,29 @@ fn only_an_answered_empty_query_is_unmatched() {
     assert_eq!(v["selection"]["paths"][1]["kind"], "unmatched");
     assert_eq!(v["selection"]["unmatched"][0], "other.md");
 }
+
+#[test]
+fn a_listed_test_needs_no_reader_checkpoint_beside_a_source() {
+    let r = reader();
+    r.run(&["warmup"], 0);
+    for names in [&[TEST][..], &[TEST, INPUT], &[INPUT, TEST]] {
+        let relay = Relay::new(&r, |_| false);
+        let (code, v, text) = finish(spawn_via(&r, &relay, names).0);
+        let why = relay.timeline();
+        assert!(
+            relay
+                .calls()
+                .iter()
+                .any(|c| c.tag == REFRESH && c.success()),
+            "{why}"
+        );
+        assert_eq!(code, Some(0), "{names:?} {text} {v} {why}");
+        let calls = relay.calls();
+        let readers = calls
+            .iter()
+            .filter(|c| c.tag == CHECKPOINT && !c.plain_checkpoint())
+            .collect::<Vec<_>>();
+        assert_eq!(readers.len(), names.len() - 1, "{why}");
+        assert!(readers.iter().all(|c| c.body.contains(INPUT)), "{why}");
+    }
+}

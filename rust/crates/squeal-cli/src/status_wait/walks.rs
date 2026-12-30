@@ -2,30 +2,9 @@
 use super::list;
 use rusqlite::{OptionalExtension, params};
 use squeal_json::Value;
-use squeal_policy::InputMatcher;
 use squeal_states::model::KeyRow;
 use squeal_store::{Snapshot, StoreError};
 use std::collections::{HashMap, HashSet};
-
-/// A sibling can own the shared closure, and an import walk need not
-/// include declared inputs. Match only the missing source, not the tree.
-/// Each rule's negations apply only inside that rule. A list applies to all.
-pub(super) fn declared(inputs: &Value, path: &str) -> impl Fn(&str) -> bool {
-    let includes = |globs: &Value| {
-        InputMatcher::new(list(globs).iter().filter_map(Value::as_js_str))
-            .is_ok_and(|m| m.matches(path))
-    };
-    let all = inputs.as_object().is_none() && includes(inputs);
-    let tests = inputs.as_object().and_then(|map| {
-        let mut names = map
-            .iter()
-            .filter_map(|(test, globs)| includes(globs).then_some(test))
-            .peekable();
-        names.peek()?;
-        InputMatcher::new(names).ok()
-    });
-    move |test| all || tests.as_ref().is_some_and(|m| m.matches(test))
-}
 
 pub(super) fn readers(
     db: &Snapshot<'_>,
