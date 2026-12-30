@@ -1,0 +1,138 @@
+name: Review 1224
+on:
+  push:
+    branches: ['probe/review-1224-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  cases:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e11e20601083dba022bf5d955e7d2b726449b3c5
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: |
+          git rev-parse HEAD
+          git -C stable rev-parse HEAD
+          mv stable "$RUNNER_TEMP/stable"
+          (cd "$RUNNER_TEMP/stable" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
+          git status --short
+      - name: live clones and cutover
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -u - <<'PY'
+          import gzip, hashlib, io, json, os, pty, re, select, shutil, signal, sqlite3, subprocess, tarfile, tempfile, time
+          from pathlib import Path
+          base=Path.cwd()
+          bin=base/'rust/target/debug/squeal'
+          plugin=Path(os.environ['TMPDIR'])/'stable/plugins/claude-code/dist/cli/squeal.mjs'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def release(ver):
+              info=dict(schemaVersion=1,version=ver,platform=platform,target=target,commit='a'*40)
+              bodies={p:p.encode() for p in (base/'rust/crates/squeal-cli/src/update/inventory.txt').read_text().split() if p!='bundle.json'}
+              exe=bodies['bin/squeal']=f'#!/bin/sh\necho {ver}\n'.encode()
+              mode=lambda p:0o755 if p=='bin/squeal' else 0o644
+              manifest=dict(**info,files=[dict(path=p,sha256=sha(b),size=len(b),mode=mode(p)) for p,b in bodies.items()]); bodies['bundle.json']=(json.dumps(manifest,indent=2)+'\n').encode()
+              buf=io.BytesIO()
+              for p,b in sorted(bodies.items()):
+                  x=tarfile.TarInfo(p); x.mode=mode(p); x.size=len(b); buf.write(x.tobuf(format=tarfile.USTAR_FORMAT)); buf.write(b); buf.write(bytes(-len(b)%512))
+              ar=gzip.compress(buf.getvalue()+bytes(1024)); asset=f'squeal-{platform}.tar.gz'
+              desc=dict(**info,tag='squeal--v'+ver,asset=asset,size=len(ar),sha256=sha(ar),binarySize=len(exe),binarySha256=sha(exe))
+              (home/'assets'/asset).write_bytes(ar); (home/f'assets/squeal-{platform}.sha256.json').write_text(json.dumps(desc))
+          def run(*args,wd=None,check=True):
+              o=subprocess.run(args,cwd=wd or home,env=env,capture_output=True,text=True,timeout=85)
+              if check: assert not o.returncode, (args,o.stdout,o.stderr)
+              return o
+          def repo(root):
+              root.mkdir(); (root/'a.test.mjs').write_text("import test from 'node:test'; test('review',()=>{});")
+              (root/'squeal.config.json').write_text('{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}')
+              run('git','init','-q',wd=root); run('git','add','.',wd=root); run('git','-c','user.name=Tester','-c','user.email=test@example.org','commit','-qm',root.name,wd=root)
+          def alive():
+              try: return (Path('/proc')/str(pid)/'stat').read_text().split(') ')[1][0]!='Z'
+              except FileNotFoundError: return False
+          def wait_end():
+              end=time.monotonic()+18
+              while alive():
+                  assert time.monotonic()<end, 'still alive'
+                  time.sleep(.05)
+          def erase(d):
+              assert d.parent==home and d.name in ['clone','work']
+              shutil.rmtree(d)
+          def observed():
+              paths=[]
+              for fd in (Path('/proc')/str(pid)/'fd').iterdir():
+                  try: p=os.readlink(fd)
+                  except FileNotFoundError: continue
+                  if p.endswith(('daemon-lifetime.lock','store.sqlite','daemon-lifetime.lock (deleted)','store.sqlite (deleted)')): paths.append(p.replace(str(home),'$HOME'))
+              return sorted(set(paths))
+          def interact(args,act):
+              m,s=pty.openpty()
+              with subprocess.Popen(args,stdin=s,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=home) as proc:
+                  err=b''
+                  while b'[y/N]' not in err:
+                      assert select.select([proc.stderr],[],[],10)[0],err
+                      got=os.read(proc.stderr.fileno(),4096); assert got,err; err+=got
+                  act(); os.write(m,b'y\n'); out,tail=proc.communicate(timeout=80); os.close(s); os.close(m)
+                  return subprocess.CompletedProcess(args,proc.returncode,out.decode(),(err+tail).decode())
+          def exercise(action,case):
+              global home,env,pid,plugin
+              print('CASE',action,case)
+              home=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR'])).resolve(); root=home/'clone'; other=home/'replacement'; moved=home/'moved'; linked=home/'work'
+              env=dict(PATH=os.environ['PATH'],HOME=str(home),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RUNNER_HOST=str(plugin))
+              for k,d in dict(XDG_DATA_HOME='data',XDG_CONFIG_HOME='.config',XDG_STATE_HOME='state',XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='run',TMPDIR='tmp',CODEX_HOME='codex',CLAUDE_CONFIG_DIR='claude',SQUEAL_BIN_DIR='bin',SQUEAL_NATIVE_HOME='native',SQUEAL_RELEASE_SOURCE='assets').items():
+                  env[k]=str(home/d); (home/d).mkdir(mode=0o700)
+              stable=Path(os.environ['TMPDIR'])/'stable'
+              folder=home/'claude/plugins/cache/hearsay/squeal/0.1.812'
+              shutil.copytree(stable/'plugins/claude-code',folder,symlinks=True)
+              plugin=folder/'dist/cli/squeal.mjs'; env['SQUEAL_RUNNER_HOST']=str(plugin)
+              release('0.2.0-beta.104'); repo(root); (root/'node_modules').mkdir()
+              print('stable:',run('node',plugin,'--version',wd=root).stdout)
+              link=home/'native/current'; cmd=['/bin/bash',base/'install.sh','--prerelease','--yes','--claude-code']
+              # Like the install-sh tests: writer lookalikes each holding a daemon lock, no product writes.
+              script=home/'squeal.mjs'; script.write_text('import fs from "node:fs";fs.openSync(process.env.TEST_LOCK,"r+");console.log("ready");setInterval(()=>{},1000);')
+              writers=[]
+              try:
+                  for i in range(24):
+                      place=home/f'clone-{i:02}'; repo(place); store=place/'.git/squeal'; (store/'locks').mkdir(parents=True)
+                      lock=store/'locks'/(sha(bytes(place))[:16]+'.sqlite'); lock.touch()
+                      db=sqlite3.connect(store/'store.sqlite'); db.execute('create table check_marker(name text)'); db.commit(); db.close()
+                      wr=subprocess.Popen(['node',script,'daemon',place],env=dict(env,TEST_LOCK=str(lock)),cwd=place,stdout=subprocess.PIPE)
+                      writers.append(wr); assert wr.stdout.readline().strip()==b'ready',wr.pid
+                  wrapper='''exec 3>"$HOME/pre3" 7>"$HOME/pre7" 9>"$HOME/pre9" 16>"$HOME/pre16" 21>"$HOME/pre21" 32>"$HOME/pre32"
+          echo "Bash $BASH_VERSION"
+          if [ "$1" = low ]; then ulimit -n 44 || exit 2; fi
+          ulimit -n
+          /bin/bash "$2" --prerelease --yes --claude-code
+          status=$?
+          echo 3 >&3; echo 7 >&7; echo 9 >&9; echo 16 >&16; echo 21 >&21; echo 32 >&32
+          exit "$status"'''
+                  for mode in ['low','normal']:
+                      out=run('/bin/bash','-c',wrapper,'review',mode,base/'install.sh',check=False)
+                      pre=[(home/f'pre{i}').read_text().strip() for i in (3,7,9,16,21,32)]
+                      alive=[w.pid for w in writers if w.poll() is None]
+                      print('mode:',mode,'rc:',out.returncode,'installed:',link.is_symlink(),'alive:',len(alive),'descriptors:',pre,'listed:',out.stderr.count('TS daemon PID'),out.stdout,out.stderr[-600:]);assert pre==['3','7','9','16','21','32']
+                      if link.is_symlink():
+                          assert not alive and not out.returncode and out.stderr.count('TS daemon PID')==24; break
+                      if mode=='normal': raise AssertionError('no success at ordinary limit')
+              finally:
+                  for w in writers:
+                      if w.poll() is None: w.terminate()
+                  for w in writers: w.wait(timeout=3)
+          platform,target='darwin-arm64','aarch64-apple-darwin'
+          exercise('install','many')
+          PY
