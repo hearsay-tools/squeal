@@ -81,15 +81,26 @@ def five():
     r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0, 'offline way back'); shaped(w, '0.1.812', 'BACK')
     hooks(w, 'back', 'ts'); antigravity(w, 'back'); real(w, 'back')
     r = again(w, 'five'); expect(r.returncode == 0, 'forward again'); s = shape(w); say('AGAIN', s); expect(s['squeal'] == NEW and len(s['pi']) == len(s['opencode']) == 1, 'AGAIN: the command is at 0.2.0, Pi and OpenCode have Squeal once'); hooks(w, 'again', 'rust 0.2.0'); antigravity(w, 'again'); real(w, 'again'); w.close()
-def agyagain():
-    """Antigravity is silent after the way back and forward again. What repairs it for a user today?"""
-    w = World('Antigravity, forward again'); tools(w); w.install_old(); w.squeal('start'); w.squeal('status', '--wait', '20000')
-    run = w.home + '/.gemini/config/plugins/squeal/hooks'; now = lambda: say('HOOKS', open(run + '.json').read()[:300], '\nRUNNER ENDS', open(run + '/run').read()[-700:])
-    w.pin(SRC, NEW); w.squeal('update'); w.squeal('status', '--wait', '20000'); expect(w.squeal('update', '--rollback', env=OFF).returncode == 0, 'way back')
-    expect(again(w, 'Antigravity').returncode == 0, 'forward again'); w.squeal('status', '--wait', '20000'); now(); n = len(FAILS)
-    antigravity(w, 'forward'); say('SILENT AS BEFORE', len(FAILS) - n == 2); del FAILS[n:]
-    w.squeal('update'); now(); antigravity(w, 'second update')
-    w.sh('sh', STAGE + '/install.sh', env=w.net, show=True); now(); antigravity(w, 'installer'); w.close()
+def silent(only):
+    w = World('silent Antigravity' + (', no Pi or OpenCode' if only else '')); tools(w)
+    if only: [os.remove(f'{w.dir}/bin/{n}') for n in ('pi', 'opencode')]
+    w.install_old(); w.squeal('start'); w.squeal('status', '--wait', '20000'); w.pin(SRC, NEW); w.squeal('update'); w.squeal('status', '--wait', '20000')
+    expect(w.squeal('update', '--rollback', env=OFF).returncode == 0, 'way back'); expect(again(w, 'Antigravity').returncode == 0, 'forward again'); return w
+def installer(w, what):
+    r = w.sh('sh', STAGE + '/install.sh', env=w.net, check=False, show=True); expect(r.returncode == 0, f'{what}: the installer ends well'); expect(w.version(env=OFF) == NEW, f'{what}: at 0.2.0'); w.squeal('status', '--wait', '20000'); antigravity(w, what)
+def agyonly():
+    """Does the installer repair it on a machine without Pi and OpenCode?"""
+    w = silent(True); installer(w, 'installer'); w.close()
+def agyback():
+    """With Pi and OpenCode: back once more, then forward by the installer instead of squeal update."""
+    w = silent(False); r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0, 'back once more'); installer(w, 'back, then installer'); w.close()
+def piagain():
+    """squeal update brought this version. Then somebody runs the installer of the same version."""
+    w = World('installer after squeal update'); tools(w); v = '0.2.0-beta.257'; old = f'{SRC}/old/{v}'; w.install_old()
+    w.sh('sh', old + '/install.sh', '--native', '--version', v, '--yes', '--pi', '--opencode', env=dict(SQUEAL_RELEASE_SOURCE=old), show=True); expect(w.version(env=OFF) == v, 'on beta.257')
+    w.pin(SRC, NEW); r = w.squeal('update', '--yes'); expect(r.returncode == 0 and w.version(env=OFF) == NEW, 'squeal update takes it to 0.2.0')
+    r = w.sh('sh', STAGE + '/install.sh', env=w.net, check=False, show=True); expect(r.returncode == 0, 'the installer of the same version ends well')
+    r = w.sh('sh', STAGE + '/install.sh', '--uninstall', env=w.net, check=False, show=True); expect(r.returncode == 0, 'uninstall ends well'); w.close()
 def fresh():
     """The normal installer on a machine that never had Squeal."""
     w = World('fresh install in five harnesses'); tools(w); w.pin(SRC, NEW)
@@ -151,4 +162,4 @@ def goneold(linked=False):
     say(f'0.1.812, deleted {what}: first command installs: {first}; installed after {time.time()-t:.1f}s', w.state())
     expect(r.returncode == 0 and first, f'the first command beside a deleted {what} installs 0.2.0'); w.squeal('start'); w.squeal('status', '--wait', '20000'); expect(w.version(env=OFF) == NEW, 'at 0.2.0'); w.one_owner('rust 0.2.0'); w.close()
 def goneoldtree(): goneold(True)
-FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone, goneold, goneoldtree)}; FIVE['agyagain'] = agyagain
+FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone, goneold, goneoldtree)}; FIVE.update(agyonly=agyonly, agyback=agyback, piagain=piagain)
