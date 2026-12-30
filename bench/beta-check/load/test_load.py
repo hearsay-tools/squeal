@@ -106,7 +106,7 @@ class Verdict(unittest.TestCase):
 
     def test_more_saved_files_on_a_slow_machine_are_not_a_fault(self):
         git = lambda saves, n, linter=24: self.lint(saves=saves, rows=1600, children=n + linter, starts=dict(child={'git status': n, 'node oxlint': linter}))
-        judged = lambda run: judge.verdict(dict(self.results, stable=[git(60, 61)], candidate=[run]))[2]
+        judged = lambda run: judge.verdict(dict(stable=thrice(git(60, 61)), previous=thrice(git(60, 61)), candidate=thrice(run)), 3)[2]
         self.assertEqual(judged(git(104, 215)), {})
         self.assertEqual(list(judged(git(60, 215))), ['lint'])
         self.assertEqual(list(judged(git(300, 305, linter=83))), ['lint'])          # the backlog starts again at each save
@@ -166,9 +166,26 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.three('repair', 'rows', [119] * 3, [358] * 3), ('RED', ['repair']))
         self.assertEqual(self.three('repair', 'rows', [119] * 3, [119, 600, 119]), ('RED', ['repair']))
 
-    def test_a_periodic_look_in_a_step_is_not_a_fault(self):
-        self.assertEqual(self.three('repair', 'children', [6] * 3, [18 + judge.LOOKS] * 3), ('GREEN', []))
-        self.assertEqual(self.three('repair', 'children', [6] * 3, [19 + judge.LOOKS] * 3), ('RED', ['repair']))
+    def test_child_processes_are_red_in_three_pairs_and_uneven_in_fewer(self):
+        six = ('git check-ignore', 'git ls-files', 'git merge-base', 'git remote', 'git rev-parse', 'git status')
+        def judged(name, counts, runs=3):
+            stable = [thrice(self.results['stable'][0]) for _ in range(3)]
+            for r, n in zip(stable[2], counts):
+                next(s for s in r['steps'] if s['name'] == name).update(children=n, starts=dict(child={c: n // 6 for c in six}))
+            arms = {k: v[:runs] for k, v in zip(judge.LABELS, stable)}
+            for k in ('stable', 'previous'):
+                for r in arms[k]:
+                    s = next(s for s in r['steps'] if s['name'] == name)
+                    s['starts'] = dict(child={c: 1 for c in six})
+            word, why, red = judge.verdict(arms, runs)
+            return word, list(red), sum('uneven, look: ' + name in x and 'child processes' in x for x in why)
+        self.assertEqual(judged('repair', [60] * 3), ('RED', ['repair'], 0))           # each of six commands 10 times instead of once
+        self.assertEqual(judged('repair', [24] * 3), ('RED', ['repair'], 0))
+        self.assertEqual(judged('edit', [50] * 3), ('RED', ['edit'], 0))
+        self.assertEqual(judged('repair', [60, 60, 6]), ('NO VERDICT', [], 2))
+        self.assertEqual(judged('repair', [6, 60, 6]), ('NO VERDICT', [], 1))
+        self.assertEqual(judged('repair', [60], runs=1), ('NO VERDICT', [], 1))
+        self.assertEqual(judged('repair', [18] * 3), ('GREEN', [], 0))
 
     def test_a_version_that_does_not_come_to_rest(self):
         self.assertEqual(self.three('commit', 'settled', [True] * 3, [True, False, True]), ('RED', ['commit']))

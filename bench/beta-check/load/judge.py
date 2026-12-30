@@ -2,16 +2,16 @@
 
 Compares the candidate with stable, step by step, and prints the beta before it beside them. A result file is what
 run.py writes, with the label `candidate`, `previous` or `stable`; there may be several of each.
-Exit 0 green, 1 red, 2 no verdict: a run is missing, damaged or measured nothing. A fault that the good runs show stays red.
+Exit 0 green, 1 red, 2 no verdict: a run is missing, damaged or measured nothing, or child
+processes are uneven. A fault that the good runs show stays red.
 With --expect, 0 when exactly these steps are red: the proof that the check works."""
 import argparse, collections, json, re, sys
 from pathlib import Path
 
 RATIO = 3             # Counts repeat within a few percent between runs. The faults people met were 5 to 100 times stable.
 # Rows have no floor: in seven runs stable's differed by less than two times in every step that has work.
-# Every version looks at its worktrees now and then, and a step can have such looks in it or not. The betas 255 to 258
-# do the same here, and had 32, 33, 50 or 74 child processes in the same step, and of one command 7, 10 or 14.
-LOOKS, LOOK = 42, 7
+PAIRS = 3             # A step can have a version's periodic look at its worktrees in it or not. So child processes are red when this
+#                       many pairs, and all there are, show it. Fewer are `uneven, look`: neither red nor green.
 CPU_RUNS = 3          # Processor time varies with the runner's machine. It is judged only when this many runs of each agree.
 CPU_FLOOR = 5         # seconds in a step
 LINTER = 'node oxlint' # Its starts depend on the files to lint, not on how often the agent saves meanwhile.
@@ -73,33 +73,46 @@ def sound(results, runs):
 
 
 def faults(results):
-    """step -> reasons. Each run of the candidate is judged against stable's run of the same number: one that is over is enough."""
-    red = collections.defaultdict(list)
+    """step -> reasons, for what is red and for what is uneven. A run of the candidate is judged against stable's of the same number."""
+    red, uneven = collections.defaultdict(list), collections.defaultdict(list)
     stable = {r['run']: r for r in results['stable']}
-    for r in results['candidate']:
-        if r['run'] in stable:
-            for old, new in zip(stable[r['run']]['steps'], r['steps']):
-                red[new['name']] += compare(old, new)
+    pairs = [(r['run'], dict(zip(STEPS, zip(stable[r['run']]['steps'], r['steps'])))) for r in results['candidate'] if r['run'] in stable]
     for name in STEPS:
+        shown = {}
+        for run, steps in pairs:
+            red[name] += compare(*steps[name])
+            shown[run] = children(*steps[name])
+        (red if len(pairs) >= PAIRS and all(shown.values()) else uneven)[name] += [f"run {run}: {'; '.join(v)}" for run, v in shown.items() if v]
         used = [[processor(s) for r in results[x] for s in r['steps'] if s['name'] == name] for x in ('stable', 'candidate')]
         if min(map(len, used)) >= CPU_RUNS and min(used[1]) > max(CPU_FLOOR, RATIO * max(used[0])):
             red[name].append(f'{min(used[1]):.1f} to {max(used[1]):.1f} processor seconds, stable at most {max(used[0]):.1f}')
-    return {k: list(dict.fromkeys(v)) for k, v in red.items() if v}
+    return [{k: list(dict.fromkeys(v)) for k, v in x.items() if v} for x in (red, uneven)]
+
+
+def above(what, a, b, saves=(0, 0)):
+    """[what is over] or []. The agent saves files until the linter is done, so a slow machine gets more of them than stable's."""
+    more = max(1, saves[1] / saves[0]) if all(saves) else 1
+    if b <= RATIO * a * more:
+        return []
+    return [f'{b} {what}, stable {a}' + (f' with {saves[0]} instead of {saves[1]} saved files' if more > 1 else '')]
+
+
+def saved(old, new):
+    return old.get('saves', 0), new.get('saves', 0)
+
+
+def children(old, new):
+    """The child processes, together and by command, that are over stable's in one step of one pair."""
+    out = above('child processes', old['children'], new['children'], saved(old, new))
+    for command, n in sorted(commands(new).items()):
+        if was := commands(old)[command]:       # one that stable never starts counts in the sum only
+            out += above(f'starts of `{command}`', was, n, (0, 0) if command == LINTER else saved(old, new))
+    return out
 
 
 def compare(old, new):
-    """Why one step of the candidate is over stable's same step."""
-    out, saves = [], (old.get('saves', 0), new.get('saves', 0))
-    # The agent saves files until the linter is done, so a slow machine gets more of them than stable's.
-    more = max(1, saves[1] / saves[0]) if all(saves) else 1
-    def over(what, noise, a, b, more=more):
-        if b - noise > RATIO * a * more:
-            out.append(f'{b} {what}, stable {a}' + (f' with {saves[0]} instead of {saves[1]} saved files' if more > 1 else ''))
-    over('rows', 0, old['rows'], new['rows'])
-    over('child processes', LOOKS, old['children'], new['children'])
-    for command, n in sorted(commands(new).items()):
-        if was := commands(old)[command]:       # one that stable never starts counts in the sum only
-            over(f'starts of `{command}`', *((0, was, n, 1) if command == LINTER else (LOOK, was, n)))
+    """Why one pair is enough to call this step of the candidate red."""
+    out = above('rows', old['rows'], new['rows'], saved(old, new))
     out += [f'never told: {x}' for x in new['missing']] + [f'wrongly told: {x}' for x in new['wrong'][:3]]
     if old['settled'] and not new['settled']:
         out.append(f"not done after {new['seconds']:.0f} s, stable after {old['seconds']:.0f} s")
@@ -130,10 +143,11 @@ def table(results):
 def verdict(results, runs=1):
     """Red needs one good pair of the candidate and stable, green needs all runs of all versions."""
     good, why = sound(results, runs)
-    red = faults(good)
+    red, uneven = faults(good)
+    look = [f'uneven, look: {k}, {x}' for k, v in uneven.items() for x in v]
     if red:
-        return 'RED', [f'{k}: {x}' for k, v in red.items() for x in v] + [f'INCOMPLETE {x}' for x in why], red
-    return ('NO VERDICT' if why else 'GREEN'), why, {}
+        return 'RED', [f'{k}: {x}' for k, v in red.items() for x in v] + look + [f'INCOMPLETE {x}' for x in why], red
+    return ('NO VERDICT' if why or look else 'GREEN'), look + why, {}
 
 
 def load(folder):
