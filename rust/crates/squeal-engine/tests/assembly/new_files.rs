@@ -68,6 +68,8 @@ impl Open {
     fn add(&mut self, path: &str, text: &str, tests: usize) -> (BTreeSet<String>, Keys) {
         fs::write(self.t.0.join("walks"), "").unwrap();
         self.t.write_deep(path, text);
+        // As `start` does, and as a watcher waits for more.
+        std::thread::sleep(Duration::from_millis(100));
         let before = self.e.status().revision;
         self.e.reconcile();
         until(|| {
