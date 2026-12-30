@@ -255,8 +255,9 @@ over all files, within 30 s.
   own for it: the whole report is of that cut, so `revision` and
   `daemon.lastHeartbeatAt` say when. It is never a cut that had a verdict. A
   later look can know more without a proof: another revision, a hold, a
-  problem, a daemon that ended, a result withdrawn, or a failure that the cut
-  does not have. That drops the cut for the rest of the wait, or until the
+  problem, a daemon that ended, a result withdrawn, a run that ended without
+  one, a list that is open again, an edit that only the disk tells, or a
+  failure or test file that the cut does not have. That drops the cut for the rest of the wait, or until the
   next proof, and the answer is `unsynced` beside the rows of the last look,
   as it is when nothing was ever proved. Stable 0.1.812 instead reads the
   store again at the deadline and keeps only the state of its sync.
@@ -265,6 +266,12 @@ over all files, within 30 s.
   changed, the wait looks again. Without time for that look it ends at the
   deadline without a verdict: `unsynced`, beside the store and disk as they
   are then.
+- 032-1207: before an incomplete answer that rests on a proved cut, the wait
+  compares it once more with the disk and the store (`moved_on`): the named
+  files, the revision and the holds. No look follows the last pause, so
+  nothing else would tell of an edit there. If one differs, the answer is
+  `unsynced` beside the store as it is then. A result or a failure that lands
+  after the last look is not looked for: the answer says when it was proved.
 - For a named wait, `decision.rs` classifies the final selection after
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that

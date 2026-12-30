@@ -19,6 +19,18 @@ pub(super) struct Edit {
     uncertain: bool,
 }
 
+#[cfg(test)]
+impl Edit {
+    pub fn of(path: &str) -> Self {
+        Self {
+            path: path.into(),
+            since: 1,
+            files: vec![],
+            uncertain: false,
+        }
+    }
+}
+
 impl Store {
     /// The edits that only the disk can tell.
     pub fn unseen(&self, db: &Snapshot<'_>, sel: &Selection) -> Result<Vec<Edit>, StoreError> {

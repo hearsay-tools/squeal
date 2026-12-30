@@ -39,43 +39,70 @@ impl Kept {
         })
     }
 
+    pub fn cut(&self) -> &Selection {
+        &self.answer.selected
+    }
+
     /// Whether a later look, which proved nothing, knows nothing against it:
-    /// no edit, hold, problem or missing daemon, no failure that this cut does
-    /// not have, and no result withdrawn. A result that landed is no reason.
-    /// `cuts`: what the daemon answered to that look.
-    pub fn stands(&self, status: &Value, selected: &Selection, cuts: &[Option<&Value>]) -> bool {
-        let cut = &self.answer;
-        let revision = &cut.status["revision"];
+    /// no edit, hold, problem or missing daemon, no failure or test file that
+    /// this cut does not have, no result withdrawn, no run that ended without
+    /// one, no list that is open again. A result that landed is no reason.
+    /// `cuts`: what the daemon answered to that look. `queue`: it told its
+    /// whole queue, so a file that is in none of its phases waits no more.
+    pub fn stands(
+        &self,
+        status: &Value,
+        selected: &Selection,
+        cuts: &[Option<&Value>],
+        queue: bool,
+    ) -> bool {
+        let (had, cut) = (&self.answer.status, &self.answer.selected);
         let news = |c: &Value| {
-            c["revision"] != *revision
+            c["revision"] != had["revision"]
                 || n(&c["failed"]) > self.failed
                 || ["quiet", "conflict", "held", "problem", "unsatisfiable"]
                     .iter()
                     .any(|k| yes(&c[*k]))
         };
-        let had = list(&cut.status["knownFailures"]);
+        let failures = list(&had["knownFailures"]);
         let known = |f: &Value| {
-            had.iter()
+            failures
+                .iter()
                 .any(|old| old["check"] == f["check"] && old["validity"] == f["validity"])
         };
-        let files: HashMap<_, _> = (selected.files.iter())
-            .map(|f| (&f.row.test_file, f))
-            .collect();
-        let withdrawn = |f: &selection::File| {
-            f.state == Validity::Current
-                && files.get(&f.row.test_file).is_some_and(|now| {
-                    now.state != Validity::Current
-                        || now.row.key != f.row.key
-                        || now.verdict != f.verdict
+        let files: HashMap<_, _> = (cut.files.iter()).map(|f| (&f.row.test_file, f)).collect();
+        // What a look finds of a file, beside what this cut says of it.
+        let agrees = |now: &selection::File| {
+            files
+                .get(&now.row.test_file)
+                .is_some_and(|f| match (f.state, now.state) {
+                    (Validity::Current, Validity::Current) => {
+                        now.row.key == f.row.key && now.verdict == f.verdict
+                    }
+                    (Validity::Current, _) => false,
+                    (Validity::Pending, Validity::Stale | Validity::Unknown) => !queue,
+                    _ => true,
                 })
         };
-        status["revision"] == *revision
+        // Without its readers a look can find fewer files, never others.
+        let selects = selected.readers_pending
+            || (selected.files.len() == cut.files.len()
+                && selected.unmatched == cut.unmatched
+                && selected.not_run == cut.not_run);
+        let opened = |k: &str| yes(&status[k]) && !yes(&had[k]);
+        status["revision"] == had["revision"]
             && status["daemon"]["state"] == "alive"
             && list(&status["holds"]).is_empty()
-            && selected.failed == cut.selected.failed
+            && selected.holds == cut.holds
+            && selected.unseen.is_empty()
+            && selected.failed == cut.failed
+            && !opened("runnerPartPending")
+            && !opened("awaitingInstall")
+            && (yes(&status["testFilesListed"]) || !yes(&had["testFilesListed"]))
             && !cuts.iter().flatten().any(|c| !c.is_null() && news(c))
             && list(&status["knownFailures"]).iter().all(known)
-            && !cut.selected.files.iter().any(withdrawn)
+            && selects
+            && selected.files.iter().all(agrees)
     }
 
     pub fn answer(self, asked: Vec<ask::Ask>) -> Answer {

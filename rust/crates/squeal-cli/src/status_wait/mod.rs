@@ -230,6 +230,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
+        let mut queue = false;
         let mut edits = None;
         if refreshed
             && yes(&obs["ready"])
@@ -240,6 +241,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
+                    queue = true;
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     if window.is_some() {
                         edits = Some(p);
@@ -331,14 +333,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         .iter()
                         .all(|f| p["revision"] == f.row.revision)
             });
-        let synced = checked && store.unchanged(&selected);
+        let mut synced = checked && store.unchanged(&selected);
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
         if synced
             || left_us
             || !kept
                 .as_ref()
-                .is_some_and(|k| k.stands(&status, &selected, &cuts))
+                .is_some_and(|k| k.stands(&status, &selected, &cuts, queue))
         {
             kept = None;
         }
@@ -487,8 +489,19 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if let Some(rest) = rest {
             std::thread::sleep(rest);
 
+            // No look follows the last pause. What it would tell of an edit or
+            // a hold, the disk and the store tell too.
+            let cut = kept.as_ref().map(kept::Kept::cut);
+            let cut = cut.or(synced.then_some(&selected));
+            let gone = named_wait
+                && outcome.is_none()
+                && cut.is_some_and(|cut| store.moved_on(cut, &status));
+            if gone {
+                kept = None;
+                synced = false;
+            }
             // The read above was for the wait: it says current of what no look confirmed.
-            if !refreshed && !look::confirmed(&root, no_daemon) {
+            if gone || (!refreshed && !look::confirmed(&root, no_daemon)) {
                 if opts.paths.is_empty() {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
@@ -510,7 +523,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     edit,
                     asked,
                     // No whole look fitted into the rest any more.
-                    as_of: (named_wait && synced && outcome.is_none() && rest >= pace::TAIL * 2)
+                    as_of: (named_wait
+                        && synced
+                        && outcome.is_none()
+                        && looked.elapsed() >= pace::TAIL * 2)
                         .then(|| looked.duration_since(start)),
                 },
             };

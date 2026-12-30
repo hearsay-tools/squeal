@@ -27,9 +27,14 @@ fn kept(fail: bool) -> Kept {
 
 /// What a later look says of the kept cut, after `change`.
 fn after(change: impl FnOnce(&mut Answer, &mut Value)) -> bool {
+    looked(change, false)
+}
+
+/// The same, where the look can have heard the whole queue.
+fn looked(change: impl FnOnce(&mut Answer, &mut Value), queue: bool) -> bool {
     let (mut a, mut cut) = (mixed(false), proof(0));
     change(&mut a, &mut cut);
-    kept(false).stands(&a.status, &a.selected, &[None, Some(&cut)])
+    kept(false).stands(&a.status, &a.selected, &[None, Some(&cut)], queue)
 }
 
 #[test]
@@ -68,15 +73,23 @@ fn a_look_that_knows_nothing_more_leaves_it() {
     assert!(after(|_, _| ()));
     // No answer at all, or a result that landed.
     let a = mixed(false);
-    assert!(kept(false).stands(&a.status, &a.selected, &[Some(&Value::Null), None, None]));
+    assert!(kept(false).stands(
+        &a.status,
+        &a.selected,
+        &[Some(&Value::Null), None, None],
+        false
+    ));
     assert!(after(|a, _| {
         a.selected.files[1].state = Validity::Current;
         a.selected.files[1].verdict = Some("pass");
     }));
     // A look that did not hear of all readers.
-    assert!(after(|a, _| a.selected.files.clear()));
+    assert!(after(|a, _| {
+        a.selected.readers_pending = true;
+        a.selected.files.clear();
+    }));
     let a = mixed(true);
-    assert!(kept(true).stands(&a.status, &a.selected, &[Some(&proof(1))]));
+    assert!(kept(true).stands(&a.status, &a.selected, &[Some(&proof(1))], true));
 }
 
 #[test]
@@ -113,4 +126,46 @@ fn an_edit_a_hold_a_withdrawal_or_no_daemon_drops_it() {
     assert!(!after(|a, _| {
         insert(&mut a.status, "daemon", object! {"state"=>"down"});
     }));
+}
+
+#[test]
+fn what_the_disk_or_the_list_tells_against_it_drops_it() {
+    assert!(!after(
+        |a, _| a.selected.unseen = vec![unseen::Edit::of("data.txt")]
+    ));
+    assert!(!after(|a, _| a.selected.holds[1] = Some("{}".into())));
+    // Another file reads a named path, also where not all readers are known,
+    // or one of them reads it no more.
+    for pending in [false, true] {
+        assert!(!after(|a, _| {
+            let mut other = current(false).selected.files.remove(0);
+            other.row.test_file = TestFileRef::new("", "z.test.mjs");
+            a.selected.files.push(other);
+            a.selected.readers_pending = pending;
+        }));
+    }
+    assert!(!after(|a, _| {
+        a.selected.files.pop();
+    }));
+    assert!(!after(|a, _| a.selected.unmatched.push("data.txt".into())));
+    assert!(!after(|a, _| a.selected.not_run.push("data.txt".into())));
+    for flag in ["runnerPartPending", "awaitingInstall"] {
+        assert!(!after(|a, _| insert(&mut a.status, flag, true)), "{flag}");
+    }
+    assert!(!after(|a, _| insert(
+        &mut a.status,
+        "testFilesListed",
+        false
+    )));
+}
+
+#[test]
+fn a_run_that_ended_without_a_result_drops_it() {
+    for state in [Validity::Stale, Validity::Unknown] {
+        let ended = |a: &mut Answer, _: &mut Value| a.selected.files[1].state = state;
+        assert!(!looked(ended, true));
+        // Only the daemon knows what is queued. A look that did not hear it
+        // reads such a file as not current.
+        assert!(looked(ended, false));
+    }
 }
