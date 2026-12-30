@@ -77,6 +77,13 @@ jobs:
         with:
           name: lockc1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
+      - name: Keep existing test fixture under this run TMPDIR
+        run: |
+          python3 - <<'PYTEST'
+          import os,pathlib
+          p=pathlib.Path(os.environ['TMPDIR'])/'c/rust/crates/squeal-cli/tests/lifecycle/mod.rs'
+          p.write_text(p.read_text().replace('tempfile::tempdir_in("/tmp")','tempfile::tempdir_in(std::env::temp_dir())'))
+          PYTEST
       - name: Exact C focused checks
         working-directory: ${{ runner.temp }}/r1188/c/rust
         run: |
@@ -91,7 +98,7 @@ jobs:
           python3 - <<'PYTEST'
           import os,pathlib
           t=pathlib.Path(os.environ['TMPDIR'])/'c/rust/crates/squeal-cli/tests'
-          p=t/'startup.rs';p.write_text(p.read_text().replace('#[cfg(target_os = "linux")]','#[cfg(unix)]'))
+          p=t/'startup.rs';p.write_text(p.read_text().replace('#[cfg(target_os = "linux")]\n#[path = "startup/first_edit.rs"]','#[cfg(unix)]\n#[path = "startup/first_edit.rs"]'))
           p=t/'startup/first_edit.rs';p.write_text(p.read_text().replace('tempfile::tempdir_in("/tmp")','tempfile::tempdir_in(std::env::temp_dir())'))
           PYTEST
       - name: Own pre-probe window tests
