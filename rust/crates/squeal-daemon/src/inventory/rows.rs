@@ -4,6 +4,7 @@ use super::{
     File, Inventory, TestFileRef,
     lists::Lists,
     mirror::{Mirror, Shared, Walk},
+    own::{Published, said},
     walks,
 };
 use rusqlite::{Result, Statement, Transaction};
@@ -15,6 +16,7 @@ pub(super) struct Rows<'a> {
     walks: walks::Writer<'a>,
     by: Arc<str>,
     owner: Statement<'a>,
+    published: Published,
 }
 
 impl<'a> Rows<'a> {
@@ -27,6 +29,7 @@ impl<'a> Rows<'a> {
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
+            published: Published::new(tx, inventory)?,
         })
     }
 
@@ -37,6 +40,15 @@ impl<'a> Rows<'a> {
         let same = old.is_some_and(|s| s.list == list);
         let walk = self.walk(old, file, row)?;
         if same && old.is_some_and(|s| s.walk == walk) {
+            return Ok(());
+        }
+        // Only `last` decides: until then the peer can lose its key.
+        if self.published.stands(file, &said(row, walk.as_ref()))
+            && match self.published.unbound(file) {
+                Some(write) => self.lists.has_key(file, &write)?,
+                None => self.lists.bound_to_a_peer(file)?,
+            }
+        {
             return Ok(());
         }
         let by = if same {
@@ -62,6 +74,7 @@ impl<'a> Rows<'a> {
     pub fn last(&mut self, mirror: &mut Mirror, file: &TestFileRef, row: &File) -> Result<()> {
         let old = mirror.files.get(file);
         let walk = self.walk(old, file, row)?;
+        let said = said(row, walk.as_ref());
         let shared = Shared {
             list: row.paths.sum(),
             by: Some(self.by.clone()),
@@ -69,6 +82,7 @@ impl<'a> Rows<'a> {
             walk,
         };
         if old == Some(&shared) {
+            self.published.counts(file, said);
             return Ok(());
         }
         let same = old.is_some_and(|s| s.list == shared.list);
@@ -85,6 +99,17 @@ impl<'a> Rows<'a> {
                 .owner
                 .exists([by.as_ref(), &file.project, &file.path, &walk.key])?
         {
+            self.published.counts(file, said);
+            return Ok(());
+        }
+        // Nothing of this file is new here since this worktree's own list was in
+        // the store, and a peer needs the one that is there now (032-1221).
+        if self.published.stands(file, &said)
+            && match self.published.unbound(file) {
+                Some(write) => self.lists.is_unbound(file, &write)?,
+                None => self.lists.of_a_peer(file)?,
+            }
+        {
             return Ok(());
         }
         if !(same && self.lists.claim(file)?) {
@@ -92,8 +117,15 @@ impl<'a> Rows<'a> {
         }
         let walk = shared.walk.as_ref().filter(|_| shared.bound);
         self.walks.bind(self.inventory, file, walk)?;
+        self.published
+            .wrote(file, walk.is_some(), row.key.as_deref());
         mirror.files.insert(file.clone(), shared);
+        self.published.counts(file, said);
         Ok(())
+    }
+
+    pub fn whole(self) {
+        self.published.whole(&self.inventory.files);
     }
 
     /// The walk of this row, if the store has exactly that one at its key.

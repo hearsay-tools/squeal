@@ -23,6 +23,13 @@ const ABSENT: &str = "UPDATE test_files SET closure_paths=json_insert(closure_pa
 const LISTS: &str = "UPDATE test_files SET closure_paths=json_insert(closure_paths,'$[#]','lib/')
     WHERE path='x.test.mjs';";
 
+/// A peer at another key listed the files last.
+const PEER: &str = "INSERT INTO worktrees(id,root,common_dir,is_main,registered_at)
+        VALUES('peer','/peer','/git',0,1);
+    INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
+        SELECT 'peer',project,path,'~'||key,revision,NULL FROM test_file_keys;
+    UPDATE test_files SET updated_by='peer';";
+
 /// A `batch` hook compares nothing after this, and logs `UNCOMPARED`: it keeps the
 /// last 500 of its 1800 ms for its message. It asks the engine until about 1200.
 pub(super) const COMPARES: Duration = Duration::from_millis(1300);
@@ -268,11 +275,18 @@ fn a_pass_that_does_not_count_at_the_key_is_withheld() {
             "UPDATE test_files SET updated_by=substr(updated_by,2)",
             UNCOMPARED,
         ),
+        // A listing leaves such a row where it is (032-1221).
+        (
+            PEER,
+            "UPDATE test_file_keys SET key=substr(key,2) WHERE worktree_id='peer'",
+            UNCOMPARED,
+        ),
     ] {
         b.store(sql);
         b.withheld(why);
         b.store(undo);
     }
+    // The last undo gave the peer the same key. So its list counts here too.
     // Again the pass of its own run at this key.
     let text = b.fix();
     assert!(text.contains("FAIL -> PASS"), "{text}");

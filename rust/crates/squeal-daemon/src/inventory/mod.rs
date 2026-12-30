@@ -6,6 +6,8 @@ mod lists;
 pub(crate) mod made;
 pub(crate) mod made_up;
 mod mirror;
+mod own;
+pub(crate) use own::gone;
 pub(crate) mod parts;
 pub(crate) mod replay;
 mod rows;
@@ -260,6 +262,9 @@ impl Inventory {
         let mut rows = rows::Rows::new(tx, self)?;
         for &(file, row) in files {
             rows.last(mirror, file, row)?;
+        }
+        if !self.partial {
+            rows.whole();
         }
         Ok(())
     }
