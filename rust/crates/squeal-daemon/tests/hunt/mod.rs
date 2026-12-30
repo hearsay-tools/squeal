@@ -13,6 +13,7 @@ use crate::{
 };
 use known::{Known, SHADOW};
 use life::Life;
+use machine::Machine;
 use rusqlite::Transaction;
 use squeal_hooks::{
     Harness, Origin,
@@ -25,6 +26,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    rc::Rc,
     thread,
     time::{Duration, Instant},
 };
@@ -33,6 +35,7 @@ use steps::{STEPS, Step};
 mod extra;
 mod known;
 mod life;
+mod machine;
 mod steps;
 mod world;
 
@@ -53,6 +56,7 @@ struct Cold {
 pub struct Hunt {
     seed: u64,
     repo: Repo,
+    machine: Option<Rc<Machine>>,
     trees: Vec<Life>,
     /// Commits that a checkout can go to.
     heads: Vec<String>,
@@ -73,6 +77,7 @@ impl Hunt {
         world::ignored(&peer);
         let mut h = Self {
             seed,
+            machine: machine::asked().then(|| Rc::new(Machine::new())),
             trees: vec![],
             heads: vec![],
             agents: vec![],
@@ -85,7 +90,12 @@ impl Hunt {
             repo,
         };
         for (i, root) in [h.repo.root.clone(), peer].iter().enumerate() {
-            h.trees.push(Life::new(&h.repo, root, &format!("start{i}")));
+            h.trees.push(Life::new(
+                &h.repo,
+                root,
+                &format!("start{i}"),
+                h.machine.clone(),
+            ));
             let files = world::truth(root).len();
             assert!(h.trees[i].settle(files), "HUNT no start");
             let pin = h.agent(&h.trees[i].id);
@@ -202,7 +212,7 @@ impl Hunt {
             let sql = "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)";
             copy.fault_db().execute(sql, (&row.0, &row.1)).unwrap();
         }
-        let mut life = Life::new(&copy, &copy.root, "cold");
+        let mut life = Life::new(&copy, &copy.root, "cold", self.machine.clone());
         life.hold();
         let end = Instant::now() + Duration::from_secs(60);
         while !life.engine().control().ready || life.engine().pending().is_some() {

@@ -1,4 +1,5 @@
 //! One engine with its journal over one worktree, driven as the daemon does.
+use super::machine::Machine;
 use crate::{
     hunt_engine::journal::Repo,
     journal::{self, Journal},
@@ -11,6 +12,7 @@ use squeal_engine::{
 use squeal_store::StoreKind;
 use std::{
     path::{Path, PathBuf},
+    rc::Rc,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -24,17 +26,20 @@ pub struct Life {
     pub root: PathBuf,
     pub id: String,
     j: Option<Journal>,
+    /// Where its tests run, when not here.
+    machine: Option<Rc<Machine>>,
     start: Instant,
     /// What rests waits for minutes. The hunt moves the clock instead.
     skew: u64,
 }
 
 impl Life {
-    pub fn new(repo: &Repo, root: &Path, name: &str) -> Self {
+    pub fn new(repo: &Repo, root: &Path, name: &str, machine: Option<Rc<Machine>>) -> Self {
         let mut life = Self {
             root: root.into(),
             id: String::new(),
             j: None,
+            machine,
             start: Instant::now(),
             skew: 0,
         };
@@ -43,7 +48,10 @@ impl Life {
     }
 
     fn begin(&mut self, repo: &Repo, name: &str) {
-        let mut j = repo.at(&self.root, name);
+        let mut j = match &self.machine {
+            Some(machine) => machine.start(repo, &self.root, name),
+            None => repo.at(&self.root, name),
+        };
         let id = j.engine().worktree().to_owned();
         self.id.clone_from(&id);
         let scratch = repo.scratch.clone();
