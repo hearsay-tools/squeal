@@ -206,9 +206,10 @@ impl Inventory {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
                 }
-                // Else `listed` below gives it this revision. A run that brings
-                // the key looks for the row's own (`results::apply_with_looks`).
-                let open = self.partial || entry.key.is_none();
+                // Else `listed` below gives it this revision. What settles a row
+                // that waits for a key or a result looks for the row's own
+                // (`results::apply_with_looks`, `dormant::adopt_inventory`).
+                let open = self.partial || entry.key.is_none() || entry.pending.is_some();
                 if open && row.get::<_, i64>(3)? != self.revision {
                     changed.push((file, entry));
                 }

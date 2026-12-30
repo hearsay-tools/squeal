@@ -123,8 +123,11 @@ all worktrees lose their keys of it. So each such file runs again once.
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
 - A whole listing writes a key row only if its key or its demand changed, or if
-  it has no key: the run that brings one looks for the row's own revision. Of the
-  rest only the revision would be new. One row,
+  it waits for a key or a result. So a row that waits always has the revision of
+  the last list itself, and an `UPDATE` that settles it may compare that one
+  (`results::apply_with_looks`, `dormant::adopt_inventory`). While that rule left
+  out the demand, a queue that a save listed again never ended. Of the rest only
+  the revision would be new. One row,
   `dev.ledger.<worktree>.listed`, says it for all of them, and each reader takes
   the newer one of the two (`squeal_store::repos::KEY_REVISION`, 032-1233).
   Before, a save in a project of 2,450 test files wrote all their rows, three
