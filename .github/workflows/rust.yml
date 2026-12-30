@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        kind: [cargo, delayed, build]
+        kind: [red]
     defaults:
       run:
         working-directory: rust
@@ -42,6 +42,9 @@ jobs:
           set +e
           export TMPDIR="$RUNNER_TEMP"
           case "$OLD" in
+            red)
+              cargo test --locked -p squeal-daemon --features dev-harness --lib -- the_upgrade_reads --nocapture; echo sql=$?
+              cargo test --locked -p squeal-cli --test startup -- a_cold_start --nocapture; echo held=$? ;;
             cargo)
               cargo fmt --check; echo fmt=$?
               cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?

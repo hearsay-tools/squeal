@@ -453,6 +453,7 @@ pub fn serve_with_quiet_after(
         quiet_after,
         None,
         &|| {},
+        &|| {},
     )
 }
 
@@ -468,7 +469,15 @@ pub fn serve_live(
     } else {
         Scratch::ensure_live(anchor)?
     };
-    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial, &|| {})
+    serve_layout(
+        scratch,
+        anchor,
+        inherited,
+        QUIET_AFTER,
+        initial,
+        &|| {},
+        &|| {},
+    )
 }
 
 /// Test fixture only (feature `dev-harness`, never the shipping CLI): a
@@ -481,7 +490,26 @@ pub fn serve_live_held(
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let scratch = Scratch::open_live_in(anchor, runtime)?;
-    serve_layout(scratch, anchor, false, QUIET_AFTER, None, after_bind)
+    serve_layout(
+        scratch,
+        anchor,
+        false,
+        QUIET_AFTER,
+        None,
+        after_bind,
+        &|| {},
+    )
+}
+
+/// Test fixture: hold the one-time store reset rather than the bind.
+#[cfg(feature = "dev-harness")]
+pub fn serve_live_upgrading(
+    anchor: &Path,
+    runtime: Option<PathBuf>,
+    hold: &dyn Fn(),
+) -> io::Result<()> {
+    let scratch = Scratch::open_live_in(anchor, runtime)?;
+    serve_layout(scratch, anchor, false, QUIET_AFTER, None, &|| {}, hold)
 }
 
 fn serve_layout(
@@ -491,6 +519,7 @@ fn serve_layout(
     quiet_after: Duration,
     initial: Option<crate::socket::Settings>,
     after_bind: &dyn Fn(),
+    preparing: &dyn Fn(),
 ) -> io::Result<()> {
     let _panics = crate::panics::watch(&scratch);
     let guard = if inherited {
@@ -529,7 +558,12 @@ fn serve_layout(
         }
         opened => opened?,
     };
-    crate::results::upgrade::before_ready(&scratch, &writers.writer(StoreKind::Main), inherited)?;
+    crate::results::upgrade::before_ready(
+        &scratch,
+        &writers.writer(StoreKind::Main),
+        inherited,
+        preparing,
+    )?;
     start.done("opening the stores");
     let service = Service::new(
         &scratch,
@@ -654,6 +688,7 @@ pub fn serve_inherited_held(anchor: &Path, after_bind: &dyn Fn()) -> io::Result<
         QUIET_AFTER,
         None,
         after_bind,
+        &|| {},
     )
 }
 

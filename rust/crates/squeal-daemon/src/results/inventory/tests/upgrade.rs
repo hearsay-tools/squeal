@@ -314,3 +314,21 @@ fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
         check(true);
     }
 }
+
+#[test]
+fn the_upgrade_reads_the_run_index_not_every_old_result() {
+    let db = database();
+    let sql = format!("EXPLAIN QUERY PLAN {}", crate::results::upgrade::RESET);
+    let plan = db
+        .prepare(&sql)
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<Vec<_>>>()
+        .unwrap();
+    eprintln!("plan: {plan:?}");
+    assert!(
+        plan.iter()
+            .any(|s| s.contains("COVERING INDEX results_by_run"))
+    );
+}
