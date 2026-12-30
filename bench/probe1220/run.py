@@ -14,13 +14,14 @@ node = os.path.dirname(shutil.which('node'))
 env = dict(HOME=str(H), PATH=f'{H}:{node}:/usr/bin:/bin', TMPDIR=str(B / 'tmp'), XDG_RUNTIME_DIR=str(B / 'run'), LANG='C.UTF-8',
            GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_NOSYSTEM='1', **{f'GIT_{a}_{b}': 'x@example.org' for a in ('AUTHOR', 'COMMITTER') for b in ('NAME', 'EMAIL')})
 began = time.monotonic()
+HEAVY = (Path(__file__).parent / 'heavy.txt').read_text().split()
 def say(*a): print(f'[{time.monotonic() - began:6.1f}]', *a, flush=True)
 def run(cwd, *a, ok=True, wait=400):
     p = sp.run([str(x) for x in a], cwd=cwd, env=env, capture_output=True, text=True, timeout=wait)
     if ok and p.returncode: raise RuntimeError(f'{a[:4]}: {p.returncode} {p.stdout[-800:]} {p.stderr[-1500:]}')
     return (p.stdout + p.stderr).strip()
 sq = [package / 'bin/squeal']
-trees = [B / f'w{i}' for i in range(1, 5)]
+trees = [B / f'w{i}' for i in range(1, int(os.environ.get('TREES') or 4) + 1)]
 src = os.environ['GITHUB_WORKSPACE'] + '/project'
 run(B, 'git', 'clone', '-q', src, trees[0])
 run(trees[0], 'git', 'checkout', '-q', '-B', 'w1', SHA)
@@ -57,7 +58,7 @@ if junk:                                        # the scratch names that months 
     with contextlib.closing(sqlite3.connect(state / 'store.sqlite', timeout=20)) as db, db:
         got = db.execute("select value from meta where key='observed.isolated'").fetchone()
         o = json.loads(got[0]) if got else {}
-        names = sorted(o)[:400] or [f'test/runners/vitest/{x}.test.ts' for x in ('filters-from', 'coverage-default')]
+        names = HEAVY if os.environ.get('ROUND') else sorted(o)[:400] or [f'test/runners/vitest/{x}.test.ts' for x in ('filters-from', 'coverage-default')]
         say('observed before', len(o), sum(map(len, o.values())))
         for i, f in enumerate(names):
             add = []
@@ -76,7 +77,7 @@ for t in trees:
 end = time.monotonic() + float(os.environ.get('WAIT', '420'))
 while time.monotonic() < end:
     k = keys()
-    if len(k) == 4 and all(r[1] > 2000 and r[2] > .98 * r[1] for r in k): break
+    if len(k) == len(trees) and all(r[1] > 2000 and r[2] > .98 * r[1] for r in k): break
     said = ''.join(l.read_text() for l in (state / 'logs').glob('*.log')) if (state / 'logs').exists() else ''
     if 'refused:' in said: why(); raise SystemExit('the other machine was refused')
     say(k); time.sleep(10)
@@ -149,6 +150,28 @@ def measure(name, secs, perf=False):
     (out / f'{name}.json').write_text(json.dumps(res))
     if probe.exists():
         with open(probe) as f: f.seek(mark); (out / f'{name}.probe').write_text(f.read())
+if os.environ.get('ROUND'):                     # one run of each cleaned test file: which made-up names come back?
+    V4 = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', re.I)
+    def held():
+        o = json.loads(sql("select value from meta where key='observed.isolated'")[0][0])
+        return dict(all=sum(map(len, o.values())), v4=sum(bool(V4.search(x)) for v in o.values() for x in v), marked=sum(any('/made-up:' in x for x in v) for v in o.values()),
+                    heavy_all=sum(len(o.get(f, [])) for f in HEAVY), heavy_v4=sum(bool(V4.search(x)) for f in HEAVY for x in o.get(f, []))), o
+    for l in sorted((state / 'logs').glob('*.log')): say([x for x in l.read_text().splitlines() if 'temporary folders' in x or 'start took' in x][:5])
+    n, first = held(); say('after the clean-up', n)
+    ms = int(time.time() * 1000)
+    for f in HEAVY: (trees[0] / f).write_text((trees[0] / f).read_text() + '// round\n')
+    want = set(HEAVY); ran = collections.Counter(); until = time.time() + seconds; quiet = 0
+    while time.time() < until and want - set(ran) or quiet < 2:
+        time.sleep(20); quiet += not (time.time() < until and want - set(ran))
+        with contextlib.suppress(sp.TimeoutExpired): HOOK(trees[0], 'post-tool-batch', tool_calls=[dict(tool_name='Read', tool_use_id='x1', tool_input=dict(file_path=str(trees[0] / 'package.json')))])
+        ran = collections.Counter(f['path'] if isinstance(f, dict) else f for r in sql('select test_files from runs where ended_at>?', ms) if r[0] != 'error' for f in json.loads(r[0]))
+        n, now = held(); say('heavy files that ran', len(want & set(ran)), 'of', len(want), 'runs', sum(ran[f] for f in want), 'most', ran.most_common(2), n)
+    back = {f: [x for x in now.get(f, []) if V4.search(x) and x not in set(first.get(f, []))] for f in HEAVY}
+    top = sorted(((len(v), f, v[:4]) for f, v in back.items() if v), reverse=True)
+    say('came back', sum(len(v) for v in back.values()), 'in', len(top), 'files'); [say(*t) for t in top[:25]]
+    (out / 'round.json').write_text(json.dumps(dict(n=n, ran=ran, back=back)))
+    for t in trees: run(t, *sq, 'stop', ok=False)
+    raise SystemExit
 measure('rest', 40)
 if os.environ.get('LOOP'):                      # test files that keep their scratch under random names in the project
     names = [f'test/scheduler/{x}.test.ts' for x in 'scratch-inputs slow-tier slow-activity checkpoints held-heal observed-inputs backlog-tiers timed-out-tier'.split()]
