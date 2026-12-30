@@ -112,10 +112,84 @@ fn removal_during_a_run_discards_the_reply_and_restores_the_edited_file() {
             .last()
             .is_ok_and(|o| o.awaiting_install && o.hosts == 0)
     });
+    let install_cause = "SELECT count(*) FROM meta WHERE key LIKE 'unknown-files:%'
+                         AND json_extract(value,'$[0].cause')='install'";
+    wait(|| repo.read(|tx| tx.query_row(install_cause, [], |r| r.get::<_, i64>(0))) == 1);
     let before = pass();
     fs::rename(outer.join("gone"), modules.join("example")).unwrap();
     wait(|| pass() > before);
     assert_eq!(none(), 0);
     assert_eq!(handle.last().unwrap().notifications, 0);
     assert!(!handle.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_same_install_restores_the_saved_result_without_a_second_run() {
+    let repo = Repo::live(
+        "import test from 'node:test';import {appendFileSync} from 'node:fs';test('works',()=>appendFileSync('../count','x'));",
+        true,
+    );
+    let root = &repo.root;
+    fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    let modules = root.join("node_modules");
+    fs::write(modules.join(".package-lock.json"), "{}").unwrap();
+    let pool = owners(&repo);
+    let h = pool.start(settings(root)).unwrap();
+    let current = || {
+        let s = h.status(true, end()).unwrap();
+        s.observation.ready && s.detail.unwrap().files.first().is_some_and(|f| f.current)
+    };
+    wait(current);
+    let gone = root.with_file_name("gone");
+    fs::rename(&modules, &gone).unwrap();
+    wait(|| h.last().is_ok_and(|o| o.awaiting_install && o.hosts == 0));
+    fs::rename(&gone, &modules).unwrap();
+    wait(current);
+    assert_eq!(
+        fs::read_to_string(root.with_file_name("count")).unwrap(),
+        "x"
+    );
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn edits_during_a_lookup_only_wait_run_after_install() {
+    let repo = Repo::live("throw Error('old')", false);
+    let root = &repo.root;
+    fs::write(
+        root.join("package.json"),
+        r#"{"dependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    let pool = owners(&repo);
+    let h = pool.start(settings(root)).unwrap();
+    let first = h.refresh(true, end()).unwrap().observation;
+    assert!(first.awaiting_install);
+    fs::write(
+        root.join("x.test.mjs"),
+        "import test from 'node:test';test('works',()=>{});",
+    )
+    .unwrap();
+    wait(|| {
+        h.last()
+            .is_ok_and(|o| o.awaiting_install && o.revision > first.revision)
+    });
+    fs::write(root.join("node_modules/.package-lock.json"), "{}").unwrap();
+    wait(|| {
+        h.status(true, end())
+            .unwrap()
+            .detail
+            .unwrap()
+            .files
+            .first()
+            .is_some_and(|f| f.current)
+    });
+    assert_eq!(h.last().unwrap().notifications, 0);
+    assert!(!h.retire(end()).unwrap().failed);
 }

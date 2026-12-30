@@ -359,3 +359,22 @@ mod dormant;
 mod results;
 #[path = "remote_taken.rs"]
 mod taken;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn no_install_even_an_eager_remote_only_runner_stays_asleep() {
+    let (repo, settings) = remote_fixture::fixture("not-run", false, "remote");
+    fs::write(
+        repo.root.join("package.json"),
+        r#"{"dependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    let remote_started = settings.home.join("entered");
+    let pool = owners(&repo);
+    let h = pool.start(settings).unwrap();
+    let first = h.refresh(true, end()).unwrap();
+    assert!(first.observation.awaiting_install);
+    assert_eq!(first.observation.hosts, 0);
+    assert!(!remote_started.exists());
+    assert!(!h.retire(end()).unwrap().failed);
+}
