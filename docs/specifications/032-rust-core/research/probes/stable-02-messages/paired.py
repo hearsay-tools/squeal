@@ -45,8 +45,10 @@ try:
    # Register after a real warm result. A normal edit then stalls beyond stable's 60s floor.
    data=json.dumps({'session_id':'messages','cwd':str(root),'hook_event_name':'SessionStart','source':'startup'})
    call('register',[] if side=='stable' else ['hook','claude-code','session-start'],data,override=['node',str(Path(entry).resolve().parent.parent/'session-start.mjs')] if side=='stable' else None)
+   prompt=json.dumps({'session_id':'messages','cwd':str(root),'hook_event_name':'UserPromptSubmit','prompt':'edit the test'})
+   call('prompt',[] if side=='stable' else ['hook','claude-code','user-prompt-submit'],prompt,override=['node',str(Path(entry).resolve().parent.parent/'user-prompt-submit.mjs')] if side=='stable' else None)
    (root/'x.test.cjs').write_text("require('node:test')('one',async()=>{await new Promise(r=>setTimeout(r,95000));require('node:assert/strict').equal(require('./x.cjs').f(),2)});\n")
-   time.sleep(2);hook('edit-seen');time.sleep(66);hook('late-after-overrun');call('overrun-status',['status','--full','--json'])
+   time.sleep(68);hook('late-after-overrun');call('overrun-status',['status','--full','--json'])
    # A named wait while that edit still runs is a real incomplete wait.
    call('named-incomplete',['status','--wait','100','x.test.cjs','--json'])
   finally:call('stop',['stop'])
