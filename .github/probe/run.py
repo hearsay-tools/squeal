@@ -98,6 +98,8 @@ def measure(name, cli):
             kinds[k] = dict(starts=len(rows), files=sum(v['n'] for v in rows), cpu=round(sum(v.get('cpu', 0) for v in rows), 1), killed=sum('end' not in v for v in rows))
         twice = collections.Counter(v['first'] for v in s if v['kind'] == 'lint').most_common(1)
         print('ROW', json.dumps(dict(variant=name, most_starts_of_one_file=twice, phase=phase, wall=round(wall, 2), starts=len(s), tree_cpu=round(tree_cpu(root) - cpu0, 1), **kinds, **extra)), flush=True)
+        slow = sorted(((v['end'] - v['at']) / 1000, v['n']) for v in s if v['kind'] == 'lint' and 'end' in v)
+        print('CALLS', name, phase, 'slowest', slow[-3:], 'of 16 files, middle', next(iter([x for x, n in slow if n == 16][len([1 for x, n in slow if n == 16]) // 2:]), None), 'largest', max([n for x, n in slow], default=0))
         print('SEQ', name, phase, ' '.join(f"{v['kind'][0]}{v['n']}@{(v['at'] - t0) / 1000:.1f}+{(v.get('end', v['at']) - v['at']) / 1000:.1f}" for v in s)[:1500], flush=True)
     total = None
     results = {}
@@ -114,6 +116,20 @@ def measure(name, cli):
             if phase == 'first': continue
             time.sleep(2); before = states(); t0, t, cpu0 = time.time() * 1000, now(), tree_cpu(root)
             configure(root, n); extra = {}
+            if phase == 'edits':
+                # One edit after the other while the rest is still on its way.
+                took, k = [], 0
+                while current(before) < total * .9 and k < 60:
+                    p = root / f'src/f{files - 1 - k * 7:04}.js'; k += 1
+                    p.write_text(p.read_text() + f'debugger; // {n}\n'); want, te = blob(p), now()
+                    left = total - current(before)
+                    while now() - te < 60:
+                        row = db.exists() and query('select s.judged_blob, s.stale from states s join checks c on c.id=s.check_id where c.path=?', str(p.relative_to(root)))
+                        if row and row[0][0] == want and not row[0][1]: break
+                        time.sleep(.01)
+                    if left > total * .1: took.append(round(now() - te, 2))
+                    time.sleep(.15)
+                extra['edits'] = took; extra['worst_edit'] = max(took, default=None)
             if phase in ('edit', 'busy', 'save', 'gone'):
                 wait(before, total // 5)
                 target = 'src/f0555.js' if files > 555 else f'src/f{files - 5:04}.js'

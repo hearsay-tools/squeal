@@ -138,13 +138,19 @@ fn a_whole_relint_asks_for_its_files_once_and_starts_few_lints() {
 
 #[test]
 fn with_a_plugin_no_part_grows() {
-    let mut t = Tree::new(100, &["p.js"]);
-    t.write(CONFIG, r#"{"jsPlugins":["./p.js"]}"#);
-    let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
-    assert_eq!((report.linted, report.failed), (101, None));
-    let starts = t.starts();
-    let sizes: Vec<_> = lints(&starts).iter().map(|files| files.len()).collect();
-    assert_eq!(sizes, [16, 16, 16, 16, 16, 16, 5]);
+    for config in [
+        r#"{"jsPlugins":["./p.js"]}"#,
+        r#"{"jsPlugins":[{"name":"p","specifier":"./p.js"}]}"#,
+        r#"{"overrides":[{"files":["*"],"jsPlugins":["./p.js"]}]}"#,
+    ] {
+        let mut t = Tree::new(100, &["p.js"]);
+        t.write(CONFIG, config);
+        let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
+        assert_eq!((report.linted, report.failed), (101, None), "{config}");
+        let starts = t.starts();
+        let sizes: Vec<_> = lints(&starts).iter().map(|files| files.len()).collect();
+        assert_eq!(sizes, [16, 16, 16, 16, 16, 16, 5], "{config}");
+    }
 }
 
 #[test]
