@@ -213,6 +213,34 @@ def kill_shell():
         emit('two-installers',results=results)
         emit('two-installers-recover',**h.switch())
     finally:h.close()
+def seam():
+    h=Home('seam')
+    try:
+        need(h.switch(version='0.2.0-beta.255'),'old beta prep')
+        # A new clone not in the installer's census: old binaries ignore the directory flock.
+        new=h.h/'unseen';new.mkdir()
+        for f in ['a.test.mjs','squeal.config.json','package.json']:shutil.copy2(h.repo/f,new/f)
+        (new/'node_modules').mkdir()
+        need(h.call(['git','init','-q'],cwd=new),'new init')
+        need(h.call(['git','add','.'],cwd=new),'new add')
+        need(h.call(['git','-c','user.name=Probe','-c','user.email=probe@example.org','commit','-qm','fixture'],cwd=new),'new commit')
+        nd=os.open(h.h/'native',os.O_RDONLY);fcntl.flock(nd,fcntl.LOCK_EX)
+        emit('old-beta-unseen-with-switch-lock',**h.call([h.launch,'start'],cwd=new,timeout=10))
+        emit('old-beta-unseen-status',**h.call([h.launch,'status','--json'],cwd=new))
+        fcntl.flock(nd,fcntl.LOCK_UN);os.close(nd)
+        h.call([h.launch,'stop'],cwd=new)
+        # Actual published updater is separate from the candidate updater over old state.
+        emit('published-beta-updater',**h.call([h.launch,'update','--version','0.1.812','--yes']))
+        emit('candidate-shell-after-published-updater',**h.switch())
+    finally:h.close()
+    h=Home('helper')
+    try:
+        helper=h.h/'bin/flock'
+        helper.write_text("#!/bin/sh\nexec /usr/bin/perl -e 'flock(STDIN,6) or exit 1; kill 9,$$'\n");helper.chmod(0o755)
+        emit('killed-lock-helper',**h.switch(extra={'PATH':str(h.h/'bin')+':'+h.env['PATH']}))
+        helper.unlink()
+        emit('after-killed-lock-helper',**h.switch())
+    finally:h.close()
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
@@ -226,6 +254,8 @@ def main():
         smoke();normal()
     if a.mode=='kill':
         smoke();kill_shell()
+    if a.mode=='seam':
+        smoke();seam()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
