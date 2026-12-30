@@ -1,0 +1,36 @@
+name: Review1230
+on:
+  push:
+    branches: ['probe/review-1230-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: { side: [head], case: [s1,s2,s3,s4] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          github-token: ${{ github.token }}
+          run-id: 52811897935
+          path: ${{ runner.temp }}/bin
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/bin/squeal"
+          sha256sum "$TMPDIR/bin/squeal"
+          pnpm install --frozen-lockfile
+          python3 -uB .github/probe.py ${{ matrix.side }} ${{ matrix.case }}
