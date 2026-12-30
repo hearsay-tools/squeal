@@ -7,7 +7,7 @@ def procs(w):
     out = {}
     for p in P('/proc').glob('[0-9]*'):
         try:
-            if ('HOME=%s\0' % w.home).encode() not in (p/'environ').read_bytes() + b'\0': continue
+            if str(w.base).encode() not in (p/'cmdline').read_bytes() + (p/'environ').read_bytes(): continue
             st = (p/'stat').read_text().rsplit(') ', 1)[1].split(); io = dict(x.split(': ') for x in (p/'io').read_text().splitlines())
             out[p.name + '/' + st[19]] = (sum(map(int, st[11:15])) / 100, int(io['wchar']), (p/'cmdline').read_bytes().replace(b'\0', b' ').decode()[-60:])
         except (OSError, ProcessLookupError): pass
@@ -23,7 +23,7 @@ def diff(a, b):
     st, al = b['steal'][0] - a['steal'][0], b['steal'][1] - a['steal'][1]
     return dict(rows=int(b['rows'] - a['rows']), commits=b['commits'] - a['commits'], MB=round(by / 1e6, 1), cpu=round(cpu, 2), check_ignore=b['calls']['check-ignore'] - a['calls']['check-ignore'], git=sum((b['calls'] - a['calls']).values()), steal=round(100 * st / max(al, 1), 2))
 def one(label, n):
-    w = World(label, f'g{label[0]}'); d = w.base/'d'; d.mkdir(); trees = []
+    w = World(label, f'g{label[0]}'); w.rows = HERE/'rows'; w.rows.write_text(''); w.env['PROBE_ROWS'] = str(w.rows); d = w.base/'d'; d.mkdir(); trees = []
     vit = P(os.environ['TREE'])/'node_modules/vitest'
     def mods(t): (t/'node_modules').mkdir(); (t/'node_modules/vitest').symlink_to(vit.resolve())
     try:
