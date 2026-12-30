@@ -235,12 +235,12 @@ export class SourceStamps {
     for (const environment of environments(vitest)) {
       const stamps = this.#containers.get(environment.pluginContainer)?.stamps;
       for (const [id, file] of cachedModules(environment)) {
-        const changedAt = stamps?.get(id)?.stat.ctimeMs ?? this.#ranSince;
+        const stamp = stamps?.get(id);
+        const changedAt = stamp?.stat.ctimeMs ?? this.#ranSince;
         const module = environment.moduleGraph.getModuleById(id);
         if (
           module &&
-          changedAt >= this.#ranSince &&
-          (this.#ranSince > 0 || !this.paths.isProjectFile(file))
+          (stamp?.source || (changedAt >= this.#ranSince && !this.paths.isProjectFile(file)))
         )
           environment.moduleGraph.invalidateModule(module);
       }
@@ -257,7 +257,8 @@ export class SourceStamps {
   }
 
   source(environment: Environment, id: string): string | undefined {
-    return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.source;
+    const stamp = this.#containers.get(environment.pluginContainer)?.stamps.get(id);
+    return stamp && stamp.loadedAt >= this.#started ? stamp.source : undefined;
   }
 
   async #stamp(reads: Reads, id: string): Promise<void> {
