@@ -84,6 +84,7 @@ impl Stamp {
 }
 
 /// Each name in the worktree when a call starts that runs JavaScript.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct Names(HashSet<PathBuf>);
 impl Names {
     /// Lists `folders` and adds to them those without any file, which no revision

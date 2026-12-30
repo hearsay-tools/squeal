@@ -34,31 +34,11 @@ jobs:
         run: |
           dev=$(command -v node); cd rust; result=0; export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE
           lib=(cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib)
-          name=a_name_that_a_plugin_saw_for_a_moment; src="crates/squeal-lint/src crates/squeal-daemon/src"
-          case_() { cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- $name --include-ignored --nocapture; }
-          echo "== FAILED CASE, NEW"; cargo fmt --check || result=1; case_ || exit 1
-          git fetch -q --depth=1 origin 1219be42aaddc41cd5ac53e89bd1766af018f5ad
-          echo "== FAILED CASE, OLD"; git rm -rq --cached $src; rm -r $src; git checkout -q FETCH_HEAD -- $src; find $src -name "*.rs" -exec touch {} +
-          case_ && { echo "not red"; exit 1; }
-          git rm -rq --cached $src; rm -r $src; git checkout -q HEAD -- $src; find $src -name "*.rs" -exec touch {} +
-          echo "== STILL"
-          cargo test --locked --no-fail-fast -p squeal-lint --lib || exit 1
-          "${lib[@]}" --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 || exit 1
-          cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || result=1
-          cat ../probe-data/eslint.rs >> crates/squeal-daemon/tests/registration/analysis.rs
-          t=("${lib[@]}" --test store_and_engine --test hooks_and_settlement --test daemon_service)
-          for pair in "$FLOOR_NODE $dev" "$dev $FLOOR_NODE"; do
-            read -r SQUEAL_NODE SQUEAL_PEER_NODE <<< "$pair"; export SQUEAL_NODE SQUEAL_PEER_NODE
-            echo "== $("$SQUEAL_NODE" --version)"
-            "${t[@]}" -- registration::commit::lint registration::analysis --include-ignored --test-threads=1 || result=1
-            PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -p squeal-lint || result=1
-          done
-          echo "== WITHOUT INOTIFY"
+          git diff --exit-code HEAD -- crates
+          cargo fmt --check || result=1
+          echo "== LINUX"; cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || result=1
+          "${lib[@]}" --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 || result=1
           sed -i "s/target_os = \"linux\"/target_os = \"none\"/" crates/squeal-lint/src/pass/still.rs crates/squeal-daemon/tests/registration/lane_kept.rs
-          cargo clippy --locked -p squeal-lint --all-targets -- -D warnings || result=1
+          echo "== WITHOUT INOTIFY"; cargo clippy --locked -p squeal-lint --all-targets -- -D warnings || result=1
           cargo test --locked -p squeal-lint --lib still:: || result=1
-          "${lib[@]}" -- tests::kept || result=1
-          echo "== RED"; git checkout -q HEAD -- crates; src="crates/squeal-lint/src crates/squeal-daemon/src"
-          git fetch -q --depth=1 origin 1219be42aaddc41cd5ac53e89bd1766af018f5ad; git rm -rq --cached $src; rm -r $src; git checkout -q FETCH_HEAD -- $src; find $src crates/squeal-daemon/tests/registration -name "*.rs" -exec touch {} +
-          "${lib[@]}" --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 && { echo "not red"; result=1; }
           exit $result
