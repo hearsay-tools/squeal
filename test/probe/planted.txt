@@ -1,0 +1,12 @@
+ending~names.contains(stem(&name)) || names.contains(&name)~names.contains(&name)
+folder~self.files.near(path) || self.folders.near(path) && self.is_no_file(path)~self.files.near(path)
+index~name == "package.json" && self.indexed.contains(dir)~name == "package.json" && self.indexed.contains("none")
+link~meta.is_some_and(|m| m.is_symlink())~meta.is_some_and(|m| m.is_symlink() && dir == "none")
+beside~return None;\n            }\n            came.files~}\n            came.files
+target~manifest.targets.iter().any(|to| self.stands_for(to))~manifest.targets.is_empty() && dir == "none"
+pattern~|| manifest.starts.iter().any(begins)~&& manifest.starts.iter().any(begins)
+package~let holds = self.finds(from, name).unwrap_or(false);~let holds = self.finds(from, name).is_ok();
+own~walk.own_walk\n~false\n
+served~walks.folders.iter().any(inside) || walks~walks
+alias~|| walks.targets.iter().any(|t| self.names(t))~
+within~self.files.near(target) || self.indexed.contains(target) || self.is_led(target)~false

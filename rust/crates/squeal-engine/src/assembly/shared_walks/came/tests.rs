@@ -219,3 +219,33 @@ fn what_is_no_new_file_ends_every_walk() {
         assert!(!of(path, Change::Add), "{path}");
     }
 }
+
+/// Probe only: one question a line.
+#[test]
+#[ignore = "a probe asks it"]
+fn judges() {
+    let shared = squeal_wire::runner::Shared::default();
+    let list = |v: &Value| match v {
+        Value::Array(all) => all.iter().cloned().collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    for line in std::io::stdin().lines() {
+        let v = squeal_json::parse(&line.unwrap()).unwrap();
+        let root = PathBuf::from(v["root"].as_str().unwrap());
+        let changes: Vec<_> = list(&v["added"]).iter().map(|p| edit(p.as_str().unwrap(), Change::Add)).collect();
+        let envs: Vec<_> = list(&v["environments"]).iter()
+            .map(|e| squeal_wire::runner::environment_entry(e, &shared).unwrap()).collect();
+        let walks: Vec<_> = list(&v["closures"]).into_iter().map(|c| {
+            let file = TestFileRef::from_json(&c["testFile"]).unwrap();
+            squeal_wire::runner::closure(c, file, &shared).unwrap()
+        }).collect();
+        match Came::of(&root, &changes) {
+            None => println!("JUDGED null"),
+            Some(mut came) => {
+                let ended = came.ends(walks.iter(), &envs);
+                let ended: Vec<_> = ended.iter().map(|f| f.path.to_string()).collect();
+                println!("JUDGED {}", ended.join("|"));
+            }
+        }
+    }
+}
