@@ -59,6 +59,8 @@ pub(in crate::assembly) struct Flight {
     pub barred: HashSet<FileId>,
     /// A local run may still count if only its preloaded settings moved.
     pub env: HashMap<FileId, HashSet<PathId>>,
+    /// A watch pass preceded the reply. Require Vite's proof at settlement.
+    pub rewrites: HashMap<FileId, Vec<PathId>>,
     /// Linked folders that moved since it was sent (032-613).
     pub moved: folders::Moved,
     /// Those that refused runs before, while it can write there.

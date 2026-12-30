@@ -131,6 +131,9 @@ impl WorktreeEngine {
                 if unproven.contains(file)
                     || f.bar_all
                     || f.barred.contains(&id)
+                    || f.rewrites
+                        .get(&id)
+                        .is_some_and(|paths| !f.served(&self.ledger, file, paths))
                     || matches!(
                         inv.saves(&self.ledger, id, tentative),
                         Some(Saving::NotYet(_))
