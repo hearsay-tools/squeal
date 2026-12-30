@@ -99,6 +99,15 @@ class Check:
                         wrote += int(re.search(r'wchar: (\d+)', Path(d.path, 'io').read_text())[1])
         return time.monotonic_ns(), processes.live(), cpu, wrote
 
+    def finish(self, done, most=120):
+        """Waits, unmeasured, until the last step's work is over, so that it does not count in the next one."""
+        start, over = now(), False
+        while not over and now() < min(start + most, self.began + LIMIT):
+            over = done() and self.idle(now() + 10)
+            sleep(.5)
+        self.steps[-1]['left_over'] = round(now() - start, 1)
+        print('over' if over else 'NOT over', 'after', self.steps[-1]['left_over'], 's', flush=True)
+
     # ---- one step
     def step(self, name, do=None, least=0, most=60, done=lambda: True, expect=None, meanwhile=None):
         """Runs `do`, lets the sessions go on for `least` seconds and until `done`, then waits for the daemon to rest."""
@@ -171,6 +180,7 @@ class Check:
         # It goes on until the linter is done: a backlog that starts again at each save never is. `saves` counts them.
         note = lambda n: (one / f'note{n % 5}.txt').write_text(str(n))
         self.step('lint', lambda: self.edit(one, 'shared/s10.mjs', 's10 = 10', 's10 = 11'), 10, 150, judged, meanwhile=note)
+        self.finish(judged)
         self.step('commit', lambda: (p.git(one, 'add', 'src', 'shared'), p.git(one, 'commit', '-qm', 'own work')), 15, 60, self.listed)
         self.step('import', p.merge_from_main, 20, 60, lambda: self.listed() and len(self.sql('store', 'select id from imports')) > 1)
         self.step('rest after', None, 60, 60)
