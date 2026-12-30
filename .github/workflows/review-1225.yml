@@ -2,27 +2,18 @@ name: Review lint 1225
 on:
   push:
     branches: ['probe/review-1225-opus*']
-permissions: {contents: read, actions: read}
-env:
-  GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
-  CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
-  BUILT: '52811787373'
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
-  traced:
+  taken:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    strategy:
-      matrix:
-        include:
-          - {which: fixed, sha: 18b58cf318445eaa2186e93777af2bcbd155b662}
-          - {which: under, sha: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
+      - run: cp .github/review/taken_tests.rs "$RUNNER_TEMP/"
       - uses: actions/checkout@v4
-        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+        with: {ref: 18b58cf318445eaa2186e93777af2bcbd155b662, persist-credentials: false}
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -33,58 +24,11 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - working-directory: rust
-        run: |
-          git rev-parse HEAD; python3 -I "$RUNNER_TEMP/trace.py"; git diff --stat
-          find crates -name '*.rs' -exec touch {} +
-          cargo build --locked --release -p squeal-cli
-          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
-      - uses: actions/upload-artifact@v4
-        with: {name: 'traced-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
-  probe:
-    needs: traced
-    name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - {name: taken fixed, cmd: taken, v: fixed}
-          - {name: taken under, cmd: taken, v: under}
-          - {name: random fixed, cmd: random, v: fixed, seeds: '6:a,41,42,43'}
-    steps:
-      - &checkout
-        uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - &built
-        uses: actions/download-artifact@v4
-        with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
-      - if: always()
-        uses: actions/download-artifact@v4
-        with: {name: 'traced-${{ matrix.v }}', path: '${{ runner.temp }}/out'}
-      - &pnpm
-        uses: pnpm/action-setup@v6.1.0
-      - &node
-        uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - &go
         shell: bash
-        env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
-          set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
-          CANDIDATE=${{ matrix.v == 'fixed' && '18b58cf318445eaa2186e93777af2bcbd155b662' || '8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5' }}
-          git fetch -q --depth=1 origin "$CANDIDATE" tag squeal--v0.1.812
-          args=()
-          for v in $V; do
-            t="$TMPDIR/tree-$v"; mkdir -p "$t"
-            if [ $v = stable ]; then git archive squeal--v0.1.812 plugins | tar -x -C "$t"; args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
-            mkdir -p "$t/rust/target/release"; git archive "$CANDIDATE" | tar -x -C "$t"; (cd "$t" && pnpm install --frozen-lockfile >/dev/null && pnpm run build:plugin >/dev/null)
-            install "$RUNNER_TEMP/out/$v" "$t/rust/target/release/squeal"; sha256sum "$t/rust/target/release/squeal"
-            args+=("$v=[\"$t/rust/target/release/squeal\"]")
-          done
-          timeout 1300 python3 -I -u .github/review/probe.py $CMD "$TMPDIR/m" "${args[@]}"
-          if [ $CMD = memory ]; then
-            b='["'$TMPDIR/tree-base/rust/target/release/squeal'"]'; h='["'$TMPDIR/tree-head/rust/target/release/squeal'"]'
-            PHASES=first,edit timeout 900 python3 -I -u .github/review/native.py "$TMPDIR/n" 1200 0 base1="$b" head1="$h" head2="$h" base2="$b" base3="$b" head3="$h"
-          fi
+          git rev-parse HEAD; find crates -name '*.rs' -exec touch {} +
+          cat "$RUNNER_TEMP/taken_tests.rs" >> crates/squeal-daemon/tests/registration/lane_taken.rs
+          one() { echo "=== $1"; cargo test --locked -p squeal-daemon --features dev-harness --lib -- --nocapture --test-threads 4 tests::taken 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" | tail -70; }
+          one "with the repair"
+          sed -i 's/if !status.problem \&\& taken {/if !status.problem {/' crates/squeal-daemon/src/registration/analysis/lint.rs; git diff --stat -- crates/squeal-daemon/src
+          one "without its condition"
