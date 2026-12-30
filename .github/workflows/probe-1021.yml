@@ -1,11 +1,11 @@
 name: Probe 1021
 on:
-  push: {branches: ['probe/1021-*']}
+  push: {branches: ['probe/1021-git-moves']}
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1'}
 jobs:
   ops:
-    strategy: {fail-fast: false, matrix: {label: [beta, stable]}}
+    strategy: {fail-fast: false, matrix: {label: [moves]}}
     name: ops ${{ matrix.label }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
@@ -16,18 +16,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - if: matrix.label == 'beta'
+      - if: matrix.label == 'moves'
         run: cd rust && cargo build --locked --release -p squeal-cli
         env: {CARGO_PROFILE_RELEASE_OPT_LEVEL: '1', CARGO_PROFILE_RELEASE_LTO: 'off'}
-      - if: matrix.label == 'stable'
+      - if: matrix.label == 'moves'
         uses: actions/checkout@v4
         with: {ref: 'squeal--v0.1.812', path: stable, persist-credentials: false}
       - run: |
           export TMPDIR="$RUNNER_TEMP"
-          if [ ${{ matrix.label }} = beta ]; then
-            export BUNDLE="$PWD/plugins/claude-code/dist/cli/squeal.mjs"; set -- "$PWD/rust/target/release/squeal"
-          else
-            export BUNDLE="$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs"; set -- node "$BUNDLE"
-          fi
-          "$@" --version || true
-          timeout 1500 python3 -I -u .github/probe/gitops.py ${{ matrix.label }} "$@"
+          export NODE="$(command -v node)"
+          export BUNDLE="$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs"
+          timeout 1200 python3 -I -u .github/probe/gitmoves.py stable node "$BUNDLE" || echo "STABLE PROBE FAILED"
+          export BUNDLE="$PWD/plugins/claude-code/dist/cli/squeal.mjs"
+          timeout 1200 python3 -I -u .github/probe/gitmoves.py beta "$PWD/rust/target/release/squeal"
