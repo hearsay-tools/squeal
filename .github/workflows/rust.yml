@@ -117,6 +117,19 @@ jobs:
       - name: Per-call work contract
         if: always()
         run: pnpm exec vitest run test/harness/work-per-call.test.ts
+      - uses: actions/setup-node@v4
+        if: always()
+        with:
+          node-version: "22.19.0"
+      - name: Node floor attribution checks
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          node --version
+          cd rust
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late/node-floor.log" 2>&1
+          cat "$RUNNER_TEMP/late/node-floor.log"
       - uses: actions/cache/save@v4
         if: always()
         with:

@@ -28,7 +28,7 @@ try:
   for n in range(2600):(root/('x%04d.test.cjs'%n)).write_text("require('./shared.cjs');require('node:test')('ok',()=>{});\n")
   for args in [['add','.'],['commit','-qm','fixture']]:subprocess.run(['git']+args,cwd=root,env=env,check=True,capture_output=True)
   try:
-   call(['start']);status=json.loads(call(['status','--full','--json']).stdout);assert status['available']
+   call(['start'])
    dbs=list(home.rglob('store.sqlite'));assert len(dbs)==1,dbs;db=dbs[0]
    def sql(q):
     r=subprocess.run(['python3','-c',DB,str(db),q],text=True,capture_output=True,check=True);return json.loads(r.stdout) if r.stdout else None
@@ -44,6 +44,7 @@ try:
    deadline=time.monotonic()+40
    while sql('SELECT count(key) FROM test_file_keys')[0][0]!=2600:
     assert time.monotonic()<deadline;time.sleep(.15)
+   status=json.loads(call(['status','--full','--json']).stdout);assert status['available']
    hook('session-start','SessionStart');hook('user-prompt-submit','UserPromptSubmit')
    rev=sql('SELECT coalesce(max(number),0) FROM revisions')[0][0]
    # One unmeasured warm edit precedes the paired ten edits.
