@@ -120,12 +120,15 @@ fn declarations_cover_project_and_withdrawal_stamps_even_without_growth() {
     for key in [
         "dev.inventory.project.app.ui",
         "dev.inventory.withdrawn.peer",
+        "dev.inventory.withdrawn.own",
     ] {
         tx.execute("INSERT INTO meta VALUES (?, '1')", [key])
             .unwrap();
-        let before = digest(&tx).unwrap();
+        let before = digest(&tx, "own").unwrap();
         tx.execute("UPDATE meta SET value='2' WHERE key=?", [key])
             .unwrap();
-        assert!(before != digest(&tx).unwrap(), "unchanged digest for {key}");
+        let after = digest(&tx, "own").unwrap();
+        assert!(before != after, "unchanged digest for {key}");
+        assert_eq!(before.shared == after.shared, key.ends_with(".own"));
     }
 }

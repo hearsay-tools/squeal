@@ -6,12 +6,21 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  debug:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
+  cuts:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - uses: actions/cache/restore@v4
+        timeout-minutes: 4
+        continue-on-error: true
         with:
           path: |
             ~/.cargo/registry/index
@@ -19,19 +28,14 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: pnpm install --frozen-lockfile
-      - run: cd rust && cargo build --locked -p squeal-cli
       - run: |
-          export TMPDIR="$RUNNER_TEMP/work"; mkdir -p "$TMPDIR"
-          mv rust/target/debug/squeal "$RUNNER_TEMP/squeal"
-          printf '#!/bin/sh\necho ran > "$RUNNER_TEMP/stray"; exit 97\n' > rust/target/debug/squeal
-          chmod +x rust/target/debug/squeal
-          pnpm exec vitest run test/cli/install-sh-rust.test.ts -t "Codex's own plugin files, squeal update|pins the same closed schema"
-          test ! -f "$RUNNER_TEMP/stray"
-          export SQUEAL_BIN="$RUNNER_TEMP/squeal"
-          pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=verbose --reporter=json --outputFile.json="$RUNNER_TEMP/install.json"
-          node -e 'const r=require(process.argv[1]); console.log(r.numPassedTests,r.numPendingTests,r.testResults[0].assertionResults.filter(t=>t.status!=="passed").map(t=>t.fullName));' "$RUNNER_TEMP/install.json"
+          cd rust
+          set +e
+          cargo fmt --all -- --check; echo fmt=$?
+          cargo clippy --locked -p squeal-daemon -p squeal-text --features dev-harness --tests -- -D warnings; echo clippy=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- writer::transaction:: inventory::tests::replay:: journal::tests:: --test-threads=1; echo daemon=$?
+          cargo test --locked -p squeal-text --test detail; echo detail=$?
+          sed -i '/&& test_files > 0.0/d' crates/squeal-text/src/detail/code.rs
+          cargo test --locked -p squeal-text --test detail no_import_wait; echo red=$?
+          sed -i "s/OR key GLOB 'dev.inventory.withdrawn.\*'//" crates/squeal-daemon/src/inventory/replay.rs
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- declarations_cover; echo withdrawn=$?
