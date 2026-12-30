@@ -514,13 +514,20 @@ fn case_names() {
         let planted = h.one("SELECT count(*) FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs' AND key IS NULL", &h.trees[0].id);
         eprintln!("RESULT names of={of} planted, p1 of tree 0 without a key={planted}");
         h.set(0, 2, 4);
-        h.judge(0);
+        // Keys with the old names, and the results to them. A new engine lets go of
+        // the names at its start, so it is no measure before the clean-up.
+        let with = |h: &Hunt| h.repo.fault_db().query_row("SELECT key FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs'", [&h.trees[0].id], |r| r.get::<_, Option<String>>(0)).unwrap();
+        h.trees[0].look();
+        let files = world::truth(&h.root(0)).len();
+        assert!(h.trees[0].settle(files), "NOT SETTLED with the names");
+        let named = with(&h);
         let proof = h.holds(0);
         h.say(format!("tree {of} starts again, proof of 0 before {proof}"));
         h.trees[of].restart(&h.repo, "returned", of == 1);
         let after = h.holds(0);
         let id = h.trees[0].id.clone();
         let none = h.one("SELECT count(*) FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs' AND key IS NULL", &id);
+        eprintln!("RESULT names of={of} key with the names {:?}, after the clean-up {:?}", named, with(&h));
         let mark = h.one("SELECT count(*) FROM meta WHERE key LIKE 'observed.%' AND value LIKE '%p1.test.mjs/made-up:%' AND ?1<>''", &id);
         h.set(0, 0, 3);
         let narrow = h.judge(0);

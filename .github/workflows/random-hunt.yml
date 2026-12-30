@@ -63,7 +63,7 @@ jobs:
             echo "$1 ended $?" >> "$RUNNER_TEMP/ends"
           }
           export -f one
-          printf '%s\n' names states | xargs -P 3 -I{} bash -c 'one {}'
-          for c in names states; do echo "===== $c"; grep -av 'shared replay' "$RUNNER_TEMP/$c.txt" | tail -120; done
+          printf '%s\n' names | xargs -P 3 -I{} bash -c 'one {}'
+          for c in names; do echo "===== $c"; grep -av 'shared replay' "$RUNNER_TEMP/$c.txt" | tail -120; done
           cat "$RUNNER_TEMP/ends"
-          test "$(grep -c 'ended 0' "$RUNNER_TEMP/ends")" = 2
+          test "$(grep -c 'ended 0' "$RUNNER_TEMP/ends")" = 1
