@@ -106,6 +106,22 @@ fn a_word_about_all_edited_tests_waits_when_one_of_them_moves() {
         let t = first.second(&f);
         told::all(&f, &t, &[A, B], false, "listed");
         t.silent(&f);
+        let mut hook = event(
+            Harness::ClaudeCode,
+            "main",
+            None,
+            Event::Before {
+                tool: "Edit".into(),
+                command: None,
+                cwd: t.root.to_str().unwrap().into(),
+                stays: false,
+            },
+        );
+        hook.session = t.session.as_str().into();
+        assert!(matches!(
+            t.hook(&f, &hook).unwrap(),
+            Reply::Answer { report: None, .. }
+        ));
         fs::write(t.home.join("fails"), A).unwrap();
         for name in [A, B] {
             fs::write(t.root.join(name), format!("{PASS}// broken")).unwrap();

@@ -20,12 +20,35 @@ fn answer(ctx: &Live<'_>, h: Harness, reason: Option<JsString>, report: Option<R
 }
 
 pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
-    drive_step(
+    let h = step.entry().harness;
+    let tool = match &step.prepare().event {
+        Event::Before { tool, .. } => Some(tool.clone()),
+        _ => None,
+    };
+    let reply = drive_step(
         ctx,
         step,
         #[cfg(test)]
         |_| {},
-    )
+    );
+    // A denied tool cannot edit. In particular, never change a slot guarded
+    // by the failure receipt that Before has just handed to the harness.
+    if matches!(
+        &reply,
+        Ok(Reply::Answer {
+            report: None,
+            answer: Answer::Silent | Answer::Reason(None),
+            ..
+        } | Reply::PiAnswer {
+            report: None,
+            answer: Answer::Reason(None),
+            ..
+        })
+    ) && let Some(tool) = tool
+    {
+        reader::note_writer(ctx, &tool, h);
+    }
+    reply
 }
 
 #[cfg(test)]

@@ -86,7 +86,7 @@ impl Script {
         }
     }
     fn stop(&mut self, wait: Duration) -> Result<std::result::Result<bool, Lingering>> {
-        stop_with(self, WT, false, Instant::now() + wait)
+        stop_with(self, WT, false, Instant::now() + wait, None)
     }
 }
 
@@ -283,18 +283,20 @@ fn busy_until_the_deadline_lingers() {
     assert!(!lingering.starting);
 }
 
-/// After our Unregister, a successor (starting, or active under another id)
-/// is never unregistered. The existing post-Unregister wait still runs to
-/// its deadline.
+/// A new active id, like a new clone, ends the wait for the old one.
+/// Neither a pending intent nor the original id is that proof.
 #[test]
 fn after_unregister_a_successor_is_never_stopped() {
-    for successor in [starting(), active(REG3)] {
-        let mut clone = Script::new(vec![starting(), active(REG1), successor]);
+    for unresolved in [starting(), active(REG1), pending(active(REG3))] {
+        let mut clone = Script::new(vec![active(REG1), unresolved]);
         clone.unregisters.push_back(Ok(Ok(object! {})));
-        let lingering = clone.stop(SHORT).unwrap().expect_err("not an answer");
-        assert!(!lingering.starting);
+        assert!(clone.stop(SHORT).unwrap().is_err());
         assert_eq!(clone.sent, sent(REG1));
     }
+    let mut clone = Script::new(vec![active(REG1), starting(), active(REG3)]);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
 }
 
 /// The failed fence and an unknown outcome keep their meaning after a

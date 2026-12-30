@@ -20,6 +20,7 @@ mod cut_off;
 mod damaged;
 mod gone;
 mod handoff;
+mod held_stop;
 mod leaving;
 mod leaving_run;
 mod native_lock;

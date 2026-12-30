@@ -220,3 +220,6 @@ fn a_subagent_that_was_not_watched_all_the_time_hears_everything() {
 fn and_so_does_one_in_codex() {
     unwatched(Codex, "apply_patch");
 }
+
+#[path = "resume.rs"]
+mod resume;

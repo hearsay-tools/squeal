@@ -231,3 +231,19 @@ engine, requester, durable state, caller's original prior and claim pointer.
 Even same-generation lifecycle rebind defeats the old finisher. Check the
 one hook deadline again before publishing the pin. Then drive the **new**
 request normally. Neither the fence nor a projection acknowledges output.
+
+## Unchanged Resume (032-1203)
+
+An ordinary PreToolUse can keep the writer's news epoch. It cannot skip
+receipt admission, the deadline, or the Main job. In the same IMMEDIATE
+transaction, after the generation and caller checks, the query-only guard
+must prove that the turn is active, clearing Leaving changes nothing and
+encoding the turn again changes nothing. Apply both equal patches there to
+check their stamps as usual. This depends on `Take::Resume` preserving
+holds and rotating only on idle takeover. Keep these paths in sync.
+
+Taking idle, clearing a leave or normalizing the turn still goes through
+the mutation path. Bad stamps still fail. A retained epoch is not a vote,
+a contact or evidence that results are current. Post still reads its own
+consumer's view and checks the result evidence. Never reuse a receipt across
+an engine, daemon or version change. A lost offer leaves news owed.

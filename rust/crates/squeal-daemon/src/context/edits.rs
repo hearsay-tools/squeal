@@ -14,6 +14,7 @@ pub(super) struct Notes {
     pub saw: Option<usize>,
     pub late: LateNotes,
     pub patches: Vec<Patch>,
+    pub progress: Option<Patch>,
 }
 
 pub(super) fn created(tx: &Transaction<'_>, id: &str, rev: i64) -> Result<Option<f64>> {
@@ -59,17 +60,18 @@ impl Read<'_> {
             notes.patches.push(pin.patch(tx, Change::EndLate(rev))?)
         }
         let Some(fresh) = fresh else { return Ok(notes) };
-        let slot = slot(tx, pin, Slot::Edits)?;
-        let Some(since) = slot["since"].as_i64().filter(|n| *n < rev) else {
+        let edits_slot = slot(tx, pin, Slot::Edits)?;
+        let Some(since) = edits_slot["since"].as_i64().filter(|n| *n < rev) else {
             return Ok(notes);
         };
-        let said = slot["said"].as_bool() == Some(true);
+        let said = edits_slot["said"].as_bool() == Some(true);
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
-        let Some(first) = first(tx, pin, since)? else {
+        let Some(first) = first(tx, pin, since, &edits_slot["write"])? else {
             return Ok(notes);
         };
         let timing = Measurement::read(tx, id)?;
         let rekeys = meta(s, "rekeyed.", id)?;
+        let native = rekeys["native"].as_array().is_some();
         // Never interpret absent attribution as a completed edit.
         let unread = self.status.raw["daemon"].get("late").is_some();
         if !fresh.refining && rekeys.is_null() && !unread {
@@ -94,7 +96,12 @@ impl Read<'_> {
                 let Some(&(k, file)) = keys.get(name).filter(|(k, _)| k.key.is_some()) else {
                     continue;
                 };
-                let Some(last) = entry[1].as_i64().filter(|n| *n >= first) else {
+                let Some(last) = entry[1].as_i64().filter(|n| {
+                    *n >= first
+                        && edits_slot["write"][1]
+                            .as_i64()
+                            .is_none_or(|last| *n <= last)
+                }) else {
                     continue;
                 };
                 let open = entry[0].as_i64();
@@ -113,9 +120,15 @@ impl Read<'_> {
                     .states
                     .file(name)
                     .is_some_and(|st| st.all.outcome[Outcome::Unknown.index()] > 0);
-                if let Some(from) = open {
+                // Native publication names the move once per edit, not once
+                // per result. Only this fresh, exact-key evidence resolves it.
+                let resolved = native
+                    && (file.current
+                        || file.runs_again()
+                        || (missing && file.phase == Some(squeal_scheduler::Phase::Unknown)));
+                if let Some(from) = open.filter(|_| !resolved) {
                     due.push((J::from(&file.path), from.max(first), &k.test_file));
-                } else if k.pending.is_some() || (!file.current && !missing) {
+                } else if !resolved && (k.pending.is_some() || (!file.current && !missing)) {
                     // Stable can close an edit without a result this engine can prove.
                     // Leave the edit count and cursor alone, not the rest of the report.
                     return Ok(notes);
@@ -124,6 +137,9 @@ impl Read<'_> {
                 counted.insert(name);
                 spans |= last < rev;
             }
+        }
+        if counted.is_empty() && !fresh.refining {
+            return Ok(notes);
         }
         let mut owed = vec![];
         for (path, from, file) in &due {
@@ -159,6 +175,26 @@ impl Read<'_> {
                 } else {
                     pin.patch(tx, Change::Late(rev))?
                 });
+            }
+        }
+        // A silent boundary may observe completion without delivering or
+        // consuming the late closure. It cannot certify later tools silent.
+        if native && !fresh.refining && !(prior.as_i64().is_some() && owed.is_empty()) {
+            let after = since.max(prior["ended"].as_i64().unwrap_or_default());
+            let due: Vec<_> = owed.iter().filter(|o| o.from > after).collect();
+            let bound = edits
+                .timing
+                .bound_ms(&due.iter().map(|o| o.timing).collect::<Vec<_>>());
+            let next = due
+                .iter()
+                .min_by_key(|o| o.from)
+                .and_then(|o| o.created_at)
+                .map(|at| at + if bound == 0. { 60_000. } else { bound });
+            let progress = object! {"engine"=>&fresh.registration,"revision"=>rev,
+            "closed"=>fresh.edit_seq,"next"=>next};
+            if (due.is_empty() || next.is_some()) && slot(tx, pin, Slot::EditProgress)? != progress
+            {
+                notes.progress = Some(pin.patch(tx, Change::EditProgress(progress))?);
             }
         }
         let saw = !said && self.event != Event::Peek && notes.own.is_some();
@@ -198,7 +234,7 @@ impl Read<'_> {
 /// start. What changed while a subagent was away counts too: its last command
 /// may have gone on.
 pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) -> Result<bool> {
-    let Some(n) = earliest(tx, pin, from, false)? else {
+    let Some(n) = earliest(tx, pin, from, false, None)? else {
         return Ok(false);
     };
     let at = created(tx, &pin.key().identity().worktree_id, n)?;
@@ -206,18 +242,35 @@ pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) ->
 }
 
 /// The first own edit after `since`.
-pub(super) fn first(tx: &Transaction<'_>, pin: &Pin, since: i64) -> Result<Option<i64>> {
-    earliest(tx, pin, since, true)
+pub(super) fn first(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    since: i64,
+    wrote: &Value,
+) -> Result<Option<i64>> {
+    let Some(before) = wrote[0].as_i64() else {
+        return Ok(None);
+    };
+    earliest(tx, pin, since.max(before), true, wrote[1].as_i64())
 }
 
-fn earliest(tx: &Transaction<'_>, pin: &Pin, since: i64, own: bool) -> Result<Option<i64>> {
+fn earliest(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    since: i64,
+    own: bool,
+    through: Option<i64>,
+) -> Result<Option<i64>> {
     let c = pin.key().identity();
     let reg = repos::registration(&Snapshot::borrowed(tx, StoreKind::Main), c)
         .map_err(store)?
         .ok_or(Error::InvalidQuery)?;
     let mut first = None;
     paths::range(tx, &c.worktree_id, since, |n, start, c| {
-        if c["ignored"].as_bool() != Some(true) && !(own && (start || paths::away(&reg, n))) {
+        if c["ignored"].as_bool() != Some(true)
+            && !(own && (start || paths::away(&reg, n)))
+            && through.is_none_or(|last| n <= last)
+        {
             first.get_or_insert(n);
         }
         Ok(())

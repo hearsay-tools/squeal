@@ -5,6 +5,7 @@ use squeal_presence::host::{HarnessProcess, harness_gone, pid_namespace};
 use std::{
     fs,
     io::Write,
+    ops::ControlFlow::{self, Break, Continue},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     time::Instant,
 };
@@ -121,7 +122,7 @@ fn legacy_until(repo: &Repo) -> bool {
 /// whose stop ended this very registration came later, and stays.
 pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
     edit(repo, None, |db| {
-        let ours = native::registered(repo)?.as_deref() == Some(registration);
+        let ours = native::registered(repo)?.is_some_and(|(_, id)| id == registration);
         if ours {
             // The exclusive locking mode keeps the lock past this commit.
             db.execute_batch("CREATE TABLE IF NOT EXISTS served(id INTEGER PRIMARY KEY, v TEXT)")?;
@@ -132,9 +133,10 @@ pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
     })?;
     Ok(())
 }
-/// Whether the stop holds until a start. `None`: a daemon that came after its
+/// Whether the stop holds until a start. `Break`: a daemon that came after its
 /// target serves this root. A plain mark is void then. `--until-start` gives
-/// way only to a start (`served`), never to a hook. While nobody can say
+/// way to a start even before `served`: only a live retry permit allows a
+/// second retirement. While nobody can say
 /// whether such a daemon serves, the lock is freed and the question put again.
 /// Without an answer there is no mark: it could block the hooks of a start.
 pub(super) fn leave(
@@ -142,10 +144,12 @@ pub(super) fn leave(
     tree: Option<String>,
     until: bool,
     at: i64,
-) -> Result<Option<bool>> {
+    native_end: Option<Instant>,
+    mut permit: Option<fs::File>,
+) -> Result<ControlFlow<String, bool>> {
     if !repo.dir.join("store.sqlite").try_exists()? {
         if !until || !repo.root.join("squeal.config.json").is_file() {
-            return Ok(Some(until));
+            return Ok(Continue(until));
         }
         let scratch = Scratch::ensure_live(&repo.root)?;
         let _owner = ServerGuard::acquire(&scratch)?;
@@ -156,24 +160,50 @@ pub(super) fn leave(
         o.insert("untilStart", true);
     }
     let end = Instant::now() + SOCKET * 2;
+    let end = native_end.map_or(end, |limit| limit.min(end));
     loop {
-        let mut lost = false;
+        let mut successor = None;
+        let mut served = false;
         let mut unknown = None;
         let held = edit(repo, Some(mark.clone()), |db| {
-            let id = match native::registered(repo) {
-                Ok(Some(id)) => id,
+            let (owner, id) = match native::registered(repo) {
+                Ok(Some(pair)) => pair,
+                Ok(None) if until && native_end.is_some() && !store::free(repo)? => {
+                    unknown = Some("worktree lock still held".into());
+                    return Ok(false);
+                }
                 Ok(None) => return Ok(true),
                 Err(e) => {
                     unknown = Some(e);
                     return Ok(false);
                 }
             };
-            lost = true;
-            let start = db.query_row("SELECT v FROM served", [], |r| r.get::<_, String>(0));
-            Ok(until && start.ok() != Some(id))
+            served = until
+                && db.table_exists(None, "served")?
+                && db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM served WHERE v=?)",
+                    [&id],
+                    |r| r.get(0),
+                )?;
+            successor = Some((owner, id));
+            Ok(until && native_end.is_none() && !served)
         })?;
+        if let Some(pair) = successor {
+            let why = super::stop::overtaken(repo, until, served);
+            if native_end.is_some()
+                && !served
+                && let Some(_exclusive) = permit.take().filter(|f| super::guard::allows(repo, f))
+            {
+                // No SQL lock across Unregister. Check the winner again after it.
+                if let Err(e) = native::again(repo, pair, end) {
+                    return Ok(Break(format!("{why} ({e})")));
+                }
+                continue;
+            }
+            return Ok(Break(why));
+        }
         match unknown {
-            None => return Ok((!lost).then_some(held)),
+            None => return Ok(Continue(held)),
             Some(e) if Instant::now() >= end => {
                 return Err(format!("cannot tell whether a new daemon serves here: {e}").into());
             }

@@ -278,3 +278,6 @@ fn a_late_contact_brings_no_session_back() {
     });
     assert_eq!(left.unwrap(), 0);
 }
+
+#[path = "late_bookkeeping.rs"]
+mod bookkeeping;

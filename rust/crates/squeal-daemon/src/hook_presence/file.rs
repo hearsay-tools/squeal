@@ -69,6 +69,22 @@ impl<'a> Slot<'a> {
     }
     pub fn read(&self) -> io::Result<Option<Held>> {
         let path = self.path()?;
+        // A stop is still deciding whether it can publish a durable mark.
+        // Never lift the old one or authorize a hook on provisional evidence.
+        if self.scratch.is_live() {
+            match OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(path.with_extension("stopping"))
+            {
+                Ok(lock) => {
+                    private(&lock.metadata()?, geteuid().as_raw(), true)?;
+                    lock.try_lock_shared()?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
+        }
         let named = match path.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             m => m?,

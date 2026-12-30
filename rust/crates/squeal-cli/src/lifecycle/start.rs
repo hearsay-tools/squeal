@@ -149,6 +149,7 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
         )?;
         io.stderr.flush()?;
     }
+    let _intent = super::guard::starting(repo, end)?;
     match native::start(repo, end, copied) {
         Ok(Started::Serving(word, registration)) => {
             if let Err(e) = marks::served(repo, &registration) {

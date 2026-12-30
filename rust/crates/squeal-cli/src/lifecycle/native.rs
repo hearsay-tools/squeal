@@ -494,7 +494,7 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
 /// active row of this root. Any other answer is asked again, and is an error
 /// at the end. Asked under the mark lock, so for less than its other users
 /// wait for it.
-pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
+pub(super) fn registered(repo: &Repo) -> Result<Option<(Pong, String)>> {
     let s = match Scratch::open_live(&repo.root) {
         Err(_) if !held(repo)? => return Ok(None),
         s => s?,
@@ -508,7 +508,7 @@ pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
         }
     }
 }
-fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<String>> {
+fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<(Pong, String)>> {
     let owner = socket::ping_any(s, end)?;
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(None);
@@ -516,7 +516,7 @@ fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<Stri
     let stats = ask(s, &owner, &Request::Stats, end)?
         .map_err(|why| refused("daemon refused request", why))?;
     match launch::target_state(&stats, &owner.incarnation, &repo.id)? {
-        Target::Settled(Registration::Active(id)) => Ok(Some(id)),
+        Target::Settled(Registration::Active(id)) => Ok(Some((owner, id))),
         _ => Ok(None),
     }
 }
@@ -581,7 +581,7 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
         pid,
         pids,
         starting,
-    } = match stop_with(&mut ops, &repo.id, all, end)? {
+    } = match stop_with(&mut ops, &repo.id, all, end, None)? {
         Ok(stopped) => return Ok(stopped),
         Err(lingering) => lingering,
     };
@@ -611,6 +611,21 @@ pub(super) fn stop(repo: &Repo, all: bool, end: Instant) -> Result<bool> {
     .into())
 }
 
+/// One registration already past preflight. Never redirect, or resend.
+pub(super) fn again(repo: &Repo, (owner, id): (Pong, String), end: Instant) -> Result<()> {
+    let scratch = Scratch::open_live(&repo.root)?;
+    let mut ops = LiveRetireOps { repo, scratch };
+    let reply = ops
+        .unregister(&owner, id.clone(), end)?
+        .map_err(|why| format!("daemon refused request: {why:?}"))?;
+    if reply["failed"].as_bool() == Some(true) || reply["cleanupFailed"].as_bool() == Some(true) {
+        return Err("daemon cleanup failed".into());
+    }
+    let after = Some((owner.incarnation, id));
+    stop_with(&mut ops, &repo.id, false, end, after)?.map_err(|_| "replacement still stopping")?;
+    Ok(())
+}
+
 fn stats_of(ops: &mut impl RetireOps, owner: &Pong, end: Instant) -> Result<Value> {
     Ok(ops
         .stats(owner, end)?
@@ -627,11 +642,12 @@ fn stop_with(
     id: &str,
     all: bool,
     end: Instant,
+    after: Option<(String, String)>,
 ) -> Result<std::result::Result<bool, Lingering>> {
-    let mut stopping = None;
+    let (mut stopping, mut retired) = after.unzip();
     let mut pid = None;
     let mut pids = vec![];
-    let mut stopped = false;
+    let mut stopped = stopping.is_some();
     let mut starting = false;
     // The clone whose own `starting` row or pending intent this stop waits
     // on (032-369). Until that resolves there, only that clone is the
@@ -714,7 +730,8 @@ fn stop_with(
                     thread::sleep(POLL);
                     continue;
                 };
-                if !all && matches!(state, Registration::Retiring(_)) {
+                if !all && let Registration::Retiring(old) = state {
+                    retired = Some(old);
                     stopped = true;
                     stopping = Some(owner.incarnation);
                 } else {
@@ -751,6 +768,7 @@ fn stop_with(
                             return Err("daemon cleanup failed".into());
                         }
                         Ok(Ok(_)) => {
+                            retired = reg;
                             stopped = true;
                             stopping = Some(owner.incarnation);
                         }
@@ -759,7 +777,8 @@ fn stop_with(
                             // this registration between Stats and Unregister. Re-observe.
                             let now = stats_of(ops, &owner, end)?;
                             match launch::target_state(&now, &owner.incarnation, id)? {
-                                Target::Settled(Registration::Retiring(_)) => {
+                                Target::Settled(Registration::Retiring(old)) => {
+                                    retired = Some(old);
                                     stopped = true;
                                     stopping = Some(owner.incarnation);
                                 }
@@ -803,10 +822,19 @@ fn stop_with(
             } else if owner.lifecycle == Lifecycle::Ready
                 && !all
                 && let Ok(stats) = stats_of(ops, &owner, end)
-                && let Ok(None) = launch::registration(&stats, &owner.incarnation, id)
-                && !stats["roots"].as_array().is_none_or(Vec::is_empty)
+                && let Ok(Target::Settled(row)) =
+                    launch::target_state(&stats, &owner.incarnation, id)
             {
-                return Ok(Ok(true));
+                // A stopping registry refuses Stats. An accepting one may
+                // have only History bindings, invisible in roots. As with a
+                // new clone, leave any successor for the mark's winner check.
+                match row {
+                    Registration::Absent => return Ok(Ok(true)),
+                    Registration::Active(now) if retired.as_ref().is_some_and(|r| *r != now) => {
+                        return Ok(Ok(true));
+                    }
+                    _ => (),
+                }
             }
         } else if !ops.held()? {
             if stopping.is_none() && watched.is_some() {

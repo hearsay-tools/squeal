@@ -35,17 +35,27 @@ pub(super) fn set(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Res
     Ok(())
 }
 
-/// The remote lane writes the verified machine and the two status lines.
+/// Stored separately from the result ledger. Read afresh for a hook or status.
+pub(crate) fn commit_report(id: &str, value: String) -> Job<()> {
+    let key = format!("commit-reports:{id}");
+    Job::new(id.to_owned(), Priority::Ledger, move |tx| {
+        set(tx, &key, &value)
+    })
+    .declared(writer::Effect::no_result)
+}
+
+/// The remote lane and the status line for a refused import.
 /// Its callback supplies a key, so do not assume future uses are as narrow.
 pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
     let known = key.starts_with("remote-machine:")
         || key.starts_with("remote-pool:")
-        || key.starts_with("remote-summary:");
+        || key.starts_with("remote-summary:")
+        || key.starts_with("shared-refused:");
     let write = Job::new(id.to_owned(), Priority::Ledger, move |tx| {
         set(tx, &key, &value)
     });
     if known {
-        // These three meta families never change a result, key, witness or inventory.
+        // These meta families never change a result, key, witness or inventory.
         write.declared(writer::Effect::no_result)
     } else {
         write
@@ -54,7 +64,7 @@ pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
 
 /// Only `notes.<id>`: status text, never an input to a key, observation,
 /// journal decision or cached test result. Not a general rule for `meta`.
-pub(super) fn note_only() -> writer::Effect {
+pub(crate) fn note_only() -> writer::Effect {
     writer::Effect::no_result()
 }
 
