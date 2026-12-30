@@ -10,7 +10,7 @@ env:
 jobs:
   probe:
     name: ${{ matrix.part }}
-    strategy: {fail-fast: false, max-parallel: 5, matrix: {part: [late-a, late-b, lock, lock-plant, queue]}}
+    strategy: {fail-fast: false, max-parallel: 5, matrix: {part: [late-a, late-b, late-c]}}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -39,11 +39,9 @@ jobs:
           export -f stuck gap lock model
           mode=lookup-then-run-missing
           case $part in
-            late-a) printf 'late-%s\n' restart restart-at-once twice while-stopped edit-stopped kill no-restart | xargs -P 2 -I{} bash -c "gap {}" ;;
-            late-b) printf 'late-%s\n' wait peer-withdrawn peer-stopped peer-runner-killed retry there-and-back run | xargs -P 2 -I{} bash -c "gap {}" ;;
-            lock) seq 1 8 | xargs -P 2 -I{} bash -c "lock {} new" ;;
-            lock-plant) printf '%s\n' "1 old" "2 old" "1 plant" "2 plant" "9 oracle" "10 oracle" | xargs -P 2 -I{} bash -c "lock {}" ;;
-            queue) for v in base new; do timeout 900 python3 -uB queue.py "$P/$v" "$W/q-$v" > "$W/queue-$v.log" 2>&1; done ;;
+            late-a) printf 'late-%s\n' restart restart-at-once twice while-stopped edit-stopped | xargs -P 2 -I{} bash -c "gap {}" ;;
+            late-b) printf 'late-%s\n' wait peer-withdrawn peer-stopped peer-runner-killed retry | xargs -P 2 -I{} bash -c "gap {}" ;;
+            late-c) printf 'late-%s\n' there-and-back run kill no-restart | xargs -P 2 -I{} bash -c "gap {}" ;;
           esac
           for f in "$W"/*.log; do echo "######## $(basename "$f")"; cat "$f"; done
           echo "######## ORACLE"; [ ! -f /tmp/oracle1233.log ] || { cut -d' ' -f1-3 /tmp/oracle1233.log | sort | uniq -c; grep MISS /tmp/oracle1233.log | head -20; }

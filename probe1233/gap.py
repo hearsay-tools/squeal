@@ -65,7 +65,8 @@ test('x works',async()=>{ appendFileSync('../starts',import.meta.dirname.split('
                 if p.name.isdigit() and os.readlink(p/'exe').startswith(str(s.pkg)) and str(s.base) in (p/'environ').read_bytes().decode(errors='replace'): yield int(p.name)
 def late(w):
     """w1 runs x at a new key. w2 meets that key at a start, so x is background work there: it waits for w1."""
-    one, two = w.one, w.two; w.sq(two,'stop'); w.dep(one,2); w.until('x runs in w1', lambda: w.runs('w1',2)); w.dep(two,2); w.sq(two,'start'); time.sleep(4); w.rows('w2 met the key')
+    one = w.one; w.sq(w.two,'stop'); w.dep(one,2); w.sh(one,'git','commit','-qam','second'); w.until('x runs in w1', lambda: w.runs('w1',2)); time.sleep(1)
+    two = w.two = w.base/'w3'; w.sh(one,'git','worktree','add','-q','-b','three',two); (two/'node_modules').mkdir(); time.sleep(2.5); w.sq(two,'start'); time.sleep(5); w.rows('the new worktree met the key')
     w.saves(two,3); time.sleep(1); w.rows('x does not wait in the store; three lists later')
     def again(): w.sq(two,'stop'); w.rows('stopped: x comes to wait'); w.sq(two,'start')
     k = name[5:]
@@ -108,7 +109,7 @@ def scenario(w):
         w.dep(two,2); w.until('x runs', lambda: w.runs('w2',2)); [os.kill(p, signal.SIGKILL) for p in list(w.daemon())]; time.sleep(1); w.rows('killed'); w.sq(two,'start'); w.sq(one,'start'); time.sleep(4); w.rows('started'); w.saves(two,2); w.rows('saves')
     elif name == 'fail-retry':
         w.dep(two,2); w.until('x runs', lambda: w.runs('w2',2)); (w.base/'bad').write_text(''); w.go(True); w.until('x fails', lambda: w.x(two)[3]=='fail'); (w.base/'bad').unlink(); time.sleep(3); w.go(False); w.saves(two,3); w.rows('x failed, saves'); w.mark=len(w.starts()); w.bg(two,'retry','x.test.mjs'); w.until('x runs again', lambda: w.runs('w2',2), 12); w.saves(two,1); w.rows('retry runs')
-    elif name.startswith('late-'): late(w)
+    elif name.startswith('late-'): late(w); two = w.two
     elif name == 'switch-branch':
         w.dep(two,2); w.sh(two,'git','commit','-qam','two'); w.until('x runs', lambda: w.runs('w2',2)); w.sh(two,'git','checkout','-q','--detach','main'); time.sleep(2); w.saves(two,1); w.sh(two,'git','checkout','-q','two','-f'); time.sleep(2); w.saves(two,1); w.rows('branch there and back')
     w.go(True); done = w.until('nothing waits', lambda: w.x(two)[0] is None and w.x(one)[0] is None and w.x(two)[2]=='current', 30); time.sleep(1.5); w.rows('result here')
