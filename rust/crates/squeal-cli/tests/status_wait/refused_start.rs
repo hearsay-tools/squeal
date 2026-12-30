@@ -12,6 +12,7 @@ use std::{
     path::Path,
     process::{Command, Output, Stdio},
     sync::Mutex,
+    time::Duration,
 };
 
 const ONCE: [(&str, Instead); 5] = [
@@ -122,6 +123,34 @@ fn a_session_start_that_is_always_refused_says_so() {
             relay.timeline()
         );
         assert!(text.contains("status` shows the results now"), "{text}");
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
+
+/// A daemon under load also refuses late. A start that asked again and again
+/// met its deadline, which ends it without a word.
+#[test]
+fn a_session_start_that_is_refused_late_says_so() {
+    let r = Repo::new();
+    let mut daemon = r.start();
+    r.run(&["status", "--wait", "20000"], 0);
+    for late in [400, 650, 900, 1200] {
+        for (name, instead) in ONCE {
+            let relay = Relay::replying(&r, move |call, _| {
+                let asked = call.body.contains(r#"["preflight""#);
+                asked.then(|| {
+                    std::thread::sleep(Duration::from_millis(late));
+                    instead
+                })
+            });
+            let (text, why) = start(&r, &relay, &r.root, &format!("{name}-{late}"));
+            assert!(
+                text.contains("SQUEAL · No results at this start"),
+                "{name}, {late} ms: {text:?} {why:?} {}",
+                relay.timeline()
+            );
+        }
     }
     r.stop();
     daemon.wait().unwrap();

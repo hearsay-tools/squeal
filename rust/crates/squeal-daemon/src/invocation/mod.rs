@@ -79,6 +79,11 @@ impl Admission<'_> {
     pub fn hook(&self) -> &Hook {
         &self.hook
     }
+    /// The same call with time kept back for what is said after it.
+    pub fn sparing(mut self, time: Duration) -> Self {
+        self.by -= time;
+        self
+    }
 }
 
 pub trait Provider {

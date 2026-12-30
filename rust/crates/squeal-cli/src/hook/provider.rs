@@ -474,11 +474,15 @@ impl Client<'_> {
     /// again: on the engine that took over, or it registers one itself. When
     /// neither helps, the last refusal stays.
     fn follow(&mut self, request: Admission<'_>, mut why: Fault) -> Result<Option<Prepared>> {
-        const TRIES: usize = 3;
-        let at = request.call().at;
         let start = matches!(request.call().event, Event::Start { .. });
+        // A start that fails here still tells the session, inside its deadline.
+        let (tries, request) = match start {
+            true => (1, request.sparing(HANDOFF)),
+            false => (3, request),
+        };
+        let at = request.call().at;
         let end = request.by().min(Instant::now() + CONNECT);
-        for _ in 0..TRIES {
+        for _ in 0..tries {
             // The session may be registered, and may have ended since.
             if start && matches!(self.tried, Tried::Unsure) {
                 break;
@@ -642,7 +646,7 @@ impl Provider for Client<'_> {
             if answer.as_ref().is_err_and(|why| why.0 == CONFLICT.0)
                 && matches!(call.event, Event::Start { .. })
                 && hung::speaks(call.event)
-                && let Some(name) = differs(&layout, &call.at.root, request.by())
+                && let Some(name) = differs(&layout, &call.at.root, request.by() - HANDOFF)
             {
                 match waiter_lock::tell_differs(&layout, &plan::key(call)?) {
                     Ok(false) => self.known = true,
