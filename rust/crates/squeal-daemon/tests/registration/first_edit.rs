@@ -202,18 +202,81 @@ fn notes_cannot_certify_an_install_after_a_kill() {
 fn an_attended_edit_publishes_attribution_without_a_seeded_row() {
     let (mut j, repo) = start();
     let id = j.engine().worktree().to_owned();
-    repo.fault_db().execute(
-        "INSERT INTO consumers VALUES (?,'session','main',100,100,NULL)", [&id],
-    ).unwrap();
+    repo.fault_db()
+        .execute(
+            "INSERT INTO consumers VALUES (?,'session','main',100,100,NULL)",
+            [&id],
+        )
+        .unwrap();
     fs::write(repo.root.join("x.test.mjs"), format!("{PASS}// attributed")).unwrap();
     assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
     commit(&mut j);
     ready(&mut j);
-    let row: String = repo.read(|tx| tx.query_row(
-        "SELECT value FROM meta WHERE key='rekeyed.'||?", [&id], |r| r.get(0),
-    ));
+    let row: String = repo.read(|tx| {
+        tx.query_row(
+            "SELECT value FROM meta WHERE key='rekeyed.'||?",
+            [&id],
+            |r| r.get(0),
+        )
+    });
     let row = squeal_json::parse(&row).unwrap();
     assert_eq!(row["app\0x.test.mjs"][1], 1);
     assert!(row["app\01.test.mjs"].is_null());
+    j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_unattended_edit_writes_no_attribution_and_results_do_not_rewrite_it() {
+    use rusqlite::OptionalExtension;
+    let (mut j, repo) = start();
+    let id = j.engine().worktree().to_owned();
+    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}// unattended")).unwrap();
+    assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    commit(&mut j);
+    ready(&mut j);
+    let row: Option<String> = repo.read(|tx| {
+        tx.query_row(
+            "SELECT value FROM meta WHERE key='rekeyed.'||?",
+            [&id],
+            |r| r.get(0),
+        )
+        .optional()
+    });
+    assert!(row.is_none());
+    j.engine_mut().hold_until(None);
+    drive(&mut j, |j| {
+        j.engine().status().files.iter().all(|f| f.current)
+    });
+    repo.fault_db()
+        .execute(
+            "INSERT INTO consumers VALUES (?,'session','main',100,100,NULL)",
+            [&id],
+        )
+        .unwrap();
+    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}// attended")).unwrap();
+    assert!(!j.engine_mut().confirm_inputs(2000).unwrap());
+    commit(&mut j);
+    ready(&mut j);
+    repo.fault_db()
+        .execute_batch(
+            "CREATE TABLE edit_writes(bytes INTEGER);
+         CREATE TRIGGER count_edits AFTER UPDATE ON meta
+         WHEN NEW.key LIKE 'rekeyed.%' BEGIN
+           INSERT INTO edit_writes VALUES(length(CAST(NEW.value AS BLOB)));
+         END;",
+        )
+        .unwrap();
+    j.engine_mut().hold_until(None);
+    drive(&mut j, |j| {
+        j.engine().status().files.iter().all(|f| f.current)
+    });
+    assert_eq!(
+        repo.read(
+            |tx| tx.query_row("SELECT count(*) FROM edit_writes", [], |r| r
+                .get::<_, i64>(0),)
+        ),
+        0
+    );
     j.retire().unwrap();
 }

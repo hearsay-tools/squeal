@@ -6,7 +6,7 @@ permissions:
 jobs:
   late:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
       CARGO_INCREMENTAL: "0"
@@ -26,17 +26,30 @@ jobs:
             ~/.cargo/git/db
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - name: Red live attribution
+      - name: Format and narrow checks
+        run: |
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
+      - name: Green attribution and quiet-hook assertions
         run: |
           set +e
           mkdir -p "$RUNNER_TEMP/late"
           export TMPDIR="$RUNNER_TEMP/late"
           export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
           cd rust
-          cargo test --locked -p squeal-daemon --features daemon-allocator an_attended_edit_publishes_attribution_without_a_seeded_row -- --include-ignored --nocapture > "$RUNNER_TEMP/late/red.log" 2>&1
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late/green-live.log" 2>&1
+          first=$?
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib context::news -- --nocapture > "$RUNNER_TEMP/late/green-context.log" 2>&1
+          second=$?
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib hook_read::quiet -- --nocapture > "$RUNNER_TEMP/late/green-quiet.log" 2>&1
+          third=$?
+          cat "$RUNNER_TEMP/late/green-live.log" "$RUNNER_TEMP/late/green-context.log" "$RUNNER_TEMP/late/green-quiet.log"
+          echo "CHECKS=$first,$second,$third"
+          test "$first$second$third" = 000
           code=$?
-          cat "$RUNNER_TEMP/late/red.log"
-          echo "RED_EXIT=$code"
+
+          echo "GREEN_EXIT=$code"
           exit "$code"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -57,7 +57,7 @@ impl Request<'_> {
         scratch: &Scratch,
         env: &WorktreeEnv,
         presence: Presence,
-        (edited, busy): (bool, bool),
+        (edited, busy, progress): (bool, bool, Option<(&str, i64)>),
         handed: Option<&Generation>,
     ) -> io::Result<Asked> {
         self.check_time()?;
@@ -93,7 +93,7 @@ impl Request<'_> {
                 }
                 test_news::Owed::Other(doubt) => return Ok(Err(doubt)),
             };
-            let quiet = match external.quiet(tx, pin, edited, busy)? {
+            let quiet = match external.quiet(tx, pin, edited, busy, progress)? {
                 Ok(quiet) => quiet,
                 Err(doubt) => return Ok(Err(doubt)),
             };

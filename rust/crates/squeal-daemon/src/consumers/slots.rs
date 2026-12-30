@@ -25,6 +25,7 @@ slots! {
     Edits => "edits:", Late => "edits-late:", Uncovered => "uncovered-told:",
     RegistrationOwed => "registration-owed:", StopWait => "stop-wait:",
     Leaving => "leaving:", Reader => "reader:", TestCommandDenied => "test-command-denied:",
+    EditProgress => "edit-progress:",
 }
 impl Slot {
     pub(super) fn get(self, tx: &Transaction<'_>, key: &Key) -> Result<Option<Value>> {
@@ -247,6 +248,7 @@ pub enum Change {
     Commit(JsString),
     Holds(Vec<Value>),
     Edits { since: i64, said: bool },
+    EditProgress(Value),
     Late(i64),
     EndLate(i64),
     Uncovered(Vec<JsString>),
@@ -277,6 +279,7 @@ impl Pin {
                 if v.is_empty() { Value::Null } else { v.into() },
             ),
             Change::Edits { since, said } => (Slot::Edits, object! {"since"=>since,"said"=>said}),
+            Change::EditProgress(v) => (Slot::EditProgress, v),
             Change::Late(n) => (Slot::Late, n.into()),
             Change::EndLate(n) => (Slot::Late, object! {"ended"=>n}),
             Change::Uncovered(v) => (Slot::Uncovered, v.into()),

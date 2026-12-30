@@ -137,6 +137,7 @@ impl External {
             held.push(pin.patch(tx, Change::Holds(v.as_array().cloned().unwrap_or_default()))?)
         }
         let mut silent = Vec::new();
+        silent.extend(notes.progress.take());
         let mut commit = false;
         if event.live()
             && !report.alone

@@ -14,6 +14,7 @@ pub(super) struct Notes {
     pub saw: Option<usize>,
     pub late: LateNotes,
     pub patches: Vec<Patch>,
+    pub progress: Option<Patch>,
 }
 
 pub(super) fn created(tx: &Transaction<'_>, id: &str, rev: i64) -> Result<Option<f64>> {
@@ -70,6 +71,7 @@ impl Read<'_> {
         };
         let timing = Measurement::read(tx, id)?;
         let rekeys = meta(s, "rekeyed.", id)?;
+        let native = rekeys["native"].as_array().is_some();
         // Never interpret absent attribution as a completed edit.
         let unread = self.status.raw["daemon"].get("late").is_some();
         if !fresh.refining && rekeys.is_null() && !unread {
@@ -113,9 +115,22 @@ impl Read<'_> {
                     .states
                     .file(name)
                     .is_some_and(|st| st.all.outcome[Outcome::Unknown.index()] > 0);
-                if let Some(from) = open {
+                // Native publication names the move once per edit, not once
+                // per result. Only this fresh, exact-key evidence resolves it.
+                let resolved = native
+                    && (file.current
+                        || file.runs_again()
+                        || (missing
+                            && !matches!(
+                                file.phase,
+                                Some(
+                                    squeal_scheduler::Phase::Queued
+                                        | squeal_scheduler::Phase::Running(_)
+                                )
+                            )));
+                if let Some(from) = open.filter(|_| !resolved) {
                     due.push((J::from(&file.path), from.max(first), &k.test_file));
-                } else if k.pending.is_some() || (!file.current && !missing) {
+                } else if !resolved && (k.pending.is_some() || (!file.current && !missing)) {
                     // Stable can close an edit without a result this engine can prove.
                     // Leave the edit count and cursor alone, not the rest of the report.
                     return Ok(notes);
@@ -159,6 +174,24 @@ impl Read<'_> {
                 } else {
                     pin.patch(tx, Change::Late(rev))?
                 });
+            }
+        }
+        if native && !fresh.refining {
+            let after = since.max(prior["ended"].as_i64().unwrap_or_default());
+            let due: Vec<_> = owed.iter().filter(|o| o.from > after).collect();
+            let bound = edits
+                .timing
+                .bound_ms(&due.iter().map(|o| o.timing).collect::<Vec<_>>());
+            let next = due
+                .iter()
+                .min_by_key(|o| o.from)
+                .and_then(|o| o.created_at)
+                .map(|at| at + if bound == 0. { 60_000. } else { bound });
+            let progress = object! {"engine"=>&fresh.registration,"revision"=>rev,
+            "closed"=>fresh.edit_seq,"next"=>next};
+            if (due.is_empty() || next.is_some()) && slot(tx, pin, Slot::EditProgress)? != progress
+            {
+                notes.progress = Some(pin.patch(tx, Change::EditProgress(progress))?);
             }
         }
         let saw = !said && self.event != Event::Peek && notes.own.is_some();

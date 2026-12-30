@@ -253,7 +253,7 @@ impl Bed {
     }
 
     fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
-        let (presence, at) = (self.presence(), (edited, busy));
+        let (presence, at) = (self.presence(), (edited, busy, None));
         let asked = self.request(agent, |r| {
             r.quiet(&self.r.scratch, &self.r.env, presence, at, None)
         });

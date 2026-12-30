@@ -32,6 +32,7 @@ impl External {
         pin: &Pin,
         edited: bool,
         busy: bool,
+        progress: Option<(&str, i64)>,
     ) -> Result<std::result::Result<Quiet, Doubt>> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         if pin.key().identity().worktree_id != *id
@@ -68,7 +69,7 @@ impl External {
         let refined = s.meta(&format!("refined.{id}")).map_err(store)?;
         let refined = refined.and_then(|n| n.parse::<i64>().ok());
         let refining = !self.live.scanned || refined.is_some_and(|n| revision > n);
-        if !refining && !self.edits_quiet(tx, pin, revision, busy)? {
+        if !refining && !self.edits_quiet(tx, pin, revision, busy, progress)? {
             return Ok(Err("the edits of this session"));
         }
         let uncovered = if edited && !refining {
@@ -85,7 +86,14 @@ impl External {
     }
 
     /// `edits::Read::notes`: what became of the consumer's own edits.
-    fn edits_quiet(&self, tx: &Transaction<'_>, pin: &Pin, rev: i64, busy: bool) -> Result<bool> {
+    fn edits_quiet(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        rev: i64,
+        busy: bool,
+        progress: Option<(&str, i64)>,
+    ) -> Result<bool> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         let edits = slot(tx, pin, Slot::Edits)?;
         let Some(since) = edits["since"].as_i64().filter(|n| *n < rev) else {
@@ -94,9 +102,36 @@ impl External {
         let Some(first) = edits::first(tx, pin, since)? else {
             return Ok(true);
         };
+        // The last full hook proved this edit's deadline and resolution
+        // sequence. No result or re-key can change it without a new sequence
+        // or revision. Silent hooks need neither the file map nor its timings.
+        if edits["said"].as_bool() == Some(true) {
+            let read = slot(tx, pin, Slot::EditProgress)?;
+            if let Some((engine, closed)) = progress
+                && read["engine"].as_str() == Some(engine)
+                && read["revision"].as_i64() == Some(rev)
+                && read["closed"].as_i64() == Some(closed)
+                && (slot(tx, pin, Slot::Late)?.as_i64().is_some()
+                    || read["next"].is_null()
+                    || number(&read["next"]).is_some_and(|at| self.at as f64 <= at))
+            {
+                return Ok(true);
+            }
+        }
         let rekeyed = meta(s, "rekeyed.", id)?;
         if rekeyed.is_null() {
             return Ok(true);
+        }
+        // Native marks are not rewritten when a result lands. With no open
+        // late alert and no work, the queued line was already said; completion
+        // counts can ride on the next news. An open alert needs fresh proof.
+        if rekeyed["native"].as_array().is_some() && edits["said"].as_bool() == Some(true) {
+            if slot(tx, pin, Slot::Late)?.as_i64().is_some() {
+                return Ok(false);
+            }
+            if !busy {
+                return Ok(true);
+            }
         }
         let rekeyed = rekeyed.as_object().ok_or(Error::InvalidQuery)?;
         let row = repos::worktree(s, id).map_err(store)?;

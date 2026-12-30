@@ -26,6 +26,7 @@ pub struct Evidence {
     pub worktree: String,
     pub registration: String,
     pub revision: i64,
+    pub(crate) edit_seq: i64,
     pub withdrawals: u64,
     pub fresh: bool,
     pub ready: bool,
@@ -67,6 +68,7 @@ impl Evidence {
             registration: registration.into(),
             policy,
             revision,
+            edit_seq: 0,
             ledger: None,
             growth: None,
             withdrawals: 0,
@@ -445,6 +447,7 @@ fn select(
         })
         .collect();
     Ok(Evidence {
+        edit_seq: c.edit_seq,
         withdrawals: view.withdrawals(),
         ready: c.ready,
         quiet: c.quiet,

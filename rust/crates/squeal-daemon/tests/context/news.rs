@@ -90,6 +90,15 @@ fn put(tx: &Transaction<'_>, k: &str, v: Value) -> Result<()> {
 }
 #[test]
 fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
+    edit_lifecycle(false);
+}
+
+#[test]
+fn native_edit_lifecycle_resolves_from_fresh_results_without_rewriting_marks() {
+    edit_lifecycle(true);
+}
+
+fn edit_lifecycle(native: bool) {
     let (tmp, s, _guard) = fixture();
     let e = env(tmp.path());
     let w = Writers::open(&s).unwrap();
@@ -107,7 +116,11 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
         put(
             tx,
             &format!("rekeyed.{id}"),
-            object! {"app\0x"=>array![1,1]},
+            if native {
+                object! {"app\0x"=>array![1,1],"native"=>array![Value::Null,1]}
+            } else {
+                object! {"app\0x"=>array![1,1]}
+            },
         )?;
         put(
             tx,
@@ -178,14 +191,18 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
     write(&w, move |tx| {
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
         tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
-        put(
-            tx,
-            &format!("rekeyed.{id}"),
-            object! {"app\0x"=>array![Value::Null,1]},
-        )
+        if !native {
+            put(
+                tx,
+                &format!("rekeyed.{id}"),
+                object! {"app\0x"=>array![Value::Null,1]},
+            )?;
+        }
+        Ok(())
     });
     let quiet = read(54, true, Event::Prompt);
-    assert!(!quiet.speaks && quiet.held.is_empty() && quiet.silent.is_empty());
+    assert!(!quiet.speaks && quiet.held.is_empty());
+    assert!(native || quiet.silent.is_empty());
     let done = read(54, true, Event::Tool);
     assert!(done.news().caught_up);
     assert!(write(&w, move |tx| apply(tx, &done.held)));
