@@ -49,7 +49,7 @@ jobs:
         if: matrix.container == '1'
         run: |
           mkdir -p "$RUNNER_TEMP/container1178"
-          printf 'FROM node:26.15.1-bookworm-slim AS nodebin\nFROM python:3.13-slim\nCOPY --from=nodebin /usr/local/bin/node /usr/local/bin/node\nRUN node --version && pip install --no-cache-dir pytest==9.1.1\n' > "$RUNNER_TEMP/container1178/Dockerfile"
+          printf 'FROM node:26.15.1-bookworm-slim AS nodebin\nFROM python:3.13-slim\nCOPY --from=nodebin /usr/local/bin/node /usr/local/bin/node\nRUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && node --version && pip install --no-cache-dir pytest==9.1.1\n' > "$RUNNER_TEMP/container1178/Dockerfile"
           docker build -t review1178:local "$RUNNER_TEMP/container1178"
       - name: Exact candidate and dependencies
         run: |
