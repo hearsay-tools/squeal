@@ -89,6 +89,8 @@ impl Collection {
             estimates: Default::default(),
             logs: Default::default(),
         };
+        let mut groups = std::collections::BTreeMap::new();
+        let retry = |ev: &Evidence| a.rerun && ev.from == Some("store") && ev.end == "fail";
         let mut plans = Vec::new();
         let mut estimates = super::estimate::Estimates::default();
         for (index, mut r) in runners.into_iter().enumerate() {
@@ -115,6 +117,9 @@ impl Collection {
                 if !left && narrow && !named && !keep.contains(f) {
                     left = true;
                     scope.narrowed += 1
+                }
+                if !left && r.name == "node-test" {
+                    *groups.entry(group.clone()).or_insert(0usize) += 1;
                 }
                 selected.push((f.clone(), left, group));
             }
@@ -143,6 +148,7 @@ impl Collection {
                     super::parts::part(&r, &file, c.as_ref(), parts, &inv.changed, &mut out.refused)
                 };
                 let prior = part.or_else(|| r.stored(root, c.as_ref()?, true));
+                r.prepare_count += usize::from(!left && prior.as_ref().is_none_or(retry));
                 if !left && prior.is_none() && !r.container {
                     estimates.add(
                         &r,
@@ -174,16 +180,27 @@ impl Collection {
                 }
             }
         }
+        let n = groups.values().sum::<usize>();
+        if let Some(estimate) = out.estimates.get("node-test")
+            && estimate["known"] == 0
+            && estimate["files"] == n as i64
+        {
+            let names = groups
+                .iter()
+                .map(|(name, n)| format!("{name} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let files = super::report::plural(n, "test file");
+            eprintln!("squeal code: node:test: {files} to run ({names})");
+            eprintln!(
+                "squeal code: node:test: {files} to run here, up to {} at once; no stored duration, so the time is unknown",
+                squeal_json::to_string(&estimate["width"])
+            );
+        }
         for gap in &out.closures {
             super::report::closure_line(gap);
         }
-        let retry = |ev: &Evidence| a.rerun && ev.from == Some("store") && ev.end == "fail";
         for (mut r, work) in plans {
-            let count = work
-                .iter()
-                .filter(|(_, left, _, _, prior)| !left && prior.as_ref().is_none_or(retry))
-                .count();
-            let gate = Some((&inv.loaded.policy, count));
             for (file, left, group, loads, mut prior) in work {
                 if super::cancel::interrupted() {
                     return Err("interrupted".into());
@@ -196,23 +213,24 @@ impl Collection {
                 } else if !retry && let Some(ev) = prior.take() {
                     ev
                 } else {
-                    let answer = if r.prepare(&file.project, gate, &mut out.prepares) {
-                        let started = Instant::now();
-                        let answer = r.run(&file, true);
-                        if super::cancel::interrupted() {
-                            return Err("interrupted".into());
-                        }
-                        ms = started.elapsed().as_millis() as i64;
-                        out.logs.retain(root, r.name, &file.path, &answer);
-                        answer
-                    } else {
-                        if let Some(last) = out.prepares.last_mut() {
-                            let mut paths = strings(&last["notRun"]);
-                            paths.push(file.path.clone());
-                            set(last, "notRun", paths)
-                        }
-                        Evidence::unknown("not-prepared")
-                    };
+                    let answer =
+                        if r.prepare(&file.project, Some(&inv.loaded.policy), &mut out.prepares) {
+                            let started = Instant::now();
+                            let answer = r.run(&file, true);
+                            if super::cancel::interrupted() {
+                                return Err("interrupted".into());
+                            }
+                            ms = started.elapsed().as_millis() as i64;
+                            out.logs.retain(root, r.name, &file.path, &answer);
+                            answer
+                        } else {
+                            if let Some(last) = out.prepares.last_mut() {
+                                let mut paths = strings(&last["notRun"]);
+                                paths.push(file.path.clone());
+                                set(last, "notRun", paths)
+                            }
+                            Evidence::unknown("not-prepared")
+                        };
                     if let Some(previous) = prior {
                         rerun = Some(match answer.end {
                             "pass" => "passed",

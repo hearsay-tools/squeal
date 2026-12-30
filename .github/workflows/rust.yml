@@ -21,7 +21,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 22
+    timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +68,7 @@ jobs:
           echo "FMT_RC=$?"
           cargo test --locked -p squeal-cli --test cli -- code_gate:: proof:: ci:: --nocapture
           rc=$?; echo "SCOPED_RC=$rc"
-          if [ "$rc" = 0 ]; then
+          if [ -x target/debug/squeal ]; then
             PATH="$(dirname "$FLOOR_NODE"):$PATH" node --version
             PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli -- code_gate::cancel:: ci::endpoint:: --nocapture
             echo "FLOOR_RC=$?"
@@ -79,7 +79,7 @@ jobs:
           fi
           cargo test --locked -p squeal-ci --test ci -- ci::record:: ci::contracts::
           echo "CI_RC=$?"
-          cargo test --locked -p squeal-cli --lib exec_ssh::
+          cargo test --locked -p squeal-cli --bin squeal exec_ssh::
           echo "SSH_RC=$?"
           cargo check --locked --features squeal-daemon/dev-harness --all-targets
           echo "CHECK_RC=$?"
@@ -103,7 +103,7 @@ jobs:
               (root/'x.cjs').write_text('module.exports=()=>2')
               (root/'a.test.cjs').write_text("require('node:test')('two',()=>require('node:assert').equal(require('./x.cjs')(),2))")
               save(); samples={base:[],fix:[]}
-              for i in range(11):
+              for i in range(17):
                 for exe in ([base,fix] if i%2==0 else [fix,base]):
                   before=time.perf_counter();p=subprocess.run([exe,*args],cwd=root,env=env,capture_output=True,timeout=25)
                   ms=(time.perf_counter()-before)*1000

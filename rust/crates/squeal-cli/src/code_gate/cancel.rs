@@ -43,6 +43,7 @@ pub(super) fn interrupted() -> bool {
 }
 
 // Give a runner time to stop a nested process group before losing the host.
+pub(super) const FAST: Duration = Duration::from_millis(100);
 pub(super) const GRACE: Duration = Duration::from_secs(3);
 pub(super) fn wait<T>(
     mut p: Pending<T>,
@@ -56,9 +57,11 @@ pub(super) fn wait<T>(
         if interrupted() {
             if let Some(host) = running.take() {
                 let _delivery = host.cancel_with(p.id(), CancelCause::Stop, GRACE)?;
-                stop = Some(Instant::now() + GRACE);
+                stop = Some(Instant::now());
             }
-            if forced() || stop.is_none_or(|end| Instant::now() >= end) {
+            // Even a second interrupt must let the host receive the stop.
+            let grace = if forced() { FAST } else { GRACE };
+            if stop.is_none_or(|start| start.elapsed() >= grace) {
                 return Err(ClientError::Closed);
             }
         }

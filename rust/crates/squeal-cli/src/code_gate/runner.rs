@@ -33,6 +33,7 @@ pub struct Runner {
     pub target: Option<String>,
     vars: Vars,
     pub(super) prepare_budget: bool,
+    pub(super) prepare_count: usize,
     prepared: Option<bool>,
 }
 fn cli() -> Result<PathBuf, String> {
@@ -169,6 +170,7 @@ impl Runner {
             node,
             cli,
             prepare_budget: false,
+            prepare_count: 0,
             prepared: None,
             vars: vars.clone(),
             target: entry.and_then(|p| p["container"].as_str().map(str::to_owned)),

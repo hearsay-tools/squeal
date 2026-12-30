@@ -54,7 +54,8 @@ setInterval(() => require('fs').appendFileSync(process.env.HOME+'/'+file, 'x'), 
 setTimeout(() => process.exit(1), 7000);
 "#,
     );
-    if stage != "test" {
+    let test = stage.starts_with("test");
+    if !test {
         let seconds = if signal.is_some() || stage == "budget" {
             30
         } else {
@@ -66,7 +67,7 @@ setTimeout(() => process.exit(1), 7000);
     r.commit();
     r.put(
         "a.test.cjs",
-        if stage == "test" {
+        if test {
             "require('./writer.cjs');require('node:test')('a',()=>2)"
         } else {
             "require('node:test')('a',()=>2)"
@@ -79,8 +80,8 @@ setTimeout(() => process.exit(1), 7000);
     } else {
         cmd.args(["code", "--base", "HEAD"]);
     }
-    if stage == "budget" {
-        cmd.args(["--timeout", "2"]);
+    if stage == "budget" || test && signal.is_none() {
+        cmd.args(["--timeout", "4"]);
     }
     if json {
         cmd.arg("--json");
@@ -103,6 +104,13 @@ setTimeout(() => process.exit(1), 7000);
         && cli.try_wait().unwrap().is_none()
     {
         kill_process(Pid::from_child(&cli), sig).unwrap();
+        if stage == "test-twice" {
+            thread::sleep(Duration::from_millis(2));
+            if cli.try_wait().unwrap().is_none() {
+                sent = Instant::now();
+                kill_process(Pid::from_child(&cli), sig).unwrap();
+            }
+        }
         if stage == "twice" {
             while beat("term") == 0 && sent.elapsed() < Duration::from_secs(1) {
                 thread::sleep(Duration::from_millis(1));
@@ -122,14 +130,18 @@ setTimeout(() => process.exit(1), 7000);
     assert_eq!(at_exit, beats(), "writing after exit: {status:?} {err}");
     if stage == "prepare" {
         assert!(
-            err.contains("squeal code: node:test entry \"node\": prepare: node writer.cjs\n"),
+            err.starts_with(concat!(
+                "squeal code: node:test: 1 test file to run (tests 1)\n",
+                "squeal code: node:test: 1 test file to run here, up to 4 at once; no stored duration, so the time is unknown\n",
+                "squeal code: node:test entry \"node\": prepare: node writer.cjs\n",
+            )),
             "{err}"
         );
     }
     if let Some(sig) = signal {
         assert!(elapsed < Duration::from_secs(5), "{err}");
-        if stage == "twice" {
-            eprintln!("second INT to exit: {elapsed:?}");
+        if stage.ends_with("twice") {
+            eprintln!("{stage}: second INT to exit: {elapsed:?}");
             assert!(elapsed < Duration::from_millis(500));
         }
         assert!(out.is_empty(), "{out}");
@@ -141,6 +153,14 @@ setTimeout(() => process.exit(1), 7000);
         }
     } else {
         assert_eq!(status.code(), Some(3));
+        if test {
+            assert_eq!(
+                squeal_json::parse(&out).unwrap()["budget"]["timedOut"].as_bool(),
+                Some(true),
+                "{out}"
+            );
+            return;
+        }
         assert_eq!(
             squeal_json::parse(&out).unwrap()["runs"][0]["prepare"][0]["outcome"],
             "timed-out"
@@ -177,11 +197,17 @@ fn prepare_deadline() {
 #[test]
 fn signal_twice() {
     ending(Some(Signal::INT), false, "twice");
+    ending(Some(Signal::INT), false, "test-twice");
 }
 
 #[test]
 fn signal_during_proof_prepare() {
     ending(Some(Signal::TERM), false, "proof");
+}
+
+#[test]
+fn test_deadline() {
+    ending(None, true, "test");
 }
 
 #[test]

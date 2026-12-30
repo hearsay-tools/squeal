@@ -4,20 +4,20 @@ impl Runner {
     pub fn prepare(
         &mut self,
         project: &str,
-        gate: Option<(&squeal_json::Object, usize)>,
+        policy: Option<&squeal_json::Object>,
         reports: &mut Vec<Value>,
     ) -> bool {
         if let Some(ok) = self.prepared {
             return ok;
         }
-        let ok = self.prepare_once(project, gate, reports);
+        let ok = self.prepare_once(project, policy, reports);
         self.prepared = Some(ok);
         ok
     }
     fn prepare_once(
         &mut self,
         project: &str,
-        gate: Option<(&squeal_json::Object, usize)>,
+        policy: Option<&squeal_json::Object>,
         reports: &mut Vec<Value>,
     ) -> bool {
         if self.name != "node-test" || self.container {
@@ -27,8 +27,8 @@ impl Runner {
         let Some(current) = list(&self.policy["nodeTest"]).iter().find(|p| entry(p)) else {
             return false;
         };
-        let base = gate
-            .and_then(|(p, _)| p.get("nodeTest"))
+        let base = policy
+            .and_then(|p| p.get("nodeTest"))
             .unwrap_or(&self.policy["nodeTest"]);
         let declared = list(base)
             .iter()
@@ -49,7 +49,7 @@ impl Runner {
         let outcome = if declared.is_none() {
             "not-at-base"
         } else {
-            if gate.is_some() {
+            if policy.is_some() {
                 eprintln!(
                     "squeal code: node:test entry {}: prepare: {}",
                     squeal_json::to_string(&current["name"]),
@@ -62,7 +62,7 @@ impl Runner {
                 .args(&args[1..])
                 .current_dir(self.root.join(current["cwd"].as_str().unwrap_or(".")))
                 .stdin(std::process::Stdio::null())
-                .stdout(if gate.is_some() {
+                .stdout(if policy.is_some() {
                     std::process::Stdio::from(std::io::stderr())
                 } else {
                     std::process::Stdio::null()
@@ -83,9 +83,8 @@ impl Runner {
                 Err(_) => "failed",
             }
         };
-        if let Some((_, n)) = gate
-            && outcome == "timed-out"
-        {
+        if policy.is_some() && outcome == "timed-out" {
+            let n = self.prepare_count;
             self.prepare_budget = until == self.end;
             let limit = if self.prepare_budget {
                 format!("the budget (after {:.1} s)", start.elapsed().as_secs_f64())
