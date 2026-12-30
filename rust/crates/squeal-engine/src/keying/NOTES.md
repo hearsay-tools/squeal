@@ -172,7 +172,10 @@ clone, sort or match the text of each place.
   number is not an order: `rank` once after the last name, then `sort`.
 - `Selection` keeps the rules that select each git name. A changed `inputs`
   policy or a name that left git scope drops its part.
-- `Memo` keeps a file's key while its facts are equal.
+- `Memo` keeps a file's key while its facts are equal. The hashes of its inputs
+  are one table for each project, not a list for each file (032-1247): each kept
+  file was made or compared in the last whole pass, and a pass finds one hash for
+  a name. A first part reads the table and leaves it as it is.
 - `Graphs` keeps each test's import graph with its `Pack`: the graph is written
   as JSON and compressed once per graph. This holds also for a key that is made
   again in every pass (a glob, `.git`, a remote machine's selection), because
