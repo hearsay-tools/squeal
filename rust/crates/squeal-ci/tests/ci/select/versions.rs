@@ -132,7 +132,7 @@ fn a_beta_that_omitted_glob_listings_cannot_keep_vitest_passes() {
 }
 
 #[test]
-fn carry_leaves_out_only_the_projects_under_an_earlier_adapter_version() {
+fn carry_leaves_out_only_the_projects_with_incompatible_results() {
     let r = repo();
     // The plan of an earlier Squeal, which kept every file.
     fs::write(r.root.join("../plan.json"), r#"{"format":"squeal-select/1","to":{"commit":null},"exports":[],"full":false,"reasons":[],"shards":[],"projects":[

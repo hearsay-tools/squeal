@@ -156,7 +156,11 @@ pub(super) fn grow(
             .into_iter()
             .flatten(),
     );
-    add.extend(strings(&reads["directories"]).iter().map(|dir| listing(dir)));
+    add.extend(
+        strings(&reads["directories"])
+            .iter()
+            .map(|dir| listing(dir)),
+    );
     expand(root, &mut add, &strings(&reads["recursive"]))?;
     let loaded = strings(&f["loaded"])
         .into_iter()
