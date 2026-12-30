@@ -17,7 +17,7 @@ jobs:
         with:
           ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
           path: stable
-      - run: git fetch --no-tags --depth=1 origin 0797492ddea18f3aeff9f0cc060bb08184c81dec b6d2bb1990
+      - run: git fetch --no-tags --depth=1 origin 0797492ddea18f3aeff9f0cc060bb08184c81dec b6d2bb199029c7a9dbde773825ed080a7f121059
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
