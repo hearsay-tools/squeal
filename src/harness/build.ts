@@ -352,7 +352,7 @@ export async function buildDist(
 ): Promise<Metafile> {
   if (stableRust(version)) {
     const harness = basename(join(plugin.entriesDir, ".."));
-    return nativeDist(REPO_ROOT, outdir, version, harness, hookEntries(plugin));
+    return nativeDist(REPO_ROOT, outdir, version, harness, hookEntries(plugin), nodeFloor());
   }
   const { metafile } = await build({ ...bundleOptions(plugin, outdir, version), metafile: true });
   // Spec 025 D20 (row 025-57): every bundle is ASCII, so V8 keeps its source at one byte a
