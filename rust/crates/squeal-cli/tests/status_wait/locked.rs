@@ -29,7 +29,7 @@ with open(sys.argv[1], 'r+b') as f:
 /// A wait whose proof after `from` ms comes back to a locked `store`. The lock
 /// goes 225 ms later, `meanwhile` comes in between.
 fn wait(
-    r: &Repo,
+    (r, daemon): (&Repo, &Child),
     store: &str,
     from: u64,
     args: &[&str],
@@ -66,6 +66,8 @@ fn wait(
     fs::write(r.home.join("unlock"), "").unwrap();
     let locked = relay.calls().len();
     let (code, v, text) = finish(child);
+    // A stopped daemon would hold the calls that the relay waits for.
+    signal("-CONT", daemon.id());
     relay.drain();
     assert!(locker.wait().unwrap().success());
     let calls = relay.calls();
@@ -82,11 +84,10 @@ fn stalled(
     path: &str,
     change: impl FnOnce(&Repo),
 ) {
-    let (code, v, why, _) = wait(&r, store, from, &["--wait=2490", path], || {
+    let (code, v, why, _) = wait((&r, &daemon), store, from, &["--wait=2490", path], || {
         signal("-STOP", daemon.id());
         change(&r);
     });
-    signal("-CONT", daemon.id());
     r.stop();
     assert!(daemon.wait().unwrap().success());
     assert_eq!(code, Some(3), "{why}");
@@ -124,7 +125,7 @@ fn a_locked_lint_read_with_time_left_still_gives_the_pass() {
         return;
     };
     let (store, from) = LINT;
-    let (code, v, why, proofs) = wait(&r, store, from, &["--wait=4000", RUNS], || ());
+    let (code, v, why, proofs) = wait((&r, &daemon), store, from, &["--wait=4000", RUNS], || ());
     r.stop();
     assert!(daemon.wait().unwrap().success());
     assert_eq!(code, Some(0), "{why}");

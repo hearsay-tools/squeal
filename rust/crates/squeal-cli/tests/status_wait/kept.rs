@@ -125,14 +125,15 @@ fn a_last_proof_past_the_deadline_does_not_lose_the_proved_list() {
     proved_earlier(&sel, &why);
 }
 
-// The first call takes 500 ms, but 300 ms in the last look, which so ends with
-// too little time for another one.
+// The plain call takes 500 ms, but 300 ms in the last look, which so ends with
+// too little time for another one. The refresh is no faster than that.
 #[test]
 fn no_look_starts_with_less_time_than_the_fastest_one_took() {
     let r = reader("");
     let relay = Relay::new(&r, |s: &Seen| {
         if [STATUS, REFRESH].contains(&s.tag) {
-            sleep(ms(if s.pass < ms(WAIT - 800) { 500 } else { 300 }));
+            let early = s.tag == STATUS && s.pass < ms(WAIT - 800);
+            sleep(ms(if early { 500 } else { 300 }));
         }
         false
     });
