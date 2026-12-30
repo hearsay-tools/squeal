@@ -50,6 +50,17 @@ def package():
     x['binary'] = d['binarySha256']; x['archive'] = d['sha256']; save()
     return f"{x['version']} at {x['commit'][:10]}, {len(files)} payload files, stable {STABLE}"
 
+def links(w):
+    """boat can retire the home mount during worktree add. Only repair that exact prefix in this disposable clone."""
+    g = A / '.git/worktrees' / w.name
+    for p, label, target in [(w / '.git', 'gitdir: ', g), (g / 'gitdir', '', w / '.git')]:
+        if p.is_symlink():
+            raise RuntimeError('unexpected worktree symlink')
+        if p.read_text() == f'{label}/var/lib/ascii-lazy/retired{target}\n':
+            p.write_text(f'{label}{target}\n')
+        if p.read_text() != f'{label}{target}\n':
+            raise RuntimeError(f'{w.name}: unexpected Git worktree link')
+
 def clones():
     slow = ['nice', '-n', '15', 'taskset', '-c', opt.prep_cpu]
     git = lambda cwd, *a: run(cwd, *slow, 'git', '-c', 'gc.auto=0', '-c', 'pack.threads=1', *a)
@@ -57,6 +68,7 @@ def clones():
         'remote.origin.pushurl=file:///dev/null', '--config', 'push.default=nothing', 'https://github.com/hearsay-tools/squawk.git', A)
     git(A, 'checkout', '-q', '--detach', PIN)
     git(A, 'worktree', 'add', '-q', '--detach', B, PIN)
+    links(B)
     for w in (A, B):
         facts = [run(w, 'git', 'rev-parse', 'HEAD').strip(), run(w, 'git', 'remote', 'get-url', '--push', 'origin').strip(),
                  run(w, 'git', 'rev-parse', '--path-format=absolute', '--git-common-dir').strip(), sha(w / 'pnpm-lock.yaml'),
