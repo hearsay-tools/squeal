@@ -1,0 +1,46 @@
+name: Probe runner reports
+on:
+  push:
+    branches: ["probe/rows-wire-1221*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+jobs:
+  measure:
+    name: ${{ matrix.size }} ${{ matrix.code }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [head, stable]
+        size: [five, one]
+        n: [1]
+    env: { CODE: "${{ matrix.code }}", SIZE: "${{ matrix.size }}" }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { pattern: package-*, merge-multiple: true, run-id: 52776793082, github-token: "${{ github.token }}" }
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir /home/runner/pkg /home/runner/stable
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          if [ "$CODE" = stable ]; then rmdir /home/runner/pkg; mv /home/runner/stable /home/runner/pkg
+          else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
+          case $SIZE in
+            large) FILES=1000 python3 -uB bench/probe1221/run2.py "$CODE" /home/runner/pkg 240 "$RUNNER_TEMP/out" ;;
+            five|one) TREES=$([ $SIZE = one ] && echo 1 || echo 5) FILES=1000 python3 -uB bench/probe1221/run_wire.py "$CODE" /home/runner/pkg 240 "$RUNNER_TEMP/out"
+              ls -la /home/runner/w/wire; python3 -uB bench/probe1221/wire_count.py /home/runner/w/wire "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/out/count.txt" ;;
+            small) FILES=60 python3 -uB bench/probe1221/run2.py "$CODE" /home/runner/pkg 60 "$RUNNER_TEMP/out" ;;
+            rollback) FILES=160 TREES=3 python3 -uB bench/probe1221/rollback.py /home/runner/pkg /home/runner/stable "$RUNNER_TEMP/out" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.size }}-${{ matrix.code }}-${{ matrix.n }}", path: "${{ runner.temp }}/out", retention-days: 7 }
