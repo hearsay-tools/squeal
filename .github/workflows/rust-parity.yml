@@ -311,3 +311,55 @@ jobs:
           SQUEAL_BIN="$PWD/target/debug/squeal" \
             cargo test --locked -j 2 -p squeal-daemon --features dev-harness \
             --test hook_process -- --ignored --test-threads=1
+      # Isolated review-1176 proofs. Tests-only commit retains the rejected product.
+      - name: Review 1176 behavior reds on the rejected product
+        id: review1176-red
+        if: always()
+        continue-on-error: true
+        working-directory: rust
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP/1176-red-tmp"
+          mkdir -p "$TMPDIR"
+          git fetch origin e409828265fbe915b119f515047fbac28dd96f52
+          git worktree add --detach "$RUNNER_TEMP/1176-red" e409828265fbe915b119f515047fbac28dd96f52
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/1176-red/node_modules"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target"
+          cd "$RUNNER_TEMP/1176-red/rust"
+          red() {
+            local target=$1 test=$2 message=$3
+            set +e
+            cargo test --locked -j 2 -p squeal-daemon --features dev-harness "$target" -- "$test" --include-ignored --test-threads=1 > "$TMPDIR/$test.log" 2>&1
+            local code=$?
+            set -e
+            cat "$TMPDIR/$test.log"
+            test "$code" -eq 101
+            rg 'test result: FAILED\. 0 passed; 1 failed;' "$TMPDIR/$test.log"
+            rg -F "$message" "$TMPDIR/$test.log"
+          }
+          red --lib review1176_late_note_and_an_accepted_recovery 'duplicate recovery'
+          red --lib review1176_no_op_and_reader_batches_do_not_claim_the_next_edit 'no-op claimed later edit'
+          red '--test=hooks_and_settlement' review1176_optional_cache_race 'optional cache rejected delivery'
+      - name: Review 1176 own regressions and complete settlement targets
+        id: review1176-own
+        if: always()
+        continue-on-error: true
+        working-directory: rust
+        timeout-minutes: 18
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP/1176-green-tmp"
+          mkdir -p "$TMPDIR"
+          cargo fmt --all -- --check
+          cargo test --locked -j 2 -p squeal-daemon --features dev-harness --lib -- review1176_ service::driver::fast::live::readers:: service::driver::boundary::late hook_read::quiet:: --include-ignored --test-threads=1
+          cargo test --locked -j 2 -p squeal-daemon --features dev-harness --test hooks_and_settlement --test store_and_engine -- --test-threads=1
+          PATH="${SQUEAL_NODE%/*}:$PATH" pnpm --dir .. exec vitest run test/harness/work-per-call.test.ts
+      - name: Require review 1176 behavior proofs
+        if: always()
+        env:
+          RED: ${{ steps.review1176-red.outcome }}
+          OWN: ${{ steps.review1176-own.outcome }}
+        run: test "$RED" = success && test "$OWN" = success
