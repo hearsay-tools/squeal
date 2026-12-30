@@ -12,8 +12,8 @@ pub(crate) struct Epoch {
     pub(crate) shared: Arc<crate::inventory::replay::History>,
     pub(crate) verified: HashSet<Arc<str>>,
     /// Which commit of `images` this is.
-    commit: u64,
-    images: Arc<Images>,
+    pub(super) commit: u64,
+    pub(super) images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Arc<Cached>>,
     /// The finished read of an epoch before this one, with only writes to
@@ -593,7 +593,7 @@ impl Epoch {
         Ok((states, keys))
     }
 
-    /// Holds a worktree's decoded checks.
+    /// Holds a worktree's decoded checks, or decodes them.
     pub(crate) fn warm(&self) -> bool {
         self.images.warm()
     }
@@ -693,7 +693,7 @@ impl Base {
         Self::load(tx, pin.key(), Some(&seed))
     }
 
-    fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
+    pub fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
         let wt = &key.identity().worktree_id;
         let records = records::load(tx, key, seed)?;
         let mut witnesses = vec![];
