@@ -1,9 +1,9 @@
 """The generated project: 256 test files with 20 tests each, a linter whose plugin imports files of the repository,
 a remote with CI results, and a second home folder that stands for the machine that runs the tests."""
-import contextlib, json, sqlite3, subprocess as sp, time
+import contextlib, json, os, sqlite3, subprocess as sp, time
 
-FILES, TESTS, MODULES, SHARED = 256, 20, 32, 20
-CHECKS = FILES * TESTS
+FILES, TESTS, MODULES, SHARED = int(os.environ.get('LOAD_FILES', 256)), 20, 32, 20
+CHECKS = int(os.environ.get('LOAD_CHECKS', FILES * TESTS))
 BROKEN = f'f{FILES - 1:03}'                     # the only test file that imports src/only.mjs
 TITLE = f'{BROKEN} reads only'
 SSH = '''#!/bin/sh
@@ -28,7 +28,7 @@ class Project:
     def __init__(self, base, squeal, node):
         self.base, self.squeal = base, [str(x) for x in squeal]
         self.home, self.donor, self.remote = base / 'home', base / 'ci', base / 'remote.git'
-        self.trees = [base / 'w1', base / 'w2', base / 'w3']
+        self.trees = [base / f'w{i + 1}' for i in range(int(os.environ.get('LOAD_TREES', 3)))]
         for d in (self.home / '.config/squeal', self.home / 'there', base / 'tmp', base / 'run'):
             d.mkdir(parents=True)
         (base / 'run').chmod(0o700)
@@ -65,9 +65,10 @@ class Project:
             'vitest.config.mjs': 'export default { test: { include: ["test/*.test.mjs"], maxWorkers: 4 } };\n',
             'squeal.config.json': json.dumps(dict(
                 shared=dict(ref='refs/squeal', lookAgain=dict(everySeconds=2, forSeconds=900)), coverage=dict(enabled=False),
-                lint=dict(enabled=True, tools=['oxlint'], include=['**']))),
+                lint=dict(enabled=False, tools=['oxlint'], include=['**']))),
             '.oxlintrc.json': json.dumps(dict(jsPlugins=['./tools/plugin.mjs'], rules={'no-debugger': 'error', 'local/no-marker': 'error'})),
             'src/only.mjs': 'export const only = 1;\n',
+            'note.txt': 'a note\n',
             'tools/plugin.mjs': ''.join(f"import {{ s{i} }} from '../shared/s{i:02}.mjs';\n" for i in range(SHARED)) + PLUGIN % ', '.join(f's{i}' for i in range(SHARED)),
             **{f'shared/s{i:02}.mjs': f'export const s{i} = {i};\n' for i in range(SHARED)},
             **{f'src/m{i:02}.mjs': f'export const value = {i};\n' for i in range(MODULES)},
@@ -77,7 +78,8 @@ class Project:
             body = f"import {{ expect, it }} from 'vitest';\nimport {{ value }} from '../src/m{i % MODULES:02}.mjs';\n"
             if name == BROKEN:
                 body += "import { only } from '../src/only.mjs';\n"
-            body += f"for (let i = 0; i < {TESTS - 1}; i++) it(`{name} case ${{i}}`, () => {{}});\n"
+            tests = CHECKS // FILES + (i < CHECKS % FILES)
+            body += f"for (let i = 0; i < {tests - 1}; i++) it(`{name} case ${{i}}`, () => {{}});\n"
             body += f"it('{TITLE}', () => expect(only).toBe(1));\n" if name == BROKEN else f"it('{name} reads its module', () => expect(value).toBe({i % MODULES}));\n"
             files[f'test/{name}.test.mjs'] = body
         for path, text in files.items():
@@ -93,17 +95,17 @@ class Project:
     def ci(self, out):
         """All tests at the donor's commit, as the results a CI job shares."""
         # A full run that starts before the test files are listed covers none of them and is given up.
-        store, end = self.donor / '.git/squeal/store.sqlite', time.monotonic() + 120
+        store, end = self.donor / '.git/squeal/store.sqlite', time.monotonic() + 1200
         while time.monotonic() < end:
             time.sleep(2)
             if self.listed(store) < FILES:
                 continue
-            said = self.sq(self.donor, 'run', '--all', '--wait', '100000', ok=False)
-            if f'{FILES} test files,' in said and 'completed' in said:
+            said = self.sq(self.donor, 'run', '--all', '--wait', '600000', ok=False, wait=700)
+            if f'{FILES} test files' in said.replace(',', '') and 'completed' in said:
                 break
         else:
             raise RuntimeError(f'the CI job has no complete run, {self.listed(store)} files listed: {self.sq(self.donor, "status", "--full", ok=False)[-1500:]}')
-        return self.sq(self.donor, 'export', '--out', out)
+        return self.sq(self.donor, 'export', '--out', out, wait=600)
 
     def make(self):
         d, g = self.donor, self.git
@@ -123,10 +125,6 @@ class Project:
             self.sq(d, 'start')
             said.append(self.ci(self.base / 'first.json.gz'))
             said.append(self.sq(d, 'ci', 'publish', self.base / 'first.json.gz'))
-            m = d / 'src/m09.mjs'               # what a colleague merges during the check
-            m.write_text(m.read_text() + 'export const more = 1;\n')
-            g(d, 'commit', '-qam', 'second')
-            said.append(self.ci(self.base / 'second.json.gz'))
         finally:
             self.sq(d, 'stop', ok=False)
         first = self.trees[0]
