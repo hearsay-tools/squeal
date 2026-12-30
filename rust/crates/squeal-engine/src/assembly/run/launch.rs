@@ -255,6 +255,7 @@ impl WorktreeEngine {
             launch: None,
             barred: HashSet::new(),
             env: HashMap::new(),
+            rewrites: HashMap::new(),
             bar_all: false,
             overtaken: false,
             left_place: false,
