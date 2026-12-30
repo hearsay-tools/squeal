@@ -145,6 +145,10 @@ class Check(run.Check):
             s.update(rows=tables.total(), tables=dict(tables.most_common(6)), log_bytes=sum(x[3] for x in mine) * recorder.PAGE, unseen=sum(x[4] for x in mine), cpu=cpu,
                      git=sum(v for k, v in starts.get('child', {}).items() if k.startswith('git')), children=sum(starts.get('child', {}).values()),
                      transactions=len(mine), listings=sum(x[2]['test_file_keys'] >= FILES // 2 for x in mine), longest_lock=round(max(held, default=0)), locked=round(sum(held)))
+            for i, x in enumerate(mine):        # a whole worktree went: what came before and after it
+                if x[2]['known_states'] > FILES * 4:
+                    for y in mine[max(0, i - 12):i + 8]:
+                        print('WHOLE', self.label, s['name'], round((y[0] - before[0]) / 1e9 - s.get('waited', 0), 2), dict(y[2]))
             if s['name'] == 'nothing':
                 idle = cpu.get('daemon', 0) / seconds
             if s['name'] in ('note', 'source'):
