@@ -13,8 +13,8 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   together:
-    name: ${{ matrix.job.name }} ${{ inputs.image }}
-    runs-on: ${{ inputs.image }}
+    name: ${{ matrix.job.name }}
+    runs-on: ${{ matrix.job.image || inputs.image }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -60,12 +60,12 @@ jobs:
                   if m.get("executable") and m["target"]["name"] == "cli": print(m["executable"])')
           mkdir -p target/tmp; cd crates/squeal-cli; set +e
           bad=0
-          for i in $(seq 1 '${{ inputs.rounds }}'); do
-            for t in ${{ inputs.tests }}; do
+          for i in $(seq 1 '${{ matrix.job.rounds || inputs.rounds }}'); do
+            for t in ${{ matrix.job.tests || inputs.tests }}; do
               s=$(date +%s); "$bin" --exact "$t" --include-ignored --nocapture > "$RUNNER_TEMP/o" 2>&1; c=$?
               echo "ROUND $i $t exit=$c $(( $(date +%s) - s ))s"
               grep -q "1 passed\|1 failed" "$RUNNER_TEMP/o" || { echo NOTRUN; tail -5 "$RUNNER_TEMP/o"; }
               [ $c = 0 ] || { bad=$((bad+1)); cat "$RUNNER_TEMP/o"; }
             done
           done
-          echo "BAD $bad of ${{ inputs.rounds }}"
+          echo "BAD $bad "
