@@ -5,8 +5,10 @@ mod other;
 mod project;
 mod report;
 mod selection;
+mod setup;
 mod state;
 pub use selection::*;
+pub use setup::Setups;
 pub use state::*;
 
 use crate::{
@@ -474,6 +476,7 @@ impl Outcomes {
             revision: ledger.number(),
             at,
             end: reply.end,
+            setups: Setups::of(&reply, &files, ledger, &self.roots),
             failure: reply.failure,
             files,
         }))

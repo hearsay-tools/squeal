@@ -41,6 +41,7 @@ pub(super) fn recorded<'a>(
 fn digest(key: &str, states: &[State]) -> String {
     let rows = states.iter().map(|s| {
         let (kind, name) = match &s.check {
+            Check::Setup => unreachable!("setup in file results"),
             Check::File => ("file", None),
             Check::Test(name) => ("test", Some(name.to_string_lossy())),
         };

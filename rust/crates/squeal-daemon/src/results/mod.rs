@@ -54,6 +54,7 @@ pub struct Captured {
     end: End,
     selection: String,
     changes: Vec<Change>,
+    setups: squeal_engine::outcomes::Setups,
     /// One for each change. None in a batch made without an engine, whose new
     /// failures nobody looks at again.
     asked: Vec<Asked>,
@@ -72,7 +73,11 @@ impl Captured {
     }
 
     pub(crate) fn touched(&self) -> Vec<TestFileRef> {
-        self.changes.iter().map(|c| c.file.clone()).collect()
+        self.changes
+            .iter()
+            .map(|c| c.file.clone())
+            .chain(self.setups.failed.iter().map(|(f, _)| f.clone()))
+            .collect()
     }
 }
 
@@ -174,6 +179,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             end: b.end,
             selection: to_string(&Value::Array(selection)),
             changes,
+            setups: b.setups.clone(),
             asked: vec![],
             not_run: None,
             unresolved: vec![],
@@ -226,6 +232,7 @@ pub(crate) fn apply_with_looks(
         }
         writer.replace(tx, batch, change, &mut notes)?;
     }
+    writer.setups(tx, batch, &mut notes)?;
     failures.save(tx)?;
     metadata::failed_load(tx, batch)?;
     remote::record(tx, batch)?;

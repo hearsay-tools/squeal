@@ -175,6 +175,7 @@ pub(in crate::assembly) fn took(states: &[outcomes::State]) -> Option<u64> {
         if let Some(ms) = state.duration_ms {
             measured = true;
             match state.check {
+                Check::Setup => unreachable!("setup in file results"),
                 Check::File => file = file.max(ms),
                 Check::Test(_) => cases += ms,
             }

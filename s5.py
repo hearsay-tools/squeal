@@ -33,12 +33,12 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
    if mode in ('smoke','notes'):
     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
     write('a.test.cjs',"require('node:test')('one',()=>{require('node:assert/strict').equal(1,"+('2' if mode=='smoke' else '1')+")});\n")
-   if mode in ['root','projects','shared']:
+   if mode in ['root','projects','shared','stop']:
     (root/'node_modules').symlink_to(Path('stable/node_modules').resolve())
     write('package.json',json.dumps({'name':'probe','private':True,'devDependencies':{'vitest':json.loads(Path('stable/node_modules/vitest/package.json').read_text())['version']}}))
     write('a.test.mjs',"import {it} from 'vitest';it('one',()=>{})")
     settings={'globalSetup':['./setup.mjs']}
-    if mode!='root':
+    if mode not in ('root','stop'):
      settings={'projects':[{'test':{'name':name,'include':['a.test.mjs' if name=='b' or mode=='shared' else 'none.test.mjs'],'globalSetup':['./setup.mjs']}} for name in ['a','b']]}
     write('vitest.config.mjs','export default '+json.dumps({'test':settings}))
     write('setup.mjs',"import {appendFileSync,existsSync} from 'node:fs';export default function(){appendFileSync(%s,'1');if(!existsSync(%s))throw new Error('setup-A-failed')}"%(json.dumps(str(base/'count')),json.dumps(str(base/'ok'))))
@@ -79,11 +79,15 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
      assert start.returncode==0 and result.returncode==1 and snap['available'] and len(snap['knownFailures'])==1
      print('SMOKE_EXECUTED',side)
     else:
-     call('status','--notes');stores();time.sleep(.8);failure=hook('PostToolBatch','post-tool-batch');hook('Stop','stop')
-     if mode in ('root','projects','shared'):
+     call('status','--notes');stores();time.sleep(.8)
+     if mode=='stop':
+      failure=hook('Stop','stop');hook('PostToolBatch','post-tool-batch')
+     else:
+      failure=hook('PostToolBatch','post-tool-batch');hook('Stop','stop')
+     if mode in ('root','projects','shared','stop'):
       call('run','--all','--wait','12000');time.sleep(.8);repeat=hook('PostToolBatch','post-tool-batch');stores()
       if mode=='root': call('stop');call('start');time.sleep(.9);call('status','--notes')
-      (base/'ok').touch();call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']));time.sleep(1.5);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')
-      print('SETUP_PARITY',mode,side,'FAIL' in failure,'FAIL' not in repeat,'PASS' in recovery,summary.count("'setup'"))
+      (base/'ok').touch();call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']));time.sleep(3);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')
+      hook('Stop','stop');print('SETUP_PARITY',mode,side,'FAIL' in failure,'FAIL' not in repeat,'PASS' in recovery,summary.count("'setup'"))
      hook('SessionEnd','session-end')
    finally: call('stop')

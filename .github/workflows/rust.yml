@@ -197,15 +197,27 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        case: [jest]
+        node: ["22.19.0", "26.15.1"]
     if: github.ref == 'refs/heads/probe/s5-6524.180'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - run: rustup toolchain install && rustc --version
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - uses: actions/checkout@v4
         with:
           ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
@@ -213,12 +225,10 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.15.1"
+          node-version: ${{ matrix.node }}
       - name: Build stable from the exact tag source
         working-directory: stable
         run: pnpm install --frozen-lockfile && pnpm run build
-      - if: matrix.case == 'jest'
-        run: pnpm --dir stable/test/fixtures/jest/jest-30 install --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: Fetch and verify the published beta
         shell: bash
         run: |
@@ -226,15 +236,29 @@ jobs:
           gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
           echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
-      - name: Paired smoke and interface observations
+      - run: pnpm install --frozen-lockfile
+      - name: Test setup and pair with stable
         shell: bash
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP/s5-tmp"
-          python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "${{ matrix.case }}"
+          node --version
+          cd rust
+          cargo test --locked -p squeal-cli --test cli -- run::rests::setup:: --ignored --nocapture
           code=$?
-          echo "PROBE_EXIT=$code"
+          echo "CLI_EXIT=$code"
+          cargo build --locked -p squeal-cli || exit 2
+          ls -l "$RUNNER_TEMP/s5-beta/bin/"
+          cp target/debug/squeal "$RUNNER_TEMP/s5-beta/bin/squeal" || exit 2
+          cd ..
+          for mode in root projects shared stop; do
+            python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "$mode"
+            result=$?
+            echo "PROBE_EXIT=$result"
+            if [ "$result" != 0 ]; then code=1; fi
+          done
           exit "$code"
+
   setup-test:
     if: github.ref == 'refs/heads/probe/s5-6524.180'
     runs-on: ubuntu-24.04
@@ -255,16 +279,15 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.15.1"
-      - run: pnpm install --frozen-lockfile
       - working-directory: rust
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo test --locked -p squeal-cli --test cli -- run::rests::setup:: --ignored --nocapture
-          code=$?
-          echo "RED_EXIT=$code"
+          code=0
+          cargo fmt --check || code=1
+          cargo check --locked --features squeal-daemon/dev-harness --all-targets || exit 3
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || code=1
+          cargo test --locked -p squeal-engine --test outcomes || code=1
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- results:: stop_facts:: || code=1
+          echo "CHECK_EXIT=$code"
           exit "$code"

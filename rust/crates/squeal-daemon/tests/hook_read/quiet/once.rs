@@ -84,6 +84,7 @@ impl Store {
             }
             let case = match &s.check {
                 Check::Test(name) => name.to_string(),
+                Check::Setup => unreachable!("setup in file results"),
                 Check::File => String::new(),
             };
             let print = s.fingerprint.as_ref().map(JsString::to_string);
