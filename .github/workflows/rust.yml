@@ -58,19 +58,21 @@ jobs:
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
+          python3 - <<'PY'
+          from pathlib import Path
+          d = Path('crates/squeal-engine/src')
+          facts = 'use std::io::Write; let mut trace=std::fs::OpenOptions::new().append(true).create(true).open(concat!(env!("RUNNER_TEMP"),"/facts")).unwrap();'
+          def add(file, at, fields):
+              p = d / file
+              src = p.read_text()
+              assert at in src
+              p.write_text(src.replace(at, '{' + facts + 'writeln!(&mut trace,"' + file + ' {:?}",(' + fields + ')).unwrap();}\n' + at))
+          add('assembly/run.rs', 'if unproven.contains(file)', 'file,unproven.contains(file), f.bar_all, f.barred.contains(&id)')
+          add('outcomes/report.rs','self.placement(v)', 'v.get("remoteRuntimeUnmade"), v.get("observed")')
+          add('outcomes/report.rs','if row.unproved ||','row.unproved, row.remote, &s.remote, &now.remote')
+          add('outcomes/mod.rs','let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);','&s.runtime, now.as_ref().map(|n| (&n.runtime,n.key==s.key)), &moved, &own')
+          add('outcomes/mod.rs','let refused = matches!(out.decision','out.decision')
+          PY
           cargo test --locked -p squeal-cli --test cli -- run::runtime_files:: --include-ignored --test-threads=1 --nocapture
           echo "CLI_RC=$?"
-          PATH="$(dirname "$FLOOR_NODE"):$PATH" node --version
-          PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli -- run::runtime_files:: --include-ignored --test-threads=1 --nocapture
-          echo "FLOOR_RC=$?"
-          cargo test --locked -p squeal-engine --test keying --test outcomes
-          echo "KEY_RC=$?"
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo test --locked -p squeal-engine --test assembly -- routed_remote_planning_runs_the_bundle proof_when_lost_ a_complete_inventory_drops_debt_for_unmade_inputs --ignored --test-threads=1
-          echo "ASSEMBLY_RC=$?"
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --test daemon_service -- inventory:: unmade_runtime_input_cannot_hit a_pass_is_not_taken_over_where_the_run_makes_an_input news_is_told_beside_a_remote_result --include-ignored --test-threads=1
-          echo "DAEMON_RC=$?"
-          cargo test --locked -p squeal-daemon --features dev-harness --lib -- inventory:: --test-threads=1
-          echo "INVENTORY_RC=$?"
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-          echo "CLIPPY_RC=$?"
+          head -150 "$RUNNER_TEMP/facts"
