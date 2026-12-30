@@ -200,14 +200,14 @@ impl WorktreeEngine {
         for w in self.why_not_names() {
             note(true, &format!("can_name_readers: {w}"));
         }
-        eprintln!(
+        (self.reg.log_host)(&format!(
             "PROBE subset state {:?} revision {:?} changes {} touched {} affected {} REFUSED {no:?}",
             self.state,
             stage.number(),
             stage.changes().len(),
             stage.touched().len(),
             impact.affected.len()
-        );
+        ));
         if !batch.environment_confirmed
             || !self.can_name_readers()
             || !self.hosts.iter().all(Host::healthy)
@@ -250,7 +250,7 @@ impl WorktreeEngine {
                 files.insert(self.inventory.file(&self.ledger, id));
             }
             if files.len() > limit {
-                eprintln!(
+                (self.reg.log_host)(&format!(
                     "PROBE limit: more than {limit} files, {} by the edit, at {key_note}",
                     impact.affected.len(),
                     key_note = format!(
@@ -262,7 +262,7 @@ impl WorktreeEngine {
                         self.inventory.gap(id).is_some(),
                         lazy.all_inputs(key)
                     )
-                );
+                ));
                 return None;
             }
         }
@@ -274,10 +274,10 @@ impl WorktreeEngine {
                 Ok(true)
             )
         {
-            eprintln!("PROBE installs or shared inputs do not stand");
+            (self.reg.log_host)(&format!("PROBE installs or shared inputs do not stand"));
             return None;
         }
-        eprintln!("PROBE narrow {} files", files.len());
+        (self.reg.log_host)(&format!("PROBE narrow {} files", files.len()));
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_unstable_by(|a, b| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
         Some(files)
@@ -426,7 +426,7 @@ impl WorktreeEngine {
                 || self.ledger.head() != Some(pass.pass.revision().head())
                 || pass.force_withdrawal)
         {
-            eprintln!("PROBE forced: quiet, moved {moved} hinted {hinted}");
+            (self.reg.log_host)(&format!("PROBE forced: quiet, moved {moved} hinted {hinted}"));
             pass.force_withdrawal = true;
             self.state = State::Dirty;
         }
@@ -484,7 +484,7 @@ impl WorktreeEngine {
     // so only a complete JS inventory is eligible for this shortcut.
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
-        eprintln!(
+        (self.reg.log_host)(&format!(
             "PROBE look state {:?} number {:?} touched {} index fresh {:?} settings moved {} names refused {:?} forced {}",
             self.state,
             check.pass.revision().number(),
@@ -493,7 +493,7 @@ impl WorktreeEngine {
             self.settings_moved(),
             self.why_not_names(),
             check.force_withdrawal
-        );
+        ));
         if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
             && self.can_name_readers()
             && self
@@ -505,7 +505,7 @@ impl WorktreeEngine {
             // `pending_withdrawal` compares the packages, later than here and
             // for each file.
             check.environment_confirmed = !self.settings_moved() && self.check_project_nodes();
-            eprintln!("PROBE look confirmed {}", check.environment_confirmed);
+            (self.reg.log_host)(&format!("PROBE look confirmed {}", check.environment_confirmed));
         }
         Ok(check)
     }
@@ -596,10 +596,10 @@ impl WorktreeEngine {
         let appeared = self.absent_input_appeared(&pass)?;
         let force_withdrawal = pass.unseen().iter().any(unproven) || appeared;
         if force_withdrawal {
-            eprintln!(
+            (self.reg.log_host)(&format!(
                 "PROBE forced: unseen unproven {} appeared {appeared}",
                 pass.unseen().iter().any(unproven)
-            );
+            ));
         }
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),

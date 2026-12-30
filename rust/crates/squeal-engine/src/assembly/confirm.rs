@@ -223,7 +223,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn withdraw_producers(&mut self) {
-        eprintln!("PROBE forced: withdraw_producers");
+        (self.reg.log_host)(&format!("PROBE forced: withdraw_producers"));
         self.withdraw_next = true;
         self.invalidate_installs();
         self.reconcile();
@@ -247,7 +247,7 @@ impl WorktreeEngine {
             match self.producers_current(None)? {
                 None => return Ok(true),
                 Some(false) => {
-                    eprintln!("PROBE forced: watch_check producers");
+                    (self.reg.log_host)(&format!("PROBE forced: watch_check producers"));
                     self.withdraw_next = true;
                     self.invalidate_hosts();
                 }
