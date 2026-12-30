@@ -1,0 +1,72 @@
+name: First pass review 1218
+on:
+  push:
+    branches: [probe/review-1218-7c35]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      HEAD_SHA: 59d25bb1bfe06b86634549abee8c4237ce84493e
+      BASE_SHA: d586f9388de660b85e16a24ea261fe8653981b37
+      CASES: a,edit,pull,c,groups
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+      - run: |
+          cp review1218.py "$RUNNER_TEMP/"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git switch --detach "$HEAD_SHA"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git fetch --depth=1 origin refs/tags/v0.1.812
+          test "$(git rev-parse FETCH_HEAD^{commit})" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          git archive FETCH_HEAD plugins/claude-code | tar -C "$RUNNER_TEMP" -xf -
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: review-1218-7c35-v1
+      - run: |
+          pnpm install --frozen-lockfile
+          ln -s "$PWD/node_modules" "$TMPDIR/node_modules"
+          (cd rust && rustup toolchain install && rustc -V)
+          if [[ $CASES = *pull* || $CASES = *edit* || $CASES = *a,* ]]; then
+            git switch --detach "$BASE_SHA"
+            (cd rust && cargo build --locked -p squeal-cli)
+            cp rust/target/debug/squeal "$TMPDIR/base"
+          fi
+          git switch --detach "$HEAD_SHA"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          (cd rust && cargo build --locked -p squeal-cli)
+          cp rust/target/debug/squeal "$TMPDIR/head"
+          git diff --exit-code --stat
+      - name: Independent restart checks
+        run: python3 -u "$TMPDIR/review1218.py"
+      - name: Focused checks
+        if: contains(env.CASES, 'groups')
+        working-directory: rust
+        run: |
+          DEV=$(command -v node)
+          for node in "$FLOOR" "$DEV"; do
+            export SQUEAL_NODE=$node SQUEAL_PEER_NODE=$DEV PATH="$(dirname "$node"):$PATH"
+            if [[ "$node" == "$DEV" ]]; then export SQUEAL_PEER_NODE=$FLOOR; fi
+            node -v
+            cargo test --locked -p squeal-code-pass
+            cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::analysis:: -- --include-ignored --test-threads=1
+          done
+          git diff --exit-code --stat
