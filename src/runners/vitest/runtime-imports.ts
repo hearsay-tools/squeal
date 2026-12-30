@@ -21,6 +21,8 @@ type Fetcher = (
 
 /** An import that found no file, or one that another file can take over. */
 interface Looked {
+  /** 032-1196. The graph names it too, so it is not computed-only. */
+  readonly generated?: boolean;
   /** Every path that would have resolved it or would now, or the one file that is there and did not load. */
   readonly paths: readonly AbsolutePath[];
   /** Of `paths`, those that were not there. */
@@ -34,6 +36,7 @@ interface Asked {
   readonly paths: Iterable<AbsolutePath>;
   readonly missed: ReadonlySet<AbsolutePath>;
   readonly loaded: boolean;
+  readonly generated?: boolean;
   readonly above: ReadonlySet<AbsolutePath>;
 }
 
@@ -46,6 +49,7 @@ export interface ImportReads {
   readonly modules: Set<AbsolutePath>;
   /** Reads with evidence independent of the late module walk. */
   readonly other: Set<AbsolutePath>;
+  readonly generated?: Set<AbsolutePath>;
 }
 
 /**
@@ -61,15 +65,19 @@ export class RuntimeImports {
   readonly #ours = new WeakSet<Fetcher>();
   readonly #computed = new ComputedImports();
   #looked: Looked[] = [];
+  /** No proof if two fetches disagreed, even if the last one matches disk. */
+  readonly sources = new Map<AbsolutePath, string | undefined>();
 
   constructor(
     private readonly paths: WorktreePaths,
     private readonly outside: OutsideImports,
+    private readonly source?: (env: DevEnvironment, id: string) => string | undefined,
   ) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
   attach(vitest: Vitest): void {
     this.#looked = [];
+    this.sources.clear();
     this.#computed.clear();
     for (const project of vitest.projects) {
       const owner = project as TestProject & { _fetcher?: Fetcher };
@@ -101,8 +109,22 @@ export class RuntimeImports {
       // None for an external module, which Node loads where the recorder sees it, nor for one
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
-        if (!this.#computed.note(served.id, importer, environment)) return served;
+        const computed = this.#computed.note(served.id, importer, environment);
         const file = fileOfUrl(served.id);
+        if (file && this.paths.isProjectFile(file)) {
+          const hash = this.source?.(environment, served.id);
+          const same = !this.sources.has(file) || this.sources.get(file) === hash;
+          this.sources.set(file, same ? hash : undefined);
+          if (hash && !computed)
+            this.#looked.push({
+              paths: [file],
+              missed: new Set(),
+              importer,
+              environment,
+              generated: true,
+            });
+        }
+        if (!computed) return served;
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );
@@ -138,7 +160,8 @@ export class RuntimeImports {
    */
   take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
     const asked: Asked[] = [
-      ...this.#looked.map(({ paths, missed, importer, environment }) => ({
+      ...this.#looked.map(({ paths, missed, importer, environment, generated }) => ({
+        generated: !!generated,
         paths,
         missed,
         loaded: false,
@@ -156,7 +179,7 @@ export class RuntimeImports {
     return (completed) => {
       const reads = new Map<AbsolutePath, ImportReads>();
       const files = completed.map((file) => this.paths.toAbsolute(file.path));
-      for (const { paths, missed, loaded, above } of asked) {
+      for (const { paths, missed, loaded, above, generated } of asked) {
         const reaching = files.filter((file) => above.has(file));
         for (const file of reaching.length > 0 ? reaching : files) {
           const read = reads.get(file) ?? {
@@ -164,11 +187,13 @@ export class RuntimeImports {
             missed: new Set(),
             modules: new Set(),
             other: new Set(),
+            generated: new Set(),
           };
           reads.set(file, read);
           for (const path of paths) {
             (missed.has(path) ? read.missed : read.paths).add(path);
-            if (loaded) read.modules.add(path);
+            if (generated) read.generated?.add(path);
+            else if (loaded) read.modules.add(path);
             else read.other.add(path);
           }
         }

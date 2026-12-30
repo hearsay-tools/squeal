@@ -75,3 +75,62 @@ fn a_later_edit_or_a_different_load_restored_before_settlement_is_not_proof() {
         e.shutdown().unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_fresh_timestamp_every_run_reports_without_a_current_result() {
+    for pool in ["forks", "vmThreads"] {
+        let t = Scratch::new(pool);
+        let body = format!(
+            "const p='./gen/built.mjs';fs.writeFileSync(p,'export default 1 //'+process.hrtime.bigint());{LOAD}if(n!==1)throw Error('wrong');"
+        );
+        fixture(&t, "gen/\n", &body);
+        t.write(
+            "vitest.config.mjs",
+            &format!("export default {{test:{{cache:false,pool:'{pool}'}}}};"),
+        );
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        for (i, want) in [1, 2, 1].into_iter().enumerate() {
+            if i > 0 {
+                spec(
+                    &t,
+                    "a.test.mjs",
+                    &body.replace("n!==1", &format!("n!=={want}")),
+                );
+                e.reconcile();
+            }
+            for run in 1..=4 {
+                let batch = result(&mut e, 0);
+                let file = &batch.files[0];
+                assert_ne!(file.decision, Decision::Accepted);
+                if e.status().files[0].phase == Some(Phase::Unknown) {
+                    assert_eq!(file.decision, Decision::Seen, "{pool}: {file:?}");
+                    assert_eq!(file.transitions.len(), usize::from(i > 0));
+                    assert_eq!(file.failures.len(), usize::from(i == 1));
+                    break;
+                }
+                assert!(run < 4, "{pool} did not rest");
+            }
+        }
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn named_dynamic_import() {
+    for pool in ["forks", "vmThreads"] {
+        let t = Scratch::new(pool);
+        let body = format!(
+            "const p='./gen/built.mjs';{WRITE}const n=(await import('./gen/built.mjs')).default;if(n!==1)throw Error('wrong');"
+        );
+        fixture(&t, "gen/\n", &body);
+        t.write(
+            "vitest.config.mjs",
+            &format!("export default {{test:{{cache:false,pool:'{pool}'}}}};"),
+        );
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        saves(&mut e);
+        e.shutdown().unwrap();
+    }
+}
