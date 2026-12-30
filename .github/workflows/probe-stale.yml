@@ -1,0 +1,28 @@
+name: Probe stale named file
+on:
+  push:
+    branches: ["probe/stale-1223*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+jobs:
+  trace:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { variant: [remote, remote-same, local, local-same, local-missing, local-reverse, local-first, local-control, remote-only-one] } }
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-base, run-id: 52776793082, github-token: "${{ github.token }}" }
+      - run: |
+          set -euo pipefail
+          mkdir /home/runner/pkg /home/runner/stable
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          tar xzf base.tar.gz -C /home/runner/pkg
+          FILES=160 TREES=3 python3 -uB bench/probe1223/trace.py "${{ matrix.variant }}" /home/runner/pkg /home/runner/stable "$RUNNER_TEMP/out"
