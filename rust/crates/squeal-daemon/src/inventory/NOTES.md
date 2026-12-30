@@ -198,6 +198,9 @@ loses it, and the next publication looks at every row.
   at once, so an edit has its list as fast as before. A worktree in use (a
   revision, a hook of a session or a move of HEAD since) takes all of its lists
   back once in ten minutes at most, when it lists.
+- A test file of several projects is never left. The engine names the readers of
+  a source by path, and `status` tells by the lists which of the projects is
+  meant. Without the list of one of them it names that one too.
 - The hint that no test reads an edit, and the answer that a command is not
   needed, need the lists of all files. They read no more than `HOOKS_READ` of
   them. A worktree whose lists fit in that takes all at each listing, as before.

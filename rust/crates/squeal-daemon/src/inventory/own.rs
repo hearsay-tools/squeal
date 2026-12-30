@@ -12,7 +12,11 @@ use super::{File, Inventory, TestFileRef, mirror::Walk};
 use crate::sql_budget::HOOKS_READ;
 use rusqlite::{Result, Transaction};
 use squeal_keys::digest::sha256;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 /// A worktree in use gets the proof of all its files back this often at most.
 const AGAIN_MS: i64 = 10 * 60 * 1000;
@@ -70,6 +74,8 @@ pub(super) struct Published {
     work: Work,
     /// Take the lists of peers too.
     all: bool,
+    /// The paths that are a test file of more than one project here.
+    several: HashSet<String>,
 }
 
 /// For each new writer connection: the last transaction may be rolled back.
@@ -122,8 +128,10 @@ impl Published {
                     *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
                 })
         };
+        let several = several(own.borrow().files.keys().chain(inv.files.keys()));
         Ok(Self {
             by: inv.worktree.as_str().into(),
+            several,
             own,
             at: inv.at,
             work,
@@ -131,9 +139,13 @@ impl Published {
         })
     }
 
-    /// It has nothing new to say of this file, and may leave it to a peer.
+    /// It has nothing new to say of this file, and may leave it to a peer. Not
+    /// a file of several projects: the engine names the readers of a source by
+    /// path, and `status` tells by the lists which of the projects is meant.
     pub fn stands(&self, file: &TestFileRef, said: &Said) -> bool {
-        !self.all && self.own.borrow().files.get(file) == Some(said)
+        !self.all
+            && !self.several.contains(&file.path)
+            && self.own.borrow().files.get(file) == Some(said)
     }
 
     /// The last write that no binding tells of. The stored list can be that one
@@ -171,6 +183,16 @@ impl Published {
             own.fresh_all = Some((self.at, self.work));
         }
     }
+}
+
+fn several<'a>(files: impl Iterator<Item = &'a TestFileRef>) -> HashSet<String> {
+    let (mut project, mut several) = (HashMap::new(), HashSet::new());
+    for file in files {
+        if *project.entry(&*file.path).or_insert(&*file.project) != *file.project {
+            several.insert(file.path.clone());
+        }
+    }
+    several
 }
 
 /// Some hooks need the proof of all files, and read no more than this. They have
