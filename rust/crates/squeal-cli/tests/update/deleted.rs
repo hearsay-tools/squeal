@@ -150,20 +150,27 @@ fn a_new_clone_at_the_path_is_not_the_deleted_one() {
     assert!(!common.join("squeal").exists(), "it wrote to the new clone");
 }
 
+struct Stuck(u32);
+impl Stuck {
+    fn new(pid: u32) -> Self {
+        assert!(signal("-STOP", pid).unwrap().success());
+        Self(pid)
+    }
+}
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let _ = signal("-CONT", self.0);
+    }
+}
+fn signal(name: &str, pid: u32) -> std::io::Result<std::process::ExitStatus> {
+    Command::new("kill").args([name, &pid.to_string()]).status()
+}
+
 /// A daemon that cannot answer ends later. It has no store to harm.
 #[test]
 fn a_deleted_clone_with_a_stuck_daemon_is_left_out() {
     if !has_node() {
         return;
-    }
-    struct Stuck(u32);
-    impl Drop for Stuck {
-        fn drop(&mut self) {
-            let _ = signal("-CONT", self.0);
-        }
-    }
-    fn signal(name: &str, pid: u32) -> std::io::Result<std::process::ExitStatus> {
-        Command::new("kill").args([name, &pid.to_string()]).status()
     }
     let tmp = temp();
     let home = tmp.path();
@@ -171,8 +178,7 @@ fn a_deleted_clone_with_a_stuck_daemon_is_left_out() {
     let gone = started(home, "deleted clone");
     let common = gone.main.join(".git");
     let old = pid(&gone.check(), &common);
-    assert!(signal("-STOP", old).unwrap().success());
-    let stuck = Stuck(old);
+    let stuck = Stuck::new(old);
     delete(&gone.main);
     let out = gone.update(&["--rollback", "--yes"]);
     listed(&out, old, &common);
@@ -300,4 +306,86 @@ fn stable_switch(installer: bool) {
     }
     assert!(home.join("native/current").is_symlink());
     assert!(!check().contains("PID"));
+}
+
+/// While the switch waits for the daemon of a deleted clone, `change` happens
+/// to a clone that its last look found alive, with a store nobody flushed.
+fn late(change: impl FnOnce(&Path, &Path), now: Option<&str>) {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    installed(home);
+    let gone = started(home, "deleted clone");
+    let old = pid(&gone.check(), &gone.main.join(".git"));
+    let live = started(home, "live clone");
+    let common = live.main.join(".git");
+    let daemon = pid(&live.check(), &common);
+    // The switch asks them by PID, so it waits for the stuck one first.
+    if daemon < old {
+        return;
+    }
+    let stuck = Stuck::new(old);
+    delete(&gone.main);
+    // Keeps the last close of the daemon from flushing the store.
+    let reader = rusqlite::Connection::open(common.join("squeal/store.sqlite")).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT count(*) FROM worktrees;")
+        .unwrap();
+    let child = live
+        .cmd(home, BIN)
+        .args(["update", "--rollback", "--yes"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(runs(child.id()), "it did not wait for the stuck daemon");
+    change(&live.main, &home.join("its new place"));
+    let out = child.wait_with_output().unwrap();
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stdout}{stderr}");
+    let places = [Some(common), now.map(|now| home.join(now).join(".git"))];
+    for place in places.into_iter().flatten() {
+        assert!(
+            stderr.contains(place.to_str().unwrap()),
+            "{place:?}: {stdout}{stderr}"
+        );
+    }
+    assert!(home.join("native/current").is_symlink(), "it switched");
+    drop(reader);
+    drop(stuck);
+    ends(old);
+    ends(daemon);
+    let out = live
+        .cmd(home, BIN)
+        .args(["update", "--rollback", "--yes"])
+        .output();
+    let out = out.unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn a_clone_renamed_during_the_switch_refuses_it() {
+    late(
+        |main, new| fs::rename(main, new).unwrap(),
+        Some("its new place"),
+    );
+}
+
+#[test]
+fn a_clone_replaced_during_the_switch_refuses_it() {
+    late(
+        |main, new| {
+            fs::rename(main, new).unwrap();
+            fs::create_dir_all(main.join(".git/squeal")).unwrap();
+        },
+        Some("its new place"),
+    );
+}
+
+#[test]
+fn a_clone_deleted_during_the_switch_refuses_it() {
+    late(|main, _| delete(main), None);
 }

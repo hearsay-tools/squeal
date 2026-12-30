@@ -53,6 +53,16 @@ pub(super) struct Place {
 }
 
 impl Host {
+    /// The store directory of the lock that this daemon has open.
+    pub(in crate::update) fn store_dir(&self, p: &Active) -> Option<PathBuf> {
+        let lock = lock(p.kind, &p.root);
+        let up = lock.components().count() - 1;
+        let open = self.ps.open_locks(p.pid as f64, &|file| {
+            Path::new(name(file).0).ends_with(&lock)
+        })?;
+        let (path, _) = open.first()?;
+        Path::new(name(path).0).ancestors().nth(up).map(Into::into)
+    }
     /// `known` is the common directory by the command line. None: neither that
     /// nor an open lock names one.
     pub(super) fn place(
