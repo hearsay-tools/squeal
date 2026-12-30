@@ -89,7 +89,8 @@ pub struct FileKey {
     pub runtime: String,
     /// The segments that stand for neither a file nor one of `listings`.
     pub(crate) loose: String,
-    pub inputs: Vec<PathId>,
+    /// One list for the kept key, the index and each run (032-1247).
+    pub inputs: Arc<[PathId]>,
     pub listings: Vec<(Option<PathId>, String)>,
     /// The names in the worktree itself, if a run of the test listed it.
     pub top: Option<Arc<str>>,
@@ -149,7 +150,7 @@ impl Lazy {
             return true;
         }
         self.key += 1;
-        for id in &key.inputs {
+        for id in key.inputs.iter() {
             let slot = id.slot() as usize;
             if self.seen.len() <= slot {
                 self.seen.resize(slot + 1, 0);
@@ -277,7 +278,7 @@ impl Index {
         if self.slots.insert(id.clone(), slot).is_some() {
             return Err(invalid("duplicate test closure"));
         }
-        for &input in &entry.inputs {
+        for &input in entry.inputs.iter() {
             self.readers.entry(input).or_default().push(slot);
         }
         for (dir, _) in &entry.listings {
@@ -513,7 +514,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         dependencies: String::new(),
         runtime: String::new(),
         loose: String::new(),
-        inputs: inputs.to_vec(),
+        inputs: inputs.into(),
         listings: vec![],
         top: None,
         bare: None,

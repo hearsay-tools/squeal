@@ -215,3 +215,20 @@ fn a_first_part_checks_every_input_even_when_the_ordinary_hashes_stand() -> io::
         Ok(())
     })
 }
+
+/// 032-1247: each copy was 6 MB with 2,550 tests, and a worktree had three.
+#[test]
+fn a_kept_key_and_the_next_index_share_one_list_of_inputs() -> io::Result<()> {
+    fixture("one-list", |_, listing, ledger, watch, read| {
+        let mut keys = Keying::default();
+        let file = &read.closures[0].test_file;
+        let mut lists = vec![];
+        for _ in 0..2 {
+            let index = refresh(&mut keys, ledger, listing, watch, &read)?;
+            lists.push(index.get(ledger, file).unwrap().inputs.clone());
+        }
+        assert_eq!(keys.memo.hits, 1);
+        assert!(!lists[0].is_empty() && Arc::ptr_eq(&lists[0], &lists[1]));
+        Ok(())
+    })
+}
