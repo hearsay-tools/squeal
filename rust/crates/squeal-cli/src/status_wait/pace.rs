@@ -31,7 +31,8 @@
 //! (032-1207). It neither plans nor starts a look with less time than that:
 //! the look would only lose its proof at the deadline. A look that stopped
 //! before its proof says nothing about that cost, and the recheck of a moved
-//! cut keeps its own rules.
+//! cut keeps its own rules. The first look, with its refresh, can lower that
+//! measure, so that one slow plain look does not leave out the later ones.
 use std::time::Duration;
 
 /// 011 C6 (row 011-42): an agent-requested wait polls once a second.
@@ -94,6 +95,8 @@ pub(super) struct Pace {
     used_immediate: bool,
     /// The fastest whole look so far, its plain call included.
     least: Option<Duration>,
+    /// The same of the first one, with its refresh. It alone rules out nothing.
+    first: Option<Duration>,
     /// What the next look needs at least, if that is known and holds for it.
     needs: Option<Duration>,
 }
@@ -107,6 +110,7 @@ impl Pace {
             rechecking: false,
             used_immediate: false,
             least: None,
+            first: None,
             needs: None,
         }
     }
@@ -130,10 +134,16 @@ impl Pace {
     /// After a pass that did not end the wait. `left` is the time to the
     /// deadline, `base` 60 ms a phase page.
     pub fn next(&mut self, left: Duration, base: Duration, spent: Spent) -> Next {
-        if self.named.is_some() && spent.whole && !spent.refresh {
-            self.least = Some(self.least.map_or(spent.pass, |l| l.min(spent.pass)));
+        if self.named.is_some() && spent.whole {
+            let least = if spent.refresh {
+                &mut self.first
+            } else {
+                &mut self.least
+            };
+            *least = Some(least.map_or(spent.pass, |l| l.min(spent.pass)));
         }
-        self.needs = self.least.filter(|_| !spent.moved);
+        let least = self.least.map(|l| self.first.map_or(l, |f| l.min(f)));
+        self.needs = least.filter(|_| !spent.moved);
         match self.plan(left, base, spent) {
             Next::Pass(pause) if !self.may_start(left.saturating_sub(pause)) => Next::End(left),
             next => next,

@@ -60,6 +60,19 @@ fn one_slow_look_does_not_end_the_polling() {
     assert_eq!(p.next(MS(865), BASE, plain(MS(5))), Next::Pass(MS(830)));
 }
 
+// One plain look took 1.1 s, but the first one, with its refresh, 20 ms.
+#[test]
+fn one_slow_plain_look_is_no_measure_beside_a_fast_first_one() {
+    let mut p = Pace::named(MS(60_000));
+    let first = Spent {
+        refresh: true,
+        ..plain(MS(20))
+    };
+    assert_eq!(p.next(MS(5_000), BASE, first), Next::Pass(PERIOD));
+    assert_eq!(p.next(MS(700), BASE, plain(MS(1_100))), Next::Pass(TAIL));
+    assert!(p.may_start(MS(600)) && !p.may_start(MS(19)));
+}
+
 // Its reserve used to end at one period, so it started too late to finish.
 #[test]
 fn a_look_longer_than_a_period_still_gets_its_time() {
