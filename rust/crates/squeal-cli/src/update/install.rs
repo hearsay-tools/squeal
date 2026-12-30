@@ -342,6 +342,9 @@ esac
         let mut restored = BTreeSet::new();
         let mut publish = None;
         let (after, target) = if let Some(bundle) = bundle {
+            if let Link(from) = &active {
+                super::release::forward(from, &bundle.version)?;
+            }
             settings::plan(self, &mut plan, &originals)?;
             let versions = self.native.join("versions");
             fs::create_dir_all(&versions)?;

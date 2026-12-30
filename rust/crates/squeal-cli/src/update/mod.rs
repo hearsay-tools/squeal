@@ -258,7 +258,12 @@ fn attempt(
         host.drain(stable, &list, true)?;
     }
     active::none_in_a_container(&list)?;
-    if !options.yes {
+    let regular = release::stable()
+        && current.is_symlink()
+        && !options.rollback
+        && !options.prerelease
+        && options.version.is_none();
+    if !options.yes && !regular {
         write!(
             io.stderr,
             "Stop all listed daemons and switch installations? [y/N] "

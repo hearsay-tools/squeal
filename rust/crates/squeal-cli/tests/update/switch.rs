@@ -79,5 +79,8 @@ fn a_forward_update_never_installs_a_lower_release_or_beta() {
             assert!(String::from_utf8_lossy(&out.stderr).contains("newer"));
         }
     }
-    assert_eq!(home.join("native/current").read_link().unwrap(), Path::new("versions/0.2.10"));
+    assert_eq!(
+        home.join("native/current").read_link().unwrap(),
+        Path::new("versions/0.2.10")
+    );
 }
