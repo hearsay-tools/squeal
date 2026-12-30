@@ -47,7 +47,7 @@ jobs:
           git worktree add --detach "$TMPDIR/b" 2399178caf
           git worktree add --detach "$TMPDIR/base" 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
           mkdir -p "$TMPDIR/stable"
-          git archive squeal--v0.1.812 plugins/claude-code/dist | tar -x -C "$TMPDIR/stable"
+          git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/seed | tar -x -C "$TMPDIR/stable"
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target" >> "$GITHUB_ENV"
       - name: Independent generated-store equivalence and transaction crash
         run: python3 .github/probes/sql1188.py
@@ -58,6 +58,11 @@ jobs:
       - name: Candidate bundles
         working-directory: ${{ runner.temp }}/r1188/b
         run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Stable watcher dependency
+        shell: bash
+        run: |
+          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
+          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/codex/seed/node_modules"
       - name: Build exact products
         shell: bash
         run: |
@@ -65,20 +70,11 @@ jobs:
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Focused A B checks
-        working-directory: ${{ runner.temp }}/r1188/b/rust
+      - name: Independent held-writer startup and ready-hook probes
         shell: bash
-        run: |
-          set +e
-          cargo fmt --check > "$TMPDIR/results/fmt.log" 2>&1; echo "fmt=$?" >> "$TMPDIR/results/checks.txt"
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings > "$TMPDIR/results/clippy.log" 2>&1; echo "clippy=$?" >> "$TMPDIR/results/checks.txt"
-          cargo test --locked -p squeal-daemon --features dev-harness --lib results::inventory::tests:: -- --test-threads=1 > "$TMPDIR/results/reset-tests.log" 2>&1; echo "reset=$?" >> "$TMPDIR/results/checks.txt"
-          cargo test --locked -p squeal-daemon --features dev-harness --lib socket::intake:: -- --test-threads=1 > "$TMPDIR/results/intake-tests.log" 2>&1; echo "intake=$?" >> "$TMPDIR/results/checks.txt"
-          # Use this task's temp root in the test helper; product sources stay exact.
-          python3 -c 'from pathlib import Path;p=Path("crates/squeal-cli/tests/startup/first_edit.rs");s=p.read_text();p.write_text(s.replace("tempfile::tempdir_in(\"/tmp\")","tempfile::tempdir()"))'
-          cargo test --locked -p squeal-cli --test startup first_edit::cold:: -- --test-threads=1 > "$TMPDIR/results/cold-tests.log" 2>&1; echo "cold=$?" >> "$TMPDIR/results/checks.txt"
+        run: python3 .github/probes/cold1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check1188-${{ matrix.os }}-${{ matrix.node }}
+          name: cold1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
