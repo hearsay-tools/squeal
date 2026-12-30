@@ -218,6 +218,7 @@ fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_p
                     Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &l.id).unwrap();
                 let (pin, receipt) = ctx.pins.as_ref().unwrap();
                 let req = Request {
+                    writing: None,
                     pin,
                     turn: receipt.turn(),
                     harness: s.who.harness,

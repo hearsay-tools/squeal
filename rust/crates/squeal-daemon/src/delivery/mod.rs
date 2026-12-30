@@ -47,6 +47,7 @@ pub struct Prepared {
 }
 
 pub struct Request<'a> {
+    pub writing: Option<(i64, Option<i64>)>,
     pub pin: &'a Pin,
     pub harness: Harness,
     pub handed: Option<&'a Generation>,
@@ -175,8 +176,15 @@ pub(crate) fn from_read<'a>(
             alone: ext.unanswered,
             files: &files,
         };
-        let mut context =
-            ext.delivery(tx, pin, &status, fresh, req.display, (req.event, report))?;
+        let mut context = ext.delivery_writing(
+            tx,
+            pin,
+            &status,
+            fresh,
+            req.display,
+            (req.event, report),
+            req.writing,
+        )?;
         let warning = req
             .edited
             .then(|| {

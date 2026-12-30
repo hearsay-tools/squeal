@@ -154,36 +154,15 @@ fn step(
     kept.map_err(refusal)?.ok_or(Refusal::Conflict)
 }
 
-/// Optional own-edit progress is queued only after the Before path answers.
-/// No result, view, receipt or owed transition belongs to this note.
+/// Tool intent is memory only. It never writes a slot a receipt compares.
 pub(super) fn note_writer(ctx: &Live<'_>, tool: &squeal_json::JsString, h: Harness) {
-    let traits = h.traits();
-    // Reuse 900's trusted tool classification for main agents too. Unknown
-    // tools and shells are conservative writers; known readers need no work.
-    if !traits.read_only_tools.iter().any(|name| tool == *name)
-        && let Some((c, pin)) = &ctx.pins
+    if !h.traits().read_only_tools.iter().any(|name| tool == *name)
+        && let Some((_, pin)) = &ctx.pins
         && let Ok(engine) = ctx.engine()
         && let Ok(observed) = engine.last()
     {
-        let c = c.clone();
-        let before = observed.revision;
-        let id = c.key().identity().worktree_id.clone();
-        if let Err(error) = ctx.book.note(pin, move |tx| {
-            if !c.current(tx)? {
-                return Ok(());
-            }
-            if c.read(tx, Slot::Edits)?.stored().is_some_and(|v| {
-                v["write"]
-                    .as_array()
-                    .is_some_and(|a| a.get(1).is_some_and(Value::is_null))
-            }) {
-                return Ok(());
-            }
-            let patch = c.patch(tx, Change::MayWrite(before))?;
-            consumers::apply(tx, &[patch]).map(drop)
-        }) {
-            eprintln!("squeal daemon: progress note for {id}: {error:?}");
-        }
+        // A fenced enrollment can lose this optional note, never test news.
+        let _ = ctx.book.begin_write(pin, observed.revision);
     }
 }
 

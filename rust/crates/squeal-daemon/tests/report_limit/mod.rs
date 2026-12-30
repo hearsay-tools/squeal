@@ -16,6 +16,7 @@ fn history(
 ) -> std::io::Result<delivery::Delta> {
     let external = r.inputs(10, !edited);
     let req = delivery::Request {
+        writing: None,
         pin: c,
         harness: H,
         event,

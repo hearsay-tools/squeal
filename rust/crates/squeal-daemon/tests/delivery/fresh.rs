@@ -124,6 +124,7 @@ fn read_files(
     let walks = vec![Some(vec![]); fresh.files.len()];
     let external = r.inputs(at, true);
     let req = Request {
+        writing: None,
         pin: c,
         harness: Harness::ClaudeCode,
         handed: None,

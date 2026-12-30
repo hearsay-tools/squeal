@@ -119,6 +119,7 @@ pub(super) fn ask(ctx: &Live<'_>, step: &Step<'_>, edited: &mut bool) -> Result<
         .map(|o| (engine.incarnation(), o.edit_seq));
     let p = step.prepare();
     let request = hook_read::Request {
+        writing: ctx.book.writer_intent(pin(ctx)?),
         pin: c,
         turn: 0,
         harness: step.entry().harness,

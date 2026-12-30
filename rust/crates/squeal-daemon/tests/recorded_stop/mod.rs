@@ -147,6 +147,7 @@ impl Rig {
         inspect: impl FnOnce(Step<'_>) -> T,
     ) -> io::Result<T> {
         let req = Request {
+            writing: None,
             pin: c,
             turn: 0,
             harness: Harness::Codex,

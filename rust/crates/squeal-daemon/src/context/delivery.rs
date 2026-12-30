@@ -87,6 +87,20 @@ impl External {
         display: &Display<'_>,
         (event, report): (Event, Report<'_>),
     ) -> Result<Delivery> {
+        self.delivery_writing(tx, pin, status, fresh, display, (event, report), None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn delivery_writing(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        status: &Status,
+        fresh: Option<&Evidence>,
+        display: &Display<'_>,
+        (event, report): (Event, Report<'_>),
+        writing: Option<(i64, Option<i64>)>,
+    ) -> Result<Delivery> {
         #[cfg(test)]
         DELIVERY_PROJECTIONS.set(DELIVERY_PROJECTIONS.get() + 1);
         let recorded = status
@@ -160,6 +174,7 @@ impl External {
         let owed = h.listed && slot(tx, pin, Slot::CountsOwed)?.as_bool() == Some(true);
         let counts = owed && !report.alone;
         let mut notes = edits::Read {
+            writing,
             tx,
             pin,
             ext: self,

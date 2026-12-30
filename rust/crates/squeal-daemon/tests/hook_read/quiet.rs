@@ -188,6 +188,7 @@ impl Bed {
         let sides = hook_registration::sides(external.policy()).unwrap();
         let roots = TempRoots::new::<&str>(&[]);
         let request = delivery::Request {
+            writing: None,
             pin: c,
             harness: Harness::ClaudeCode,
             handed: None,
@@ -241,6 +242,7 @@ impl Bed {
     fn request<T>(&self, agent: &Agent, ask: impl FnOnce(&Request<'_>) -> T) -> T {
         let command = "my sq".into();
         ask(&Request {
+            writing: None,
             pin: &agent.consumer,
             turn: 0,
             harness: Harness::ClaudeCode,

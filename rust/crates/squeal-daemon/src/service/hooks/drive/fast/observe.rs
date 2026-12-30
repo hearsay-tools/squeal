@@ -77,6 +77,7 @@ impl<'a> Driver<'a> {
             owner.pin_uncompared(true, by).map_err(miss)?;
         }
         let req = hook_read::Request {
+            writing: None,
             pin: &c,
             turn: pin(ctx)?.turn(),
             harness: self.step.entry().harness,

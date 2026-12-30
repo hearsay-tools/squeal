@@ -61,6 +61,9 @@ impl Request<'_> {
         handed: Option<&Generation>,
     ) -> io::Result<Asked> {
         self.check_time()?;
+        if self.writing.is_some_and(|(_, through)| through.is_none()) {
+            return Ok(Asked::Doubt("a possible writer in this batch"));
+        }
         let external = External::acquire(
             scratch,
             env,
@@ -78,6 +81,15 @@ impl Request<'_> {
         let found = writer::snapshot(scratch, StoreKind::Main, |tx| {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
                 return Ok(Err("a registration that is owed"));
+            }
+            if let Some((_, Some(through))) = self.writing {
+                let edits = pin.read(tx, crate::consumers::Slot::Edits)?;
+                if let Some(edits) = edits.stored()
+                    && through > edits["since"].as_i64().unwrap_or_default()
+                    && through > edits["write"][1].as_i64().unwrap_or_default()
+                {
+                    return Ok(Err("a witnessed writer in an earlier batch"));
+                }
             }
             let mut unknown = false;
             let marks = match test_news::owed(tx, pin, self.at, &roots)? {

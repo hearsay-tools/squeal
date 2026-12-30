@@ -79,6 +79,7 @@ fn edited_fresh_read_checks_current_states_once_including_alongside() {
         _ => panic!("consumer setup failed"),
     });
     let req = Request {
+        writing: None,
         pin: &pin.unwrap(),
         turn: 1,
         harness: Harness::ClaudeCode,

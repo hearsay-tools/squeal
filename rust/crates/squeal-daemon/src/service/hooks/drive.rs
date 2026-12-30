@@ -228,6 +228,7 @@ impl<'a> Live<'a> {
     ) -> std::result::Result<T, E> {
         let (consumer, receipt) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
         let request = hook_read::Request {
+            writing: self.book.writer_intent(receipt),
             pin: consumer,
             turn: receipt.turn(),
             harness,

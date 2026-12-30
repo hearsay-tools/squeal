@@ -169,6 +169,7 @@ impl Rig {
             by(),
         )?;
         let req = delivery::Request {
+            writing: None,
             pin: &self.consumer,
             harness: H,
             handed: None,

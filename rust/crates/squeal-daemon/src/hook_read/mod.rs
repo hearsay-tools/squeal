@@ -107,6 +107,8 @@ impl<'a> Mode<'a> {
 }
 
 pub struct Request<'a> {
+    /// Possible writer in this tool batch; not durable delivery evidence.
+    pub writing: Option<(i64, Option<i64>)>,
     pub pin: &'a Pin,
     pub turn: u64,
     pub harness: Harness,
@@ -272,6 +274,7 @@ impl Request<'_> {
             });
             let delivery = news.map(|n| {
                 request.get_or_init(|| delivery::Request {
+                    writing: self.writing,
                     pin: self.pin,
                     harness: self.harness,
                     handed: n.handed,

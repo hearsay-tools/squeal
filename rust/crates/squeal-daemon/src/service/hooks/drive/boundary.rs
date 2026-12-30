@@ -9,6 +9,33 @@ use squeal_json::{JsString, Value};
 use squeal_store::StoreKind;
 
 pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+    let tool = matches!(
+        step.prepare().event,
+        Event::PostToolBatch { .. }
+            | Event::Boundary { .. }
+            | Event::PostToolUse
+            | Event::After { .. }
+            | Event::PreInvocation { first: false }
+    );
+    if !tool
+        && !matches!(step.prepare().event, Event::Ping)
+        && let Some((_, pin)) = &ctx.pins
+    {
+        ctx.book.end_write(pin, None);
+    }
+    let reply = run_inner(ctx, step);
+    if tool && let Some((_, pin)) = &ctx.pins {
+        let revision = ctx
+            .engine()
+            .ok()
+            .and_then(|e| e.last().ok())
+            .map(|o| o.revision);
+        ctx.book.end_write(pin, revision);
+    }
+    reply
+}
+
+fn run_inner(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     // A kept start or a silent tool batch may never ask the engine a question.
     if ctx.history.is_none() && !matches!(step.prepare().event, Event::Ping) {
         ctx.engine()?.look_if_missed();

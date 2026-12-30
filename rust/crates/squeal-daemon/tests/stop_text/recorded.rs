@@ -9,6 +9,7 @@ use witness::failures;
 impl Rig {
     pub(super) fn recorded(&self, stopped: bool, inspect: impl FnOnce(Step<'_>)) {
         let req = Request {
+            writing: None,
             pin: &self.pin,
             turn: 7,
             harness: Harness::Codex,

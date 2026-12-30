@@ -163,6 +163,7 @@ fn quiet<'a>(ctx: &mut Live<'a>, step: &Step<'_>, lease: Lease<'a>) -> Result<As
     let c = c.clone();
     let h = step.entry().harness;
     let request = hook_read::Request {
+        writing: None,
         pin: &c,
         turn: 0,
         harness: h,

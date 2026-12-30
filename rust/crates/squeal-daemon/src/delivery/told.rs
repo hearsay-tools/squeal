@@ -158,13 +158,14 @@ impl Draft<'_> {
             alone: true,
             files: &files,
         };
-        let mut context = ext.delivery(
+        let mut context = ext.delivery_writing(
             tx,
             req.pin,
             &self.status,
             fresh,
             req.display,
             (req.event, report),
+            req.writing,
         )?;
         scope::guard_told(tx, req, &mut context, None)?;
         self.projection = Projection {

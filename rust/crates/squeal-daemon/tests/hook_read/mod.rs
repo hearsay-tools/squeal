@@ -109,6 +109,7 @@ fn simultaneous_linked_roots_keep_distinct_clocks_and_commands() {
 
 fn request<'a>(pin: &'a Pin, command: &'a squeal_json::JsString) -> Request<'a> {
     Request {
+        writing: None,
         pin,
         harness: Harness::ClaudeCode,
         turn: 1,

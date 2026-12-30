@@ -217,12 +217,19 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
             return Ok(false);
         }
         let value = old.slot.get(tx, &pin.key)?;
-        if value != old.value || old.slot.stamp(tx, pin, value.as_ref())? != old.stamp {
+        // A deferred progress cache owns no news. Another cache write may
+        // win between offer and vote without invalidating accepted results.
+        if old.slot != Slot::EditProgress
+            && (value != old.value || old.slot.stamp(tx, pin, value.as_ref())? != old.stamp)
+        {
             return Ok(false);
         }
     }
     let mut edits_changed = false;
     for p in patches {
+        if p.prior.slot == Slot::EditProgress && p.prior.slot.get(tx, &pin.key)? != p.prior.value {
+            continue;
+        }
         if let (Slot::Leaving, Some(Value::Int(at))) = (p.prior.slot, &p.next) {
             leaving::mark(tx, pin, *at)?;
         } else if p.prior.slot == Slot::Turn && (p.end || p.next != p.prior.value) {
@@ -249,7 +256,16 @@ pub enum Change {
     Groups(JsString),
     Commit(JsString),
     Holds(Vec<Value>),
-    Edits { since: i64, said: bool },
+    Edits {
+        since: i64,
+        said: bool,
+    },
+    /// Witnessed own edits, stored only with an ordinary delivery settlement.
+    OwnEdits {
+        since: i64,
+        said: bool,
+        write: Option<Value>,
+    },
     EditProgress(Value),
     MayWrite(i64),
     Late(i64),
@@ -309,6 +325,15 @@ impl Pin {
                 {
                     let through = super::evidence::revision(tx, &self.key)?;
                     row.insert("write", squeal_json::array![before, through]);
+                }
+                (Slot::Edits, value)
+            }
+            Change::OwnEdits { since, said, write } => {
+                let mut value = object! {"since"=>since,"said"=>said};
+                if let Some(write) = write
+                    && let Value::Object(ref mut row) = value
+                {
+                    row.insert("write", write);
                 }
                 (Slot::Edits, value)
             }

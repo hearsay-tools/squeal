@@ -1,30 +1,42 @@
-//! Optional progress bookkeeping never delays a tool or owns test news.
+//! Optional tool intent belongs to this enrollment, never to a receipt CAS.
 use super::*;
-use crate::writer::Completion;
 
 impl<E, P> Authority<E, P> {
-    /// One pending note per consumer, queued before returning to the tool.
-    /// Lifecycle drains fence it; `apply` checks the durable generation.
-    /// A lost note may lose progress text, never a failure or recovery.
-    pub(crate) fn note(
-        &self,
-        pin: &Pin,
-        apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
-    ) -> Result<(), Error> {
+    /// A lost process may lose progress text. It cannot change told results.
+    pub(crate) fn begin_write(&self, pin: &Pin, before: i64) -> Result<(), Error> {
         self.access(pin, |slot| {
-            match slot.note.as_mut().and_then(Ticket::poll) {
-                None if slot.note.is_some() => return Ok(()),
-                Some(Completion::RolledBack { error, .. } | Completion::Ambiguous(error)) => {
-                    eprintln!(
-                        "squeal daemon: progress note for {}: {error}",
-                        self.worktree
-                    );
-                }
-                _ => (),
-            }
-            let job = Job::new(self.worktree.clone(), Priority::Edit, apply).settlement();
-            slot.note = Some(self.enqueue(StoreKind::Main, job)?);
+            slot.writing.get_or_insert(before);
             Ok(())
         })
+    }
+
+    pub(crate) fn writer_intent(&self, pin: &Pin) -> Option<(i64, Option<i64>)> {
+        self.access(pin, |slot| {
+            Ok(match (slot.writing, slot.written) {
+                (Some(before), written) => {
+                    Some((written.map_or(before, |w| w.0.min(before)), None))
+                }
+                (None, written) => written.map(|(first, last)| (first, Some(last))),
+            })
+        })
+        .ok()
+        .flatten()
+    }
+
+    /// Even an empty or refused batch ends its possible writer's window.
+    /// A witnessed revision remains bounded in memory for later late/caught-up
+    /// messages. It cannot attribute a later revision to this completed call.
+    pub(crate) fn end_write(&self, pin: &Pin, revision: Option<i64>) {
+        let _ = self.access(pin, |slot| {
+            if let Some(before) = slot.writing.take()
+                && let Some(last) = revision.filter(|r| *r > before)
+            {
+                slot.written = Some(match slot.written {
+                    Some((first, through)) => (first.min(before), through.max(last)),
+                    None => (before, last),
+                });
+            }
+            Ok(())
+        });
     }
 }

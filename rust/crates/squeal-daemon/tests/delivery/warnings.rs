@@ -27,6 +27,7 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
     let prepare = |at, paths: Option<context::Existing>| {
         let ext = r.inputs(at, true);
         let req = delivery::Request {
+            writing: None,
             pin: &c,
             harness: h,
             handed: Some(c.generation()),

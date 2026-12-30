@@ -36,6 +36,7 @@ impl Packet<'_> {
             socket.parent().ok_or(Refusal::Invalid)?,
         )?;
         let req = hook_read::Request {
+            writing: None,
             pin: turn.consumer(),
             turn: 0,
             harness: self.hook.harness,

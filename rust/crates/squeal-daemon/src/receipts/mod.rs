@@ -78,7 +78,9 @@ struct Slot<E, P> {
     /// The last contact that its hook did not wait for (032-624).
     contact: Option<Ticket<bool>>,
     #[cfg(feature = "daemon-allocator")]
-    note: Option<Ticket<()>>,
+    writing: Option<i64>,
+    #[cfg(feature = "daemon-allocator")]
+    written: Option<(i64, i64)>,
     #[cfg(feature = "daemon-allocator")]
     stop: Arc<Mutex<()>>,
 }
@@ -102,7 +104,9 @@ impl<E, P> Slot<E, P> {
             vote: Weak::new(),
             contact: None,
             #[cfg(feature = "daemon-allocator")]
-            note: None,
+            writing: None,
+            #[cfg(feature = "daemon-allocator")]
+            written: None,
             #[cfg(feature = "daemon-allocator")]
             stop: Default::default(),
         }
@@ -219,13 +223,21 @@ impl<E, P> Authority<E, P> {
             vote: Weak::new(),
             contact: None,
             #[cfg(feature = "daemon-allocator")]
-            note: None,
+            writing: None,
+            #[cfg(feature = "daemon-allocator")]
+            written: None,
             #[cfg(feature = "daemon-allocator")]
             stop: Default::default(),
         };
         let next = fresh.pin.clone();
         let _old = self.with_slot(pin, |slot| {
             let offered = slot.offered;
+            #[cfg(feature = "daemon-allocator")]
+            let fresh = Slot {
+                writing: slot.writing,
+                written: slot.written,
+                ..fresh
+            };
             Ok(std::mem::replace(slot, Slot { offered, ..fresh }))
         })?;
         Ok(next)

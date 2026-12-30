@@ -16,6 +16,7 @@ pub(super) fn recovery(c: &Case) {
             let owner =
                 Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &c.id).unwrap();
             let req = Request {
+                writing: None,
                 pin: consumer,
                 turn: pin.turn(),
                 harness: c.harness,
@@ -138,6 +139,7 @@ fn fresh_does_not_override_a_pinned_presence_refusal() {
         let (consumer, pin) = ctx.pins.as_ref().unwrap();
         let owner = Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &c.id).unwrap();
         let req = Request {
+            writing: None,
             pin: consumer,
             turn: pin.turn(),
             harness: c.harness,

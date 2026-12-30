@@ -41,6 +41,7 @@ fn run_all(s: &Snapshot<'_>, id: &str) -> Result<bool> {
 }
 
 pub(super) struct Read<'a> {
+    pub writing: Option<(i64, Option<i64>)>,
     pub tx: &'a Transaction<'a>,
     pub pin: &'a Pin,
     pub ext: &'a External,
@@ -66,7 +67,21 @@ impl Read<'_> {
         };
         let said = edits_slot["said"].as_bool() == Some(true);
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
-        let Some(first) = first(tx, pin, since, &edits_slot["write"])? else {
+        // Merge this batch's possible writer with an already witnessed window.
+        // Only a revision actually observed here becomes durable, on acceptance.
+        let write = match self.writing.filter(|(before, _)| *before < rev) {
+            Some((before, through)) => squeal_json::array![
+                edits_slot["write"][0]
+                    .as_i64()
+                    .map_or(before, |old| old.min(before)),
+                through
+                    .unwrap_or(rev)
+                    .min(rev)
+                    .max(edits_slot["write"][1].as_i64().unwrap_or(0))
+            ],
+            None => edits_slot["write"].clone(),
+        };
+        let Some(first) = first(tx, pin, since, &write)? else {
             return Ok(notes);
         };
         let timing = Measurement::read(tx, id)?;
@@ -96,12 +111,10 @@ impl Read<'_> {
                 let Some(&(k, file)) = keys.get(name).filter(|(k, _)| k.key.is_some()) else {
                     continue;
                 };
-                let Some(last) = entry[1].as_i64().filter(|n| {
-                    *n >= first
-                        && edits_slot["write"][1]
-                            .as_i64()
-                            .is_none_or(|last| *n <= last)
-                }) else {
+                let Some(last) = entry[1]
+                    .as_i64()
+                    .filter(|n| *n >= first && write[1].as_i64().is_none_or(|last| *n <= last))
+                else {
                     continue;
                 };
                 let open = entry[0].as_i64();
@@ -219,11 +232,22 @@ impl Read<'_> {
         if advance || saw {
             notes.patches.push(pin.patch(
                 tx,
-                Change::Edits {
+                Change::OwnEdits {
                     since: if advance { rev } else { since },
                     said: said || saw,
+                    write: (!advance).then_some(write),
                 },
             )?)
+        }
+        // The result entries already name every completed file. Keep the
+        // cursor update, but do not repeat it as an attribution sentence.
+        if owed.is_empty()
+            && !counted.is_empty()
+            && counted
+                .iter()
+                .all(|id| self.report.files.iter().any(|f| f.id() == *id))
+        {
+            notes.own = None;
         }
         Ok(notes)
     }

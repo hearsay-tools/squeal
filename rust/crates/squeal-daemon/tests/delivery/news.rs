@@ -16,6 +16,7 @@ fn history(
     let sides = sides();
     let display = display();
     let req = Request {
+        writing: None,
         pin: c,
         harness,
         event,
