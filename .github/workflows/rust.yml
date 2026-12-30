@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cell: [answers-head, answers-base, races-head-node, races-head-vitest, races-base-node, races-base-vitest, time]
+        cell: [races-head-node, races-head-vitest, races-base-node, races-base-vitest, races-stable-node, races-stable-vitest, time]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'

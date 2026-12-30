@@ -54,6 +54,8 @@ class Fixture:
         (self.root/'gone.mjs').write_text('export const gone = 0;')
         (self.root/'data.txt').write_text('0');(self.root/'unused.md').write_text('uncovered')
         self.body(0)
+        if large:
+            for i in range(4999):(self.root/f'bulk{i:04}.test.mjs').write_text("import test from 'node:test';test('bulk',()=>{});")
         self.git('add','.');self.git('commit','-qm','fixture')
         self.db=self.root/'.git/squeal/store.sqlite';self.daemons=[]
     def git(self,*args):
@@ -62,17 +64,17 @@ class Fixture:
         src="import {value} from './lib.mjs';import {gone} from './gone.mjs';import {readFileSync,existsSync,writeFileSync} from 'node:fs';"
         src+=("import test from 'node:test';" if self.runner=='node' else "import {test} from 'vitest';")
         src+=f"test('publication {i}',async()=>{{"
-        if gate: src+="writeFileSync('entered','1');while(!existsSync('release'))await new Promise(r=>setTimeout(r,5));"
+        if gate: src+=f"writeFileSync({json.dumps(str(self.home/'entered'))},'1');while(!existsSync({json.dumps(str(self.home/'release'))}))await new Promise(r=>setTimeout(r,5));"
         src+=f"if(value+gone+Number(readFileSync('data.txt','utf8'))+{i%2})throw Error('probe failure {i}');}});"
         (self.root/self.test).write_text(src)
     def start(self,root=None):
         f=(self.home/('daemon-'+str(len(self.daemons))+'.log')).open('w');p=subprocess.Popen(command(self.v)+['daemon',str(root or self.root)],cwd=root or self.root,env=self.env,stdout=f,stderr=f);self.daemons.append((p,f));return p
     def status(self,paths,wait=None,text=False,root=None,label=None):
         args=['status']+([] if text else ['--json'])+([] if wait is None else ['--wait',str(wait)])+paths
-        start=time.monotonic();p=shell(command(self.v)+args,root or self.root,self.env,timeout=90 if wait else 10);ms=(time.monotonic()-start)*1000
+        started=int(time.time()*1000);start=time.monotonic();p=shell(command(self.v)+args,root or self.root,self.env,timeout=90 if wait else 10);ms=(time.monotonic()-start)*1000
         try: val=json.loads(p.stdout) if not text else None
         except Exception: val=None
-        r={'type':'status','version':self.v,'runner':self.runner,'label':label,'paths':paths,'wait':wait,'format':'text' if text else 'json','exit':p.returncode,'ms':ms,'stdout':p.stdout,'stderr':p.stderr,'json':val};emit(r);return r
+        r={'type':'status','version':self.v,'runner':self.runner,'label':label,'paths':paths,'wait':wait,'format':'text' if text else 'json','exit':p.returncode,'startedAt':started,'endedAt':int(time.time()*1000),'ms':ms,'stdout':p.stdout,'stderr':p.stderr,'json':val};emit(r);return r
     def raw(self,label):
         p=shell([sys.executable,__file__,'read',str(self.db)],self.root,self.env,timeout=5);v=json.loads(p.stdout);emit({'type':'rows','label':label,'version':self.v,'rows':v});return v
     def warm(self):
@@ -123,16 +125,16 @@ def races():
     try:
         f.warm();initial=f.raw('initial');completed=0
         for i in range(1,61):
-            (f.root/'entered').unlink(missing_ok=True);(f.root/'release').unlink(missing_ok=True);f.body(i,True)
+            (f.home/'entered').unlink(missing_ok=True);(f.home/'release').unlink(missing_ok=True);f.body(i,True)
             # Start work without serializing the plain queries behind completion.
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                 wait=pool.submit(f.status,[f.test],60000,label=f'settle-{i}')
                 until=time.monotonic()+30
-                while not (f.root/'entered').exists() and time.monotonic()<until:time.sleep(.01)
-                assert (f.root/'entered').exists(),'test body never entered'
+                while not (f.home/'entered').exists() and time.monotonic()<until:time.sleep(.01)
+                assert (f.home/'entered').exists(),'test body never entered'
                 before=f.raw(f'before-{i}')
                 snap=pool.submit(f.status,[f.test,'lib.mjs'] if i%3==0 else [f.test],None,i%2==0,None,f'race-{i}')
-                time.sleep(.025);(f.root/'release').write_text('go')
+                time.sleep([0,.005,.01,.02,.04][i%5]);(f.home/'release').write_text('go')
                 r=snap.result();q=wait.result();after=f.raw(f'after-{i}')
             completed+=1
             check(q['exit']==i%2,'quiet wait wrong publication verdict',iteration=i,record=q)
@@ -144,7 +146,6 @@ def races():
 
 def seed_large(f):
     # Physical listing: 5,000 tests. The baseline is lookup-only, so only x was run.
-    for i in range(4999):(f.root/f'bulk{i:04}.test.mjs').write_text("import test from 'node:test';test('bulk',()=>{});")
     f.status([f.test],60000,label='large-listing')
     # Additional historical worktrees make 20,000 retained keys without changing
     # the active inventory. All writes are test data, never product fixtures.
@@ -156,10 +157,12 @@ def seed_large(f):
 
 def timing():
     # Both versions are exercised in the same runner, each with its own clone.
-    fixtures={v:Fixture(v) for v in ['head','base']};samples={}
+    fixtures={v:Fixture(v,large=True) for v in ['head','base']};samples={}
     try:
-        for f in fixtures.values():f.start();f.warm();seed_large(f)
+        for f in fixtures.values():
+            f.start();r=f.status([f.test],60000,label='initial-only-test');assert r['exit']==0,r;seed_large(f)
         for mode in ['quiet','busy']:
+            for f in fixtures.values():f.raw('before-'+mode)
             if mode=='busy':
                 for f in fixtures.values():f.hold();(f.root/'lib.mjs').write_text('export const value = 1;')
             for i in range(30):
