@@ -1,0 +1,63 @@
+name: Probe shared rows tests
+on:
+  push:
+    branches: ["probe/rows-test-1221*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fmt, clippy, why-red, cli, cli-leaves]
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: rows-test-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: rows-test-${{ matrix.part }}-
+      - run: pnpm install --frozen-lockfile && pnpm run build
+        if: matrix.part != 'fmt' && matrix.part != 'clippy' && matrix.part != 'red' && matrix.part != 'why-red'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          cd rust && rustup toolchain install
+          t() { cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness "$@"; }
+          # As in a project whose lists are too long for the hooks that need all.
+          case $PART in *-leaves) sed -i 's/^    let limits = HOOKS_READ;/    let limits = (0usize, 0usize);/' crates/squeal-daemon/src/inventory/own.rs; git diff --exit-code && exit 1;; esac
+          case ${PART%-leaves} in
+            fmt) cargo fmt --all --check ;;
+            clippy) cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings ;;
+            red)
+              git checkout -q a73e6a7791 -- crates/squeal-daemon/src
+              cp "$GITHUB_WORKSPACE/red.rs" crates/squeal-daemon/src/inventory/tests/mirror/red.rs
+              sed -i 's/^mod sequence;/mod red;\nmod sequence;/' crates/squeal-daemon/src/inventory/tests/mirror.rs
+              sed -i 's/^fn prepare(/pub(super) fn prepare(/; s/^fn trusted(/pub(super) fn trusted(/' crates/squeal-daemon/src/inventory/tests/mirror/writers.rs
+              if t -p squeal-daemon --lib mirror::red:: > out.txt 2>&1; then cat out.txt; echo "::error::green on the base"; exit 1; fi
+              grep -A8 -E "panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            why-red)
+              sed -i 's/AND k.key=?4/AND (k.key=?4 OR 1)/' crates/squeal-cli/src/why/extras.rs; git diff --exit-code && exit 1
+              if cargo test --locked -p squeal-cli --test cli why_names_changed > out.txt 2>&1; then cat out.txt; echo "::error::green without the key"; exit 1; fi
+              grep -A8 -E "panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            lib) t -p squeal-daemon --lib ;;
+            store) t -p squeal-daemon --test store_and_engine ;;
+            hooks) t -p squeal-daemon --test hooks_and_settlement --test hook_process ;;
+            service) t -p squeal-daemon --test daemon_service ;;
+            cli) cargo test --locked --no-fail-fast -p squeal-impact; cargo test --locked --no-fail-fast -p squeal-cli --test cli -- status_wait store_commands ;;
+          esac
