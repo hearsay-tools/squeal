@@ -24,13 +24,16 @@ const CONFIG: &str =
 const TEST: &str = "import test from 'node:test'; test('removed',()=>{});";
 const REMOVED: &str = " (removed from Git)";
 
-struct Clone<'a> {
+pub(super) struct Clone<'a> {
     home: &'a Path,
-    main: PathBuf,
+    pub(super) main: PathBuf,
 }
 impl<'a> Clone<'a> {
     fn new(home: &'a Path) -> Self {
-        let main = home.join("main tree");
+        Self::at(home, "main tree")
+    }
+    pub(super) fn at(home: &'a Path, name: &str) -> Self {
+        let main = home.join(name);
         fs::create_dir(&main).unwrap();
         let clone = Self { home, main };
         fs::write(clone.main.join("squeal.config.json"), CONFIG).unwrap();
@@ -48,7 +51,7 @@ impl<'a> Clone<'a> {
         ]);
         clone
     }
-    fn cmd(&self, cwd: &Path, bin: impl AsRef<std::ffi::OsStr>) -> Command {
+    pub(super) fn cmd(&self, cwd: &Path, bin: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = isolated(self.home, bin);
         cmd.current_dir(cwd).env(
             "SQUEAL_RUNNER_HOST",
@@ -59,7 +62,7 @@ impl<'a> Clone<'a> {
     fn git(&self, args: &[&str]) -> String {
         ok(self.cmd(&self.main, "git").args(args))
     }
-    fn linked(&self, name: &str) -> PathBuf {
+    pub(super) fn linked(&self, name: &str) -> PathBuf {
         let path = self.home.join(name);
         ok(self
             .cmd(&self.main, "git")
@@ -67,14 +70,14 @@ impl<'a> Clone<'a> {
             .arg(&path));
         path
     }
-    fn update(&self, args: &[&str]) -> Output {
+    pub(super) fn update(&self, args: &[&str]) -> Output {
         self.cmd(self.home, BIN)
             .arg("update")
             .args(args)
             .output()
             .unwrap()
     }
-    fn check(&self) -> String {
+    pub(super) fn check(&self) -> String {
         let out = self.update(&["--rollback", "--check"]);
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{text}{out:?}");
@@ -118,13 +121,12 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-fn has_node() -> bool {
+pub(super) fn has_node() -> bool {
     Command::new("node").arg("--version").output().is_ok()
 }
 
-// Install a TS launcher to roll back to, then start native registrations
-// in the main tree and two linked worktrees, and remove one of them.
-fn removed_sibling(home: &Path) -> (Clone<'_>, PathBuf, PathBuf, PathBuf) {
+// A native installation with a TS launcher to roll back to.
+pub(super) fn installed(home: &Path) -> PathBuf {
     let launcher = home.join("bin/squeal");
     let ts = format!(
         "#!/bin/sh\n# squeal-launcher format 10\nexec node --disable-warning=ExperimentalWarning '{}' \"$@\"\n",
@@ -138,6 +140,13 @@ fn removed_sibling(home: &Path) -> (Clone<'_>, PathBuf, PathBuf, PathBuf) {
     ok(isolated(home, "sh")
         .arg(root().join("install.sh"))
         .args(["--prerelease", "--yes"]));
+    launcher
+}
+
+// Start native registrations in the main tree and two linked worktrees, and
+// remove one of them.
+fn removed_sibling(home: &Path) -> (Clone<'_>, PathBuf, PathBuf, PathBuf) {
+    let launcher = installed(home);
     let clone = Clone::new(home);
     let live = clone.linked("live sibling");
     let gone = clone.linked("removed sibling");
