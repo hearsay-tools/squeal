@@ -1,3 +1,4 @@
+mod setup;
 use super::*;
 use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_engine::outcomes::{Kind, transitions};
@@ -87,6 +88,7 @@ impl<'a> Writer<'a> {
 
     pub(super) fn ensure(&mut self, file: &TestFileRef, check: &Check, at: i64) -> Result<i64> {
         let (kind, name) = match check {
+            Check::Setup => ("setup", Cow::Borrowed("")),
             Check::File => ("file", Cow::Borrowed("")),
             Check::Test(n) => ("test", n.to_string_lossy()),
         };

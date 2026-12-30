@@ -16,8 +16,11 @@ pub struct Unresolved {
 }
 
 impl Flight {
-    pub(in crate::assembly) fn end(&self, end: End) -> Finish {
-        match end {
+    pub(in crate::assembly) fn end(&self, batch: &ResultBatch) -> Finish {
+        match batch.end {
+            // Only projects interrupted by a sibling setup have no report.
+            // Its own files report Unknown and stay put.
+            End::NotStarted if !batch.setups.failed.is_empty() => Finish::Cancelled,
             End::NotStarted if self.not_started => Finish::NotStarted,
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,
@@ -83,7 +86,7 @@ impl WorktreeEngine {
         let (Some(batch), Some(f)) = (self.outcomes.pending(), self.flights.first()) else {
             return vec![];
         };
-        let end = f.end(batch.end);
+        let end = f.end(batch);
         let unknown = |id, file| {
             self.scheduler
                 .leaves_unknown(f.tier.id, end, self.heard(id, file))

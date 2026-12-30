@@ -124,10 +124,17 @@ pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
             "testFile"=>u.file.json(),"key"=>u.key.as_deref(),"reason"=>&u.reason,"ran"=>u.ran,
             "samples"=>array![],"notRun"=>Value::Null,"revision"=>b.revision,"at"=>b.at
         };
-        if u.timed_out
-            && let Value::Object(row) = &mut row
-        {
-            row.insert("cause", "timeout");
+        if let Value::Object(row) = &mut row {
+            if u.timed_out {
+                row.insert("cause", "timeout");
+            } else if b
+                .setups
+                .failed
+                .iter()
+                .any(|(f, _)| f.project == u.file.project)
+            {
+                row.insert("cause", "setup");
+            }
         }
         rows.push(row);
     }

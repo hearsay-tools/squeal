@@ -83,6 +83,18 @@ pub fn selected(
     completion: Completion<'_>,
     projects: &[&str],
 ) -> Captured {
+    by_runner(db, wt, key, id, completion, projects, "")
+}
+
+pub fn by_runner(
+    db: &mut Connection,
+    wt: &str,
+    key: &str,
+    id: &str,
+    completion: Completion<'_>,
+    projects: &[&str],
+    runner: &str,
+) -> Captured {
     let root = tempfile::tempdir().unwrap();
     let mut ledger = Ledger::default();
     let mut disk = Disk::new(root.path(), ObjectFormat::Sha1, || 4_000_000_000_000).unwrap();
@@ -128,6 +140,13 @@ pub fn selected(
             .unwrap();
         }
     }
+    out.words(
+        1,
+        Words {
+            runner: runner.into(),
+            ..Default::default()
+        },
+    );
     let batch = out
         .finish(1, completion, &ledger, &mut disk, 25, |_| {
             Some(Current::local(if key == "stale" { "B" } else { key }))

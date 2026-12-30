@@ -224,7 +224,7 @@ fn ordered(
         .into_iter()
         .map(|s| {
             let name = match &s.check {
-                Check::File => None,
+                Check::File | Check::Setup => None,
                 Check::Test(name) => Some(name.to_string_lossy().into_owned()),
             };
             (name, s)
@@ -250,6 +250,7 @@ fn ordered(
         let project = file.project.as_str().into();
         let test_path = file.path.as_str().into();
         let check = match s.check {
+            Check::Setup => return Ok(None),
             Check::File => CheckId::File { project, test_path },
             Check::Test(full_name) => CheckId::Test {
                 project,

@@ -67,6 +67,7 @@ pub(super) fn check(
         }
         for c in &known.checks {
             let name = match &c.check {
+                Check::Setup => return Err(Error::InvalidQuery),
                 Check::File => None,
                 Check::Test(n) => Some(n.as_str().ok_or(Error::InvalidQuery)?),
             };
@@ -106,6 +107,8 @@ pub(super) fn check(
     super::STATUS_QUERIES.set(super::STATUS_QUERIES.get() + 1);
     while let Some(r) = rows.next()? {
         let name = match r.get_ref(0)?.as_str()? {
+            // A setup belongs to the worktree, not a file key.
+            "setup" => continue,
             "file" => None,
             "test" => Some(r.get_ref(3)?.as_str()?),
             _ => return Err(Error::InvalidQuery),

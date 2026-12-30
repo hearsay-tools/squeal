@@ -64,8 +64,10 @@ receipt, side-store read or writes here. No consumer means no plan.
   own work or an exchange cap. The newest 50 results per failing check are
   the attribution window, not a limit on the check set. Use a separate
   bounded reservation and deadline in the caller.
-- Current requires a settled, keyed, complete match to the verified local
-  result witness. Setup has no such proof here. Inherited/imported evidence
+- A current file or test requires a settled, keyed, complete match to the
+  verified local result witness. A global setup (032-1177) is not a file
+  result: only the worktree's own observation at the snapshot revision can
+  prove it current. Never count that as a keyed match. Inherited/imported evidence
   without that witness can supply history, not currentness. A set of passes
   that this worktree took over has one, at its own key, as a run here has
   (032-1087): before that, one such file made a session start count none of all

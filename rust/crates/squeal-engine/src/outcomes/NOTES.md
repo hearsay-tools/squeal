@@ -61,7 +61,13 @@ and scheduler run numbers are local. Never replace just the ledger.
    `Crashed` and `Invalid` to scheduler loss. Only a **pre-submit** failure
    uses scheduler `End::NotStarted` for immediate rollback. A runner's
    `notRun` or `startupFailure` also gives outcomes `NotStarted`: handle the
-   reported block, not a tight admission retry. No global setup synthesis.
+   reported block, not a tight admission retry. Never synthesize file results
+   from a global setup. For Vitest (032-1177), `ResultBatch.setups` records
+   the selected projects' separate worktree checks. A failed owner stays
+   unknown. Only siblings interrupted by that owner are a cancelled tail.
+   Starting that project again clears its failing setups even when the tests
+   then time out. The writer compares against this worktree's previous rows
+   in the run transaction, including across restart. No setup has a file key.
 
 ## Wave 6: one atomic batch
 

@@ -165,7 +165,7 @@ pub(super) fn entry(id: i64, s: &State) -> Value {
     let fields = [
         match &s.check {
             Check::Test(n) => Some(n),
-            Check::File => None,
+            Check::File | Check::Setup => None,
         },
         s.location.as_ref().map(|l| &l.path),
         s.summary.as_ref(),
