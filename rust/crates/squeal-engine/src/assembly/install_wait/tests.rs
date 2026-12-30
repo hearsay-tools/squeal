@@ -105,3 +105,29 @@ fn committed_bun_locks_and_pnp_loaders_are_not_an_install_alone() {
     assert!(gate.moved());
     assert!(gate.read(&t.0).unwrap().is_some());
 }
+
+#[test]
+fn a_fresh_lock_can_confirm_an_empty_optional_install() {
+    let t = Tree::new("optional");
+    t.put(
+        "package.json",
+        r#"{"optionalDependencies":{"example":"2"}}"#,
+    );
+    t.put("node_modules/.package-lock.json", "{}");
+    t.put("node_modules/example/index.js", "");
+    let mut gate = Gate::default();
+    assert!(gate.read(&t.0).unwrap().is_none());
+    fs::remove_dir_all(t.0.join("node_modules/example")).unwrap();
+    assert!(gate.read(&t.0).unwrap().is_some());
+    t.put("node_modules/.package-lock.json", r#"{"packages":{}}"#);
+    assert!(gate.read(&t.0).unwrap().is_none());
+}
+
+#[test]
+fn only_star_and_question_mark_are_wildcards_in_a_workspace_name() {
+    let t = Tree::new("literals");
+    t.put("package.json", r#"{"workspaces":["packages/!{a,b}[x]*"]}"#);
+    t.put("packages/!{a,b}[x]y/package.json", DECLARES);
+    t.put("packages/!{a,b}[x]y/node_modules/.package-lock.json", "{}");
+    assert!(t.wait().is_none());
+}

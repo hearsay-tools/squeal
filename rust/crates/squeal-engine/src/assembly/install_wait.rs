@@ -22,7 +22,8 @@ pub(super) struct Gate {
     paths: Vec<(PathBuf, Option<Stamp>)>,
     // npm ci can empty the directory in place. A previously populated
     // install is not back when only .vite and the hidden lock remain.
-    populated: BTreeSet<PathBuf>,
+    // A fresh lock may legitimately install no optional packages.
+    populated: BTreeMap<PathBuf, Stamp>,
     missing: Option<MissingInstall>,
     workspace_install: bool,
     pub next: u64,
@@ -51,7 +52,11 @@ impl Gate {
         let Some(&(name, _)) = LOCKFILES.iter().find(|(p, _)| dir.join(p).is_file()) else {
             return false;
         };
-        self.track(dir.join(name));
+        let path = dir.join(name);
+        let Some(lock) = stamp(&path) else {
+            return false;
+        };
+        self.paths.push((path, Some(lock)));
         if matches!(name, ".pnp.cjs" | ".pnp.js") {
             let state = dir.join(".yarn/install-state.gz");
             self.track(state.clone());
@@ -66,10 +71,10 @@ impl Gate {
             return false;
         };
         if entries.any(|e| e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))) {
-            self.populated.insert(modules);
+            self.populated.insert(modules, lock);
             true
         } else {
-            !self.populated.contains(&modules)
+            self.populated.get(&modules) != Some(&lock)
         }
     }
     fn read(&mut self, root: &Path) -> io::Result<Option<MissingInstall>> {
@@ -173,7 +178,9 @@ fn expand(
         Err(e) if absent(&e) => return Ok(()),
         Err(e) => return Err(e),
     };
-    let pattern = squeal_policy::InputMatcher::new([&name.into()])
+    // A segment has no input-glob negation, classes or alternatives.
+    let glob = format!("./{}", name.replace('[', "[[]").replace('{', "[{]"));
+    let pattern = squeal_policy::InputMatcher::new([&glob.into()])
         .map_err(|e| io::Error::other(e.to_string()))?;
     for e in entries {
         let e = e?;
