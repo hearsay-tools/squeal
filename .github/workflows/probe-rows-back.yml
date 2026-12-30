@@ -1,0 +1,28 @@
+name: Probe back to the beta
+on:
+  push:
+    branches: ["probe/rows-back-1221*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+jobs:
+  back:
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { variant: [stable, stable-late, late, control] } }
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-base, run-id: 52776793082, github-token: "${{ github.token }}" }
+      - run: |
+          set -euo pipefail
+          mkdir /home/runner/pkg /home/runner/stable
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          tar xzf base.tar.gz -C /home/runner/pkg
+          FILES=160 TREES=3 python3 -uB bench/probe1221/back.py "${{ matrix.variant }}" /home/runner/pkg /home/runner/stable "$RUNNER_TEMP/out"
