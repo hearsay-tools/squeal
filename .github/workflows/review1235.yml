@@ -1,0 +1,99 @@
+name: Review1235
+on:
+  push:
+    branches: ['probe/review-1235b-build']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, rev: 43af0376447ced5ab17fbd7e53e8442e122423d3}
+          - {which: head, rev: 184d374fe001d307a31f3ff40e3c84d9be7d021e}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ matrix.rev }}'}
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.rev }}'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/${{ matrix.which }}" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET")
+          git diff --exit-code
+      - name: Trace each whole read, no change to admission or limits
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path('rust/crates/squeal-daemon/src/test_news/cache.rs')
+          before=path.read_text(); p='let records = records::load(tx, key, seed)?;'
+          assert before.count(p)==1
+          path.write_text(before.replace(p, '''if seed.is_none() {
+              use std::io::Write;
+              let path = std::env::temp_dir().join("review1235b.reads");
+              if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                  let t=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+                  let _ = f.write_all(format!("{t} {wt} {}\\n",std::thread::current().name().unwrap_or("?")).as_bytes());
+              }
+          }
+          '''+p))
+          PY
+          git diff
+      - name: Package
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          sha256sum "$CARGO_TARGET_DIR/$TARGET/release/squeal"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "$CARGO_TARGET_DIR/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'pkg-${{ matrix.which }}', path: bundles/squeal-linux-x64.tar.gz, retention-days: 2}
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '184d374fe001d307a31f3ff40e3c84d9be7d021e'}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
+          git diff --exit-code
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- test_news::images:: test_news::parity::kept:: test_news::parity::a_read_that_no_hook_used test_news::parity::images::an_image_reads --test-threads=2
+          git status --short
+          git diff --exit-code
