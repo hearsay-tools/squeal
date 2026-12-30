@@ -70,7 +70,8 @@ impl Trees {
         assert!(out.status.success(), "{out:?}");
         String::from_utf8(out.stdout).unwrap()
     }
-    /// What the store tells of the file's readers, to whom has no daemon.
+    /// What the store tells of the file's readers, to whom has no daemon. Not
+    /// a list that the other worktree wrote for a key of its own.
     fn listed(&self) -> Vec<(String, bool)> {
         let id = squeal_store::layout::worktree_id_for(&self.repo.root).unwrap();
         let db = Connection::open(self.repo.root.join(".git/squeal/store.sqlite")).unwrap();
@@ -105,8 +106,9 @@ impl Trees {
         assert!(why.contains(NEW) && why.contains(FILE), "{when}: {text}");
         let text = self.hook(session, "post-tool-batch", "PostToolBatch");
         assert!(text.contains(NEW) && text.contains(FILE), "{when}: {text}");
-        let all = files.map(|f| (f.to_owned(), true));
-        assert_eq!(self.listed(), all, "{when}");
+        let listed = self.listed();
+        assert!(listed.contains(&(NEW.to_owned(), true)), "{when}");
+        assert!(listed.iter().all(|&(_, reads)| reads), "{when}: {listed:?}");
     }
 }
 

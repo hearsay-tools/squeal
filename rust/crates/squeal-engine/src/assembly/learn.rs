@@ -178,7 +178,6 @@ impl WorktreeEngine {
     /// The published keys are those of now, and nothing is under way for new ones.
     fn keeps_keys(&self) -> bool {
         self.pending().is_none()
-            && self.deferred.is_none()
             && self.settled_inventory()
             && self.can_grow_files()
             && self.grown.is_empty()
