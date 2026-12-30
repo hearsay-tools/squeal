@@ -59,14 +59,14 @@ def fixture(phase,variant='resistant'):
         side='1' if phase=='proof-red' else '2'
         test="const x=require('./x.cjs');if(x==="+side+")require('./writer.cjs');require('node:test')('value',()=>require('node:assert').equal(x,2));\n"
     (root/'a.test.cjs').write_text(test)
+    (root/'tracked.txt').write_text('saved before stash\n')
     git(root,'init','-q'); git(root,'add','.'); git(root,'-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','base')
     (root/'x.cjs').write_text('module.exports=2;\n')
     if phase.startswith('proof'):
         git(root,'add','x.cjs'); git(root,'-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','head')
-    (root/'tracked.txt').write_text('saved before stash\n'); git(root,'add','tracked.txt'); git(root,'-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','userfile')
     # Keep HEAD^ as source base for proof: added file doesn't affect explicit source selection.
     if phase.startswith('proof'):
-        env['PROOF_BASE']=git(root,'rev-parse','HEAD~2').decode().strip()
+        env['PROOF_BASE']=git(root,'rev-parse','HEAD^').decode().strip()
     (root/'tracked.txt').write_text('a prior stash\n'); git(root,'stash','push','-qm','prior user stash')
     (root/'tracked.txt').write_text('staged user data\n'); git(root,'add','tracked.txt'); (root/'tracked.txt').write_text('unstaged user data\n')
     (root/'untracked.txt').write_text('untracked user data\n')

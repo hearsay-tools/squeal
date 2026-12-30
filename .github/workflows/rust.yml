@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -37,6 +37,7 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/review1171"
           mkdir -p "$TMPDIR/results"
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          git fetch --depth 1 origin 0bd1df5d7d61667a40d1db57a3016992fd46efdf 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5 refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
           git worktree add --detach "$TMPDIR/head" 0bd1df5d7d61667a40d1db57a3016992fd46efdf
           git worktree add --detach "$TMPDIR/base" 53a04aa2f0
           mkdir -p "$TMPDIR/stable"
