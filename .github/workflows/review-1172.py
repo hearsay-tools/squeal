@@ -4,7 +4,7 @@ BIN,HEAD,STABLE=map(P,sys.argv[1:]); TMP=P(os.environ['TMPDIR']); NODE=shutil.wh
 COMMANDS={'head':[str(BIN/'head')],'base':[str(BIN/'base')],'stable':[NODE,'--disable-warning=ExperimentalWarning',str(STABLE/'plugins/claude-code/dist/cli/squeal.mjs')]}
 PASS="import test from 'node:test';import {appendFileSync} from 'node:fs';test('works',()=>appendFileSync('./calls','x'));\n"
 DEP="import 'example';\n"+PASS
-CONFIG={'nodeTest':[{'name':'app','include':['**/*.test.mjs']}],'coverage':{'enabled':False},'baseline':{'onStart':'run'}}
+CONFIG={'nodeTest':[{'name':'app','include':['**/*.test.mjs']}],'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}
 def emit(**k): print(json.dumps(k),flush=True)
 def write(root,name,text):
  p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text if isinstance(text,str) else json.dumps(text))
