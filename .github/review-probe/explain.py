@@ -20,10 +20,6 @@ def missing(label,projected,more=False):
    time.sleep(180);row['laterStatus']=f.call('status','--full').stdout;row['laterHook']=hook(f,'post-tool-use');write(f.cwd,'strict.txt','BAD again');time.sleep(3);row['editedStatus']=f.call('status','--full').stdout;row['editedHook']=hook(f,'post-tool-use');last=f.run();row['explicitAfterEdit']={'code':last.returncode,'text':last.stdout};row['finalHook']=hook(f,'post-tool-use')
   record(row)
  finally:f.close()
-if os.environ['PART']=='explain-mac':
- for label in ['head','stable']:
-  for seed,steps in [(5927,40),(8101,54)]:catch(f'replay-{label}-{seed}',lambda l=label,s=seed,n=steps:random_series(l,s,n))
-else:
- for label in ['head','base','stable']:
-  for projected,more in [(False,False),(True,False),(True,True)]:catch(f'missing-{label}-{projected}-{more}',lambda l=label,p=projected,m=more:missing(l,p,m))
-(OUT/'explain-results.json').write_text(json.dumps({'rows':rows,'errors':errors},indent=2));sys.exit(bool(errors))
+for label in ['head','stable']:
+ for steps in [11,70]:catch(f'exact-{label}-{steps}',lambda l=label,n=steps:random_series(l,1173,n))
+(OUT/'exact-results.json').write_text(json.dumps({'rows':rows,'errors':errors},indent=2));sys.exit(bool(errors))

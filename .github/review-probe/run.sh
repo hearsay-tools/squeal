@@ -6,7 +6,7 @@ result_dir="$RUNNER_TEMP/review-output"
 mkdir -p "$probe_dir" "$result_dir" "$RUNNER_TEMP/rv"
 cp .github/review-probe/* "$probe_dir/"
 export TMPDIR="$RUNNER_TEMP/rv"
-for label in base head legacy; do
+for label in head; do
   case "$label" in
     base) ref=53a04aa2f0 ;;
     head) ref=fc9fb680f7 ;;

@@ -94,7 +94,7 @@ def random_series(label,seed,steps=100):
   policy();write(f.cwd,'strict.txt','OK');write(f.cwd,'shared.txt','OK');write(f.cwd,'tick.txt','0');write(f.cwd,'new.txt','new');write(f.cwd,'mode.json','false')
   f.test("const x=fs.readFileSync('strict.txt','utf8');try{fs.readFileSync('shared.txt')}catch{};fs.writeFileSync('tick.txt',String(Date.now()));fs.readFileSync('tick.txt');if(JSON.parse(fs.readFileSync('mode.json','utf8'))){fs.writeFileSync('../ready','1');await new Promise(r=>setTimeout(r,350));}if(x!=='OK')throw Error('strict');")
   f.test("if(fs.readFileSync('shared.txt','utf8')!=='OK')throw Error('shared');",'b.test.mjs')
-  f.setup();origin=git(f.cwd,f.env,'branch','--show-current')
+  f.setup();hook(f,'session-start') if label=='head' else None;origin=git(f.cwd,f.env,'branch','--show-current')
   for step in range(steps):
    action=rnd.choice(['strict','shared','new','rename','delete','policy','during','steady'])
    path='a.test.mjs' if rnd.randrange(2)==0 else 'b.test.mjs'
@@ -128,6 +128,9 @@ def random_series(label,seed,steps=100):
     passes+=1
     if oracle:bad.append({'step':step,'action':action,'path':path,'output':out,'oracle':oracle})
    events.append({'step':step,'action':action,'path':path,'code':code,'changedDuring':changed,'oracle':oracle,'output':out,'error':err,'policy':json.loads((f.cwd/'squeal.config.json').read_text())['runtimeFiles'],'strict':(f.cwd/'strict.txt').read_text(),'shared':((f.cwd/'shared.txt').read_text() if (f.cwd/'shared.txt').exists() else None)})
+   if label=='head' and step==steps-1:
+    proof={'delivery':label,'seed':seed,'step':step,'code':code,'run':out,'status':f.call('status','--full').stdout,'hook':hook(f,'post-tool-use'),'strict':(f.cwd/'strict.txt').read_text(),'tickPresent':(f.cwd/'tick.txt').exists(),'policy':json.loads((f.cwd/'squeal.config.json').read_text())['runtimeFiles']}
+    time.sleep(180);proof['laterStatus']=f.call('status','--full').stdout;proof['laterHook']=hook(f,'post-tool-use');write(f.cwd,'strict.txt','BAD next');time.sleep(3);proof['editedStatus']=f.call('status','--full').stdout;proof['editedHook']=hook(f,'post-tool-use');q=f.run();proof['explicitAfterEdit']={'code':q.returncode,'text':q.stdout};proof['finalHook']=hook(f,'post-tool-use');record(proof)
    if step%20==0:print(json.dumps({'progress':label,'seed':seed,'step':step,'passes':passes}),flush=True)
    if code not in [0,1,3]:print(json.dumps({'refusal':label,'step':step,'code':code,'stdout':out,'stderr':err}),flush=True)
   record({'random':label,'seed':seed,'steps':steps,'passesCompared':passes,'wrongPasses':bad,'events':events})
