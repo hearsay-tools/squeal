@@ -2,6 +2,11 @@
 use super::*;
 
 fn primed() -> (Held, [PathBuf; 2]) {
+    let (held, trees) = prior();
+    (held.held(Some(false)), trees)
+}
+
+fn prior() -> (Held, [PathBuf; 2]) {
     let mut held = Held::new();
     let trees = [held.root.clone(), held.worktree("second")];
     held.release();
@@ -37,7 +42,7 @@ fn primed() -> (Held, [PathBuf; 2]) {
     held.daemon.take().unwrap().join().unwrap().unwrap();
     db.execute_batch("DELETE FROM meta WHERE key='dev.upgrade.032-1108'; INSERT INTO meta VALUES('remote-machine:old','{}');").unwrap();
     held.gate = Arc::default();
-    (held.held(true), trees)
+    (held, trees)
 }
 
 #[test]
@@ -102,4 +107,100 @@ fn a_cold_start_tells_edits_during_reset_after_their_results_exist() {
             s.spawn(move || expect_once(held, tree, Form::Interactive));
         }
     });
+}
+
+#[test]
+fn a_cold_start_recovers_a_crash_wal() {
+    use std::os::unix::process::ExitStatusExt;
+    let (held, _) = prior();
+    let file = held.root.join(".git/squeal/store.sqlite");
+    let status = held
+        .command("python3", &held.root)
+        .args([
+            "-c",
+            r#"
+import os, signal, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute('PRAGMA wal_autocheckpoint=0')
+db.execute("INSERT INTO meta VALUES('wal-probe',hex(zeroblob(524288)))")
+db.commit()
+os.kill(os.getpid(),signal.SIGKILL)
+"#,
+        ])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(9));
+    assert!(file.with_extension("sqlite-wal").metadata().unwrap().len() > 1_048_576);
+    // Hold the first open across the hook deadline even on a fast disk.
+    let held = held.held(Some(true));
+    while_opening(&held, || held.release());
+    let db = rusqlite::Connection::open(file).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT length(value) FROM meta WHERE key='wal-probe'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1_048_576
+    );
+}
+
+#[test]
+fn a_cold_start_waits_out_a_writer() {
+    let (held, _) = prior();
+    let db = rusqlite::Connection::open(held.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = Instant::now();
+    let held = held.serve();
+    held.release();
+    while_opening(&held, || {
+        at(began, Duration::from_secs(35));
+        db.execute_batch("ROLLBACK").unwrap();
+    });
+}
+
+fn while_opening(held: &Held, release: impl FnOnce()) {
+    let root = &held.root;
+    let began = Instant::now();
+    let start = held.hook(
+        root,
+        Form::Interactive,
+        "session-start",
+        "SessionStart",
+        object! {},
+    );
+    let took = began.elapsed();
+    assert_eq!(held.lifecycle(), Some(Lifecycle::Starting));
+    fs::write(root.join("x.test.mjs"), FAILING).unwrap();
+    release();
+    let text = String::from_utf8_lossy(&start.stdout);
+    assert!(
+        took < BUDGET
+            && text.contains("Preparing the old store once")
+            && !text.contains("registered"),
+        "{took:?} {start:?}"
+    );
+    let by = Instant::now() + Duration::from_secs(15);
+    while held.lifecycle() != Some(Lifecycle::Ready) || !held.ran(root) {
+        assert!(Instant::now() < by, "never ran the edit");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let mut told = String::new();
+    for _ in 0..4 {
+        thread::sleep(Duration::from_millis(1500));
+        let out = held.hook(
+            root,
+            Form::Interactive,
+            "post-tool-batch",
+            "PostToolBatch",
+            object! {"tool_calls"=>vec![object!{"tool_name"=>"Edit"}]},
+        );
+        told.push_str(&String::from_utf8_lossy(&out.stdout));
+    }
+    eprintln!("{took:?} {start:?} {told}");
+    for word in ["registered at revision", "intentional"] {
+        assert_eq!(told.matches(word).count(), 1, "{told}");
+    }
 }

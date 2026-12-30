@@ -488,16 +488,20 @@ pub fn serve_live_held(
     })
 }
 
-/// Test fixture: hold the one-time store reset rather than the bind.
+/// Test fixture: hold the first SQLite open or the one-time reset.
 #[cfg(feature = "dev-harness")]
 pub fn serve_live_upgrading(
+    opening: bool,
     anchor: &Path,
     runtime: Option<PathBuf>,
     hold: &dyn Fn(),
 ) -> io::Result<()> {
     let scratch = Scratch::open_live_in(anchor, runtime)?;
     serve_layout(scratch, anchor, false, QUIET_AFTER, None, &|phase| {
-        if matches!(phase, Phase::Preparing) {
+        if matches!(
+            (phase, opening),
+            (Phase::Opening, true) | (Phase::Preparing, false)
+        ) {
             hold()
         }
     })
@@ -505,6 +509,7 @@ pub fn serve_live_upgrading(
 
 enum Phase {
     Bound,
+    Opening,
     Preparing,
 }
 
@@ -528,19 +533,35 @@ fn serve_layout(
             "this Squeal installation is no longer selected",
         ));
     }
-    let mut scratch = crate::writer::recovery::on_launch(scratch, anchor, &guard)?;
+    let mut scratch = scratch;
     let damage = Arc::new(std::sync::atomic::AtomicBool::new(false));
     if scratch.is_live() {
         scratch.damaged = Some(damage.clone());
     }
-    let mut start = Start::new(&scratch, None);
     let controls = allocator::controls().map_err(|_| io::Error::other("allocator controls"))?;
     if controls.dirty_decay_ms != 1000 || controls.background_thread != cfg!(target_os = "linux") {
         return Err(io::Error::other("allocator settings"));
     }
     let desk = Arc::new(Desk::default());
-    let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
+    let mut server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     at(Phase::Bound);
+    // Even the read-only damage probe can replay a crash WAL. SessionStart
+    // only sends an intent if still Starting near its deadline (032-1188).
+    server.preparing(true);
+    at(Phase::Opening);
+    if scratch.is_live() && crate::writer::recovery::suspect(&scratch)? {
+        // Never carry the socket or its intents across a change of store
+        // identity. Keep the same lifetime lock through recovery and rebind.
+        if server.lifecycle() != Lifecycle::Starting || server.finished() {
+            return server.close();
+        }
+        server.close()?;
+        scratch = crate::writer::recovery::recover(&scratch, anchor, &guard)?;
+        scratch.damaged = Some(damage.clone());
+        server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
+        server.preparing(true);
+    }
+    let mut start = Start::new(&scratch, None);
     let temp = temp::prepare(&scratch, anchor)?;
     start.done("its lock, socket and folders");
     let end = Instant::now() + STORE_WAIT;
@@ -558,10 +579,10 @@ fn serve_layout(
         &writers.writer(StoreKind::Main),
         inherited,
         || {
-            server.preparing();
             at(Phase::Preparing);
         },
     )?;
+    server.preparing(false);
     start.done("opening the stores");
     let service = Service::new(
         &scratch,
