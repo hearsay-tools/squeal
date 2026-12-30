@@ -196,7 +196,9 @@ fn a_result_after_the_deadline_is_a_timeout_and_a_short_wait_still_settles() {
     assert_eq!(sel["outcome"], "timeout", "{sel}");
     assert_eq!(sel["result"], "none", "{sel}");
     let waited = sel["waitedMs"].as_i64().unwrap();
-    assert!((1500..2500).contains(&waited), "{sel}");
+    // The command stops when less than one whole millisecond is left, and cuts
+    // `waitedMs` down to whole ones: 1499.x ms is the end, and reads 1499.
+    assert!((1499..2500).contains(&waited), "{sel}");
     r.status(&["--wait=10000", "x.test.mjs"], 0);
     // Shorter than one period: the first pass and one last pass.
     blocked(&r, "x.test.mjs", "");
