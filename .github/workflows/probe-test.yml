@@ -1,0 +1,60 @@
+name: Probe tests
+on:
+  push:
+    branches: ["probe/stale-1223-test*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  t:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { side: [red, green] } }
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: probe1223-${{ hashFiles('rust/Cargo.lock') }}
+      - name: The sources before the repair
+        if: matrix.side == 'red'
+        run: |
+          git fetch -q --depth 1 origin d317669293c3e0690809a51297fe9cada6caa08b
+          git rm -rq --cached rust/crates/squeal-cli/src && rm -r rust/crates/squeal-cli/src
+          git checkout d317669293c3e0690809a51297fe9cada6caa08b -- rust/crates/squeal-cli/src
+      - name: Shared
+        working-directory: rust
+        run: |
+          rc=0
+          cargo test --locked -p squeal-cli --test cli --no-run
+          cargo test --locked -p squeal-cli --test cli -- status_wait::shared:: --include-ignored --test-threads=2 || rc=1
+          PATH="${FLOOR_NODE%/*}:$PATH" cargo test --locked -p squeal-cli --test cli -- status_wait::shared:: --include-ignored --test-threads=2 || rc=1
+          exit $rc
+      - name: Status waits and runs
+        if: matrix.side == 'green' && !cancelled()
+        working-directory: rust
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-cli --test cli -- status_wait:: run::
+      - name: Those with Vitest
+        if: matrix.side == 'green' && !cancelled()
+        working-directory: rust
+        run: |
+          cargo test --locked -p squeal-cli --test cli -- status_wait::readers:: status_wait::pruned:: status_wait::imported:: run::rests:: run::never_saved:: run::nested_repository:: --ignored --test-threads=1
+      - name: Lint
+        if: matrix.side == 'green' && !cancelled()
+        working-directory: rust
+        run: |
+          cargo fmt --check && cargo clippy --locked -p squeal-cli --all-targets -- -D warnings
