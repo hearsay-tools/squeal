@@ -1,0 +1,70 @@
+name: Probe late edits measured
+on:
+  push:
+    branches: ["probe/late-measure*-1227"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+jobs:
+  build:
+    name: build ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    strategy: { matrix: { code: [base, head] } }
+    env: { CODE: "${{ matrix.code }}" }
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q "$(cat "$CODE.sha")"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1221-${{ matrix.code }}-${{ github.sha }}
+          restore-keys: |
+            probe1221-${{ matrix.code }}-
+            probe1221-
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir out && mv bundles/squeal-linux-x64.tar.gz "out/$CODE.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with: { name: "package-${{ matrix.code }}", path: out, retention-days: 3 }
+  measure:
+    needs: build
+    name: ${{ matrix.kind }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { kind: [named1, named10, source, whole], n: [1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: hearsay-tools/squawk, ref: main, path: project }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { pattern: package-*, merge-multiple: true }
+      - run: |
+          grep -m1 'model name' /proc/cpuinfo
+          for c in base head; do mkdir "$RUNNER_TEMP/$c"; tar xzf "$c.tar.gz" -C "$RUNNER_TEMP/$c"; done
+          mv project "$RUNNER_TEMP/project"; cd "$RUNNER_TEMP/project"
+          corepack enable; corepack pnpm install --frozen-lockfile | tail -3
+          STORE="$(corepack pnpm store path)"; export STORE; cd -
+          python3 -uB test/probe/fence.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" "$RUNNER_TEMP/project" "${{ matrix.kind }}" 2>&1 | cut -c1-2500
