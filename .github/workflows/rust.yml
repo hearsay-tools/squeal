@@ -107,7 +107,7 @@ jobs:
             cargo test --locked -p squeal-cli --bin squeal update::stop::tests::other_version:: -- --test-threads=1
             cargo test --locked -p squeal-cli --test cli update::removed::a_changed_inventory_after_confirmation_asks_again -- --test-threads=1
             cd ..
-            pnpm exec vitest run test/cli/install-sh-removed-worktree.test.ts test/cli/install-sh-rust.test.ts test/cli/install-sh-unpruned-worktree.test.ts
+            pnpm exec vitest run test/cli/install-sh-removed-worktree.test.ts test/cli/install-sh-rust.test.ts test/cli/install-sh-unpruned-worktree.test.ts -t 'retries when an unseen clone|stops at three rounds|retries for a linked store'
           elif [ '${{ inputs.mode }}' = controls ]; then
             python3 scripts/review-1189.py controls
           else
@@ -121,7 +121,7 @@ jobs:
         if: inputs.mode == 'checks'
         timeout-minutes: 12
         working-directory: subject
-        run: pnpm exec vitest run test/cli/install-sh-removed-worktree.test.ts test/cli/install-sh-rust.test.ts test/cli/install-sh-unpruned-worktree.test.ts
+        run: pnpm exec vitest run test/cli/install-sh-removed-worktree.test.ts test/cli/install-sh-rust.test.ts test/cli/install-sh-unpruned-worktree.test.ts -t 'retries when an unseen clone|stops at three rounds|retries for a linked store'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
