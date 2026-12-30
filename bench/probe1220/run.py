@@ -36,6 +36,23 @@ def sql(q, *a):
 def keys(): return sql('select w.root,count(*),count(k.key),sum(k.pending is not null) from test_file_keys k join worktrees w on w.id=k.worktree_id group by 1')
 time.sleep(3)
 say(run(trees[0], *sq, 'import', src + '/../results.json.gz', ok=False)[-600:])
+junk = int(os.environ.get('JUNK', '0'))
+if junk:                                        # the scratch names that months of runs on another machine left in the shared sets
+    import uuid
+    run(trees[0], *sq, 'stop', ok=False); time.sleep(2)
+    with contextlib.closing(sqlite3.connect(state / 'store.sqlite', timeout=20)) as db, db:
+        got = db.execute("select value from meta where key='observed.isolated'").fetchone()
+        o = json.loads(got[0]) if got else {}
+        names = sorted(o)[:400] or [f'test/runners/vitest/{x}.test.ts' for x in ('filters-from', 'coverage-default')]
+        say('observed before', len(o), sum(map(len, o.values())))
+        for i, f in enumerate(names):
+            add = []
+            while len(add) < junk // len(names):
+                d = f'test/fixtures/vitest/.tmp/own-provider-{uuid.uuid4()}'
+                add += [d, d + '/', d + '/squeal.config.json', d + '/package.json', d + '/src/a.ts', d + '/src/', d + '/test/a.test.ts', d + '/.git/squeal/runs/x/y.mark']
+            o[f] = sorted(set(o.get(f, [])) | set(add))
+        db.execute("insert or replace into meta(key,value) values('observed.isolated',?)", (json.dumps(o, separators=(',', ':')),))
+        say('observed after', sum(map(len, o.values())))
 for t in trees: say(run(t, *sq, 'start', ok=False)[-200:])
 HOOK = lambda t, ev, **d: sp.run([str(x) for x in ([package / 'bin/squeal', 'hook', 'claude-code', ev] if (package / 'bundle.json').exists() else ['node', package / f'dist/{ev}.mjs'])],
     cwd=t, input=json.dumps(dict(d, cwd=str(t), session_id='11111111-1111-4111-8111-11111111111' + t.name[1], hook_event_name={'session-start': 'SessionStart', 'post-tool-batch': 'PostToolBatch'}[ev])),
