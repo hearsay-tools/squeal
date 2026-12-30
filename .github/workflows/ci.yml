@@ -343,6 +343,8 @@ jobs:
       # Spec 018 D39, D43 (row 018-103): the `ci` action of this commit, so the squeal that records
       # is the one this commit ships; shard 1's `Bundles match the build` holds its bundles to the
       # build. When Squeal cannot run, `squeal ci record` runs the command unrecorded (D42).
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - name: Squeal from this commit
         uses: ./ci
       # `squeal ci record --shard i/6` labels the parts with this job's own split (row 018-98) and
@@ -423,6 +425,8 @@ jobs:
           # A re-run of a failed shard uploads its parts again.
           overwrite: true
           retention-days: 7
+      - name: Restore the actual stamp for drift checks
+        run: bash scripts/ci-comparison.sh restore
       - name: Build
         if: matrix.shard == 1
         run: pnpm run build
@@ -478,11 +482,15 @@ jobs:
       - name: Typecheck
         # Spec 010 D13: the repository's script, so CI and a local check run one compiler.
         run: pnpm run typecheck
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - name: Test the version-sensitive files
         # Row 018-95: skipped on a proven main push, as the Node 22 shards and Node 26.
         if: ${{ needs.proof.outputs.proven != 'true' }}
         # Each entry is a path substring Vitest filters on; `test/version-sensitive.test.ts` keeps it whole.
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
+      - name: Restore the actual stamp for drift checks
+        run: bash scripts/ci-comparison.sh restore
       - name: Build
         run: pnpm run build
       - name: Bundles match the build
@@ -527,6 +535,8 @@ jobs:
           key: ${{ runner.os }}-squeal-e2e-node-26-${{ hashFiles('pnpm-lock.yaml', 'test/e2e/install.ts', 'test/fixtures/e2e/node-test/packages/*/package.json') }}
       - name: Fill the e2e fixture installs
         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - name: Test the version-sensitive files
         run: pnpm exec vitest run $(grep -Ev '^[[:space:]]*(#|$)' test/version-sensitive.txt)
 
@@ -651,6 +661,8 @@ jobs:
           key: ${{ runner.os }}-squeal-e2e-node-${{ matrix.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'test/e2e/install.ts', 'test/fixtures/e2e/node-test/packages/*/package.json') }}
       - name: Fill the e2e fixture installs
         run: node --import tsx --input-type=module -e 'await (await import("./test/e2e/install.ts")).fillInstalls()'
+      - name: Prepare the TypeScript comparison packages
+        run: bash scripts/ci-comparison.sh start
       - name: Test
         id: test
         run: node scripts/ci-shard.mjs --shard ${{ matrix.shard }}/3 $SHARD_ARGS
