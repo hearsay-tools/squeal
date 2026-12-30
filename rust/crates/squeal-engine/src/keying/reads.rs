@@ -394,6 +394,8 @@ impl InstallReplay {
         let mut dirs = HashSet::new();
         for (slot, file) in (start..).zip(files) {
             let packages = file.closure.packages.as_ref()?;
+            static PROOF:std::sync::LazyLock<bool>=std::sync::LazyLock::new(||std::path::Path::new(concat!(env!("PROBE_LOG"),".proof")).exists());
+            if !*PROOF && packages.builtins.iter().any(|name|name=="module"){return None;}
             replay.record(slot, packages)?;
             if packages.builtins.iter().any(|name| name == "module") {
                 // The host can report an unnamed installed file as `module`.
@@ -485,7 +487,8 @@ impl Index {
     /// A matching lock alone proves neither pnpm graph selection nor npm
     /// package transparency. Replay just the installed inputs of `build`.
     pub(crate) fn installs_match(&self, root: &std::path::Path) -> io::Result<bool> {
-        let (users, same) = self.replay(root, None, true)?;
+        let t=now_cpu(); let (users,same)=if std::path::Path::new(concat!(env!("PROBE_LOG"),".proof")).exists(){self.replay(root,None,true)?}else{self.old_replay(root,None)?};
+        note(format!("LOOK {} {} {}",now_cpu()-t,users.len(),same));
         Ok(same && users.is_empty())
     }
 
@@ -531,7 +534,7 @@ impl Index {
                 disk: DiskInstall::new(root)?.apart(of),
                 scans_complete: Cell::new(false),
             };
-            let deps = installed_dependencies(&source, dir)?;
+            let a=now_cpu(); let deps = installed_dependencies(&source, dir)?;if withdrawal {note(format!("GROUP {} {}",group.len(),now_cpu()-a));}
             for (name, project, replay) in group {
                 source.scans_complete.set(true);
                 let proven = deps.note.is_none()
@@ -573,3 +576,50 @@ pub(super) use build::build;
 
 #[cfg(test)]
 mod differential;
+
+fn now_cpu() -> u64 { std::fs::read_to_string("/proc/thread-self/schedstat").unwrap().split_whitespace().next().unwrap().parse::<u64>().unwrap()/1000 }
+fn note(msg:String){use std::io::Write as _; let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();let _=writeln!(f,"{msg}");}
+impl Index {
+    pub(crate) fn old_replay(
+        &self,
+        root: &std::path::Path,
+        of: Option<&str>,
+    ) -> io::Result<(BTreeSet<usize>, bool)> {
+        let (mut users, mut same) = (BTreeSet::from_iter(0..self.rows().len()), true);
+        for (name, project) in &self.projects {
+            let Some(replay) = &project.replay else {
+                same = false;
+                continue;
+            };
+            let source = ReplaySource {
+                disk: DiskInstall::new(root)?.apart(of),
+                scans_complete: Cell::new(false),
+            };
+            let deps = installed_dependencies(&source, &replay.root)?;
+            source.scans_complete.set(true);
+            let proven = deps.note.is_none() && project.note.is_none();
+            let mut keys = deps.dependency_keys(Some(&replay.environment));
+            same &= keys.installed == project.installed;
+            let mut kept = vec![];
+            if proven && keys.environment == project.environment.descriptor.installed_dependencies {
+                for (range, packages) in &replay.runs {
+                    let segment = keys.of(Some(packages));
+                    kept.extend(range.clone().filter(|&at| {
+                        (self.rows().get(at)).is_some_and(|((owner, _), file)| {
+                            owner == name && file.dependencies == segment
+                        })
+                    }));
+                }
+            }
+            // A failed lazy read can produce the same opaque fallback as a
+            // successful scan. Consume the source only after the last `of`.
+            drop(keys);
+            source.disk.finish()?;
+            if source.scans_complete.get() {
+                kept.iter().for_each(|at| _ = users.remove(at));
+            }
+        }
+        Ok((users, same))
+    }
+}
+

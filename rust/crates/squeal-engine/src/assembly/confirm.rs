@@ -127,6 +127,45 @@ impl WorktreeEngine {
             })
     }
 
+    /// Between the engine's pass and journal capture a manifest can redirect
+    /// imports without changing a single installed package. Check shared runner
+    /// inputs and optional locks too. A tsconfig can extend any JSON file.
+    pub(super) fn shared_stands(&self, index: &Index, pass: &Pass) -> io::Result<bool> {
+        use crate::revision::{Content, Disk, Source};
+        let t=std::time::Instant::now();let c=late_cpu();let info=Touch{t,c};
+        if !self.listing.same_checkout(pass)? {emit("CHECKOUT");
+            return Ok(false);
+        }
+        emit(&format!("GIT {} {}",t.elapsed().as_micros(),late_cpu().saturating_sub(c)));
+        let mut disk = Disk::new(self.listing.root(), self.listing.format(), || 0)?;
+        let mut shared = index.shared.clone();
+        for id in self.listing.members().chain(self.keying.exact_inputs()) {
+            let path =
+                str::from_utf8(self.ledger.paths().require(id)?).map_err(io::Error::other)?;
+            if (path.ends_with(".json") || !scan::bytes_alone(path))
+                && !path.split('/').any(|p| p == "node_modules")
+            {
+                shared.insert(id);
+            }
+        }
+        emit(&format!("SIZE {} {} {}",shared.len(),self.listing.members().count(),self.keying.exact_inputs().count()));
+        for id in shared {
+            let name = self.ledger.paths().require(id)?;
+            let stat = disk.stat(name)?;
+            match (self.ledger.hash(id), stat) {
+                (Content::Absent, None) => (),
+                (Content::Present(_), Some(s)) if self.ledger.reuses(id, s) => (),
+                (Content::Present(hash), Some(_))
+                    if disk.hash(name)?.as_deref() == Some(hash) && disk.stat(name)? == stat =>
+                {
+                    ()
+                }
+                _ => {emit(&format!("DROP {:?} {:?} {:?}",String::from_utf8_lossy(name),self.ledger.hash(id),stat));return Ok(false)},
+            }
+        }
+        emit("SHARED");Ok(true)
+    }
+
     /// Synchronous convenience for callers without an owner loop.
     pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
         let end = Instant::now() + self.reg.call_timeout;
@@ -309,3 +348,8 @@ impl WorktreeEngine {
         Ok(Some(false))
     }
 }
+
+struct Touch{t:std::time::Instant,c:u64}
+impl Drop for Touch{fn drop(&mut self){emit(&format!("LATE {} {}",self.t.elapsed().as_micros(),late_cpu().saturating_sub(self.c)))}}
+fn late_cpu()->u64{std::fs::read_to_string("/proc/thread-self/schedstat").unwrap().split_whitespace().next().unwrap().parse::<u64>().unwrap()/1000}
+fn emit(msg:&str){use std::io::Write as _;let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();let _=writeln!(f,"{msg}");}

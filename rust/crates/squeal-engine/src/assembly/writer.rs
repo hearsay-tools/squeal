@@ -149,7 +149,9 @@ impl WorktreeEngine {
         }
         // This is the last comparison before journal capture, outside SQL.
         // On any uncertainty the Revision still commits, withdrawing all.
-        if !matches!(index.installs_match(self.reg.env.root()), Ok(true)) {
+        if !matches!(index.installs_match(self.reg.env.root()), Ok(true))
+            || !matches!(self.shared_stands(index, &batch.pass), Ok(true))
+        {
             return None;
         }
         let mut files: Vec<_> = files.into_iter().collect();
