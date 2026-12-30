@@ -11,6 +11,8 @@
 //! Only Vitest from version 4 on says what leads its imports
 //! (`src/runners/vitest/shared-walk.ts`); any other runner walks.
 mod aliases;
+mod came;
+pub(super) use came::Came;
 mod confirm;
 pub(super) use confirm::Unconfirmed;
 mod print;

@@ -20,6 +20,8 @@ pub(in crate::assembly) struct Part {
     /// Kept from a scan that an edit ended, so never compared with the
     /// published listing.
     pub(super) moved: bool,
+    /// A file came that no list of the runner knows: it can be a test.
+    pub(super) unlisted: bool,
     age: Age,
 }
 
@@ -219,8 +221,8 @@ impl WorktreeEngine {
     /// The walks that this scan goes on from. One holds as long as the files it
     /// names do, and the pass before this scan compared those. Being asked
     /// again, a run that ended or a pause says nothing against it (032-550). A
-    /// file that came or went after it does, or a setting: it can lead an import
-    /// elsewhere, so a part of before that is walked anew.
+    /// new file does if it can lead an import of it elsewhere (`Came`). A file
+    /// that went or a setting ends every walk of before it.
     pub(in crate::assembly) fn admit_walks(&mut self, mut cache: Cache) {
         // The edits of an open first part are not told again until it closes.
         let at = match self.first.owes_edits() {
@@ -228,11 +230,13 @@ impl WorktreeEngine {
             false => self.arrivals.last(),
         };
         let changes = &self.invalidations;
+        let root = Path::new(self.reg.env.root());
         cache.retain(|_, part| {
             part.age.begin(changes, &self.arrivals, at);
-            part.newer(changes).iter().all(incremental)
+            part.unpack();
+            let newer = part.newer(changes);
+            newer.iter().all(incremental) || part.outlasts(root, &newer)
         });
-        cache.values_mut().for_each(Part::unpack);
         self.scan.at = at;
         self.scan.cache = cache;
     }
@@ -334,6 +338,7 @@ impl Part {
             closures: known.map(|k| k.closures).unwrap_or_default(),
             packed: None,
             moved: true,
+            unlisted: false,
             age: age.unwrap_or_else(|| Age::of(at)),
         };
         for c in walks {
@@ -374,9 +379,8 @@ impl Part {
     }
 
     /// How many walks these edits leave. A moved folder ends none: only tests
-    /// that list it have it in their keys. What can change where an import
-    /// leads is a file that comes or goes, or a setting, and for these
-    /// `admit_walks` has dropped every walk.
+    /// that list it have it in their keys. The walks that a file that comes or
+    /// goes, or a setting, can lead elsewhere are gone already (`admit_walks`).
     pub(in crate::assembly) fn holds(&self, changes: &[InvalidatedPath]) -> usize {
         let newer = self.newer(changes);
         let paths = names(&newer);
@@ -391,6 +395,19 @@ impl Part {
     fn settings_moved(&self, paths: &HashSet<&str>) -> bool {
         let mut files = self.environments.iter().flat_map(|e| &e.runner.files);
         files.any(|p| paths.contains(p.as_str()))
+    }
+
+    /// Drops the walks that a new file among these can lead elsewhere. False:
+    /// nobody can tell which.
+    fn outlasts(&mut self, root: &Path, changes: &[InvalidatedPath]) -> bool {
+        let Some(mut came) = Came::of(root, changes) else {
+            return false;
+        };
+        let ended = came.ends(self.closures.values(), &self.environments);
+        self.closures.retain(|file, _| !ended.contains(file));
+        self.moved = true;
+        self.unlisted = true;
+        true
     }
 
     fn unpack(&mut self) {
