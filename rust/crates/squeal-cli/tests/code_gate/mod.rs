@@ -1,3 +1,4 @@
+mod cancel;
 mod repairs;
 use super::proof::Repo;
 
