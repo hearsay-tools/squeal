@@ -191,7 +191,8 @@ impl WorktreeEngine {
             if let (Some(kept), Some(batch)) = (&self.kept, &self.deferred)
                 && !batch.paths.is_empty()
             {
-                kept.edited.store(true, std::sync::atomic::Ordering::Release);
+                kept.edited
+                    .store(true, std::sync::atomic::Ordering::Release);
             }
         }
         // A second reply during writer retry belongs to the next turn.

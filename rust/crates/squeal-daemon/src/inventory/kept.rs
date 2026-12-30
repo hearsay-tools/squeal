@@ -88,7 +88,9 @@ impl Kept {
         let from = Source {
             worktree: &self.worktree,
             at: self.at,
-            environments: environments.map(|(n, h)| (n.as_str(), h.as_str())).collect(),
+            environments: environments
+                .map(|(n, h)| (n.as_str(), h.as_str()))
+                .collect(),
         };
         let mut rows = Rows::new(tx, from)?;
         let mut back = vec![];

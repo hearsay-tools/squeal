@@ -53,7 +53,11 @@ fn an_inventory_shares_its_lists_and_names_only_what_is_new() {
     assert!(moved && named > 1);
     assert_eq!(next(&mut j, &mut walks), (false, 0));
     fs::write(repo.root.join("repo.mjs"), "export default 2;").unwrap();
-    assert_eq!(next(&mut j, &mut walks), (true, 0), "a new key, the same names");
+    assert_eq!(
+        next(&mut j, &mut walks),
+        (true, 0),
+        "a new key, the same names"
+    );
     let text = "import './later.mjs'; export default 2;";
     fs::write(repo.root.join("repo.mjs"), text).unwrap();
     assert_eq!(next(&mut j, &mut walks), (true, 1));
@@ -68,7 +72,11 @@ fn an_inventory_shares_its_lists_and_names_only_what_is_new() {
     let told = object! {"observed" => array![object! {
         "testFile" => file.json(), "paths" => array!["none/file.mjs"], "directories" => array![]
     }]};
-    let stands = e.take_news(&[(Some(&told), &[])], Some(std::slice::from_ref(&file)), false);
+    let stands = e.take_news(
+        &[(Some(&told), &[])],
+        Some(std::slice::from_ref(&file)),
+        false,
+    );
     assert!(stands.unwrap());
     let Some((_, Write::Kept(_, files))) = e.pending() else {
         panic!("a listing")

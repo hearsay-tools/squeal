@@ -19,12 +19,7 @@ pub(super) enum Left {
 }
 
 impl Journal {
-    pub(super) fn keep(
-        &self,
-        index: &Index,
-        files: &[Stands],
-        at: i64,
-    ) -> io::Result<Job<Commit>> {
+    pub(super) fn keep(&self, index: &Index, files: &[Stands], at: i64) -> io::Result<Job<Commit>> {
         let engine = &self.engine;
         let id = engine.worktree().to_owned();
         let made = &mut self.made.borrow_mut();

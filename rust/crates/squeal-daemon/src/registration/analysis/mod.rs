@@ -207,7 +207,9 @@ impl Analysis {
             last.names = self.walks.names();
             for test in &mut last.tests {
                 let row = (test.project.as_str(), test.path.as_str());
-                let grown = grown.iter().find(|(f, _)| (f.project.as_str(), f.path.as_str()) == row);
+                let grown = grown
+                    .iter()
+                    .find(|(f, _)| (f.project.as_str(), f.path.as_str()) == row);
                 if let (Some(old), Some((_, new))) = (&mut test.imports, grown) {
                     *old = new.clone();
                 }

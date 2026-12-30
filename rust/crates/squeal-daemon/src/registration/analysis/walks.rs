@@ -85,7 +85,8 @@ impl Walks {
             let before = old.before.iter().copied();
             let before = before.filter(|slot| !slots.contains(slot)).collect();
             self.name(ledger, &own)?;
-            self.grown.push((file.clone(), Arc::new(List { own, before })));
+            self.grown
+                .push((file.clone(), Arc::new(List { own, before })));
         }
         Ok(())
     }
