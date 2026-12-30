@@ -2,10 +2,12 @@
 //! that a start gives which knows all reads, whichever way the news went.
 use super::*;
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 14] = [
     "src/one",
     "src/n",
     "src/m",
+    "src/x.js",
+    "src/x.mjs",
     "n.log",
     "later/n",
     "later/deep/n",
@@ -56,11 +58,13 @@ fn edit(r: &mut Rng, t: &Scratch, round: usize) -> String {
         }
         2 => {
             let (link, to) = (
-                [".tmp/link", "out"][r.below(2)],
-                [".tmp/a", ".tmp/b", "src", "none"][r.below(4)],
+                [".tmp/link", "out", "src/x.js"][r.below(3)],
+                [".tmp/a", ".tmp/b", "src", "src/one", "none", ""][r.below(6)],
             );
             remove(&repo.join(link));
-            symlink(repo.join(to), repo.join(link)).unwrap();
+            if !to.is_empty() {
+                symlink(repo.join(to), repo.join(link)).unwrap();
+            }
             format!("{link} -> {to}")
         }
         3 if fs::create_dir_all(at.parent().unwrap()).is_ok() => {
@@ -79,8 +83,12 @@ fn edit(r: &mut Rng, t: &Scratch, round: usize) -> String {
 }
 
 /// How many of the news moved nothing.
-fn rounds(seed: u64) -> usize {
-    let t = worktree(&format!("random-{seed}"), "");
+fn rounds(seed: u64, node: bool) -> usize {
+    let name = format!("random-{seed}");
+    let t = match node {
+        true => loads(&name),
+        false => worktree(&name, ""),
+    };
     let (mut e, _) = started(&t);
     let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let (mut paths, mut now, mut kept) = (BTreeSet::new(), 0, 0);
@@ -132,6 +140,13 @@ fn rounds(seed: u64) -> usize {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn no_order_of_news_and_edits_leaves_another_key_than_a_start_gives() {
-    let kept: usize = (1..=4).map(rounds).sum();
+    let kept: usize = (1..=4).map(|seed| rounds(seed, false)).sum();
     assert!(kept > 10, "{kept} moved nothing");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn nor_where_each_read_is_a_load() {
+    let kept: usize = (5..=8).map(|seed| rounds(seed, true)).sum();
+    assert!(kept > 5, "{kept} moved nothing");
 }

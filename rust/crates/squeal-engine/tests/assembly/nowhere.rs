@@ -28,6 +28,20 @@ fn worktree(name: &str, body: &str) -> Scratch {
     t
 }
 
+/// The same with `node:test`, which tells every read as a load. No link yet.
+fn loads(name: &str) -> Scratch {
+    let t = worktree(name, "");
+    fs::remove_file(t.0.join("repo/out")).unwrap();
+    fs::remove_file(t.0.join("repo/vitest.config.mjs")).unwrap();
+    t.write("a.test.mjs", "import test from 'node:test';test('works',()=>{});");
+    t.write(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-only"},
+        "runtimeFiles":[{"project":"app","tests":["a.test.mjs"],"paths":["src/m"]}],"coverage":{"enabled":false}}"#,
+    );
+    t
+}
+
 fn evidence(e: &WorktreeEngine, paths: &[&str], folders: &[&str]) -> squeal_json::Value {
     let f = &e.status().files[0].file;
     let list = |names: &[&str]| -> squeal_json::Value {
@@ -216,6 +230,31 @@ fn any_other_news_is_looked_at_as_before() {
         assert_eq!(seen.kept, 0, "{paths:?} {folders:?}");
         assert!(seen.looks > 0, "{paths:?} {folders:?}");
         assert_eq!(fresh(&t, reads).0, seen.key, "{paths:?} {folders:?}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// A loaded name can stand for another one, by a link of the project, and a
+/// file of `runtimeFiles` is no input unless a run loaded it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_name_that_a_run_loaded_is_looked_at_where_links_or_the_policy_say_more() {
+    for (name, link, stands) in [
+        ("src/x.mjs", None, true),
+        ("src/x.mjs", Some("src/x.js"), false),
+        ("src/m", None, false),
+    ] {
+        let t = loads("load");
+        if let Some(link) = link {
+            symlink("one", t.0.join("repo").join(link)).unwrap();
+        }
+        let (mut e, _) = started(&t);
+        let reads = evidence(&e, &[name], &[]);
+        assert!(news(&mut e, &reads));
+        let seen = settle(&mut e, 0);
+        assert_eq!(seen.kept == 1, stands, "{name} {link:?}");
+        assert_eq!(seen.looks == 0, stands, "{name} {link:?}");
+        assert_eq!(fresh(&t, reads), (seen.key, seen.inputs), "{name} {link:?}");
         e.shutdown().unwrap();
     }
 }

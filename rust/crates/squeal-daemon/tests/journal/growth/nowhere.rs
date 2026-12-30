@@ -81,20 +81,28 @@ fn a_name_that_is_nowhere_here_costs_no_listing_and_no_run() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_name_that_comes_later_takes_the_key() {
-    let repo = repo();
-    let peer = repo.linked();
-    let (mut producer, mut idle) = trees(&repo, &peer);
-    let keys = idle.keys();
-    asked(&mut producer, 1);
-    kept(&mut idle);
-    commit(&mut idle.j);
-    fs::create_dir(peer.join("none1")).unwrap();
-    assert_eq!(
-        idle.edit("none1/file.mjs", "export default 1;"),
-        ["x.test.mjs"]
-    );
-    producer.j.retire().unwrap();
-    settled(idle, &keys, "again");
+    // The same keys go as after a listing that knows the name.
+    let taken = [false, true].map(|listed| {
+        let repo = repo();
+        let peer = repo.linked();
+        let (mut producer, mut idle) = trees(&repo, &peer);
+        let keys = idle.keys();
+        asked(&mut producer, 1);
+        kept(&mut idle);
+        commit(&mut idle.j);
+        if listed {
+            idle.j.engine_mut().reconcile();
+            drive(&mut idle.j, |j| j.engine().control().ready);
+            assert_eq!(idle.keys(), keys);
+        }
+        fs::create_dir(peer.join("none1")).unwrap();
+        let taken = idle.edit("none1/file.mjs", "export default 1;");
+        assert!(taken.iter().any(|file| file == "x.test.mjs"));
+        producer.j.retire().unwrap();
+        settled(idle, &keys, "again");
+        taken
+    });
+    assert_eq!(taken[0], taken[1]);
 }
 
 /// Between the look and the write: the name, or more news.
