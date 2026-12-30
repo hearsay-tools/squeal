@@ -82,7 +82,11 @@ impl Held {
     }
 
     /// Bind the in-process daemon and hold it Starting.
-    fn serve(mut self) -> Self {
+    fn serve(self) -> Self {
+        self.held(false)
+    }
+
+    fn held(mut self, preparing: bool) -> Self {
         let held = &mut self;
         let (root, runtime, gate) = (held.root.clone(), held.runtime.clone(), held.gate.clone());
         held.daemon = Some(thread::spawn(move || {
@@ -93,7 +97,11 @@ impl Held {
                     released = open.wait(released).unwrap();
                 }
             };
-            service::serve_live_held(&root, Some(runtime), &hold)
+            if preparing {
+                service::serve_live_upgrading(&root, Some(runtime), &hold)
+            } else {
+                service::serve_live_held(&root, Some(runtime), &hold)
+            }
         }));
         let by = Instant::now() + Duration::from_secs(10);
         while held.lifecycle() != Some(Lifecycle::Starting) {
@@ -274,7 +282,7 @@ fn at(t0: Instant, offset: Duration) {
     thread::sleep((t0 + offset).saturating_duration_since(Instant::now()));
 }
 
-/// A session start hands over in its last 150 ms. On a machine that stalls,
+/// A session start hands over in its last 450 ms. On a machine that stalls,
 /// its time can end before that, and then nothing reaches the clone: a known
 /// gap (`research/late-session-start.md`), not what these tests are about. Such
 /// a set-up is made again in a fresh clone. A start that is lost with time left
@@ -591,3 +599,6 @@ fn a_cold_start_drops_the_ended_session_before_ready() {
     assert_eq!(stats["intents"].as_array().unwrap().len(), 0);
     assert_eq!(stats["roots"].as_array().unwrap().len(), 0);
 }
+
+#[path = "cold.rs"]
+mod cold;

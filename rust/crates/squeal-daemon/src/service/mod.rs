@@ -452,7 +452,7 @@ pub fn serve_with_quiet_after(
         inherited,
         quiet_after,
         None,
-        &|| {},
+        &|_| {},
     )
 }
 
@@ -468,7 +468,7 @@ pub fn serve_live(
     } else {
         Scratch::ensure_live(anchor)?
     };
-    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial, &|| {})
+    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial, &|_| {})
 }
 
 /// Test fixture only (feature `dev-harness`, never the shipping CLI): a
@@ -481,7 +481,31 @@ pub fn serve_live_held(
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let scratch = Scratch::open_live_in(anchor, runtime)?;
-    serve_layout(scratch, anchor, false, QUIET_AFTER, None, after_bind)
+    serve_layout(scratch, anchor, false, QUIET_AFTER, None, &|phase| {
+        if matches!(phase, Phase::Bound) {
+            after_bind()
+        }
+    })
+}
+
+/// Test fixture: hold the one-time store reset rather than the bind.
+#[cfg(feature = "dev-harness")]
+pub fn serve_live_upgrading(
+    anchor: &Path,
+    runtime: Option<PathBuf>,
+    hold: &dyn Fn(),
+) -> io::Result<()> {
+    let scratch = Scratch::open_live_in(anchor, runtime)?;
+    serve_layout(scratch, anchor, false, QUIET_AFTER, None, &|phase| {
+        if matches!(phase, Phase::Preparing) {
+            hold()
+        }
+    })
+}
+
+enum Phase {
+    Bound,
+    Preparing,
 }
 
 fn serve_layout(
@@ -490,7 +514,7 @@ fn serve_layout(
     inherited: bool,
     quiet_after: Duration,
     initial: Option<crate::socket::Settings>,
-    after_bind: &dyn Fn(),
+    at: &dyn Fn(Phase),
 ) -> io::Result<()> {
     let _panics = crate::panics::watch(&scratch);
     let guard = if inherited {
@@ -516,7 +540,7 @@ fn serve_layout(
     }
     let desk = Arc::new(Desk::default());
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
-    after_bind();
+    at(Phase::Bound);
     let temp = temp::prepare(&scratch, anchor)?;
     start.done("its lock, socket and folders");
     let end = Instant::now() + STORE_WAIT;
@@ -529,7 +553,15 @@ fn serve_layout(
         }
         opened => opened?,
     };
-    crate::results::upgrade::before_ready(&scratch, &writers.writer(StoreKind::Main), inherited)?;
+    crate::results::upgrade::before_ready(
+        &scratch,
+        &writers.writer(StoreKind::Main),
+        inherited,
+        || {
+            server.preparing();
+            at(Phase::Preparing);
+        },
+    )?;
     start.done("opening the stores");
     let service = Service::new(
         &scratch,
@@ -653,7 +685,11 @@ pub fn serve_inherited_held(anchor: &Path, after_bind: &dyn Fn()) -> io::Result<
         true,
         QUIET_AFTER,
         None,
-        after_bind,
+        &|phase| {
+            if matches!(phase, Phase::Bound) {
+                after_bind()
+            }
+        },
     )
 }
 

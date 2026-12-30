@@ -283,7 +283,8 @@ impl Driver<'_> {
                 hangs.or_else(|| start.then(|| self.absent(call.event))?)
             }
             // A start says by itself that a daemon is there.
-            Ok(Answer::Silent) if !start => self.provider.daemon_news(call, true),
+            // A silent start can still have an acknowledged reset in progress.
+            Ok(Answer::Silent) => self.provider.daemon_news(call, true),
             Ok(Answer::Context(text)) if !start && text.len_utf16() < MESSAGE_CAP - 200 => {
                 let line = self.provider.daemon_news(call, true);
                 line.map(|line| js![line, "\n", text])

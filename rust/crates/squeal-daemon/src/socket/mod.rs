@@ -457,6 +457,9 @@ impl<'a> Server<'a> {
     pub fn incarnation(&self) -> &str {
         &self.incarnation
     }
+    pub(crate) fn preparing(&self) {
+        self.intake.preparing();
+    }
     pub fn ready(&self) {
         drop(self.ready_taking());
     }

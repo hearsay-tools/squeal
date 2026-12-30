@@ -171,6 +171,8 @@ pub enum Intended {
     /// Bounded intent kept by this incarnation. Not a registration, watch,
     /// consumer or delivery.
     Accepted,
+    /// Accepted while preparing the old store. Still no consumer.
+    Preparing,
     /// Confirmed nonacceptance: this same incarnation is already Ready.
     Ready,
 }
@@ -210,6 +212,7 @@ pub fn intend(
     )?;
     Ok(match reply {
         Ok(v) if v == squeal_json::object! {"intent" => "accepted"} => Ok(Intended::Accepted),
+        Ok(v) if v == squeal_json::object! {"intent" => "preparing"} => Ok(Intended::Preparing),
         Ok(v) if v == squeal_json::object! {"intent" => "ready"} => Ok(Intended::Ready),
         Ok(_) => return Err(invalid()),
         Err(why) => Err(why),

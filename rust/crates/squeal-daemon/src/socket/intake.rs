@@ -77,6 +77,7 @@ impl Request {
 #[derive(Default)]
 struct Queue {
     taken: bool,
+    preparing: bool,
     entries: Vec<Waiting>,
     bytes: usize,
 }
@@ -94,8 +95,9 @@ fn size(settings: &Settings, hook: &Hook) -> Option<usize> {
     Some(squeal_json::to_string(&frame).len())
 }
 
-fn accepted() -> Reply {
-    Ok(object! {"intent" => "accepted"})
+fn accepted(preparing: bool) -> Reply {
+    let state = if preparing { "preparing" } else { "accepted" };
+    Ok(object! {"intent" => state})
 }
 
 impl Intake {
@@ -104,6 +106,10 @@ impl Intake {
             state,
             queue: Mutex::default(),
         }
+    }
+
+    pub fn preparing(&self) {
+        self.queue.lock().unwrap().preparing = true;
     }
 
     /// `ready` is a confirmed nonacceptance on this incarnation. Every other
@@ -131,7 +137,7 @@ impl Intake {
                 .iter()
                 .any(|(s, _)| s.harness == hook.harness && s.session == hook.session)
             {
-                return accepted();
+                return accepted(q.preparing);
             }
         }
         let bytes = size(&settings, &hook).ok_or(Refusal::Invalid)?;
@@ -149,7 +155,7 @@ impl Intake {
                 conflicted: false,
             });
         }
-        accepted()
+        accepted(q.preparing)
     }
 
     /// Ordered with admission and the take. After the flip the normal

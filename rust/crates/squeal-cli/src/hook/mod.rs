@@ -84,6 +84,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         other: None,
         hung: None,
         engine: false,
+        preparing: false,
         slow: None,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit

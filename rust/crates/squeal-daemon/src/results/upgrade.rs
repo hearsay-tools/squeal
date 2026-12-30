@@ -14,7 +14,12 @@ const MARK: &str = "dev.upgrade.032-1108";
 
 /// The detached owner has no session environment. Look at the launching
 /// user's pool file only on first open, outside the writer transaction.
-pub(crate) fn before_ready(scratch: &Scratch, writer: &Writer, inherited: bool) -> io::Result<()> {
+pub(crate) fn before_ready(
+    scratch: &Scratch,
+    writer: &Writer,
+    inherited: bool,
+    preparing: impl FnOnce(),
+) -> io::Result<()> {
     if !scratch.is_live()
         || writer::snapshot(scratch, StoreKind::Main, |tx| {
             tx.prepare("SELECT 1 FROM meta WHERE key=?")?.exists([MARK])
@@ -22,6 +27,7 @@ pub(crate) fn before_ready(scratch: &Scratch, writer: &Writer, inherited: bool) 
     {
         return Ok(());
     }
+    preparing();
     let common = scratch.common_dir();
     let path = if inherited {
         std::env::var_os(crate::launch::POOLS_PATH).map(std::path::PathBuf::from)
