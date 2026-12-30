@@ -2,10 +2,16 @@
 //! terminal, with a file that is in no worktree. The daemon inherits that. Its
 //! listing used to end at that name each time, also after a restart.
 use super::repo::Repo;
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    process::Output,
+    time::{Duration, Instant},
+};
 
 const TEST: &str = "import {test} from 'node:test';\
-    test('t',()=>{if(globalThis.booted!==1)throw Error('ouch')});";
+    test('t',async()=>{await new Promise(r=>setTimeout(r,globalThis.slow??0));\
+    if(globalThis.booted!==1)throw Error('ouch')});";
 
 struct Shell {
     r: Repo,
@@ -33,14 +39,35 @@ impl Shell {
     fn status(&self, code: i32) {
         self.is(&["status", "--wait", "30000", "a.test.mjs"], code);
     }
+    /// The TypeScript program, with which the store of a 0.1 release begins.
+    fn stable(&self, args: &[&str]) {
+        let out = self.ts(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    }
+    fn ts(&self, args: &[&str]) -> Output {
+        let cli = "/../../../plugins/claude-code/dist/cli/squeal.mjs";
+        let cli = [env!("CARGO_MANIFEST_DIR"), cli].concat();
+        let mut cmd = self.r.cmd("node");
+        let cmd = cmd.env("NODE_OPTIONS", &self.options).arg(cli).args(args);
+        cmd.output().unwrap()
+    }
+    fn stable_passes(&self) {
+        self.stable(&["start"]);
+        self.stable(&["status", "--wait", "30000", "a.test.mjs"]);
+    }
+    fn count(&self, from: &str) -> i64 {
+        let query = format!("SELECT count(*) FROM {from}");
+        self.r.db().query_row(&query, [], |r| r.get(0)).unwrap()
+    }
 }
 
 /// Not in the temporary folder: what is there counts as made by a test.
 fn place() -> tempfile::TempDir {
-    let place = tempfile::Builder::new()
-        .prefix("two words ")
-        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
-        .unwrap();
+    place_in(env!("CARGO_TARGET_TMPDIR"))
+}
+fn place_in(folder: &str) -> tempfile::TempDir {
+    let mut place = tempfile::Builder::new();
+    let place = place.prefix("two words ").tempdir_in(folder).unwrap();
     for name in ["boot.cjs", "boot.mjs"] {
         fs::write(place.path().join(name), "globalThis.booted=1;").unwrap();
     }
@@ -105,4 +132,55 @@ fn a_preload_that_is_not_there_is_named_until_it_comes() {
     assert!(text.contains("could not list its test files"), "{text}");
     fs::write(&late, "globalThis.booted=1;").unwrap();
     s.status(0);
+}
+
+/// 032-1253: 0.1.812 keeps such a file beside those of the worktree. The daemon
+/// did not start on that store, in any shell. `waiting`: its last edit is
+/// recorded too, and the test that it runs was not through.
+fn from_a_stable_store(waiting: bool, same_shell: bool) {
+    // In no other repository: the stable looks for no edits there.
+    let place = place_in("/var/tmp");
+    let boot = place.path().canonicalize().unwrap().join("boot.cjs");
+    let good = fs::read_to_string(&boot).unwrap();
+    let mut s = Shell::new(format!("--require \"{}\"", boot.display()));
+    s.stable_passes();
+    if waiting {
+        fs::write(&boot, format!("{good}globalThis.slow=60000;")).unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        while s.count("revisions WHERE changes LIKE '%\"../%boot.cjs\"%'") == 0 {
+            let out = s.ts(&["status", "--wait", "500", "a.test.mjs"]);
+            assert!(Instant::now() < end, "the stable saw no edit: {out:?}");
+        }
+    }
+    s.stable(&["stop"]);
+    fs::write(&boot, &good).unwrap();
+    assert_eq!(s.count("file_hashes WHERE path LIKE '../%boot.cjs'"), 1);
+    let options = s.options.clone();
+    if !same_shell {
+        s.options.clear();
+    }
+    s.is(&["start"], 0);
+    s.status(i32::from(!same_shell));
+    s.is(&["stop"], 0);
+    // The way back, and here again.
+    s.options = options;
+    s.stable_passes();
+    s.stable(&["stop"]);
+    s.is(&["start"], 0);
+    s.status(0);
+}
+
+#[test]
+fn a_stable_store_that_names_a_preload_outside_starts_in_the_same_shell() {
+    from_a_stable_store(false, true);
+}
+
+#[test]
+fn a_stable_store_that_names_a_preload_outside_starts_in_another_shell() {
+    from_a_stable_store(false, false);
+}
+
+#[test]
+fn a_stable_store_with_an_unanswered_edit_of_a_preload_outside_starts() {
+    from_a_stable_store(true, true);
 }
