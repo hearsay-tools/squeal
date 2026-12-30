@@ -34,7 +34,13 @@ class World:
         w.put('old.test.mjs', 'import test from "node:test"; test("before",()=>{ throw Error("OLDFAIL"); });\n')
         w.sh('git', 'add', '.', cwd=p); w.sh('git', 'commit', '-qm', 'fixture', cwd=p)
         w.sh('git', 'worktree', 'add', '-q', w.dir + '/b', cwd=p); os.mkdir(w.dir + '/b/node_modules')
-        time.sleep(.7); say('WORLD', name)
+        import socket
+        for port in (8765, 8766):
+            for _ in range(100):
+                try: socket.create_connection(('127.0.0.1', port), 1).close(); break
+                except OSError: time.sleep(.1)
+            else: raise SystemExit(f'no server on {port}')
+        say('WORLD', name)
     def mode(w, m): open(w.dir + '/mode', 'w').write(m)
     def put(w, name, text, tree=None):
         f = f'{tree or w.p}/{name}'; open(f + '.new~', 'w').write(text); os.replace(f + '.new~', f)
@@ -46,17 +52,24 @@ class World:
         if show or (check and r.returncode): say(f'$ {" ".join(cmd)[-150:]} -> {r.returncode} in {time.time()-t:.1f}s\n' + clip(r.stdout, 1800))
         if check and r.returncode: raise SystemExit(f'setup failed: {cmd}')
         return r
-    def squeal(w, *a, **k): return w.sh('squeal', *a, **{'check': False, 'show': True, **k, 'env': {**w.net, **k.get('env', {})}})
+    def squeal(w, *a, **k):
+        # Only an update needs the answers of fetch.cjs. A daemon must not inherit NODE_OPTIONS.
+        env = {**w.net, **k.pop('env', {})}
+        if a[0] != 'update' and 'R_ARCH' not in w.net: env.pop('NODE_OPTIONS', None)
+        return w.sh('squeal', *a, **{'check': False, 'show': True, **k, 'env': env})
+    def hook_files(w):
+        import hashlib
+        return {str(f)[len(w.home):]: hashlib.sha256(f.read_bytes()).hexdigest()[:12] for f in sorted(pathlib.Path(w.home + '/.codex/plugins/cache').rglob('hooks.json'))}
     def pin(w, root, v):
         shutil.rmtree(w.dir + '/tool/plugins', ignore_errors=True)
         for h in ('claude-code', 'codex'): shutil.copytree(f'{root}/plugins/{h}', f'{w.dir}/tool/plugins/{h}', symlinks=True, ignore=shutil.ignore_patterns('node_modules'))
-        t = w.dir + '/tool'; w.sh('git', 'add', '-Af', '.', cwd=t); w.sh('git', 'commit', '-qm', v, cwd=t); w.sh('git', 'branch', '-f', 'pin-' + v, cwd=t)
+        t = w.dir + '/tool'; w.sh('git', 'add', '-Af', '.', cwd=t); w.sh('git', 'commit', '-qm', v, '--allow-empty', cwd=t); w.sh('git', 'branch', '-f', 'pin-' + v, cwd=t)
         sha = w.sh('git', 'rev-parse', 'HEAD', cwd=t).stdout.strip()
         for d in ('.claude-plugin', '.agents/plugins'):
             m = json.load(open(f'{SRC}/{d}/marketplace.json')); m['name'] = 'hearsay'; s = m['plugins'][0]
             s['source'] = dict(source='git-subdir', url='http://127.0.0.1:8765/tool.git', path=s['source'][2:], ref='pin-' + v, sha=sha)
             json.dump(m, open(f'{w.dir}/hub/{d}/marketplace.json', 'w'))
-        w.sh('git', 'add', '.', cwd=w.dir + '/hub'); w.sh('git', 'commit', '-qm', v, cwd=w.dir + '/hub')
+        w.sh('git', 'add', '.', cwd=w.dir + '/hub'); w.sh('git', 'commit', '-qm', v, '--allow-empty', cwd=w.dir + '/hub')
     def install_old(w):
         w.pin(OLD, '0.1.812'); w.sh('sh', OLD + '/install.sh')
         expect(w.version() == '0.1.812', 'starts from the real 0.1.812')
@@ -85,7 +98,9 @@ class World:
             if locks: found.append(('rust ' + (re.search(r'versions/([^/]+)/', cmd) or ['', '?'])[1] if '/versions/' in cmd and '/bin/squeal' in cmd else 'ts', pid, locks))
         say('OWNERS', found); return found
     def one_owner(w, kind, per_tree=1):
-        o = w.owners(); expect(len(o) == per_tree and all(x[0] == kind for x in o), f'exactly {per_tree} owner(s), {kind}')
+        # 0.1.812 has one daemon for each worktree, the Rust program one for the clone.
+        o = w.owners(); locks = [l for x in o for l in x[2] if not l.endswith('-journal')]
+        expect(o and all(x[0] == kind for x in o) and len(locks) == len(set(locks)) and (kind == 'ts' or len(o) == 1), f'one owner for each lock, all {kind}')
     def close(w):
         say('MIRROR', open(w.dir + '/mirror.log').read().strip()[-600:] if os.path.exists(w.dir + '/mirror.log') else 'unused')
         for f in w.bg: f.kill()
@@ -108,8 +123,9 @@ class Session:
             s.env.update(PLUGIN_ROOT=s.root, PLUGIN_DATA=w.home + '/.codex/plugins/data/squeal-hearsay')
         s.hooks = json.load(open(s.root + '/hooks/hooks.json'))['hooks']
     def fire(s, event, **extra):
+        if s.h == 'claude': extra['transcript_path'] = s.w.dir + '/none'  # Codex takes another file name for a side thread.
         payload = json.dumps(dict(cwd=s.tree, session_id=s.name, hook_event_name=event, source='startup', prompt='go', turn_id='t', stop_hook_active=False,
-            transcript_path=s.w.dir + '/none', permission_mode='default', tool_name='Bash', tool_input={'command': 'true'}, tool_response={}, tool_calls=[], **extra))
+            permission_mode='default', tool_name='Bash', tool_input={'command': 'true'}, tool_response={}, tool_calls=[], **extra))
         run = []
         for hook in [h for g in s.hooks.get(event, []) for h in g['hooks']]:
             cmd = [os.path.expandvars(x) if '$' not in x else x.replace('${CLAUDE_PLUGIN_ROOT}', s.root) for x in [hook['command'], *hook['args']]] if 'args' in hook else ['sh', '-c', hook['command']]

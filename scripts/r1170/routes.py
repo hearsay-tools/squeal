@@ -15,7 +15,7 @@ def switched(w): return w.state()['current'] == 'versions/0.2.0' and not w.state
 def work(waiters):
     """Two worktrees, three open sessions, edits throughout, one old failure and one made during the switch."""
     w = World(f'work waiters={waiters}'); a, b, x = begin(w, waiters); every = [a, b, x]
-    say('told before the switch', {s.name: s.told('OLDFAIL') for s in every}); w.owners()
+    say('told before the switch', {s.name: s.told('OLDFAIL') for s in every}); w.owners(); hooks = w.hook_files(); say('CODEX HOOK FILES', hooks)
     for s in every: s.fire('Stop')
     say('waiters alive', {s.name: [p.pid for p, _ in s.waiters if p.poll() is None] for s in every})
     stop = threading.Event()
@@ -38,7 +38,9 @@ def work(waiters):
         expect(switched(w), 'control: without idle waiters it switches')
     w.squeal('status', '--wait', '20000'); stop.set(); w.one_owner('rust 0.2.0')
     for s in (a, x, n): expect(fails(s) == 1, f'{s.name} is told of the new failure once ({fails(s)})')
-    w.put('a.mjs', 'export const a = 1;\n'); poll([a, x, n], 8)
+    expect(w.hook_files() == hooks and hooks, 'the installed Codex hook definitions did not change')
+    x2 = Session(w, 'X2', harness='codex'); x2.fire('SessionStart'); time.sleep(3); x2.fire('UserPromptSubmit'); expect(x2.told('OLDFAIL') >= 1, 'a new Codex session is registered')
+    w.put('a.mjs', 'export const a = 1;\n'); poll([a, x, n, x2], 8)
     for s in (a, x, n): expect(s.told(PASSTXT) == 1, f'{s.name} is told of the recovery once ({s.told(PASSTXT)})')
     say('SLOWEST HOOKS ms', {s.name: s.slowest() for s in (a, b, x, n)}); w.close()
 
@@ -69,7 +71,20 @@ def fs():
     say('===== two sessions at once'); n, m = Session(w, 'N1', attended=False), Session(w, 'N2', w.dir + '/b', attended=False)
     ts = [threading.Thread(target=s.fire, args=('SessionStart',)) for s in (n, m)]; [t.start() for t in ts]; [t.join() for t in ts]; w.settle()
     expect(switched(w), 'two sessions at once: installed'); [s.fire('UserPromptSubmit') for s in (n, m)]
-    w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); w.close()
+    w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); say('N1 told', n.log[-1][:200]); use(w, n, 'first of two sessions'); w.close()
+
+def proxy():
+    w = World('proxy'); a, b, x = begin(w, False); w.refresh(); n = Session(w, 'N', attended=False)
+    n.env.update(SQUEAL_RELEASE_SOURCE='http://localhost:1/r', http_proxy='http://127.0.0.1:8766'); n.fire('SessionStart'); w.settle()
+    expect(switched(w), 'installs through a proxy'); w.close()
+
+def oldupdate():
+    """The user types squeal update on 0.1.812, with three sessions open and no idle waiter."""
+    w = World('squeal update on 0.1.812'); a, b, x = begin(w, False); w.pin(SRC, NEW); hooks = w.hook_files(); u = w.squeal('update'); say('after the command', w.state()); expect(u.returncode == 0, 'squeal update ends well')
+    w.put('a.mjs', 'export const a = 2;\n'); poll([a, x], 6); t = time.time(); r = w.squeal('status', '--wait', '20000'); say(f'first command after it took {time.time()-t:.1f}s'); expect(switched(w), 'the first command finishes the switch')
+    poll([a, x], 6); w.one_owner('rust 0.2.0')
+    for s in (a, x): expect(fails(s) >= 1, f'{s.name} is told of the failure ({fails(s)})')
+    expect(w.hook_files() == hooks, 'the installed Codex hook definitions did not change'); w.close()
 
 def power(w):
     """What a computer that loses power leaves: no process runs its exit code."""
@@ -168,7 +183,7 @@ def nowatcher():
     w.refresh(); n = Session(w, 'N', attended=False); n.fire('SessionStart'); w.settle(); expect(switched(w), 'installs without it'); n.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, n, 'nowatcher')
     r = w.squeal('update', '--rollback', env=OFF); say('ROLLBACK rc', r.returncode); s = Session(w, 'S', attended=False); s.fire('SessionStart'); w.squeal('status', '--wait', '10000', env=OFF); w.owners(); w.close()
 
-ROUTES = {**{k: globals()[k] for k in ('net', 'fs', 'rollback', 'beta', 'uninstall', 'longrun', 'unsupported', 'nowatcher')}, 'work': lambda: work(False), 'work-waiters': lambda: work(True), 'mutant': lambda: rollback(True),
+ROUTES = {**{k: globals()[k] for k in ('net', 'fs', 'rollback', 'beta', 'uninstall', 'longrun', 'unsupported', 'nowatcher', 'proxy', 'oldupdate')}, 'work': lambda: work(False), 'work-waiters': lambda: work(True), 'mutant': lambda: rollback(True),
     **{'kill-' + m: (lambda m=m: kill(m)) for m in ('download', 'pending', 'current', 'fg-int', 'fg-term')}}
 red = {}
 for name in sys.argv[1:]:

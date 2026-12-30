@@ -23,4 +23,7 @@ class H(http.server.BaseHTTPRequestHandler):
         step = rate // 20
         for i in range(0, len(data), step):
             self.wfile.write(data[i:i+step]); time.sleep(.05)
-http.server.ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()
+class S(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # HTTPServer looks up the host name, which takes many seconds on macOS runners.
+        import socketserver; socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = 'localhost', port
+S(('127.0.0.1', port), H).serve_forever()
