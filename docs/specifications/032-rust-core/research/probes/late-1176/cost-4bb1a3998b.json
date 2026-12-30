@@ -1,0 +1,1903 @@
+{
+  "head": "4bb1a3998b0bc1c78a84f26bdcdb38ec4b266b69",
+  "run": 52693512986,
+  "overall": "passed",
+  "logical_byte_unit": "sum of SQLite new-cell blob lengths for the row, not physical WAL or disk bytes",
+  "silent_cpu_unit": "process lifetime utime + stime ticks, 10 ms resolution, sampled around ten silent hooks per edit",
+  "public_hook_cost": [
+    {
+      "side": "beta",
+      "edit": 0,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 62.23200000000006,
+      "daemon_cpu_ms": 130.0,
+      "wall_ms": 172.55930299995725
+    },
+    {
+      "side": "beta",
+      "edit": 1,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.6270000000001,
+      "daemon_cpu_ms": 130.0,
+      "wall_ms": 175.6675679999944
+    },
+    {
+      "side": "beta",
+      "edit": 2,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 65.78799999999984,
+      "daemon_cpu_ms": 150.0,
+      "wall_ms": 184.30544000000282
+    },
+    {
+      "side": "beta",
+      "edit": 3,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 69.95999999999997,
+      "daemon_cpu_ms": 130.0,
+      "wall_ms": 188.36171500004184
+    },
+    {
+      "side": "beta",
+      "edit": 4,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 66.72899999999993,
+      "daemon_cpu_ms": 140.0,
+      "wall_ms": 179.23221900002773
+    },
+    {
+      "side": "beta",
+      "edit": 5,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 63.152999999999906,
+      "daemon_cpu_ms": 140.0,
+      "wall_ms": 175.14003899998443
+    },
+    {
+      "side": "beta",
+      "edit": 6,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 63.68099999999999,
+      "daemon_cpu_ms": 140.0,
+      "wall_ms": 177.0039689999976
+    },
+    {
+      "side": "beta",
+      "edit": 7,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.7190000000003,
+      "daemon_cpu_ms": 130.0,
+      "wall_ms": 176.33446900003946
+    },
+    {
+      "side": "beta",
+      "edit": 8,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 66.20100000000006,
+      "daemon_cpu_ms": 170.0,
+      "wall_ms": 180.1851870000064
+    },
+    {
+      "side": "beta",
+      "edit": 9,
+      "files": 2600,
+      "attributed_files": 0,
+      "attribution_value_bytes": 0,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.87200000000004,
+      "daemon_cpu_ms": 150.0,
+      "wall_ms": 181.5712600000552
+    },
+    {
+      "side": "fixed",
+      "edit": 0,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.47000000000003,
+      "daemon_cpu_ms": 100.0,
+      "wall_ms": 148.30318299993905
+    },
+    {
+      "side": "fixed",
+      "edit": 1,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 63.6000000000001,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 146.84973900000386
+    },
+    {
+      "side": "fixed",
+      "edit": 2,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 65.92699999999985,
+      "daemon_cpu_ms": 140.0,
+      "wall_ms": 154.83842599996933
+    },
+    {
+      "side": "fixed",
+      "edit": 3,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.59700000000001,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 148.7933380000186
+    },
+    {
+      "side": "fixed",
+      "edit": 4,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 63.56999999999946,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 147.1115719999716
+    },
+    {
+      "side": "fixed",
+      "edit": 5,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 65.96299999999977,
+      "daemon_cpu_ms": 140.0,
+      "wall_ms": 152.12257799998952
+    },
+    {
+      "side": "fixed",
+      "edit": 6,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.36800000000042,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 147.78632299999117
+    },
+    {
+      "side": "fixed",
+      "edit": 7,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 64.02299999999971,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 147.73046900006648
+    },
+    {
+      "side": "fixed",
+      "edit": 8,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 85819,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 65.60900000000025,
+      "daemon_cpu_ms": 120.0,
+      "wall_ms": 151.10141700006352
+    },
+    {
+      "side": "fixed",
+      "edit": 9,
+      "files": 2600,
+      "attributed_files": 2600,
+      "attribution_value_bytes": 88420,
+      "silent_hooks": 10,
+      "cli_cpu_ms": 66.99900000000048,
+      "daemon_cpu_ms": 90.0,
+      "wall_ms": 152.6422919999959
+    }
+  ],
+  "logical_beta": [
+    {
+      "edit": 1,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2171,
+          433212
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1109.284519
+    },
+    {
+      "edit": 2,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2734,
+          545556
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1014.563827
+    },
+    {
+      "edit": 3,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2895,
+          577689
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 886.09091
+    },
+    {
+      "edit": 4,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2600,
+          518819
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 842.9845419999999
+    },
+    {
+      "edit": 5,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2548,
+          508441
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 978.961096
+    },
+    {
+      "edit": 6,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          1856,
+          370369
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 934.820866
+    },
+    {
+      "edit": 7,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2140,
+          427043
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1522.959339
+    },
+    {
+      "edit": 8,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          3208,
+          640122
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 991.179077
+    },
+    {
+      "edit": 9,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2954,
+          589447
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 985.161081
+    },
+    {
+      "edit": 10,
+      "files": 0,
+      "attribution_rows": 0,
+      "attribution_bytes": 0,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786584
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          200
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2087,
+          416457
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          345800
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 916.645768
+    }
+  ],
+  "logical_fixed": [
+    {
+      "edit": 1,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          2,
+          83294
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15606,
+          786583
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2292,
+          457367
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1123.364561
+    },
+    {
+      "edit": 2,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2908,
+          580271
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1169.455441
+    },
+    {
+      "edit": 3,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2600,
+          518819
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1041.156312
+    },
+    {
+      "edit": 4,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2600,
+          518819
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1057.122161
+    },
+    {
+      "edit": 5,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2545,
+          507838
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1077.402333
+    },
+    {
+      "edit": 6,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2059,
+          410874
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1205.2365009999999
+    },
+    {
+      "edit": 7,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          3196,
+          637745
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1358.5835020000002
+    },
+    {
+      "edit": 8,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          1628,
+          324862
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1110.872086
+    },
+    {
+      "edit": 9,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 83243,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          869826
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          199
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2829,
+          564537
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          343200
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1200.7044819999999
+    },
+    {
+      "edit": 10,
+      "files": 2600,
+      "attribution_rows": 1,
+      "attribution_bytes": 85844,
+      "all_writes": [
+        [
+          "file_hashes",
+          "INSERT",
+          1,
+          111
+        ],
+        [
+          "meta",
+          "DELETE",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "INSERT",
+          1,
+          51
+        ],
+        [
+          "meta",
+          "UPDATE",
+          15607,
+          872428
+        ],
+        [
+          "revisions",
+          "INSERT",
+          1,
+          200
+        ],
+        [
+          "test_file_imports",
+          "DELETE",
+          2865,
+          571659
+        ],
+        [
+          "test_file_imports",
+          "INSERT",
+          2600,
+          518819
+        ],
+        [
+          "test_file_keys",
+          "UPDATE",
+          5200,
+          345800
+        ],
+        [
+          "test_file_list_walks",
+          "UPDATE",
+          2600,
+          387400
+        ],
+        [
+          "test_files",
+          "UPDATE",
+          2600,
+          270400
+        ]
+      ],
+      "publication_ms": 1182.755584
+    }
+  ],
+  "public_comparison": [
+    {
+      "side": "stable",
+      "label": "known-late-one",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "stable",
+      "label": "known-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "known-late-two",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "stable",
+      "label": "known-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "known-caught-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    },
+    {
+      "side": "stable",
+      "label": "known-caught-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "known-caught-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    },
+    {
+      "side": "stable",
+      "label": "known-caught-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "timely-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "timely-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "stable",
+      "label": "unmeasured-late",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "stable",
+      "label": "unmeasured-caught",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    },
+    {
+      "side": "beta",
+      "label": "known-late-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-late-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-caught-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-caught-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-caught-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "known-caught-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "timely-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "timely-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "unmeasured-late",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "beta",
+      "label": "unmeasured-caught",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "known-late-one",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "fixed",
+      "label": "known-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "known-late-two",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "fixed",
+      "label": "known-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "known-caught-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    },
+    {
+      "side": "fixed",
+      "label": "known-caught-repeat-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "known-caught-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    },
+    {
+      "side": "fixed",
+      "label": "known-caught-repeat-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "timely-one",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "timely-two",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 0,
+      "silent": true
+    },
+    {
+      "side": "fixed",
+      "label": "unmeasured-late",
+      "exit": 0,
+      "late": 1,
+      "caught_up": 0,
+      "silent": false
+    },
+    {
+      "side": "fixed",
+      "label": "unmeasured-caught",
+      "exit": 0,
+      "late": 0,
+      "caught_up": 1,
+      "silent": false
+    }
+  ]
+}
