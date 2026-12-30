@@ -4,7 +4,6 @@
 //! what each commit touched is noted from the first one on (032-571).
 use super::{
     FILES,
-    budget::CHECKS,
     cache::{Base, Seed},
 };
 use squeal_states::counted::Counts;
@@ -19,6 +18,9 @@ use std::{
 /// has one. The tool calls of a working agent are seconds apart. After a longer
 /// one, or a wait for its human, its next hook reads all checks once (032-1245).
 const UNREAD: Duration = Duration::from_secs(60);
+/// The checks of all copies together, two worktrees of that size: with five
+/// agents at work their copies took 350 MB. A larger worktree has its own alone.
+const TOGETHER: usize = 100_000;
 /// No tool hook and no Stop lives longer, so none waits longer for a decode.
 const WAIT: Duration = Duration::from_millis(1800);
 
@@ -30,6 +32,8 @@ pub(crate) struct Images(Mutex<HashMap<Arc<str>, Line>>, Condvar);
 struct Line {
     image: Option<Image>,
     counts: Option<Counted>,
+    /// The checks of the last image, also when it is gone.
+    checks: usize,
     /// Older images and counts are of no use: what came after them may be gone.
     since: u64,
     /// The same of `revisions`, which only an image needs.
@@ -74,8 +78,15 @@ impl Line {
     fn end(&mut self, commit: u64) {
         *self = Self {
             since: commit,
+            checks: self.checks,
             ..Self::default()
         };
+    }
+
+    /// When a hook last read the image, and its size.
+    fn image(&self) -> Option<(Instant, usize)> {
+        let image = self.image.as_ref()?;
+        Some((image.read, image.base.records.len()))
     }
 
     /// Without what neither the image nor the counts still have to read. A read
@@ -149,6 +160,23 @@ impl Images {
         }
     }
 
+    /// Before a whole read: what cannot stay beside its image goes now, so that
+    /// a decode never comes on top of all that may be kept. The first image of a
+    /// worktree is taken for as large as the largest here.
+    pub fn room(&self, wt: &str) {
+        let mut lines = self.0.lock().unwrap();
+        // An image that is newer than this read stays, and so do the others.
+        if lines.get(wt).is_some_and(|l| l.image.is_some()) {
+            return;
+        }
+        let own = lines.get(wt).map_or(0, |l| l.checks);
+        let largest = || lines.values().map(|l| l.checks).max().unwrap_or(0);
+        let coming = if own > 0 { own } else { largest() };
+        for wt in Self::excess(&lines, Line::image, coming, TOGETHER) {
+            lines.get_mut(&wt).unwrap().image = None;
+        }
+    }
+
     pub fn keep(&self, wt: &str, commit: u64, base: &Arc<Base>) {
         let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.into()).or_default();
@@ -161,8 +189,9 @@ impl Images {
             read: Instant::now(),
             refuted: line.image.as_ref().is_some_and(|i| i.refuted),
         });
+        line.checks = base.records.len();
         line.settle();
-        Self::bound(&mut lines, CHECKS);
+        Self::bound(&mut lines, TOGETHER);
     }
 
     /// The kept counts for `commit`, and the files to read again for it.
@@ -189,7 +218,7 @@ impl Images {
             read: Instant::now(),
         });
         line.settle();
-        Self::bound(&mut lines, CHECKS);
+        Self::bound(&mut lines, TOGETHER);
     }
 
     /// Whether the projection of the image fits the engine's evidence. Twice
@@ -265,7 +294,7 @@ impl Images {
             lines.values().filter(kept).count()
         };
         let before = kept(&lines);
-        Self::bound(&mut lines, CHECKS);
+        Self::bound(&mut lines, TOGETHER);
         before > 0 && kept(&lines) == 0
     }
 
@@ -276,15 +305,14 @@ impl Images {
         (lines.values()).any(|line| line.image.is_some() || line.decoding.is_some())
     }
 
-    /// One worktree of any size, and more while all fit in the checks that
-    /// one worktree may have. The one read last stays.
+    /// One worktree of any size, and more while all fit in `most` checks. The
+    /// one read last stays.
     fn bound(lines: &mut HashMap<Arc<str>, Line>, most: usize) {
-        let image = |l: &Line| Some((l.image.as_ref()?.read, l.image.as_ref()?.base.records.len()));
-        for wt in Self::excess(lines, image, most) {
+        for wt in Self::excess(lines, Line::image, 0, most) {
             lines.get_mut(&wt).unwrap().image = None;
         }
         let counts = |l: &Line| Some((l.counts.as_ref()?.read, l.counts.as_ref()?.counts.rows()));
-        for wt in Self::excess(lines, counts, most) {
+        for wt in Self::excess(lines, counts, 0, most) {
             lines.get_mut(&wt).unwrap().counts = None;
         }
     }
@@ -292,17 +320,18 @@ impl Images {
     fn excess(
         lines: &HashMap<Arc<str>, Line>,
         kept: impl Fn(&Line) -> Option<(Instant, usize)>,
+        coming: usize,
         most: usize,
     ) -> Vec<Arc<str>> {
         let mut kept: Vec<_> = (lines.iter())
             .filter_map(|(wt, line)| Some((kept(line)?, wt)))
             .collect();
         kept.sort_by_key(|((read, _), _)| std::cmp::Reverse(*read));
-        let mut sum = 0;
+        let mut sum = coming;
         (kept.into_iter().enumerate())
             .filter(|(i, ((read, size), _))| {
                 sum += size;
-                read.elapsed() > UNREAD || (*i > 0 && sum > most)
+                read.elapsed() > UNREAD || (sum > most && (*i > 0 || coming > 0))
             })
             .map(|(_, (_, wt))| wt.clone())
             .collect()

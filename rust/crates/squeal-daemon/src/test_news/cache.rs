@@ -195,6 +195,7 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
         run();
     }
     if kept.is_none() {
+        epoch.images.room(wt);
         let base = Arc::new(Base::load(tx, key, None)?);
         epoch.images.keep(wt, epoch.commit, &base);
     }
@@ -547,11 +548,11 @@ impl Epoch {
             return Ok(base.clone());
         }
         let wt = &key.identity().worktree_id;
-        let base = Arc::new(Base::load(
-            tx,
-            key,
-            self.images.seed(wt, self.commit).as_ref(),
-        )?);
+        let seed = self.images.seed(wt, self.commit);
+        if seed.is_none() {
+            self.images.room(wt);
+        }
+        let base = Arc::new(Base::load(tx, key, seed.as_ref())?);
         // Its rows are what this snapshot holds, also when the proof of the
         // read then finds that the engine has published since.
         self.images.keep(wt, self.commit, &base);
