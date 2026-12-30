@@ -32,21 +32,10 @@ impl Rig {
             Ok(())
         });
     }
-    fn told(&self, c: &consumers::Pin) -> Entry {
-        self.read(|tx| Ok(c.view(tx)?.told(1).unwrap()))
-    }
-}
-
-#[test]
-fn lost_peek_consumes_nothing_then_accepts_exact_failure_not_newer_pass() {
-    let r = Rig::new();
-    r.producer("pass");
-    let (pin, c) = r.register("a");
-    r.producer("fail");
-    let prepare = || {
-        let lease = r.book.reserve(&pin, end()).unwrap();
-        let bundle = r.read(|tx| {
-            let mut shown = Bundle::new(&c).heard(tx, true)?;
+    fn offer_failure(&self, pin: &Pin, c: &consumers::Pin) -> squeal_hooks::ReportId {
+        let lease = self.book.reserve(pin, end()).unwrap();
+        let bundle = self.read(|tx| {
+            let mut shown = Bundle::new(c).heard(tx, true)?;
             shown.tests = Some(Tests {
                 view: c.view(tx)?,
                 updates: vec![(
@@ -61,8 +50,20 @@ fn lost_peek_consumes_nothing_then_accepts_exact_failure_not_newer_pass() {
             });
             Ok(shown)
         });
-        r.book.offer(lease, bundle).unwrap()
-    };
+        self.book.offer(lease, bundle).unwrap()
+    }
+    fn told(&self, c: &consumers::Pin) -> Entry {
+        self.read(|tx| Ok(c.view(tx)?.told(1).unwrap()))
+    }
+}
+
+#[test]
+fn lost_peek_consumes_nothing_then_accepts_exact_failure_not_newer_pass() {
+    let r = Rig::new();
+    r.producer("pass");
+    let (pin, c) = r.register("a");
+    r.producer("fail");
+    let prepare = || r.offer_failure(&pin, &c);
     let lost = prepare();
     assert!(
         r.book
@@ -249,4 +250,43 @@ fn owed_cleanup_needs_positive_vote_and_rolls_back_with_the_clear() {
         ),
         "yes"
     );
+}
+
+#[test]
+fn a_resume_behind_a_busy_writer_expires_without_paying_or_losing_news() {
+    let r = Rig::new();
+    r.producer("pass");
+    let (pin, c) = r.register("a");
+    let pin = r
+        .book
+        .immediate(&pin, &c, Action::Resume, end(), |_| Ok(true))
+        .unwrap();
+    r.producer("fail");
+    let release = super::sides::pause(&r, StoreKind::Main);
+    let lease = r.book.reserve(&pin, end()).unwrap();
+    let by = Instant::now() + Duration::from_millis(150);
+    assert!(matches!(
+        r.book
+            .immediate_reserved(lease, &c, Action::Resume, by, |_| Ok(true)),
+        Err(Error::Expired)
+    ));
+    release.send(()).unwrap();
+    r.book.drain().unwrap();
+    assert_eq!(r.times("a"), (1, None));
+    assert_eq!(r.told(&c).outcome, Outcome::Pass);
+    let report = r.offer_failure(&pin, &c);
+    assert!(matches!(
+        r.book
+            .immediate(&pin, &c, Action::Resume, end(), |_| Ok(true)),
+        Err(Error::Busy)
+    ));
+    r.book
+        .verdict(&pin, &report, true, 5, end())
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.told(&c).outcome, Outcome::Fail);
+    assert!(matches!(
+        r.book.verdict(&pin, &report, true, 6, end()),
+        Err(Error::Stale)
+    ));
 }
