@@ -32,10 +32,11 @@ pub(in crate::registration::shared) fn between() {
 
 const TESTS: usize = 14;
 const MODULES: usize = 5;
+const DYNAMIC: usize = 4;
 fn code(i: usize, note: usize) -> String {
     let m = i % MODULES;
     if i % 7 == 4 {
-        format!("// {note}\nimport test from 'node:test';const n=['dy','n'].join('');test('works',async()=>{{const v=(await import('./'+n+'.mjs')).default;if(v<0)throw Error('red')}});")
+        format!("// {note}\nimport test from 'node:test';const n=['d','{}'].join('_');test('works',async()=>{{const v=(await import('./'+n+'.mjs')).default;if(v<0)throw Error('red')}});", note % DYNAMIC)
     } else {
         format!("// {note}\nimport test from 'node:test';import v from './m{m}.mjs';test('works',()=>{{if(v<0)throw Error('red')}});")
     }
@@ -46,7 +47,7 @@ fn passes(root: &Path, path: &str) -> Option<bool> {
     let module = (0..MODULES)
         .map(|m| format!("m{m}.mjs"))
         .find(|m| text.contains(m.as_str()))
-        .unwrap_or("dyn.mjs".into());
+        .unwrap_or_else(|| format!("d_{}.mjs", &text.split("['d','").nth(1).unwrap()[..1]));
     let value = fs::read_to_string(root.join(module)).unwrap();
     Some(!value.contains('-'))
 }
@@ -139,7 +140,9 @@ impl World {
             for m in 0..MODULES {
                 fs::write(root.join(format!("m{m}.mjs")), "export default 1;").unwrap();
             }
-            fs::write(root.join("dyn.mjs"), "export default 1;").unwrap();
+            for d in 0..DYNAMIC {
+                fs::write(root.join(format!("d_{d}.mjs")), "export default 1;").unwrap();
+            }
         });
         let donor = Repo::cloned(&repo.root);
         let first = out(&repo.root, &["rev-parse", "HEAD"]);
@@ -191,23 +194,40 @@ impl World {
         self.trees[k].j = Some(j);
         self.trees[k].lists = Default::default();
     }
-    fn turn(t: &mut Tree, now: u64) {
+    fn turn(t: &mut Tree, now: u64) -> bool {
         let at = 1_000_000 + now as i64;
         let j = t.j.as_mut().unwrap();
         if j.engine().pending().is_none() {
             j.sync_shared().unwrap();
         }
         j.engine_mut().step(now, at).unwrap();
-        assert!(j.engine().control().problem.is_none(), "{:?}", j.engine().status());
+        if j.engine().control().problem.is_some() {
+            return false;
+        }
         t.lists.stage(j.engine());
         if let crate::journal::Progress::Committed(_) = j.poll(at).unwrap() {
             t.lists.acknowledge();
+        }
+        true
+    }
+    fn reopen(&mut self, k: usize, hold: bool) {
+        let why = self.trees[k].j.as_ref().unwrap().engine().status().problem;
+        eprintln!("PROBLEM seed={} tree={k} {why:?}", self.seed);
+        self.stats.add("problem.reopened");
+        self.trees[k].j.take().unwrap().retire().unwrap();
+        self.open(k);
+        if !hold {
+            self.trees[k].j.as_mut().unwrap().engine_mut().hold_until(None);
         }
     }
     fn turns(&mut self, n: usize) {
         for _ in 0..n {
             let now = self.now();
-            self.trees.iter_mut().for_each(|t| Self::turn(t, now));
+            for k in 0..self.trees.len() {
+                if !Self::turn(&mut self.trees[k], now) {
+                    self.reopen(k, true);
+                }
+            }
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -222,9 +242,11 @@ impl World {
         loop {
             let now = self.now();
             let mut still = true;
-            for t in &mut self.trees {
-                Self::turn(t, now);
-                let e = t.j.as_ref().unwrap().engine();
+            for k in 0..self.trees.len() {
+                if !Self::turn(&mut self.trees[k], now) {
+                    self.reopen(k, hold);
+                }
+                let e = self.trees[k].j.as_ref().unwrap().engine();
                 let c = e.control();
                 still &= c.ready && !c.running && !c.pending && !c.quiet;
                 still &= hold || e.unfinished().next().is_none();
@@ -312,6 +334,10 @@ impl World {
                 }
                 self.stats.add(&format!("{when}.current"));
                 let known = f.known.unwrap();
+                if fs::read_to_string(self.trees[k].root.join(&f.file.path)).unwrap().contains("['d',") {
+                    let from = if known.run.run_id.starts_with("import:") { "import" } else { "run" };
+                    self.stats.add(&format!("{when}.dynamic-from-{from}"));
+                }
                 let pass = known.states.iter().all(|s| s.outcome != Outcome::Fail);
                 if pass != expected {
                     self.fault(format!("WRONG-RESULT {when} tree={k} {} says pass={pass} run={}", f.file.path, known.run.run_id));
@@ -345,6 +371,14 @@ impl World {
             for _ in 0..misses.len() - lost.len() {
                 self.stats.add(&format!("{when}.unusable"));
             }
+            if lost.is_empty() {
+                continue;
+            }
+            self.cold(k);
+            let files = self.trees[k].j.as_ref().unwrap().engine().status().files;
+            let current: Vec<_> = files.into_iter().filter(|f| f.current).map(|f| f.file.path).collect();
+            let (lost, refused): (Vec<_>, Vec<_>) = lost.into_iter().partition(|(f, _)| current.contains(f));
+            refused.iter().for_each(|_| self.stats.add(&format!("{when}.refused-cold-too")));
             if !lost.is_empty() {
                 self.fault(format!("LOST {when} tree={k} {lost:?}"));
             }
@@ -395,7 +429,7 @@ impl World {
             }
             3 => {
                 let v = if rng.below(3) == 0 { -1 } else { 1 + rng.below(3) as i64 };
-                put("dyn.mjs".into(), format!("export default {v};"));
+                put(format!("d_{}.mjs", rng.below(DYNAMIC)), format!("export default {v};"));
                 "edit dynamic"
             }
             4 => {

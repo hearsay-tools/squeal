@@ -61,17 +61,15 @@ jobs:
         with: {path: '${{ runner.temp }}/bins'}
       - shell: bash
         run: |
-          # label, first seed, rounds, wild; four seeds side by side
-          read -r label seed rounds wild <<< "${{ matrix.run }}"
+          # label, first seed, seeds, rounds, wild; three lanes side by side
+          read -r label seed count rounds wild <<< "${{ matrix.run }}"
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE TMPDIR=$RUNNER_TEMP RUST_BACKTRACE=1
           [ $((seed % 2)) = 0 ] && export SQUEAL_NODE=$FLOOR_NODE SQUEAL_PEER_NODE=$(command -v node)
           [ "$wild" = 1 ] && export REVIEW_WILD=1
           bin=$RUNNER_TEMP/bins/probe-$label/probe; chmod +x "$bin"; sha256sum "$bin"
           cd rust/crates/squeal-daemon
-          for n in 0 1 2; do
-            s=$((seed + n))
-            (REVIEW_SEED=$s REVIEW_ROUNDS=$rounds "$bin" random_steps --ignored --nocapture > "$RUNNER_TEMP/$s.log" 2>&1; echo "EXIT $s $?" >> "$RUNNER_TEMP/$s.log") &
-          done; wait
+          one() { REVIEW_SEED=$1 REVIEW_ROUNDS=$rounds timeout 400 "$bin" random_steps --ignored --nocapture > "$RUNNER_TEMP/$1.log" 2>&1; echo "EXIT $1 $?" >> "$RUNNER_TEMP/$1.log"; }
+          for n in 0 1 2; do (for ((s = seed + n; s < seed + count; s += 3)); do one $s; done) & done; wait
           result=0
-          for n in 0 1 2; do s=$((seed + n)); echo "== $label seed $s"; grep -E '^(STATS|TOTAL|EXIT|VIOLATION)|panicked|test result|^seed' "$RUNNER_TEMP/$s.log" | cut -c1-1800 | tail -60; grep -A12 panicked "$RUNNER_TEMP/$s.log" | cut -c1-3000 | head -40; grep -q "^EXIT $s 0" "$RUNNER_TEMP/$s.log" || result=1; done
+          for ((s = seed; s < seed + count; s++)); do echo "== $label seed $s"; grep -aE '^(STATS|TOTAL|EXIT|VIOLATION|PROBLEM)' "$RUNNER_TEMP/$s.log" | cut -c1-1800 | head -14; grep -aA3 panicked "$RUNNER_TEMP/$s.log" | grep -v violations | cut -c1-3000 | head -8; grep -q "^EXIT $s 0" "$RUNNER_TEMP/$s.log" || result=1; done
           exit $result
