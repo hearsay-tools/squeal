@@ -1,0 +1,89 @@
+name: Review Git reads 1021b
+on:
+  push:
+    branches: ['probe/review-1021b-*']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - {which: base, rev: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5}
+        - {which: head, rev: 9bf330b14b27824044ca38f8acd4def0995c6d1c}
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: '${{ matrix.rev }}', persist-credentials: false}
+    - run: |
+        echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"
+        echo CARGO_TARGET_DIR="$RUNNER_TEMP/build-${{ matrix.which }}" >> "$GITHUB_ENV"
+        git rev-parse HEAD; test "$(git rev-parse HEAD)" = "${{ matrix.rev }}"; git status --short
+    - run: |
+        cd rust
+        cargo build --locked -p squeal-cli --quiet
+        mkdir "$TMPDIR/kit"
+        cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/kit/"
+        cp -R ../plugins/claude-code/dist "$TMPDIR/kit/"
+        "$TMPDIR/kit/squeal" --version
+    - uses: actions/upload-artifact@v4
+      with: {name: '${{ matrix.which }}', path: '${{ runner.temp }}/kit', retention-days: 1}
+    - if: matrix.which == 'head'
+      uses: pnpm/action-setup@v6.1.0
+    - if: matrix.which == 'head'
+      uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - if: matrix.which == 'head'
+      continue-on-error: true
+      run: |
+        pnpm install --frozen-lockfile
+        cd rust
+        export SQUEAL_NODE="$(command -v node)"
+        cargo test --locked -p squeal-remote --test remote the_machine_has_the_branch -- --nocapture
+        cargo test --locked -p squeal-engine --test assembly -- git_look:: git_entry::a_git_file_that_changes --ignored --test-threads=2
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: 9bf330b14b27824044ca38f8acd4def0995c6d1c, persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - run: pnpm run lint
+    - if: always()
+      run: pnpm run typecheck
+    - if: always()
+      run: pnpm run build && git status --short && test -z "$(git status --porcelain)"
+    - if: always()
+      run: pnpm exec vitest run test/runners/observe/git-kind.test.ts
+  probe:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [facts, linked, jest, stores]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/checkout@v4
+      with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable, sparse-checkout: plugins/claude-code/dist, persist-credentials: false}
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits'}
+    - if: matrix.part == 'jest'
+      run: node --input-type=module -e "import {installJest} from './test/helpers/jest-env.ts';console.log('JEST='+installJest(30))" >> "$GITHUB_ENV"
+    - run: |
+        git -C stable rev-parse HEAD
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        python3 -I -u .github/probe/review1021.py ${{ matrix.part }}
