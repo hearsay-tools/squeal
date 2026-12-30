@@ -36,7 +36,7 @@ fn alternating_writers_change_only_one_file() {
     // One claim, binding, new walk, key and two markers each for claim and key.
     assert_eq!(changes(&mut store, &a), [1, 1, 1, 1, 4]);
     b.at += 2;
-    assert_eq!(changes(&mut store, &b), [0; 5], "nothing new to say");
+    assert_eq!(changes(&mut store, &b), [1, 1, 0, 0, 2]);
 }
 
 // The hook's list rule: own write, or the producer still holds our non-null key.
@@ -89,25 +89,22 @@ pub(super) fn prepare(store: &mut Store, inv: &Inventory) {
 }
 
 #[test]
-fn a_foreign_commit_costs_a_read_of_the_own_lists_not_a_rewrite() {
+fn a_foreign_commit_costs_a_full_read_not_a_rewrite() {
     let mut store = Store::new();
-    let (mut a, mut b) = (listing("a", 8), listing("b", 8));
+    let (a, mut b) = (listing("a", 8), listing("b", 8));
     store.publish(&a);
     store.publish(&b);
-    // B leaves the lists to a, and needs no text to see that it can.
-    for (inv, texts) in [(&mut a, 8), (&mut b, 0)] {
-        store
-            .other
-            .execute("INSERT OR REPLACE INTO meta VALUES('foreign',?)", [texts])
-            .unwrap();
-        inv.at += 1;
-        TEXTS.take();
-        let before = store.db.total_changes();
-        prepare(&mut store, inv);
-        store.publish(inv);
-        assert_eq!(TEXTS.take(), texts as usize);
-        assert_eq!(store.db.total_changes() - before, 0);
-    }
+    store
+        .other
+        .execute("INSERT INTO meta VALUES('foreign','y')", [])
+        .unwrap();
+    b.at += 1;
+    TEXTS.take();
+    let before = store.db.total_changes();
+    prepare(&mut store, &b);
+    store.publish(&b);
+    assert_eq!(TEXTS.take(), 8);
+    assert_eq!(store.db.total_changes() - before, 0);
 }
 
 #[test]

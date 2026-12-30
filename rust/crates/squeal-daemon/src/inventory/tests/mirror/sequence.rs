@@ -146,7 +146,14 @@ fn check_lists(store: &Store, tentative: &[&str], step: &str) {
         LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
         WHERE k.key IS NOT NULL AND (t.updated_by=k.worktree_id OR p.key=k.key)";
     for row in rows(&store.db, trusted) {
-        let [Sql::Text(id), _, Sql::Text(key), Sql::Text(list), Sql::Text(by)] = &row[..] else {
+        let [
+            Sql::Text(id),
+            _,
+            Sql::Text(key),
+            Sql::Text(list),
+            Sql::Text(by),
+        ] = &row[..]
+        else {
             panic!("{step}: {row:?}");
         };
         if !tentative.contains(&by.as_str()) {
@@ -159,7 +166,7 @@ fn check_lists(store: &Store, tentative: &[&str], step: &str) {
 fn check_edits(
     store: &Store,
     inv: &Inventory,
-    said: &mut BTreeMap<TestFileRef, own::Said>,
+    said: &mut HashMap<TestFileRef, own::Said>,
     step: &str,
 ) -> usize {
     if inv.tentative {
@@ -178,7 +185,10 @@ fn check_edits(
         let counts: Option<bool> = owner.query_row(args, |r| r.get(0)).unwrap();
         let now = own::said(row, None);
         let new = said.insert(f.clone(), now) != Some(now);
-        assert!(!new || row.key.is_none() || counts == Some(true), "{step}: {f:?}");
+        assert!(
+            !new || row.key.is_none() || counts == Some(true),
+            "{step}: {f:?}"
+        );
         left += usize::from(counts != Some(true));
     }
     left
@@ -187,6 +197,9 @@ fn check_edits(
 fn run(seed: u64, leave: bool) -> usize {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let (mut full, mut narrow) = (Store::new(), Store::new());
+    if leave {
+        own::LIMITS.set((0, 0));
+    }
     for store in [&full, &narrow] {
         store.db.execute_batch("CREATE TEMP TRIGGER protect_named BEFORE DELETE ON main.test_file_imports
         WHEN EXISTS (SELECT 1 FROM test_file_keys WHERE key=OLD.key AND project=OLD.project AND path=OLD.path)
@@ -201,7 +214,7 @@ fn run(seed: u64, leave: bool) -> usize {
     let mut trees = [tree("a"), tree("b"), tree("c")];
     let mut old = trees.clone();
     let (mut skipped, mut silent, mut left) = (0, 0, 0);
-    let mut said = BTreeMap::<_, BTreeMap<_, _>>::new();
+    let mut said = BTreeMap::<_, HashMap<_, _>>::new();
     let mut tentative_now = vec![];
     for step in 0..160 {
         let who = dice.roll(3);

@@ -1,6 +1,6 @@
 //! Additional SQL facts not covered by the test-news guard.
 use super::{Evidence, Moved, Walks};
-use crate::sql_budget::{BYTES, WALK_HASH_BYTES, hash_text};
+use crate::sql_budget::{BYTES, HOOKS_READ, WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
@@ -129,8 +129,7 @@ fn scan(
         hash_text(&mut digest, &mut walk_bytes, Some(text))?;
         Ok(digest.finalize().into())
     };
-    let mut decode_bytes = 4 << 20;
-    let mut paths = 65536usize;
+    let (mut decode_bytes, mut paths) = HOOKS_READ;
     for f in &e.files {
         let row = rows.next()?.ok_or_else(changed)?;
         if row.get_ref(0)?.as_str()? != f.project

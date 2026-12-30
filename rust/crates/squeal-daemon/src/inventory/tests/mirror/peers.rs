@@ -8,6 +8,13 @@ use super::{
 
 const MINUTE: i64 = 60_000;
 
+/// With lists too long for the hooks that need all of them.
+fn store() -> Store {
+    let store = Store::new();
+    own::LIMITS.set((0, 0));
+    store
+}
+
 /// A worktree at a commit of its own: other keys, and another list for `other`
 /// of its files.
 fn at_commit(name: &str, n: usize, other: usize) -> Inventory {
@@ -31,7 +38,7 @@ fn hook(store: &Store, id: &str, at: i64) {
 }
 /// `a` and `b` both had all lists, and `b` has them now.
 fn pair(n: usize) -> (Store, Inventory, Inventory) {
-    let mut store = Store::new();
+    let mut store = store();
     let (a, b) = (at_commit("a", n, n / 2), at_commit("b", n, n / 2));
     store.publish(&a);
     store.publish(&b);
@@ -41,7 +48,7 @@ fn pair(n: usize) -> (Store, Inventory, Inventory) {
 
 #[test]
 fn listings_without_a_change_write_no_list() {
-    let mut store = Store::new();
+    let mut store = store();
     let mut trees = ["a", "b", "c"].map(|name| at_commit(name, 40, 15));
     for tree in &trees {
         store.publish(tree);
@@ -57,12 +64,36 @@ fn listings_without_a_change_write_no_list() {
             }
             TEXTS.take();
             prepare(&mut store, tree);
-            texts += if tree.worktree == "c" { 0 } else { TEXTS.take() };
+            texts += if tree.worktree == "c" {
+                0
+            } else {
+                TEXTS.take()
+            };
             rows += changes(&mut store, tree)[0];
         }
     }
     assert_eq!((rows, texts), (0, 0), "of 30 listings of 40 files");
     assert_eq!(trusted(&store, "c"), 40);
+}
+
+/// `context::quiet` and `hook_read::owner` say something only with the proof of
+/// all files, and only where all lists fit their limits. Nothing is lost there.
+#[test]
+fn lists_that_a_hook_reads_whole_are_taken_at_each_listing() {
+    let bytes = r#"["a","t0"]"#.len();
+    let cases = [
+        ((8 * bytes, 16), 8),
+        ((8 * bytes - 1, 16), 0),
+        ((8 * bytes, 15), 0),
+    ];
+    for (limits, taken) in cases {
+        let (mut store, mut a, _) = pair(8);
+        own::LIMITS.set(limits);
+        a.at += 1;
+        prepare(&mut store, &a);
+        store.publish(&a);
+        assert_eq!(trusted(&store, "a"), taken, "{limits:?}");
+    }
 }
 
 #[test]
@@ -71,7 +102,13 @@ fn an_edit_takes_its_list_from_a_peer_at_once() {
     let edits: [Edit; 3] = [
         |row| row.key = Some("edited".into()),
         |row| row.paths = r#"["new","t3"]"#.into(),
-        |row| row.walk = walks::view("a", "", "z").files.remove(&walks::file()).unwrap().walk,
+        |row| {
+            row.walk = walks::view("a", "", "z")
+                .files
+                .remove(&walks::file())
+                .unwrap()
+                .walk
+        },
     ];
     for edit in edits {
         let (mut store, mut a, _) = pair(8);

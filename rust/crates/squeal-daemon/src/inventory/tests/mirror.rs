@@ -1,11 +1,11 @@
 //! 032-554. What a publication leaves out is what a full one would have left
 //! as it was.
 use super::{
-    super::{mirror, own},
     super::{made::TEXTS, sweep::LOOKED},
+    super::{mirror, own},
     *,
 };
-use crate::results;
+use crate::{results, sql_budget::HOOKS_READ};
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
 mod peers;
@@ -34,6 +34,7 @@ impl Store {
             .unwrap();
         forget();
         own::clear();
+        own::LIMITS.set(HOOKS_READ);
         mirror::age();
         Self {
             db,
@@ -106,11 +107,11 @@ fn a_publication_writes_only_what_moved() {
     assert_eq!(cost(&mut store, &b), (0, 3));
     assert_eq!(cost(&mut store, &b), (0, 0));
     a.at += 1;
-    assert_eq!(cost(&mut store, &a), (0, 0), "left to the peer");
+    assert_eq!(cost(&mut store, &a), (0, 2));
     // Nothing is proven after a commit of another process.
     (store.other.execute("INSERT INTO meta VALUES ('x','y')", [])).unwrap();
     a.at += 1;
-    assert_eq!(cost(&mut store, &a), (49, 98));
+    assert_eq!(cost(&mut store, &a), (50, 100));
 }
 
 /// A sweep goes on in jobs of its own, also after a withdrawal of the keys.

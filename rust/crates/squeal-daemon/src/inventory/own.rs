@@ -7,6 +7,7 @@
 //! Losing it costs one more take. Holding what was rolled back would keep a
 //! changed list away, so that part goes with the connection.
 use super::{File, Inventory, TestFileRef, mirror::Walk};
+use crate::sql_budget::HOOKS_READ;
 use rusqlite::{Result, Transaction};
 use squeal_keys::digest::sha256;
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -16,6 +17,10 @@ const AGAIN_MS: i64 = 10 * 60 * 1000;
 
 thread_local! {
     static OWN: RefCell<HashMap<String, Rc<RefCell<Own>>>> = RefCell::default();
+}
+#[cfg(test)]
+thread_local! {
+    pub(super) static LIMITS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new(HOOKS_READ) };
 }
 
 /// Of all that a publication says of one file.
@@ -84,7 +89,7 @@ impl Published {
             if let Some(all) = own.fresh_all.take() {
                 own.all = Some(all);
             }
-            own.all.as_ref().is_none_or(|(at, before)| {
+            all_read(inv) || own.all.as_ref().is_none_or(|(at, before)| {
                 // A clock that was set back must not hold this up.
                 *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
             })
@@ -120,6 +125,22 @@ impl Published {
             own.fresh_all = Some((self.at, self.work));
         }
     }
+}
+
+/// Some hooks need the proof of all files, and read no more than this. They have
+/// it as long as nobody else lists, so each listing takes all, as it ever did.
+fn all_read(inv: &Inventory) -> bool {
+    #[cfg(not(test))]
+    let limits = HOOKS_READ;
+    #[cfg(test)]
+    let limits = LIMITS.get();
+    let mut left = Some(limits);
+    for row in inv.files.values() {
+        let Some((bytes, names)) = left else { break };
+        let (b, n) = row.paths.size();
+        left = bytes.checked_sub(b).zip(names.checked_sub(n));
+    }
+    !inv.partial && left.is_some()
 }
 
 pub(super) fn said(row: &File, walk: Option<&Walk>) -> Said {
