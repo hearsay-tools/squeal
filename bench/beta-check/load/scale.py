@@ -11,7 +11,7 @@ SAVES, APART = 20, 2
 class Check(run.Check):
     def known(self):
         got = dict(self.sql('store', "select worktree_id,count(*) from known_states where validity='current' group by 1"))
-        return self.listed() and len(got) >= 3 and min(got.values()) >= CHECKS
+        return self.listed() and len(got) >= len(self.p.trees) and min(got.values()) >= CHECKS
 
     def rest(self, quiet=8, most=300):
         """No commit of weight for `quiet` seconds."""
@@ -39,14 +39,14 @@ class Check(run.Check):
         return out
 
     def watch(self):
-        """(time, resident MB of all daemons), twice a second."""
+        """(time, own memory in MB of all daemons), twice a second: RssAnon, as the question names it."""
         self.memory, self.over = [], threading.Event()
         def look():
             while not self.over.wait(.5):
                 total = 0
                 for pid in self.daemons():
                     try:
-                        total += int(Path('/proc', pid, 'statm').read_text().split()[1]) * 4096
+                        total += int(run.re.search(r'RssAnon:\s+(\d+)', Path('/proc', pid, 'status').read_text())[1]) * 1024
                     except (OSError, IndexError):
                         pass
                 self.memory.append((run.now(), round(total / 1e6, 1)))
@@ -92,24 +92,22 @@ class Check(run.Check):
         if not self.steps[-1]['settled'] and not self.known():
             print(self.sql('store', "select worktree_id,validity,outcome,count(*) from known_states group by 1,2,3"), flush=True)
             raise RuntimeError('the results never came')
-        only = one / 'src/only.mjs'
-        text = only.read_text()
-        def source(n):
-            old = only.read_text()
-            self.edit(one, 'src/only.mjs', old, text + f'// {n}\n')
+        text = (one / 'src/only.mjs').read_text()
+        def in_first(count):
+            """One edit in turn in each of the first `count` worktrees: every one of them has a working agent."""
+            def save(n):
+                tree = p.trees[n % count]
+                self.edit(tree, 'src/only.mjs', (tree / 'src/only.mjs').read_text(), text + f'// {n}\n')
+            return save
         self.watch()
         self.scene('nothing', None)
-        if os.environ.get('SCENES') != 'source':
-            self.scene('note', lambda n: (one / 'note.txt').write_text(f'note {n}\n'))
-        import time
-        begin = time.time()
-        self.scene('source', source)
-        rested = run.now()
-        for n in range(1, 16):
+        for count in range(1, len(p.trees) + 1):
+            self.scene(f'{count} active', in_first(count))
+            run.sleep(35)                       # past the writer's idle shrink
+            self.resident(f'{count} active, 35 s after', run.now() - 4, run.now())
+        for n in range(1, 13):
             run.sleep(30)
-            self.resident(f'{30 * n} s after', run.now() - 5, run.now())
-        self.scene('again', source)
-        Path(os.environ.get('RUNNER_TEMP', '.'), f'window-{FILES}.json').write_text(json.dumps([begin, time.time()]))
+            self.resident(f'{35 + 30 * n} s after', run.now() - 5, run.now())
 
     def costs(self):
         path = self.out / 'processes.txt'
@@ -130,7 +128,7 @@ class Check(run.Check):
                      transactions=len(mine), listings=sum(x[2]['test_file_keys'] >= FILES // 2 for x in mine), longest_lock=round(max(held, default=0)), locked=round(sum(held)))
             if s['name'] == 'nothing':
                 idle = cpu.get('daemon', 0) / seconds
-            if s['name'] in ('note', 'source'):
+            if s['name'] != 'nothing':
                 per = lambda x: round(x / SAVES, 1)
                 print('SAVE', json.dumps(dict(label=self.label, files=FILES, checks=CHECKS, scene=s['name'], rows=per(s['rows']), keys=per(tables['test_file_keys']), states=per(tables['known_states']),
                       log_kb=per(s['log_bytes'] / 1e3), wrote_kb=per(s['daemon_wrote'] / 1e3), lock_ms=s['longest_lock'], locked_ms=per(s['locked']),

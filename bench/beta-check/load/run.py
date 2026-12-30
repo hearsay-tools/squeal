@@ -70,7 +70,7 @@ class Check:
     def listed(self):
         """All three worktrees know their test files and no test waits."""
         got = self.sql('store', 'select count(key),sum(pending is not null) from test_file_keys')
-        return bool(got) and got[0][0] >= 3 * FILES and not got[0][1]
+        return bool(got) and got[0][0] >= len(self.p.trees) * FILES and not got[0][1]
 
     def linted(self):
         return dict(self.sql('lint', "select s.worktree_id||' '||c.path,s.judged_key from states s join checks c on c.id=s.check_id "

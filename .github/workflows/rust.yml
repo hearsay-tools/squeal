@@ -16,10 +16,12 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {files: 2500, checks: 50000, order: "head"}
+          - {files: 2450, checks: 46000, order: "base"}
+          - {files: 2450, checks: 46000, order: "head"}
     env:
       GH_TOKEN: "${{ github.token }}"
       SCENES: source
+      LOAD_TREES: '5'
       LOAD_FILES: "${{ matrix.files }}"
       LOAD_CHECKS: "${{ matrix.checks }}"
     steps:
@@ -34,7 +36,7 @@ jobs:
         run: |
           rc=0
           for label in ${{ matrix.order }}; do
-            timeout 1700 python3 -uB bench/beta-check/load/scale.py $label "$RUNNER_TEMP/packages/$label" "$RUNNER_TEMP/w" "$RUNNER_TEMP/$label.json" || rc=$?
+            timeout 3000 python3 -uB bench/beta-check/load/scale.py $label "$RUNNER_TEMP/packages/$label" "$RUNNER_TEMP/w" "$RUNNER_TEMP/$label.json" || rc=$?
             sudo rm -rf "$RUNNER_TEMP/w"
           done
           exit $rc

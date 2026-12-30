@@ -28,7 +28,7 @@ class Project:
     def __init__(self, base, squeal, node):
         self.base, self.squeal = base, [str(x) for x in squeal]
         self.home, self.donor, self.remote = base / 'home', base / 'ci', base / 'remote.git'
-        self.trees = [base / 'w1', base / 'w2', base / 'w3']
+        self.trees = [base / f'w{i + 1}' for i in range(int(os.environ.get('LOAD_TREES', 3)))]
         for d in (self.home / '.config/squeal', self.home / 'there', base / 'tmp', base / 'run'):
             d.mkdir(parents=True)
         (base / 'run').chmod(0o700)
