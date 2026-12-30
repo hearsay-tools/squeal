@@ -3,7 +3,8 @@
 //! expiry, and beside it the chain of the last ones: each with the one before
 //! it and whose it was (032-895). Replacements of other keys leave an absence
 //! standing. One of this key, or a gap in the chain, does not: an older build
-//! wrote only the latest, or more than `KEPT` came between.
+//! wrote only the latest, or more than `KEPT` came between. The end that a
+//! session's hook tells is an entry too (032-1232).
 use super::{Key, slots};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::Generation;
@@ -13,6 +14,8 @@ use squeal_keys::digest::sha256_hex;
 const PREFIX: &str = "dev.consumer-replacement:";
 const CHAIN: &str = "dev.consumer-replacements:";
 const KEPT: usize = 32;
+/// The fourth value of an entry that is no replacement.
+const ENDED: &str = "ended";
 
 /// Comparison evidence only. The trusted observer must use the same validated
 /// scratch database and real root throughout, with fence-aware writers only.
@@ -65,27 +68,53 @@ impl Absence {
         if key != &self.key || !key.missing(tx)? {
             return Ok(false);
         }
-        let now = latest(tx, key)?;
-        Ok(now == self.last || self.others_only(&chain(tx, key)?, now))
+        let (own, chain) = (owner(key), chain(tx, key)?);
+        let (since, whole) = since(&chain, latest(tx, key)?.as_ref(), self.last.as_ref());
+        let other = |entry: &&Value| entry[2].as_str().is_some_and(|key| key != own);
+        Ok(whole && since.iter().all(other))
+    }
+}
+
+/// What stood when a call began (032-1232). Unlike an `Absence` it also holds
+/// for a session that is registered.
+#[derive(Clone)]
+pub struct Look(Option<Generation>);
+
+impl Key {
+    pub fn look(&self, tx: &Transaction<'_>) -> Result<Look> {
+        latest(tx, self).map(Look)
     }
 
-    /// Whether every replacement from `now` back to the observed one is another
-    /// key's.
-    fn others_only(&self, chain: &[Value], now: Option<Generation>) -> bool {
-        let (own, last) = (owner(&self.key), self.last.as_ref().map(|g| g.0.as_str()));
-        let mut at = now.as_ref().map(|g| g.0.as_str());
-        // Newest last. Each step goes at least one entry back.
-        for entry in chain.iter().rev() {
-            if entry[0].as_str() != at || entry[2].as_str().is_none_or(|key| key == own) {
-                return false;
-            }
-            at = entry[1].as_str();
-            if at == last {
-                return true;
-            }
-        }
-        false
+    /// Whether the session said since then that it ends. A sweep is no such
+    /// word: it takes what a killed process left, and who resumes that session
+    /// registers again. Of more than `KEPT` entries only the last ones count.
+    pub fn ended_since(&self, tx: &Transaction<'_>, look: &Look) -> Result<bool> {
+        let (own, chain) = (owner(self), chain(tx, self)?);
+        let (since, _) = since(&chain, latest(tx, self)?.as_ref(), look.0.as_ref());
+        let ended = |e: &&Value| e[2].as_str() == Some(&own) && e[3].as_str() == Some(ENDED);
+        Ok(since.iter().any(ended))
     }
+}
+
+/// The entries after `last`, the newest first, and whether they reach back to
+/// it without a gap.
+fn since<'a>(
+    chain: &'a [Value],
+    now: Option<&Generation>,
+    last: Option<&Generation>,
+) -> (Vec<&'a Value>, bool) {
+    let last = last.map(|g| g.0.as_str());
+    let mut at = now.map(|g| g.0.as_str());
+    let mut found = vec![];
+    // Newest last. Each step goes at least one entry back.
+    for entry in chain.iter().rev() {
+        if at == last || entry[0].as_str() != at {
+            break;
+        }
+        found.push(entry);
+        at = entry[1].as_str();
+    }
+    (found, at == last)
 }
 
 fn chain(tx: &Transaction<'_>, key: &Key) -> Result<Vec<Value>> {
@@ -131,8 +160,24 @@ fn latest(tx: &Transaction<'_>, key: &Key) -> Result<Option<Generation>> {
 pub(super) fn replaced(tx: &Transaction<'_>, key: &Key, id: &str) -> Result<()> {
     // Do not repair malformed evidence on registration.
     let before = latest(tx, key)?.map_or(Value::Null, |g| g.0.into());
+    push(tx, key, id, array![id, before, owner(key)])
+}
+
+/// The session ends by its own word, registered or not. A start that is on its
+/// way meanwhile would register it for good.
+pub(super) fn ended(tx: &Transaction<'_>, key: &Key) -> Result<()> {
+    // What cannot be read stays as it is, and the end itself still counts.
+    let before = match latest(tx, key) {
+        Err(Error::InvalidQuery) => return Ok(()),
+        read => read?.map_or(Value::Null, |g| g.0.into()),
+    };
+    let id: String = tx.query_row("SELECT 'g'||lower(hex(randomblob(16)))", [], |r| r.get(0))?;
+    push(tx, key, &id, array![&id, before, owner(key), ENDED])
+}
+
+fn push(tx: &Transaction<'_>, key: &Key, id: &str, entry: Value) -> Result<()> {
     let mut chain = chain(tx, key)?;
-    chain.push(array![id, before, owner(key)]);
+    chain.push(entry);
     let old = chain.len().saturating_sub(KEPT);
     slots::put(tx, &key.meta(CHAIN), Value::Array(chain.split_off(old)))?;
     slots::put(tx, &key.meta(PREFIX), id.into())
