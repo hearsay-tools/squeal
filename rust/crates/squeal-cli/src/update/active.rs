@@ -446,7 +446,7 @@ impl Active {
     fn inspect(&mut self) -> Result<()> {
         let s = self.scratch()?;
         let end = Instant::now() + Duration::from_secs(2);
-        let owner = socket::ping(&s, end)?;
+        let owner = socket::ping_any(&s, end)?;
         let stats = socket::call(&s, &owner, &Request::Stats, end)?
             .map_err(|why| format!("native stats refused: {why:?}"))?;
         if stats["pid"] != self.pid {

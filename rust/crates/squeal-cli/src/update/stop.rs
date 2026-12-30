@@ -78,7 +78,7 @@ impl Host {
 
 fn native(p: &Active, end: Instant) -> Result<()> {
     let s = p.scratch()?;
-    let owner = socket::ping(&s, end)?;
+    let owner = socket::ping_any(&s, end)?;
     if Some(&owner.incarnation) != p.incarnation.as_ref() {
         return Err("native daemon changed".into());
     }
@@ -274,4 +274,6 @@ mod tests {
             42
         );
     }
+
+    mod other_version;
 }
