@@ -315,13 +315,7 @@ impl Journal {
                         }
                     }
                     let (notifications, looks) = results::apply_with_looks(tx, &results)?;
-                    // A retry can recover a setup whose path was not selected.
-                    dirty.extend(
-                        notifications
-                            .iter()
-                            .filter(|n| n.transition.check == squeal_engine::outcomes::Check::Setup)
-                            .map(|n| n.file.clone()),
-                    );
+                    dirty.extend(results.touched_setups(&notifications));
                     // After `apply`, which classifies a result accepted at the
                     // row's own key `current` with or without the mark. The
                     // mark stays `queued` up to this run's own commit.

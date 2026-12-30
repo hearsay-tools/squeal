@@ -33,12 +33,12 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
    if mode in ('smoke','notes'):
     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
     write('a.test.cjs',"require('node:test')('one',()=>{require('node:assert/strict').equal(1,"+('2' if mode=='smoke' else '1')+")});\n")
-   if mode in ['root','projects','shared','stop','mixed','workspace']:
+   if mode in ['root','projects','shared','stop','mixed','workspace','edited']:
     (root/'node_modules').symlink_to(Path('stable/node_modules').resolve())
     write('package.json',json.dumps({'name':'probe','private':True,'devDependencies':{'vitest':json.loads(Path('stable/node_modules/vitest/package.json').read_text())['version']}}))
     write('a.test.mjs',"import {it} from 'vitest';it('one',()=>{})")
     settings={'globalSetup':['./setup.mjs']}
-    if mode not in ('root','stop'):
+    if mode not in ('root','stop','edited'):
      settings={'projects':[{'test':{'name':name,'include':['a.test.mjs' if name=='b' or mode=='shared' else 'none.test.mjs'],'globalSetup':['./setup.mjs']}} for name in ['a','b']]}
     if mode in ('mixed','workspace'):
      settings={'projects':[{'test':{'name':name,'include':['a.test.mjs']}} for name in ['a','b']]}
@@ -88,14 +88,19 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
       failure=hook('Stop','stop');follow=hook('PostToolBatch','post-tool-batch');print('NO_DUP',side,'FAIL' not in follow)
      else:
       failure=hook('PostToolBatch','post-tool-batch');hook('Stop','stop')
-     if mode in ('root','projects','shared','stop','mixed','workspace'):
+     if mode in ('root','projects','shared','stop','mixed','workspace','edited'):
       call('run','--all','--wait','12000');time.sleep(.8);repeat=hook('PostToolBatch','post-tool-batch');stores()
       if mode=='root':
        call('retry','setup.mjs');call('stop')
        if side=='candidate':
         rust_cmd=cmd;cmd=['node',stable];call('start');time.sleep(.9);call('status','--notes');stores();call('stop');cmd=rust_cmd
        call('start');time.sleep(.9);call('status','--notes')
-      (base/'ok').touch();call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']));time.sleep(3);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')
+      (base/'ok').touch()
+      if mode=='edited':
+       write('setup.mjs', (root/'setup.mjs').read_text() + '// edited')
+       time.sleep(4);call('status','--wait','12000');stores()
+      else: call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']))
+      time.sleep(3);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')
       hook('Stop','stop');print('SETUP_PARITY',mode,side,'FAIL' in failure,'FAIL' not in repeat,'PASS' in recovery,summary.count("'setup'"))
       if side=='candidate':
        assert 'FAIL' in failure and 'setup-A-failed' in failure and 'FAIL' not in repeat and 'PASS' in recovery

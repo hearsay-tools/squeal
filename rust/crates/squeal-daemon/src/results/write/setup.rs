@@ -21,7 +21,7 @@ impl Writer<'_> {
         // Use the partial known_states_non_pass index, not the full catalog
         // of a project on every green run. Collect before updating the index.
         let mut q = tx.prepare(
-            "SELECT c.id,c.project,c.test_path FROM known_states s CROSS JOIN checks c
+            "SELECT c.id,c.project,c.test_path FROM known_states s INDEXED BY known_states_non_pass CROSS JOIN checks c
              ON c.id=s.check_id WHERE s.worktree_id=? AND s.outcome!='pass'
              AND s.outcome='fail' AND c.kind='setup' ORDER BY c.project,c.test_path",
         )?;

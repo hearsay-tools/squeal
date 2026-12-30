@@ -90,7 +90,7 @@ fn a_cut_moved_or_stale_selection_neither_breaks_nor_heals_a_setup() {
         start(&mut t, seq + 1);
         let stale = t.settle(seq + 1, Completion::Report(report), |_| None);
         start(&mut t, seq + 2);
-        t.replace("helper", "changed");
+        t.replace("helper", if i == 0 { "changed" } else { "changed again" });
         let moved = t.finish(seq + 2, Completion::Report(report));
         for b in [cut, stale, moved] {
             assert!(
@@ -100,4 +100,29 @@ fn a_cut_moved_or_stale_selection_neither_breaks_nor_heals_a_setup() {
         }
         t.sync("helper");
     }
+}
+
+#[test]
+fn neither_a_foreign_file_nor_another_runner_can_supply_a_setup() {
+    let mut t = Tree::new("setup-foreign");
+    let v = startup(array!["b"]);
+    // Only the root file selected. The report names a second, foreign file.
+    t.start(0);
+    t.out.words(
+        0,
+        Words {
+            runner: "vitest".into(),
+            ..Default::default()
+        },
+    );
+    assert!(t.finish(0, Completion::Report(&v)).setups.failed.is_empty());
+    start(&mut t, 1);
+    t.out.words(
+        1,
+        Words {
+            runner: "jest".into(),
+            ..Default::default()
+        },
+    );
+    assert!(t.finish(1, Completion::Report(&v)).setups.failed.is_empty());
 }

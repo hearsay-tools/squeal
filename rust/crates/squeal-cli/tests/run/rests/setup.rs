@@ -1,22 +1,32 @@
 //! 032-1177. A failed start rests the files, but the project has a failure.
 use super::repo;
 
-#[test]
-#[ignore = "requires pnpm install"]
-fn global_setup_fails_once_and_recovers_across_a_restart() {
+fn fixture(config: &str) -> super::Repo {
     let r = repo("", "");
     r.put(
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
     );
+    r.put("vitest.config.mjs", config);
     r.put(
-        "vitest.config.mjs",
-        "export default {test:{globalSetup:['./setup.mjs']}};",
+        "setup.mjs",
+        "import fs from 'node:fs';export default function(){\
+        if(!fs.existsSync('../ready'))throw Error('missing service')}",
     );
-    r.put("setup.mjs", "import fs from 'node:fs';export default function(){if(!fs.existsSync('../ready'))throw Error('missing service')}");
+    r
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn global_setup_fails_once_and_recovers_across_a_restart() {
+    let r = fixture("export default {test:{globalSetup:['./setup.mjs']}};");
     let all = ["run", "--all", "--wait", "20000"];
     let transitions = || {
-        r.db().query_row("SELECT group_concat(kind || ':' || to_outcome) FROM (SELECT c.kind, t.to_outcome FROM transitions t JOIN checks c ON t.check_id=c.id ORDER BY t.id)", [], |row| row.get::<_, Option<String>>(0)).unwrap()
+        r.db().query_row(
+            "SELECT group_concat(kind || ':' || to_outcome) FROM (
+             SELECT c.kind, t.to_outcome FROM transitions t JOIN checks c ON t.check_id=c.id ORDER BY t.id)",
+            [], |row| row.get::<_, Option<String>>(0)
+        ).unwrap()
     };
     for _ in 0..2 {
         let text = r.cli(&all, 3);
@@ -44,6 +54,8 @@ fn global_setup_fails_once_and_recovers_across_a_restart() {
             0
         );
     }
+    let why = r.cli(&["retry", "setup.mjs"], 1);
+    assert!(why.contains("setup.mjs is a global setup"), "{why}");
     r.cli(&["stop"], 0);
     r.put("../ready", "yes");
     r.cli(&all, 0);
@@ -86,19 +98,12 @@ fn hook(r: &super::Repo, name: &str, event: &str) -> String {
 #[test]
 #[ignore = "requires pnpm install"]
 fn stop_tells_the_setup_once_and_a_sibling_project_still_runs() {
-    let r = repo("", "");
-    r.put(
-        "squeal.config.json",
-        r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
-    );
-    r.put(
-        "vitest.config.mjs",
+    let r = fixture(
         r#"export default {test:{projects:[
       {test:{name:'broken',include:['a.test.mjs'],globalSetup:['./setup.mjs']}},
       {test:{name:'healthy',include:['a.test.mjs']}}
     ]}};"#,
     );
-    r.put("setup.mjs", "import fs from 'node:fs';export default function(){if(!fs.existsSync('../ready'))throw Error('missing service')}");
     r.cli(&["start"], 0);
     hook(&r, "session-start", "SessionStart");
     hook(&r, "user-prompt-submit", "UserPromptSubmit");
@@ -109,7 +114,15 @@ fn stop_tells_the_setup_once_and_a_sibling_project_still_runs() {
         text.contains("1 test file without a current result"),
         "{text}"
     );
-    let project:String = r.db().query_row("SELECT c.project FROM results r JOIN checks c ON r.check_id=c.id WHERE c.kind='test' AND r.outcome='pass'",[],|row| row.get(0)).unwrap();
+    let project: String = r
+        .db()
+        .query_row(
+            "SELECT c.project FROM results r JOIN checks c ON r.check_id=c.id
+         WHERE c.kind='test' AND r.outcome='pass'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
     assert_eq!(project, "healthy");
     let stop = hook(&r, "stop", "Stop");
     assert!(

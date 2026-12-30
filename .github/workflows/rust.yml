@@ -225,7 +225,12 @@ jobs:
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
+          node-version: ${{ matrix.node == '22.19.0' && '26.15.1' || '22.19.0' }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
           node-version: ${{ matrix.node }}
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - name: Build stable from the exact tag source
         working-directory: stable
         run: pnpm install --frozen-lockfile && pnpm run build
@@ -240,9 +245,10 @@ jobs:
           cargo test --locked -p squeal-cli --test cli -- run::rests::setup:: --ignored --nocapture
           code=$?
           echo "CLI_EXIT=$code"
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement -- recorded_stop::matrix::conflicting_key_and_unwitnessed_setup_refuse_only_the_recorded_decision --ignored --nocapture || code=1
           cargo build --locked -p squeal-cli || exit 2
           cd ..
-          for mode in stop mixed root projects workspace shared; do
+          for mode in stop mixed edited root projects workspace shared; do
             python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$PWD/rust/target/debug/squeal" "$mode"
             result=$?
             echo "PROBE_EXIT=$result"
