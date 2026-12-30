@@ -107,6 +107,11 @@ impl Plan {
                 if count == 1 { "it" } else { "them" }
             ));
         }
+        for path in &s.not_run {
+            lines.push(format!(
+                "Squeal does not run {path}; its readers' results are not its own."
+            ));
+        }
         if !s.unmatched.is_empty() {
             lines.push(format!("{}.", s.unmatched_text()));
         }

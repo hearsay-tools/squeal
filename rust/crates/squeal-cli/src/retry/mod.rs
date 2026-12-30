@@ -1,6 +1,7 @@
 //! A retry is durable intent at one (project, path, key), never a deletion
 //! of the failure it challenges. A daemon can pick it up after this CLI exits.
 mod evidence;
+pub(crate) use evidence::unlisted;
 mod records;
 use crate::{Io, run::live::Live};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};

@@ -34,6 +34,7 @@ pub(super) struct Selection {
     pub checkpoint: Option<Receipt>,
     pub files: Vec<File>,
     pub unmatched: Vec<String>,
+    pub not_run: Vec<String>,
     pub others: Vec<Value>,
     pub omitted: usize,
     /// The runners with no listing, when the verdict was read (003-52).
@@ -79,6 +80,7 @@ impl Selection {
             checkpoint: None,
             files: vec![],
             unmatched: vec![],
+            not_run: vec![],
             others: vec![],
             omitted: 0,
             failed: None,
@@ -97,6 +99,7 @@ impl Selection {
         }
         let cut = narrow::Cut::new(plan, live, revision, &inventory)?;
         selection.unmatched = cut.unmatched;
+        selection.not_run = cut.not_run;
         selection.others = cut.others;
         selection.omitted = cut.omitted;
         for (i, (file, group, row)) in inventory.into_iter().enumerate() {
@@ -392,6 +395,12 @@ impl Selection {
             }
             return (line, if failed { 1 } else { 3 });
         }
+        if failures == 0 && !self.not_run.is_empty() {
+            return (
+                "the selected files cannot give a verdict for an unlisted test file".into(),
+                3,
+            );
+        }
         if failures == 0 && !self.unmatched.is_empty() {
             let failed = self.failed.iter().map(|why| format!("; {why}"));
             return (self.unmatched_text() + &failed.collect::<String>(), 3);
@@ -477,6 +486,7 @@ mod tests {
             checkpoint: None,
             files: vec![file("a", true), file("b", false)],
             unmatched: vec![],
+            not_run: vec![],
             others: vec![],
             omitted: 0,
             failed: None,
