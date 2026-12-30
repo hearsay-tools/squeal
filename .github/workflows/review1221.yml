@@ -1,0 +1,70 @@
+name: Review 1221 writer build
+on:
+  push:
+    branches: ['probe/review-1221w-build2']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: head, pin: 'ea30e95fce577bb9af70d79a6b45f8ccc8248ce9' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      SIDE: ${{ matrix.side }}
+      PIN: ${{ matrix.pin }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.pin }}
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/$SIDE"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$PIN"
+          cd rust
+          rustc --version
+          cargo build --locked --release -p squeal-cli
+          cp "$CARGO_TARGET_DIR/release/squeal" "$TMPDIR/$SIDE-bin"
+          "$TMPDIR/$SIDE-bin" --version
+          sha256sum "$TMPDIR/$SIDE-bin"
+          git status --short
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}-bin
+          path: ${{ runner.temp }}/${{ matrix.side }}-bin
+          retention-days: 1
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ea30e95fce577bb9af70d79a6b45f8ccc8248ce9
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+      - if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/test"
+          cd rust
+          cargo fmt --check -p squeal-daemon -p squeal-engine
+          cargo test --locked -p squeal-daemon --features dev-harness --lib inventory::tests::mirror
