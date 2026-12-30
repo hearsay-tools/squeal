@@ -114,6 +114,8 @@ function closure(testFile, reply) {
   const reached = [...direct, ...importsOf(config.through, testFile.path)];
   const walk = { testFile, paths: [testFile.path, ...(config.closure ?? []), ...reached] };
   if (config.imports) walk.imports = [];
+  // 032-1211: as every real runner says which installed packages it uses.
+  if (config.packages) walk.packages = { imports: [], builtins: [] };
   // 032-559: these test files expand a glob over the folder `parts`.
   if (config.globs?.includes(testFile.path))
     walk.globs = [{ path: testFile.path, directories: ["parts"], recursive: ["parts"] }];
@@ -376,6 +378,7 @@ function environment(m, reply) {
         runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
       files: config.configFiles ?? [],
       optionalFiles: config.envFiles,
+      packages: config.packages ? { imports: [], builtins: [] } : undefined,
     },
   ]);
 }

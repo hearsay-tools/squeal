@@ -5,6 +5,7 @@
 //! inputs as `file_hashes` has them, and one without a row was absent. When the
 //! disk still has the same, no edit came after it.
 use super::*;
+use crate::ledger;
 use rusqlite::{OptionalExtension, Result, Transaction, params};
 use squeal_engine::revision::{Disk, FileStat, Source};
 use squeal_keys::files::ObjectFormat;
@@ -221,11 +222,14 @@ impl Store {
         let mut stats = tx.prepare(
             "SELECT mtime_ms,ctime_ms,size,inode FROM file_hashes WHERE worktree_id=? AND path=?",
         )?;
+        let unconfirmed = ledger::refined::unconfirmed(tx, wt)?;
         let mut store = Self::default();
         let mut left = BYTES;
         for (file, key) in told.keyed() {
             let found = files.query_row(params![wt, file.project, file.path], |r| {
-                let mut inputs = Some(vec![]);
+                let revision = r.get(1)?;
+                // The same inputs here say nothing of the machine (032-1211).
+                let mut inputs = (!unconfirmed(&file.project, revision)).then(Vec::new);
                 for list in [3, 4] {
                     let text = r.get_ref(list)?.as_str_or_null()?;
                     let names = text.and_then(|t| {
@@ -239,7 +243,7 @@ impl Store {
                 }
                 Ok(Recorded {
                     key: r.get(0)?,
-                    revision: r.get(1)?,
+                    revision,
                     since: r.get(2)?,
                     inputs,
                 })

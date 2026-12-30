@@ -40,6 +40,15 @@ impl Inventory {
         }
         sizes
     }
+    /// The projects of these host parts.
+    pub fn projects_of(&self, part: impl Fn(usize) -> bool) -> Vec<&str> {
+        let of = self.entries.iter().filter(|(_, e)| part(e.part as usize));
+        // The entries are in the order of their projects.
+        let mut projects: Vec<_> = of.map(|(id, _)| id.project).collect();
+        projects.dedup();
+        let name = |p| self.names[p as usize].as_str();
+        projects.into_iter().map(name).collect()
+    }
     /// One of its runners lists more tests than this.
     pub fn is_long(&self, tests: usize) -> bool {
         self.sizes().into_values().any(|n| n > tests)
