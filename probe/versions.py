@@ -85,7 +85,7 @@ export default {test:{cache:false,projects:[
         miss=[k for k in want if got.get(k,(0,))[0]!='current']
         if miss: fault(why,v,f'w{t}','NO VERDICT for',miss,'exit',p.returncode,json.dumps(sel.get('wait',{}))[:500],err[-300:])
         exp=0 if all(want.values()) else 1
-        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp)
+        if not noted and p.returncode!=exp: fault(why,v,f'w{t}','exit',p.returncode,'not',exp); print('DETAIL',json.dumps({k:x for k,x in sel.items() if k!='selection'})[:1800],'SEL',json.dumps({k:x for k,x in sel['selection'].items() if k!='testFiles'})[:600],err[-500:],flush=True)
         compared+=len(got); say(why,v,f'w{t}','exit',p.returncode,f'{len(got)} results in {time.monotonic()-s:.1f}s')
     def pids(self):
         for d in os.scandir('/proc'):
@@ -145,7 +145,7 @@ def switches(name,order,how):
         w.leave(v,how)
         w.m(0,2,3 if i%2==0 else 8)              # nobody watches
         if i%2: w.m(0,4,2)
-        v=nxt; begin(w,v)
+        v=nxt; b0=time.monotonic(); begin(w,v); say('started',v,f'in {time.monotonic()-b0:.1f}s')
         ps=[w.ask(v,t,*sorted({n for _,n in w.truth(t)})) for t in (0,1)]
         for t in (0,1): w.judge(v,t,f'{order[i]}->{v} {how}',p=ps[t],names=sorted({n for _,n in w.truth(t)}))
         w.m(0,6,3 if i%2==0 else 2); w.judge(v,0,f'{v} next edit')
