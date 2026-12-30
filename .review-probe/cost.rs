@@ -91,7 +91,7 @@ fn independent_three_tree_cost(){
     crate::common::git(&repo.root,&["worktree","add","-q","--detach",third.to_str().unwrap()]);
     std::os::unix::fs::symlink(repo.root.join("node_modules"),third.join("node_modules")).unwrap();
     hidden(&third);
-    let mut trees=[repo.start("own"),repo.at(&peer,"peer"),repo.at(&third,"third")];
+    let mut trees=[repo.start("cost-own-host"),repo.at(&peer,"cost-peer-host"),repo.at(&third,"cost-third-host")];
     for j in &mut trees{settled(j);}
     for j in &mut trees{settled(j);}
     for i in 0..6{
