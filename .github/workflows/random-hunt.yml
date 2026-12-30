@@ -18,9 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: a, cases: "projects:b259 ignored:b259 sibling:b259"}
-          - {part: b, cases: "switch:b258,b259,b258,b259:kill switch:b258,b259,b258,b259:stop ignored:b258"}
-          - {part: c, cases: "switch:stable,b259,stable,b259:kill switch:stable,b259,stable,b259:stop projects:b258"}
+          - {part: f, cases: "switch:b258,b259:kill switch:b258,b258:kill switch:b259,b259:kill switch:b259,b258:kill"}
+          - {part: g, cases: "switch:b258,b259:kill switch:b258,b258:kill switch:b259,b259:kill switch:b259,b258:kill"}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
