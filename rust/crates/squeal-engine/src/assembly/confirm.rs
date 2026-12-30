@@ -45,12 +45,6 @@ impl WorktreeEngine {
                 && self.cache.get(&part).is_some_and(|p| p.is_published())
         })
     }
-    /// The projects whose tests a machine lists. What an edit leaves of them as
-    /// it was is confirmed by that listing alone.
-    pub fn projects_on_a_machine(&self) -> Vec<&str> {
-        let routed = |part| matches!(self.hosts.get(part), Some(Host::Routed(_)));
-        self.inventory.projects_of(routed)
-    }
     /// `lane`: whether a lane to a machine counts as well.
     fn all_listed(&self, lane: impl Fn(usize, &host::Routed) -> bool) -> bool {
         !self.tentative_inventory()
