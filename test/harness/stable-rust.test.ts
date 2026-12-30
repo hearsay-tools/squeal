@@ -190,3 +190,29 @@ it("the Pi, OpenCode and Antigravity packages don't retain a Node engine", async
     'hook("antigravity"',
   );
 });
+
+it("a refresh respects an explicit rollback even offline", async () => {
+  const { home, claude, codex, run } = await fixture();
+  const native = join(home, ".local/share/squeal/native");
+  const old = join(native, "rollback/0.1.812");
+  for (const dir of ["claude-code", "codex"]) {
+    const dist = join(old, dir, "dist");
+    mkdirSync(join(dist, "cli"), { recursive: true });
+    writeFileSync(join(dist, "cli/squeal.mjs"), 'console.log("0.1.812")');
+    writeFileSync(join(dist, "session-start.mjs"), 'console.log("returned Claude")');
+    writeFileSync(
+      join(dist, "runtime.mjs"),
+      'export function runRuntimeHook() { console.log("returned Codex") }',
+    );
+  }
+  writeFileSync(join(native, "rollback-pin"), "0.1.812");
+  expect(run([join(claude, "dist/cli/squeal.mjs"), "--version"]).stdout).toBe("0.1.812\n");
+  expect(run([join(claude, "dist/session-start.mjs")]).stdout).toBe("returned Claude\n");
+  expect(
+    run([
+      "--input-type=module",
+      "-e",
+      `import {runRuntimeHook} from ${JSON.stringify(join(codex, "dist/runtime.mjs"))};await runRuntimeHook('session-start','{}',process.env)`,
+    ]).stdout,
+  ).toBe("returned Codex\n");
+});

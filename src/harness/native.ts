@@ -28,6 +28,17 @@ function selected() {
   return ["pending.json", "current", "previous.json"].some(exists);
 }
 
+// Set only by an explicit rollback. This lives outside every refreshable
+// cache. A journal or a selected program always takes precedence over TS.
+function pin() {
+  const path = join(home, "rollback-pin");
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile()
+    ? readFileSync(path, "utf8")
+    : undefined;
+}
+function previous() {
+  return !selected() && pin() === "0.1.812" ? join(home, "rollback/0.1.812") : undefined;
+}
 function needsInstall() {
   if (!selected()) return true;
   if (
@@ -37,6 +48,7 @@ function needsInstall() {
   )
     return false;
   const match = /^versions\/(\d+\.\d+\.\d+)(-.*)?$/.exec(readlinkSync(join(home, "current")));
+  if (match && `versions/${pin()}` === match[0]) return false;
   const core = match?.[1];
   return !!core && (isNewer(version, core) || (version === core && !!match[2]));
 }
@@ -45,6 +57,19 @@ export function cli(args: string[]) {
   if (!supported) {
     console.error(unsupported);
     process.exitCode = 1;
+    return;
+  }
+  const old = previous();
+  if (old && args[0] !== "update") {
+    const path = ["claude-code", "codex", "pi", "opencode", "antigravity"]
+      .map((name) => join(old, name, "dist/cli/squeal.mjs"))
+      .find((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile());
+    if (!path || !process.execve) throw Error("Missing Squeal 0.1.812. Run squeal update.");
+    process.execve(
+      process.execPath,
+      [process.execPath, "--disable-warning=ExperimentalWarning", path, ...args],
+      env,
+    );
     return;
   }
   if (needsInstall()) {
@@ -81,6 +106,25 @@ function notice(harness: string, text: string) {
 }
 
 export function hook(harness: string, event: string, stdin?: string, environment = env) {
+  const old = previous();
+  if (old) {
+    const root = join(old, harness);
+    const file = join(root, "dist", `${event}.mjs`);
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile() || !process.execve) {
+      if (event === "session-start")
+        notice(
+          harness,
+          "Rolled back to 0.1.812. No retained plugin for this tool. Not watching tests. Run squeal update.",
+        );
+      return;
+    }
+    process.execve(
+      process.execPath,
+      [process.execPath, "--disable-warning=ExperimentalWarning", file],
+      { ...environment, CLAUDE_PLUGIN_ROOT: root },
+    );
+    return;
+  }
   const args = ["hook", harness, event];
   if (selected() && (event !== "session-start" || !needsInstall())) {
     if (stdin === undefined && process.execve)
@@ -141,6 +185,24 @@ export function hook(harness: string, event: string, stdin?: string, environment
 }
 
 export async function runRuntimeHook(name: string, stdin: string, runtime: NodeJS.ProcessEnv) {
+  const old = previous();
+  if (old) {
+    const root = join(old, "codex");
+    const file = join(root, "dist/runtime.mjs");
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+      if (name === "session-start")
+        notice(
+          "codex",
+          "Rolled back to 0.1.812. No retained Codex runtime. Not watching tests. Run squeal update.",
+        );
+      return;
+    }
+    await (await import(pathToFileURL(file).href)).runRuntimeHook(name, stdin, {
+      ...runtime,
+      PLUGIN_ROOT: root,
+    });
+    return;
+  }
   if (name === "session-start" && selected() && !needsInstall()) {
     // The Rust CLI implements codex-runtime update. As before, only check
     // when due, in a detached process. The fixed adapter owns session pins.

@@ -2,6 +2,7 @@
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
 mod pending;
+mod retained;
 mod rollback;
 mod seal;
 mod settings;
@@ -441,7 +442,13 @@ esac
                 Link(Path::new("versions").join(&bundle.version)),
             )
         } else {
-            if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
+            if let Some(target) = rollback {
+                let launcher = target.launcher(self)?;
+                originals
+                    .get_mut(&self.launcher)
+                    .ok_or("missing launcher record")?
+                    .0 = launcher;
+            } else if matches!(originals.get(&self.launcher), None | Some((Missing, _))) {
                 return Err("no TypeScript launcher backup to restore".into());
             }
             for (path, (after, before)) in originals {
