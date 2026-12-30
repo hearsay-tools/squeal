@@ -35,7 +35,8 @@
 # launcher it creates is recorded in ${XDG_STATE_HOME:-~/.local/state}/squeal/installed,
 # and `sh -s -- --uninstall` removes only those, so one that was there before stays.
 #
-# Opt into a pinned native release, outside the marketplace:
+# Stable releases from 0.2.0 install the native package by default.
+# To test a pinned prerelease outside the marketplace:
 #   sh install.sh --prerelease --version 0.2.0-beta.3 [--yes]
 #   sh install.sh --rollback [--yes]
 # Only native switches ask for confirmation, and only from a terminal.
@@ -705,6 +706,7 @@ const launcher = join(BIN_DIR, 'squeal');
 const current = join(home, 'current');
 const history = join(home, 'previous.json');
 const pending = join(home, 'pending.json');
+const stableRelease = /^\d+\.\d+\.\d+$/.test(env.SQUEAL_VERSION) && !/^0\.[01]\./.test(env.SQUEAL_VERSION);
 const validVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const exe = join(current, 'bin/squeal');
 const stat = p => fs.lstatSync(p, {throwIfNoEntry:false});
@@ -725,7 +727,7 @@ const targets = {
 function platformKey() {
   const machine = command('uname','-m');
   const arch = {x86_64:'x64',amd64:'x64',aarch64:'arm64',arm64:'arm64'}[machine];
-  return command('uname','-s').toLowerCase() + '-' + arch;
+  return command('uname','-s').toLowerCase() + '-' + (arch || machine);
 }
 
 // Keep this bootstrap copy identical to squeal-cli/src/update/inventory.txt.
@@ -830,7 +832,7 @@ function download(tmp,version,source) {
   const fetch = suffix => {
     const file = join(tmp,stem+suffix);
     const url = base.replace(/\/$/,'')+'/'+stem+suffix;
-    if (/^https?:\/\//.test(url)) command('curl','-q','-fsSL','--proto','=http,https','-o',file,'--',url);
+    if (/^https?:\/\//.test(url)) command('curl','-q','-fsSL','--max-time','120','--proto',/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url)?'=http':'=https','--proto-redir','=https','-o',file,'--',url);
     else fs.copyFileSync(url.startsWith('file://') ? new URL(url) : url,file);
     return file;
   };
@@ -1600,6 +1602,34 @@ function claim(path,wait) {
     if (r.status===0) return;
     check(r.status===1 && performance.now()<end, path===home ? 'another update in progress' : 'busy: '+path);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+  }
+}
+// Do not require all worktrees to be quiet at the same instant. Wait for
+// the groups in flight at handover, not the next groups a busy editor queues.
+async function finishGroups(processes) {
+  const end = Date.now()+120000;
+  const groups = processes.filter(p=>p.kind!=='TS store-process').map(p=>{
+    const path = join(p.common,'squeal/store.sqlite');
+    if (!stat(path)) return;
+    check(stat(path).isFile() && fs.realpathSync(path)===path,'unsafe store: '+path);
+    const db = new DatabaseSync(path,{readOnly:true});
+    try {
+      db.exec('PRAGMA busy_timeout=1000');
+      const rows = db.prepare(`SELECT runs.id FROM runs JOIN worktrees w ON w.id=runs.worktree_id
+        WHERE ended_at IS NULL AND runs.started_at>=w.daemon_started_at AND w.root=?`);
+      return {p,path,ids:p.roots.flatMap(root=>rows.all(root).map(row=>row.id))};
+    } finally { db.close(); }
+  }).filter(g=>g?.ids.length);
+  for (const {p,path,ids} of groups) {
+    const db = new DatabaseSync(path,{readOnly:true});
+    try {
+      db.exec('PRAGMA busy_timeout=1000');
+      const active = db.prepare('SELECT 1 FROM runs WHERE id=? AND ended_at IS NULL');
+      while (alive(p.pid) && ids.some(id=>active.get(id))) {
+        check(Date.now()<end,'test group still running; retry after it finishes');
+        await new Promise(done=>setTimeout(done,100));
+      }
+    } finally { db.close(); }
   }
 }
 async function stop(processes,scan=discover) {
@@ -2658,9 +2688,15 @@ function codexSeed(dir,data) {
   }
   write(chosen,regular(JSON.stringify({schema:1,version:seed.version})+'\n'));
 }
+// The 0.2 runtime and Claude plugin already defer to current. Rewriting
+// those files would put disposable cache paths into the rollback journal.
+function forwarding(dir) {
+  return stat(join(dir,'dist/native.mjs'))?.isFile() && stat(join(dir,'dist/install.sh'))?.isFile();
+}
 function codexRuntimes(data,selected) {
   let native = true;
   for (const root of children(join(data,'versions'))) {
+    if (forwarding(root)) continue;
     const path = join(root,'dist/runtime.mjs');
     const before = snapshot(path);
     if (!before) continue;
@@ -2713,7 +2749,8 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
 const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
   'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
   '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c',
-  'c31ae52e156ba46590fc2f9c70c254a2e302c03310dd1aa07040ea01af030ec8']);
+  'c31ae52e156ba46590fc2f9c70c254a2e302c03310dd1aa07040ea01af030ec8',
+  '421380b53fdf84aa5496ce3bb323dac4fbc2cd016b1d69e401f3ba5d139b5ad5']);
 function claudeRunner(dir) {
   const path = join(dir,'hooks/run');
   const before = snapshot(path);
@@ -2797,6 +2834,7 @@ function hooks(name,version) {
   const selected = claude ? new Map() : new Map(cache.map(dir=>[dir,codexSelected(dir,data)]).filter(([,root])=>root));
   const native = selected.size>0 && codexRuntimes(data,[...selected.values()][0]);
   for (const dir of dirs) {
+    if (forwarding(dir)) continue;
     stableTree(dir);
     if (named!==plugins) stableTree(named+dir.slice(plugins.length));
     if (selected.has(dir)) { codexPlugin(dir,actions,native); continue; }
@@ -2805,6 +2843,7 @@ function hooks(name,version) {
   }
   let replaced = false;
   for (const dir of cache) {
+    if (claude && forwarding(dir)) { replaced=true; continue; }
     const path = join(dir,'hooks/hooks.json');
     const r = records.get(path);
     if (!claude && r) {
@@ -2832,7 +2871,20 @@ function hooks(name,version) {
 function integrations(v,bundle) {
   const version = bundle.identity.version;
   const selected = v.claude || v['claude-code'] || v.codex || v.antigravity || v.pi || v.opencode;
-  const use = (name,...tools) => v[name] || (!selected && tools.some(available));
+  // An old updater can call --pi, --opencode and --antigravity separately.
+  // Switch every installed tool together, but a plugin-only update must not
+  // register a new integration just because its command is on PATH.
+  const installed = name => {
+    if (name==='pi') return stat(PI_HOME);
+    if (name==='opencode') return stat(join(OPENCODE_HOME,'current'));
+    if (name==='antigravity') return stat(join(ANTIGRAVITY_PLUGIN,'plugin.json'));
+    const base = name==='codex' ? env.CODEX_HOME || join(HOME,'.codex') : env.CLAUDE_CONFIG_DIR || join(HOME,'.claude');
+    const plugins = join(base,'plugins');
+    return stat(join(plugins,'cache/hearsay/squeal')) || stat(join(plugins,'data/squeal-hearsay')) ||
+      (name==='claude-code' && parsed(join(plugins,'installed_plugins.json'))?.plugins?.['squeal@hearsay']);
+  };
+  const use = (name,...tools) => v[name] || (stableRelease && installed(name)) ||
+    (!v.bootstrap && !selected && tools.some(available));
   if (v.claude || use('claude-code','claude')) hooks('claude-code',version);
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
@@ -2860,7 +2912,7 @@ function integrations(v,bundle) {
 async function run() {
   const bool = {type:'boolean'};
   const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
-    native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
+    bootstrap:bool,native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
     yes:{...bool,short:'y'},rollback:bool,uninstall:bool,recover:bool,
     claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
   }});
@@ -2915,10 +2967,17 @@ async function run() {
     if (v.rollback) rolledBack();
     return;
   }
-  const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
+  const pinned = stableRelease || (validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-'))
     ? env.SQUEAL_VERSION : '0.2.0-beta.104';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
+  if (stableRelease && before) {
+    const from = JSON.parse(content(before)).version;
+    const core = from.split('-')[0];
+    check(!newer(core,version.split('-')[0]) && !(from===version.split('-')[0] && version!==from),
+      `not replacing newer Squeal ${from} with ${version}`);
+    if (v.bootstrap && version===from) return;
+  }
   cache.tmp ??= fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
   {
     const bundle = cache.bundle ??= download(cache.tmp,version,v['release-source']);
@@ -2931,7 +2990,8 @@ async function run() {
     manage(current,symlink('versions/'+version));
     const processes = await discover();
     if (!processes.some(p=>p.kind==='TS daemon')) await drain(true,processes);
-    confirm(processes,v.yes,'switch to native '+version);
+    confirm(processes,v.yes || stableRelease,'switch to native '+version);
+    if (stableRelease) await finishGroups(processes);
     ownSwitch(before);
     await commit(usable,undefined,processes);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
@@ -2991,6 +3051,27 @@ main() {
       native --recover "$COMPLETE"
       recovered=yes
     fi ;;
+  esac
+  # The release pin, not a second user command, selects Rust. Older pins and
+  # prereleases keep the installer they shipped with. Check support before
+  # invoking any harness command that could displace an existing plugin.
+  case "$SQUEAL_VERSION" in
+    0.0.*|0.1.*|*-*) ;;
+    *)
+      case "$*" in
+        "$COMPLETE"|"--pi $COMPLETE"|"--opencode $COMPLETE"|"--antigravity $COMPLETE")
+          check_node
+          node -e 'if (!["linux","darwin"].includes(process.platform) || !["x64","arm64"].includes(process.arch)) {
+            console.error(`Squeal has no package for ${process.platform}-${process.arch}. Keep 0.1.812.`); process.exit(1);
+          }'
+          if [ "$*" = "$COMPLETE" ]; then
+            if has claude; then install_in claude "Claude Code" install; fi
+            if has codex; then install_in codex Codex add; provision_codex; fi
+            native "$@"
+            say "Next, in each repository: squeal setup"
+          else native --bootstrap "$@"; fi
+          return ;;
+      esac ;;
   esac
   case "$*" in
   "$COMPLETE") install ;;

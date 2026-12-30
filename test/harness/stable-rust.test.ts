@@ -1,0 +1,125 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { buildPlugin } from "../../src/harness/build.js";
+import { CLAUDE_CODE_PLUGIN } from "../../src/harness/claude-code/build.js";
+import { buildCodexRuntime, CODEX_RUNTIME } from "../../src/harness/codex/build.js";
+import { tempDir } from "../store/helpers.js";
+
+const version = "0.2.0";
+async function fixture() {
+  const home = tempDir("rust-default-");
+  const claude = join(home, ".claude/plugins/cache/hearsay/squeal", version);
+  const codex = join(home, ".codex/plugins/data/squeal-hearsay/versions", version);
+  for (const path of [claude, codex]) mkdirSync(join(path, "dist/cli"), { recursive: true });
+  writeFileSync(join(claude, "dist/cli/front-desk.mjs"), "stale engine");
+  await buildPlugin({ ...CLAUDE_CODE_PLUGIN, pluginDir: claude }, version);
+  await buildCodexRuntime({ ...CODEX_RUNTIME, pluginDir: codex }, version);
+  const env = {
+    HOME: home,
+    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+    TMPDIR: home,
+    XDG_RUNTIME_DIR: home,
+    SQUEAL_RELEASE_SOURCE: join(home, "offline"),
+  };
+  const run = (args: string[]) =>
+    spawnSync(process.execPath, args, {
+      env,
+      cwd: home,
+      encoding: "utf8",
+      input: "{}",
+      timeout: 3000,
+    });
+  return { home, claude, codex, run, env };
+}
+
+it("ships the old launch paths but no store, daemon or worker in stable 0.2", async () => {
+  const { claude, codex, run } = await fixture();
+  for (const dir of [claude, codex]) {
+    expect(readdirSync(join(dir, "dist/cli")).sort()).toEqual(["ps.mjs", "squeal.mjs"]);
+    for (const name of ["ps", "squeal"]) {
+      const path = join(dir, `dist/cli/${name}.mjs`);
+      expect(readFileSync(path, "utf8").length).toBeLessThan(500);
+      const result = run([path, "--version"]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/Squeal.*install/);
+    }
+  }
+});
+
+it("tells both first sessions that validation is paused, without waiting for a download", async () => {
+  const { claude, codex, run } = await fixture();
+  for (const args of [
+    [join(claude, "dist/session-start.mjs")],
+    [
+      "--input-type=module",
+      "-e",
+      `import {runRuntimeHook} from ${JSON.stringify(join(codex, "dist/runtime.mjs"))};await runRuntimeHook('session-start','{}',process.env)`,
+    ],
+  ]) {
+    const start = Date.now();
+    const result = run(args);
+    expect(Date.now() - start).toBeLessThan(1800);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toMatch(
+      /not watching.*retry/i,
+    );
+  }
+});
+
+it("a refreshed plugin installs once, outside the hook, then both harnesses use that same binary offline", async () => {
+  const { home, claude, codex, run, env } = await fixture();
+  const { packageRustBundle } = await import("../../scripts/package-rust-bundle.js");
+  const binary = join(home, "program");
+  const log = join(home, "events");
+  writeFileSync(
+    binary,
+    `#!/bin/sh
+if [ "$1" = --version ]; then echo ${version}; exit; fi
+printf '%s\\n' "$*" >> "$HOME/events"
+cat >> "$HOME/events"
+`,
+    { mode: 0o755 },
+  );
+  // Even the installer's process inventory is private to this fixture.
+  writeFileSync(join(home, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  env.PATH = `${home}:${env.PATH}`;
+  const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
+  const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
+  await packageRustBundle({
+    binary,
+    version,
+    target,
+    out: env.SQUEAL_RELEASE_SOURCE,
+    commit: "a".repeat(40),
+  });
+  mkdirSync(join(claude, "bin"), { recursive: true });
+  writeFileSync(
+    join(claude, "bin/squeal-launcher"),
+    readFileSync("plugins/claude-code/bin/squeal-launcher"),
+    { mode: 0o755 },
+  );
+  const start = run([join(claude, "dist/session-start.mjs")]);
+  expect(start.status, start.stderr).toBe(0);
+  await vi.waitFor(
+    () => expect(readFileSync(log, "utf8")).toContain("hook claude-code session-start\n{}"),
+    { timeout: 5000 },
+  );
+  env.SQUEAL_RELEASE_SOURCE = join(home, "gone");
+  expect(
+    spawnSync(join(home, ".local/bin/squeal"), ["--version"], {
+      env,
+      encoding: "utf8",
+    }).stdout.trim(),
+  ).toBe(version);
+  for (const dir of [claude, codex])
+    expect(run([join(dir, "dist/cli/squeal.mjs"), "--version"]).stdout.trim()).toBe(version);
+  const codexHook = run([
+    "--input-type=module",
+    "-e",
+    `import {runRuntimeHook} from ${JSON.stringify(join(codex, "dist/runtime.mjs"))};await runRuntimeHook('user-prompt-submit','{}',process.env)`,
+  ]);
+  expect(codexHook.status, codexHook.stderr).toBe(0);
+  expect(readFileSync(log, "utf8")).toContain("hook codex user-prompt-submit\n{}");
+}, 10000);

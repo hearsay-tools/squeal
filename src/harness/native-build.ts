@@ -1,0 +1,43 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { build, type Metafile } from "esbuild";
+
+/** 032-1170. Betas and the 0.1 comparison fixtures keep their original layout. */
+export const stableRust = (version: string) =>
+  /^\d+\.\d+\.\d+$/.test(version) && !/^0\.[01]\./.test(version);
+
+// Keep the filenames cached commands use, not the code behind them. In
+// particular, no old cli/ entry (including ps) may load the Node daemon.
+export async function nativeDist(
+  root: string,
+  out: string,
+  version: string,
+  harness: string,
+  hooks: string[],
+): Promise<Metafile> {
+  rmSync(out, { force: true, recursive: true });
+  mkdirSync(join(out, "cli"), { recursive: true });
+  const { metafile } = await build({
+    absWorkingDir: root,
+    entryPoints: ["src/harness/native.ts"],
+    outfile: join(out, "native.mjs"),
+    define: { __SQUEAL_VERSION__: JSON.stringify(version) },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22.19",
+    metafile: true,
+  });
+  const emit = (path: string, body: string) => writeFileSync(join(out, path), `${body}\n`);
+  const installer = readFileSync(join(root, "install.sh"), "utf8");
+  emit(
+    "install.sh",
+    installer.replace(/^SQUEAL_VERSION=.*$/m, `SQUEAL_VERSION=${version}`).trimEnd(),
+  );
+  for (const name of ["squeal", "ps"])
+    emit(`cli/${name}.mjs`, 'import { cli } from "../native.mjs"; cli(process.argv.slice(2));');
+  if (harness === "codex") emit("runtime.mjs", 'export { runRuntimeHook } from "./native.mjs";');
+  for (const event of hooks)
+    emit(`${event}.mjs`, `import { hook } from "./native.mjs"; hook("${harness}", "${event}");`);
+  return metafile;
+}

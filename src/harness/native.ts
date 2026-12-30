@@ -1,0 +1,135 @@
+// 032-1170: the released 0.1 CLI imports a plugin's CLI, and the fixed
+// Codex adapter imports its runtime. Neither can be taught a new command.
+import { spawn, spawnSync } from "node:child_process";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
+import { withoutOwnCompileCache } from "../core/env/compile-cache.js";
+import { isNewer } from "./codex/adapter/layout.js";
+
+declare const __SQUEAL_VERSION__: string;
+const version = __SQUEAL_VERSION__;
+const installer = join(import.meta.dirname, "install.sh");
+const launcher = join(import.meta.dirname, "../bin/squeal-launcher");
+const env = withoutOwnCompileCache(process.env);
+const home =
+  env.SQUEAL_NATIVE_HOME ||
+  join(env.XDG_DATA_HOME || join(env.HOME || "/", ".local/share"), "squeal/native");
+const exists = (name: string) => !!lstatSync(join(home, name), { throwIfNoEntry: false });
+const install = [installer, "--bootstrap", "--version", version];
+const supported =
+  ["linux", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);
+const unsupported = `Squeal ${version} has no package for ${process.platform}-${process.arch}. Keep Squeal 0.1.812.`;
+
+// The launcher checks the journal, pointer, parent directories and version.
+// A broken selection must never look like an invitation to install over it.
+function selected() {
+  return ["pending.json", "current", "previous.json"].some(exists);
+}
+
+function needsInstall() {
+  if (!selected()) return true;
+  if (
+    exists("pending.json") ||
+    !exists("previous.json") ||
+    !lstatSync(join(home, "current"), { throwIfNoEntry: false })?.isSymbolicLink()
+  )
+    return false;
+  const match = /^versions\/(\d+\.\d+\.\d+)(-.*)?$/.exec(readlinkSync(join(home, "current")));
+  const core = match?.[1];
+  return !!core && (isNewer(version, core) || (version === core && !!match[2]));
+}
+
+export function cli(args: string[]) {
+  if (!supported) {
+    console.error(unsupported);
+    process.exitCode = 1;
+    return;
+  }
+  if (needsInstall()) {
+    const result = spawnSync("/bin/sh", install, {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+    });
+    if (result.status !== 0) {
+      console.error(
+        `Squeal ${version} install failed: ${result.error?.message ?? result.stderr.trim()}. Retry with squeal update.`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    if (args.length === 1 && args[0] === "update") {
+      process.stdout.write(result.stdout);
+      return;
+    }
+  }
+  if (!selected() || !process.execve) throw Error("Squeal is unavailable. Rerun install.sh.");
+  process.execve("/bin/sh", ["sh", launcher, ...args], env);
+}
+
+function notice(harness: string, text: string) {
+  const message = `SQUEAL · ${text}`;
+  console.log(
+    JSON.stringify(
+      harness === "antigravity"
+        ? { injectSteps: [{ systemMessage: { systemMessage: message } }] }
+        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: message } },
+    ),
+  );
+}
+
+export function hook(harness: string, event: string, stdin?: string, environment = env) {
+  const args = ["hook", harness, event];
+  if (selected() && (event !== "session-start" || !needsInstall())) {
+    if (stdin === undefined && process.execve)
+      process.execve("/bin/sh", ["sh", launcher, ...args], environment);
+    process.exitCode =
+      spawnSync("/bin/sh", [launcher, ...args], {
+        env: environment,
+        input: stdin,
+        stdio: ["pipe", "inherit", "inherit"],
+      }).status ?? 1;
+    return;
+  }
+  if (event !== "session-start") return;
+  const payload = stdin ?? readFileSync(0, "utf8");
+  if (payload.includes('"SubagentStart"')) return;
+  if (!supported) return notice(harness, unsupported);
+  // The download and the initial registration both outlive this hook. The
+  // payload travels by pipe, not in argv, the environment or a file.
+  const child = spawn(
+    "/bin/sh",
+    [
+      "-c",
+      'sh "$1" --bootstrap --version "$2" && exec sh "$3" hook "$4" session-start',
+      "squeal",
+      installer,
+      version,
+      launcher,
+      harness,
+    ],
+    { detached: true, env: environment, stdio: ["pipe", "ignore", "ignore"] },
+  );
+  child.on("error", () => undefined);
+  child.stdin.on("error", () => undefined);
+  child.stdin.end(payload);
+  child.unref();
+  if (selected())
+    return notice(
+      harness,
+      `Updating to Squeal ${version} in the background. Restart open sessions if validation stops.`,
+    );
+  notice(
+    harness,
+    `Installing Squeal ${version} in the background. Not watching tests yet. If offline, reconnect and retry with squeal update or start a new session.`,
+  );
+}
+
+export async function runRuntimeHook(name: string, stdin: string, runtime: NodeJS.ProcessEnv) {
+  hook(
+    "codex",
+    name,
+    stdin,
+    withoutOwnCompileCache({ ...runtime, PLUGIN_ROOT: runtime.SQUEAL_ADAPTER_ROOT }),
+  );
+}
