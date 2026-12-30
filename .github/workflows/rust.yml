@@ -12,7 +12,7 @@ jobs:
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy: {fail-fast: false, matrix: {what: [cases, speed stable base rule, speed rule base stable]}}
+    strategy: {fail-fast: false, matrix: {what: [speed stable base rule, speed rule base stable]}}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0

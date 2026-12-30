@@ -47,7 +47,7 @@ class Tree:
         shutil.copytree(work / 'deps/node_modules', s.root / 'node_modules', symlinks=True)
         (s.root / 'node_modules/oxlint/bin/oxlint').write_text(BIN.replace('HOLD', json.dumps(str(s.hold))))
         s.count = len([f for f in files if f.startswith('src/')])
-    def start(s): run(s.root, *s.cli, 'start', ok=False); s.settle('start')
+    def start(s): run(s.root, *s.cli, 'start', ok=False); s.settle('start') or sys.exit('did not start')
     def stop(s): run(s.root, *s.cli, 'stop', ok=False)
     def query(s, sql):
         db = s.root / '.git/squeal/lint.sqlite'
@@ -124,7 +124,7 @@ def case(variant, cli, kind, timing):
         t.stop()
 def speed(variant, cli):
     files = {f'src/f{i:03}.js': f'export const f{i} = {i};\n' for i in range(160)}
-    slow = 'const until = process.cpuUsage().user + 2500000; let n = 0; while (process.cpuUsage().user < until) n += 1; const active = true; '
+    slow = 'const until = Date.now() + 2300; let n = 0; while (Date.now() < until) n += 1; const active = true; '
     config = lambda n: json.dumps({'jsPlugins': ['./local.mjs'], 'rules': {'local/d': 'error', 'max-lines': ['off', {'max': 100 + n}]}})
     t = Tree(variant, cli, files, {'.oxlintrc.json': config(0), 'local.mjs': slow + PLUGIN})
     try:
