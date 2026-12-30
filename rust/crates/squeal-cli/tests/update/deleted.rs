@@ -317,6 +317,68 @@ fn stable_switch(installer: bool) {
     assert!(!check().contains("PID"));
 }
 
+/// The installer stopped the daemon of one clone and still waits for another
+/// one. A clone that goes then has a store that nobody flushed.
+#[test]
+fn the_installer_refuses_beside_a_clone_that_goes_during_the_switch() {
+    if !has_node() {
+        return;
+    }
+    for moved in [true, false] {
+        let tmp = temp();
+        let home = tmp.path();
+        fixture::release(home, "0.2.0-beta.104");
+        let slow = Repo::new(home, "slow clone");
+        let goes = Repo::new(home, "live clone");
+        for repo in [&slow, &goes] {
+            ok(repo
+                .cmd("node")
+                .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"))
+                .arg("start"));
+        }
+        let mut cmd = isolated(home, BIN);
+        let report = ok(cmd.args(["update", "--check"]));
+        let waits = pid(&report, &slow.root);
+        let ended = pid(&report, &goes.root);
+        let stuck = Stuck::new(waits);
+        let install = || {
+            let mut cmd = isolated(home, "sh");
+            cmd.arg(root().join("install.sh"))
+                .args(["--prerelease", "--yes"])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let mut child = install();
+        ends(ended);
+        assert!(child.try_wait().unwrap().is_none(), "it did not wait");
+        let new = home.join("its new place");
+        if moved {
+            fs::rename(&goes.root, &new).unwrap();
+        } else {
+            delete(&goes.root);
+        }
+        drop(stuck);
+        let (stdout, stderr) = text(&child.wait_with_output().unwrap());
+        assert!(
+            !home.join("native/current").is_symlink(),
+            "{stdout}{stderr}"
+        );
+        let place = [Some(&goes.root), moved.then_some(&new)];
+        for place in place.into_iter().flatten() {
+            let place = place.join(".git");
+            assert!(
+                stderr.contains(place.to_str().unwrap()),
+                "{place:?}: {stdout}{stderr}"
+            );
+        }
+        ends(waits);
+        let (stdout, stderr) = text(&install().wait_with_output().unwrap());
+        assert!(home.join("native/current").is_symlink(), "{stdout}{stderr}");
+    }
+}
+
 /// While the switch waits for the daemon of a deleted clone, `change` happens
 /// to a clone that its last look found alive, with a store nobody flushed.
 fn late(change: impl FnOnce(&Path, &Path), now: Option<&str>) {
