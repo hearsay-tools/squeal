@@ -1,4 +1,4 @@
-name: Rust independent review 1173
+name: Rust independent review 1173 extra
 on:
   workflow_dispatch:
 permissions:
@@ -15,8 +15,6 @@ jobs:
           - { part: behavior22, os: ubuntu-24.04, node: '22.19.0' }
           - { part: behavior26, os: ubuntu-24.04, node: '26.13.0' }
           - { part: behavior-mac, os: macos-26, node: '26.13.0' }
-          - { part: cost22, os: ubuntu-24.04, node: '22.19.0' }
-          - { part: cost26, os: ubuntu-24.04, node: '26.13.0' }
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_TERM_COLOR: never
@@ -48,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1173-${{ matrix.part }}
+          name: review-1173-extra-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/review-output/*.log
             ${{ runner.temp }}/review-output/*results.json

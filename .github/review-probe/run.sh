@@ -31,17 +31,26 @@ ln -s "$GITHUB_WORKSPACE/node_modules" "$result_dir/stable/node_modules"
 python3 -m venv "$result_dir/venv"
 "$result_dir/venv/bin/pip" install pytest==8.4.2 > "$result_dir/pytest-install.log" 2>&1
 set +e
-python3 "$probe_dir/runtime.py" "$result_dir" "$GITHUB_WORKSPACE" > "$result_dir/probe.log" 2>&1
+python3 "$probe_dir/extra.py" "$result_dir" "$GITHUB_WORKSPACE" > "$result_dir/extra.log" 2>&1
 probe_exit=$?
 set -e
 echo "$probe_exit" > "$result_dir/probe-exit"
-if [[ "$PART" != cost* ]]; then
-  pnpm run build > "$result_dir/build-final.log" 2>&1
-  cp "$result_dir/head/squeal" rust/target/debug/squeal
-  (cd rust && cargo test --locked -p squeal-cli --test cli run::runtime_files -- --include-ignored --nocapture --test-threads=1) > "$result_dir/row-tests.log" 2>&1
-  (cd rust && cargo test --locked -p squeal-engine runtime -- --nocapture --test-threads=1) > "$result_dir/engine-tests.log" 2>&1
-  (cd rust && cargo clippy --locked -p squeal-cli -p squeal-engine -p squeal-daemon -p squeal-status --all-targets -- -D warnings) > "$result_dir/clippy.log" 2>&1
-  pnpm run lint > "$result_dir/lint.log" 2>&1
-  pnpm run typecheck > "$result_dir/typecheck.log" 2>&1
-fi
+# One bounded mutation: remove the test-file restriction but keep the project.
+python3 - <<'PYTHON'
+from pathlib import Path
+p=Path('rust/crates/squeal-engine/src/keying/policy.rs')
+s=p.read_text();needle='r.project == file.project && r.tests.matches(&file.path)';assert needle in s
+p.write_text(s.replace(needle,'r.project == file.project'))
+PYTHON
+(cd rust && cargo build --locked -p squeal-cli) > "$result_dir/mutation-build.log" 2>&1
+mkdir -p "$result_dir/mutant"
+cp rust/target/debug/squeal "$result_dir/mutant/squeal"
+ln -s "$result_dir/head/dist" "$result_dir/mutant/dist"
+set +e
+MUTANT=1 python3 "$probe_dir/extra.py" "$result_dir" "$GITHUB_WORKSPACE" > "$result_dir/mutation.log" 2>&1
+mutation_exit=$?
+set -e
+echo "$mutation_exit" > "$result_dir/mutation-exit"
+test "$mutation_exit" -ne 0
+git restore rust
 exit "$probe_exit"
