@@ -17,8 +17,12 @@ def sizes(d):
     files = [d/(name+'.sqlite') for name in ['store','code','lint']]
     return [p.stat().st_size if p.exists() else 0 for p in files]+[sum(p.stat().st_size for p in d.glob('*.sqlite-wal') if p.exists())]
 
+def cpu():
+    slots=[int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]
+    return [sum(slots),slots[7]]
+
 print('before-copy',sizes(Path.home()/'beta-store'),flush=True)
-t = time.monotonic(); last = None; sample = 0
+t = time.monotonic(); last = None; sample = 0; first = None
 while time.monotonic()-t < 3000:
     done = answer.exists()
     try:
@@ -28,11 +32,13 @@ while time.monotonic()-t < 3000:
             active = int(binpath.is_symlink())
             info = sizes(g)
             counts=None
-            if (trial/'home/.local/bin/squeal').exists() and (active or last is not None) and (last != active or done or clock>=sample):
+            if active and not first: first=clock
+            # Observe the cold open without adding a reader on that path.
+            if first and (clock-first>120 or not active or done) and (last != active or done or clock>=sample):
                 sample=clock+45; last=active
                 p=subprocess.run([sys.executable,'-c',query],cwd=g,timeout=4,capture_output=True,text=True)
                 if p.returncode==0: counts=json.loads(p.stdout)
-            print('size',clock,int(time.time()*1000),active,info,counts,flush=True)
+            print('size',clock,int(time.time()*1000),active,info,counts,cpu(),flush=True)
     except (OSError,subprocess.TimeoutExpired): pass
     if done: break
     time.sleep(2)
