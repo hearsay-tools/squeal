@@ -56,7 +56,11 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let Ok(exe) = std::env::current_exe() else {
         return 0;
     };
-    let command = squeal_status::harness::status_command(io.env, &exe);
+    let command = if harness == Harness::Codex {
+        squeal_status::harness::codex_command(io.env, &exe)
+    } else {
+        squeal_status::harness::status_command(io.env, &exe)
+    };
     let env = std::env::vars_os().collect::<HashMap<_, _>>();
     let mut options = Options::new(harness, command, |k| {
         env.get(std::ffi::OsStr::new(k))?.to_str()

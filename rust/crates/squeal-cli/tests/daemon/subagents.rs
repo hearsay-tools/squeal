@@ -256,3 +256,16 @@ fn an_unregistered_child_stop_does_not_create_the_store() {
         assert!(!repo.root.join(".git/squeal/store.sqlite").exists());
     }
 }
+
+#[test]
+fn codex_start_names_the_executable_without_a_plugin_environment() {
+    let repo = Repo::new();
+    seed(&repo.root, &repo.runtime);
+    let h = Host {
+        repo: &repo,
+        harness: "codex",
+    };
+    h.start(&repo.root);
+    let said = h.hook(&repo.root, "session-start", None);
+    assert!(said.contains(env!("CARGO_BIN_EXE_squeal")), "{said}");
+}
