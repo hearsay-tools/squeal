@@ -169,7 +169,9 @@ fn beside_a_new_file_the_edited_test_goes_first() {
             pump(&mut e, 0);
             assert!(e.status().problem.is_none());
             let files = e.status().files;
-            files.iter().any(|f| f.file.path == "t0.test.mjs" && f.key != last)
+            files
+                .iter()
+                .any(|f| f.file.path == "t0.test.mjs" && f.key != last)
         });
         assert!(e.partial_inventory(), "{n}: all were listed first");
         let now = settled(&mut e, 6);
@@ -184,7 +186,9 @@ fn beside_a_new_file_the_edited_test_goes_first() {
         pump(&mut e, 0);
         assert!(!e.partial_inventory());
         let files = e.status().files;
-        files.iter().any(|f| f.file.path == "t0.test.mjs" && f.key != last)
+        files
+            .iter()
+            .any(|f| f.file.path == "t0.test.mjs" && f.key != last)
     });
     settled(&mut e, 6);
     e.shutdown().unwrap();
