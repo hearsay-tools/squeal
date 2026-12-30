@@ -1,6 +1,11 @@
 name: Rust
 on:
   workflow_dispatch:
+    inputs:
+      group:
+        type: choice
+        options: [smoke, corners, round, compat]
+        default: smoke
 permissions:
   contents: read
   actions: read
@@ -15,10 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         version: [candidate, base, stable]
-        group: [corners, round, local-cli]
-        exclude:
-          - {version: base, group: local-cli}
-          - {version: stable, group: local-cli}
+        group: ["${{ inputs.group }}"]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       VERSION: ${{ matrix.version }}

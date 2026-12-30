@@ -18,7 +18,7 @@ const clean=s=>String(s).replaceAll(base,'<scratch>').replaceAll(root,'<source>'
 const rows=[];
 function emit(row){rows.push(row);fs.appendFileSync(path.join(out,'rows.jsonl'),JSON.stringify(row)+'\n');console.log(JSON.stringify(row));}
 function write(p,s){fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,s);}
-async function command(argv,cwd,env,timeout=65000){return await new Promise(resolve=>{let stdout='',stderr='';const p=spawn(argv[0],argv.slice(1),{cwd,env,stdio:['ignore','pipe','pipe']});p.stdout.on('data',x=>stdout+=x);p.stderr.on('data',x=>stderr+=x);const timer=setTimeout(()=>p.kill('SIGTERM'),timeout);p.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,stdout,stderr})});p.on('error',e=>{clearTimeout(timer);resolve({code:-1,stdout,stderr:String(e)})});});}
+async function command(argv,cwd,env,timeout=65000,input=''){return await new Promise(resolve=>{let stdout='',stderr='';const p=spawn(argv[0],argv.slice(1),{cwd,env,stdio:['pipe','pipe','pipe']});p.stdin.end(input);p.stdout.on('data',x=>stdout+=x);p.stderr.on('data',x=>stderr+=x);const timer=setTimeout(()=>p.kill('SIGTERM'),timeout);p.on('close',(code,signal)=>{clearTimeout(timer);resolve({code,signal,stdout,stderr})});p.on('error',e=>{clearTimeout(timer);resolve({code:-1,stdout,stderr:String(e)})});});}
 const sql=`import sqlite3,json,sys\nc=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)\nprint(json.dumps({t:[dict(zip([d[0] for d in q.description],r)) for r in q] for t in ['runs','results','meta'] for q in [c.execute('select * from '+t)]}))\nc.close()`;
 function store(repo){try{return JSON.parse(execFileSync('python3',['-c',sql,path.join(repo,'.git/squeal/store.sqlite')],{encoding:'utf8'}))}catch(e){return {error:clean(e),runs:[],results:[],meta:[]}}}
 async function fixture(name,opts={}){
@@ -30,8 +30,9 @@ async function fixture(name,opts={}){
  write(path.join(repo,'.gitignore'),ignored);
  write(path.join(repo,'package.json'),JSON.stringify({name:'review-probe',type:'module'}));
  fs.mkdirSync(path.join(repo,'node_modules'));for(const name of fs.readdirSync(path.join(root,'node_modules')))fs.symlinkSync(path.join(root,'node_modules',name),path.join(repo,'node_modules',name));
- const setup=`#!/bin/sh\nset -eu\nmkdir -p node_modules\nfor f in ${JSON.stringify(path.join(root,'node_modules'))}/*; do n=$(basename \"$f\"); [ -e \"node_modules/$n\" ] || ln -s \"$f\" \"node_modules/$n\"; done\n`;
- write(path.join(repo,'setup.sh'),setup+(opts.seedGuest?`mkdir -p output\nprintf '%s' 'export const value=1' > output/entry.js\n`:''));fs.chmodSync(path.join(repo,'setup.sh'),0o755);
+ const setup=`#!/bin/sh\nset -eu\nmkdir -p node_modules\nfor n in ${fs.readdirSync(path.join(root,'node_modules')).map(n=>JSON.stringify(n)).join(' ')}; do [ -e \"node_modules/$n\" ] || ln -s ${JSON.stringify(path.join(root,'node_modules'))}/\"$n\" \"node_modules/$n\"; done\n`;
+ const otherRoot=path.join(dir,'other-project');if(opts.seedGuest){fs.mkdirSync(otherRoot);write(path.join(otherRoot,'seed.test.cjs'),"const fs=require('node:fs');const path=require('node:path');const test=require('node:test');test('other project artifact',()=>{fs.mkdirSync(path.dirname(process.env.PROBE_DEST),{recursive:true});fs.writeFileSync(process.env.PROBE_DEST,'export const value=1');});");execFileSync('git',['init','-q'],{cwd:otherRoot});}
+ write(path.join(repo,'setup.sh'),setup+(opts.seedGuest?`dest=\"$PWD/output/entry.js\"\n(cd ${JSON.stringify(otherRoot)} && PROBE_DEST=\"$dest\" ${JSON.stringify(process.execPath)} --test seed.test.cjs)\n`:''));fs.chmodSync(path.join(repo,'setup.sh'),0o755);
  const policy={baseline:{onStart:'lookup-only'},coverage:{enabled:false},inputs:['source.txt'],remote:{setup:'setup.sh',ignoredInputs:'refuse'},...(opts.policy??{})};
  write(path.join(repo,'squeal.config.json'),JSON.stringify(policy));
  write(path.join(repo,'source.txt'),'one');
@@ -58,12 +59,14 @@ async function fixture(name,opts={}){
  const lane={provider:'ssh',providerConfig:{target:'127.0.0.1',args:['-p',String(sshd.port),'-i',sshd.key,'-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','LogLevel=ERROR'],node:remoteNode,cache},runners:['vitest'],lanes:'all',planning:'remote',environmentMode:'remote-key',start:'on-demand',whenLost:'not-run',diskCheck:{enabled:false}};
  if(!opts.local)write(path.join(env.XDG_CONFIG_HOME,'squeal/pools.json'),JSON.stringify({repositories:{[repo]:lane}}));
  const call=async(...args)=>{let watch;if(opts.mutation&&args[0]==='run'){watch=setInterval(()=>{if(!fs.existsSync(event))return;clearInterval(watch);if(opts.mutation==='appear')write(path.join(repo,target),'export const value=99');if(opts.mutation==='vanish')fs.rmSync(path.join(repo,target),{force:true});if(opts.mutation==='ignore')write(path.join(repo,'output/.gitignore'),'!entry.js\n');},10);}
- const r=await command([...cli,...args],repo,env);if(watch)clearInterval(watch);fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
+ const r=await command([...(opts.oldDaemon==='base'?oldCli.base:cli),...args],repo,env);if(watch)clearInterval(watch);fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
  const snapshot=async(label)=>{const r=await call('status','--json');let status;try{status=JSON.parse(r.stdout)}catch{status={error:r.stdout}}const s=store(repo);fs.appendFileSync(path.join(out,'snapshots.jsonl'),JSON.stringify({case:name,label,status:JSON.parse(clean(JSON.stringify(status))),store:JSON.parse(clean(JSON.stringify(s)))})+'\n');return {status,s};};
  const count=()=>store(repo).runs.length;
  const cleanup=async()=>{await call('stop','--until-start');removeScratch(dir,before);};
  const older=async(which,...args)=>{const oldBundle=path.join(packages,'package-'+which,'dist/cli/squeal.mjs');const r=await command([...oldCli[which],...args],repo,{...env,SQUEAL_RUNNER_HOST:oldBundle});fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,version:which,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');return r;};
- return {repo,env,cache,call,snapshot,count,cleanup,older};
+ const session=async()=>{const id=randomUUID();for(const [name,event] of [['session-start','SessionStart'],['post-tool-use','PostToolUse']]){const args=version==='stable'?[process.execPath,path.join(path.dirname(path.dirname(bundle)),name+'.mjs')]:[...cli,'hook','claude-code',name];const payload={cwd:repo,session_id:id,hook_event_name:event,source:'startup',tool_name:'Bash',tool_input:{command:'true'},tool_response:{stdout:'',stderr:'',interrupted:false}};const r=await command(args,repo,{...env,CLAUDE_CODE_SESSION_ATTENDED:'1',SQUEAL_WAITER_TIMEOUT_MS:'50'},5000,JSON.stringify(payload));fs.appendFileSync(path.join(out,'commands.jsonl'),JSON.stringify({case:name,args,...r,stdout:clean(r.stdout),stderr:clean(r.stderr)})+'\n');}};
+ await call('start');
+ return {repo,env,cache,call,snapshot,count,cleanup,older,session};
 }
 const cases=[
  ['eligible',{}],
@@ -87,9 +90,9 @@ const cases=[
  ['nested-ignore',{ignore:false,files:{'output/.gitignore':'*.js\n'}}],
 ];
 try{
- if(group==='corners'){
-  for(let repetition=1;repetition<=5;repetition++)for(const [name,opts] of cases){
-   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length)throw Error('No fixture run: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)})}finally{if(fx)await fx.cleanup();}
+ if(group==='corners'||group==='smoke'){
+  for(let repetition=1;repetition<=(group==='smoke'?1:5);repetition++)for(const [name,opts] of (group==='smoke'?cases.slice(0,1):cases)){
+   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length||status.testFilesListed===false)throw Error('INFRASTRUCTURE: '+JSON.stringify(status));if(name==='eligible'&&!s.results.length)throw Error('ELIGIBLE_NO_RESULT: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)});if(String(e).includes('INFRASTRUCTURE')||name==='eligible')throw e;}finally{if(fx)await fx.cleanup();}
   }
  }
  if(group==='local-cli'){
@@ -104,9 +107,13 @@ try{
     await fx.call('status','--wait','30000','a.test.mjs','--json');
     const warm=await fx.snapshot('edit-'+i);
     const fresh=await fixture('local-fresh-'+i,{...opts,files:{'output/entry.js':contents}});
-    try{await fresh.call('run','tests','--wait','30000');const cold=await fresh.snapshot('fresh-'+i);const keys=s=>[...new Set(s.results.map(r=>r.key))].sort();const latest=warm.s.runs.at(-1)?.id;const currentKeys=[...new Set(warm.s.results.filter(r=>r.run_id===latest).map(r=>r.key))].sort();emit({version,case:'local-cli',edit:i,warmRuns:warm.s.runs.length,freshRuns:cold.s.runs.length,warmKeys:currentKeys,freshKeys:keys(cold.s),equal:JSON.stringify(currentKeys)===JSON.stringify(keys(cold.s))});}finally{await fresh.cleanup();}
+    try{await fresh.call('run','tests','--wait','30000');const cold=await fresh.snapshot('fresh-'+i);const keys=s=>[...new Set(s.results.map(r=>r.key))].sort();const latest=warm.s.runs.at(-1)?.id;const currentKeys=[...new Set(warm.s.results.filter(r=>r.run_id===latest).map(r=>r.key))].sort();emit({version,case:'local-cli',edit:i,warmRuns:warm.s.runs.length,freshRuns:cold.s.runs.length,warmKeys:currentKeys,freshKeys:keys(cold.s),equal:currentKeys.length>0&&JSON.stringify(currentKeys)===JSON.stringify(keys(cold.s))});}finally{await fresh.cleanup();}
    }
   }finally{await fx.cleanup();}
+ }
+ if(group==='compat'){
+  const perFile=s=>s.runs.filter(r=>JSON.parse(r.test_files).some(f=>f.path==='a.test.mjs')).length;
+  for(const name of ['old-daemon','persistent-refusal']){const fx=await fixture(name,{oldDaemon:name==='old-daemon'?'base':undefined,pre:name==='persistent-refusal'?"fs.readFileSync('output/entry.js');":'',other:"import {it} from 'vitest';it('control',()=>{});"});try{await fx.call('run','tests','--wait','30000');let x=await fx.snapshot('initial');emit({version,case:name,stage:'initial',runs:x.s.runs.length,aRuns:perFile(x.s),results:x.s.results.length});if(name==='persistent-refusal'){await fx.session();await fx.call('status','--wait','1000','--json');x=await fx.snapshot('session');emit({version,case:name,stage:'session',aRuns:perFile(x.s)});await fx.call('stop');await fx.call('start');await fx.call('status','--wait','1000','--json');x=await fx.snapshot('restart');emit({version,case:name,stage:'restart',aRuns:perFile(x.s)});await fx.call('pools','sleep');fs.appendFileSync(path.join(fx.repo,'b.test.mjs'),'\n// reconnect control edit\n');await fx.call('status','--wait','30000','b.test.mjs','--json');x=await fx.snapshot('reconnect');const text=await fx.call('status');emit({version,case:name,stage:'reconnect',aRuns:perFile(x.s),runs:x.s.runs.length,reasonInText:text.stdout.includes('output/entry.js'),reasonInJson:JSON.stringify(x.status).includes('output/entry.js')});write(path.join(fx.repo,'source.txt'),'material-edit');await fx.call('status','--wait','30000','a.test.mjs','--json');x=await fx.snapshot('material-edit');emit({version,case:name,stage:'material-edit',aRuns:perFile(x.s),runs:x.s.runs.length});}}finally{await fx.cleanup();}}
  }
  if(group==='round'){
   for(const name of ['build-rewrite-reuse','refusal']){
