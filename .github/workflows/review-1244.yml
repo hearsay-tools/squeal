@@ -1,0 +1,65 @@
+name: Review 1244 keys
+on:
+  push:
+    branches: ['probe/review-1244-keys']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  HEAD_PIN: 2668741af08f930fc997f702bf6f499ef4c20eff
+  BASE_PIN: d50ff95c473f7136df128b88f9a1dec065ad2d5f
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        node: ["22.19.0","26.13.0"]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "${{ matrix.node }}", cache: pnpm}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2', enable-cache: true}
+      - run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD; node -v; pnpm install --frozen-lockfile | tail -6
+          uv python install 3.10 3.13
+          git describe --tags --abbrev=0 --match 'squeal--v*' HEAD; git status --short
+          pnpm exec vitest run test/keys
+      - if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP"; git rev-parse HEAD
+          pnpm exec vitest run test/runners/vitest/shared-walk.test.ts
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins', run-id: 52857680478, github-token: '${{ github.token }}'}
+      - run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          cp test/probe/real.py test/probe/ordinary.py "$TMPDIR/"; git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD; pnpm install --frozen-lockfile | tail -6
+          chmod +x "$TMPDIR"/bins/*/squeal; sha256sum "$TMPDIR"/bins/*/{squeal,plugins/claude-code/dist/cli/squeal.mjs}
+          stable=ace84ed8f3eb094a23aca0bf28fb20aa36366dfe; test "$(git rev-parse 'squeal--v0.1.812^{}')" = "$stable"
+          git archive "$stable" plugins/claude-code/dist | tar -C "$TMPDIR" -xf -
+          for i in base stable; do
+            export RUNNER_TEMP="$TMPDIR/$i"; sq="$TMPDIR/bins/base/squeal"
+            if [[ "$i" = stable ]]; then sq="$TMPDIR/plugins/claude-code/dist/cli/squeal.mjs"; fi
+            python3 -uB "$TMPDIR/ordinary.py" "$sq" "$i" upgrade "$TMPDIR/bins/head/squeal"
+          done
+      - if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          for i in base head; do
+            export RUNNER_TEMP="$TMPDIR/$i"
+            python3 -uB "$TMPDIR/real.py" "$TMPDIR/bins/$i/squeal" "$i" further "$TMPDIR/bins/head/squeal" || echo "Compare observed differences with base before judging"
+          done
