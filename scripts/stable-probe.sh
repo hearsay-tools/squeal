@@ -126,6 +126,15 @@ EOF
     for i in {1..65}; do [[ -f $w/project.begin && -f $w/b.begin && -f $w/c.begin ]] && break; sleep .1; done
     ls "$w"/*.begin
     owner 0.1.812 3
+    # 3 open sessions and edits throughout instead of a quiet pause.
+    (
+      for i in {1..100}; do
+        for tree in project b c; do echo "$i" >"$w/$tree/change.txt"; done
+        sleep .3
+      done
+    ) & edits=$!
+    date -u
+    for tree in project b c; do test ! -f "$w/$tree.done"; done
   fi
 fi
 pin "$src" 0.2.0
@@ -138,6 +147,8 @@ case $ROUTE in
 esac
 unset NODE_OPTIONS MIRROR
 if [[ $ROUTE = busy ]]; then
+  date -u
+  kill "$edits"
   for tree in project b c; do test -f "$w/$tree.done"; git -C "$w/$tree" restore a.test.mjs; (cd "$w/$tree" && hook claude UserPromptSubmit "active-$tree"); done
 fi
 if [[ $ROUTE = offline ]]; then
@@ -176,10 +187,17 @@ for phase in fail pass; do
   owner 0.2.0
 done
 for h in $users; do
-  test "$(grep -c 'FAIL  ' "$w/$h-fail")" = 1
+  echo "COUNTS $h: $(grep -o 'PASS -> FAIL' "$w/$h-fail"|wc -l) FAIL $(grep -o 'FAIL -> PASS' "$w/$h-pass"|wc -l) PASS"
+  test "$(grep -o 'PASS -> FAIL' "$w/$h-fail"|wc -l)" = 1
+  test "$(grep -o 'FAIL -> PASS' "$w/$h-pass"|wc -l)" = 1
+  test "$(grep -c 'FAIL  '  "$w/$h-fail")" = 1
   test "$(grep -c 'PASS  ' "$w/$h-pass")" = 1
 done
 
+if [[ $ROUTE = update || $ROUTE = refresh ]]; then
+  echo "Available after $ROUTE:"
+  find "$HOME" -path '*/0.1.812/dist/cli/squeal.mjs' -o -path '*/0.1.812/dist/runtime.mjs' -o -path '*/0.1.812/dist/session-start.mjs'
+fi
 if [[ $ROUTE = fresh ]]; then
   export GITHUB_ENV=$w/github-env; sh "$src/ci/setup.sh"; source "$GITHUB_ENV"; export SQUEAL_CI_NATIVE; test "$("$src/ci/bin/squeal" --version)" = 0.2.0
   test -x "$SQUEAL_CI_NATIVE"; test -f "$SQUEAL_NODE_TEST_REPORTER"; export SQUEAL_NODE_TEST_REPORTER SQUEAL_TEST_SETTLED_MS=-Infinity; "$src/ci/bin/squeal" ci record --shard=1/1 --out "$w/parts" -- sh -c 'exec node --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr a.test.mjs'; "$src/ci/bin/squeal" ci export --parts "$w/parts" --out "$w/results.gz"; test -s "$w/results.gz"
