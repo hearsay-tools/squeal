@@ -1389,7 +1389,10 @@ async function probe(pid, args) {
     try { root = fs.realpathSync.native(rawRoot); }
     catch { throw Error('cannot resolve daemon root for PID '+pid); }
   }
-  if (role !== 'daemon' && root !== common) return;
+  // One whose clone was renamed still serves its store (032-1236). As in
+  // update/active/place.rs it refuses, but only once it is known to be ours.
+  const moved = role !== 'daemon' && root !== common;
+  if (moved && stat(root) && fs.realpathSync.native(root) === common) return;
   let exeForHome = rust?.[1];
   // Detached Rust clears HOME. Match its installed executable or an
   // isolated runtime namespace, never the uid alone.
@@ -1430,6 +1433,8 @@ async function probe(pid, args) {
       throw e;
     }
   } else if (!inNamespace()) return;
+  check(!moved, `PID ${pid}: ${kind} ${root}: its repository is now at ${dirname(common)}. `+
+    'The daemon of a moved repository ends within seconds: retry then.');
   const claimed = role === 'daemon' ? root : dirname(common);
   const record = {pid,kind,roots:[claimed],common,args,exe:exeForHome,incarnation:null,box};
   if (!rust) return record;
@@ -1689,6 +1694,8 @@ async function stop(processes,scan=discover) {
       check(Date.now()<end,changed.message);
       await new Promise(done=>setTimeout(done,50));
     }
+    // Another clone of the list can have moved meanwhile, with its daemon.
+    there();
     throw changed;
   }
   if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item))) ||

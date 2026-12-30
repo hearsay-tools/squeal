@@ -5,7 +5,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
-  STAMP: 28bcecf0dc0bb84e8bd79c2eab4d1203eba0ae51
+  STAMP: 421093c7e6878dba7adb8a615f171d1dd6a3298c
 jobs:
   routes:
     name: Routes (${{ matrix.platform }})
@@ -15,8 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: goneoldtree piagain}
-          - {platform: darwin-arm64, os: macos-26, routes: goneoldtree piagain}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: gone goneold goneoldtree piagain}
+          - {platform: darwin-arm64, os: macos-26, routes: gone goneold goneoldtree piagain}
+          - {platform: linux-arm64, os: ubuntu-24.04-arm, routes: piagain five}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: five agyback}
+          - {platform: darwin-arm64, os: macos-26, routes: five}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -31,7 +34,7 @@ jobs:
           printf 'stable\nstage\nold\n' >> .git/info/exclude
           git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
       - uses: actions/download-artifact@v4
-        with: {name: stable-release, path: stage, run-id: "52811860698", github-token: "${{ github.token }}"}
+        with: {name: stable-release, path: stage, run-id: "52820072403", github-token: "${{ github.token }}"}
       - name: The eleven files of the release build
         run: |
           ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
