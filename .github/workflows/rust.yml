@@ -91,7 +91,7 @@ jobs:
 
         tail -c 7000 "$PROBE_OUTPUT/probe.log"
 
-        exit "$code"
+        if [ "$code" -ne 0 ]; then exit "$code"; fi
 
 
         python3 review-probe/assert.py smoke "$PROBE_OUTPUT/answers.jsonl"
@@ -169,6 +169,7 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
+      GH_TOKEN: ${{ github.token }}
     steps:
     - uses: actions/checkout@v4
       with:
