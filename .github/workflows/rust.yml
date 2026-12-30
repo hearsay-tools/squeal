@@ -42,9 +42,10 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/r1188"
           mkdir -p "$TMPDIR/results"
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
-          git fetch --depth 1 origin 4b16f11a5aee320e3bbbe7fde942a7c1158c6757 2399178cafe4b1408e52b6f0bb8d4a9b606c1d69 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5 refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
+          git fetch --depth 1 origin 4b16f11a5aee320e3bbbe7fde942a7c1158c6757 2399178cafe4b1408e52b6f0bb8d4a9b606c1d69 340b377e6b3d3600983a0465a48595463eb5b935 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5 refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
           git worktree add --detach "$TMPDIR/a" 4b16f11a5a
           git worktree add --detach "$TMPDIR/b" 2399178caf
+          git worktree add --detach "$TMPDIR/c" 340b377e6b
           git worktree add --detach "$TMPDIR/base" 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
           mkdir -p "$TMPDIR/stable"
           git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/seed plugins/codex-runtime | tar -x -C "$TMPDIR/stable"
@@ -56,24 +57,29 @@ jobs:
           name: sql1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
       - name: Candidate bundles
-        working-directory: ${{ runner.temp }}/r1188/b
+        working-directory: ${{ runner.temp }}/r1188/c
         run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Exact C checks
+        working-directory: ${{ runner.temp }}/r1188/c
+        run: pnpm run lint && pnpm run typecheck
       - name: Stable watcher dependency
         shell: bash
         run: |
-          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
-          ln -s "$TMPDIR/b/node_modules" "$TMPDIR/stable/plugins/codex-runtime/node_modules"
+          ln -s "$TMPDIR/c/node_modules" "$TMPDIR/stable/plugins/claude-code/node_modules"
+          ln -s "$TMPDIR/c/node_modules" "$TMPDIR/stable/plugins/codex-runtime/node_modules"
       - name: Build exact products
         shell: bash
         run: |
-          for label in a base; do
+          for label in a c base; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Three cold crash-WAL rounds per exact A, base and stable
-        run: python3 .github/probes/wal_matrix1188.py
+      - name: Bundle dependency shared by unchanged runner host
+        run: ln -s "$TMPDIR/c/node_modules" "$TMPDIR/b/node_modules"
+      - name: Three cold crash-WAL rounds per exact A, C and stable
+        run: python3 .github/probes/wal_c1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: walmatrix1188-${{ matrix.os }}-${{ matrix.node }}
+          name: walc1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results

@@ -2,7 +2,7 @@ import concurrent.futures as cf
 import hashlib,json,os,pathlib,shutil,signal,sqlite3,statistics,subprocess as sp,tempfile,time,traceback
 P=pathlib.Path;T=P(os.environ['TMPDIR']);O=T/'results';NODE=shutil.which('node');GIT=shutil.which('git')
 DIST=T/'b/plugins/claude-code/dist';STABLE=T/'stable/plugins/claude-code/dist';CODEX=T/'stable/plugins/codex-runtime'
-BINS={k:[str(T/(k+'-squeal'))] for k in ['a','b','base']};BINS['stable']=[NODE,str(STABLE/'cli/squeal.mjs')]
+BINS={k:[str(T/(k+'-squeal'))] for k in ['a','b','base','c']};BINS['stable']=[NODE,str(STABLE/'cli/squeal.mjs')]
 PASS="import test from 'node:test';test('edit',()=>{});\n"
 FAIL="import test from 'node:test';test('edit',()=>{throw Error('cold-unique-marker')});\n"
 def run(cmd,root,env,inp=None,timeout=20):

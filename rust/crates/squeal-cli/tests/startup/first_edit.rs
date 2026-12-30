@@ -83,10 +83,10 @@ impl Held {
 
     /// Bind the in-process daemon and hold it Starting.
     fn serve(self) -> Self {
-        self.held(false)
+        self.held(None)
     }
 
-    fn held(mut self, preparing: bool) -> Self {
+    fn held(mut self, opening: Option<bool>) -> Self {
         let held = &mut self;
         let (root, runtime, gate) = (held.root.clone(), held.runtime.clone(), held.gate.clone());
         held.daemon = Some(thread::spawn(move || {
@@ -97,8 +97,8 @@ impl Held {
                     released = open.wait(released).unwrap();
                 }
             };
-            if preparing {
-                service::serve_live_upgrading(&root, Some(runtime), &hold)
+            if let Some(opening) = opening {
+                service::serve_live_upgrading(opening, &root, Some(runtime), &hold)
             } else {
                 service::serve_live_held(&root, Some(runtime), &hold)
             }
