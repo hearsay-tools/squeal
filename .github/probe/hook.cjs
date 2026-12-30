@@ -1,0 +1,2 @@
+const {DatabaseSync}=require('node:sqlite'); const proto=DatabaseSync.prototype,old=proto.exec; const counts=new WeakMap();
+proto.exec=function(sql,...args){const result=old.call(this,sql,...args); if(/commit/i.test(sql)) { const now=this.prepare('select total_changes() n').get().n; const rows=now-(counts.get(this)||0); counts.set(this,now); if(rows) require('fs').appendFileSync(process.env.PROBE,`rows ${rows}\n`) } return result};
