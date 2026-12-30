@@ -10,6 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
+        kind: [cargo, delayed, build]
     defaults:
       run:
         working-directory: rust
@@ -33,20 +34,32 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '26'
-      - run: |
+          node-version: ${{ matrix.kind == 'floor' && '22.19.0' || '26' }}
+      - name: Measure
+        env:
+          OLD: ${{ matrix.kind }}
+        run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.255"/' ../package.json
-          mkdir probes
-          cargo build --locked --release -p squeal-cli && cp target/release/squeal probes/trace255
-          echo trace=$?
-          cp probe-upgrade.rs crates/squeal-daemon/src/results/upgrade.rs
-          cargo build --locked --release -p squeal-cli && cp target/release/squeal probes/trace10wh
-          echo alt=$?
-          sha256sum probes/*
+          case "$OLD" in
+            cargo)
+              cargo fmt --check; echo fmt=$?
+              cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
+              cargo test --locked --no-fail-fast -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness; echo crates=$? ;;
+            delayed)
+              cargo test --locked -p squeal-daemon --features dev-harness --lib -- socket::intake service::intake; echo intake=$?
+              sed -i 's/millis(2600)/millis(35000)/;s/from_secs(11)/from_secs(43)/; /fn a_late_ready_first_edit_without_a_pre_hook_runs_and_is_told_once()/,/^}/ { /at(t0, EDIT);/a\    assert_eq!(held.phase().as_deref(), Some("active"));
+              }' crates/squeal-cli/tests/startup/first_edit.rs
+              cargo test --locked -p squeal-cli --test startup -- without_a_pre_hook a_cold_start --nocapture; echo held=$? ;;
+            build)
+              sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.255"/' ../package.json
+              cargo build --locked --release -p squeal-cli && cp target/release/squeal fixed
+              echo fixed=$?
+              sha256sum fixed ;;
+          esac
       - uses: actions/upload-artifact@v4
+        if: matrix.kind == 'build'
         with:
-          name: cold-probes
-          path: rust/probes
+          name: cold-fixed
+          path: rust/fixed
           retention-days: 1
