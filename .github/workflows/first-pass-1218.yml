@@ -50,22 +50,22 @@ jobs:
             red)
               git checkout -q $BASE -- $SRC
               cargo test --locked -p squeal-code-pass --test code_pass restart || echo "UNIT RED"
-              cargo test --locked -p squeal-daemon --test store_and_engine -- registration::analysis::restart::a_start --ignored || echo "DAEMON RED"
+              cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- registration::analysis::restart::a_start --ignored || echo "DAEMON RED"
               ;;
             green)
               cargo test --locked -p squeal-code-pass
-              cargo test --locked -p squeal-daemon --lib analysis
+              cargo test --locked -p squeal-daemon --features dev-harness --lib analysis
               ;;
             clippy)
               cargo fmt --check || true
-              cargo clippy --locked -p squeal-code-pass -p squeal-daemon --all-targets -- -D warnings
+              cargo clippy --locked -p squeal-code-pass -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
               ;;
             daemon)
-              cargo test --locked -p squeal-daemon --test store_and_engine -- registration::analysis:: registration::coverage:: registration::other_runners:: --skip measure_probe --ignored --test-threads=2
+              cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- registration::analysis:: registration::coverage:: registration::other_runners:: --skip measure_probe --ignored --test-threads=2
               ;;
             hooks)
               cargo build --locked -p squeal-cli
-              cargo test --locked -p squeal-daemon --test store_and_engine -- hook_read:: hook_view:: registration::later --include-ignored --test-threads=2
+              cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- hook_read:: hook_view:: registration::later --include-ignored --test-threads=2
               SQUEAL_BIN="$PWD/target/debug/squeal" cargo test --locked -p squeal-daemon --features dev-harness --test hook_process -- native::analysis --ignored --test-threads=1
               ;;
             measure)
@@ -75,7 +75,7 @@ jobs:
               find $RUNNER_TEMP/corpus -type l -delete
               export CORPUS=$RUNNER_TEMP/corpus
               build() {
-                cargo test --locked -p squeal-daemon --test store_and_engine --no-run --message-format=json \
+                cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run --message-format=json \
                   | jq -r 'select(.executable and .target.name=="store_and_engine").executable' | tail -1 | xargs -I{} cp {} $RUNNER_TEMP/bin/$1
               }
               build head
