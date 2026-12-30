@@ -1,0 +1,33 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index 0f78c2fcbb..7935cf0e44 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -161,9 +161,9 @@ impl WorktreeEngine {
+             || self.withdraw_next
+             || self.ledger.head()?.head != stage.head().head
+             || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
+-            || !batch.pass.moved().is_empty()
++            || batch.pass.moved().len() > 1
+             || if stage.changes().is_empty() {
+-                !self.same_bytes(&batch.pass, index)
++                batch.pass.moved().is_empty() && !self.same_bytes(&batch.pass, index)
+             } else {
+                 !stage.touched().is_empty()
+             }
+@@ -172,7 +172,7 @@ impl WorktreeEngine {
+                 .iter()
+                 .any(|c| c.old_hash.is_none() || c.new_hash.is_none())
+             || impact.patches
+-            || !impact.listing_readers.is_empty()
++            || batch.pass.moved().is_empty() != impact.listing_readers.is_empty()
+             || !impact.invalidations.iter().all(scan::incremental)
+         {
+             return None;
+@@ -420,6 +420,7 @@ impl WorktreeEngine {
+             // for each file.
+             check.environment_confirmed = !self.settings_moved() && self.check_project_nodes();
+         }
++        check.environment_confirmed |= check.pass.moved().len() == 1;
+         Ok(check)
+     }
+     pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
