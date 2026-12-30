@@ -195,7 +195,11 @@ impl Inputs<'_> {
         }
         Ok(Some(missing))
     }
-    fn verify_runtime(&self, source: &DiskInstall, name: &str) -> io::Result<bool> {
+    fn verify_runtime(&self, source: &DiskInstall, name: &str, created: bool) -> io::Result<bool> {
+        if created {
+            // Its kind at this instant is evidence for the run, not part of the key.
+            return source.regular(name);
+        }
         if self.hash(name)?.is_some() {
             self.verify(source, name)?;
             Ok(true)
@@ -263,12 +267,13 @@ impl Inputs<'_> {
         for name in &paths {
             let id = self.id(name)?;
             inputs.insert(id);
-            if file.runtime[name] {
-                if !source.regular(name)? {
+            let created = file.runtime[name];
+            if !self.verify_runtime(source, name, created)? {
+                if created {
                     unmade.push(id);
+                } else {
+                    missing.push(name.clone());
                 }
-            } else if !self.verify_runtime(source, name)? {
-                missing.push(name.clone());
             }
         }
         let mut runtime = runtime_identity(&paths, &missing);
