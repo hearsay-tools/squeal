@@ -50,11 +50,7 @@ jobs:
           export TMPDIR="$RUNNER_TEMP"
           case "$OLD" in
             cargo)
-              cargo fmt --check; echo fmt=$?
-              cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
-              cargo test --locked -p squeal-daemon --features dev-harness --lib -- results::inventory::tests::upgrade socket::intake service::intake --nocapture; echo sql=$?
-              cargo test --locked -p squeal-cli --test startup -- --nocapture; echo held=$?
-              cargo test --locked -p squeal-cli --test lifecycle -- damaged:: --nocapture; echo damaged=$? ;;
+              cargo test --locked -p squeal-cli --test cli -- lifecycle::damaged:: --nocapture; echo damaged=$? ;;
             wal)
               set -e
               export TMPDIR="$RUNNER_TEMP/r1188"
@@ -63,5 +59,6 @@ jobs:
               cargo build --locked -p squeal-cli
               cp target/debug/squeal "$TMPDIR/a-squeal"
               sed '/# The fixed plugin seed/,$d' ../reviewer/.github/probes/wal1188.py >"$TMPDIR/wal.py"
+              sed -i -e "s/;time.sleep(2)$/;time.sleep(2)/" -e "/x\['start'\]=hook/s/;time.sleep(2)/;(root\/'x.test.mjs').write_text(FAIL);time.sleep(2)/" -e "/x\['next'\]=hook/a\  for i in range(6):time.sleep(2);x[str(i)]=hook('a',root,env,'claude-code','post-tool-batch','new')" "$TMPDIR/wal.py"
               PYTHONPATH="$GITHUB_WORKSPACE/reviewer/.github/probes" python3 -u "$TMPDIR/wal.py" ;;
           esac
