@@ -6,13 +6,36 @@ use squeal_states::model::KeyRow;
 use squeal_store::{Snapshot, StoreError};
 use std::collections::{HashMap, HashSet};
 
+/// Which files name a source, by index.
+#[derive(Default)]
+pub(super) struct Readers {
+    of: HashMap<String, HashSet<usize>>,
+    /// The files whose own list is there. Of any other file it says nothing
+    /// that it does not name the source.
+    listed: HashSet<usize>,
+}
+impl Readers {
+    pub fn names(&self, source: &str, file: usize) -> bool {
+        self.of.get(source).is_some_and(|hits| hits.contains(&file))
+    }
+    /// The engine names a path, which can be a file of several projects. This
+    /// one is not meant if its own list lacks the source and another's has it.
+    /// Another worktree can have written the list of one of them (032-1221).
+    pub fn another_reads(&self, source: &str, file: usize, keys: &[KeyRow]) -> bool {
+        let path = &keys[file].test_file.path;
+        let same = |&hit: &usize| keys[hit].test_file.path == *path;
+        self.listed.contains(&file)
+            && (self.of.get(source)).is_some_and(|hits| hits.iter().any(same))
+    }
+}
+
 pub(super) fn readers(
     db: &Snapshot<'_>,
     wt: &str,
     keys: &[KeyRow],
     sources: &HashSet<&str>,
-) -> Result<HashMap<String, HashSet<usize>>, StoreError> {
-    let mut found: HashMap<String, HashSet<usize>> = HashMap::new();
+) -> Result<Readers, StoreError> {
+    let mut found = Readers::default();
     if sources.is_empty() {
         return Ok(found);
     }
@@ -32,7 +55,7 @@ pub(super) fn readers(
             if let Some(path) = v.as_str()
                 && sources.contains(path)
             {
-                found.entry(path.to_owned()).or_default().insert(i);
+                found.of.entry(path.to_owned()).or_default().insert(i);
             }
         };
         let closure = closures
@@ -44,6 +67,9 @@ pub(super) fn readers(
         if let Some(raw) = closure {
             for path in list(&db.json("closure_paths", &raw)?) {
                 add(path);
+            }
+            if key.key.is_some() {
+                found.listed.insert(i);
             }
         }
         let Some(k) = &key.key else { continue };
