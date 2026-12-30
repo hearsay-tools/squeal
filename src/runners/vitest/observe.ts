@@ -138,6 +138,9 @@ export class VitestObserver {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
     const plain = plainModules(imported.keys(), this.paths);
+    // A cached transform shared by two writers does not prove which
+    // bytes the second writer would load in a run of its own.
+    const owners = new Map<AbsolutePath, AbsolutePath | null>();
     const only = new Map<AbsolutePath, Set<AbsolutePath>>();
     for (const [file, { paths, missed, modules, other, generated }] of imported) {
       const entry = recordedFile(recorded, file);
@@ -150,6 +153,7 @@ export class VitestObserver {
       }
       if (late.size > 0) only.set(file, late);
       for (const path of paths) {
+        if (sources?.get(path)) owners.set(path, owners.has(path) ? null : file);
         entry.paths.add(path);
         entry.used.add(path);
       }
@@ -157,12 +161,14 @@ export class VitestObserver {
       for (const path of modules) entry.modules.add(path);
     }
     return observedInputs(recorded, completed, this.paths).map((row) => {
-      const late = only.get(this.paths.toAbsolute(row.testFile.path));
+      const file = this.paths.toAbsolute(row.testFile.path);
+      const late = only.get(file);
       const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
       if (!late) return row;
       const entries = [...row.paths, ...(row.rewritten ?? [])].flatMap((p) => {
-        if (!late.has(this.paths.toAbsolute(p))) return [];
-        const hash = sources?.get(this.paths.toAbsolute(p));
+        const path = this.paths.toAbsolute(p);
+        if (!late.has(path) || owners.get(path) !== file) return [];
+        const hash = sources?.get(path);
         return hash ? [[p, hash]] : [];
       });
       return {
