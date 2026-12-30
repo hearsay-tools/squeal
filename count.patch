@@ -1,8 +1,8 @@
 diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
-index 0617f519fd..b99332fdb5 100644
+index 0617f519fd..b16da08069 100644
 --- a/rust/crates/squeal-engine/src/assembly/complete.rs
 +++ b/rust/crates/squeal-engine/src/assembly/complete.rs
-@@ -180,6 +180,21 @@ impl WorktreeEngine {
+@@ -180,6 +180,20 @@ impl WorktreeEngine {
      }
      pub(super) fn key(&mut self) -> io::Result<()> {
          if let Some(index) = self.refresh()? {
@@ -15,11 +15,10 @@ index 0617f519fd..b99332fdb5 100644
 +                rows.count()
 +            });
 +            eprintln!(
-+                "P1220 key {} differ {differ:?} grown {} learned {} relist {}",
++                "P1220 key {} differ {differ:?} grown {} learned {}",
 +                &self.worktree[..8],
 +                self.grown.len(),
-+                self.flights.iter().filter(|f| f.learned.is_some()).map(|f| f.files.len()).sum::<usize>(),
-+                self.scan.relist
++                self.flights.iter().filter(|f| f.learned.is_some()).map(|f| f.files.len()).sum::<usize>()
 +            );
              if !self.check_project_nodes() {
                  return Ok(());
