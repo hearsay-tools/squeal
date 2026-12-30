@@ -46,4 +46,4 @@ jobs:
         with: {pattern: 'bin-*', path: '${{ runner.temp }}/bin', merge-multiple: true, run-id: '${{ inputs.binaries }}', github-token: '${{ github.token }}'}
       - run: |
           export TMPDIR="$RUNNER_TEMP"; chmod +x "$TMPDIR"/bin/*; sha256sum "$TMPDIR"/bin/*; lscpu | grep -E 'Model name|^CPU\(s\)'
-          python3 -u .github/probe/gain.py 3000 10 base head
+          cp "$TMPDIR/bin/base" "$TMPDIR/bin/base2"; python3 -u .github/probe/gain.py 3000 6 head base base2

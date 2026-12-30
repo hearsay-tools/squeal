@@ -51,31 +51,32 @@ STEPS = ['resume', 'pre1', 'post1', 'pre2', 'post2', 'pre3']
 def block(w, pair, rows):
     w.sid = f'gain{pair}'; pid = w.daemon()
     w.hook('claude-code', 'session-start', 'SessionStart', source='startup'); tool(w, 'pre'); tool(w, 'post'); time.sleep(1)
-    s0 = steal(); mine = {k: [] for k in STEPS}; cpus = {k: [] for k in STEPS}
+    s0 = steal(); mine = {}
     for r in range(ROUNDS):
+        kind = 'ended' if r % 2 else 'plain'
         if r % 2: w.hook('claude-code', 'session-end', 'SessionEnd', reason='other')
         time.sleep(1)
-        for k in STEPS:
+        for k in STEPS + [f'{x}{n}' for n in (4, 5, 6) for x in ('post', 'pre')]:
             c = cpu(pid); t = time.monotonic()
             out = w.hook('claude-code', 'session-start', 'SessionStart', source='resume') if k == 'resume' else tool(w, k[:-1])
-            mine[k].append((time.monotonic() - t) * 1000); time.sleep(GAP); cpus[k].append(cpu(pid) - c)
+            ms = (time.monotonic() - t) * 1000; time.sleep(GAP)
+            mine.setdefault((kind, k if k in STEPS else 'later-' + k[:-1]), []).append((ms, cpu(pid) - c))
             if k == 'resume': assert 'registered' in out, out[:300]
             elif news.news(news.text(out)): print('unexpected', out[:300])
     s1 = steal(); share = 100 * (s1[0] - s0[0]) / max(1, s1[1] - s0[1])
-    for k in STEPS:
-        rows.setdefault((w.label, k), []).append((mine[k], cpus[k]))
-        print(f'PAIR {pair} {w.label:5} {k:7} ms median {st.median(mine[k]):7.2f} longest {max(mine[k]):7.2f} | daemon cpu ms median {st.median(cpus[k]):7.2f} | steal {share:.2f}%')
-    five = [sum(mine[k][r] for k in STEPS[1:]) for r in range(ROUNDS)]
-    print(f'PAIR {pair} {w.label:5} next five together: median {st.median(five):.2f} longest {max(five):.2f}; cpu of all six {sum(sum(c) for c in cpus.values()) / ROUNDS:.2f}'); sys.stdout.flush()
+    for (kind, k), v in sorted(mine.items()):
+        rows.setdefault((kind, k), {}).setdefault(w.label, []).extend(v)
+        print(f'PAIR {pair} {w.label:5} {kind} {k:10} ms', *[f'{m:.1f}' for m, _ in v], '| cpu', *[f'{c:.1f}' for _, c in v], f'| steal {share:.2f}%')
+    sys.stdout.flush()
 
 with tempfile.TemporaryDirectory(dir=news.BASE, prefix='g-') as tmp:
     ws = {l: prepare(l, P(tmp)) for l in labels}
     try:
         rows = {}
-        for pair in (1, 2, 3):
+        for pair in range(1, 7):
             for l in labels if pair % 2 else labels[::-1]: block(ws[l], pair, rows)
-        for k in STEPS:
-            print('ALL', k, *[f'{l}: median {st.median(sum((m for m, _ in rows[l, k]), [])):.2f} longest {max(sum((m for m, _ in rows[l, k]), [])):.2f} cpu {st.median(sum((c for _, c in rows[l, k]), [])):.2f}' for l in labels], sep=' | ')
+        for key, by in sorted(rows.items()):
+            print('ALL', *key, *[f'{l}: ms median {st.median(m for m, _ in v):.2f} longest {max(m for m, _ in v):.2f} cpu median {st.median(c for _, c in v):.2f} mean {st.mean(c for _, c in v):.2f} n {len(v)}' for l, v in by.items()], sep=' | ')
         print('errors', {l: w.errors[:3] for l, w in ws.items()})
     finally:
         for w in ws.values(): w.cmd('stop')
