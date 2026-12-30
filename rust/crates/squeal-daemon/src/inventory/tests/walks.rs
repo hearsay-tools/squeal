@@ -231,6 +231,31 @@ fn replay_repairs_peer_rows_even_with_the_same_key_and_timestamp() {
     assert_eq!(tx.total_changes(), changes);
 }
 
+/// Without a key it does: the run that brings one looks for the revision.
+#[test]
+fn the_next_listing_leaves_a_row_with_its_key_also_while_a_run_is_due() {
+    let own = "SELECT revision FROM test_file_keys";
+    for (key, pending, revision) in [
+        (Some("same"), None, 42),
+        (Some("same"), Some("queued"), 42),
+        (None, Some("queued"), 43),
+        (None, None, 43),
+    ] {
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        let mut inv = view("a", "same", "dep");
+        let file = inv.files.get_mut(&file()).unwrap();
+        (file.key, file.pending) = (key.map(Into::into), pending);
+        inv.replace(&tx).unwrap();
+        assert_eq!(count(&tx, own), 42);
+        inv.revision = 43;
+        inv.replace(&tx).unwrap();
+        assert_eq!(count(&tx, own), revision, "{key:?} {pending:?}");
+        let listed = "SELECT CAST(value AS INTEGER) FROM meta WHERE key='dev.ledger.a.listed'";
+        assert_eq!(count(&tx, listed), 43);
+    }
+}
+
 #[test]
 fn new_graphs_use_level_three_without_changing_the_walk_hash() {
     use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec};
