@@ -329,6 +329,7 @@ impl Outcomes {
             .map(|s| id(ledger, &s.file))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
+        if let Completion::Report(r) = &completion {::std::io::Write::write_fmt(&mut ::std::fs::OpenOptions::new().create(true).append(true).open(::std::path::Path::new(&::std::env::var_os("HOME").unwrap()).join("dbg")).unwrap(),format_args!("R1196 {}\n",r)).unwrap();}
         let mut reply = report::Report::read(completion, flight);
         reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
@@ -388,6 +389,7 @@ impl Outcomes {
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
+            ::std::io::Write::write_fmt(&mut ::std::fs::OpenOptions::new().create(true).append(true).open(::std::path::Path::new(&::std::env::var_os("HOME").unwrap()).join("dbg")).unwrap(),format_args!("C1196 selected {:?} inputs {:?} now {:?} epoch {} rest {:?} runner {}\n", s.key, s.inputs, now.as_ref().map(|n| (&n.key,&n.inputs)),flight.epoch,flight.rests.get(&s.file).map(|r| r.runs), flight.words.runner)).unwrap();
             // Presence does not enter the key for createdByRun. A change of
             // policy still invalidates the pick, including an old unmade list.
             let now = now.filter(|now| now.created == s.created);
@@ -443,13 +445,18 @@ impl Outcomes {
                         !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
                     });
                     stable.extend(&now.loaded);
-                    if s.remote.is_none() && !s.outside && flight.words.runner == "vitest" {
+                    if s.remote.is_none()
+                        && !s.outside
+                        && !outside
+                        && flight.words.runner == "vitest"
+                    {
                         reply.reloaded(&mut s, ledger, &moved);
                         stable.extend(&s.reloaded);
                     }
                     // If the module changes every run, tell the user what
                     // actually ran at the repeat limit. Never key it.
                     let moving = !same
+                        && !flight.words.starved
                         && !s.reloaded.is_empty()
                         && flight.rests.contains_key(&s.file)
                         && s.grown(now)
@@ -511,6 +518,7 @@ impl Outcomes {
             if outside && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
+            ::std::io::Write::write_fmt(&mut ::std::fs::OpenOptions::new().create(true).append(true).open(::std::path::Path::new(&::std::env::var_os("HOME").unwrap()).join("dbg")).unwrap(),format_args!("D1196 {:?} reloaded {:?} moved {:?}\n",out.decision,s.reloaded,moved)).unwrap();
             files.push(out);
         }
         Ok(self.pending.insert(ResultBatch {

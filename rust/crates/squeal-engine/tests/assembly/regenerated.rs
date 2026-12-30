@@ -142,6 +142,16 @@ fn named_dynamic_import() {
         );
         let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         saves(&mut e);
+        // The literal import is in the graph by now. On a generator
+        // edit the new bytes must reach Vite, not the cached transform.
+        spec(&t, "a.test.mjs", &body.replace("default 1", "default 2"));
+        e.reconcile();
+        let first = result(&mut e, 0);
+        assert_ne!(first.files[0].decision, Decision::Accepted);
+        let next = result(&mut e, 0);
+        let file = &next.files[0];
+        assert_eq!(file.decision, Decision::Accepted, "{pool}: {file:?}");
+        assert_eq!(file.failures.len(), 1);
         e.shutdown().unwrap();
     }
 }
@@ -153,7 +163,7 @@ fn observed(names: &[&str]) -> Seed {
         "paths"=>array!["gen/built.mjs",format!("__snapshots__/{name}.test.mjs.snap")],"directories"=>array![]
     }).collect::<Vec<_>>();
     Seed {
-        observed: Some(object! {"observed"=>squeal_json::Value::Array(rows.into())}),
+        observed: Some(object! {"observed"=>squeal_json::Value::Array(rows)}),
         ..Seed::default()
     }
 }
