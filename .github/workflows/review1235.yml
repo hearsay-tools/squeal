@@ -1,0 +1,42 @@
+name: Review1235b
+on:
+  push:
+    branches: ['probe/review-1235b-costs']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  costs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['cpu','five']
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          github-token: ${{ github.token }}
+          run-id: 52842280894
+          path: ${{ runner.temp }}
+      - env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" PYTHONPATH="$PWD/bench/beta-check/load"
+          cp .github/review-b/cost.py "$TMPDIR/"
+          cd "$TMPDIR"
+          for label in base head; do
+            mkdir "$label"; tar xzf "pkg-$label/squeal-linux-x64.tar.gz" -C "$label"; sha256sum "$label/bin/squeal"
+          done
+          echo "c1e0b393a96b32fd5a1107f0759505286f9c20ebd7e59e46fb48daa17cd196bc  base/bin/squeal" | sha256sum -c
+          echo "bd5f317bc3789d4ef6de91a543011a584353650bd4b9de906cae31e7e8480b85  head/bin/squeal" | sha256sum -c
+          python3 -uB cost.py $ORDER
