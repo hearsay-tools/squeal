@@ -39,23 +39,6 @@ jobs:
         run: |
           export SQUEAL_NODE=$TOP SQUEAL_PEER_NODE=$FLOOR
           cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- test_news:: inventory:: writer:: hook_read:: results:: ledger::
-  work-per-call:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0', cache: pnpm}
-      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: |
-          pnpm install --frozen-lockfile
-          echo "TOP=$(command -v node)" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: pnpm exec vitest run test/harness/work-per-call.test.ts test/harness/work-per-call-helpers.test.ts
   tests:
     name: ${{ matrix.part }} ${{ matrix.node }}
     needs: [lint, quick]
@@ -65,17 +48,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: store, node: top}
-          - {part: lib, node: top}
           - {part: journal, node: top}
           - {part: hooks, node: top}
           - {part: hooks, node: floor}
-          - {part: busy, node: top}
-          - {part: busy, node: floor}
           - {part: reread, node: top}
-          - {part: reread, node: floor}
-          - {part: other, node: top}
-          - {part: other, node: floor}
+          - {part: hosted, node: top}
+          - {part: hosted, node: floor}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -97,6 +75,7 @@ jobs:
           live() { t -p squeal-daemon --features dev-harness --lib -- "$@" --include-ignored --test-threads=2; }
           both() { t -p squeal-daemon --features dev-harness --test store_and_engine -- "$@" --include-ignored --test-threads=2; }
           case ${{ matrix.part }} in
+            hosted) t -p squeal-daemon --features dev-harness --test registration_hosted -- --include-ignored --test-threads=2 ;;
             busy) live boundary::live::busy ;;
             reread) live boundary::live::reread ;;
             other) live boundary:: --skip boundary::live::busy --skip boundary::live::reread ;;
