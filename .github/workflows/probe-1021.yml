@@ -1,0 +1,157 @@
+name: Probe 1021 tests
+'on':
+  push:
+    branches:
+    - probe/1021-*
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+jobs:
+  clone-daemon:
+    name: Clone daemon (${{ matrix.pair }}, ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pair:
+        - dev-first
+        part:
+        - boundary
+        - registration
+        - state
+        - rest
+    steps:
+    - uses: actions/checkout@v4
+    - &id001
+      name: Toolchain from rust-toolchain.toml
+      working-directory: rust
+      run: rustup toolchain install && rustc --version
+    - &id002
+      name: Restore the cargo registry and rust/target
+      uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml',
+          'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - &id003
+      uses: pnpm/action-setup@v6.1.0
+    - &id004
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+        cache: pnpm
+    - &id005
+      run: pnpm install --frozen-lockfile
+    - &id008
+      name: Build the squeal binary
+      working-directory: rust
+      run: cargo build --locked -p squeal-cli
+    - &id006
+      name: Remember Node 22.19
+      run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - &id007
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - &id009
+      name: Select Node pairing
+      env:
+        PAIR: ${{ matrix.pair }}
+      run: "dev=$(command -v node)\ncase \"$PAIR\" in\n  floor-first) primary=$FLOOR_NODE;\
+        \ peer=$dev ;;\n  dev-first) primary=$dev; peer=$FLOOR_NODE ;;\n  *) exit\
+        \ 1 ;;\nesac\necho \"SQUEAL_NODE=$primary\" >> \"$GITHUB_ENV\"\necho \"SQUEAL_PEER_NODE=$peer\"\
+        \ >> \"$GITHUB_ENV\"\n"
+    - name: Check clone daemon shards
+      if: strategy.job-index == 0
+      working-directory: rust
+      run: node ../scripts/check-rust-shards.mjs clone-daemon
+    - name: Clone daemon, including registration and service fault tests
+      working-directory: rust
+      timeout-minutes: 30
+      env:
+        PART: ${{ matrix.part }}
+      run: node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART"
+  engine:
+    name: Engine host tests (${{ matrix.pair }}, ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pair:
+        - dev-first
+        part:
+        - remote
+        - files
+        - rest
+    steps:
+    - uses: actions/checkout@v4
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id006
+    - *id007
+    - uses: astral-sh/setup-uv@v10.3.0
+      with:
+        version: 0.12.2
+        enable-cache: true
+    - name: Pythons for the pytest fixtures
+      run: uv python install 3.10 3.13
+    - *id008
+    - *id009
+    - name: Check engine shards
+      if: strategy.job-index == 0
+      working-directory: rust
+      run: node ../scripts/check-rust-shards.mjs engine
+    - name: Engine host tests and live worktrees
+      working-directory: rust
+      timeout-minutes: 30
+      env:
+        PART: ${{ matrix.part }}
+      run: node ../scripts/check-rust-shards.mjs engine --run "$PART"
+    - name: Sleeping remote pytest through CLI hooks
+      if: matrix.part == 'remote'
+      working-directory: rust
+      timeout-minutes: 5
+      run: "export UV_PROJECT_ENVIRONMENT=\"$RUNNER_TEMP/idle-pytest\"\nuv sync --locked\
+        \ --python 3.13 --project ../test/keys/validity/python\nPATH=\"${SQUEAL_NODE%/*}:$UV_PROJECT_ENVIRONMENT/bin:$PATH\"\
+        \ \\\n  cargo test --locked -j 2 -p squeal-cli --test cli -- \\\n    daemon::remote::asleep::\
+        \ --ignored --test-threads=1\n"
+  hook-processes:
+    name: Native hook processes (${{ matrix.pair }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pair:
+        - dev-first
+    steps:
+    - uses: actions/checkout@v4
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id008
+    - *id006
+    - *id007
+    - *id009
+    - name: Native hook processes
+      working-directory: rust
+      timeout-minutes: 15
+      run: "SQUEAL_BIN=\"$PWD/target/debug/squeal\" \\\n  cargo test --locked -j 2\
+        \ -p squeal-daemon --features dev-harness \\\n  --test hook_process -- --ignored\
+        \ --test-threads=1\n"
