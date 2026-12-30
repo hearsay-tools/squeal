@@ -1,0 +1,88 @@
+name: Review 1244 build
+on:
+  push:
+    branches: ['probe/review-1244-build2']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  HEAD_PIN: da48f63c63a2950665c477f2ec64d31b8c164f6a
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy: {fail-fast: false, matrix: {side: [base, head]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 12, persist-credentials: false}
+      - run: |
+          cp test/probe/judge.rs "$RUNNER_TEMP/"
+          git switch -q --detach "${{ matrix.side == 'head' && env.HEAD_PIN || env.BASE_PIN }}"
+          git rev-parse HEAD; git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          node -v; pnpm install --frozen-lockfile | tail -6
+          cd rust; rustup toolchain install > /dev/null
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+          mkdir -p "$TMPDIR/out/plugins/claude-code"
+          cp -a ../plugins/claude-code/dist "$TMPDIR/out/plugins/claude-code/"
+          cp target/debug/squeal "$TMPDIR/out/squeal"
+          strip "$TMPDIR/out/squeal"; git status --short; git rev-parse HEAD
+          if [[ "${{ matrix.side }}" == head ]]; then cargo test --locked -p squeal-daemon --lib walks::; fi
+      - run: |
+          cat "$TMPDIR/judge.rs" >> rust/crates/squeal-engine/src/assembly/shared_walks/tests.rs
+          cd rust; cargo test --locked -p squeal-engine --lib --no-run --message-format=json > "$TMPDIR/bin.json"
+          cp "$(jq -r 'select(.target.name=="squeal_engine" and .executable!=null)|.executable' "$TMPDIR/bin.json")" "$TMPDIR/out/judge"
+          strip "$TMPDIR/out/judge"; git restore crates/squeal-engine/src/assembly/shared_walks/tests.rs
+          cd "$TMPDIR/out"; sha256sum squeal judge plugins/claude-code/dist/cli/squeal.mjs
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.side }}', path: '${{ runner.temp }}/out', retention-days: 2}
+      - if: matrix.side == 'head'
+        run: |
+          git rev-parse HEAD; git status --short
+          pnpm run lint; pnpm run typecheck; pnpm run build; git status --short; git diff --exit-code --stat
+      - if: always() && matrix.side == 'head'
+        run: |
+          export SQUEAL_NODE=$(which node); cd rust
+          cargo test --locked -p squeal-engine --test assembly an_alias_that_reads_as_something_else -- --ignored
+  keys:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        node: ["22.19.0","26.13.0"]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "${{ matrix.node }}", cache: pnpm}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2', enable-cache: true}
+      - run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD; node -v; pnpm install --frozen-lockfile | tail -6
+          uv python install 3.10 3.13
+          git describe --tags --abbrev=0 --match 'squeal--v*' HEAD; git status --short
+          pnpm exec vitest run test/keys
+      - if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP"; git rev-parse HEAD
+          pnpm exec vitest run test/runners/vitest/shared-walk.test.ts
