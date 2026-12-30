@@ -1,0 +1,80 @@
+name: Review 1223
+on:
+  push:
+    branches: ['probe/review-1223-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  named:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [parent, candidate, floor]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: probe1223-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Pin product sources
+        run: |
+          test "$(git rev-parse HEAD^)" = 70918dd50450af3c2e8ababd944c0bb067439914
+          rev=HEAD^
+          if [[ '${{ matrix.side }}' == 'parent' ]]; then
+            rev=HEAD^^
+            git restore --source="$rev" -- rust/crates/squeal-cli/src
+          fi
+          git rev-parse "$rev"
+          git diff --exit-code "$rev" -- rust ':(exclude)rust/crates/squeal-cli/tests'
+          cd rust && rustc --version
+      - name: Build exact source and pair nodes
+        working-directory: rust
+        run: |
+          if [[ '${{ matrix.side }}' == 'floor' ]]; then
+            echo "SQUEAL_NODE=$SQUEAL_PEER_NODE" >> "$GITHUB_ENV"
+            echo "SQUEAL_PEER_NODE=$SQUEAL_NODE" >> "$GITHUB_ENV"
+            echo "${SQUEAL_PEER_NODE%/*}" >> "$GITHUB_PATH"
+          fi
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+      - name: Lost run, removal, killed daemon and no proof
+        if: matrix.side != 'floor'
+        run: python3 -u review-1223.py
+      - name: Named and pathless waits and runs
+        if: matrix.side != 'parent' && !cancelled()
+        working-directory: rust
+        run: |
+          node --version; "$SQUEAL_NODE" --version; "$SQUEAL_PEER_NODE" --version
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait:: run:: --include-ignored --test-threads=3
+      - name: Delivery
+        if: matrix.side != 'parent' && !cancelled()
+        working-directory: rust
+        run: |
+          export SQUEAL_BIN="$PWD/target/debug/squeal"
+          cargo test --locked --no-fail-fast -p squeal-daemon -p squeal-hooks --features squeal-daemon/dev-harness --test hook_process --test hooks_and_settlement --test hook_protocol --test hooks -- --include-ignored --skip dev_hook::pair::respond --test-threads=1
+      - name: Formatting and linting
+        if: matrix.side == 'candidate' && !cancelled()
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings
