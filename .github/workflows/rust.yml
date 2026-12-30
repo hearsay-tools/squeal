@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   cargo:
+    if: github.event_name != 'workflow_dispatch'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -72,6 +73,7 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
+    if: github.event_name != 'workflow_dispatch'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -189,3 +191,57 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+
+  s5-daemon:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [stable, beta]
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Prepare isolated pinned runtime
+        shell: bash
+        run: |
+          set -e
+          probe_tmp=$(mktemp -d "$RUNNER_TEMP/s5-daemon.XXXXXX")
+          echo "TMPDIR=$probe_tmp" >> "$GITHUB_ENV"
+          echo "PROBE_ROOT=$probe_tmp" >> "$GITHUB_ENV"
+          if [ '${{ matrix.side }}' = stable ]; then
+            git fetch --no-tags origin ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+            mkdir "$probe_tmp/stable"
+            git archive ace84ed8f3eb094a23aca0bf28fb20aa36366dfe | tar -x -C "$probe_tmp/stable"
+            cd "$probe_tmp/stable"
+            pnpm install --frozen-lockfile
+            pnpm run build
+            echo "PROBE_EXE=$probe_tmp/stable/plugins/claude-code/dist/cli/squeal.mjs" >> "$GITHUB_ENV"
+          else
+            curl -fsSL 'https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.255/squeal-linux-x64.tar.gz' -o "$probe_tmp/beta.tar.gz"
+            echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$probe_tmp/beta.tar.gz" | sha256sum -c -
+            mkdir "$probe_tmp/beta"
+            tar -xzf "$probe_tmp/beta.tar.gz" -C "$probe_tmp/beta"
+            find "$probe_tmp/beta" -name squeal -type f
+            probe_exe=$(find "$probe_tmp/beta" -path '*/bin/squeal' -type f)
+            echo "PROBE_EXE=$probe_exe" >> "$GITHUB_ENV"
+          fi
+      - name: Paired public command probes with raw outcomes
+        shell: bash
+        run: |
+          set +e
+          node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/paired.mjs '${{ matrix.side }}' "$PROBE_EXE" "$PROBE_ROOT/result.json"
+          probe_exit=$?
+          echo "probe_exit=$probe_exit"
+          exit "$probe_exit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s5-daemon-${{ matrix.side }}
+          path: ${{ env.PROBE_ROOT }}/result.json
