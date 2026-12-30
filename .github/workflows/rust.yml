@@ -237,7 +237,7 @@ jobs:
           cmd=['node',str(entry)] if side=='stable' else [str(entry)]
           base=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
           def log(*xs): print('OBS',side,tag,*(str(x).replace(str(base),'FIX').replace(str(stable),'SRC').replace(str(entry),'BIN') for x in xs),flush=True)
-          def call(*a, limit=1200, t=18):
+          def call(*a, limit=4500, t=18):
               p=sp.run(cmd+list(a),cwd=root,env=env,capture_output=True,text=True,timeout=t)
               log(a,p.returncode,(p.stdout+p.stderr).strip().replace('\n',' ')[:limit]); return p
           def spawn(*a):return sp.Popen(cmd+list(a),cwd=root,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
@@ -249,12 +249,12 @@ jobs:
            if f.suffix not in ('.sqlite','.db','.sqlite3') or not f.is_file():continue
            try:
             db=sqlite3.connect('file:'+str(f)+'?mode=ro',uri=True,timeout=.25)
-            keys=[(k,v) for k,v in db.execute('select key,value from meta') if k.startswith(('promotions:','quiet:','yields:','edit-timings:','replaced-failures','awaiting-install','feed-delivered','daemon-bootstrapped','daemon-notes','command-holds','install-command')) or 'bound' in v]
+            keys=[(k,v) for k,v in db.execute('select key,value from meta') if k.startswith(('promotions:','quiet:','yields:','edit-timings:','replaced-failures','awaiting-install','feed-delivered','daemon-bootstrapped','daemon-notes','command-holds','install-command','runtimeFiles','slow','group','imports-waiting')) or 'bound' in v]
             print('META',*sys.argv[1:],f.name,[(k,v[:230]) for k,v in keys]);db.close()
            except Exception as e:print('store',str(e))''',side,tag],cwd=base/tag,env=env,timeout=4)
           def write(f,s): (root/f).write_text(s)
           def runs():log('RUNS',events.read_text().strip().splitlines() if events.exists() else [])
-          def status(*a):return call('status',*a,'--json',limit=2400)
+          def status(*a):return call('status',*a,'--json',limit=14500)
           def run(*a):return call('run',*a,'--wait','6500')
           def do():
               global root
@@ -265,10 +265,21 @@ jobs:
                   write(name+'.test.cjs',"require('node:test')('flips',async()=>{"+event.replace('NAME',repr(name))+body+"});\n")
               def vit(name,ms=0):
                   write(name+'.test.js',"import {test} from 'vitest';import fs from 'node:fs';import './dep.js';test('works',async()=>{fs.appendFileSync('../events','"+name+" '+Date.now()+'\\n'); await new Promise(r=>setTimeout(r,"+str(ms)+"))});\n")
-              if tag in ('manual','batch','low','normal','quiet'):
+              if tag in ('manual','batch','low','normal','quiet','scratch','create','unmade','conflict','setup','randomv','rewrite','handover','add'):
                   pkg['devDependencies']={'vitest':'^4'}; (root/'node_modules').symlink_to(stable/'node_modules',target_is_directory=True)
                   write('dep.js','export const a=1;\n');write('vitest.config.mjs',"import fs from 'node:fs';fs.appendFileSync('../events','config '+Date.now()+'\\n');export default {test:{maxWorkers:2}};\n")
-                  if tag=='manual':
+                  if tag in ('scratch','create','unmade','conflict','setup','randomv','rewrite','add'):
+                      cfg['observe']={'runtimeInputs':True};vit('a',2600 if tag=='scratch' else 0)
+                      if tag=='setup':
+                          write('setup.js',"export default function setup(){ throw Error('setup boom') }");write('vitest.config.mjs',"export default {test:{globalSetup:['./setup.js']}};")
+                      if tag in ('create','unmade','conflict','rewrite'):
+                          cfg['runtimeFiles']=[{'project':'','tests':['a.test.js'],'paths':['dep.js' if tag=='conflict' else 'data.json'],'createdByRun':tag!='rewrite'}]
+                          cfg['checks']=[{'name':'browser','runner':'vitest','at':'manual'}]
+                          if tag=='rewrite':write('data.json','{}')
+                      b={'create':"if(!fs.existsSync('data.json'))fs.writeFileSync('data.json','{}');fs.readFileSync('data.json');",'rewrite':"fs.writeFileSync('data.json',JSON.stringify(Date.now()));fs.readFileSync('data.json');",'scratch':"fs.readdirSync('lib');",'randomv':"try{fs.readFileSync('new-'+Math.random()+'.txt')}catch{}"}.get(tag,'')
+                      if tag=='scratch':(root/'lib').mkdir();write('lib/a.ts','');cfg['baseline']['onStart']='lookup-then-run-missing'
+                      write('a.test.js',(root/'a.test.js').read_text().replace('await new',b+'await new'))
+                  elif tag=='manual':
                       cfg['checks']=[{'name':'unit','runner':'vitest','at':'manual'}];vit('a')
                   elif tag in ('normal','low'):
                       cfg['checks']=[{'name':'pair','runner':'vitest','tests':['b.test.js','c.test.js'],'at':'edit','limits':{'maxParallel':2,'priority':tag}}]
@@ -281,6 +292,14 @@ jobs:
                   cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
                   if tag in ('smoke','peer'):
                       flag.touch(); node('a',"if(require('fs').existsSync('../flag'))throw Error('flipped');")
+                  elif tag in ('ancestor','declared','workspaces'):
+                      pkg['dependencies']={'example':'^2'};node('a',"require('example')")
+                      if tag=='workspaces':
+                          pkg.pop('dependencies');pkg['workspaces']=['mod'];(root/'mod').mkdir();write('mod/package.json','{"name":"mod","dependencies":{"example":"^2"}}')
+                      if tag=='declared':cfg['checks']=[{'name':'suite','runner':'nodeTest','at':'manual'}]
+                      other=base/tag/'node_modules/example';other.mkdir(parents=True);(other/'package.json').write_text('{"name":"example","version":"1.0.0"}');(other/'index.js').write_text("require('fs').appendFileSync('../events','ancestor v1 loaded\\n');module.exports=1;")
+                  elif tag=='linked':
+                      (root/'dir').mkdir();write('dir/a.md','a');(root/'alias').symlink_to('dir',target_is_directory=True);node('a')
                   elif tag in ('missing','reinstall'):
                       pkg['dependencies']={'example':'^1'};node('a',"require('example')")
                       if tag=='reinstall':
@@ -296,9 +315,23 @@ jobs:
                   if tag=='peer':
                       git('worktree','add','-qb','second','../other');call('stop');root=base/tag/'other';call('start');run('--all','--force')
                   else:call('retry','a.test.cjs','--reason','environment');time.sleep(3)
-                  status('a.test.cjs');runs();meta();call('failures','--json');call('why','flips','--json')
+                  status('a.test.cjs');runs();meta();call('failures','--json');call('why','flips','--json',limit=13000)
                   if tag=='peer':
                       call('stop');root=base/tag/'project';call('failures','--json');status('a.test.cjs');call('start');time.sleep(1);status('a.test.cjs');runs()
+              if tag in ('ancestor','workspaces','declared'):
+                  time.sleep(1);run('suite' if tag=='declared' else '--all');call('status','--full');runs();meta()
+              if tag=='linked':
+                  run('--all');status();write('alias/a.md','edited');time.sleep(2);status();meta()
+              if tag in ('create','unmade','conflict','rewrite','setup','randomv'):
+                  if tag in ('setup','randomv'):run('--all')
+                  else:run('browser','a.test.js')
+                  time.sleep(1);call('status','--full');runs();meta()
+              if tag=='scratch':
+                  time.sleep(2);runs();write('lib/.a.ts.swp','tmp');time.sleep(.6);(root/'lib/.a.ts.swp').unlink();time.sleep(4);runs();call('status','--full');meta()
+              if tag=='add':
+                  run('--all');vit('new');call('status','--wait','6500','new.test.js');run('tests','new.test.js');runs()
+              if tag=='handover':
+                  time.sleep(2);p=spawn('status','--wait','11000','f6.test.js','f5.test.js','f4.test.js','f3.test.js');time.sleep(.6);meta();call('stop');call('start');time.sleep(2);meta();join(p);runs()
               if tag in ('missing','reinstall'):
                   if tag=='reinstall':
                       run('--all');(root/'node_modules').rename(base/tag/'gone');write('a.test.cjs',(root/'a.test.cjs').read_text()+'//edit\n');time.sleep(2);call('ps','--repo')
@@ -315,7 +348,7 @@ jobs:
                       vit('f0',25);time.sleep(2);status('f6.test.js','f0.test.js');meta();time.sleep(1);call('status','--full');meta()
                   runs()
           try:
-              for tag in ('smoke','peer','missing','reinstall','manual','random','normal','low','hold','batch','quiet'):
+              for tag in ('smoke','ancestor','workspaces','declared','linked','setup','create','unmade','conflict','rewrite','scratch','randomv','add','batch','handover'):
                   root=base/tag/'project';home=base/tag/'home';tmp=base/tag/'tmp';events=base/tag/'events';flag=base/tag/'flag'
                   for path in (root,home,tmp,home/'runtime'):path.mkdir(mode=0o700,parents=True)
                   env={'PATH':os.environ['PATH'],'HOME':str(home),'TMPDIR':str(tmp),'XDG_CONFIG_HOME':str(home/'.config'),'XDG_CACHE_HOME':str(home/'.cache'),'XDG_DATA_HOME':str(home/'.local/share'),'XDG_RUNTIME_DIR':str(home/'runtime'),'GIT_CONFIG_NOSYSTEM':'1','GIT_NO_REPLACE_OBJECTS':'1','LANG':'C.UTF-8','CLAUDE_PLUGIN_ROOT':str(entry.parents[2 if side=='stable' else 1]),'CLAUDE_PLUGIN_DATA':str(home/'plugin-data')}
