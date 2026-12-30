@@ -215,11 +215,16 @@ The latest 50 results of a failing check, also those of peers, stay in all.
 
 **Memory.** Images together hold at most 262,144 checks, the limit of one
 worktree. The one read last always stays. The oldest read goes first. An image
-that no hook read for 300 s goes with the next commit, and all go with the idle
-shrink, 30 s after the last commit. More than 32,768 touched files or 64
-revisions end an image. One image of 47,000 checks takes at most 67 MB: the
-growth of the daemon at the first hook of each of two worktrees. The bound is
-then about 370 MB, as it was for one worktree of that size.
+that no hook read for 60 s goes with the next commit of any job, also of one that
+changed nothing. With the last image goes all else that was read. The trust in
+the rows stays. All go with the idle shrink too, 30 s after the last job. That
+alone is not enough: the daemon's own small jobs can come more often. Until
+032-1245 the limit was 300 s, and only a commit that named files looked at it, so
+70 to 85 MB stayed for a worktree in which an agent had once worked. More than
+32,768 touched files or 64 revisions end an image. One image of 47,000 checks
+takes at most 67 MB: the growth of the daemon at the first hook of each of two
+worktrees. The bound is then about 370 MB, as it was for one worktree of that
+size.
 
 **What still costs a tool hook its news (032-571).** Measured beside another
 worktree that edits each 0.7 s, 47,000 checks:

@@ -413,6 +413,11 @@ impl Registering {
 }
 
 impl Epoch {
+    /// Whether all that it keeps for the next hook is without use by now.
+    pub(crate) fn unread(&self) -> bool {
+        self.images.age()
+    }
+
     /// Without all that was read. The rows are as they were.
     pub(crate) fn rested(&self) -> Self {
         Self {

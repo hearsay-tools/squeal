@@ -15,9 +15,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// An agent that reads for minutes calls no tool. After this its next hook
-/// reads the whole worktree once.
-const UNREAD: Duration = Duration::from_secs(300);
+/// A copy of 46,000 checks takes 70 to 85 MB, and each worktree with an agent
+/// has one. The tool calls of a working agent are seconds apart. After a longer
+/// one, or a wait for its human, its next hook reads all checks once (032-1245).
+const UNREAD: Duration = Duration::from_secs(60);
 /// No tool hook and no Stop lives longer, so none waits longer for a decode.
 const WAIT: Duration = Duration::from_millis(1800);
 
@@ -210,11 +211,10 @@ impl Images {
         files: Vec<TestFileRef>,
         revision: Option<i64>,
     ) {
-        let mut lines = self.0.lock().unwrap();
-        Self::bound(&mut lines, CHECKS);
         if files.is_empty() && revision.is_none() {
             return;
         }
+        let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.clone()).or_default();
         line.touched
             .extend(files.into_iter().map(|file| (file, commit)));
@@ -243,6 +243,30 @@ impl Images {
             .or_default()
             .end(commit);
         self.1.notify_all();
+    }
+
+    /// As if the last read had been a minute sooner.
+    #[cfg(test)]
+    pub fn older(&self) {
+        for line in self.0.lock().unwrap().values_mut() {
+            let image = line.image.iter_mut().map(|i| &mut i.read);
+            image
+                .chain(line.counts.iter_mut().map(|c| &mut c.read))
+                .for_each(|read| *read -= UNREAD);
+        }
+    }
+
+    /// Lets go of what no hook read for a time. Whether something went and
+    /// nothing is left.
+    pub fn age(&self) -> bool {
+        let mut lines = self.0.lock().unwrap();
+        let kept = |lines: &HashMap<_, Line>| {
+            let kept = |l: &&Line| l.image.is_some() || l.counts.is_some() || l.decoding.is_some();
+            lines.values().filter(kept).count()
+        };
+        let before = kept(&lines);
+        Self::bound(&mut lines, CHECKS);
+        before > 0 && kept(&lines) == 0
     }
 
     /// Also with a decode that runs: what it is about to keep is of use only to
