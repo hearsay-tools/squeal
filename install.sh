@@ -1836,28 +1836,47 @@ function argvOf(pid) {
 // waits for them never comes. A waiter only reads the store and holds a lock
 // file that the system frees when it ends. Claude Code wakes a session on exit
 // code 2 alone, and the session's next prompt starts the native waiter. This
-// proves one: beside us, not in a container, Node on exactly our waiter.mjs,
-// with its lock open. The result names this one process, for a second look
-// just before the signal.
+// proves one: beside us, not in a container, Node with exactly the arguments
+// that hooks.json and hooks/run give it, and it holds its lock. The result
+// names this one process, for a second look just before the signal.
+const proxyPreload = `data:text/javascript,if(process.env.SQUEAL_CARRIED_NODE_USE_ENV_PROXY!==undefined){process.env.NODE_USE_ENV_PROXY=process.env.SQUEAL_CARRIED_NODE_USE_ENV_PROXY;Reflect.deleteProperty(process.env,'SQUEAL_CARRIED_NODE_USE_ENV_PROXY')}`;
+const waiterArgs = entry => [[],['--import',proxyPreload]].map(preload=>[...preload,'--disable-warning=ExperimentalWarning',entry]);
+// The lock is SQLite's exclusive one and its file names no owner. The kernel
+// does. A process that only reads the file, or has it open, holds no such lock.
+function heldWaiterLock(pid) {
+  const lock = /\/squeal\/locks\/waiter-[0-9a-f]{16}\.sqlite$/;
+  // SQLite's shared range, 510 bytes: written to only by an exclusive holder.
+  const from = 0x40000002, to = from+509;
+  if (linux) for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) try {
+    const path = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+    if (!lock.test(path)) continue;
+    for (const [,start,end] of text(`/proc/${pid}/fdinfo/${fd}`).matchAll(/^lock:.* POSIX +ADVISORY +WRITE \S+ \S+ (\d+) (\d+)$/gm))
+      if (Number(start)<=from && Number(end)>=to) return path;
+  } catch {}
+  if (!linux) for (const line of command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n')) {
+    const path = line.slice(1);
+    // Ask whose write lock keeps us from reading. This takes no lock.
+    if (lock.test(path) && command('/usr/bin/perl','-e',`use Fcntl; open(F,'<',$ARGV[0]) or exit 1;
+      my $l = pack('qqlss',${from},510,0,F_RDLCK,0); fcntl(F,F_GETLK,$l) or exit 1;
+      my @l = unpack('qqlss',$l); print $l[3]==F_WRLCK ? $l[2] : 0;`,path).trim()===String(pid)) return path;
+  }
+}
 function idleWaiter(pid,entry) {
   try {
     if (!entry.endsWith('/dist/waiter.mjs') || interpreter(pid)!=='node' || container(pid)!==undefined) return;
-    let args, opened, started;
+    let started, ours;
     if (linux) {
       const status = text(`/proc/${pid}/stat`);
       started = status.slice(status.lastIndexOf(')')+2).split(' ')[19];
-      args = text(`/proc/${pid}/cmdline`).split('\0').slice(0,-1);
-      if (args.at(-1)!==entry) return;
-      opened = fs.readdirSync(`/proc/${pid}/fd`).flatMap(fd=>{
-        try { return [fs.readlinkSync(`/proc/${pid}/fd/${fd}`)]; } catch { return []; }
-      });
+      const args = text(`/proc/${pid}/cmdline`).split('\0').slice(1,-1);
+      ours = waiterArgs(entry).some(known=>known.length===args.length && known.every((a,i)=>a===args[i]));
     } else {
-      started = command('ps','-p',String(pid),'-o','lstart=');
-      args = command('ps','-ww','-p',String(pid),'-o','args=');
-      if (!args.endsWith(' '+entry) || / (?:-[ep]|--eval|--print)[ =]/.test(args)) return;
-      opened = command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n').map(l=>l.slice(1));
+      started = command('ps','-p',String(pid),'-o','lstart=').trim();
+      const args = command('ps','-ww','-p',String(pid),'-o','args=').trim();
+      const names = ['node',command('ps','-p',String(pid),'-o','comm=').trim()];
+      ours = waiterArgs(entry).some(known=>names.some(name=>args===[name,...known].join(' ')));
     }
-    const lock = opened.find(p=>/\/squeal\/locks\/waiter-[0-9a-f]{16}\.sqlite$/.test(p));
+    const lock = ours && heldWaiterLock(pid);
     const file = fileAt(entry);
     return started && lock && file && [started,lock,file.dev,file.ino].join(' ');
   } catch {} // Not proven: it counts like any other process.
