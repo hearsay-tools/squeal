@@ -23,6 +23,7 @@ fn lost(db: &mut Connection, key: &str, id: &str, timed_out: bool) -> Captured {
         key: Some(key.into()),
         reason: DIED.into(),
         ran: false,
+        samples: vec![],
         timed_out,
     }])
 }
@@ -73,6 +74,7 @@ fn an_entry_of_another_key_or_of_a_file_that_left_is_not_kept() {
         key: Some("C".into()),
         reason: "run crashed".into(),
         ran: false,
+        samples: vec![],
         timed_out: false,
     }]);
     apply(&mut db, &other);
@@ -120,6 +122,7 @@ fn an_entry_without_a_key_stands_while_the_file_has_none() {
             key: None,
             reason: "no result of it is saved".into(),
             ran: true,
+            samples: vec![],
             timed_out: false,
         }])
     };

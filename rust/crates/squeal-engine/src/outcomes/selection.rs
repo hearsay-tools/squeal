@@ -107,13 +107,20 @@ pub(super) struct Grown<'a> {
     pub folders: Vec<&'a ListingRead>,
 }
 
+// `createdByRun` is not part of the stored key. A flip still invalidates a run.
+#[derive(Default, PartialEq)]
+pub(super) struct Runtime {
+    pub excluded: Vec<PathId>,
+    pub created: Vec<PathId>,
+}
+
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
-    pub(super) created: Vec<PathId>,
     facts: Facts,
+    pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
     /// It can keep no result, and its own file need not be in the ledger.
     pub(super) outside: bool,
@@ -229,8 +236,8 @@ impl Selection {
             allow_empty: true,
             key: key.into(),
             inputs,
-            created: vec![],
             facts: None,
+            runtime: Runtime::default(),
             remote: None,
             outside: false,
             listings: Listings::default(),
@@ -247,7 +254,8 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
-        self.created.clone_from(&key.created);
+        self.runtime.excluded.clone_from(&key.excluded);
+        self.runtime.created.clone_from(&key.created);
         self.outside = key.outside.is_some();
         self
     }
@@ -272,8 +280,8 @@ pub struct Current {
     pub(super) guest: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
-    pub(super) created: Vec<PathId>,
     facts: Facts,
+    pub(super) runtime: Runtime,
     pub(super) remote: Option<String>,
     /// It keeps no result.
     pub(super) outside: bool,
@@ -287,12 +295,12 @@ impl Current {
     pub fn local(key: impl Into<String>) -> Self {
         Self {
             loaded: vec![],
-            key: key.into(),
-            inputs: vec![],
-            created: vec![],
             unmade: vec![],
             guest: false,
+            key: key.into(),
+            inputs: vec![],
             facts: None,
+            runtime: Runtime::default(),
             remote: None,
             outside: false,
             beyond: vec![],
@@ -308,10 +316,13 @@ impl Current {
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.outside = key.outside.is_some();
         self.inputs = key.inputs.clone();
-        self.unmade.clone_from(&key.unmade);
+        if !self.guest {
+            self.unmade.clone_from(&key.unmade);
+        }
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
-        self.created.clone_from(&key.created);
+        self.runtime.excluded.clone_from(&key.excluded);
+        self.runtime.created.clone_from(&key.created);
         self
     }
 

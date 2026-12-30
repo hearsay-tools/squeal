@@ -175,6 +175,8 @@ pub struct Failure {
 pub struct FileOutcome {
     pub file: TestFileRef,
     pub(super) path: PathId,
+    /// At most three samples from the failed runtime proof.
+    pub(crate) unmade: Vec<String>,
     /// The selected key, or for Accepted the one it grew to by this run.
     /// Write results under it ONLY for Accepted.
     pub key: String,
@@ -205,6 +207,7 @@ impl FileOutcome {
         Self {
             file: s.file.clone(),
             path,
+            unmade: vec![],
             key: s.key.clone(),
             decision: Decision::Stale,
             cause: None,

@@ -435,9 +435,15 @@ impl<'a> Report<'a> {
 
     /// 026-111/113. A completed guest file needs its own positive proof,
     /// including when this worktree already has a regular file there.
-    fn unmade(&self, s: &Selection, now: &Current, ledger: &Ledger) -> Option<String> {
+    fn unmade(
+        &self,
+        out: &mut FileOutcome,
+        s: &Selection,
+        now: &Current,
+        ledger: &Ledger,
+    ) -> Option<String> {
         let row = self.files.get(&s.file)?;
-        if s.created.is_empty()
+        if s.runtime.created.is_empty()
             || row.remote != s.remote.as_deref()
             || now.remote != s.remote
             || row.unmade.is_some() && !now.guest
@@ -445,6 +451,7 @@ impl<'a> Report<'a> {
             return None;
         }
         let missing: Vec<_> = s
+            .runtime
             .created
             .iter()
             .filter_map(|id| {
@@ -457,10 +464,12 @@ impl<'a> Report<'a> {
             })
             .collect();
         (!missing.is_empty()).then(|| {
-            format!(
-                "runtime files declared createdByRun were missing or not regular files when the run ended ({})",
-                missing.join(", ")
-            )
+            out.unmade = missing.iter().take(3).map(|p| (*p).to_owned()).collect();
+            let mut paths = missing[..missing.len().min(5)].join(", ");
+            if missing.len() > 5 {
+                paths.push_str(&format!(" and {} more", missing.len() - 5));
+            }
+            format!("runtime files declared createdByRun were missing or not regular files when the run ended ({paths})")
         })
     }
 
@@ -498,7 +507,7 @@ impl<'a> Report<'a> {
         if row.focused {
             return Decision::Focused;
         }
-        if let Some(reason) = self.unmade(s, now, ledger) {
+        if let Some(reason) = self.unmade(out, s, now, ledger) {
             out.rest(previous, reason, roots);
             return Decision::Unknown;
         }
@@ -599,13 +608,14 @@ impl Evidence<'_> {
                     .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))
                 && optional(v, "rewritten")?.iter().all(|v| {
                     let folder = |p: &str| selected.unmoved.folders.contains(p) && named(v);
-                    let output = |p: &str| {
+                    let excluded = |p: &str| {
                         ledger
                             .paths()
                             .lookup(p.as_bytes())
-                            .is_some_and(|id| selected.created.contains(&id))
+                            .is_some_and(|id| selected.runtime.excluded.contains(&id))
                     };
-                    v.as_str().is_some_and(|p| own(p) || folder(p) || output(p))
+                    v.as_str()
+                        .is_some_and(|p| own(p) || folder(p) || excluded(p))
                 }),
         )
     }

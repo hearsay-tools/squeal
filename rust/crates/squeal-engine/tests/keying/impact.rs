@@ -124,18 +124,34 @@ fn runtime_absence_changes_the_key_but_not_its_bytes_and_unmade_cannot_complete(
         r#"["squeal-runtime-files/1",["runtime"],{"missing":["runtime"]}]"#
     );
     t.write("runtime", "x");
-    t.pass();
+    let addition = t.stage();
+    assert_eq!(
+        i.impact(&t.ledger, &addition).unwrap().affected,
+        [file("a")]
+    );
+    t.accept(addition);
     let j = t.index();
     assert_ne!(t.key(&i, "a"), t.key(&j, "a"));
     t.write("runtime", "y");
-    t.pass();
+    let rewrite = t.stage();
+    let impact = j.impact(&t.ledger, &rewrite).unwrap();
+    assert!(impact.affected.is_empty());
+    assert!(impact.invalidations.iter().any(|e| e.path == "runtime"));
+    t.accept(rewrite);
     let k = t.index();
     assert_eq!(t.key(&k, "a"), t.key(&j, "a"));
     t.policy.insert("runtimeFiles",array![object!{"tests"=>array!["a"],"project"=>"app","paths"=>array!["created"],"createdByRun"=>true}]);
     let l = t.index();
     assert!(l.current(&t.ledger, &file("a")).is_none());
     t.closures[0].paths.push("created".into());
-    assert!(t.refresh().is_err());
+    let conflict = t.index();
+    let key = conflict.get(&t.ledger, &file("a")).unwrap();
+    assert_eq!(key.runtime, "");
+    assert!(
+        key.closure_paths(&t.ledger)
+            .unwrap()
+            .contains(&"created".into())
+    );
 }
 #[test]
 fn variable_presence_and_config_change_keys() {

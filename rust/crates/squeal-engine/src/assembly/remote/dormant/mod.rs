@@ -238,6 +238,7 @@ impl WorktreeEngine {
                     Err(e) => e.kind() == io::ErrorKind::NotFound && key.created.contains(id),
                 }
             });
+            let runtime_ok = runtime_ok && !index.conflicts.contains_key(f);
             let hit = self
                 .outcomes
                 .known(&self.ledger, f)
@@ -257,7 +258,7 @@ impl WorktreeEngine {
                 }
             } else {
                 wake |= (fill || self.owed.contains_key(f)) && !self.manual(f);
-                if !key.excluded.is_empty() {
+                if !key.excluded.is_empty() || index.conflicts.contains_key(f) {
                     self.scan.incomplete.insert(
                         f.clone(),
                         host::Gap::Unverified("unverified runtime inputs".into()),
