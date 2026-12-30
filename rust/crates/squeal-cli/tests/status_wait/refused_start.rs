@@ -7,7 +7,12 @@ use super::{
 };
 use squeal_daemon::socket::Refusal;
 use squeal_json::{object, to_string};
-use std::{io::Write, path::Path, process::Stdio};
+use std::{
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+    sync::Mutex,
+};
 
 const ONCE: [(&str, Instead); 5] = [
     ("busy", Instead::Refuse(Refusal::Busy)),
@@ -17,19 +22,24 @@ const ONCE: [(&str, Instead); 5] = [
     ("lost", Instead::Lose),
 ];
 
-/// What a session start prints, and why it printed nothing.
-fn start(r: &Repo, relay: &Relay, at: &Path, session: &str) -> (String, String) {
+/// `squeal_daemon::socket::message`: the lifecycle's checked Open.
+const OPEN: u8 = 11;
+
+fn hook(r: &Repo, at: &Path, name: &str) -> Command {
+    let mut hook = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    hook.env("SQUEAL_HOOK_DEBUG", "1")
+        .current_dir(at)
+        .args(["hook", "claude-code", name]);
+    hook
+}
+
+fn sent(mut hook: Command, at: &Path, session: &str, event: &str) -> Output {
     let payload = object! {
         "cwd"=>at.to_str().unwrap(),
         "session_id"=>session,
-        "hook_event_name"=>"SessionStart", "source"=>"startup"
+        "hook_event_name"=>event, "source"=>"startup"
     };
-    let mut child = r
-        .cmd(env!("CARGO_BIN_EXE_squeal"))
-        .env("XDG_RUNTIME_DIR", relay.runtime())
-        .env("SQUEAL_HOOK_DEBUG", "1")
-        .current_dir(at)
-        .args(["hook", "claude-code", "session-start"])
+    let mut child = hook
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -40,6 +50,14 @@ fn start(r: &Repo, relay: &Relay, at: &Path, session: &str) -> (String, String) 
     drop(input);
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success(), "{out:?}");
+    out
+}
+
+/// What a session start prints, and why it printed nothing.
+fn start(r: &Repo, relay: &Relay, at: &Path, session: &str) -> (String, String) {
+    let mut start = hook(r, at, "session-start");
+    start.env("XDG_RUNTIME_DIR", relay.runtime());
+    let out = sent(start, at, session, "SessionStart");
     let text = |bytes| String::from_utf8(bytes).unwrap();
     (text(out.stdout), text(out.stderr))
 }
@@ -104,6 +122,39 @@ fn a_session_start_that_is_always_refused_says_so() {
             relay.timeline()
         );
         assert!(text.contains("status` shows the results now"), "{text}");
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
+
+/// Its end, or a newer start of the same session, right after its own Open. The
+/// daemon refuses its next step, and a second Open would bring it back.
+#[test]
+fn a_session_start_that_was_overtaken_does_not_open_again() {
+    let r = Repo::new();
+    let mut daemon = r.start();
+    r.run(&["status", "--wait", "20000"], 0);
+    for (name, event) in [
+        ("session-end", "SessionEnd"),
+        ("session-start", "SessionStart"),
+    ] {
+        let next = Mutex::new(Some(hook(&r, &r.root, name)));
+        let root = r.root.clone();
+        let relay = Relay::replying(&r, move |_, before| {
+            if before.last()?.tag == OPEN
+                && let Some(next) = next.lock().unwrap().take()
+            {
+                let out = sent(next, &root, name, event);
+                assert!(out.stderr.is_empty(), "{out:?}");
+            }
+            None
+        });
+        let (text, why) = start(&r, &relay, &r.root, name);
+        let opens = relay.calls().iter().filter(|c| c.tag == OPEN).count();
+        assert_eq!(opens, 1, "{name}: {}", relay.timeline());
+        assert_eq!(relay.failure(), None, "{name}");
+        assert_eq!(text, "", "{name}");
+        assert!(why.contains("the session ended meanwhile"), "{name}: {why}");
     }
     r.stop();
     daemon.wait().unwrap();
