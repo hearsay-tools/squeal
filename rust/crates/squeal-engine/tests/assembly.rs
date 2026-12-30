@@ -382,6 +382,8 @@ mod moving_folder;
 mod nested_repository;
 #[path = "assembly/nice.rs"]
 mod nice;
+#[path = "assembly/nowhere.rs"]
+mod nowhere;
 #[path = "assembly/open_modules.rs"]
 mod open_modules;
 #[path = "assembly/overtaken.rs"]
