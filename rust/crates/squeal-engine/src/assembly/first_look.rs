@@ -96,6 +96,7 @@ impl WorktreeEngine {
         let due = |e: &Self| e.compared.get().map_or(u64::MAX, |(at, _)| at);
         if self.now >= due(self) && self.pending().is_none() && !self.installs_stand() {
             self.before = None;
+            eprintln!("PROBE forced: compare_installs");
             self.withdraw_next = true;
             self.reconcile();
             // As after an edit: it can also have repaired the runners.

@@ -45,6 +45,62 @@ impl WorktreeEngine {
                 && self.cache.get(&part).is_some_and(|p| p.is_published())
         })
     }
+    /// PROBE: every condition of `can_name_readers` that fails now.
+    pub(super) fn why_not_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        let mut note = |bad: bool, what: String| {
+            if bad {
+                out.push(what);
+            }
+        };
+        note(self.tentative_inventory(), "tentative_inventory".into());
+        note(
+            self.hosts.len() != self.config.hosts.len(),
+            format!(
+                "hosts.len {} != config {}",
+                self.hosts.len(),
+                self.config.hosts.len()
+            ),
+        );
+        let live = self
+            .hosts
+            .iter()
+            .filter(|h| !matches!(h, Host::Failed))
+            .count();
+        note(
+            self.cache.len() != live,
+            format!("cache.len {} != live hosts {live}", self.cache.len()),
+        );
+        if let Some(r) = self.remote() {
+            note(r.dormant(), "remote dormant".into());
+            note(r.why().is_some(), format!("remote why {:?}", r.why()));
+        } else {
+            note(true, "no remote".into());
+        }
+        for (part, h) in self.hosts.iter().enumerate() {
+            match h {
+                Host::Js(_) => note(
+                    h.omitted().is_none(),
+                    format!("part {part} js omitted none"),
+                ),
+                Host::Routed(r) => {
+                    note(!h.healthy(), format!("part {part} not healthy"));
+                    note(h.omitted().is_none(), format!("part {part} omitted none"));
+                    note(r.native.is_some(), format!("part {part} native"));
+                    note(!r.is_connected(), format!("part {part} not connected"));
+                    let p = self.cache.get(&part);
+                    note(p.is_none(), format!("part {part} no cache"));
+                    note(
+                        p.is_some_and(|p| !p.is_published()),
+                        format!("part {part} cache moved, not published"),
+                    );
+                }
+                Host::Failed => {}
+                _ => note(true, format!("part {part} other host")),
+            }
+        }
+        out
+    }
     /// The projects whose tests a machine lists. What an edit leaves of them as
     /// it was is confirmed by that listing alone.
     pub fn projects_on_a_machine(&self) -> Vec<&str> {
@@ -167,6 +223,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn withdraw_producers(&mut self) {
+        eprintln!("PROBE forced: withdraw_producers");
         self.withdraw_next = true;
         self.invalidate_installs();
         self.reconcile();
@@ -190,6 +247,7 @@ impl WorktreeEngine {
             match self.producers_current(None)? {
                 None => return Ok(true),
                 Some(false) => {
+                    eprintln!("PROBE forced: watch_check producers");
                     self.withdraw_next = true;
                     self.invalidate_hosts();
                 }

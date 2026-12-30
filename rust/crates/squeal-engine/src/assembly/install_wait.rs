@@ -241,6 +241,10 @@ impl WorktreeEngine {
         if moved || !first && self.gate.changed {
             self.invalidate_hosts();
             self.interrupt_scan();
+            eprintln!(
+                "PROBE forced: install gate moved {moved} changed {}",
+                self.gate.changed
+            );
             self.withdraw_next = true;
         }
         self.gate.next = if missing.is_some() {

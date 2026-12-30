@@ -307,6 +307,19 @@ impl Hunt {
             self.trees[at].turn();
         }
         self.now = step.name;
+        {
+            let e = self.trees[at].engine();
+            let all = e.status().files;
+            eprintln!(
+                "PROBE before {} in {at}: {} of {} current, ready {} running {} pending {}",
+                step.name,
+                all.iter().filter(|f| f.current).count(),
+                all.len(),
+                e.control().ready,
+                e.control().running,
+                e.pending().is_some()
+            );
+        }
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
         self.count(if nothing {
@@ -325,7 +338,13 @@ impl Hunt {
         for _ in 0..r.below(4) {
             self.trees[at].turn();
         }
+        eprintln!("PROBE LOOK begins");
         let narrow = self.trees[at].look();
+        eprintln!(
+            "PROBE LOOK {} {}",
+            if narrow.is_some() { "NARROW" } else { "WHOLE" },
+            step.name
+        );
         self.count(format!(
             "{} {}",
             if narrow.is_some() { "narrow" } else { "whole" },

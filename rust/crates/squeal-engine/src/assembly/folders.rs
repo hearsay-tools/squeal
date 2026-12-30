@@ -99,6 +99,7 @@ impl WorktreeEngine {
 
     /// Runners keep what they loaded from a folder, so they start again.
     pub(super) fn relist_for_folders(&mut self) {
+        eprintln!("PROBE forced: relist_for_folders");
         self.withdraw_next = true;
         self.restart_hosts();
         self.reconcile();

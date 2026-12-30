@@ -148,6 +148,66 @@ impl WorktreeEngine {
         if batch.first {
             return self.first_withdrawal(batch, index, impact, missing);
         }
+        // PROBE
+        let mut no: Vec<String> = vec![];
+        let mut note = |bad: bool, what: &str| {
+            if bad {
+                no.push(what.to_owned());
+            }
+        };
+        note(
+            !batch.environment_confirmed,
+            "environment not confirmed at the look",
+        );
+        note(!self.hosts.iter().all(Host::healthy), "a host not healthy");
+        note(!index.fresh(&self.ledger), "index not fresh");
+        note(self.inventory.partial, "inventory partial");
+        note(self.restart, "restart");
+        note(self.held(), "held");
+        note(batch.lost, "watch lost");
+        note(batch.force_withdrawal, "force_withdrawal");
+        note(self.withdraw_next, "withdraw_next");
+        note(self.ledger.head()?.head != stage.head().head, "HEAD moved");
+        note(
+            !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty),
+            "unmerged",
+        );
+        note(!batch.pass.moved().is_empty(), "pass moved");
+        if stage.changes().is_empty() {
+            note(
+                !self.same_bytes(&batch.pass, index),
+                "no change, not the same bytes",
+            );
+        } else {
+            note(!stage.touched().is_empty(), "changes and touched");
+        }
+        note(
+            stage
+                .changes()
+                .iter()
+                .any(|c| c.old_hash.is_none() || c.new_hash.is_none()),
+            "a new or gone file",
+        );
+        note(impact.patches, "patches");
+        note(!impact.listing_readers.is_empty(), "listing readers");
+        for i in impact
+            .invalidations
+            .iter()
+            .filter(|i| !scan::incremental(i))
+        {
+            note(true, &format!("invalidation {}", i.path));
+        }
+        for w in self.why_not_names() {
+            note(true, &format!("can_name_readers: {w}"));
+        }
+        eprintln!(
+            "PROBE subset state {:?} revision {:?} changes {} touched {} affected {} REFUSED {no:?}",
+            self.state,
+            stage.number(),
+            stage.changes().len(),
+            stage.touched().len(),
+            impact.affected.len()
+        );
         if !batch.environment_confirmed
             || !self.can_name_readers()
             || !self.hosts.iter().all(Host::healthy)
@@ -190,6 +250,19 @@ impl WorktreeEngine {
                 files.insert(self.inventory.file(&self.ledger, id));
             }
             if files.len() > limit {
+                eprintln!(
+                    "PROBE limit: more than {limit} files, {} by the edit, at {key_note}",
+                    impact.affected.len(),
+                    key_note = format!(
+                        "globs {} loose {} outside {} unmade {} gap {} inputs {}",
+                        key.unproven_globs,
+                        key.loose.len(),
+                        key.outside.is_some(),
+                        key.unmade.len(),
+                        self.inventory.gap(id).is_some(),
+                        lazy.all_inputs(key)
+                    )
+                );
                 return None;
             }
         }
@@ -201,8 +274,10 @@ impl WorktreeEngine {
                 Ok(true)
             )
         {
+            eprintln!("PROBE installs or shared inputs do not stand");
             return None;
         }
+        eprintln!("PROBE narrow {} files", files.len());
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_unstable_by(|a, b| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
         Some(files)
@@ -351,6 +426,7 @@ impl WorktreeEngine {
                 || self.ledger.head() != Some(pass.pass.revision().head())
                 || pass.force_withdrawal)
         {
+            eprintln!("PROBE forced: quiet, moved {moved} hinted {hinted}");
             pass.force_withdrawal = true;
             self.state = State::Dirty;
         }
@@ -408,6 +484,16 @@ impl WorktreeEngine {
     // so only a complete JS inventory is eligible for this shortcut.
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
+        eprintln!(
+            "PROBE look state {:?} number {:?} touched {} index fresh {:?} settings moved {} names refused {:?} forced {}",
+            self.state,
+            check.pass.revision().number(),
+            check.pass.revision().touched().len(),
+            self.inventory.index.as_ref().map(|i| i.fresh(&self.ledger)),
+            self.settings_moved(),
+            self.why_not_names(),
+            check.force_withdrawal
+        );
         if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
             && self.can_name_readers()
             && self
@@ -419,6 +505,7 @@ impl WorktreeEngine {
             // `pending_withdrawal` compares the packages, later than here and
             // for each file.
             check.environment_confirmed = !self.settings_moved() && self.check_project_nodes();
+            eprintln!("PROBE look confirmed {}", check.environment_confirmed);
         }
         Ok(check)
     }
@@ -508,6 +595,12 @@ impl WorktreeEngine {
         };
         let appeared = self.absent_input_appeared(&pass)?;
         let force_withdrawal = pass.unseen().iter().any(unproven) || appeared;
+        if force_withdrawal {
+            eprintln!(
+                "PROBE forced: unseen unproven {} appeared {appeared}",
+                pass.unseen().iter().any(unproven)
+            );
+        }
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),
             first: first && !appeared,
