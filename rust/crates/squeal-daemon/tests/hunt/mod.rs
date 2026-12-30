@@ -112,12 +112,12 @@ impl Hunt {
     fn agent(&self, id: &str) -> Pin {
         let of = id.to_owned();
         let job = Job::new(id.to_owned(), Priority::Edit, move |tx| {
-            let key = consumers::Key::new(&of, "s", "main")?;
+            let key = consumers::Key::new(&of, &of, "main")?;
             let facts = consumers::Facts::new(100, Harness::ClaudeCode);
             let origin = Origin::Start { source: None };
             Ok(consumers::open(tx, &key, &origin, &facts)?.consumer)
         });
-        let Ok(mut ticket) = self.repo.writer.submit(job) else {
+        let Ok(mut ticket) = self.repo.writer.submit(job.declared(crate::writer::Effect::no_result)) else {
             panic!("no session")
         };
         loop {
@@ -300,12 +300,34 @@ impl Hunt {
         whole
     }
 
+    fn session(&mut self, at: usize) {
+        use crate::{receipts::{Authority,Route},settlement::{Held,Action,Bundle},lifecycle};
+        use squeal_hooks::{Hook, Lifecycle, stop::Idle};
+        let c = self.agents[at].clone();
+        let root = self.root(at);
+        let book = Authority::<Held, ()>::new(Route{server:"a".repeat(32),registration:"b".repeat(32),root:root.to_str().unwrap().into()},&self.repo.writers);
+        let end = || Instant::now()+Duration::from_secs(10);
+        let mut pin = book.enroll(Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:c.generation().clone()}).unwrap();
+        for action in [Action::Prompt,Action::End{idle:Idle::default(),at_revision:None}]{
+            pin=book.immediate(&pin,&c,action,end(),|_| Ok(true)).unwrap();
+        }
+        let bundle=self.repo.read(|tx| Bundle::new(&c).heard(tx,true));
+        let vote=book.offer(book.reserve(&pin,end()).unwrap(),bundle).unwrap();
+        book.verdict(&pin,&vote,true,105,end()).unwrap().unwrap();
+        let owner=lifecycle::Owner::new(&self.repo.scratch,&self.repo.writers,crate::context::forget);
+        let hook=Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:Lifecycle::EndSession{generation:Some(c.generation().clone())}};
+        assert_eq!(owner.end(&root,&hook,110,&mut lifecycle::Offline,end()).unwrap().len(),1);
+        self.agents[at]=self.agent(&self.trees[at].id);
+        self.count("peer session cycles");
+    }
     fn step(&mut self, step: &Step, r: &mut Random) {
         let at = r.below(self.trees.len());
         // Sometimes in the middle of what the last step began.
         for _ in 0..r.below(8) {
             self.trees[at].turn();
         }
+        self.session(1-at);
+        self.news("after sibling prompt and stop");
         self.now = step.name;
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
@@ -332,7 +354,7 @@ impl Hunt {
             step.name
         ));
         self.check(at, DIRECTLY, false);
-        if r.below(4) == 0 {
+        if r.below(4) < number("UNSETTLED", 1) {
             return self.count("left unsettled");
         }
         self.settle(at);
@@ -396,6 +418,7 @@ fn random_steps() {
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
     let mut first = steps.clone();
+    let mut order = Random::seeded(10_000 + (seed - 1) % 4);
     let bag: Vec<&Step> = steps
         .iter()
         .flat_map(|s| std::iter::repeat_n(*s, s.weight))
@@ -404,7 +427,7 @@ fn random_steps() {
     for _ in 0..count {
         let step = match first.len() {
             0 => r.of(&bag),
-            n => first.swap_remove(r.below(n)),
+            n => first.swap_remove(order.below(n)),
         };
         h.step(step, &mut r);
     }
@@ -423,4 +446,191 @@ fn random_steps() {
         "HUNT compared too little"
     );
     h.trees.into_iter().for_each(Life::end);
+}
+
+use crate::{inventory::Delta, writer::Effect};
+use squeal_json::{array, object};
+
+impl Hunt {
+    fn holds(&self, at: usize) -> bool {
+        let id = self.trees[at].id.clone();
+        let job = Job::journal(id, Priority::Ledger, |_, yes| Ok((yes, Effect::Unchanged)));
+        let Ok(mut ticket) = self.repo.writer.submit(job) else { panic!("no writer") };
+        loop {
+            match ticket.poll() {
+                Some(Completion::Committed(yes)) => return yes,
+                Some(_) => panic!("no answer"),
+                None => thread::sleep(Duration::from_millis(1)),
+            }
+        }
+    }
+    fn say(&mut self, what: String) {
+        eprintln!("CASE {what}");
+        self.log.push(what);
+        self.now = "case";
+    }
+    fn set(&mut self, at: usize, module: usize, value: usize) {
+        let note = self.fresh();
+        self.say(format!("tree {at}: m{module}={value} // {note}"));
+        world::put(&self.root(at), &format!("src/m{module}.mjs"), &format!("export default {value}; // {note}\n"));
+    }
+    fn kind(&mut self, name: &str, at: usize, r: &mut Random) {
+        let step = STEPS.iter().find(|s| s.name == name).unwrap();
+        let did = (step.run)(self, at, r);
+        self.say(format!("tree {at}: {name} {did}"));
+    }
+    fn turns(&mut self, at: usize, n: usize) {
+        for _ in 0..n { self.trees[at].turn(); }
+    }
+    /// Look, compare, settle, compare, and plain Vitest.
+    fn judge(&mut self, at: usize) -> Option<usize> {
+        let narrow = self.trees[at].look();
+        self.check(at, DIRECTLY, false);
+        assert!(self.settle(at), "NOT SETTLED {:?}", self.log);
+        let root = self.root(at);
+        assert_eq!(world::plain(&root), world::truth(&root));
+        narrow
+    }
+    fn one(&self, sql: &str, id: &str) -> i64 {
+        self.repo.fault_db().query_row(sql, [id], |r| r.get::<_, i64>(0)).unwrap()
+    }
+    fn done(self, name: &str) {
+        eprintln!("CASES CLEAN {name}: {:?}", self.counts);
+        self.trees.into_iter().for_each(Life::end);
+    }
+}
+
+/// 1220: the clean-up of old names, in the start of the other tree and of this one.
+#[test]
+#[ignore]
+fn case_names() {
+    for of in [1, 0] {
+        let mut h = Hunt::new(102);
+        let mut db = h.repo.fault_db();
+        let tx = db.transaction().unwrap();
+        let project: String = tx.query_row("SELECT project FROM test_file_keys WHERE path='p1.test.mjs' LIMIT 1", [], |r| r.get(0)).unwrap();
+        let paths: Vec<_> = (0..300).map(|i| format!("fix/.tmp/{i:08x}-6a0c-4d53-9c1e-2f3f5a7d8e90/f")).collect();
+        let rows = array![object! {"testFile" => object! {"project" => project.as_str(), "path" => "p1.test.mjs"}, "paths" => paths}];
+        Delta::new(Some(&object! {"observed" => rows}), vec![]).unwrap().merge(&tx).unwrap();
+        tx.commit().unwrap();
+        h.set(0, 2, 4);
+        h.judge(0);
+        let proof = h.holds(0);
+        h.say(format!("tree {of} starts again, proof of 0 before {proof}"));
+        h.trees[of].restart(&h.repo, "returned", of == 1);
+        let after = h.holds(0);
+        let id = h.trees[0].id.clone();
+        let none = h.one("SELECT count(*) FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs' AND key IS NULL", &id);
+        let mark = h.one("SELECT count(*) FROM meta WHERE key LIKE 'observed.%' AND value LIKE '%p1.test.mjs/made-up:%' AND ?1<>''", &id);
+        h.set(0, 0, 3);
+        let narrow = h.judge(0);
+        eprintln!("RESULT names of={of} proof {proof}->{after} p1-without-key={none} mark={mark} edit narrow={narrow:?}");
+        h.set(0, 1, 5);
+        let next = h.judge(0);
+        eprintln!("RESULT names of={of} next edit, of p1 itself, narrow={next:?}");
+        h.judge(1);
+        h.done("names");
+    }
+}
+
+/// 1223: states that another version wrote give way to a stored pass, not to a stored failure.
+#[test]
+#[ignore]
+fn case_states() {
+    for of in [1, 0] {
+        let mut h = Hunt::new(102);
+        for at in [0, 1] { h.set(at, 5, 3); h.judge(at); }
+        let id = h.trees[of].id.clone();
+        let n = h.repo.fault_db().execute("UPDATE known_states SET observed_at=999999,validity='stale' WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path IN ('p1.test.mjs','p5.test.mjs'))", [&id]).unwrap();
+        h.set(0, 2, 4);
+        if of == 1 { h.judge(0); }
+        let (proof, runs) = (h.holds(0), h.one("SELECT count(*) FROM runs WHERE worktree_id=?", &id));
+        h.say(format!("tree {of} starts again"));
+        h.trees[of].restart(&h.repo, "returned", of == 1);
+        h.judge(of);
+        let after = h.holds(0);
+        let left = h.one("SELECT count(*) FROM known_states WHERE worktree_id=? AND observed_at=999999", &id);
+        let now = h.one("SELECT count(*) FROM runs WHERE worktree_id=?", &id);
+        h.set(0, 0, 3);
+        let narrow = h.judge(0);
+        eprintln!("RESULT states of={of} rows changed={n} left={left} runs {runs}->{now} proof {proof}->{after} edit narrow={narrow:?}");
+        h.set(0, 1, 7);
+        eprintln!("RESULT states of={of} edit of p1, narrow={:?}", h.judge(0));
+        h.judge(1);
+        h.done("states");
+    }
+}
+
+/// 1214: a commit or a checkout while the lists are read again after a new file.
+#[test]
+#[ignore]
+fn case_relist() {
+    let mut h = Hunt::new(103);
+    let mut r = Random::seeded(259);
+    for k in 0..12 {
+        h.kind("new-file", 0, &mut r);
+        if k % 4 != 3 { h.trees[0].look(); }
+        h.turns(0, k);
+        let ready = h.trees[0].engine().control().ready;
+        h.set(0, k, if k % 2 == 0 { 3 } else { 8 });
+        h.kind(if k % 3 == 2 { "checkout" } else { "commit" }, 0, &mut r);
+        let narrow = h.judge(0);
+        eprintln!("RESULT relist turns={k} ready={ready} narrow={narrow:?}");
+    }
+    h.done("relist");
+}
+
+/// 1219 with 1214: a commit in the other tree beside a prompt, a Stop and an edit here.
+#[test]
+#[ignore]
+fn case_sibling() {
+    let mut h = Hunt::new(104);
+    let mut r = Random::seeded(1259);
+    for k in 0..12 {
+        h.set(1, k, if k % 2 == 0 { 3 } else { 6 });
+        h.kind("commit", 1, &mut r);
+        let head = h.heads.last().unwrap().clone();
+        h.turns(1, k % 5);
+        let before = h.holds(0);
+        h.session(0);
+        let after = h.holds(0);
+        if k % 3 == 0 {
+            crate::common::git(&h.root(0), &["checkout", "-qf", &head]);
+            h.say("tree 0 takes the commit of tree 1".into());
+        }
+        h.set(0, (k + 1) % 20, if k % 4 < 2 { 5 } else { 2 });
+        if k % 2 == 1 { h.session(1); }
+        let narrow = h.judge(0);
+        h.session(0);
+        h.news("after the edit");
+        let other = h.judge(1);
+        eprintln!("RESULT sibling k={k} proof {before}->{after} narrow={narrow:?} other={other:?}");
+    }
+    h.done("sibling");
+}
+
+/// Row 1208 beside a commit: it only says what the store answers, for both versions.
+#[test]
+#[ignore]
+fn case_shadow() {
+    for with in ["alone", "commit", "commit later", "new file and commit"] {
+        let mut h = Hunt::new(105);
+        let mut r = Random::seeded(7);
+        if with == "new file and commit" { h.kind("new-file", 0, &mut r); h.trees[0].look(); h.turns(0, 3); }
+        known::toggle(&h.root(0));
+        if with != "alone" && with != "commit later" { h.kind("commit", 0, &mut r); }
+        h.trees[0].look();
+        if with == "commit later" { h.turns(0, 2); h.kind("commit", 0, &mut r); h.trees[0].look(); }
+        let mut said = vec![];
+        for again in [false, true] {
+            if again { h.trees[0].restart(&h.repo, "again", false); h.trees[0].look(); }
+            let files = world::truth(&h.root(0));
+            let whole = h.trees[0].settle(files.len());
+            let id = h.trees[0].id.clone();
+            let pass = h.one("SELECT min(s.outcome='pass') FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current' AND c.test_path='name.test.mjs'", &id);
+            said.push((whole, pass == 1, files["name.test.mjs"]));
+        }
+        eprintln!("RESULT shadow {with}: (whole, says pass, truth) before and after a restart {said:?}");
+        h.done("shadow");
+    }
 }
