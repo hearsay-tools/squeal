@@ -142,6 +142,9 @@ impl LintProvider for OxlintProvider {
         }
         Ok(self.report(&ready, results, run.held))
     }
+    fn starts_anew(&self) -> Option<Duration> {
+        Some(self.options.guard)
+    }
     fn close(&mut self) {
         self.ready = None;
         self.cache.store = None;
