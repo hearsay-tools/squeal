@@ -101,7 +101,8 @@ drops its registration buffers after use. This is not memory zeroization.
   escaping. Add `promote_ms` (1 to 120,000) to the **engine** clock for
   `engine.request(&files, until)`, not to an epoch timestamp.
   `Unregister { root, registration }` retires only that root. `Stats` requests clone-wide
-  telemetry. `Shutdown` is clone-wide, and so is `Abandon`, which ends only an
+  telemetry. `Differs(settings)` shares its tag and answers the name of what
+  keeps this caller out of the root's engine or History, or null (032-1232). `Shutdown` is clone-wide, and so is `Abandon`, which ends only an
   owner that is still `Starting`.
 * 69: `replace: None` (wire null) creates or joins identical settings.
   An explicit replacement requires the expected registration id. All

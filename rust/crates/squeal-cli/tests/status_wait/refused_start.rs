@@ -20,7 +20,8 @@ const ONCE: [(&str, Instead); 5] = [
 /// What a session start prints, and why it printed nothing.
 fn start(r: &Repo, relay: &Relay, at: &Path, session: &str) -> (String, String) {
     let payload = object! {
-        "cwd"=>at.to_str().unwrap(), "session_id"=>session,
+        "cwd"=>at.to_str().unwrap(),
+        "session_id"=>session,
         "hook_event_name"=>"SessionStart", "source"=>"startup"
     };
     let mut child = r

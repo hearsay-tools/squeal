@@ -65,6 +65,7 @@ impl Handler for Service {
             }
             Request::Unregister { .. } => Err(Refusal::NotRegistered),
             Request::Locate(_) => Ok(object! {"located"=>true}),
+            Request::Differs(_) => Ok(object! {"differs"=>"KEY"}),
             Request::Resume { .. } => Err(Refusal::Full),
             Request::Stats => Ok(object! {"writer"=>object!{"commits"=>5}}),
             Request::Hook { .. }
@@ -191,6 +192,10 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             1
         );
         assert_eq!(ask(Request::Stats).unwrap()["writer"]["commits"], 5);
+        assert_eq!(
+            ask(Request::Differs(settings_for("/peer"))).unwrap()["differs"],
+            "KEY"
+        );
         assert_eq!(
             ask(Request::Locate("/peer".into())).unwrap()["located"],
             squeal_json::Value::Bool(true)

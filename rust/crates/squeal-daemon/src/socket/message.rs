@@ -304,6 +304,7 @@ impl Request {
             ),
             Self::Stats => (STATS, Value::Null),
             Self::Locate(root) => (STATS, array![utf8(root)?]),
+            Self::Differs(settings) => (STATS, settings.params(Value::Null)?),
             Self::Shutdown => (SHUTDOWN, Value::Null),
             Self::Abandon => (ABANDON, Value::Null),
         };
@@ -339,7 +340,7 @@ impl Request {
             (ABANDON, Value::Null) => Self::Abandon,
             _ => match (tag, args(params)?) {
                 (STATS, [root]) => Self::Locate(path(root)?),
-                (RESUME | REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
+                (STATS | RESUME | REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
                     settings::request(tag, fields, private)?
                 }
                 (STATUS | FILES, [root, reg]) => Self::Status {
