@@ -21,8 +21,27 @@ mod review_c {
         assert_eq!(saves.len(), 1, "saved {name}: {saves:?}");
         assert_eq!(fs::read(saves[0].path()).unwrap(), before);
     }
+    struct RuntimeEnv(Option<std::ffi::OsString>);
+    impl RuntimeEnv {
+        fn align(path: &Path) -> Self {
+            let previous=std::env::var_os("XDG_RUNTIME_DIR");
+            // Disposable probe process, tests serialized. The recovery API
+            // reopens Scratch with the process runtime, not the helper override.
+            unsafe { std::env::set_var("XDG_RUNTIME_DIR",path); }
+            Self(previous)
+        }
+    }
+    impl Drop for RuntimeEnv {
+        fn drop(&mut self) {
+            unsafe { match &self.0 {
+                Some(value)=>std::env::set_var("XDG_RUNTIME_DIR",value),
+                None=>std::env::remove_var("XDG_RUNTIME_DIR"),
+            } }
+        }
+    }
     fn recovery(name: &str) {
         let (held, trees) = prior();
+        let _runtime=RuntimeEnv::align(&held.runtime);
         let before = vec![42; 500];
         fs::write(held.root.join(format!(".git/squeal/{name}.sqlite")), &before).unwrap();
         let held = held.held(Some(true));
@@ -81,7 +100,7 @@ mod review_c {
             .env("CLAUDE_CODE_SESSION_ATTENDED","1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(to_string(&payload).as_bytes()).unwrap();
         let out=child.wait_with_output().unwrap();eprintln!("old client: {out:?}");
-        let text=String::from_utf8_lossy(&out.stdout);assert!(out.status.success());assert!(!text.contains("current pass") && !text.contains("registered at revision"));
+        let text=String::from_utf8_lossy(&out.stdout);assert!(out.status.success());assert!(!text.contains("current pass") && text.contains("still starting") && text.contains("no results yet"));
         fs::write(trees[0].join("x.test.mjs"),FAILING).unwrap();held.release();ready(&held);
         expect_once(&held,&trees[0],Form::Interactive);
     }

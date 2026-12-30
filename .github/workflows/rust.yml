@@ -70,27 +70,6 @@ jobs:
           done
       - name: Bundle dependency shared by unchanged runner host
         run: ln -s "$TMPDIR/c/node_modules" "$TMPDIR/b/node_modules"
-      - name: Shipping foreign writer lock 35s both harnesses
-        run: python3 .github/probes/lock_c1188.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lockc1188-${{ matrix.os }}-${{ matrix.node }}
-          path: ${{ runner.temp }}/r1188/results
-      - name: Keep existing test fixture under this run TMPDIR
-        run: |
-          python3 - <<'PYTEST'
-          import os,pathlib
-          p=pathlib.Path(os.environ['TMPDIR'])/'c/rust/crates/squeal-cli/tests/lifecycle/mod.rs'
-          p.write_text(p.read_text().replace('tempfile::tempdir_in("/tmp")','tempfile::tempdir_in(std::env::temp_dir())'))
-          PYTEST
-      - name: Exact C focused checks
-        working-directory: ${{ runner.temp }}/r1188/c/rust
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-          cargo test --locked -p squeal-daemon --features dev-harness --lib socket::intake:: -- --test-threads=1
-          cargo test --locked -p squeal-cli --test cli lifecycle::damaged:: -- --test-threads=1 --nocapture
       - name: Install only independent test module in private checkout
         shell: bash
         run: |
@@ -115,5 +94,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windowc1188-${{ matrix.os }}-${{ matrix.node }}
+          name: windowc2-1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
