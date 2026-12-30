@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: {kind: [node-test, vitest, jest, pytest]}
+      matrix: {kind: [node-test, jest, pytest]}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}

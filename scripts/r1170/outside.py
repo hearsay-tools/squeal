@@ -24,11 +24,13 @@ def project(w, name):
         if not os.path.isdir(f'{RT}/venv'): w.sh('python3', '-m', 'venv', f'{RT}/venv'); w.sh(f'{RT}/venv/bin/pip', 'install', '-q', 'pytest==8.4.2')
         os.symlink(f'{RT}/venv', p + '/.venv')
     w.put('.gitignore', 'node_modules\n.venv\n__pycache__\n'); w.put('squeal.config.json', json.dumps({**CONFIG, 'baseline': {'onStart': 'lookup-then-run-missing'}, 'coverage': {'enabled': False}}))
-    w.put('a.mjs', 'export const a = 1;\n'); w.put('a.cjs', 'exports.a = 1;\n'); w.put('jest.config.cjs', 'module.exports={testEnvironment:"node"};\n'); w.put('vitest.config.mjs', 'export default {test:{include:["*.test.mjs"]}};\n'); w.put(TEST, TEXT)
+    w.put('a.mjs', 'export const a = 1;\n'); w.put('a.cjs', 'exports.a = 1;\n'); w.put(TEST, TEXT)
+    if KIND == 'jest': w.put('jest.config.cjs', 'module.exports={testEnvironment:"node"};\n')
+    if KIND == 'vitest': w.put('vitest.config.mjs', 'export default {test:{include:["*.test.mjs"]}};\n')
     w.sh('git', 'add', '.'); w.sh('git', 'commit', '-qm', 'fixture')
 def ask(w, what, options, *cmd):
     env = {'NODE_OPTIONS': options} if options else {}
-    t = time.time(); r = w.sh('squeal', *(cmd or ('status', '--wait', '25000', TEST)), env=env, check=False)
+    t = time.time(); r = w.sh('squeal', *(cmd or ('status', '--wait', '12000', TEST)), env=env, check=False)
     last = [l for l in r.stdout.strip().splitlines() if l.strip()]
     say(f'   {what}: rc={r.returncode} in {time.time()-t:.1f}s |', ' / '.join(last[:4])[:420]); return r
 def logs(w):
