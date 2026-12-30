@@ -53,6 +53,9 @@ enum Kind {
     /// `again`: the part of it that a later run can ask for, for all that the
     /// report says.
     Below { again: Option<PathBuf> },
+    /// Of a run elsewhere: it holds a random part that this run made up, so nobody
+    /// but the run can have made it there (032-1220). `again` as above.
+    Random { again: Option<PathBuf> },
     /// A load looked for it, and it was not there (032-886). `again` as above.
     Missed { again: Option<PathBuf> },
 }
@@ -146,19 +149,25 @@ impl Listing {
             let (loads, root) = project(&file);
             let verified: HashSet<_> = strings(row, "verifiedScratch").collect();
             let unlisted: HashSet<_> = strings(row, "unlisted").collect();
+            // No later run asks for a name that holds a random part of this one,
+            // and nobody else can have made it.
+            let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             for p in strings(row, "rewritten") {
                 if seen.insert(p) {
-                    let kind = Kind::Rewritten {
-                        unlisted: unlisted.contains(p),
-                        verified: local && !loads && verified.contains(p),
+                    let fixed = fixed(p, &random);
+                    let kind = match launch.there {
+                        Some(_) if fixed != Some(Path::new(p)) => Kind::Random {
+                            again: fixed.filter(|_| !loads).map(Path::to_owned),
+                        },
+                        _ => Kind::Rewritten {
+                            unlisted: unlisted.contains(p),
+                            verified: local && !loads && verified.contains(p),
+                        },
                     };
                     claims.push((file.clone(), p, kind));
                 }
             }
             let written: HashSet<_> = strings(row, "written").map(Path::new).collect();
-            // No later run asks for a name that holds a random part of this one,
-            // and nobody else can have made it.
-            let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             let absent: HashSet<_> = strings(row, "absent").collect();
             if !absent.is_empty() {
                 let names = strings(row, "paths").filter(|p| !absent.contains(p));
@@ -189,7 +198,11 @@ impl Listing {
                 if own && seen.insert(p) {
                     let again = fixed.filter(|_| !loads && !there.contains(p));
                     let again = again.map(Path::to_owned);
-                    claims.push((file.clone(), p, Kind::Below { again }));
+                    let kind = match launch.there {
+                        Some(_) if fixed != Some(Path::new(p)) => Kind::Random { again },
+                        _ => Kind::Below { again },
+                    };
+                    claims.push((file.clone(), p, kind));
                 }
             }
         }
@@ -199,8 +212,10 @@ impl Listing {
                 *writers.entry(fold(Path::new(p))).or_insert(0) += 1;
             }
         }
+        // Of a run elsewhere nothing here says what stood there. A name that nobody
+        // else can have needs no such proof (032-1220).
         if launch.there.is_some() {
-            claims.retain(|(_, _, kind)| matches!(kind, Kind::Missed { .. }));
+            claims.retain(|(_, _, kind)| matches!(kind, Kind::Missed { .. } | Kind::Random { .. }));
             asked.clear();
         }
         if claims.is_empty() && asked.is_empty() {
@@ -244,7 +259,7 @@ impl Listing {
             if top.is_none() && !verified {
                 continue;
             }
-            if verified || matches!(kind, Kind::Below { .. }) {
+            if verified || matches!(kind, Kind::Below { .. } | Kind::Random { .. }) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
@@ -275,7 +290,7 @@ impl Listing {
             let missed = matches!(kind, Kind::Missed { .. });
             let (ask, again) = match kind {
                 Kind::Rewritten { .. } => (false, None),
-                Kind::Below { again } => (true, again),
+                Kind::Below { again } | Kind::Random { again } => (true, again),
                 Kind::Missed { again } => (false, again),
             };
             let ignored = ignored.contains(p.as_bytes());
