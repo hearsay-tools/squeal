@@ -286,6 +286,12 @@ pub(super) fn named(
     if reason != Some("paused") && !left.text.is_empty() {
         line += &format!("; {}", left.text);
     }
+    if let Some(at) = a.as_of {
+        line += &format!(
+            "; results are as of {:.1} s, the last look that finished",
+            at.as_secs_f64()
+        );
+    }
     line += &if !sel.unseen.is_empty() {
         format!(". Selected files on record at revision {rev}: {result}")
     } else if unlisted || yes(&a.status["testFilesListed"]) {
