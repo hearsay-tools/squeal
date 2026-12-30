@@ -65,7 +65,7 @@ fn a_config_that_was_written_during_the_call_and_is_as_before_leaves_no_answer()
 
 /// `../asking` runs when the tool is asked for the config (`config`) or for the
 /// files (`debug`), before anything is keyed. `CONFIG` extends `base.json`.
-fn asking(kind: &str) -> Tree {
+pub(super) fn asking(kind: &str) -> Tree {
     let does = if kind == "config" { "echo" } else { "printf" };
     let hook = format!("{kind}) [ ! -f ../asking ] || . ../asking; {does}");
     let tool = TOOL.replace(&format!("{kind}) {does}"), &hook);
@@ -77,7 +77,7 @@ fn asking(kind: &str) -> Tree {
     put(&t, "base.json", 0);
     t
 }
-fn put(t: &Tree, name: &str, n: i64) {
+pub(super) fn put(t: &Tree, name: &str, n: i64) {
     let extends = if name == CONFIG {
         r#""extends":["./base.json"],"#
     } else {
@@ -118,28 +118,6 @@ fn a_config_that_was_written_before_the_keying_and_is_as_before_is_keyed_later()
                 assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{what}");
             }
         }
-    }
-}
-
-/// The other config was never keyed, and the old answers hold for the old one.
-#[test]
-fn answers_that_waited_for_another_config_are_there_again_with_the_old_one() {
-    for name in [CONFIG, "base.json"] {
-        let mut t = asking("config");
-        let asking = t.dir.path().join("asking");
-        t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
-        put(&t, name, 2);
-        fs::write(&asking, &there_and_back(name)[1]).unwrap();
-        let report = t.pass.run(&t.revision(2, &[name]), &every()).unwrap();
-        assert!(report.untaken, "{name}");
-        assert_eq!(outcomes(&t.db, LintOutcome::Pending), names(), "{name}");
-        fs::remove_file(asking).unwrap();
-        put(&t, name, 0);
-        let report = t.pass.run(&t.revision(3, &[name]), &every()).unwrap();
-        assert_eq!((report.linted, report.hits), (0, 20), "{name}");
-        assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{name}");
-        let told = t.db.lock().unwrap().after("w", 0).unwrap();
-        assert!(told.is_empty(), "{name}: {told:?}");
     }
 }
 

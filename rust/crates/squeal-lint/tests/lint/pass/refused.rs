@@ -2,7 +2,7 @@
 //! nothing. What the next pass looks at, and what the agent is told then: the
 //! same as if the refused pass had never been.
 use super::groups::Chance;
-use super::meanwhile::{names, outcomes, sees, there_and_back};
+use super::meanwhile::{asking, names, outcomes, put, sees, there_and_back};
 use super::starts::{CONFIG, TOOL, Tree, every};
 use super::*;
 
@@ -291,6 +291,45 @@ fn a_refused_call_changes_no_news_of_a_group_that_waits_for_a_pause() {
 #[test]
 fn a_refused_call_changes_no_news_of_a_group_that_waits_for_a_commit() {
     Case::all(LintMoment::Commit, false);
+}
+
+/// The other config was never keyed, and the old answers hold for the old one.
+/// No pause and no commit is needed to see them again.
+#[test]
+fn answers_that_waited_for_another_config_are_there_again_with_the_old_one() {
+    for moment in [LintMoment::Edit, LintMoment::Pause, LintMoment::Commit] {
+        let lint = policy_of(moment);
+        for (name, anew) in [(CONFIG, false), ("base.json", false), ("base.json", true)] {
+            let what = format!("{moment:?} {name} {anew}");
+            let mut t = asking("config");
+            let asking = t.dir.path().join("asking");
+            let mut source = t.revision(1, &[CONFIG]);
+            release_all(&t, &mut source, moment);
+            t.pass.run(&source, &lint).unwrap();
+            assert_eq!(outcomes(&t.db, LintOutcome::Pass), names(), "{what}");
+            // The commits are over: no release of them is left.
+            t.pass.run(&source, &lint).unwrap();
+            put(&t, name, 2);
+            fs::write(&asking, &there_and_back(name)[1]).unwrap();
+            let mut source = t.revision(2, &[name]);
+            source.pause_in = 200;
+            let report = t.pass.run(&source, &lint).unwrap();
+            assert!(report.untaken, "{what}");
+            assert_eq!(outcomes(&t.db, LintOutcome::Pending), names(), "{what}");
+            fs::remove_file(asking).unwrap();
+            put(&t, name, 0);
+            if anew {
+                restart(&mut t);
+            }
+            let mut source = t.revision(3, &[name]);
+            source.pause_in = 200;
+            let report = t.pass.run(&source, &lint).unwrap();
+            assert_eq!((report.linted, report.hits), (0, 20), "{what}");
+            assert_eq!(outcomes(&t.db, LintOutcome::Pass), names(), "{what}");
+            let told = t.db.lock().unwrap().after("w", 0).unwrap();
+            assert!(told.is_empty(), "{what}: {told:?}");
+        }
+    }
 }
 
 /// The news of any row of edits, refusals and restarts add up to the findings
