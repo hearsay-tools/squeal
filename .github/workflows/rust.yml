@@ -66,28 +66,20 @@ jobs:
       - name: Build exact products
         shell: bash
         run: |
-          for label in a b base; do
+          for label in b base; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
-      - name: Base and stable lock controls
-        run: python3 -c "import sys,json;sys.path.insert(0,'.github/probes');from control1188 import *;rows=[cold((label,35,'claude-code',1,False,False)) for label in ['base','stable']];(O/'lock-controls.json').write_text(json.dumps(rows,indent=2));print(json.dumps(rows))"
+      - name: Exact candidate lint and typecheck
+        working-directory: ${{ runner.temp }}/r1188/b
+        shell: bash
+        run: |
+          pnpm run lint > "$TMPDIR/results/lint.log" 2>&1
+          pnpm run typecheck > "$TMPDIR/results/typecheck.log" 2>&1
+      - name: Reopen populated reset store in beta255 and stable
+        run: python3 .github/probes/rollback1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: controls1188-${{ matrix.os }}-${{ matrix.node }}
-          path: ${{ runner.temp }}/r1188/results
-      - name: Normal own long preparation, no artificial lock
-        run: python3 -c "import sys;sys.path.insert(0,'.github/probes');from owned1188 import case;case('a',0,'claude-code',count=1,ended=False,large=True);case('b',0,'claude-code',count=1,ended=False,large=True)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: owned1188-${{ matrix.os }}-${{ matrix.node }}
-          path: ${{ runner.temp }}/r1188/results
-      - name: Recover a large WAL before and after installer-style flush
-        run: python3 .github/probes/wal1188.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wal1188-${{ matrix.os }}-${{ matrix.node }}
+          name: rollback1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
