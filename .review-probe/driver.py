@@ -118,10 +118,16 @@ class Leg:
         return value
 
     def settle(self, root):
-        end = time.monotonic() + 70
+        end = time.monotonic() + 240
         last = None
+        waited = False
+        began = time.monotonic()
         while time.monotonic() < end:
-            last = self.status(root)
+            if not waited and time.monotonic()-began>40:
+                last = self.status(root, wait=True)
+                waited = True
+            else:
+                last = self.status(root)
             rows = last['selection'].get('testFiles', [])
             if len(rows) == len(TESTS) and all(f.get('state') == 'current' for f in rows):
                 return last
