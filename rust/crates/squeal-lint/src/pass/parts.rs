@@ -1,7 +1,8 @@
 //! D7 step 4. Feed changed program texts first, then edits, backlog, and stale files.
 use super::*;
 use crate::surface::LintWaitCause;
-const PART_FILES: usize = 16;
+use pace::{PART_FILES, Pace};
+use std::time::Instant;
 #[derive(Default)]
 struct Part {
     unavailable: Vec<(Id, &'static str)>,
@@ -39,6 +40,7 @@ impl Round<'_> {
         &mut self,
         p: &mut dyn LintProvider,
         keys: &mut Keys,
+        pace: &mut Pace,
         interrupted: &mut dyn FnMut() -> bool,
         admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<bool> {
@@ -79,13 +81,16 @@ impl Round<'_> {
                 self.cpu_wait(None)?;
             }
             let judged = part.len() <= PART_FILES;
+            // Only a first or config keying's files: an edit's wait for no more.
+            let anew = p.native().filter(|_| kind == 1);
+            let most = anew.map_or(PART_FILES, |_| pace.take(&queue[kind], self.paths));
             part.extend(
                 queue[kind]
                     .iter()
-                    .take(PART_FILES)
+                    .take(most)
                     .filter(|id| !self.session.feed.contains(id)),
             );
-            part.truncate(PART_FILES);
+            part.truncate(most);
             let mut retry = Set::new();
             if let Err(why) = keys.inputs(self, p, &part) {
                 if why.starts_with(source::INPUT_ERROR) {
@@ -95,7 +100,8 @@ impl Round<'_> {
                 self.unknown_part(&part, why)?;
             } else {
                 keys.key(self, &part);
-                let files = self.files(&part, keys)?;
+                let still = p.native().map(|_| self.still(&part));
+                let mut files = self.files(&part, keys)?;
                 if let Err(e) = self
                     .prove()
                     .and_then(|_| self.prove_configs(p, keys, &part))
@@ -105,7 +111,10 @@ impl Round<'_> {
                 }
                 let mut results = Default::default();
                 let mut observed = held::Observed::default();
+                let mut kept = HashSet::new();
+                let mut again = vec![];
                 if !files.call.is_empty() {
+                    let began = Instant::now();
                     let report = match p.lint(&files.call) {
                         Ok(report) => report,
                         Err(e) if e.off.starts_with(source::INPUT_ERROR) => {
@@ -117,6 +126,7 @@ impl Round<'_> {
                             break;
                         }
                     };
+                    let took = began.elapsed();
                     if let Err(e) = self
                         .prove_after(&report.environment)
                         .and_then(|_| self.prove_configs(p, keys, &part))
@@ -124,14 +134,25 @@ impl Round<'_> {
                         self.unavailable(p, e.off)?;
                         return Ok(false);
                     }
+                    kept = still.map(|s| s.kept(&self.o.root)).unwrap_or_default();
                     results = report.results;
                     observed = self.observe(keys, report.environment, &files.misses);
                     grew = observed.closure || observed.program;
                     if !observed.spoiled.is_empty() {
                         self.wake(1000);
                     }
+                    let none = |r| matches!(r, &LintFileResult::Unknown { .. });
+                    if let Some(limit) = anew {
+                        if files.call.len() > PART_FILES && results.values().all(none) {
+                            pace.failed(files.call.len());
+                            again = std::mem::take(&mut files.misses);
+                        } else {
+                            pace.answered(files.call.len(), took, limit);
+                        }
+                    }
                 }
-                retry = self.commit_part(keys, files, observed, results, judged)?;
+                retry = self.commit_part(keys, files, observed, results, &kept, judged)?;
+                retry.extend(again);
             }
             drop(permit);
             self.report.interrupted = interrupted();
@@ -151,6 +172,19 @@ impl Round<'_> {
             .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
         self.store.commit(batch)?;
         Ok(grew)
+    }
+    /// Before `files` and the proofs read the bytes that the call is keyed by.
+    fn still(&self, part: &[Id]) -> still::Still {
+        let snapshot = self.session.snapshot.as_ref().unwrap();
+        let configs = snapshot.declaration.config_files.iter();
+        let shared = configs.chain(&snapshot.environment.closure).cloned();
+        let files = part.iter().map(|&id| self.paths.name(id).to_owned());
+        still::Still::start(
+            &self.o.root,
+            self.session.loaded,
+            shared.collect(),
+            files.collect(),
+        )
     }
     fn files(&mut self, ids: &[Id], keys: &Keys) -> Result<Part> {
         let mut part = Part::default();
@@ -204,6 +238,7 @@ impl Round<'_> {
         part: Part,
         observed: held::Observed,
         mut results: std::collections::BTreeMap<String, LintFileResult>,
+        kept: &HashSet<String>,
         judged: bool,
     ) -> Result<Set> {
         let moved = |id| observed.closure || observed.program && keys.whole(id);
@@ -257,7 +292,9 @@ impl Round<'_> {
                 LintFileResult::Findings(f) => {
                     let result = self.result_of(id, keys, f);
                     self.judge(&mut changes, id, Some(&result), PassMode::Edit);
-                    changes.batch.put(result, self.source.now);
+                    // A whole-program rule reads files that `still` does not know.
+                    let holds = !keys.whole(id) && kept.contains(self.paths.name(id));
+                    changes.batch.put(result, self.source.now, holds);
                 }
             }
             writes.push(self.states[&id].clone());

@@ -9,6 +9,8 @@ pub(super) struct Session {
     pub open: bool,
     pub snapshot: Option<LintSnapshot>,
     pub installed: String,
+    /// `source.now` of the pass that loaded the provider and took `installed`.
+    pub loaded: i64,
     pub feed: Set,
     pub seeded: Set,
     pub read_by_lint: Set,
@@ -101,6 +103,7 @@ impl Round<'_> {
             p.open(self.o.format)?;
             let mut s = p.refresh(LintRefresh::None)?;
             self.session.installed = self.source.installed.clone();
+            self.session.loaded = self.source.now;
             self.seed(&s)?;
             self.extend(&mut s);
             s
@@ -157,6 +160,7 @@ impl Round<'_> {
                 self.session.stuck.clear();
                 self.session.read_by_lint.clear();
                 self.session.installed = self.source.installed.clone();
+                self.session.loaded = self.source.now;
             }
             self.extend(&mut s);
         }

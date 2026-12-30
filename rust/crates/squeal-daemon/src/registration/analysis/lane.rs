@@ -345,6 +345,24 @@ impl Backend {
             apply(tx)?;
             Ok((shared.generation.load(Ordering::Acquire) == active).then_some(()))
         });
+        self.submit(job)
+    }
+    /// Rows that hold for every revision, from a pass the next generation
+    /// superseded. A stopped or fenced lane writes nothing more.
+    pub fn keep(
+        &self,
+        apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) -> io::Result<()> {
+        if self.broken.load(Ordering::Acquire) || self.shared.slot.lock().unwrap().stopped {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.submit(Job::conditional(
+            self.id.clone(),
+            Priority::Edit,
+            move |tx| apply(tx).map(Some),
+        ))
+    }
+    fn submit(&self, job: Job<()>) -> io::Result<()> {
         match Request::new(job).wait(&self.writer) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
