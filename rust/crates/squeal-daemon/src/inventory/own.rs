@@ -6,6 +6,8 @@
 //! needs the writer in the row and its key, in the reader's own transaction.
 //! Losing it costs one more take. Holding what was rolled back would keep a
 //! changed list away, so that part goes with the connection.
+//! Only a conditional job that gives up is rolled back on a connection that
+//! stays (`writer::Job::conditional`), and a publication is never one.
 use super::{File, Inventory, TestFileRef, mirror::Walk};
 use crate::sql_budget::HOOKS_READ;
 use rusqlite::{Result, Transaction};
