@@ -120,6 +120,7 @@ fn a_tool_installed_later_lints_before_the_next_verdict() {
     // a manifest edit the next pass still sees; ESLint's clean result alone
     // is no verdict for it.
     link(&r, "oxlint", &oxlint);
+    r.put("node_modules/.package-lock.json", "{}");
     r.put("package.json", r#"{"devDependencies":{"oxlint":"*"}}"#);
     let found = r.cli(&WAIT, 1);
     assert!(
