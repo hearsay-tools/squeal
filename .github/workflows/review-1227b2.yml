@@ -1,0 +1,216 @@
+name: Review aliases 1227
+on:
+  push:
+    branches: ['probe/review-1227b2-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+jobs:
+  probe:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [candidate, base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.case == 'base' && '8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5' || 'dd36ba9738d088559401c6e0786ca43b17052d9f' }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run build
+          if [ "${{ matrix.case }}" = candidate ]; then pnpm run lint && pnpm run typecheck; fi
+          git diff --exit-code --stat
+      - working-directory: rust
+        env:
+          WHICH: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/target/tmp"
+          mkdir -p "$TMPDIR"
+          export SQUEAL_NODE=$(command -v node)
+          rustup toolchain install
+          cat >> crates/squeal-engine/tests/assembly/listing_edits.rs <<'RUST'
+
+          #[cfg(test)]
+          mod review_1227 {
+          use super::*;
+          use crate::discovery::{install,busy::now};
+          use std::{collections::BTreeMap,path::Path,os::unix::fs::symlink};
+          const TARGET:&str="a.test.ts";
+          const HOLD:&str="z.test.ts";
+          const GOOD:&str="export default 1;";
+          const BAD:&str="export default 2;";
+          const CONFIG:&str="export default {resolve:{tsconfigPaths:true},test:{cache:false,include:['*.test.ts'],maxWorkers:2}}";
+          fn alias_config(dest:&str)->String{ format!("export default {{resolve:{{alias:{{'~n':new URL('./{dest}.ts',import.meta.url).pathname}}}},test:{{cache:false,include:['*.test.ts'],maxWorkers:2}}}}") }
+          fn ts(dest:&str)->String { format!(r#"{{"compilerOptions":{{"paths":{{"~n":["./{dest}.ts"]}}}}}}"#) }
+          fn pkg(dest:&str)->String { format!(r##"{{"type":"module","imports":{{"#n":"./{dest}.ts"}}}}"##) }
+          fn git(t:&Scratch, args:&[&str]) { let o = Command::new("git").args(["-c","user.name=test","-c","user.email=test@example.com"]).args(args).current_dir(t.0.join("repo")).output().unwrap(); assert!(o.status.success(),"{o:?}"); }
+          type Map<T>=BTreeMap<String,T>;
+          fn plain(t:&Scratch)->Map<bool>{
+              let file=t.0.join("plain.json");
+              let o=Command::new(std::env::var_os("SQUEAL_NODE").unwrap()).args(["node_modules/vitest/vitest.mjs","run","--reporter=json"]).arg(format!("--outputFile={}",file.display())).current_dir(t.0.join("repo")).output().unwrap();
+              let s=fs::read_to_string(file).unwrap_or_else(|_|panic!("{o:?}"));let json=squeal_json::parse(&s).unwrap();
+              json["testResults"].as_array().unwrap().iter().map(|one|{let n=Path::new(one["name"].as_str().unwrap()).file_name().unwrap().to_str().unwrap().to_owned();(n,one["status"].as_str()==Some("passed"))}).collect()
+          }
+          #[derive(Default,Debug)]
+          struct Probe{walks:Map<Vec<String>>,ran:Vec<String>}
+          impl Probe {
+          fn until(&mut self, e:&mut WorktreeEngine, mut done:impl FnMut(&WorktreeEngine)->bool){
+              let start=Instant::now();loop{
+                  e.step(now(),1000+now() as i64).unwrap();
+                  if let Some((tok,w))=e.pending(){
+                      match w {
+                          Write::Inventory(i)=>{self.walks.clear();for f in e.inventory_files(){let k=i.get(e.ledger(),&f).unwrap();let mut p=k.closure_paths(e.ledger()).unwrap();p.sort();self.walks.insert(f.path,p);}},
+                          Write::Results(r)=>self.ran.extend(r.files.iter().filter(|f| f.decision==Decision::Accepted).map(|f|f.file.path.clone())),
+                          _=>()
+                      }
+                      e.ack(tok).unwrap();
+                  }
+                  assert!(e.control().problem.is_none()&&start.elapsed().as_secs()<30,"wait failed: {:?} {self:?}",e.status());
+                  if done(e){break} std::thread::sleep(Duration::from_millis(5));
+              }
+          }
+          fn rest(&mut self,e:&mut WorktreeEngine){self.until(e,|e|{let s=e.status(); s.ready && !s.running && s.files.len()==3 && s.files.iter().all(|f|f.current)});}
+          fn interrupt(&mut self,t:&Scratch,e:&mut WorktreeEngine,edit:impl FnOnce(),expect:bool){
+              let n=asked(t,HOLD);let count=asked(t,TARGET);let before=e.status().revision;
+              edit();e.reconcile();self.until(e,|e|e.status().revision>before);
+              self.until(e,|_|asked(t,HOLD)>n && (!expect||asked(t,TARGET)>count));
+              let start=Instant::now();self.until(e,|_|start.elapsed()>Duration::from_millis(180));
+              assert!(!e.status().ready,"not held");
+          }
+          }
+          fn keys(e:&WorktreeEngine)->Map<String>{e.status().files.into_iter().map(|f|(f.file.path,f.key)).collect()}
+          fn verdicts(e:&WorktreeEngine)->Map<bool>{e.status().files.into_iter().map(|f|{let k=f.known.unwrap();assert!(!k.states.is_empty() && f.current);(f.file.path,k.states.iter().all(|s|s.outcome==Outcome::Pass))}).collect()}
+          fn asked(t:&Scratch,p:&str)->usize{read(t,"questions").lines().filter(|s|s.starts_with("closure ")&&s.contains(p)).count()}
+          fn check(case:&str){
+              let t=Scratch::new(case);install(&t);
+              t.write("squeal.config.json",r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+              fs::create_dir(t.0.join("repo/src")).unwrap();t.write("src/old.mjs",GOOD);
+              let (find,spec,tail)=match case {
+                "path"=>("'path'","path/later",""),
+                "node_util"=>("'node:util'","node:util/later",""),
+                "colon"=>("/^app:/","app:later","/"),
+                "dot"=>("'.gen'",".gen/later",""),
+                "slash"=>("'/top'","/top/later",""),
+                "hash"=>("'#in'","#in/later",""),
+                "tilde"|"plugin"|"changed"|"two"=>("'~'","~/later",""),
+                "regexp"=>("/^app.(.+)$/","app:later","/$1"),
+                "escaped"=>(r"/^app\x3a(.+)$/","app:later","/$1"),
+                "query"=>(r"/^ui\?(.+)$/","ui?later","/$1"),
+                "bare_query"=>("'ui?local'","ui?local/later",""),
+                "node_regex"=>("/^node.(.+)$/","node:later","/$1"),
+                _=>panic!()
+              };
+              let cfg=format!(r#"const resolve={{alias:[{{find:{find},replacement:import.meta.dirname+'/src{tail}'}}]}};
+                  const test={{cache:false,include:['*.test.ts'],maxWorkers:2}};"#);
+              let exp=match case {
+                "changed"=>"export default {test}",
+                "plugin"=>"export default {plugins:[{name:'add-alias',config(){return {resolve}}}],test}",
+                "two"=>"export default {test:{...test,projects:[{resolve,test:{name:'one',include:['a.test.ts']}},{resolve:{alias:{'~':import.meta.dirname+'/other'}},test:{name:'two',include:['control.test.ts','z.test.ts']}}]}}",
+                _=>"export default {resolve,test}"
+              };
+              t.write("vitest.config.mjs",&format!("{cfg}{exp}"));
+              t.write(TARGET,&format!("import {{it,expect}} from 'vitest';const n=await import('{spec}').then(m=>m.default,()=>0);it('missing',()=>expect(n).toBe(0));"));
+              for p in [HOLD,"control.test.ts"]{ t.write(p,"import {it} from 'vitest';it('ok',()=>{});"); }
+              git(&t,&["add","-A"]);git(&t,&["commit","-qm","before"]);
+              std::thread::sleep(Duration::from_millis(150));
+              let mut r=reg(&t,99);
+              let bundle=squeal_json::Value::from(r.cli.to_str().unwrap());let prefix=squeal_json::Value::from(squeal_wire::MARKER);
+              r.cli=t.0.join("wrap.mjs");fs::write(&r.cli,format!("const bundle={bundle}, prefix={prefix};\n{HOST}")).unwrap();
+              fs::write(t.0.join("hold"),"").unwrap();
+              let mut hot=WorktreeEngine::start(r,Seed::default(),0).unwrap();let mut a=Probe::default();a.rest(&mut hot);
+              let first=keys(&hot);let start=verdicts(&hot);let before=hot.status().revision;
+              let pre=a.walks.clone();a.ran.clear(); fs::write(t.0.join("questions"),"").unwrap();
+              if case=="changed" {t.write("vitest.config.mjs",&format!("{cfg}export default {{resolve,test}}"));}
+              t.write("src/later.mjs",BAD);std::thread::sleep(Duration::from_millis(120));
+              hot.reconcile();a.until(&mut hot,|e|e.status().revision>before);a.rest(&mut hot);
+              let reads=asked(&t,TARGET); let here=keys(&hot);let v=verdicts(&hot);hot.shutdown().unwrap();
+              let mut cold=WorktreeEngine::start(reg(&t,99),Seed::default(),0).unwrap();let mut b=Probe::default();b.rest(&mut cold);
+              let fresh=keys(&cold);let cv=verdicts(&cold);cold.shutdown().unwrap();let truth=plain(&t);
+              let same=here==fresh;let paths=a.walks==b.walks;let reran=a.ran.iter().any(|f|f==TARGET);
+              eprintln!("REVIEW {case} reads={reads} keys={same} paths={paths} reran={reran} before={} hot={} cold={} plain={} ran={:?}",start[TARGET],v[TARGET],cv[TARGET],truth[TARGET],a.ran);
+              if !same||!paths||!reran||truth!=v||first[TARGET]==fresh[TARGET]{eprintln!("DIFF {case} pre={:?} first={} hot={} cold={} {a:?} {b:?} wire={}",pre[TARGET],first[TARGET],here[TARGET],fresh[TARGET],read(&t,"questions"));}
+              assert!(start[TARGET],"baseline {case}");assert!(!truth[TARGET],"plain fixture {case}");assert_eq!(truth,cv,"cold control");
+              assert!(same&&paths&&reran&&truth==v,"REVIEW MISMATCH {case}");
+          }
+          macro_rules! cases {($($case:ident),*)=>{$(#[test] fn $case(){check(stringify!($case));})*};}
+          cases!(path,node_util,colon,dot,slash,hash,tilde,plugin,changed,two,regexp,escaped,query,bare_query,node_regex);
+          }
+          RUST
+          cargo test --locked -p squeal-engine --test assembly listing_edits::review_1227:: -- --test-threads=2 --nocapture
+      - if: matrix.case == 'candidate'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) TMPDIR="$PWD/target/tmp"
+          sed -i 's/quiet || !a.untold/quiet || true/' crates/squeal-engine/src/assembly/shared_walks/came.rs
+          if cargo test --locked -p squeal-engine --test assembly listing_edits::review_1227::colon -- --exact --nocapture; then exit 1; fi
+  stable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          export TMPDIR="$RUNNER_TEMP/scratch" cli="$PWD/plugins/claude-code/dist/cli/squeal.mjs" vitest="$PWD/node_modules/vitest"
+          mkdir -p "$TMPDIR"
+          node "$cli" --version
+          check() (
+            case="$1" find="$2" spec="$3" tail="$4"
+            dir="$TMPDIR/$case"
+            mkdir -p "$dir/repo/src" "$dir/repo/node_modules" "$dir/home" "$dir/run"
+            cd "$dir/repo"
+            export HOME="$dir/home" XDG_RUNTIME_DIR="$dir/run"
+            git init -q
+            ln -s "$vitest" node_modules/vitest
+            echo 'node_modules/' > .gitignore
+            echo '{"type":"module"}' > package.json
+            echo '{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}' > squeal.config.json
+            echo "export default {resolve:{alias:[{find:$find,replacement:import.meta.dirname+'/src$tail'}]},test:{cache:false,include:['*.test.ts'],maxWorkers:2}}" > vitest.config.mjs
+            echo 'export default 1;' > src/old.mjs
+            echo "import {it,expect} from 'vitest';const n=await import('$spec').then(m=>m.default,()=>0);it('missing',()=>expect(n).toBe(0));" > a.test.ts
+            for name in z control; do echo "import {it} from 'vitest';it('ok',()=>{});" > "$name.test.ts"; done
+            git add -A && git -c user.name=test -c user.email=test@example.com commit -qm before
+            node "$cli" start
+            trap 'node "$cli" stop' EXIT
+            status() { node "$cli" status --json --wait 20000 a.test.ts > "../$1.json" || true; echo "STABLE $case $1 $(jq -c '[.revision,.selection]' "../$1.json")"; }
+            status before
+            echo 'export default 2;' > src/later.mjs
+            sleep 1
+            status after
+          )
+          check bare_query "'ui?local'" 'ui?local/later' ''
+          check query '/^ui\?(.+)$/' 'ui?later' '/$1'
+          check regexp '/^app.(.+)$/' 'app:later' '/$1'
+          check escaped '/^app\x3a(.+)$/' 'app:later' '/$1'
+          check node_regex '/^node.(.+)$/' 'node:later' '/$1'
