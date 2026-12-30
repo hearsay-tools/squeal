@@ -141,7 +141,14 @@ impl Worker<'_> {
                     .as_ref()
                     .map(|_| crate::inventory::replay::digest(&tx))
                     .transpose()?;
-                let value = (job.apply)(&tx, verified, &mut effect)?;
+                // Only the immutable chain *before* this job. Never expose a
+                // pinned epoch or a cache of the transaction's current rows.
+                let history = epoch
+                    .as_ref()
+                    .filter(|_| version.is_some())
+                    .map(|e| e.shared.as_ref());
+                let before = super::Before { verified, history };
+                let value = (job.apply)(&tx, before, &mut effect)?;
                 #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
                 if let Some(inputs) = inputs
                     && !matches!(

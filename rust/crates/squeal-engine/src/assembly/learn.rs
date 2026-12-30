@@ -150,6 +150,10 @@ impl WorktreeEngine {
                 // The peer withdrew these keys in the write that added the reads
                 // (journal::shared::publish). The withdrawal bars comparison asleep;
                 // list on the next use, not in every resting worktree (032-1092).
+                // Keep the reason for the new keys across the full listing on
+                // wake. There is still no local demand for an idle miss.
+                let ids = growth.files.iter().filter_map(|f| self.inventory.listed(f));
+                self.peer_growth.extend(ids);
                 self.later.missed = true;
             } else {
                 self.reconcile();
@@ -161,6 +165,7 @@ impl WorktreeEngine {
         if ids.is_empty() {
             return Ok(false); // This worktree does not list them.
         }
+        self.peer_growth.extend(&ids);
         self.grow_files(ids)?;
         Ok(true)
     }
