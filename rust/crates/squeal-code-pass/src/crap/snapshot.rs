@@ -6,7 +6,7 @@ use super::{
     memory::ranks,
     seed::Checks,
     signature::Loads,
-    step::meta,
+    step::{file_lookup, meta},
 };
 use crate::store::{
     COVERAGE_RECORD_VERSION, CodeCheck, CodeFile, CodeState, CountRow, Parts, Record, Recount,
@@ -98,14 +98,15 @@ impl<'a> Step<'a> {
             wait = memory.follow(self, times);
         }
         let quiet = |file: &CodeFile| checks.reseed || quiet.contains(file.path.as_str());
+        let previous = file_lookup(&summary["files"], files.len());
         let (signed, signatures) = memory.sign(self, &files, |file, kept| {
-            let before = &summary["files"][file.path.as_str()];
+            let before = previous(&file.path).unwrap_or(&Value::Null);
             let failing = failing.contains(&file.path);
             Signature::new(kept, file, before, start, quiet(file), failing).needs()
         });
         let mut inputs = Vec::with_capacity(files.len());
         for (file, (kept, loads)) in files.into_iter().zip(signed) {
-            let before = &summary["files"][file.path.as_str()];
+            let before = previous(&file.path).unwrap_or(&Value::Null);
             let (quiet, failing) = (quiet(&file), failing.contains(&file.path));
             inputs.push(Input {
                 signature: Signature::new(&kept, &file, before, start, quiet, failing),
@@ -116,6 +117,7 @@ impl<'a> Step<'a> {
                 prior: Prior::default(),
             });
         }
+        drop(previous);
         let unread = memory.unread(inputs.iter().map(|i| &i.loads));
         let mut records = Vec::with_capacity(unread.len());
         for (test, key) in unread {

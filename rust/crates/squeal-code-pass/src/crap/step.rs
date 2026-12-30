@@ -43,6 +43,30 @@ pub struct Step<'a> {
 pub(super) fn meta(text: Option<String>) -> Value {
     text.and_then(|s| parse(&s).ok()).unwrap_or(Value::Null)
 }
+
+/// Index only repeated lookups in large file maps. Keep the object itself
+/// for property order. A lone surrogate cannot match a Rust path.
+pub(super) fn file_lookup<'a>(
+    files: &'a Value,
+    queries: usize,
+) -> impl Fn(&str) -> Option<&'a Value> {
+    let index = if let Some(o) = files.as_object().filter(|o| o.len() >= 32 && queries >= 32) {
+        let mut paths = HashMap::with_capacity(o.len());
+        for (key, value) in o.iter() {
+            if let Some(path) = key.as_str() {
+                paths.insert(path, value);
+            }
+        }
+        Some(paths)
+    } else {
+        None
+    };
+    move |path| match &index {
+        Some(paths) => paths.get(path).copied(),
+        None => files.get(path),
+    }
+}
+
 fn brought(pulled: &Value, summary: &Value) -> HashMap<String, i64> {
     let mut result = HashMap::new();
     if let Some(obj) = summary["brought"].as_object() {
@@ -147,14 +171,15 @@ impl Snapshot<'_> {
             .collect();
         let tests = &plan.tests;
         batch.work = plan.work;
-        let mut next = Object::new();
+        let previous = file_lookup(&summary["files"], files.len());
+        let mut next = Vec::with_capacity(files.len());
         let mut quiet = Vec::new();
         let brought = brought(&plan.pulled, &summary);
-        let mut pending = Object::new();
+        let mut pending = Vec::new();
         for (input, count) in files {
             let file = &input.file;
             let path = file.path.as_str();
-            let before = &summary["files"][path];
+            let before = previous(path).unwrap_or(&Value::Null);
             let q = input.quiet;
             let sources = Sources::read(
                 file,
@@ -171,7 +196,7 @@ impl Snapshot<'_> {
                     quiet.push(path.to_owned());
                 }
                 if let Some(rev) = git {
-                    pending.insert(path, rev);
+                    pending.push((path.into(), rev.into()));
                 }
             }
             if !e.unchanged {
@@ -188,8 +213,10 @@ impl Snapshot<'_> {
                     continue;
                 }
             }
-            next.insert(path, e.summary);
+            next.push((path.into(), e.summary.into()));
         }
+        drop(previous);
+        let next = Value::Object(Object::from_entries(next));
         let mut out = Object::new();
         out.insert("v", 1_i64);
         out.insert(
@@ -201,13 +228,15 @@ impl Snapshot<'_> {
             },
         );
         out.insert("provider", COVERAGE_RECORD_VERSION);
-        let stale: Vec<_> = summary["files"]
-            .as_object()
-            .into_iter()
-            .flat_map(|o| o.iter())
-            .filter_map(|(k, _)| k.as_str())
-            .filter(|p| next.get(p).is_none())
-            .collect();
+        let mut stale = Vec::new();
+        if let Some(old) = summary["files"].as_object() {
+            let current = file_lookup(&next, old.len());
+            for (key, _) in old.iter() {
+                if let Some(path) = key.as_str().filter(|p| current(p).is_none()) {
+                    stale.push(path);
+                }
+            }
+        }
         out.insert("files", next);
         if !quiet.is_empty() {
             sort_utf16(&mut quiet);
@@ -218,7 +247,7 @@ impl Snapshot<'_> {
         }
         out.insert("threshold", step.threshold);
         if !pending.is_empty() {
-            out.insert("brought", pending);
+            out.insert("brought", Object::from_entries(pending));
         }
         if !step.crap || !step.uncovered {
             out.insert(

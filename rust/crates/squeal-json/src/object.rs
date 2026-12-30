@@ -37,6 +37,18 @@ impl Object {
         self.entries.insert(at, (key, value));
     }
 
+    /// Like repeated `insert`, but check a large batch for unique keys once
+    /// instead of searching the growing object on every insertion.
+    pub fn from_entries(entries: Vec<(JsString, Value)>) -> Self {
+        if entries.len() >= 32 {
+            let mut seen = std::collections::HashSet::with_capacity(entries.len());
+            if entries.iter().all(|(key, _)| seen.insert(key)) {
+                return Self::from_unique(entries);
+            }
+        }
+        entries.into_iter().collect()
+    }
+
     /// Builds an object from entries whose keys are unique, in insertion order.
     pub(crate) fn from_unique(entries: Vec<(JsString, Value)>) -> Self {
         let (mut indexed, named): (Vec<_>, Vec<_>) = entries
@@ -91,6 +103,35 @@ fn array_index(key: &JsString) -> Option<u32> {
 mod tests {
     use super::Object;
     use crate::{Value, to_string};
+
+    #[test]
+    fn bulk_entries_keep_property_order_and_replace_in_place() {
+        use crate::JsString;
+
+        let lone = JsString::from_utf16(vec![0xd800]);
+        let mut entries: Vec<_> = (0..64)
+            .map(|n| (JsString::from(format!("p{n}")), Value::Int(n)))
+            .collect();
+        entries.extend([
+            ("10".into(), Value::Null),
+            ("2".into(), Value::Int(2)),
+            ("01".into(), Value::Null),
+            (lone.clone(), Value::Int(3)),
+            ("�".into(), Value::Int(4)),
+        ]);
+        for extra in [
+            None,
+            Some((lone, Value::Null)),
+            Some(("10".into(), Value::Int(5))),
+        ] {
+            entries.extend(extra);
+            let mut inserted = Object::new();
+            for (key, value) in &entries {
+                inserted.insert(key, value.clone());
+            }
+            assert_eq!(Object::from_entries(entries.clone()), inserted);
+        }
+    }
 
     #[test]
     fn orders_array_index_keys_first_then_insertion_order() {

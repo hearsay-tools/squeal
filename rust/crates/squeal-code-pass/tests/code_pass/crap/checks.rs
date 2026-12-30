@@ -169,3 +169,60 @@ fn all_off_keeps_prior_policy_and_only_unrelated_waiting_paths() {
         assert_eq!(format!("{summary}\n{notice}\n"), raw);
     }
 }
+
+#[test]
+fn large_pending_summary_keeps_loaders_and_removes_only_stale_paths() {
+    use squeal_json::{JsString, Object, Value, object, parse, to_string};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    let count = count_file(TEXT, Language::Typescript, None);
+    db.put_count(&count, 1).unwrap();
+    let mut files = Object::new();
+    let mut brought = Object::new();
+    for i in 0..64 {
+        let path = i.to_string();
+        db.put_file(
+            "w",
+            &CodeFile {
+                path: path.clone(),
+                blob: count.blob.clone(),
+                language: "typescript".into(),
+                counter_version: count.counter_version,
+                size: TEXT.len() as i64,
+                revision: 1,
+                too_big: false,
+            },
+        )
+        .unwrap();
+        files.insert(&path, object! {"loaders" => &path});
+        brought.insert(&path, i64::from(i));
+    }
+    files.insert("gone", Value::Null);
+    files.insert(JsString::from_utf16(vec![0xd800]), Value::Null);
+    let prior = object! {
+        "v" => 1_i64, "since" => 1_i64, "provider" => COVERAGE_RECORD_VERSION,
+        "files" => files, "brought" => brought.clone(), "quiet" => vec!["2", "10"]
+    };
+    db.set_meta("coverage:w", Some(&to_string(&prior))).unwrap();
+    for path in ["gone", "�", "2"] {
+        db.set_meta(&format!("coverage:w:{path}"), Some("kept"))
+            .unwrap();
+    }
+    let mut step = Step::new("w", 2, 2, 3.);
+    step.listed = false;
+    step.run(&db).unwrap();
+    let text = db.meta("coverage:w").unwrap().unwrap();
+    let current = parse(&text).unwrap();
+    assert_eq!(current["brought"], Value::Object(brought));
+    assert_eq!(current["quiet"], squeal_json::array!["10", "2"]);
+    assert_eq!(current["files"]["2"]["loaders"], "2");
+    assert!(!text.contains("gone"));
+    assert!(!text.contains(r"\ud800"));
+    assert_eq!(db.meta("coverage:w:gone").unwrap(), None);
+    for key in ["coverage:w:�", "coverage:w:2"] {
+        assert_eq!(db.meta(key).unwrap().as_deref(), Some("kept"));
+    }
+    step.run(&db).unwrap();
+    assert_eq!(db.meta("coverage:w").unwrap().unwrap(), text);
+}
