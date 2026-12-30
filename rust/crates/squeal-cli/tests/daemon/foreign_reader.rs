@@ -86,8 +86,6 @@ impl Trees {
     /// Each question names both readers, one of which fails.
     fn asks(&self, when: &str, session: &str) {
         let files = ["both.test.mjs", "ok.test.mjs"];
-        let all = files.map(|f| (f.to_owned(), true));
-        assert_eq!(self.listed(), all, "{when}");
         for args in [
             &["status", FILE][..],
             &["status", "--wait", "5000", FILE],
@@ -107,6 +105,8 @@ impl Trees {
         assert!(why.contains(NEW) && why.contains(FILE), "{when}: {text}");
         let text = self.hook(session, "post-tool-batch", "PostToolBatch");
         assert!(text.contains(NEW) && text.contains(FILE), "{when}: {text}");
+        let all = files.map(|f| (f.to_owned(), true));
+        assert_eq!(self.listed(), all, "{when}");
     }
 }
 

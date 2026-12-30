@@ -28,13 +28,13 @@ pub(super) struct Rows<'a> {
 impl<'a> Rows<'a> {
     pub fn new(tx: &'a Transaction<'_>, from: Source<'a>) -> Result<Self> {
         Ok(Self {
-            from,
             lists: Lists::new(tx, from.at, from.worktree)?,
             walks: walks::Writer::new(tx)?,
             by: from.worktree.into(),
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
+            from,
         })
     }
 
