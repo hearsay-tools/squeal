@@ -229,6 +229,7 @@ impl WorktreeEngine {
         let mut at = self.arrivals.moment(!self.first.owes_edits());
         let changes = &self.invalidations;
         let root = Path::new(self.reg.env.root());
+        trace(format!("admit {} changes {:?} affected {}", changes.len(), changes.iter().take(4).collect::<Vec<_>>(), self.affected.len()));
         cache.retain(|_, part| {
             part.age.begin(changes, &self.arrivals, at);
             part.unpack();
@@ -244,6 +245,15 @@ impl WorktreeEngine {
         self.scan.at = at;
         self.scan.cache = cache;
     }
+}
+
+pub(in crate::assembly) fn trace(text: String) {
+    use std::io::Write;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    let path = format!("/tmp/came-{}.log", std::process::id());
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(path);
+    let who = std::thread::current().name().unwrap_or("").to_owned();
+    writeln!(file.unwrap(), "{:.3} {who} {text}", at.as_secs_f64()).unwrap();
 }
 
 fn names(changes: &[InvalidatedPath]) -> HashSet<&str> {
@@ -411,8 +421,10 @@ impl Part {
         now: Moment,
     ) -> bool {
         let (newer, since) = (self.newer(changes), self.age.time() - STEP_NS);
+        let (began, had) = (std::time::Instant::now(), self.closures.len());
         let ended = Came::of(root, &newer, since, explained)
             .and_then(|mut came| came.ends(self.closures.values(), &self.environments));
+        trace(format!("came {had} walks {} ended {:?} in {:?}, newer {:?}", self.files.len(), ended.as_ref().map(|e| (e.len(), e.iter().take(3).map(|f| f.path.to_string()).collect::<Vec<_>>())), began.elapsed(), newer.iter().take(4).collect::<Vec<_>>()));
         let Some(ended) = ended else {
             return false;
         };

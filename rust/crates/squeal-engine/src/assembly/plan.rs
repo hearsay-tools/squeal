@@ -249,6 +249,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
+        scan::trace(format!("publish partial {}", next.partial));
         self.note_names();
         let peer_growth = std::mem::take(&mut self.peer_growth);
         for (f, k) in self.remote.lookup.inherited.drain() {
@@ -518,6 +519,7 @@ impl WorktreeEngine {
         if ahead {
             self.first.before.get_or_insert(last);
         }
+        scan::trace("published".into());
         Ok(())
     }
 }

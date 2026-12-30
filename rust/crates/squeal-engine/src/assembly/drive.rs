@@ -133,6 +133,7 @@ impl WorktreeEngine {
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
+        scan::trace("restart asked: hosts".into());
         self.restart = true;
         self.stands = None;
         for f in self.flights.iter_mut() {
@@ -658,6 +659,7 @@ impl WorktreeEngine {
             if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
                 return Ok(());
             }
+            scan::trace("retire hosts".into());
             self.first.again();
             self.close_first();
             self.retire_hosts()?;
@@ -677,6 +679,7 @@ impl WorktreeEngine {
         }
         self.begin_scan();
         self.begin_first();
+        scan::trace(format!("begin kept {:?} pick {} first {}", self.scan.cache.iter().map(|(p, c)| (*p, c.size(), c.holds(&[]))).collect::<Vec<_>>(), self.scan.pick.is_some(), self.first.owes_edits()));
         self.state = State::Discover;
         Ok(())
     }

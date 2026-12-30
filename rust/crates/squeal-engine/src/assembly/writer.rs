@@ -641,6 +641,7 @@ impl WorktreeEngine {
                 f.bar_all = true;
             }
             self.state = State::Dirty;
+            scan::trace(format!("restart asked: writer {}", line!()));
             self.restart = true;
         }
         if let Some(impact) = batch.impact {
@@ -707,6 +708,7 @@ impl WorktreeEngine {
                 self.invalidations.extend(impact.invalidations);
             }
         } else if changed && !self.hosts.is_empty() {
+            scan::trace(format!("restart asked: writer {}", line!()));
             self.restart = true;
         }
         self.restart |= anew && !self.hosts.is_empty();

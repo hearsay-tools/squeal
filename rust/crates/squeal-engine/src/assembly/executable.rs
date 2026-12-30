@@ -229,6 +229,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn restart_hosts(&mut self) {
+        scan::trace("restart asked: executable".into());
         self.restart = true;
         self.stands = None;
         self.state = State::Dirty;
