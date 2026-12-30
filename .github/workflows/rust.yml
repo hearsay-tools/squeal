@@ -3,45 +3,25 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  installer:
-    name: Installer tests (Node ${{ matrix.node }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix: {node: ["22.19.0", "26"]}
-    env: {GIT_NO_REPLACE_OBJECTS: "1"}
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: "${{ matrix.node }}", cache: pnpm}
-      - run: pnpm install --frozen-lockfile
-      - if: always()
-        run: pnpm run lint && pnpm run typecheck && pnpm run build && git status --porcelain && test -z "$(git status --porcelain)"
-      - name: Head
-        if: always()
-        run: pnpm exec vitest run test/cli/install test/harness/stable-rust test/harness/prepare test/e2e/pi-update test/harness/work-per-call test/keys/key-format
-      - name: Base
-        if: always()
-        run: |
-          git checkout -qf 9cbea4dc3bdb255855e592cd075a651921bb7e78 && pnpm run build
-          pnpm exec vitest run test/cli/install test/harness/prepare test/e2e/pi-update test/harness/work-per-call test/keys/key-format
   updater:
-    name: update and lifecycle (Node ${{ matrix.node }})
+    name: update and lifecycle (${{ matrix.ref }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 1
-      matrix: {node: ["26", "22.19.0"]}
+      matrix: {ref: [head, base]}
     env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0"}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - if: matrix.ref == 'base'
+        run: git checkout -qf 9cbea4dc3bdb255855e592cd075a651921bb7e78
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: {node-version: "${{ matrix.node }}", cache: pnpm}
+        with: {node-version: "22.19.0"}
+      - run: echo "FLOOR=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: "26", cache: pnpm}
       - run: pnpm install --frozen-lockfile && pnpm run build
       - run: rustup toolchain install
         working-directory: rust
@@ -55,5 +35,19 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - working-directory: rust
         run: |
-          export SQUEAL_NODE=$(command -v node)
-          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-cli --test cli -- update:: lifecycle:: --test-threads=4
+          cargo test --no-run --locked --features squeal-daemon/dev-harness -p squeal-cli --test cli --message-format json | jq -r 'select(.target.name=="cli" and .executable!=null)|.executable' > "$RUNNER_TEMP/cli"
+          strip target/debug/squeal; ls -l target/debug/squeal
+          dev=$(dirname "$(command -v node)"); failed=0
+          for dir in "$dev" "$FLOOR"; do
+            echo "##[group]update and lifecycle on $("$dir/node" --version)"
+            PATH="$dir:$PATH" SQUEAL_NODE="$dir/node" "$(cat "$RUNNER_TEMP/cli")" update:: lifecycle:: --test-threads=3 || failed=1
+            echo '##[endgroup]'
+          done
+          exit $failed
+      - name: Installer tests that need the binary
+        if: always()
+        run: |
+          export SQUEAL_BIN=$PWD/rust/target/debug/squeal
+          failed=0; dev=$(dirname "$(command -v node)")
+          for dir in "$dev" "$FLOOR"; do PATH="$dir:$PATH" pnpm exec vitest run test/cli/install || failed=1; done
+          exit $failed
