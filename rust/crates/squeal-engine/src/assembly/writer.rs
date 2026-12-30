@@ -643,10 +643,20 @@ impl WorktreeEngine {
                         && !f.routed
                         && files_only
                         && self.config.hosts[f.part].runner() == "vitest"
-                        && f.served(&self.ledger, file, &env)
                     {
-                        continue;
+                        if f.served(&self.ledger, file, &env) {
+                            continue;
+                        }
+                        if f.active()
+                            && env
+                                .iter()
+                                .all(|&p| self.keying.observed_path(&self.ledger, file, p))
+                        {
+                            f.rewrites.entry(id).or_default().extend(&env);
+                            continue;
+                        }
                     }
+                    ::std::io::Write::write_fmt(&mut ::std::fs::OpenOptions::new().create(true).append(true).open(::std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("dbg")).unwrap(),format_args!("W1196 named {} anew {} files_only {} settings {} env {:?} active {} report {}\n", named,anew,files_only,settings,env.iter().map(|p|String::from_utf8_lossy(self.ledger.paths().resolve(*p).unwrap())).collect::<Vec<_>>(),f.active(), f.report.is_some())).unwrap();
                     if settings
                         && !f.routed
                         && files_only

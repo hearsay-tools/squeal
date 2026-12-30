@@ -378,7 +378,11 @@ impl WorktreeEngine {
                     && !self.flights.iter().any(|f| {
                         !f.routed
                             && self.config.hosts[f.part].runner() == "vitest"
-                            && f.served(&self.ledger, &file, &edits_of)
+                            && (f.served(&self.ledger, &file, &edits_of)
+                                || f.active()
+                                    && f.rewrites.get(&id).is_some_and(|paths| {
+                                        edits_of.iter().all(|p| paths.contains(p))
+                                    }))
                     });
                 work.outside = !edited && self.linked.moved.contains(&id);
                 // The first part queued it for an edit that is told by now, and

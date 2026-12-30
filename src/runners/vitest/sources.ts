@@ -1,3 +1,4 @@
+import {appendFileSync} from "node:fs";
 import { extname } from "node:path";
 import type { Vitest } from "vitest/node";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
@@ -170,6 +171,7 @@ export class SourceStamps {
       const transform = container.transform.bind(container);
       container.transform = (code, id, ...rest) => {
         const stamp = reads.stamps.get(id);
+        if (id.includes("built.mjs")) appendFileSync(`${process.env.HOME}/dbg`, `X transform start=${this.#started} stamp=${JSON.stringify(stamp)} code=${code}\n`);
         // Only a candidate rewrite needs a second hash. The time is a
         // filter, not evidence: the engine compares all three blob ids.
         if (
@@ -236,11 +238,17 @@ export class SourceStamps {
       const stamps = this.#containers.get(environment.pluginContainer)?.stamps;
       for (const [id, file] of cachedModules(environment)) {
         const stamp = stamps?.get(id);
+        if (id.includes("built.mjs")) appendFileSync(`${process.env.HOME}/dbg`, `X drop ${this.#ranSince} stamp=${JSON.stringify(stamp)}\n`);
         const changedAt = stamp?.stat.ctimeMs ?? this.#ranSince;
         const module = environment.moduleGraph.getModuleById(id);
         if (
           module &&
           (stamp?.source ||
+            // A listing may already have transformed a literal import()
+            // before the test had a chance to write it, even on a fresh host.
+            [...(module.importers ?? [])].some((from) =>
+              cachedTransform(from)?.dynamicDeps?.some((dep) => isUrlOf(module, dep)),
+            ) ||
             (changedAt >= this.#ranSince &&
               (this.#ranSince > 0 || !this.paths.isProjectFile(file))))
         )
@@ -260,6 +268,7 @@ export class SourceStamps {
 
   source(environment: Environment, id: string): string | undefined {
     const stamp = this.#containers.get(environment.pluginContainer)?.stamps.get(id);
+    if (id.includes("built.mjs")) appendFileSync(`${process.env.HOME}/dbg`, `X served start=${this.#started} stamp=${JSON.stringify(stamp)}\n`);
     return stamp && stamp.loadedAt >= this.#started ? stamp.source : undefined;
   }
 
