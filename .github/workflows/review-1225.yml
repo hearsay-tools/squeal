@@ -9,38 +9,7 @@ env:
   CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
   BUILT: '52811787373'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    strategy:
-      matrix:
-        include:
-          - {which: now, sha: 393145f2a59c1409c7f832aecdcb293c4a3d71ad}
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
-      - uses: actions/checkout@v4
-        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - working-directory: rust
-        run: |
-          git rev-parse HEAD; git status --short
-          find crates -name '*.rs' -exec touch {} +
-          cargo build --locked --release -p squeal-cli
-          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
-      - uses: actions/upload-artifact@v4
-        with: {name: 'four-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
   probe:
-    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -49,10 +18,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {name: unkeyed, cmd: unkeyed, v: now failed}
-          - {name: late, cmd: late, v: now failed prev}
-          - {name: turn, cmd: turn, v: now prev}
-          - {name: random, cmd: random, v: now prev, seeds: '6,71,72,73,74,75'}
+          - {name: stuck-1, cmd: stuck, v: now prev}
+          - {name: stuck-2, cmd: stuck, v: now failed}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -67,7 +34,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: three-now, path: '${{ runner.temp }}/failed', run-id: '52833762722', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
-        with: {name: four-now, path: '${{ runner.temp }}/out'}
+        with: {name: four-now, path: '${{ runner.temp }}/out', run-id: '52840910994', github-token: '${{ github.token }}'}
       - &pnpm
         uses: pnpm/action-setup@v6.1.0
       - &node

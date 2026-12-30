@@ -646,6 +646,47 @@ def turn(variant, cli, kind):
     finally:
         for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
         t.stop()
+def stuck(variant, cli, kind):
+    """Group style. The config changes, the call for it is refused, the old config is back before the retry. No hooks, no commit for 15 s, then a commit of the edited file. Which files have no answer, and how long?"""
+    group, act = kind.split('-'); more = dict(FINE)
+    if group != 'edit': more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'{variant}-s-{kind}', cli, plugin=NEWS, more=more); r = t.root; c = r / 'generated/base.json'; f3 = r / 'src/f03.js'
+    def open_(): return [p[4:-3] + '=' + v[0] for x in t.states().values() for p, v in sorted(x.items()) if v[0] not in ('pass', 'fail') or v[2]]
+    def cursor(): return [str(v)[:60] for k, v in t.query("select key, value from meta where key like 'lint-cursor%'")]
+    try:
+        own_config(t); t.start()
+        if group != 'edit':
+            time.sleep(4)
+            for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+            t.git('add', '-A'); t.git('commit', '-qm', 'all')
+        say('STUCK', variant, kind, 'start', t.settle(60), t.compare(r) or 'equal')
+        for i, delay in enumerate((.2, .2, .2, .05, .5, .8, .2, .2)):
+            time.sleep(1.5); base = c.read_bytes(); before = cursor(); n = len(tries(t))
+            for x in ('startedc', 'goc'): (t.hold / x).unlink(missing_ok=True)
+            (t.hold / 'armc').write_text(''); swap(c, OTHERCFG)
+            if act == 'edit': swap(f3, f'export const a = 1; // good f03 {i}\n')
+            try: wait(t.hold / 'startedc', 8); got = True
+            except TimeoutError: (t.hold / 'armc').unlink(missing_ok=True); got = False
+            time.sleep(.03); swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); time.sleep(delay); first = open_(); swap(c, base)
+            b, line, last = now(), [], None
+            while now() - b < 15:
+                o = open_()
+                if o != last: line.append(f'{now() - b:.1f}s {len(o)} ' + (','.join(o) if len(o) < 3 else o[0].split('=')[1])); last = o
+                if not o and now() - b > 3: break
+                time.sleep(.1)
+            left = run(r, t.env, *cli, 'lint', ok=False)[:160].replace('\n', ' / '); calls = [k for _, k in tries(t)[n:]]; mid = cursor()
+            t.git('add', '-A'); t.git('commit', '-qm', f'c{i}', ok=False); b = now(); after = None
+            while now() - b < 12:
+                if not open_() and not t.compare(r): after = round(now() - b, 1); break
+                time.sleep(.2)
+            say('STUCK', variant, kind, i, 'back after', delay, 'refused', got, '| at the refusal', len(first), sorted({x.split('=')[1] for x in first}), '| then', line, '| lint', left, '| after the commit', after, 'still open', open_(), '| calls', calls, '| cursor', before, mid)
+            if after is None and open_():
+                for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// w\n')
+                t.git('add', '-A'); t.git('commit', '-qm', 'heal'); t.settle(20)
+    except Exception as e: say('STUCK', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-400:])
+    finally:
+        for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -660,6 +701,7 @@ if mode == 'unkeyed': todo = [lambda v=v, c=c, k=k: unkeyed(v, c, k) for k in ('
 if mode == 'paused': todo = [lambda v=v, c=c, s=s: paused(v, c, s) for s in ('1', '2') for v, c in variants]
 if mode == 'late': todo = [lambda v=v, c=c, k=k: late(v, c, k) for k in ('20#1', '20#2', '20#3', '5#1', '12#1') for v, c in variants]
 if mode == 'turn': todo = [lambda v=v, c=c, k=k: turn(v, c, k) for k in ('edit', 'edit-stop', 'edit-kill', 'edit-two', 'back', 'back-commit', 'back-pause', 'edit-commit', 'other', 'other-commit', 'other-kill') for v, c in variants]
+if mode == 'stuck': todo = [lambda v=v, c=c, k=k: stuck(v, c, k) for k in ('commit-edit', 'commit-only', 'pause-edit', 'edit-edit') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
