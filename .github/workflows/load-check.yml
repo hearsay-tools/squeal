@@ -24,7 +24,7 @@ jobs:
       COMMIT: c123dd877276e0687b88ee19ba44f090dabf37e5
       PREVIOUS: squeal--v0.2.0-beta.257
       STABLE: squeal--v0.1.812
-      RUNS: 1
+      RUNS: 3
       TARGET: x86_64-unknown-linux-musl
     steps:
       - uses: actions/checkout@v4
@@ -150,7 +150,7 @@ jobs:
     timeout-minutes: 5
     env:
       EXPECT: ""
-      RUNS: 1
+      RUNS: 3
     steps:
       - uses: actions/checkout@v4
         with:

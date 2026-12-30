@@ -209,6 +209,9 @@ class Check:
         print('HOSTS', json.dumps(dict(steps={s['name']: [since(m[0]) for m in s['marks']] for s in self.steps if 'marks' in s},
                                        hosts=[(since(a), since(b), k, t) for a, b, k, t in processes.hosts(self.out / 'processes.txt')])))
         writes = list(rows.changes(self.out, self.state))
+        for x in writes:
+            if x[2].total() >= 100:
+                print('WRITE', since(x[0]), x[1], json.dumps(dict(x[2].most_common(5))))
         locks = json.loads((self.out / 'locks.json').read_text())
         for s in self.steps:
             if 'marks' not in s:
