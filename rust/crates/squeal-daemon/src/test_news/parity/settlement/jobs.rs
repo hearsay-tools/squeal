@@ -1,17 +1,109 @@
 use super::*;
 
 #[test]
-fn real_actions_only_seen_preserves_the_base() {
+fn only_contact_and_an_unchanged_resume_preserve_the_base() {
     let mut case = Case::new();
     let mut guards = case.check(2, None);
     for (action, fetched) in [
         (Action::Seen(2), 0),
         (Action::RecordWait, 2),
         (Action::CountHold { holds: 0 }, 2),
+        (Action::Seen(3), 0),
+        (Action::Resume, 0), // in turn, holds unchanged
+        (Action::Leaving(Some(4)), 2),
+        (Action::Seen(5), 0),
+        (Action::Resume, 2), // clears leaving
+        (
+            Action::End {
+                idle: Default::default(),
+                at_revision: None,
+            },
+            2,
+        ),
+        (Action::Seen(6), 0),
+        (Action::Resume, 2), // takes idle and rotates
         (Action::ResetPrompt, 2),
     ] {
         case.action(action);
         guards = case.check(fetched, Some(&guards));
+    }
+}
+
+#[test]
+fn quiet_resume_checks_the_caller_and_cannot_hide_an_external_result_change() {
+    let mut case = Case::new();
+    let guards = case.check(2, None);
+    assert!(matches!(
+        case.book
+            .immediate(&case.pin, &case.a, Action::Resume, deadline(), |_| Ok(
+                false
+            )),
+        Err(crate::settlement::Error::Stale)
+    ));
+    let turn = case.a.turn_stamp(&case.db.transaction().unwrap()).unwrap();
+    let resume = || {
+        let lease = case.book.reserve(&case.pin, deadline()).unwrap();
+        let same = case
+            .book
+            .immediate_reserved(lease, &case.a, Action::Resume, deadline(), |_| Ok(true))
+            .unwrap();
+        assert_eq!(same.turn(), case.pin.turn());
+    };
+    resume();
+    writer::snapshot(&case.scratch, Main, |tx| {
+        assert!(turn.current(tx)?);
+        assert!(guards.iter().all(|g| g.unchanged(tx)));
+        Ok(())
+    })
+    .unwrap();
+    case.db
+        .execute(
+            "UPDATE known_states SET outcome='fail' WHERE worktree_id=? AND check_id=1",
+            [case.book.worktree()],
+        )
+        .unwrap();
+    resume();
+    let after = case.check(2, Some(&guards));
+    for (prior, next) in guards.iter().zip(after) {
+        assert!(!prior.same_digest(&next));
+    }
+}
+
+#[test]
+fn resume_rewrites_noncanonical_turns_and_refuses_unpaired_stamps() {
+    let mut case = Case::new();
+    let set = |case: &Case, key: &str, value: &str| {
+        case.db
+            .execute(
+                "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
+                (format!("{key}:{}", case.book.worktree()), value),
+            )
+            .unwrap();
+    };
+    set(
+        &case,
+        "turn",
+        r#"{"a\nmain":{"turn":"in-turn","stopHolds":-1}}"#,
+    );
+    case.action(Action::Resume);
+    assert_eq!(
+        case.a
+            .read(&case.db.transaction().unwrap(), consumers::Slot::Turn)
+            .unwrap()
+            .stored(),
+        Some(&squeal_json::object! {"turn"=>"in-turn"})
+    );
+    for key in ["dev.consumer-handoff", "dev.consumer-leave", "leaving"] {
+        set(&case, key, r#"{"a\nmain":{"at":3}}"#);
+        assert!(
+            matches!(
+                case.book
+                    .immediate(&case.pin, &case.a, Action::Resume, deadline(), |_| Ok(true)),
+                Err(crate::settlement::Error::RolledBack)
+            ),
+            "{key}"
+        );
+        set(&case, key, "{}");
     }
 }
 
