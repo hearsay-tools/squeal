@@ -164,7 +164,7 @@ fn peer_registration_does_not_forget_a_verified_inventory() {
         let mut kept = keys(&own);
         let name = format!("{}.test.mjs", 1 + random.below(FILES - 1));
         let edit = format!("{}\n// step {i}", reads(random.below(9)));
-        assert_eq!(own.edit(&name, &edit), [name.clone()]);
+        assert_eq!(own.edit(&name, &edit), std::slice::from_ref(&name));
         kept.remove(&name);
         own.proven();
         own.current();
