@@ -130,3 +130,56 @@ fn peer_growth_does_not_hide_an_edit_or_its_pending_run() {
     scratch::saves(&mut e);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn passive_wake_does_not_start_a_miss_but_a_request_at_any_point_does() {
+    for when in ["before", "during", "after"] {
+        let t = Scratch::new("wake");
+        let mut e = lookup(&t, "");
+        let file = [e.status().files[0].file.clone()];
+        e.hold_until(Some(100));
+        if when == "before" {
+            e.request(&file, 60_000).unwrap();
+        }
+        assert!(e.quiet().unwrap());
+        grow(&mut e, ".tmp/input");
+        assert!(e.control().quiet);
+        if when == "during" {
+            e.request(&file, 60_000).unwrap();
+        } else {
+            assert!(e.look_after_rest());
+        }
+        ready(&mut e, 0);
+        if when == "after" {
+            assert_eq!(e.status().files[0].phase, None);
+            e.request(&file, 60_000).unwrap();
+        }
+        assert_eq!(e.status().files[0].phase, Some(Phase::Queued));
+        e.hold_until(None);
+        scratch::saves(&mut e);
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_refusal_rest_crosses_sleep_and_growth_until_the_next_try() {
+    let t = Scratch::new("sleep");
+    let mut e = start(
+        &t,
+        ".tmp/\n",
+        &[],
+        &[".tmp/input", ".tmp/peer"],
+        "fs.writeFileSync('.tmp/input',String(Math.random()));fs.readFileSync('.tmp/input');",
+    );
+    let now = rests(&mut e, 0);
+    assert!(e.quiet().unwrap());
+    grow(&mut e, ".tmp/peer");
+    assert!(e.look_after_rest());
+    ready(&mut e, now + 10_000);
+    quiet(&mut e, now + 29_000);
+    assert!(refused(&mut e, now + 30_000));
+    assert!(reason(&e).contains("4 runs in a row"));
+    e.shutdown().unwrap();
+}
