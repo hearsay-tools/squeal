@@ -144,6 +144,7 @@ class Leg:
             p = command(cmd, fresh, self.env)
             assert p.returncode in (0, 1), ('fresh setup', path, p.returncode, p.stdout, p.stderr)
             values[path] = 'pass' if p.returncode == 0 else 'fail'
+            if p.returncode: record(event='fresh-failure', path=path, output=(p.stdout+p.stderr)[-2500:])
         shutil.rmtree(fresh)
         return values
 
@@ -153,7 +154,9 @@ class Leg:
         shown = {f['path']: f.get('verdict') for f in rows if f.get('state') == 'current'}
         wrong = {path: {'shown': verdict, 'fresh': actual.get(path)} for path, verdict in shown.items() if verdict == 'pass' and actual.get(path) != 'pass'}
         record(variant=args.variant, seed=args.seed, step=step, tree=root.name, revision=state.get('revision'), shown=shown, fresh=actual, wrong=wrong)
-        assert not wrong, ('WRONG PASS', wrong)
+        # Keep the identical sequence running on all controls. A mismatch is
+        # attributed only after comparing the same seed/step on base and stable.
+        if wrong: record(event='MISMATCH', seed=args.seed, step=step, tree=root.name, wrong=wrong)
         assert len(shown) == len(TESTS), ('incomplete comparison', shown)
 
     def close(self):
@@ -301,7 +304,7 @@ try:
                 leg.compare(tree, leg.settle(tree), 'reopen-' + name)
             leg.close()
             record(event='reopen-PASS', version=name)
-    record(event='PASS', steps=args.steps, trees=len(leg.roots), seed=args.seed, variant=args.variant)
+    record(event='COMPLETED', steps=args.steps, trees=len(leg.roots), seed=args.seed, variant=args.variant)
 except Exception:
     record(event='FAIL', error=traceback.format_exc())
     raise

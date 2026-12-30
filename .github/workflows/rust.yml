@@ -52,6 +52,7 @@ jobs:
       - run: |
           pnpm install --frozen-lockfile
           pnpm run build
+          uv python install 3.10 3.13
           uv venv "$RUNNER_TEMP/python"
           uv pip install --python "$RUNNER_TEMP/python/bin/python" pytest
           echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
@@ -63,6 +64,9 @@ jobs:
           pnpm exec biome check src test scripts
           pnpm run typecheck
           pnpm exec vitest run test/keys
+      - name: Focused Rust checks
+        if: inputs.kind == 'suite' && !cancelled()
+        run: |
           cd rust
           cargo fmt --check
           cargo test --locked -p squeal-scheduler

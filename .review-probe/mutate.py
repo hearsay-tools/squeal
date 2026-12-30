@@ -15,7 +15,7 @@ if row=='1183':
 else:
     cases=[
       ('erase-absence-probe',engine+'assembly/writer.rs','missing.is_empty()','(true || missing.is_empty())',['-p','squeal-daemon','--features','dev-harness','--test','store_and_engine','peer_absence_must_still_be_true_at_the_write']),
-      ('forget-missed-readers',daemon+'journal/shared.rs','let files = reports.as_ref().and_then(|r| missed(r, project));','let files = reports.as_ref().and_then(|r| missed(r, project)).map(|_| Vec::new());',['-p','squeal-daemon','--features','dev-harness','--test','store_and_engine','peer_inventory_waiting_to_publish_misses_two_reads']),
+      ('forget-missed-readers',daemon+'journal/shared.rs','let files = reports.as_ref().and_then(|r| missed(r, project));','let files = reports.as_ref().and_then(|r| missed(r, project)).map(|mut files| { files.clear(); files });',['-p','squeal-daemon','--features','dev-harness','--test','store_and_engine','peer_inventory_waiting_to_publish_misses_two_reads']),
       ('start-idle-peer-miss',engine+'assembly/plan.rs','let untouched = peer','let untouched = false && peer',['-p','squeal-engine','--test','assembly','idle_lookup_miss_stays_unrun_but_a_named_wait_run_or_retry_starts_it']),
     ]
 for name,path,old,new,argv in cases:
