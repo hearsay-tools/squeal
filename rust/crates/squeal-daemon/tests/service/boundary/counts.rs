@@ -106,6 +106,7 @@ fn a_word_about_all_edited_tests_waits_when_one_of_them_moves() {
         let t = first.second(&f);
         told::all(&f, &t, &[A, B], false, "listed");
         t.silent(&f);
+        begins_an_edit(&f, &t.id, Some(&t.session));
         fs::write(t.home.join("fails"), A).unwrap();
         for name in [A, B] {
             fs::write(t.root.join(name), format!("{PASS}// broken")).unwrap();
