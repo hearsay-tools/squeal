@@ -28,6 +28,8 @@ def fetch(k):
     desc = json.loads((d/(asset+'.sha256.json')).read_text())
     sha = hashlib.sha256((d/name).read_bytes()).hexdigest()
     assert desc['commit'] == commits[k] and desc['sha256'] == sha and desc['version'] == version
+    if k == '255' and asset.endswith('darwin-arm64'):
+        assert sha == 'f80733e7371700b81ad6c5ea172553df32d2b2d71e9567f1fe9c8f9dd535dcb2'
     if k == '255' and asset.endswith('linux-x64'):
         assert sha == 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce'
     print('package',version,sha)
@@ -67,7 +69,7 @@ print(json.dumps([q("select c.test_path,k.validity,k.outcome from known_states k
 
 def start():
     global sid,loaded
-    loaded=hooks.read_text() if case.startswith('open') else None
+    loaded=hooks.read_text() if case in ('open','open-new') else None
     sid=str(uuid.uuid4()); hook('SessionStart'); time.sleep(2); hook('UserPromptSubmit')
 
 def install(k, cut=None):
@@ -97,14 +99,21 @@ def main():
     shutil.copy(plugin/'bin/squeal-launcher',cli); fetch('255')
     assert run(cli,'--version')==stable
     run('git','init','-q'); (w/'squeal.config.json').write_text(json.dumps({'nodeTest':[{'name':'unit','include':['*.test.mjs']}]}))
+    if platform.system() == 'Darwin':
+        (w/'node_modules').symlink_to(root.parent/'tools/node_modules')
+        (w/'.gitignore').write_text('node_modules\n')
+        run('node','-e',"console.log(require('@parcel/watcher/package.json').version)",ok=None)
     for name in 'abc':
         (w/(name+'.test.mjs')).write_text(f"import test from 'node:test'; import assert from 'node:assert'; test('s1-{name}',()=>assert.equal(1,1));\n")
     run('git','add','.'); run('git','-c','user.name=S1','-c','user.email=s1@example.org','commit','-qm','seed')
     if case=='codex': return codex()
-    tracked=[cli,hooks,plugin/'hooks/run',home/'.claude/plugins/installed_plugins.json',home/'.claude/settings.json']
+    tracked=[cli,hooks,plugin/'hooks/run',plugin/'bin/squeal',plugin/'bin/squeal-launcher',home/'.claude/plugins/installed_plugins.json',home/'.claude/settings.json']
     tracked[-1].write_text('{"env":{"S1":"kept"}}')
     original=[(p.read_bytes(),p.stat().st_mode) for p in tracked]
     start(); run(cli,'run','--all','--wait','30000'); seeded=state('seed')
+    if case=='restart':
+        hook('SessionEnd'); run(cli,'stop'); run(cli,'start'); start(); state('restart')
+        run(cli,'run','--all','--wait','30000'); cycle('restart'); hook('SessionEnd'); run(cli,'stop'); return
     if case=='control':
         cycle('control'); hook('SessionEnd'); run(cli,'stop'); return
     if not case.startswith('open'): hook('SessionEnd')
@@ -121,6 +130,9 @@ def main():
         hook('UserPromptSubmit'); time.sleep(2)
     else: start()
     state('first'); run(cli,'status',ok=None)
+    if case=='fill':
+        run(cli,'run','--all','--wait','30000'); state('first-fill')
+        run(cli,'run','--all','--wait','30000'); state('first-repeat')
     cycle(k)
     if case.endswith('via'):
         hook('SessionEnd')
@@ -140,9 +152,12 @@ def main():
             cycle('cached'); hook('SessionEnd'); start()
     else: start()
     rows=state('back'); print('seed retained',sum(x in rows for x in seeded))
+    if case=='fill':
+        run(cli,'run','--all','--wait','30000'); state('back-fill')
     cycle('back'); hook('SessionEnd')
-    if case in ('closed','open'):
-        install('255'); start(); state('second'); cycle('second'); hook('SessionEnd')
+    if case in ('closed','open','fill'):
+        install('255'); start(); state('second'); cycle('second')
+        run(cli,'run','--all','--wait','30000',ok=None); state('second-fill'); hook('SessionEnd')
         run(cli,'update','--rollback','--yes'); inspect(tracked,original)
     else: run(cli,'stop',ok=None)
 
@@ -155,6 +170,11 @@ def inspect(tracked,original):
     print('sockets',[str(p.relative_to(root)) for p in root.rglob('*') if p.is_socket()])
     print('native leftovers',[(p.name,p.is_symlink()) for p in native.iterdir()] if native.exists() else [])
     print('owned',(home/'.local/state/squeal/installed').exists(),'tmp', [p.name for p in (root/'t').iterdir()])
+    owned=home/'.local/state/squeal/installed'
+    for line in owned.read_text().splitlines() if owned.exists() else []:
+        if line.startswith('native '):
+            record=json.loads(line[7:]); print('ownership',record['path'].replace(str(root),'$R'),len(record.get('files',[])))
+    print('retained bytes',sum(p.stat().st_size for p in native.rglob('*') if p.is_file()))
     print('locks and integrity',sp.check_output([sys.executable,'-c','''
 import fcntl,sqlite3,pathlib
 for p in pathlib.Path('.').rglob('*'):

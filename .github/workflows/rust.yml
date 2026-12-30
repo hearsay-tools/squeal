@@ -9,11 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
-        trial: [control, closed, open, open-new, '249', '250', '254', 249via, 250via, codex,
-          kill-archive, kill-stopping, kill-pending.json, kill-staging, kill-versions@0.2.0-beta.255,
-          kill-bin@squeal, kill-hooks@claude-code, kill-hooks@run, kill-hooks@hooks.json,
-          kill-previous.json, kill-native@current, kill-installed, kill-complete]
+        include:
+          - {os: macos-26, trial: closed}
+          - {os: ubuntu-24.04, trial: fill}
+          - {os: ubuntu-24.04, trial: restart}
+          - {os: ubuntu-24.04, trial: open-reload}
+          - {os: ubuntu-24.04, trial: kill-0.1.812@bin@squeal}
+          - {os: ubuntu-24.04, trial: kill-0.1.812@bin@squeal-launcher}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
     steps:
@@ -23,15 +25,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
-      - if: matrix.trial == 'codex'
+      - if: runner.os == 'macOS'
         uses: pnpm/action-setup@v6.1.0
-      - if: matrix.trial == 'codex'
+      - if: runner.os == 'macOS'
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           mkdir tools && cd tools
           echo '{"private":true}' >package.json
-          pnpm add @openai/codex@0.179.0
+          pnpm add @parcel/watcher@2.6.0
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
       - shell: bash
         env:
