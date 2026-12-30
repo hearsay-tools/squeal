@@ -5,7 +5,7 @@ use super::{
     invalid,
     linked::{Input, Linked},
     modules::Modules,
-    names::{Marks, Name, Names, normal},
+    names::{Marks, Name, Names, nameable, normal},
     observed::{Folders, Observed},
     path,
     policy::{Policy, Selection},
@@ -129,14 +129,22 @@ impl<'a> Plan<'a> {
                 .ok_or_else(|| invalid(format!("missing or reused producer for {name}")))?;
             producer.identity.check(&source.runner.runner_name)?;
             let imports = rows.graph(ledger, &source.imports)?;
-            for name in source.roots.iter().flatten() {
+            for name in source.roots.iter().flatten().filter(|name| nameable(name)) {
                 ledger.intern(name.as_bytes())?;
             }
             let mut runner = source.runner.clone();
             (runner.files).retain(|file| !source.optional_files.contains(file));
-            // The ledger holds no such name, and one alone would end each listing.
-            let outside = runner.files.extract_if(.., |f| f.starts_with("../"));
-            let outside = outside.collect();
+            let outside = runner.files.extract_if(.., |f| !nameable(f));
+            let more = source
+                .optional_files
+                .iter()
+                .filter(|f| !nameable(f))
+                .cloned();
+            let mut outside: Vec<_> = outside.chain(more).collect();
+            let started = observed.startup_outside.get(&runner.project);
+            outside.extend(started.into_iter().flatten().cloned());
+            outside.sort_unstable();
+            outside.dedup();
             // WorktreeKeys.#withStartup preserves duplicates only when startup is empty.
             if let Some(startup) = observed.startup.get(&runner.project)
                 && !startup.is_empty()
@@ -201,7 +209,8 @@ impl<'a> Plan<'a> {
                 }
             }
             let files = project.runner.files.iter().chain(&project.locks);
-            for name in files.chain(&project.source.optional_files) {
+            let files = files.chain(&project.source.optional_files);
+            for name in files.filter(|name| nameable(name)) {
                 share(seen, &mut project.shared, table.add(name)?);
             }
             for i in project.imports.iter().flatten() {
@@ -225,7 +234,11 @@ impl<'a> Plan<'a> {
             let mut names = vec![path];
             let mut behind = None;
             for name in &closure.paths {
-                let name = table.reported(name)?;
+                let Ok(name) = table.reported(name) else {
+                    let why = || format!("it imports {name:?}, which is no file of the worktree");
+                    behind.get_or_insert_with(why);
+                    continue;
+                };
                 names.push(name);
                 if let Input::Outside(why) = linked.of(table, name)? {
                     behind.get_or_insert_with(|| why.clone());

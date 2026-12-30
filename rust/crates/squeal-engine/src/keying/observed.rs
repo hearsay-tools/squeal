@@ -20,6 +20,8 @@ use std::{
 #[derive(Default)]
 pub(super) struct Observed {
     pub startup: HashMap<String, BTreeSet<PathId>>,
+    /// The startup files that the ledger has no name for.
+    pub startup_outside: HashMap<String, BTreeSet<String>>,
     pub files: HashMap<Id, Reads>,
     pub globs: HashMap<Id, Module>,
     pub expansions: HashMap<Id, Vec<Directory>>,
@@ -192,7 +194,12 @@ impl Keying {
                 .ok_or_else(|| invalid("missing startup project"))?;
             let set = self.observed.startup.entry(project.into()).or_default();
             for path in strings(row, "paths")? {
-                set.insert(ledger.intern(path.as_bytes())?);
+                if validate(path.as_bytes()).is_ok() {
+                    set.insert(ledger.intern(path.as_bytes())?);
+                } else {
+                    let outside = &mut self.observed.startup_outside;
+                    outside.entry(project.into()).or_default().insert(path);
+                }
             }
         }
         for row in rows(report, "observed")? {
@@ -221,20 +228,22 @@ impl Keying {
                 }
             }
             for p in strings(&row["forgotten"], "paths")? {
-                reads.forgotten.insert(ledger.intern(p.as_bytes())?);
+                if validate(p.as_bytes()).is_ok() {
+                    reads.forgotten.insert(ledger.intern(p.as_bytes())?);
+                }
             }
+            let (mut dirs, mut recursive) =
+                (strings(row, "directories")?, strings(row, "recursive")?);
             // No list has the names in `.git`. Who asks for them looks into it.
             let within = |dir: &String| dir != GIT_ENTRY_PATH;
-            let mut directories = strings(row, "directories")?;
-            if !directories.iter().all(within) {
-                directories.retain(within);
+            if !dirs.iter().all(within) {
+                dirs.retain(within);
                 reads.paths.insert(ledger.intern(GIT_HEAD_PATH.as_bytes())?);
             }
-            let mut recursive = strings(row, "recursive")?;
-            recursive.retain(within);
-            reads
-                .directories
-                .add(ledger, &directories, &recursive, |_| {})?;
+            let named = |d: &String| d.is_empty() || validate(d.as_bytes()).is_ok();
+            reads.unnamed.extend(dirs.extract_if(.., |d| !named(d)));
+            recursive.retain(|dir| within(dir) && named(dir));
+            reads.directories.add(ledger, &dirs, &recursive, |_| {})?;
         }
         Ok(())
     }
@@ -404,6 +413,11 @@ impl Keying {
         for (project, paths) in incoming.observed.startup {
             let local = selected(&project);
             let held = self.observed.startup.entry(project).or_default();
+            growth.shared |= grow(held, paths) && local;
+        }
+        for (project, paths) in incoming.observed.startup_outside {
+            let local = selected(&project);
+            let held = self.observed.startup_outside.entry(project).or_default();
             growth.shared |= grow(held, paths) && local;
         }
         for (file, reads) in incoming.observed.files {
