@@ -43,5 +43,5 @@ jobs:
             cargo test --locked -p squeal-code-pass -- --nocapture; echo check=$?
           else
             cd rust
-            cargo test --locked -p squeal-daemon --features dev-harness --lib -- registration::analysis::code --nocapture; echo daemon=$?
+            cargo test --locked -p squeal-daemon --features dev-harness --lib -- registration::analysis:: --nocapture; echo daemon=$?
           fi
