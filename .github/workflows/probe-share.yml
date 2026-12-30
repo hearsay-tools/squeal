@@ -1,0 +1,30 @@
+name: Probe share
+on:
+  push:
+    branches: ["probe/share-1230*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+jobs:
+  share:
+    name: ${{ matrix.code }} ${{ matrix.place }} ${{ matrix.delays }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { code: [beta, stable], place: [remote, local], delays: ["0 5", "30 120"] } }
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-head, run-id: 52784184544, github-token: "${{ github.token }}" }
+      - env: { CODE: "${{ matrix.code }}", PLACE: "${{ matrix.place }}", DELAYS: "${{ matrix.delays }}" }
+        run: |
+          set -euo pipefail
+          mkdir /home/runner/pkg /home/runner/stable
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          tar xzf head.tar.gz -C /home/runner/pkg
+          P=/home/runner/pkg; if [ "$CODE" = stable ]; then P=/home/runner/stable; fi
+          FILES=160 TREES=3 python3 -uB bench/probe1230/share.py "$PLACE" "$P" "$RUNNER_TEMP/out" $DELAYS
