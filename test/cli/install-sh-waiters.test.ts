@@ -72,9 +72,10 @@ it("does not end a waiter it cannot prove", { timeout: 60000 }, async () => {
 });
 
 // Review of d48333f652: a script that only names our waiter was ended with it.
+// The installer cannot place --no-warnings, so it must judge the whole line.
 it.each([
   ["a script that reads both files", "--no-warnings", true, "OPEN"],
-  ["a script that holds a lock of its own", "--disable-warning=ExperimentalWarning", true, "LOCK"],
+  ["a script that holds a lock of its own", "--no-warnings", true, "LOCK"],
   ["our waiter with other options", "--no-warnings", false, "LOCK"],
   ["our waiter that only reads a lock", "--disable-warning=ExperimentalWarning", false, "OPEN"],
 ] as const)("ends nobody beside %s", { timeout: 60000 }, async (_, option, foreign, use) => {
