@@ -1,0 +1,132 @@
+name: Probe share
+on:
+  push:
+    branches: ["probe/share-1230*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  BASE: db3bb1e93cfb549f86fc39b9c545b32bbfa6c335
+  T: x86_64-unknown-linux-musl
+jobs:
+  tests:
+    name: tests ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { side: [red, green] } }
+    env: { SIDE: "${{ matrix.side }}" }
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: The scheduler before the repair
+        if: matrix.side == 'red'
+        run: |
+          git fetch -q --depth 1 origin "$BASE"
+          git checkout "$BASE" -- rust/crates/squeal-scheduler/src
+      - name: Scheduler
+        working-directory: rust
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-scheduler
+      - name: Hosted worktrees that share
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted -- hosted::share --ignored --test-threads=1 --nocapture
+      - name: The same three times more
+        if: matrix.side == 'green' && !cancelled()
+        working-directory: rust
+        run: |
+          rc=0
+          for n in 1 2 3; do cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted -- hosted::share_edit --ignored --test-threads=1 || rc=1; done
+          exit $rc
+      - name: Lint
+        if: matrix.side == 'green' && !cancelled()
+        working-directory: rust
+        run: |
+          cargo fmt --check && cargo clippy --locked --features squeal-daemon/dev-harness -p squeal-scheduler -p squeal-daemon --all-targets -- -D warnings
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1223-release-${{ github.sha }}
+          restore-keys: probe1223-release-
+      - name: Build both sides
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin "$BASE"
+          mkdir out
+          (cd rust && rustup toolchain install && rustup target add "$T")
+          for side in base head; do
+            if [ "$side" = base ]; then git checkout "$BASE" -- rust/crates/squeal-scheduler/src; else git checkout "$GITHUB_SHA" -- rust/crates/squeal-scheduler/src; fi
+            find rust/crates/squeal-scheduler/src -name '*.rs' -exec touch {} +
+            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "bundles-$side" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            mv "bundles-$side/squeal-linux-x64.tar.gz" "out/$side.tar.gz"
+          done
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: out, retention-days: 4 }
+  share:
+    needs: build
+    name: share ${{ matrix.place }} ${{ matrix.repeat }}
+    runs-on: ubuntu-24.04
+    strategy: { fail-fast: false, matrix: { place: [remote, local], repeat: [1, 2, 3] } }
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: packages }
+      - env: { PLACE: "${{ matrix.place }}", REPEAT: "${{ matrix.repeat }}" }
+        run: |
+          set -uo pipefail
+          mkdir /home/runner/stable /home/runner/base /home/runner/head
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          tar xzf base.tar.gz -C /home/runner/base
+          tar xzf head.tar.gz -C /home/runner/head
+          case $REPEAT in 1) order="base head stable" ;; 2) order="head stable base" ;; *) order="stable base head" ;; esac
+          rc=0
+          for side in $order; do
+            FILES=160 TREES=3 python3 -uB bench/probe1223/share.py "$PLACE" "/home/runner/$side" "$RUNNER_TEMP/out-$side" "$side" "$REPEAT" || rc=1
+            sleep 3
+            mv /home/runner/w "/home/runner/w-$side"
+          done
+          exit $rc
