@@ -1,4 +1,4 @@
-name: Rust independent review 1173 merge
+name: Rust independent review 1173 remaining checks
 on:
   workflow_dispatch:
 permissions:
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-1173-merge-${{ matrix.part }}
+          name: review-1173-merge-checks-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/review-output/*.log
             ${{ runner.temp }}/review-output/*results.json
