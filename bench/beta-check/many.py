@@ -169,11 +169,11 @@ def play(trees, stable, pool, meter, b, c):
         hooks('SessionStart'); b['start_silent'] = b['silent']
         if max(spent[w][-1][0] for w in trees) - start > 60000:
             raise ValueError('starts spread beyond one minute')
-        try:
-            wait_for(listed, t+120, 'initial listing')
-        except TimeoutError:
-            pass
-        hooks('PostToolBatch')
+        # A SessionStart may run out of time before registration. Give both arms the same next three hooks.
+        for deadline in (120, 180, 240):
+            with contextlib.suppress(TimeoutError):
+                wait_for(listed, t+deadline, 'initial listing')
+            hooks('PostToolBatch')
         wait_for(listed, end, 'listing')
         b['keyed_min'] = min(keyed.values()); log('Ready', stable, ready, b['keyed_min'])
         if stable and any(store('select daemon_version from worktrees where id=?', k) != [(STABLE,)] for k in keys):
@@ -224,8 +224,9 @@ def many(mine):
         list(pool.map(setup, trees))
         G.rename(base)
         for stable in ([True, False] if int(release['version'].split('.')[-1]) % 2 == 0 else [False, True]):
-            seed.place(opt.store, trees)
+            run(W, 'cp', '-a', '--reflink=auto', base, G)
             with contextlib.closing(sqlite3.connect(G / 'store.sqlite')) as db, db:
+                seed.histories(db, trees)
                 db.execute("insert or replace into meta values('prune:last-at',?)", (str(int(time.time()*1000)),))
                 if stable: counters(db)
             b = dict(silent=0, late=0); c = {}; both[stable] = (b, c)
