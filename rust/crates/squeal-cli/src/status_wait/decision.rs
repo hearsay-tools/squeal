@@ -73,6 +73,7 @@ impl<'a> Decision<'a> {
             "no-daemon" | "on-hold" | "runner-failed" => Verdict::None(a.outcome),
             _ if !a.synced => Verdict::None(look::REASON),
             _ if unlisted => Verdict::None("unlisted"),
+            _ if sel.unread.is_some() => Verdict::None("pending"),
             _ if sel.files.is_empty() => Verdict::None(unmatched),
             _ if counts == [0; 4] => Verdict::None("paused"),
             _ if counts[1] > 0 => Verdict::None("pending"),

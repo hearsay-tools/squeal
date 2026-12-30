@@ -139,7 +139,9 @@ impl Wait {
             .collect::<Vec<_>>();
         if candidates.is_empty() {
             // One that is queued or runs by now can still end without a result.
-            self.settled = self.joined.is_empty();
+            // One whose list is not read here yet can still lose its own.
+            let taken = |f: &selection::File| f.named && f.live == Some(phases::Phase::Taken);
+            self.settled = self.joined.is_empty() && !selected.files.iter().any(taken);
             return false;
         }
         match self.ask(live, store, &candidates, end, io) {
@@ -221,7 +223,8 @@ fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
     let named = selected
         .files
         .iter()
-        .filter(|f| f.named && !f.left() && f.live != Some(phases::Phase::Due));
+        .filter(|f| f.named && !f.left())
+        .filter(|f| !matches!(f.live, Some(phases::Phase::Due | phases::Phase::Taken)));
     named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
 }
 

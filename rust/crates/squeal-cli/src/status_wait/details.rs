@@ -6,6 +6,9 @@ use squeal_text::{
     words::plural,
 };
 
+/// Why a file that has a result is pending.
+const TAKEN: &str = "with an import list from another worktree, not read here yet";
+
 pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) -> Vec<Value> {
     let mut entries = vec![];
     for ask in &a.asked {
@@ -83,6 +86,7 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             match f.live {
                 Some(phases::Phase::Queued) => "queued",
                 Some(phases::Phase::Running) => "running",
+                Some(phases::Phase::Taken) => TAKEN,
                 _ => f.row.pending.map_or("pending", |p| p.as_str()),
             },
         );

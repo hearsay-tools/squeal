@@ -34,6 +34,8 @@ pub(super) struct Still {
     /// has a request to make, so none is left out.
     pub asked: bool,
     files: Vec<(TestFileRef, String)>,
+    /// No verdict is possible before all import lists are read here either.
+    lists: bool,
     holds: selection::Holds,
 }
 
@@ -44,6 +46,15 @@ impl Still {
     /// save of another run, asks about such files too: they can have their
     /// results, and the daemon says when a look can prove them (032-1034).
     pub fn of(selected: &Selection, proved: bool) -> Option<Self> {
+        if let Some(unread) = selected.unread {
+            return Some(Self {
+                revision: unread.revision,
+                asked: false,
+                files: vec![],
+                lists: true,
+                holds: selected.holds.clone(),
+            });
+        }
         let revision = selected.files.first()?.row.revision;
         let (mut queued, mut running) = (vec![], vec![]);
         for f in &selected.files {
@@ -70,6 +81,7 @@ impl Still {
             revision,
             asked: false,
             files,
+            lists: false,
             holds: selected.holds.clone(),
         })
     }
@@ -79,7 +91,12 @@ impl Still {
         if store.holds()? != self.holds {
             return Some(Heard::Look);
         }
-        let held = live.holding(self.revision, &self.files, by).ok()?;
+        let held = if self.lists {
+            live.reading(self.revision, by)
+        } else {
+            live.holding(self.revision, &self.files, by)
+        };
+        let held = held.ok()?;
         Some(match held {
             Some(true) => Heard::Held,
             Some(false) => Heard::Look,

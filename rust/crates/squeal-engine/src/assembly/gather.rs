@@ -23,6 +23,8 @@ pub(super) struct Gather {
     asked: bool,
     /// What waits ask for again and again, each until then.
     awaited: Vec<(Vec<TestFileRef>, u64)>,
+    /// Until then somebody waits for every import list to be read here.
+    lists: u64,
     /// The first of the runs has waited since then.
     since: Option<Instant>,
     began: Option<Instant>,
@@ -40,6 +42,7 @@ impl Default for Gather {
             bytes: BYTES,
             asked: false,
             awaited: vec![],
+            lists: 0,
             since: None,
             began: None,
             took: Duration::ZERO,
@@ -93,6 +96,18 @@ impl WorktreeEngine {
     pub(super) fn awaited(&self) -> impl Iterator<Item = &TestFileRef> {
         let awaited = self.gather.awaited.iter();
         awaited.filter(|w| w.1 > self.now).flat_map(|w| &w.0)
+    }
+    /// Whether import lists of another worktree are still to be read here, at
+    /// `revision`: a wait asks it that needs all of them, and they come sooner
+    /// for it (032-1227). `None`: not to be told yet, as in `holding`.
+    pub fn await_lists(&mut self, revision: i64) -> Option<bool> {
+        self.gather.lists = self.now.saturating_add(AWAITED_MS);
+        let control = self.status_view().control();
+        let open = control.revision == revision && control.unconfirmed > 0;
+        (control.ready && !control.judging).then_some(open)
+    }
+    pub(super) fn awaits_lists(&self) -> bool {
+        self.gather.lists > self.now
     }
     pub fn asked(&self) -> bool {
         self.gather.asked

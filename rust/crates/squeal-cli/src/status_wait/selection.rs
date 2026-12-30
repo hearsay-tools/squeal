@@ -37,6 +37,14 @@ impl File {
     }
 }
 
+/// Import lists that came from another worktree and are not read here yet
+/// (032-1227), where the answer depends on all of them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Unread {
+    pub files: i64,
+    pub revision: i64,
+}
+
 /// The stored rows that put a worktree on hold (`squeal_states::read_holds`).
 pub(super) type Holds = [Option<String>; 2];
 
@@ -51,6 +59,8 @@ pub(super) struct Selection {
     pub unmatched: Vec<String>,
     /// A source has only local evidence, never proof of its full reader set.
     pub readers_pending: bool,
+    /// Another test file can belong to a path, or to an edit, than these lists say.
+    pub unread: Option<Unread>,
     /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
@@ -73,6 +83,7 @@ impl Selection {
             unseen: vec![],
             unmatched: vec![],
             readers_pending: false,
+            unread: None,
             not_run: vec![],
             marker: None,
             holds: [None, None],
@@ -113,11 +124,37 @@ impl Selection {
                 && f.row.pending != Some(squeal_store::repos::PendingPhase::Running)
         })
     }
-    /// Hold a queued or running file. Never touches a current file or its
-    /// verdict. Only a wait names files it leaves for their group's moment.
+    /// Whether a path selects test files by their import lists, not by name.
+    /// The verdict of a test that no runner lists is none, whoever reads it.
+    fn by_lists(&self) -> bool {
+        let mut kinds = self.paths.iter().map(|p| s(&p["kind"]));
+        kinds.any(|k| !matches!(k, "test-file" | "directory" | "not-run"))
+    }
+    /// A wait learns that so many lists are not read here. Without a path it
+    /// is about the whole worktree. None of them says that nothing reads a path.
+    pub fn leaves(&mut self, files: i64, revision: i64) {
+        if files == 0 || !self.paths.is_empty() && !self.by_lists() {
+            return;
+        }
+        self.unread = Some(Unread { files, revision });
+        self.unmatched.clear();
+        for p in &mut self.paths {
+            if p["kind"] == "unmatched" {
+                insert(p, "kind", "pending-discovery");
+            }
+        }
+    }
+    /// Hold a queued or running file. A current one keeps its verdict, unless
+    /// a wait learns that its import list is not read here yet. Only a wait
+    /// names files it leaves for their group's moment.
     pub fn overlay(&mut self, phases: &phases::Phases, wait: bool) {
         for f in &mut self.files {
             if f.state == Validity::Current {
+                if wait && phases.takes(&f.row) {
+                    f.live = Some(phases::Phase::Taken);
+                    f.state = Validity::Pending;
+                    f.verdict = None;
+                }
                 continue;
             }
             f.live = phases.of(&f.row);
@@ -402,6 +439,7 @@ impl Store {
             unseen: vec![],
             unmatched,
             readers_pending,
+            unread: None,
             not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,

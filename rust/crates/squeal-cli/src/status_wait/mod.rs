@@ -233,6 +233,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // stored result even with a healthy watch. Read both on the same cut.
         let compare = !refreshed || !yes(&obs["ready"]);
         let mut selection = store.read(&readers, compare, &mut asks);
+        // Import lists of another worktree that are not read here yet. Only a
+        // daemon that has some says so, so the others cost no wait a page more.
+        let taken = if opts.wait.is_some() {
+            n(&obs["unconfirmed"])
+        } else {
+            0
+        };
+        if let Ok(sel) = &mut selection {
+            sel.leaves(taken, n(&obs["revision"]));
+        }
         // Live phase pages carry the edit window. A named wait needs them
         // only for possible queue entries, including a stored queue. A refused
         // cut is no proof either way, and no reason to hold a call that does not wait (032-688).
@@ -245,7 +255,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             && !yes(&obs["quiet"])
             && !yes(&obs["conflict"])
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
-            && (window.is_some() || sel.needs_phases())
+            && (window.is_some() || sel.needs_phases() || (taken > 0 && sel.unread.is_none()))
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
@@ -415,7 +425,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if let Some(report) = &edit {
                     if report.transitions > 0 {
                         outcome = Some("news");
-                    } else if report.pending == 0 {
+                    } else if report.pending == 0 && selected.unread.is_none() {
                         outcome = Some("quiet");
                     } else if held {
                         outcome = Some("on-hold");
@@ -444,12 +454,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 let expired = end.saturating_duration_since(Instant::now()).as_millis() == 0;
                 if opts.wait.is_some()
                     && expired
-                    && selected.files.iter().any(|f| f.state != Validity::Current)
+                    && (selected.unread.is_some()
+                        || selected.files.iter().any(|f| f.state != Validity::Current))
                 {
                     outcome = Some("timeout");
                 } else if reread {
                     kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
                     continue;
+                } else if selected.unread.is_some() {
+                    // Another test file can belong to a path. The wait goes on.
                 } else if selected.files.is_empty() {
                     outcome = Some("unmatched");
                 } else if !selected.files.iter().any(|f| asks.holds(f)) {
@@ -481,7 +494,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             pace::Next::Pass(pause) => {
                 // A hold ends the wait as soon as a look proves it.
                 let mut still = still::Still::of(&selected, synced).filter(|_| {
-                    named_wait
+                    (named_wait || selected.unread.is_some())
                         && refreshed
                         && !yes(&obs["held"])
                         && list(&status["holds"]).is_empty()

@@ -165,6 +165,11 @@ pub enum Explicit {
         revision: i64,
         files: Vec<(TestFileRef, String)>,
     },
+    /// The same of the import lists that came from another worktree: whether
+    /// one is still to be read here. The wait needs all of them (032-1227).
+    Lists {
+        revision: i64,
+    },
     Lint {
         group: String,
         paths: Vec<String>,

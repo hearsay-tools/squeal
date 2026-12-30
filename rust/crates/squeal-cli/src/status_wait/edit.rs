@@ -134,8 +134,10 @@ impl Window {
                 }
             }
         }
-        let changes = self.start.changes(store, selection)?;
-        let own = changes.iter().filter(|f| files.contains(*f)).count();
+        // What came at the import list of another worktree is no news yet.
+        let changes = self.start.changes(store, selection)?.iter();
+        let changes: Vec<_> = changes.filter(|f| !phases.is_taken(f)).collect();
+        let own = changes.iter().filter(|f| files.contains(**f)).count();
         Some(Report {
             since: if files.is_empty() { self.heard } else { since },
             files: files.len() as i64,

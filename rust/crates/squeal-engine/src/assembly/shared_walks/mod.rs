@@ -293,6 +293,8 @@ pub(super) struct Walks {
     /// When `before` was asked for.
     since: i128,
     pub unconfirmed: confirm::Unconfirmed,
+    /// The walk that these had was another one here. Until the next plan.
+    pub corrected: HashSet<TestFileRef>,
     /// The last question to the store was for a whole listing.
     whole: bool,
     /// The same, until the listing is published.
