@@ -1,0 +1,122 @@
+name: Probe late edits
+on:
+  push:
+    branches: ["probe/late-*-1227"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fmt, clippy, query, red-query]
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        if: matrix.part != 'fmt'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: late-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            late-${{ matrix.part }}-
+            late-
+      - uses: astral-sh/setup-uv@v10.3.0
+        if: startsWith(matrix.part, 'engine-') || startsWith(matrix.part, 'cli-build')
+        with: { version: "0.12.2" }
+      - if: startsWith(matrix.part, 'engine-') || startsWith(matrix.part, 'cli-build')
+        run: uv python install 3.10 3.13
+      - run: pnpm install --frozen-lockfile && pnpm run build
+        if: matrix.part != 'fmt' && matrix.part != 'clippy' && matrix.part != 'unit' && matrix.part != 'cli-clippy' && matrix.part != 'cli-lib'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          cd rust && rustup toolchain install
+          t() { cargo test --locked --no-fail-fast -p squeal-engine "$@"; }
+          red() {
+            if t --test assembly listing_edits::kept:: -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+            grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt; }
+          told() { if t --test assembly listing_edits::told:: -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+            grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt; }
+          case $PART in
+            fmt) cargo fmt --all; git diff | head -300; git diff --quiet ;;
+            clippy) cargo clippy --locked -p squeal-engine --all-targets -- -D warnings; cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings ;;
+            unit) t --lib ;;
+            new) t --test assembly listing_edits:: -- --ignored --test-threads=2; t --test assembly walks_again:: -- --ignored --test-threads=2; t --test assembly first_part:: -- --ignored --test-threads=2 ;;
+            came) t --test assembly new_files:: -- --ignored --test-threads=2 ;;
+            share) t --test assembly shared_walks:: -- --ignored --test-threads=2 ;;
+            first) t --test assembly new_files::beside -- --ignored ;;
+            taken) t --test assembly remote::routing::regrow -- --ignored --test-threads=2 ;;
+            red-alias) git checkout -q f1720ce842 -- crates/squeal-engine/src/assembly/shared_walks/aliases.rs
+              if t --test assembly shared_walks::a_file_that_only -- --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            query) t --lib aliases; t --test assembly shared_walks:: -- --ignored --test-threads=2 ;;
+            red-query) git checkout -q c9f4cfa66c -- crates/squeal-engine/src/assembly/shared_walks/aliases.rs
+              if t --test assembly shared_walks::an_alias_with -- --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-taken) git checkout -q HEAD~2 -- crates/squeal-engine/src/assembly/remote/discover.rs
+              if t --test assembly remote::routing::regrow::an_edit_right -- --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-first) git checkout -q d119a098ef8c0848cf90099c6d91769c8b96e8fe~1 -- crates/squeal-engine/src/assembly/first/needed.rs
+              if t --test assembly new_files::beside -- --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-quiet) git checkout -q ${QUIET:-abb85000c8} -- crates/squeal-engine/src
+              if t --test assembly new_files::quiet:: -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-quiet1) git checkout -q 34eed37c65 -- crates/squeal-engine/src; rm -r crates/squeal-engine/src/assembly/shared_walks/came* crates/squeal-engine/src/assembly/shared_walks/aliases.rs
+              if t --test assembly new_files::quiet::an_edit -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-share) git checkout -q d317669293 -- crates/squeal-engine/src
+              if t --test assembly shared_walks::a_file_that_only -- --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red-came) git checkout -q 34eed37c65 -- crates/squeal-engine/src; rm crates/squeal-engine/src/assembly/shared_walks/came.rs crates/squeal-engine/src/assembly/shared_walks/came/tests.rs
+              if t --test assembly new_files:: -- --ignored --test-threads=2 > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+              grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+            red) git checkout -q d317669293c3e0690809a51297fe9cada6caa08b -- crates/squeal-engine/src; rm crates/squeal-engine/src/assembly/scan/arrivals.rs; red ;;
+            planted) sed -i 's/|n| n <= self.at/|n| n <= u64::MAX - self.at/' crates/squeal-engine/src/assembly/scan/arrivals.rs; ! git diff --quiet; red ;;
+            planted-add) sed -i 's/part.newer(changes).iter().all(incremental)$/part.newer(changes).iter().all(incremental) || true/' crates/squeal-engine/src/assembly/scan/cache.rs; ! git diff --quiet; red ;;
+            red-told) git checkout -q 34eed37c65 -- crates/squeal-engine/src; told ;;
+            planted-sent) sed -i 's/let numbers = arrivals.numbers(&unheard);/&host.heard.extend(numbers.clone());/' crates/squeal-engine/src/assembly/scan.rs; ! git diff --quiet; told ;;
+            planted-relist) perl -0pi -e 's/(has to go too, when it says so again.\n\s*)host.heard.clear\(\)/$1host.heard.extend(std::mem::take(numbers))/; s/(go too, when it says so again.\n\s*)host.heard.clear\(\)/$1host.heard.extend(std::mem::take(numbers))/' crates/squeal-engine/src/assembly/scan.rs; ! git diff --quiet; told ;;
+            cli-build-*) export SQUEAL_BIN=$PWD/target/debug/squeal SQUEAL_NODE; cargo build --locked -p squeal-cli
+              c() { cargo test --locked --no-fail-fast -p squeal-cli --test cli -- "$@" --test-threads=1; }
+              case $PART in
+                *-projects) c status_wait::readers::projects:: --ignored ;;
+                *-red) git checkout -q d317669293c3e0690809a51297fe9cada6caa08b -- crates/squeal-cli/src; cargo build --locked -p squeal-cli
+                  if c status_wait::readers::projects:: --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+                  grep -A12 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+                *-waits) c status_wait::readers:: status_wait::pruned:: --ignored ;;
+                *-imported) c status_wait::imported:: --ignored ;;
+                *-plain) c status_wait:: ;;
+                *-fence) c run::shared_walks:: --ignored ;;
+                *-ignored) c status_wait:: --ignored ;;
+                *-run) c run:: ;;
+                *-runig) c run:: --ignored ;;
+                *-rfence) git checkout -q 8435368f5f -- crates/squeal-cli/src crates/squeal-daemon/src crates/squeal-engine/src; cargo build --locked -p squeal-cli
+                  if c run::shared_walks::waits --ignored > out.txt 2>&1; then cat out.txt; echo "::error::green"; exit 1; fi
+                  grep -A8 -E "^test |panicked|^error|test result" out.txt; grep -q "test result: FAILED" out.txt ;;
+              esac ;;
+            cli-lib) cargo test --locked --no-fail-fast -p squeal-cli --bins ;;
+            daemon-lib) cargo test --locked --no-fail-fast -p squeal-daemon --lib ;;
+            daemon-reg) cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness -- --test-threads=2 ;;
+            cli-clippy) cargo clippy --locked -p squeal-cli --all-targets -- -D warnings ;;
+            engine-*) node ../scripts/check-rust-shards.mjs engine --run ${PART#engine-} ;;
+          esac
