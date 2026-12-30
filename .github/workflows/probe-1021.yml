@@ -1,0 +1,104 @@
+{
+ "name": "probe-1021",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1021-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "CARGO_INCREMENTAL": "0",
+  "CARGO_TERM_COLOR": "never"
+ },
+ "jobs": {
+  "red": {
+   "name": "red",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2",
+      "enable-cache": true
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "name": "cli",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "cargo build --locked -p squeal-cli",
+     "working-directory": "rust"
+    },
+    {
+     "name": "observe",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "pnpm exec vitest run test/runners/observe/git-kind.test.ts"
+    },
+    {
+     "name": "engine",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --test-threads=2 git_look:: rests::a_test_that_asks",
+     "working-directory": "rust"
+    },
+    {
+     "name": "daemon",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service -- --ignored --test-threads=1 moves::",
+     "working-directory": "rust"
+    }
+   ]
+  }
+ }
+}
