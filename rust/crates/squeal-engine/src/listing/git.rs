@@ -238,6 +238,26 @@ impl super::Listing {
         Ok(same && then.index.is_some() && index(&self.repo.root) == then.index)
     }
 
+    pub(crate) fn continues(&self, pass: &super::Pass) -> Option<bool> {
+        let before = self.membership.as_ref()?;
+        let after = &pass.names.members;
+        fn head(m: &Membership) -> Option<&[u8]> {
+            records(&m.status)
+                .ok()?
+                .find_map(|r| r.strip_prefix(b"# branch.head "))
+                .filter(|s| !matches!(*s, b"" | b"(unknown)"))
+        }
+        Some(
+            before.index == after.index && head(before)? == head(after)? && before.ids == after.ids,
+        )
+    }
+
+    pub(crate) fn old_source(&self, hash: &str) -> Option<Vec<u8>> {
+        let mut tree = self.repo.tree().ok()?;
+        tree.timeout = tree.timeout.min(Duration::from_millis(50));
+        tree.local_blob(hash).ok()
+    }
+
     pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
         let raw = self.repo.tree()?.raw_status()?;
         Ok(records(&raw)?.any(|entry| match entry {

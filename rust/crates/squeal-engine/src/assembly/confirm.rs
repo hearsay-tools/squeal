@@ -27,11 +27,14 @@ impl WorktreeEngine {
     /// A native graph probe runs between reading the producer and confirming
     /// it for a denial. Skipping that probe can miss a late install or image change.
     pub fn can_confirm_refresh(&self) -> bool {
-        !self.tentative_inventory()
-            && self.hosts.len() == self.config.hosts.len()
+        self.refresh_hosts()
             // Every live JS part gets a cache entry at publication, even
             // if none of its walks are reusable. Drift revokes that proof.
             && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
+    }
+    pub(super) fn refresh_hosts(&self) -> bool {
+        !self.tentative_inventory()
+            && self.hosts.len() == self.config.hosts.len()
             && self.hosts.iter().all(|h| match h {
                 Host::Js(_) => h.omitted().is_some(),
                 Host::Failed => true,
