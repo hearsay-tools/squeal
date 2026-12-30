@@ -153,6 +153,18 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
       'void [() => import("node:fs"), () => import("data:text/javascript,1"), () => import("https://x.example/a.js")];\n',
       undefined,
     ],
+    // These read as something else, but an alias here takes each.
+    ["a relative name with a colon", 'import("./virt:x-gone").catch(() => 0);\n', true],
+    ["one from the root with a colon", 'import("/app:x-gone").catch(() => 0);\n', true],
+    ["one that begins as Vite's own", 'import("/@app/x-gone").catch(() => 0);\n', true],
+    ["one that begins with a dot", 'import(".hidden/x-gone").catch(() => 0);\n', true],
+    ["data that an alias takes", 'import("data:x-gone").catch(() => 0);\n', true],
+    ["an address that it takes", 'import("https://x.example/x-gone").catch(() => 0);\n', true],
+    ["one with the name of a file here", 'import("./real-gone.ts").catch(() => 0);\n', true],
+    ["the folder, without an index", 'import(".").catch(() => 0);\n', true],
+    ["a virtual module", 'import "virtual:node:fs";\n', undefined],
+    ["one that imports what an alias takes", 'import "virtual:/@app/x-gone";\n', true],
+    ["one with a package that is nowhere", 'import "virtual:gone";\n', true],
     // Whatever can list a folder: a file that comes there is in no list of the walk.
     ["a glob behind a type", 'void (import.meta as any).glob("./x/*.ts");\n', true],
     ["a glob on lines of its own", 'void import.meta\n  // all\n  .glob("./x/*.ts");\n', true],
@@ -188,13 +200,20 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
       undefined,
     ],
   ])("%s", async (_, source, own) => {
-    const alias = 'alias: [{ find: /^app:(.*)$/, replacement: join(d, "own/$1.ts") }]';
-    const config = `resolve: { ${alias} }, test: { include: ["own/**/*.test.ts"] }`;
+    const prefixes = String.raw`\.\/|\.\/virt:|\/app:|\/@app\/|\.hidden\/|data:|https:\/\/x\.example\/`;
+    const alias = [
+      '{ find: /^app:(.*)$/, replacement: join(d, "own/$1.ts") }',
+      `{ find: /^(${prefixes})(x|real)-gone(\\.ts)?$/, replacement: join(d, "own/later/$2.ts") }`,
+    ];
+    const virtual = `{ name: "v", resolveId: (id) => id.startsWith("virtual:") ? "\\0" + id : null,
+      load: (id) => id.startsWith("\\0virtual:") ? \`import "\${id.slice(9)}";\` : null }`;
+    const config = `plugins: [${virtual}], resolve: { alias: [${alias}] }, test: { include: ["own/**/*.test.ts"] }`;
     const { fx } = await walks(config, {
       "own/near.ts": "export const n = 1;\n",
       "own/x/a.ts": "export const a = 1;\n",
       "own/lists.ts": 'export const all = (import.meta as any).glob("./x/*.ts");\n',
       "own/broken.ts": "import {\n",
+      "own/real-gone.ts": "export const r = 1;\n",
       "own/page.es6": "export const p = 1;\n",
       "own/a.css": "a { color: red }\n",
       "own/a.json": "{}\n",

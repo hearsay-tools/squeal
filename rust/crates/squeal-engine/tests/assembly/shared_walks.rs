@@ -373,6 +373,7 @@ fn an_alias_that_reads_as_something_else_is_not_left_out() {
         (3, r"/^\.\/virt-(.*)$/", "/src/$1.mjs", "./virt-later"),
         (4, r"/^\/app\/(.*)$/", "/src/$1.mjs", "/app/later"),
         (5, r"/^app:(.*)$/", "/src/$1.mjs", "app:later"),
+        (6, r"/^\/@app\/(.*)$/", "/src/$1.mjs", "/@app/later"),
     ] {
         let gaps = |name: &str| {
             let t = worktree(&format!("{name}{n}"));
