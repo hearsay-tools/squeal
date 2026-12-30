@@ -4,10 +4,10 @@ use super::starts::{CONFIG, TOOL, Tree, every};
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-fn names() -> Vec<String> {
+pub(super) fn names() -> Vec<String> {
     (0..20).map(|i| format!("f{i:03}.js")).collect()
 }
-fn outcomes(db: &SharedLintStore, outcome: LintOutcome) -> Vec<String> {
+pub(super) fn outcomes(db: &SharedLintStore, outcome: LintOutcome) -> Vec<String> {
     let db = db.lock().unwrap();
     let states = db.states("w", Default::default()).unwrap();
     let states = states.into_iter().filter(|s| s.outcome == outcome);
@@ -15,9 +15,16 @@ fn outcomes(db: &SharedLintStore, outcome: LintOutcome) -> Vec<String> {
 }
 /// The file has its old text after the tool ran: another one was there meanwhile,
 /// or it was only saved again. Nobody can tell the two apart.
-fn there_and_back(name: &str) -> [String; 2] {
+pub(super) fn there_and_back(name: &str) -> [String; 2] {
     ["echo '{}'", "cat ../kept"]
         .map(|text| format!("cp {name} ../kept; {text} > {name}; cat ../kept > {name}"))
+}
+/// The plugin reads the file `read` in the call.
+pub(super) fn sees(read: &Path) -> String {
+    let blob = blob_hash(&fs::read(read).unwrap(), ObjectFormat::Sha1);
+    let seen = format!(r#""reads":[["{}",["{blob}"]]]"#, read.display());
+    let seen = format!(r#"{{{seen},"unobserved":[],"started":null,"uncaught":null}}"#);
+    format!(r#"echo '{seen}' > "$SQUEAL_OXLINT_OBSERVE""#)
 }
 
 #[test]
@@ -45,15 +52,94 @@ fn a_config_that_was_written_during_the_call_and_is_as_before_leaves_no_answer()
         let during = t.dir.path().join("during");
         fs::write(&during, &write).unwrap();
         let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
-        assert!(report.failed.unwrap().contains(CONFIG), "{write}");
+        assert_eq!((report.failed, report.untaken), (None, true), "{write}");
         // No other revision needs to come: Git may ignore a config.
         assert_eq!(report.wake_at, Some(2000), "{write}");
-        let passed = outcomes(&t.db, LintOutcome::Pass);
-        assert_eq!(passed, Vec::<String>::new(), "{write}");
+        assert_eq!(outcomes(&t.db, LintOutcome::Pending), names(), "{write}");
         fs::remove_file(during).unwrap();
         let report = t.pass.run(&t.revision(1, &[]), &every()).unwrap();
         assert_eq!((report.linted, report.failed), (20, None), "{write}");
         assert_eq!(report.wake_at, None, "{write}");
+    }
+}
+
+/// `../asking` runs when the tool is asked for the config (`config`) or for the
+/// files (`debug`), before anything is keyed. `CONFIG` extends `base.json`.
+fn asking(kind: &str) -> Tree {
+    let does = if kind == "config" { "echo" } else { "printf" };
+    let hook = format!("{kind}) [ ! -f ../asking ] || . ../asking; {does}");
+    let tool = TOOL.replace(&format!("{kind}) {does}"), &hook);
+    assert_ne!(tool, TOOL);
+    let mut files = names();
+    files.push("base.json".into());
+    let t = Tree::of(files, &tool, |ox| ox);
+    put(&t, CONFIG, 0);
+    put(&t, "base.json", 0);
+    t
+}
+fn put(t: &Tree, name: &str, n: i64) {
+    let extends = if name == CONFIG {
+        r#""extends":["./base.json"],"#
+    } else {
+        ""
+    };
+    let text = format!(r#"{{{extends}"rules":{{}},"n":{n}}}"#);
+    fs::write(t.dir.path().join("repo").join(name), text).unwrap();
+}
+
+#[test]
+fn a_config_that_was_written_before_the_keying_and_is_as_before_is_keyed_later() {
+    for (kind, name) in [
+        ("config", CONFIG),
+        ("config", "base.json"),
+        ("debug", CONFIG),
+        ("debug", "base.json"),
+    ] {
+        for write in there_and_back(name) {
+            let what = format!("{kind} {write}");
+            let mut t = asking(kind);
+            let asking = t.dir.path().join("asking");
+            // First without any keying, then with an older one.
+            for n in 1..=2 {
+                put(&t, name, n);
+                fs::write(&asking, &write).unwrap();
+                let source = t.revision(n, &[name]);
+                let report = t.pass.run(&source, &every()).unwrap();
+                assert_eq!((report.failed, report.off), (None, None), "{what}");
+                assert_eq!((report.linted, report.untaken), (0, true), "{what}");
+                assert_eq!(report.wake_at, Some(n * 1000 + 1000), "{what}");
+                // The answers of the older one are not current.
+                let waiting = if n == 1 { vec![] } else { names() };
+                assert_eq!(outcomes(&t.db, LintOutcome::Pending), waiting, "{what}");
+                assert!(outcomes(&t.db, LintOutcome::Pass).is_empty(), "{what}");
+                fs::remove_file(&asking).unwrap();
+                let report = t.pass.run(&source, &every()).unwrap();
+                assert_eq!((report.linted, report.wake_at), (20, None), "{what}");
+                assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{what}");
+            }
+        }
+    }
+}
+
+/// The other config was never keyed, and the old answers hold for the old one.
+#[test]
+fn answers_that_waited_for_another_config_are_there_again_with_the_old_one() {
+    for name in [CONFIG, "base.json"] {
+        let mut t = asking("config");
+        let asking = t.dir.path().join("asking");
+        t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
+        put(&t, name, 2);
+        fs::write(&asking, &there_and_back(name)[1]).unwrap();
+        let report = t.pass.run(&t.revision(2, &[name]), &every()).unwrap();
+        assert!(report.untaken, "{name}");
+        assert_eq!(outcomes(&t.db, LintOutcome::Pending), names(), "{name}");
+        fs::remove_file(asking).unwrap();
+        put(&t, name, 0);
+        let report = t.pass.run(&t.revision(3, &[name]), &every()).unwrap();
+        assert_eq!((report.linted, report.hits), (0, 20), "{name}");
+        assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{name}");
+        let told = t.db.lock().unwrap().after("w", 0).unwrap();
+        assert!(told.is_empty(), "{name}: {told:?}");
     }
 }
 
@@ -218,11 +304,7 @@ fn a_written_file_that_the_plugin_was_seen_to_read_takes_the_whole_call_with_it(
         let config = r#"{"jsPlugins":["./plugin.mjs"]}"#;
         fs::write(root.join(CONFIG), config).unwrap();
         fs::write(root.join("plugin.mjs"), "").unwrap();
-        let read = root.join("f005.js");
-        let blob = blob_hash(&fs::read(&read).unwrap(), ObjectFormat::Sha1);
-        let seen = format!(r#""reads":[["{}",["{blob}"]]]"#, read.display());
-        let seen = format!(r#"{{{seen},"unobserved":[],"started":null,"uncaught":null}}"#);
-        let during = format!(r#"echo '{seen}' > "$SQUEAL_OXLINT_OBSERVE""#);
+        let during = sees(&root.join("f005.js"));
         fs::write(t.dir.path().join("during"), during).unwrap();
         let (late, mut pass, mut source) = Late::pass(&t, edited, true, &["plugin.mjs"]);
         if known {

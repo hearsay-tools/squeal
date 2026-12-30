@@ -21,7 +21,7 @@ impl Round<'_> {
         {
             return Some(PassMode::Config);
         }
-        if !same || *rev != self.source.revision {
+        if !same || self.records.refused || *rev != self.source.revision {
             return Some(PassMode::Edit);
         }
         if !self.records.whole.is_empty() {
@@ -69,26 +69,35 @@ impl Round<'_> {
             .into_iter()
             .map(|s| (self.paths.intern(&s.check.path), s))
             .collect();
+        // One that got its answer since is loud again, also if it waits anew.
+        self.records.quiet.retain(|id| {
+            self.states
+                .get(id)
+                .is_some_and(|s| matches!(s.outcome, LintOutcome::Pending | LintOutcome::Unknown))
+        });
         Ok(())
     }
     pub fn rekey(&mut self, p: &mut dyn LintProvider, keys: &mut Keys) -> Result<()> {
         let mode = self.mode(keys);
         self.read_states(
-            matches!(mode, Some(PassMode::Config | PassMode::First)) || self.holds().is_some(),
+            matches!(mode, Some(PassMode::Config | PassMode::First))
+                || self.records.refused
+                || self.holds().is_some(),
         )?;
         let Some(mode) = mode else {
             return Ok(());
         };
         let edit = mode == PassMode::Edit;
-        let all = if edit {
+        let mut all: Set = if edit {
             self.changed.clone()
         } else {
-            self.listed
-                .keys()
-                .chain(self.states.keys())
-                .copied()
-                .collect()
+            self.listed.keys().copied().collect()
         };
+        // Those that a refused call left waiting did not change, but no key
+        // says so: a hold would keep the ones whose answer is known.
+        if !edit || self.records.refused {
+            all.extend(self.states.keys());
+        }
         let candidates = self.paths.sorted(&all);
         let include = matcher(&self.policy.include)?;
         let exclude = matcher(&self.policy.exclude)?;

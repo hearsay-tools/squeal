@@ -217,9 +217,10 @@ impl<P: LintProvider> LintPass<P> {
             }
             let mut keys = Keys::new(&round);
             round.rekey(&mut self.provider, &mut keys)?;
-            if round.report.failed.is_some() {
+            if round.report.failed.is_some() || round.report.untaken {
                 return Ok(round.report);
             }
+            round.keyed = true;
             round.moment()?;
             let grew = round.parts(
                 &mut self.provider,
@@ -264,6 +265,8 @@ struct Round<'a> {
     first: Set,
     held: Set,
     states: HashMap<Id, LintKnownState>,
+    /// The store has the keys of this revision.
+    keyed: bool,
     report: LintPassReport,
 }
 impl<'a> Round<'a> {
@@ -297,6 +300,7 @@ impl<'a> Round<'a> {
             first: Set::new(),
             outside: HashMap::new(),
             held: Set::new(),
+            keyed: false,
             report: Default::default(),
         })
     }

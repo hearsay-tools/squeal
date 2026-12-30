@@ -91,10 +91,10 @@ impl Round<'_> {
         let written = self.session.written;
         *self.session = Session::default();
         self.session.written = written;
-        self.report.failed = Some(why.clone());
         if why.ends_with(source::WRITTEN) {
-            self.again();
+            return self.refused();
         }
+        self.report.failed = Some(why.clone());
         self.read_states(true)?;
         let mut ids: Set = self.states.keys().copied().collect();
         let include = rekey::matcher(&self.policy.include)?;
@@ -119,6 +119,36 @@ impl Round<'_> {
         self.records.off(&mut batch, self.o.tool, None);
         self.records.failed(&mut batch, &why);
         batch.delete(&self.records.key("cursor"));
+        self.store.commit(batch)
+    }
+
+    /// A config was written while the tool ran, and is as before again. Nobody
+    /// knows which text the tool read, so the call is made again. The keys stay
+    /// what they are, and with them what the agent was told and what not. After
+    /// the keying only the files of the call wait. Before it no answer is known
+    /// to be current: all wait, and the cursor says so to the next pass, which
+    /// can be one of another process.
+    fn refused(&mut self) -> Result<()> {
+        self.again();
+        self.report.untaken = true;
+        let mut batch = LintBatch::default();
+        self.records.off(&mut batch, self.o.tool, None);
+        if let Some((revision, environment)) = self.records.cursor.clone()
+            && !self.keyed
+        {
+            self.read_states(true)?;
+            let answered = |s: &LintKnownState| {
+                !s.stale && matches!(s.outcome, LintOutcome::Pass | LintOutcome::Fail)
+            };
+            let answered = self.states.iter().filter(|(_, s)| answered(s));
+            batch.states(answered.map(|(&id, _)| self.moved(id, None)).collect());
+            self.records
+                .write_paths(&mut batch, self.paths, "quiet", &self.records.quiet);
+            let cursor = object! {"revision"=>revision,"environment"=>&environment,"refused"=>true};
+            batch.set(&self.records.key("cursor"), to_string(&cursor));
+        }
+        // It stays true when the revision moved meanwhile.
+        batch.depends(Some(LintNeeds::default()));
         self.store.commit(batch)
     }
 }

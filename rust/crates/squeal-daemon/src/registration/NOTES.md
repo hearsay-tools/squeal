@@ -356,6 +356,15 @@ got none. Now a finished call may be stored although the revision moved:
   Such a file or call is asked again after 1 s, without a new revision: Git may
   ignore the file. Something can write it all the time, so each pause in a row is
   twice as long, up to 32 s. A call in which nothing was written ends the row.
+- A call that is refused because of a config takes nothing else with it: the keys
+  and what the agent was told stay, so it is told of an edit by name, once. In the
+  lint call only the files of the call are pending. Before the keying (oxlint is
+  asked for its config or its files) no answer is known to be current, so all of
+  them are pending, and `refused` in the stored cursor makes the next pass look at
+  every file, also when a lint group holds them and after a restart. An answer that
+  still holds comes from the store. The same follows whether the file was deleted
+  or repaired meanwhile (`refused.rs` in the tests of `squeal-lint`). A daemon that
+  starts anew on an edit that is not keyed yet tells a count, as without a refusal.
 
 ESLint and oxlint's `import` plugin can read any source, so for them every write
 still refuses the call.

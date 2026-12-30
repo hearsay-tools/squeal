@@ -44,11 +44,6 @@ impl Round<'_> {
         interrupted: &mut dyn FnMut() -> bool,
         admit: &mut dyn FnMut(LintPart) -> std::result::Result<G, LintGate>,
     ) -> Result<bool> {
-        self.records.quiet.retain(|id| {
-            self.states
-                .get(id)
-                .is_some_and(|s| matches!(s.outcome, LintOutcome::Pending | LintOutcome::Unknown))
-        });
         let mut queue = self.queue();
         let mut grew = false;
         loop {

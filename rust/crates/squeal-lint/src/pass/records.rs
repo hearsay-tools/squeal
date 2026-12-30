@@ -68,6 +68,8 @@ pub(super) struct Records {
     failures: i64,
     offs: i64,
     pub cursor: Option<(i64, String)>,
+    /// `Round::refused` marked the cursor: the next keying looks at every file.
+    pub refused: bool,
     pub inputs: Option<Vec<(String, Option<String>)>>,
     pub whole: Set,
     pub segment: String,
@@ -119,6 +121,7 @@ impl Records {
         let cursor = v["revision"]
             .as_i64()
             .zip(v["environment"].as_str().map(str::to_owned));
+        let refused = v["refused"].as_bool() == Some(true);
         let v = get("inputs");
         let inputs = cursor.as_ref().and_then(|(_, env)| valid_inputs(&v, env));
         let mut ids = |v: &Value| strings(v).map(|p| paths.intern(p)).collect::<Set>();
@@ -144,6 +147,7 @@ impl Records {
             offs: get("offs").as_i64().unwrap_or(0),
             off: rows.remove("off").flatten(),
             cursor,
+            refused,
             inputs,
             whole,
             segment,
