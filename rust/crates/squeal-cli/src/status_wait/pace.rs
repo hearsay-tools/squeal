@@ -26,6 +26,12 @@
 //! (032-489). Every other pass still sleeps at least [`TAIL`]. Even with
 //! less than two `TAIL`s left, a cheap pass can fit after that sleep.
 //! [`may_start`] checks the actual budget again after every wake.
+//!
+//! A named wait keeps the least that a whole look has cost in this call
+//! (032-1207). It neither plans nor starts a look with less time than that:
+//! the look would only lose its proof at the deadline. A look that stopped
+//! before its proof says nothing about that cost, and the recheck of a moved
+//! cut keeps its own rules.
 use std::time::Duration;
 
 /// 011 C6 (row 011-42): an agent-requested wait polls once a second.
@@ -57,6 +63,8 @@ pub(super) struct Spent {
     pub refresh: bool,
     /// Its cut moved under it: no proof either way.
     pub moved: bool,
+    /// The daemon answered its proof: it cost what a whole look costs.
+    pub whole: bool,
 }
 
 struct NamedTail {
@@ -84,6 +92,10 @@ pub(super) struct Pace {
     rechecking: bool,
     /// A later ordinary pass must not rearm the immediate recheck.
     used_immediate: bool,
+    /// The fastest whole look so far, its plain call included.
+    least: Option<Duration>,
+    /// What the next look needs at least, if that is known and holds for it.
+    needs: Option<Duration>,
 }
 
 impl Pace {
@@ -94,6 +106,8 @@ impl Pace {
             plain: None,
             rechecking: false,
             used_immediate: false,
+            least: None,
+            needs: None,
         }
     }
 
@@ -116,6 +130,22 @@ impl Pace {
     /// After a pass that did not end the wait. `left` is the time to the
     /// deadline, `base` 60 ms a phase page.
     pub fn next(&mut self, left: Duration, base: Duration, spent: Spent) -> Next {
+        if self.named.is_some() && spent.whole && !spent.refresh {
+            self.least = Some(self.least.map_or(spent.pass, |l| l.min(spent.pass)));
+        }
+        self.needs = self.least.filter(|_| !spent.moved);
+        match self.plan(left, base, spent) {
+            Next::Pass(pause) if !self.may_start(left.saturating_sub(pause)) => Next::End(left),
+            next => next,
+        }
+    }
+
+    /// Whether the planned look can still finish, checked when it wakes.
+    pub fn may_start(&self, left: Duration) -> bool {
+        may_start(left) && self.needs.is_none_or(|needs| left >= needs)
+    }
+
+    fn plan(&mut self, left: Duration, base: Duration, spent: Spent) -> Next {
         if !spent.refresh {
             self.plain = Some(spent.call);
         }
@@ -123,12 +153,16 @@ impl Pace {
         // The next pass in full: this one's other work and a plain call.
         let call = self.plain.unwrap_or(spent.call);
         let other = spent.pass.saturating_sub(spent.call);
-        let work = other + call;
+        let needs = self.needs.unwrap_or_default();
+        let work = (other + call).max(needs);
         let mut reserve = work + TAIL;
         if self.plain.is_none() {
             reserve = reserve.max(left / 2);
         }
-        let reserve = reserve.min(period);
+        let mut reserve = reserve.min(period);
+        if !needs.is_zero() {
+            reserve = reserve.max(needs + TAIL);
+        }
         let remaining = self
             .named
             .as_mut()

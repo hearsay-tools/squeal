@@ -7,6 +7,7 @@ const BASE: Duration = Duration::from_millis(60);
 fn plain(work: Duration) -> Spent {
     Spent {
         pass: work,
+        whole: true,
         ..Spent::default()
     }
 }
@@ -180,11 +181,15 @@ fn simulate(left: Duration, base: Duration, mut cost: impl FnMut(usize) -> Spent
     let mut left = left;
     let mut starts = vec![];
     let mut immediate = false;
+    let mut least = Duration::MAX;
     loop {
         starts.push(left);
         assert!(starts.len() <= 200, "spins: {starts:?}");
         let spent = cost(starts.len() - 1);
         left = left.saturating_sub(spent.pass);
+        if spent.whole && !spent.refresh {
+            least = least.min(spent.pass);
+        }
         let rechecking = p.rechecking;
         match p.next(left, base, spent) {
             Next::Pass(pause) => {
@@ -196,12 +201,14 @@ fn simulate(left: Duration, base: Duration, mut cost: impl FnMut(usize) -> Spent
                     assert!(pause >= TAIL, "{pause:?} {starts:?}");
                 }
                 left = left.saturating_sub(pause);
-                if !may_start(left) {
+                if !p.may_start(left) {
                     return starts;
                 }
             }
             Next::End(rest) => {
-                assert!(rest < TAIL * 2, "{rest:?} {starts:?}");
+                // 032-1207: or no whole look fits after the least gap.
+                let short = least != Duration::MAX && rest < least + TAIL;
+                assert!(rest < TAIL * 2 || short, "{rest:?} {starts:?}");
                 return starts;
             }
         }
@@ -246,11 +253,13 @@ fn after_refresh(left: u64, refresh: u64, moved: bool, plain: u64) -> Vec<Durati
                 call: MS(refresh),
                 refresh: true,
                 moved,
+                whole: true,
             }
         } else {
             Spent {
                 pass: MS(plain),
                 call: MS(plain - 10),
+                whole: true,
                 ..Spent::default()
             }
         }
@@ -285,6 +294,9 @@ fn the_last_pass_counts_a_whole_plain_pass_after_a_refresh() {
 
 #[path = "pace_final_tests.rs"]
 mod final_read;
+
+#[path = "pace_whole_tests.rs"]
+mod whole_look;
 
 #[path = "pace_moving_tests.rs"]
 mod moving_tail;
