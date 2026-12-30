@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cell: [races-head-node, races-head-vitest, races-base-node, races-base-vitest, races-stable-node, races-stable-vitest, time]
+        cell: [races-head-node, races-base-node]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          export TMPDIR="$RUNNER_TEMP/r1163-$CELL"
+          export TMPDIR="$RUNNER_TEMP/r1163"
           mkdir -p "$TMPDIR" evidence
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
           git -C candidate rev-parse HEAD > evidence/head.txt

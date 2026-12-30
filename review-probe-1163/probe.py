@@ -21,7 +21,7 @@ if len(sys.argv)>1 and sys.argv[1]=='read':
 ap=argparse.ArgumentParser();ap.add_argument('--mode',choices=['answers','races','time']);ap.add_argument('--version',default='head');ap.add_argument('--runner',default='node');ap.add_argument('--head',required=True);ap.add_argument('--base',required=True);ap.add_argument('--stable',required=True);ap.add_argument('--deps',required=True);ap.add_argument('--out',required=True);a=ap.parse_args()
 out=P(a.out);out.mkdir(parents=True,exist_ok=True)
 log=(out/'raw.jsonl').open('w'); failures=[]
-workspace=P(tempfile.mkdtemp(prefix='r1163-',dir=os.environ['TMPDIR']))
+workspace=P(tempfile.mkdtemp(prefix='r-',dir=os.environ['TMPDIR']))
 
 def clean(v):
     if isinstance(v,str): return v.replace(str(workspace),'$FIXTURE').replace(str(P(a.deps).parent),'$CHECKOUT')
@@ -34,6 +34,54 @@ def check(ok,msg,**details):
     if not ok: failures.append(msg);emit({'assertion_failed':msg,**details})
 def command(v): return ['node','--disable-warning=ExperimentalWarning',a.stable] if v=='stable' else [getattr(a,v)]
 def shell(args,cwd,env,timeout=60): return subprocess.run(args,cwd=cwd,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
+
+class Relay:
+    """Delay a real checkpoint response; never modify a request or result."""
+    def __init__(self,f):
+        import socket,threading
+        self.socket=socket;self.threading=threading;self.f=f
+        candidates=list((f.home/'squeal').glob('*.sock'));assert len(candidates)==1,candidates
+        self.real=candidates[0];self.runtime=workspace/'relay';self.runtime.mkdir(mode=0o700)
+        folder=self.runtime/'squeal';folder.mkdir(mode=0o700);self.path=folder/self.real.name
+        self.listener=socket.socket(socket.AF_UNIX);self.listener.bind(str(self.path));self.path.chmod(0o600);self.listener.listen();self.listener.settimeout(.1)
+        self.closed=False;self.nth=1;self.count=0;self.threads=[]
+        self.thread=threading.Thread(target=self.accept);self.thread.start()
+    def arm(self,i):self.nth=i%2+1;self.count=0
+    def accept(self):
+        while not self.closed:
+            try:c,_=self.listener.accept()
+            except self.socket.timeout:continue
+            t=self.threading.Thread(target=self.forward,args=(c,));self.threads.append(t);t.start()
+    def frame(self,s):
+        def exact(n):
+            b=b''
+            while len(b)<n:
+                x=s.recv(n-len(b))
+                if not x:return None
+                b+=x
+            return b
+        h=exact(4)
+        if h is None:return None
+        b=exact(int.from_bytes(h,'big'));return h+b if b is not None else None
+    def forward(self,c):
+        try:
+            with c,self.socket.socket(self.socket.AF_UNIX) as up:
+                up.connect(str(self.real));c.sendall(self.frame(up));req=self.frame(c)
+                if req is None:return
+                tag=req[4];up.sendall(req);reply=self.frame(up)
+                if reply is None:return
+                if tag==4:self.count=0
+                if tag==14:self.count+=1
+                delay=tag==14 and self.count==self.nth
+                got=int(time.time()*1000)
+                if delay:time.sleep(.2)
+                emit({'type':'relay','version':self.f.v,'tag':tag,'delay':delay,'reply_at':got,'forwarded_at':int(time.time()*1000),'request':req[5:].decode(),'reply':reply[4:].decode()})
+                c.sendall(reply)
+        except (BrokenPipeError,ConnectionResetError):pass
+        except Exception as e:emit({'relay_error':repr(e)})
+    def close(self):
+        self.closed=True;self.thread.join();self.listener.close()
+        for t in self.threads:t.join(timeout=3)
 
 class Fixture:
     def __init__(self,v,runner='node',large=False):
@@ -57,7 +105,7 @@ class Fixture:
         if large:
             for i in range(4999):(self.root/f'bulk{i:04}.test.mjs').write_text("import test from 'node:test';test('bulk',()=>{});")
         self.git('add','.');self.git('commit','-qm','fixture')
-        self.db=self.root/'.git/squeal/store.sqlite';self.daemons=[]
+        self.db=self.root/'.git/squeal/store.sqlite';self.daemons=[];self.relay=None
     def git(self,*args):
         p=shell(['/usr/bin/git',*args],self.root,self.env);assert p.returncode==0,p.stderr;return p.stdout
     def body(self,i,gate=False):
@@ -71,7 +119,9 @@ class Fixture:
         f=(self.home/('daemon-'+str(len(self.daemons))+'.log')).open('w');p=subprocess.Popen(command(self.v)+['daemon',str(root or self.root)],cwd=root or self.root,env=self.env,stdout=f,stderr=f);self.daemons.append((p,f));return p
     def status(self,paths,wait=None,text=False,root=None,label=None):
         args=['status']+([] if text else ['--json'])+([] if wait is None else ['--wait',str(wait)])+paths
-        started=int(time.time()*1000);start=time.monotonic();p=shell(command(self.v)+args,root or self.root,self.env,timeout=90 if wait else 10);ms=(time.monotonic()-start)*1000
+        env=dict(self.env)
+        if wait is None and self.relay:env['XDG_RUNTIME_DIR']=str(self.relay.runtime)
+        started=int(time.time()*1000);start=time.monotonic();p=shell(command(self.v)+args,root or self.root,env,timeout=90 if wait else 10);ms=(time.monotonic()-start)*1000
         try: val=json.loads(p.stdout) if not text else None
         except Exception: val=None
         r={'type':'status','version':self.v,'runner':self.runner,'label':label,'paths':paths,'wait':wait,'format':'text' if text else 'json','exit':p.returncode,'startedAt':started,'endedAt':int(time.time()*1000),'ms':ms,'stdout':p.stdout,'stderr':p.stderr,'json':val};emit(r);return r
@@ -85,6 +135,7 @@ class Fixture:
         self.gate.write_text(str(self.daemons[0][0].pid));self.held.unlink(missing_ok=True)
     def release(self): self.gate.unlink(missing_ok=True)
     def stop(self):
+        if self.relay:self.relay.close()
         self.release()
         shell(command(self.v)+['stop'],self.root,self.env,timeout=30)
         for p,f in self.daemons:
@@ -124,6 +175,7 @@ def races():
     f=Fixture(a.version,a.runner);f.start()
     try:
         f.warm();initial=f.raw('initial');completed=0
+        if a.runner=='node' and a.version!='stable':f.relay=Relay(f)
         for i in range(1,61):
             (f.home/'entered').unlink(missing_ok=True);(f.home/'release').unlink(missing_ok=True);f.body(i,True)
             # Start work without serializing the plain queries behind completion.
@@ -133,6 +185,7 @@ def races():
                 while not (f.home/'entered').exists() and time.monotonic()<until:time.sleep(.01)
                 assert (f.home/'entered').exists(),'test body never entered'
                 before=f.raw(f'before-{i}')
+                if f.relay:f.relay.arm(i)
                 snap=pool.submit(f.status,[f.test,'lib.mjs'] if i%3==0 else [f.test],None,i%2==0,None,f'race-{i}')
                 time.sleep([0,.005,.01,.02,.04][i%5]);(f.home/'release').write_text('go')
                 r=snap.result();q=wait.result();after=f.raw(f'after-{i}')
