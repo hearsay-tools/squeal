@@ -31,7 +31,7 @@ if KIND=='random':
  run(cmd,ROOT/'rust',env=env)
  if os.environ['REVIEW_SEED']=='1199':
   # The same oracle must reject a narrow withdrawal that forgot its file.
-  f=ROOT/'rust/crates/squeal-daemon/src/journal/batch.rs';old=f.read_text();new=old.replace('results::invalidate_files(tx, &id, files)?;','results::invalidate_files(tx, &id, &[])?;',1);assert new!=old;f.write_text(new)
+  f=ROOT/'rust/crates/squeal-daemon/src/journal/batch.rs';old=f.read_text();new=old.replace('results::invalidate_files(tx, &id, files)?;','results::invalidate_files(tx, &id, &[])?;',1).replace('results::invalidate(tx, &id, None)?;', '/* injected omitted full withdrawal */',1);assert new!=old;f.write_text(new)
   try:
    log=SCRATCH/'negative-control.log';code=run(cmd,ROOT/'rust',env=env,required=False,log=log)
    output=log.read_text();assert code!=0 and ('WRONG_PASS' in output), 'control failed to reject injected wrong pass'

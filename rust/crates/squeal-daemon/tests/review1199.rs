@@ -79,6 +79,9 @@ fn wrong_pass_random_interleavings() {
     fs::write(roots[at].join(&name),text).unwrap();
     let j=js[at].as_mut().unwrap(); j.sync_shared().unwrap();
     if !j.engine_mut().confirm_inputs(1000).unwrap(){commit(j);}
+    // Check immediately after withdrawal, before inventory publication can
+    // repair an incorrectly retained durable row.
+    compare(&repo,&roots[at],j,&format!("withdrawal-{seed}-{step}-{at}"));
    },
    5|6 => {let id=js[0].as_ref().unwrap().engine().worktree().to_owned();
     noted(&repo,&id,format!("{}:{id}",["remote-summary","remote-pool","remote-machine"][rng.below(3)]),if op==5 {format!("status {step}")}else{String::new()});
