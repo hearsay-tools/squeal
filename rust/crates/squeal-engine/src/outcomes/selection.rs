@@ -120,6 +120,8 @@ pub struct Selection {
     pub(super) listings: Listings,
     /// Reported paths the run made and removed, verified or did not find.
     pub(super) scratch: HashSet<String>,
+    /// A keyed input even when the run rewrote it (032-1196).
+    pub(super) reloaded: HashSet<PathId>,
     /// What is an input for them (`Own::input`).
     folders: HashSet<String>,
     /// Those of which something is left, with what is left.
@@ -235,6 +237,7 @@ impl Selection {
             outside: false,
             listings: Listings::default(),
             scratch: HashSet::new(),
+            reloaded: HashSet::new(),
             folders: HashSet::new(),
             left: HashMap::new(),
             unmoved: Unmoved::default(),

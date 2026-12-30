@@ -636,6 +636,35 @@ impl WorktreeEngine {
                         affected.remove(&id);
                         continue;
                     }
+                    // A loaded module stays in the key. Defer the decision
+                    // about its bytes to the final read (032-1196).
+                    if named
+                        && !anew
+                        && !f.routed
+                        && files_only
+                        && self.config.hosts[f.part].runner() == "vitest"
+                        && f.valid_report()
+                            .and_then(|r| r["observed"].as_array())
+                            .is_some_and(|rows| {
+                                rows.iter().any(|row| {
+                                    row.get("moduleSources").is_some()
+                                        && TestFileRef::from_json(&row["testFile"]).as_ref()
+                                            == Some(file)
+                                        && env.iter().all(|&id| {
+                                            self.ledger
+                                                .paths()
+                                                .resolve(id)
+                                                .and_then(|p| str::from_utf8(p).ok())
+                                                .is_some_and(|p| {
+                                                    row["moduleSources"].get(p).is_some()
+                                                })
+                                        })
+                                })
+                            })
+                    {
+                        continue;
+                    }
+                    eprintln!("W1196 named {} anew {} files_only {} settings {} env {:?} active {} report {}", named,anew,files_only,settings,env.iter().map(|p|String::from_utf8_lossy(self.ledger.paths().resolve(*p).unwrap())).collect::<Vec<_>>(),f.active(), f.report.is_some());
                     if settings
                         && !f.routed
                         && files_only

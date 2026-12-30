@@ -329,6 +329,7 @@ impl Outcomes {
             .map(|s| id(ledger, &s.file))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
+        if let Completion::Report(r) = &completion {eprintln!("R1196 {}",r);}
         let mut reply = report::Report::read(completion, flight);
         reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
@@ -388,6 +389,7 @@ impl Outcomes {
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
+            eprintln!("C1196 selected {:?} inputs {:?} now {:?} epoch {} rest {:?} runner {}", s.key, s.inputs, now.as_ref().map(|n| (&n.key,&n.inputs)),flight.epoch,flight.rests.get(&s.file).map(|r| r.runs), flight.words.runner);
             // Presence does not enter the key for createdByRun. A change of
             // policy still invalidates the pick, including an old unmade list.
             let now = now.filter(|now| now.created == s.created);
@@ -431,9 +433,10 @@ impl Outcomes {
                         (s.inputs, s.listings) = before;
                         out = FileOutcome::new(&s, id.1);
                     }
-                } else if let Some(now) = now.filter(|now| now.key == s.key) {
+                } else if let Some(now) = now.as_ref() {
+                    let same = now.key == s.key;
                     if grown {
-                        s.grow(&now);
+                        s.grow(now);
                     }
                     // Only at the very same key, never for a grown one. A
                     // later disk movement than the ledger still vetoes it.
@@ -442,11 +445,31 @@ impl Outcomes {
                         !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
                     });
                     stable.extend(&now.loaded);
-                    out.decision = if certified && stood(&s.inputs, &s.absent(ledger), &stable) {
-                        reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
-                    } else {
-                        Decision::Unstable
-                    };
+                    if s.remote.is_none() && !s.outside && flight.words.runner == "vitest" {
+                        reply.reloaded(&mut s, ledger, &moved);
+                        stable.extend(&s.reloaded);
+                    }
+                    // If the module changes every run, tell the user what
+                    // actually ran at the repeat limit. Never key it.
+                    let moving = !same
+                        && !s.reloaded.is_empty()
+                        && flight.rests.contains_key(&s.file)
+                        && s.grown(now)
+                            .is_some_and(|new| new.files.is_empty() && new.folders.is_empty());
+                    if (same || moving) && certified && stood(&s.inputs, &s.absent(ledger), &stable)
+                    {
+                        let decision =
+                            reply.decide(&mut out, &s, now, ledger, previous, &self.roots);
+                        if same {
+                            out.decision = decision;
+                        } else if decision == Decision::Accepted {
+                            out.decision = Decision::Seen;
+                        } else {
+                            out = FileOutcome::new(&s, id.1);
+                        }
+                    } else if same {
+                        out.decision = Decision::Unstable;
+                    }
                     // A failed runtime proof already has its per-file reason.
                     if out.decision != Decision::Unknown || out.states.is_empty() {
                         out.compare(previous, reply.failure.as_ref(), &self.roots);
@@ -471,16 +494,27 @@ impl Outcomes {
                     out.decision = Decision::Unstable;
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
-                if refused && let Some(rest) = flight.rests.get(&s.file) {
+                if (refused || out.decision == Decision::Seen)
+                    && let Some(rest) = flight.rests.get(&s.file)
+                {
                     let (reason, cause) =
                         reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
                     out.cause = cause;
-                    out.rest(previous, reason, &self.roots);
+                    if refused {
+                        out.rest(previous, reason, &self.roots);
+                    } else if let Some(state) = out
+                        .states
+                        .iter_mut()
+                        .find(|s| s.check == Check::File && s.summary.is_none())
+                    {
+                        state.summary = Some(format!("result not saved: {reason}").into());
+                    }
                 }
             }
             if outside && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
+            eprintln!("D1196 {:?} reloaded {:?} moved {:?}",out.decision,s.reloaded,moved);
             files.push(out);
         }
         Ok(self.pending.insert(ResultBatch {
