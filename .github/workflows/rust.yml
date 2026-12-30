@@ -188,7 +188,7 @@ jobs:
             print('STACKS',len(samples),counts.most_common(85),r.stderr[:150])
             r=sp.run(['sudo','-n',perf,'report','--stdio','--no-call-graph','--no-children','--percent-limit','1','-i',data],capture_output=True,text=True)
             print('PROFILE',case, '\n'.join(line[:190] for line in r.stdout.splitlines()[:50]),r.stderr[:150])
-          for side in ('rust','stable'):
+          for side in ('rust',):
            if side=='stable': stable_triggers()
            cli=cmds[side]; c=tree('new-'+side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
            s=wait(c,limit=660); print('listed',s,round(now()-since,3),query("select count(*),max(length(value)) from meta where key glob 'dev.ledger.*.exact'")); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
