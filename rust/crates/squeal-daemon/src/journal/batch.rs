@@ -31,6 +31,7 @@ pub(super) struct Commit {
     pub sweep: Option<Sweep>,
     pub retained: Vec<(TestFileRef, Option<Known>)>,
     pub cursor: Option<ledger::Cursor>,
+    pub awaiting_install: Option<bool>,
     pub growth: Option<inventory::Growth>,
     pub notifications: Vec<results::Notification>,
     /// Every input was compared with the disk for the first time.
@@ -75,8 +76,11 @@ impl Journal {
                     })
                 });
                 let revision = stage.number().unwrap_or(engine.ledger().number());
-                let changed = engine.install_changed();
                 let missing = engine.missing_install().cloned();
+                // The first install check always reports a change. With packages
+                // present, only a wait left by the previous owner needs a write.
+                let changed =
+                    engine.install_changed() && (missing.is_some() || self.awaiting_install);
                 let narrow = engine.pending_revocation();
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
@@ -121,6 +125,7 @@ impl Journal {
                     Ok((
                         Commit {
                             cursor: Some(cursor),
+                            awaiting_install: changed.then_some(missing.is_some()),
                             looked,
                             ..Default::default()
                         },

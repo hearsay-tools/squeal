@@ -4,6 +4,14 @@ use rusqlite::{Result, Transaction};
 use squeal_engine::assembly::MissingInstall;
 use squeal_store::repos::TestFileRef;
 
+pub(super) fn waiting(tx: &Transaction<'_>, id: &str) -> Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key=? AND value<>'false')",
+        [format!("awaiting-install.{id}")],
+        |r| r.get(0),
+    )
+}
+
 pub(super) fn record(
     tx: &Transaction<'_>,
     id: &str,
@@ -38,7 +46,8 @@ pub(super) fn record(
         squeal_json::to_string(&paths.clone().into())
     };
     tx.execute(
-        "INSERT OR REPLACE INTO meta VALUES(?,?),(?,?)",
+        "INSERT INTO meta VALUES(?,?),(?,?)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
         (key, value, format!("install-command.{id}"), &wait.command),
     )?;
     let place = if paths.is_empty() {
