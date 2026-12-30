@@ -1,8 +1,6 @@
 name: Rust
 on:
   workflow_dispatch:
-    inputs:
-      runs: {type: string, default: '["head vitest 1 40","head node 4 40","base node 4 40","readers vitest 3 25"]'}
 permissions:
   contents: read
   actions: read
@@ -10,8 +8,6 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
 jobs:
   hunt:
-    strategy: {fail-fast: false, matrix: {run: '${{ fromJSON(inputs.runs) }}'}}
-    name: hunt ${{ matrix.run }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -26,6 +22,5 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {path: '${{ runner.temp }}/bins', name: bin-base, run-id: 52735201537, github-token: '${{ github.token }}'}
       - run: |
-          read -r label world seed steps <<< "${{ matrix.run }}"
           chmod +x "$RUNNER_TEMP"/bins/*; export TMPDIR="$RUNNER_TEMP"
-          timeout 4200 python3 -u .github/probe/hunt.py "$RUNNER_TEMP/bins/$label" $world $seed $steps
+          for split in 0 1; do for world in node vitest; do echo "##### own home $split $world"; SPLIT=$split timeout 900 python3 -u .github/probe/switch.py "$RUNNER_TEMP/bins/head" $world 1 1 || true; done; done
