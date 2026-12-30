@@ -87,7 +87,7 @@ pub(crate) fn bounded_exit(
         if let Err(stop) = Stop::left(end) {
             // Drop KILLs survivors and joins the waiter while it owns the pgid.
             child.kill(squeal_hosts::process::group::Signal::TERM)?;
-            let grace = Instant::now() + Duration::from_millis(100);
+            let grace = Instant::now() + cancel::FAST;
             while !cancel::forced() && child.try_wait().is_none() && Instant::now() < grace {
                 std::thread::sleep(Duration::from_millis(10));
             }
