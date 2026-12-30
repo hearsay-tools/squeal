@@ -2,7 +2,7 @@
 //! has 12,000 names in 1.6 million places, and every pass looks at each
 //! place several times (032-548).
 use super::{PathId, invalid, path};
-use crate::revision::Ledger;
+use crate::{paths::validate, revision::Ledger};
 use squeal_keys::js::compare_utf16;
 use std::{collections::HashMap, io, sync::Arc};
 
@@ -165,6 +165,13 @@ impl<T> Each<T> {
 /// the key: `Plan` joins both into one set of names.
 pub(crate) fn walks(closure: &squeal_wire::runner::Closure, path: &str) -> bool {
     normal(path).is_ok_and(|p| p == path) && (closure.test_file.path == path || closure.names(path))
+}
+
+/// Can the ledger or the listing have this input? A runner can name others, such
+/// as a preload by its path outside the worktree. One of them must not end each
+/// listing (032-1248).
+pub(super) fn nameable(name: &str) -> bool {
+    name == "./" || validate(name.strip_suffix('/').unwrap_or(name).as_bytes()).is_ok()
 }
 
 pub(super) fn normal(name: &str) -> io::Result<String> {
