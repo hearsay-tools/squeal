@@ -15,6 +15,7 @@ pub(super) struct Rows<'a> {
     walks: walks::Writer<'a>,
     by: Arc<str>,
     owner: Statement<'a>,
+    pub n: [usize; 4],
 }
 
 impl<'a> Rows<'a> {
@@ -27,6 +28,7 @@ impl<'a> Rows<'a> {
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
+            n: [0; 4],
         })
     }
 
@@ -69,6 +71,7 @@ impl<'a> Rows<'a> {
             walk,
         };
         if old == Some(&shared) {
+            self.n[0] += 1;
             return Ok(());
         }
         let same = old.is_some_and(|s| s.list == shared.list);
@@ -85,10 +88,14 @@ impl<'a> Rows<'a> {
                 .owner
                 .exists([by.as_ref(), &file.project, &file.path, &walk.key])?
         {
+            self.n[1] += 1;
             return Ok(());
         }
         if !(same && self.lists.claim(file)?) {
+            self.n[3] += 1;
             self.lists.publish(file, row)?;
+        } else {
+            self.n[2] += 1;
         }
         let walk = shared.walk.as_ref().filter(|_| shared.bound);
         self.walks.bind(self.inventory, file, walk)?;

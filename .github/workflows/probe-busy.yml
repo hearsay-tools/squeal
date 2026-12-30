@@ -35,15 +35,20 @@ jobs:
           set -euo pipefail
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
           pnpm install --frozen-lockfile
-          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          (cd rust && rustup toolchain install && rustup target add "$T")
+          for v in head base; do
+            if [ $v = base ]; then git fetch -q --depth 1 origin 313493881fd8a5afa977cfa632f302a4782bc5b2; git checkout FETCH_HEAD -- rust/crates/squeal-engine/src/listing/scratch.rs; fi
+            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            mkdir -p out && mv bundles/squeal-linux-x64.tar.gz out/$v.tar.gz && rm -rf bundles
+          done
       - uses: actions/upload-artifact@v4
-        with: { name: package, path: bundles/squeal-linux-x64.tar.gz, retention-days: 3 }
+        with: { name: package, path: out, retention-days: 3 }
   measure:
     needs: build
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { junk: [0, 460000] } }
-    env: { JUNK: "${{ matrix.junk }}" }
+    strategy: { fail-fast: false, matrix: { code: [base, head, stable], junk: [0], include: [{ code: base, junk: 460000 }, { code: head, junk: 460000 }] } }
+    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}" }
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
@@ -63,9 +68,11 @@ jobs:
           (cd project && pnpm install --frozen-lockfile)
           git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
           git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
-          mkdir /home/runner/pkg && tar xzf squeal-linux-x64.tar.gz -C /home/runner/pkg
+          mkdir /home/runner/pkg
+          if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
+          else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
           touch /home/runner/probe.log
-          python3 -uB bench/probe1220/run.py head /home/runner/pkg 180 "$RUNNER_TEMP/out"
+          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 180 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.junk }}", path: "${{ runner.temp }}/out", retention-days: 7 }
+        with: { name: "out-${{ matrix.code }}-${{ matrix.junk }}", path: "${{ runner.temp }}/out", retention-days: 7 }

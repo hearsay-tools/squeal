@@ -73,7 +73,7 @@ def daemon():
         with contextlib.suppress(OSError, ValueError):
             if d.name.isdigit():
                 c = (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
-                if str(package) in c and '/there/' not in c and re.search(r' (?:daemon|store|--serve-live(?:-inherited)?)(?: |$)', c): best.append(int(d.name))
+                if str(package) in c and '/there/' not in c and re.search(r' (?:daemon|store|--serve-live(?:-inherited)?)(?: |$)|/dist/[^ ]*daemon[^ ]*\.mjs', c): best.append(int(d.name))
     return best
 def threads(pid):
     r = {}
@@ -83,10 +83,23 @@ def threads(pid):
             r[t.name] = ((t / 'comm').read_text().strip(), int(f[11]) / 100, int(f[12]) / 100)
     return r
 pids = daemon(); say('daemon', pids)
+if not pids: say(sp.run(['ps', '-eo', 'pid,args'], capture_output=True, text=True).stdout[-3000:]); raise SystemExit('no daemon')
+UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\.tmp/')
+def learned():
+    got = collections.Counter(); every = 0
+    for k, v in sql("select key,value from meta where key like 'observed.%'"):
+        if k == 'error': return {}, 0
+        with contextlib.suppress(ValueError, AttributeError):
+            for f, ps in json.loads(v).items():
+                every += len(ps); got[f] += sum(1 for x in ps if isinstance(x, str) and UUID.search(x))
+    return got, every
+def io(): return {p: {k: int(v) for k, v in (l.split(': ') for l in Path(f'/proc/{p}/io').read_text().splitlines())} for p in pids if Path(f'/proc/{p}').exists()}
+
 stat = lambda: [int(x) for x in open('/proc/stat').readline().split()[1:9]]
 probe = Path('/home/runner/probe.log')
 def measure(name, secs, perf=False):
     a = {p: threads(p) for p in pids if Path(f'/proc/{p}').exists()}; s0 = stat(); t0 = time.time(); ms = int(t0 * 1000)
+    l0, e0 = learned(); i0 = io()
     mark = probe.stat().st_size if probe.exists() else 0
     rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '49', '-g', '-o', '/home/runner/perf.data', '-p', ','.join(map(str, pids)), '--', 'sleep', str(secs)]) if perf else None
     series = []; last = a
@@ -107,7 +120,10 @@ def measure(name, secs, perf=False):
     for _, c in series: total.update(c)
     wall = time.time() - t0
     runs = sql("select w.root,json_array_length(r.test_files),r.started_at-?,r.ended_at-?,r.end_state from runs r join worktrees w on w.id=r.worktree_id where r.ended_at>? order by r.ended_at", ms, ms, ms)
-    res = dict(label=label, name=name, seconds=round(wall), cpu={n: round(v, 1) for n, v in total.most_common(14)}, engines=round(sum(v for n, v in total.items() if n.startswith('engine-')), 1),
+    l1, e1 = learned(); i1 = io(); more = collections.Counter({f: n - l0.get(f, 0) for f, n in l1.items() if n > l0.get(f, 0)})
+    ran = collections.Counter((r[0], f) for r in sql("select worktree_id,test_files from runs where ended_at>?", ms) if r[0] != 'error' for f in map(str, json.loads(r[1])))
+    res = dict(label=label, names=e1, names_more=e1 - e0, made_up_more=sum(more.values()), made_up_top=more.most_common(12), file_runs=sum(ran.values()), distinct=len(ran), most_repeated=ran.most_common(5),
+               read_mb=round(sum(i1[p]['rchar'] - i0[p]['rchar'] for p in i1 if p in i0) / 1e6), write_mb=round(sum(i1[p]['wchar'] - i0[p]['wchar'] for p in i1 if p in i0) / 1e6), name=name, seconds=round(wall), cpu={n: round(v, 1) for n, v in total.most_common(14)}, engines=round(sum(v for n, v in total.items() if n.startswith('engine-')), 1),
                daemon=round(sum(total.values()), 1), busy=round(100 - 100 * (d[3] + d[4]) / sum(d), 1), steal=round(100 * d[7] / sum(d), 1),
                groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
     say(json.dumps({k: v for k, v in res.items() if k != 'series'}))
