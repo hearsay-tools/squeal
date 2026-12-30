@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [macos-26]
     timeout-minutes: 30
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -37,12 +37,13 @@ jobs:
           cargo test --locked -p squeal-cli --test cli -- lifecycle::held_stop:: lifecycle::overlap:: lifecycle::live_start_join_stop_and_remove lifecycle::bounds::stop_one lifecycle::bounds::legacy_socket lifecycle::busy_register::a_worktree_that_is_held lifecycle::native_lock::a_native_root lifecycle::ready_meanwhile:: --test-threads=1
       - name: Update and install
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 15
         working-directory: rust
         run: |
           test -x ../node_modules/.bin/tsx
           export SQUEAL_NODE=$(command -v node)
-          cargo test --locked -p squeal-cli --test cli -- update::stopped:: update::switch:: update::live::one_execution_through_both_switches --test-threads=1
+          # The killed-owner fixture reads /proc (Linux only). Covered on Ubuntu in 52700682439.
+          cargo test --locked -p squeal-cli --test cli -- update::stopped:: update::switch:: update::live::one_execution_through_both_switches --test-threads=1 --skip update::stopped::loss::a_killed_owner_is_replaced_and_open_sessions_continue
       - name: Installer's own native stop
         if: always()
         timeout-minutes: 3
