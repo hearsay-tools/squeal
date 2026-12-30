@@ -135,7 +135,8 @@ fn a_project_whose_list_stays_with_a_peer_is_not_left_out() {
             std::time::Instant::now() + Duration::from_secs(20),
         );
         while writers() != want {
-            assert!(std::time::Instant::now() < end, "{:?}", writers());
+            let late = std::time::Instant::now() > end;
+            assert!(!late, "{:?}, not {want:?}", writers());
             std::thread::sleep(Duration::from_millis(50));
         }
     };
