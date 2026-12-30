@@ -89,10 +89,11 @@ impl Published {
             if let Some(all) = own.fresh_all.take() {
                 own.all = Some(all);
             }
-            all_read(inv) || own.all.as_ref().is_none_or(|(at, before)| {
-                // A clock that was set back must not hold this up.
-                *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
-            })
+            all_read(inv)
+                || own.all.as_ref().is_none_or(|(at, before)| {
+                    // A clock that was set back must not hold this up.
+                    *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
+                })
         };
         Ok(Self {
             own,

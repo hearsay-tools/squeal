@@ -97,6 +97,34 @@ fn lists_that_a_hook_reads_whole_are_taken_at_each_listing() {
 }
 
 #[test]
+fn a_worktree_that_outgrows_the_hooks_and_shrinks_again() {
+    let (mut store, mut small, mut b) = pair(8);
+    let bytes = small.files.values().map(|row| row.paths.size().0).sum();
+    own::LIMITS.set((bytes, 16));
+    let mut list = |inv: &mut Inventory, at| {
+        inv.at = at;
+        prepare(&mut store, inv);
+        store.publish(inv);
+        (trusted(&store, "a"), trusted(&store, "b"))
+    };
+    assert_eq!(list(&mut small, 100), (8, 0));
+    // One file more: that one is new, and the others are still its own.
+    let mut large = at_commit("a", 9, 4);
+    assert_eq!(list(&mut large, 101), (9, 0));
+    assert_eq!(list(&mut b, 102), (1, 8), "b still fits");
+    assert_eq!(list(&mut large, 103), (1, 8), "left to b");
+    rekey(&mut large, 3, "edited");
+    assert_eq!(list(&mut large, 104), (2, 7));
+    // Work, and ten minutes since it last had all of them.
+    large.revision += 1;
+    assert_eq!(list(&mut large, 99 + 10 * MINUTE), (2, 7));
+    assert_eq!(list(&mut large, 100 + 10 * MINUTE), (9, 0));
+    assert_eq!(list(&mut b, 101 + 10 * MINUTE), (1, 8));
+    // It fits again, with nothing new to say of the files that are left.
+    assert_eq!(list(&mut small, 102 + 10 * MINUTE), (8, 0));
+}
+
+#[test]
 fn an_edit_takes_its_list_from_a_peer_at_once() {
     type Edit = fn(&mut File);
     let edits: [Edit; 3] = [
