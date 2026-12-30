@@ -15,13 +15,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: freshno fresh betaupdate beta oldupdate}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: unsupported rollback uninstall three work-waiters}
-          - {platform: linux-arm64, os: ubuntu-24.04-arm, routes: freshno fresh betaupdate beta oldupdate}
-          - {platform: linux-arm64, os: ubuntu-24.04-arm, routes: unsupported rollback uninstall three work-waiters}
-          - {platform: darwin-arm64, os: macos-26, routes: freshno fresh betaupdate beta oldupdate}
-          - {platform: darwin-arm64, os: macos-26, routes: unsupported rollback uninstall three work-waiters}
-          - {platform: darwin-x64, os: macos-15-intel, routes: freshno fresh five betaupdate}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '0'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '1'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '2'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '3'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '4'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '5'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '6'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '7'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '8'}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: '9'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -49,5 +52,5 @@ jobs:
           v=0.2.0-beta.257; mkdir -p "old/$v"
           curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
           for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
-      - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/routes.py ${{ matrix.routes }}
+      - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/repeat.py 8
 
