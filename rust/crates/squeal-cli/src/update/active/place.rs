@@ -23,6 +23,15 @@ pub(super) fn name(open: &str) -> (&str, bool) {
     }
 }
 
+/// Whether a store that is still there is open. Then its clone is too, even if
+/// someone deleted a lock file.
+fn stored(open: &[String]) -> bool {
+    open.iter().any(|file| {
+        let (path, unlinked) = name(file);
+        !unlinked && path.ends_with("/squeal/store.sqlite") && !absent(Path::new(path))
+    })
+}
+
 /// The lock a daemon holds while it runs, below the common directory.
 pub(super) fn lock(kind: Kind, root: &Path) -> PathBuf {
     match kind {
@@ -64,7 +73,7 @@ impl Host {
                     .then(|| path.ancestors().nth(depth))??;
                 Some(Place {
                     common: common.into(),
-                    deleted: unlinked || absent(path),
+                    deleted: (unlinked || absent(path)) && !stored(open),
                     held: true,
                 })
             })
@@ -93,6 +102,7 @@ impl Host {
         match (open.as_deref().and_then(find), known) {
             (Some(held), None) => Ok(Some(held)),
             (Some(held), Some(common)) if held.deleted => place(common, true, true),
+            (Some(held), Some(common)) if held.common == common => place(common, false, true),
             (Some(held), Some(common)) => {
                 let now = held.common.parent().unwrap_or(&held.common);
                 Err(format!(
@@ -105,7 +115,7 @@ impl Host {
             }
             // One that serves holds its lock, so that file is gone.
             (None, _)
-                if open.is_some()
+                if open.as_deref().is_some_and(|open| !stored(open))
                     && (absent(known.unwrap_or(root))
                         || known.is_some_and(|c| self.endpoint(kind, own(kind, root, c)).exists())) =>
             {
@@ -193,6 +203,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_deleted_lock_beside_a_store_is_no_deleted_clone() {
+        let tmp = repo();
+        let home = tmp.path();
+        let common = home.join("work tree/.git");
+        fs::create_dir(common.join("squeal")).unwrap();
+        let store = common.join("squeal/store.sqlite");
+        fs::write(&store, "").unwrap();
+        let lock = common.join("squeal/daemon-lifetime.lock");
+        let args = [BIN, "--serve-live", common.to_str().unwrap()];
+        let open = format!("{} (deleted)", lock.display());
+        let host = host(home, "squeal", &args, Some(Path::new(&open)));
+        assert!(host.discover().unwrap()[0].deleted);
+        let fd = home.join(format!("proc/{}/fd/4", std::process::id()));
+        std::os::unix::fs::symlink(&store, fd).unwrap();
+        assert!(!host.discover().unwrap()[0].deleted);
     }
 
     #[test]

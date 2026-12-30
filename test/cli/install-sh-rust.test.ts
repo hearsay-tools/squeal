@@ -1159,6 +1159,8 @@ function addWorktree(root: string, cwd: string, env: NodeJS.ProcessEnv) {
 function darwinLaunch() {
   const { home, root, env, assets, pack } = directLaunch();
   pack(version);
+  // Without it the clone counts as deleted (032-1224).
+  mkdirSync(join(root, "squeal"), { mode: 0o700 });
   const preload = join(home, "darwin.cjs");
   writeFileSync(
     preload,
