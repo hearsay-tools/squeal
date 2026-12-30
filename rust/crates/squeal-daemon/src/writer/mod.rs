@@ -54,6 +54,11 @@ pub(crate) enum Effect {
     Unknown,
     /// No proof about results. Does not write any shared input family or stamp.
     NoObservations,
+    /// A shared CI upload can add results, not change a worktree's
+    /// classifications. Only admission can also change shared inputs.
+    Import {
+        observations: bool,
+    },
     Unchanged,
     Settlement,
     /// Any row of the job's own worktree, and none of another's.
@@ -132,7 +137,7 @@ impl Effect {
     pub fn spares(&self, root: &str, wt: &str) -> bool {
         match self {
             Self::Unchanged | Self::Settlement => true,
-            Self::Unknown | Self::NoObservations => false,
+            Self::Unknown | Self::NoObservations | Self::Import { .. } => false,
             Self::Shared { own, taken, .. } => {
                 own.spares(root, wt) && taken.iter().all(|(id, _)| **id != *wt)
             }

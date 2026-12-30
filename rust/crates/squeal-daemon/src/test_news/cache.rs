@@ -451,6 +451,20 @@ impl Epoch {
             effect => (effect, vec![]),
         };
         match effect {
+            Effect::Import { observations } => {
+                // No evidence, projection or image survives a placement.
+                // Keep only the proof of classifications already made, never
+                // grant it to a root withdrawn between two groups.
+                return Self {
+                    verified: next.verified,
+                    shared: if observations {
+                        Arc::default()
+                    } else {
+                        next.shared
+                    },
+                    ..Self::default()
+                };
+            }
             Effect::NoObservations => {
                 return Self {
                     shared: next.shared,
