@@ -9,6 +9,11 @@ use std::{collections::HashMap, io, sync::Arc};
 /// Valid only within the issuing table. Numeric order is not path order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct Name(u32);
+impl Name {
+    pub fn slot(self) -> usize {
+        self.0 as usize
+    }
+}
 
 struct Row {
     text: Arc<str>,
@@ -112,6 +117,9 @@ impl Names {
     /// As JavaScript sorts the names.
     pub fn sort(&self, names: &mut [Name]) {
         names.sort_unstable_by_key(|n| self.order[n.0 as usize]);
+    }
+    pub fn count(&self) -> usize {
+        self.rows.len()
     }
     pub fn marks(&self) -> Marks {
         Marks(vec![false; self.rows.len()])
