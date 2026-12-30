@@ -203,6 +203,12 @@ fn lifecycle_owner(native: bool, wrote: bool) {
         let late = read(100_000, false, Event::Tool);
         assert!(late.news().late.is_none());
         assert!(late.news().own.is_none());
+        let id = pin.key().identity().worktree_id.clone();
+        write(&w, move |tx| {
+            tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
+            tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
+            Ok(())
+        });
         let done = read(100_000, true, Event::Tool);
         assert!(!done.news().caught_up);
         assert_eq!(done.news().saw_edit, None);

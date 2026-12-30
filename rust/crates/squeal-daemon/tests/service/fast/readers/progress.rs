@@ -5,7 +5,7 @@ use super::*;
 #[ignore = "requires paired Node executables"]
 fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
     for who in [Harness::ClaudeCode, Harness::Codex] {
-        let c = Case::readers(who, "");
+        let c = Case::readers(who, BLOCKS);
         let emit = |session: &str, agent: &str, event: Event| {
             let mut hook = prepare(agent, None);
             hook.session = session.into();

@@ -117,6 +117,16 @@ impl Bed {
 
     /// A revision as the engine records it, before it lists the test files.
     fn revise(&mut self, trigger: &'static str, paths: &[&str]) {
+        // This rig models agents editing, not read-only neighbours. Record
+        // their tool boundary before recording the corresponding watch event.
+        for agent in &self.agents {
+            let pin = agent.consumer.clone();
+            let before = self.revision;
+            self.r.write(move |tx| {
+                let patch = pin.patch(tx, consumers::Change::MayWrite(before))?;
+                consumers::apply(tx, &[patch]).map(drop)
+            });
+        }
         self.revision += 1;
         self.listed = false;
         let (wt, n, at) = (self.r.root.clone(), self.revision, self.at);
