@@ -1,14 +1,15 @@
 diff --git a/rust/crates/squeal-daemon/src/writer/transaction.rs b/rust/crates/squeal-daemon/src/writer/transaction.rs
-index 294a720bfa..a8e07aaf64 100644
+index e42f7d48a3..f6e6de9377 100644
 --- a/rust/crates/squeal-daemon/src/writer/transaction.rs
 +++ b/rust/crates/squeal-daemon/src/writer/transaction.rs
-@@ -387,7 +387,8 @@ impl Fence {
-     ) -> rusqlite::Result<()> {
+@@ -396,6 +396,10 @@ impl Fence {
          let mut state = self.observer.lock().unwrap();
          db.execute_batch("COMMIT")?;
--        if prior.is_some() && matches!(effect, Effect::Unchanged) {
-+        state.1 = data_version(&state.0);
-+        if state.1.is_some() {
-             return Ok(());
-         }
          let (observer, last, epoch) = &mut *state;
++        *last = data_version(observer);
++        if last.is_some() {
++            return Ok(());
++        }
+         if prior.is_none() || !matches!(effect, Effect::Unchanged) {
+             *last = data_version(observer);
+             if last.is_none()
