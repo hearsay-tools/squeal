@@ -268,6 +268,11 @@ impl Live {
     pub fn inventory(&self, refresh: bool) -> io::Result<Value> {
         let compact = self.snapshot(refresh, false)?;
         let obs = &compact["observation"];
+        if obs["awaitingInstall"].as_bool() == Some(true) {
+            return Ok(
+                object! {"observation"=>obs.clone(), "withdrawals"=>obs["withdrawals"].as_i64().unwrap_or_default()},
+            );
+        }
         if obs["ready"].as_bool() != Some(true)
             || obs["quiet"].as_bool() != Some(false)
             || obs["conflict"].as_bool() != Some(false)

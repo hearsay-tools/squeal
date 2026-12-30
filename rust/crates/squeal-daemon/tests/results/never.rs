@@ -22,7 +22,7 @@ fn after(db: &mut Connection, files: &[(&str, bool, Option<&str>)]) -> Vec<(Stri
     let tx = db.transaction().unwrap();
     let names: Vec<_> = (files.iter()).map(|f| TestFileRef::new("p", f.0)).collect();
     let rows = names.iter().zip(files).map(|(n, f)| (n, f.1, f.2));
-    listed(&tx, "w", (3, 4), rows).unwrap();
+    listed(&tx, "w", (3, 4), None, rows).unwrap();
     tx.commit().unwrap();
     let raw: String = db
         .query_row("SELECT value FROM meta", [], |r| r.get(0))

@@ -130,6 +130,16 @@ impl Plan {
         let name = &self.args.name;
         let narrow = !self.args.paths.is_empty();
         let (subject, line) = match self.args.mode {
+            Mode::Group if s.waiting => (
+                if narrow {
+                    format!("Selected test files of group {name}")
+                } else {
+                    format!("Group {name}")
+                },
+                format!(
+                    "No test files of group {name} run at revision {revision}: no dependencies are installed in this worktree."
+                ),
+            ),
             Mode::Group if narrow => (
                 format!("Selected test files of group {name}"),
                 self.narrow_text(s, &io.cwd),

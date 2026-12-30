@@ -31,6 +31,7 @@ pub(super) struct Selection {
     /// The request's revision, and the later one its verdict was read at.
     pub revision: i64,
     pub read: i64,
+    pub waiting: bool,
     pub checkpoint: Option<Receipt>,
     pub files: Vec<File>,
     pub unmatched: Vec<String>,
@@ -74,9 +75,11 @@ const NAMED: usize = 10;
 impl Selection {
     pub fn new(plan: &Plan, live: &Live, first: &Value) -> io::Result<Self> {
         let revision = revision(first)?;
+        let waiting = first["observation"]["awaitingInstall"].as_bool() == Some(true);
         let mut selection = Self {
             revision,
             read: revision,
+            waiting,
             checkpoint: None,
             files: vec![],
             unmatched: vec![],
@@ -85,8 +88,11 @@ impl Selection {
             omitted: 0,
             failed: None,
             covered: HashSet::new(),
-            seen: print(first)?,
+            seen: if waiting { 0 } else { print(first)? },
         };
+        if waiting {
+            return Ok(selection);
+        }
         let mut inventory = vec![];
         for row in rows(first)? {
             let file = TestFileRef::from_json(row).ok_or(io::ErrorKind::InvalidData)?;
@@ -201,6 +207,21 @@ impl Selection {
         Ok(())
     }
     pub fn wait(&mut self, plan: &Plan, live: &Live) -> (String, u8) {
+        if self.waiting && self.checkpoint.is_none() {
+            let how = live
+                .install_command()
+                .map_or_else(String::new, |c| format!("; `{c}` installs them"));
+            let which = if plan.args.paths.is_empty() {
+                "the group's test files"
+            } else {
+                "the selected test files"
+            };
+            let revision = self.revision;
+            let why = format!(
+                "the deadline passed at revision {revision} while no dependencies are installed in this worktree, so Squeal runs none of {which} before the dependencies are installed{how}"
+            );
+            return (why, 3);
+        }
         if let Some(none) = self.none(plan) {
             return none;
         }
@@ -238,6 +259,10 @@ impl Selection {
                 }
                 Err(e) => return (format!("the daemon stopped or did not answer: {e}"), 3),
             };
+            if reply["observation"]["awaitingInstall"].as_bool() == Some(true) {
+                let reason = "no dependencies are installed in this worktree";
+                return (ended.unwrap_or_else(|| reason.into()), 3);
+            }
             if reply["observation"]["held"].as_bool() == Some(true) {
                 return (
                     "validation is on hold; queued files run when the hold ends".into(),
@@ -481,6 +506,7 @@ mod tests {
             confirms: false,
         };
         let mut s = Selection {
+            waiting: false,
             revision: 1,
             read: 1,
             checkpoint: None,

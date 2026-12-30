@@ -20,6 +20,7 @@ pub(crate) fn listed<'a>(
     tx: &Transaction<'_>,
     wt: &str,
     (revision, at): (i64, i64),
+    cause: Option<&str>,
     files: impl Iterator<Item = (&'a TestFileRef, bool, Option<&'a str>)>,
 ) -> Result<()> {
     let name = format!("unknown-files:{wt}");
@@ -40,17 +41,21 @@ pub(crate) fn listed<'a>(
         let entry = keyless.get(file).copied();
         let same = entry.is_some_and(|i| match never {
             Some(why) => rows[i]["reason"] == why,
-            None => !keyed,
+            None => !keyed && rows[i]["cause"] != "install",
         });
         if same {
             continue;
         }
         gone.extend(entry);
         if let Some(why) = never {
-            new.push(object! {
+            let mut row = object! {
                 "testFile"=>file.json(),"key"=>Value::Null,"reason"=>why,"ran"=>false,
                 "samples"=>array![],"notRun"=>Value::Null,"revision"=>revision,"at"=>at
-            });
+            };
+            if let (Some(cause), Value::Object(o)) = (cause, &mut row) {
+                o.insert("cause", cause);
+            }
+            new.push(row);
         }
     }
     let room = NEVER.saturating_sub(keyless.len() - gone.len());

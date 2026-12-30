@@ -187,6 +187,18 @@ impl Plan {
         if let Some(id) = &ticket {
             live.claim(self, id)?;
         }
+        // A group has no selection until the install. Claim the startup ticket
+        // first: on expiry the daemon must not run a manual group later.
+        if full.is_none() && selection.waiting && self.args.wait.is_some() {
+            while live.rest(io.origin).is_ok() && Instant::now() < end {
+                let obs = live.snapshot(false, false)?;
+                if obs["observation"]["awaitingInstall"].as_bool() != Some(true) {
+                    first = listed(&live)?;
+                    selection = selection::Selection::new(self, &live, &first)?;
+                    break;
+                }
+            }
+        }
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             let receipt = loop {
                 match live.begin(self, &first, &selection) {

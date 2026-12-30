@@ -21,6 +21,11 @@ pub(super) fn observation(o: Observation) -> Value {
         "coverage"=>object!{"helpers"=>o.coverage.helpers as i64,"pending"=>o.coverage.pending,"commits"=>o.coverage.commits as i64,"drops"=>o.coverage.drops as i64},
         "code"=>o.analysis[0].projection(),"lint"=>o.analysis[1].projection(),
     };
+    if o.awaiting_install
+        && let Value::Object(r) = &mut row
+    {
+        r.insert("awaitingInstall", true);
+    }
     if o.withdrawals > 0
         && let Value::Object(r) = &mut row
     {
@@ -260,6 +265,7 @@ mod tests {
         let observation = Observation {
             edit_seq: 0,
             withdrawals: 0,
+            awaiting_install: false,
             at_ms: 10,
             revision: 5,
             ready: true,

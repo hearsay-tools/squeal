@@ -150,6 +150,7 @@ impl WorktreeEngine {
         };
         let (part, owned) = (f.part, f.owned.is_some());
         if !claimed
+            || self.gate.moved()
             || f.bar_all
             || !f.barred.is_empty()
             || f.withdrawals != self.withdrawals

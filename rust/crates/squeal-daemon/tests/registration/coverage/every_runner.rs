@@ -150,6 +150,7 @@ fn a_source_that_vitest_and_node_test_load_keeps_the_result_of_vitest() {
     fs::write(repo.root.join("x.test.mjs"), test).unwrap();
     let package = r#"{"type":"module","devDependencies":{"vitest":"*"}}"#;
     fs::write(repo.root.join("package.json"), package).unwrap();
+    fs::write(repo.root.join("node_modules/.package-lock.json"), "{}").unwrap();
     let (pool, _) = single_slot(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
     wait(|| keys(&repo).len() == 2);
