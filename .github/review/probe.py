@@ -427,7 +427,7 @@ if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.env
 if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
 if mode == 'taken': todo = [lambda v=v, c=c, k=k, n=n: taken(v, c, k, n) for k, n in (('hang7', 6), ('hang14', 5), ('throw', 8), ('exit', 8), ('hangkill', 8), ('killflash', 25), ('busyflash', 40)) for v, c in variants]
 if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
-if mode == 'two': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((grow, 'ignored@0.1'), (grow, 'ignored@3'), (grow, 'tracked@3'), (news, 'none'), (news, 'ignored'), (news, 'tracked')) for v, c in variants]
+if mode == 'two': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((grow, 'ignored@0.1'), (grow, 'ignored@3'), (grow, 'tracked@3'), (grow, 'tracked@0.1'), (grow, 'ignored@1'), (grow, 'ignored@0.5'), (news, 'none'), (news, 'ignored'), (news, 'tracked')) if not os.environ.get('KINDS') or k in os.environ['KINDS'].split(',') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:

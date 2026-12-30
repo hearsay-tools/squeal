@@ -9,38 +9,7 @@ env:
   CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
   BUILT: '52811787373'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    strategy:
-      matrix:
-        include:
-          - {which: now, sha: 5fedcceba443bee86f7a588d22facc8acc2b6f9e}
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
-      - uses: actions/checkout@v4
-        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - working-directory: rust
-        run: |
-          git rev-parse HEAD; git status --short
-          find crates -name '*.rs' -exec touch {} +
-          cargo build --locked --release -p squeal-cli
-          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
-      - uses: actions/upload-artifact@v4
-        with: {name: 'two-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
   probe:
-    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -49,10 +18,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {name: cases, cmd: cases, v: now old under, kinds: 'stat-ignored-new,touch-ignored-extends,hardlink-config,stat,touch-config', modes: 'back,rename-back'}
-          - {name: grow and news, cmd: two, v: now old under}
-          - {name: random a, cmd: random, v: now, seeds: '6:a,51,52,54'}
-          - {name: random b, cmd: random, v: now, seeds: '6:b,53,55,57'}
+          - {name: written now, cmd: two, v: now, kinds: 'tracked@0.1,ignored@0.5,ignored@1'}
+          - {name: written under, cmd: two, v: under, kinds: 'tracked@0.1,ignored@0.5,ignored@1'}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -61,7 +28,7 @@ jobs:
         uses: actions/download-artifact@v4
         with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
-        with: {name: two-now, path: '${{ runner.temp }}/out'}
+        with: {name: two-now, path: '${{ runner.temp }}/out', run-id: '52826156361', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
         with: {name: traced-under, path: '${{ runner.temp }}/out', run-id: '52822967256', github-token: '${{ github.token }}'}
       - &pnpm
@@ -89,30 +56,3 @@ jobs:
             b='["'$TMPDIR/tree-base/rust/target/release/squeal'"]'; h='["'$TMPDIR/tree-head/rust/target/release/squeal'"]'
             PHASES=first,edit timeout 900 python3 -I -u .github/review/native.py "$TMPDIR/n" 1200 0 base1="$b" head1="$h" head2="$h" base2="$b" base3="$b" head3="$h"
           fi
-  units:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - run: cp .github/review/taken_tests.rs "$RUNNER_TEMP/"
-      - uses: actions/checkout@v4
-        with: {ref: 18b58cf318445eaa2186e93777af2bcbd155b662, persist-credentials: false}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - working-directory: rust
-        shell: bash
-        run: |
-          git rev-parse HEAD; find crates -name '*.rs' -exec touch {} +
-          cat "$RUNNER_TEMP/taken_tests.rs" >> crates/squeal-daemon/tests/registration/lane_taken.rs
-          one() { echo "=== $1"; cargo test --locked -p squeal-daemon --features dev-harness --lib -- --nocapture --test-threads 1 tests::taken 2>&1 | grep -vE "^ +(Compiling|Downloaded|Downloading)" | tail -90; }
-          one "with the repair" || true
-          sed -i 's/if !status.problem \&\& taken {/if !status.problem {/' crates/squeal-daemon/src/registration/analysis/lint.rs; git diff --stat -- crates/squeal-daemon/src
-          one "without its condition" || true
