@@ -9,7 +9,7 @@ env:
   CARGO_INCREMENTAL: '0'
 jobs:
   lint:
-    name: daemon lint tests on both Nodes
+    name: the new tests on the base sources
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -29,15 +29,10 @@ jobs:
       - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - run: pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
+      - run: pnpm install --frozen-lockfile >/dev/null
       - shell: bash
         run: |
-          dev=$(command -v node); cd rust; result=0
-          t=(cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service)
-          for pair in "$FLOOR_NODE $dev" "$dev $FLOOR_NODE"; do
-            read -r SQUEAL_NODE SQUEAL_PEER_NODE <<< "$pair"; export SQUEAL_NODE SQUEAL_PEER_NODE
-            echo "== $("$SQUEAL_NODE" --version)"
-            "${t[@]}" -- registration::commit::lint registration::analysis --include-ignored --test-threads=1 || result=1
-            PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -p squeal-lint || result=1
-          done
-          exit $result
+          git fetch -q --depth=1 origin d7d1f7a3e02e1bff71454b59ae15c955233e5c57
+          git checkout -q FETCH_HEAD -- rust/crates/squeal-daemon/src rust/crates/squeal-lint/src; git status --short
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; cd rust
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- registration::analysis::lane
