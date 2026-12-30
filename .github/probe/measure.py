@@ -32,17 +32,27 @@ for r in roots: (r/'node_modules').mkdir(); (r/'node_modules/vitest').symlink_to
 (home/'.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(r):dict(target='fake',runners=['vitest'],lanes='all',start='eager',planning='remote',environmentMode='remote-key',whenLost='not-run',diskCheck=dict(enabled=False)) for r in roots})))
 TICK=os.sysconf('SC_CLK_TCK')
 def usage():
-    o=collections.Counter()
+    """CPU seconds and bytes: the daemon (its own binary, or by HOME for stable), all below it, and the machine."""
+    ps={}
     for p in P('/proc').glob('[0-9]*'):
         try:
-            e=(p/'environ').read_bytes()
-            if f'HOME={home}'.encode() not in e: continue
-            cmd=(p/'cmdline').read_bytes().replace(b'\0',b' ').decode(errors='replace'); cwd=os.readlink(p/'cwd'); st=(p/'stat').read_text().rsplit(') ',1)[1].split(); io=dict(x.split(': ') for x in (p/'io').read_text().splitlines())
-        except (OSError,IndexError): continue
-        own=(int(st[11])+int(st[12]))/TICK; dead=(int(st[13])+int(st[14]))/TICK
-        if cwd.startswith(str(there)) or 'runner-host' in cmd: o['machine']+=own+dead
-        elif ' daemon' in cmd or ' store ' in cmd: o['daemon']+=own; o['children']+=dead; o['bytes']+=int(io['wchar']); o['disk']+=int(io['write_bytes'])
-        else: o['children']+=own+dead
+            st=(p/'stat').read_text().rsplit(') ',1)[1].split(); io=dict(x.split(': ') for x in (p/'io').read_text().splitlines())
+            ps[int(p.name)]=dict(up=int(st[1]),own=(int(st[11])+int(st[12]))/TICK,dead=(int(st[13])+int(st[14]))/TICK,w=int(io['wchar']),d=int(io['write_bytes']),exe=os.readlink(p/'exe'),cwd=os.readlink(p/'cwd'),cmd=(p/'cmdline').read_bytes().replace(b'\0',b' ').decode(errors='replace'),home=f'HOME={home}'.encode() in (p/'environ').read_bytes())
+        except (OSError,IndexError,KeyError): continue
+    far=lambda x:x['cwd'].startswith(str(there)) or 'runner-host' in x['cmd']
+    if label=='stable': tops={i for i,x in ps.items() if x['home'] and ' daemon' in x['cmd'] and not far(x)}
+    else: tops={i for i,x in ps.items() if (x['exe']==os.path.realpath(sq) or x['exe'].startswith(str(home))) and ' hook ' not in x['cmd'] and not far(x)}
+    tops={i for i in tops if ps[i]['up'] not in tops}
+    o=collections.Counter(daemons=len(tops)); seen=set(); below={}
+    for i,x in ps.items(): below.setdefault(x['up'],[]).append(i)
+    for i in tops: x=ps[i]; o['daemon']+=x['own']; o['children']+=x['dead']; o['bytes']+=x['w']; o['disk']+=x['d']; seen.add(i)
+    todo=[k for i in tops for k in below.get(i,[])]
+    while todo:
+        i=todo.pop()
+        if i in seen: continue
+        seen.add(i); x=ps[i]; o['machine' if far(x) else 'children']+=x['own']+x['dead']; todo+=below.get(i,[])
+    for i,x in ps.items():
+        if i not in seen and far(x): o['machine']+=x['own']+x['dead']
     return o
 LOCK="""import sqlite3,sys,time
 c=sqlite3.connect(sys.argv[1],timeout=0,isolation_level=None); end=time.monotonic()+float(sys.argv[2]); since=None; out=[]
@@ -75,6 +85,8 @@ try:
     db=sqlite3.connect(f'file:{root}/.git/squeal/store.sqlite?mode=ro',uri=True,timeout=20,isolation_level=None); q=lambda s,*a:db.execute(s,a).fetchall()
     ids=[q('select id from worktrees where root=?',str(r))[0][0] for r in roots]
     began=time.monotonic(); want=N*(C+1)
+    time.sleep(2); u=usage(); print('SEEN',label,dict(u))
+    if u['daemons']!=1 or not u['daemon'] or not u['bytes']: sys.exit('the daemon is not measured '+str([(x.name,(x/'cmdline').read_bytes()[:120]) for x in P('/proc').glob('[0-9]*') if b'squeal' in (x/'cmdline').read_bytes() or b'daemon' in (x/'cmdline').read_bytes()]))
     while True:
         n=[q("select count(*) from known_states where worktree_id=? and validity='current'",i)[0][0] for i in ids]
         if n==[want]*3: break

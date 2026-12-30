@@ -29,6 +29,5 @@ jobs:
             echo "CASE $*"; sq="$RUNNER_TEMP/bins/$1"; if [ $1 = stable ]; then sq="$RUNNER_TEMP/stable/plugins/claude-code/bin/squeal"; fi
             timeout 1500 python3 -u .github/probe/measure.py $1 "$sq" $2 $3 || failed=1
           }
-          for order in 'base head stable' 'head stable base' 'stable base head'; do for l in $order; do one $l 263 18; done; done
-          for l in base head stable; do one $l 975 44; done
+          for order in 'base head stable' 'head stable base' 'stable base head'; do for l in $order; do one $l 975 44; [ $failed = 0 ] || exit 1; done; done
           exit $failed
