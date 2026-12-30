@@ -11,9 +11,9 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { code: [base, head, stable], junk: [0], packages: [install] } }
-    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480", LOOP: "1" }
-    timeout-minutes: 35
+    strategy: { fail-fast: false, matrix: { code: [base, forget], junk: [460000], packages: [install] } }
+    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480", LOOP: "", BACK: "${{ matrix.code == 'forget' && 'base,stable' || '' }}" }
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -24,6 +24,9 @@ jobs:
         with: { node-version-file: project/.node-version }
       - uses: actions/download-artifact@v4
         with: { name: package, run-id: 52767861184, github-token: "${{ github.token }}" }
+      - if: matrix.code == 'forget'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: until gh run download 52774585479 -R "$GITHUB_REPOSITORY" -n package -D new 2>/dev/null; do sleep 20; done; mv new/forget.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
@@ -35,8 +38,10 @@ jobs:
           mkdir /home/runner/pkg
           if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
           else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
+          mkdir /home/runner/base /home/runner/stable; tar xzf base.tar.gz -C /home/runner/base
+          git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
           touch /home/runner/probe.log
-          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 420 "$RUNNER_TEMP/out"
+          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 180 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ matrix.code }}-${{ matrix.junk }}-${{ matrix.packages }}", path: "${{ runner.temp }}/out", retention-days: 7 }

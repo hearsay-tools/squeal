@@ -168,6 +168,19 @@ time.sleep(45)                                  # the edit's own cost is not the
 measure('backlog', seconds, perf=label != 'stable')
 say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
 for t in trees: run(t, *sq, 'stop', ok=False)
+def marks(): return {k: [sum('/made-up:' in x for v in json.loads(t).values() for x in v if isinstance(x, str)), sum(len(v) for v in json.loads(t).values())] for k, t in sql("select key,value from meta where key like 'observed.%' and json_valid(value)") if k != 'error' and t.startswith('{')}
+say('marks and names', marks())
+for back in filter(None, os.environ.get('BACK', '').split(',')):    # an older version on the store that this one leaves
+    if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / f'logs-before-{back}', dirs_exist_ok=True); shutil.rmtree(state / 'logs')
+    package = Path(f'/home/runner/{back}').resolve(); sq = [package / 'bin/squeal']; ms = int(time.time() * 1000)
+    before = keys()
+    say(back, run(trees[0], *sq, 'start', ok=False)[-300:])
+    with contextlib.suppress(sp.TimeoutExpired): HOOK(trees[0], 'session-start', source='startup')
+    for n in range(8):
+        time.sleep(15); say(back, n, keys()[:1], sql('select count(*),sum(json_array_length(test_files)) from runs where ended_at>?', ms))
+    say(back, 'before', before, 'marks', marks()); say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
+    say(''.join(l.read_text()[-3000:] for l in (state / 'logs').glob('*.log')) if (state / 'logs').exists() else 'no log')
+    run(trees[0], *sq, 'stop', ok=False); time.sleep(3)
 if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
 if Path('/home/runner/perf.data').exists():
     for a, n in ((['--no-children', '--sort', 'comm', '-g', 'none'], 'comm'), (['--no-children', '--sort', 'symbol', '-g', 'none'], 'self'), (['--children', '--sort', 'symbol', '-g', 'none'], 'total')):
