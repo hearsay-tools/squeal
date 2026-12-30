@@ -11,6 +11,7 @@ mod rekey;
 mod session;
 pub(crate) mod source;
 mod state;
+mod still;
 mod types;
 
 pub use keys::{environment_of, key_basis};
