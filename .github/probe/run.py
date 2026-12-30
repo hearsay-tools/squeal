@@ -46,10 +46,20 @@ def stat(p):
     io=dict(x.split(': ') for x in (p/'io').read_text().splitlines())
     return [int(st[11])+int(st[12]),int(io['rchar']),int(io['wchar'])]
 def show():return q('select substr(worktree_id,1,6),count(*),sum(key is null) from test_file_keys group by 1')
-def totals():return list(map(sum,zip(*map(stat,pids))))
+pids=[]
+latest={}
+def totals():
+    global pids
+    pids=[P('/proc')/l.split()[0] for l in sp.check_output(['ps','-eo','pid,args'],text=True).splitlines() if str(base) in l and (' daemon ' in l or ' store ' in l or '--serve-live' in l)]
+    for p in pids:
+        try:latest[p]=stat(p)
+        except (FileNotFoundError, ProcessLookupError):pass
+    print('daemons',len(pids),'ticks per second',os.sysconf('SC_CLK_TCK'))
+    return list(map(sum,zip(*latest.values())))
 def engines():
     out={}
     for p in pids:
+        if not p.exists():continue
         if label=='stable':
             args=(p/'cmdline').read_bytes().decode().replace('\0',' ')
             if ' daemon ' in args:
@@ -94,8 +104,6 @@ try:
     print('initial',[(trees[w],n,k) for w,n,k in show()])
     if not (len(now)==3 and all(n>=minimum and not k for _,n,k in now)):
         print(run(root,sq,'status','--full',ok=False)[:500]);sys.exit(1)
-    pids=[P('/proc')/l.split()[0] for l in sp.check_output(['ps','-eo','pid,args'],text=True).splitlines() if str(base) in l and (' daemon ' in l or ' store ' in l or '--serve-live' in l)]
-    print('daemons',len(pids),'ticks per second',os.sysconf('SC_CLK_TCK'))
     env.update(CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='50',SQUEAL_HOOK_DEBUG='1')
     hook('session-start','SessionStart',roots[1]); time.sleep(66)
     print('after rest process count', sum(1 for l in sp.check_output(['ps','-eo','pid,args'],text=True).splitlines() if str(base) in l))
