@@ -9,13 +9,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [ubuntu-24.04]
+        revision: [53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5, 83e5edd6639e04fda1ac508d338faeb5fbfb05df]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.revision }}
           persist-credentials: false
       - working-directory: rust
         run: rustup toolchain install && rustc --version
@@ -29,28 +31,31 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - working-directory: rust
         run: cargo fmt --check && cargo check --locked
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          enable-cache: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.15.1'
-      - name: Rust probes
+      - name: Stock Python
         shell: bash
         working-directory: rust
         run: |
-          mkdir -m700 "$RUNNER_TEMP/pytest1178"
-          export TMPDIR="$(cd "$RUNNER_TEMP/pytest1178" && pwd -P)"
-          uv python install 3.13
-          export UV_PYTHON_INSTALL_DIR="$(uv python dir)" UV_CACHE_DIR="$(uv cache dir)" RUSTUP_HOME="$(rustup show home)" CARGO_HOME="$HOME/.cargo" HOME="$TMPDIR"
-          set +e
-          cargo test --locked -p squeal-engine --lib assembly::host::python::tests::; echo "LIST=$?"
-          cargo test --locked -p squeal-engine --test assembly pytest_plugins:: -- --ignored --test-threads=1; echo "LIVE=$?"
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo "LINT=$?"
-          cargo test --locked -p squeal-hosts --test hosts -- pytest:: --test-threads=2; echo "HOSTS=$?"
-          cargo test --locked -p squeal-engine --test assembly -- python_again:: pytest_stands:: native::proof::computed:: native::imported_python_file_is_learned_before_any_pass --test-threads=2; echo "RELATED=$?"
-          cargo build --locked -p squeal-cli; echo "BUILD=$?"
-          python3 -u ../p1178.py "$PWD/target/debug/squeal"; echo "PROBE=$?"
+          export TMPDIR="$(mktemp -d "$RUNNER_TEMP/pytest1178.XXXXXX")"
+          export RUSTUP_HOME="$(rustup show home)" CARGO_HOME="$HOME/.cargo" HOME="$TMPDIR"
+          echo "REVISION=$(git rev-parse HEAD)"
+          python3 -c 'import sys; print(sys.executable,sys.version)'
+          python3 -m venv --without-pip "$TMPDIR/fixture"
+          printf 'version_info = 3.13\nhome = /usr/bin\n' > "$TMPDIR/fixture/pyvenv.cfg"
+          "$TMPDIR/fixture/bin/python" -c 'import math; print(math)' || true
+          cargo test --locked -p squeal-hosts --test hosts -- pytest:: --test-threads=2
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Setup Python control
+        continue-on-error: true
+        shell: bash
+        working-directory: rust
+        run: |
+          export TMPDIR="$(mktemp -d "$RUNNER_TEMP/pytest1178.XXXXXX")"
+          export RUSTUP_HOME="$(rustup show home)" CARGO_HOME="$HOME/.cargo" HOME="$TMPDIR"
+          echo "REVISION=$(git rev-parse HEAD)"
+          python3 -c 'import sys; print(sys.executable,sys.version)'
+          python3 -m venv --without-pip "$TMPDIR/fixture"
+          printf 'version_info = 3.13\nhome = /usr/bin\n' > "$TMPDIR/fixture/pyvenv.cfg"
+          "$TMPDIR/fixture/bin/python" -c 'import math; print(math)' || true
+          cargo test --locked -p squeal-hosts --test hosts -- pytest:: --test-threads=2
