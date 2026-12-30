@@ -178,6 +178,8 @@ pub struct FileOutcome {
     pub(crate) cause: Option<squeal_scheduler::RestCause>,
     /// A proved result for a different machine. Never publish it as current.
     pub other: Option<(String, Vec<State>)>,
+    /// A remote Vitest proof omitted a guest-only, ignored computed import.
+    pub ignored_computed: bool,
     pub remote: Option<String>,
     pub states: Vec<State>,
     /// Ordered error JSON and its id. Never retained by Known.
@@ -203,6 +205,7 @@ impl FileOutcome {
             decision: Decision::Stale,
             cause: None,
             other: None,
+            ignored_computed: false,
             remote: None,
             states: vec![],
             failures: HashMap::new(),

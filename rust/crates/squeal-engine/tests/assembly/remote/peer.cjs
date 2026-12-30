@@ -264,7 +264,7 @@ function run(a, reply, log, id) {
   if (config.read) {
     const testFile = files.find((f) => f.path === config.files.at(-1));
     if (testFile) {
-      observed.push({ testFile, paths: [config.read], directories: [], written: config.written });
+      observed.push({ testFile, paths: [config.read], directories: [], written: config.written, ...config.observation });
       proof[config.read] = "remote";
       unsynced.push(config.read);
     }

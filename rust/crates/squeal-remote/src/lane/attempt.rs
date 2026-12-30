@@ -85,7 +85,7 @@ impl Lane {
             let mut asked = need.iter().flatten().cloned().collect::<Vec<_>>();
             asked.sort();
             asked.dedup();
-            let Some((reply, sent)) =
+            let Some((mut reply, sent)) =
                 self.admitted(h, &files, run, &inputs.for_files(&files), &asked)?
             else {
                 return Ok(AttemptOutcome::Cancelled);
@@ -99,6 +99,7 @@ impl Lane {
                 return Err(e);
             }
             let ran = reply.get("refused").is_none();
+            self.omit_computed(&mut reply, &sent);
             let split = self.split(&files, &inputs, &reply, &sent, &resent)?;
             if ran && !split.proven.is_empty() {
                 self.part(&snapshot, &files, &need, &reply, &split.proven, &mut tally);

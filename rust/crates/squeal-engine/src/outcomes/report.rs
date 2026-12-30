@@ -520,6 +520,10 @@ impl<'a> Report<'a> {
             out.failures.clear();
             return Decision::NameCollision;
         }
+        out.ignored_computed = now.guest
+            && row
+                .observed
+                .is_some_and(|o| o["ignoredComputed"].as_bool() == Some(true));
         out.remote = now.remote.clone();
         Decision::Accepted
     }

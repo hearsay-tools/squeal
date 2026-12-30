@@ -132,7 +132,14 @@ impl TryFrom<PendingRun<'_>> for Captured {
             let accepted = f.decision == Decision::Accepted;
             let own = accepted.then_some((f.key.as_str(), &f.states[..]));
             let other = f.other.as_ref().map(|(k, s)| (k.as_str(), &s[..]));
-            selection.push(stored::recorded(&f.file, own.into_iter().chain(other)));
+            let mut stored = stored::recorded(&f.file, own.into_iter().chain(other));
+            if f.ignored_computed
+                && (accepted || f.other.is_some())
+                && let Value::Object(row) = &mut stored
+            {
+                row.insert("ignoredComputed", true);
+            }
+            selection.push(stored);
             // A file that keeps no result has none here either: no key.
             let seen = accepted || f.decision == Decision::Seen;
             if !seen && f.states.is_empty() {

@@ -59,6 +59,7 @@ fn computed_guest_output_is_saved_on_build_rewrite_and_reuse() {
         let b = result(&mut e, 0);
         assert_eq!(b.files[0].decision, Decision::Accepted, "{round}: {b:?}");
         assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
+        assert!(b.files[0].ignored_computed);
         assert_eq!(
             b.files[0].states[0].outcome,
             Outcome::Pass,
@@ -92,4 +93,62 @@ fn an_ordinary_read_of_the_same_computed_guest_output_still_refuses() {
     );
     assert_eq!(e.status().files[0].phase, Some(Phase::Unknown));
     e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn guest_only_exception_needs_all_the_evidence() {
+    for (case, path) in [
+        ("older", "output/file.js"),
+        ("static", "output/file.js"),
+        ("ordinary", "output/file.js"),
+        ("visible", "file.js"),
+        ("different", "output/file.js"),
+        ("dependency", "output/node_modules/pkg/file.js"),
+    ] {
+        let t = Scratch::new(case);
+        t.write(".gitignore", "output/\n");
+        t.write("squeal.config.json",r#"{"remote":{"ignoredInputs":"refuse"},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+        if case == "different" {
+            fs::create_dir_all(t.0.join("repo/output")).unwrap();
+            t.write(path, "local");
+        }
+        let observation = match case {
+            "older" => object! {"modules"=>array![path]},
+            "ordinary" => {
+                object! {"modules"=>array![path],"computedOnly"=>array![path],"direct"=>array![path]}
+            }
+            _ => object! {"modules"=>array![path],"computedOnly"=>array![path]},
+        };
+        let closure = if case == "static" {
+            array![path]
+        } else {
+            array![]
+        };
+        let mut e = setup(
+            &t,
+            lane("box", "not-run"),
+            object! {"files"=>array!["a.test.mjs"],"read"=>path,"observation"=>observation,"closure"=>closure},
+        );
+        let b = result(&mut e, 0);
+        assert_eq!(b.files[0].decision, Decision::Unknown, "{case}: {b:?}");
+        assert_eq!(b.end, End::Completed, "{case}: {b:?}");
+        assert!(
+            b.files[0].states[0]
+                .summary
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .contains(path),
+            "{case}: {b:?}"
+        );
+        assert!(!b.files[0].ignored_computed);
+        for now in [1, 1000, 60_000, 180_000] {
+            assert!(pump(&mut e, now).is_none());
+            assert_eq!(e.status().files[0].phase, Some(Phase::Unknown), "{case}");
+        }
+        e.shutdown().unwrap();
+        let calls = fs::read_to_string(t.0.join("calls")).unwrap();
+        assert_eq!(calls.matches(" run ").count(), 1, "{case}: {calls}");
+    }
 }
