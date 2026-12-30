@@ -21,7 +21,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: restored
         with:
           path: |
             ~/.cargo/registry
@@ -39,13 +40,21 @@ jobs:
           pnpm run build:plugin
           sed -i '/self.queue.record(\&job, whole, rows, false);/a\                    if rows != 0 \&\& self.store.kind == squeal_store::StoreKind::Main { self.store.scratch.log(\&job.root, \&format!("probeRows {rows}")); }' rust/crates/squeal-daemon/src/writer/transaction.rs
           (cd rust; cargo build --locked --release -p squeal-cli)
-          if ! find /usr/lib/linux-tools -type f -name perf 2>/dev/null | grep -q perf; then
+          if ! find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | grep -q perf; then
             sudo apt-get -qq update && sudo apt-get -qq install linux-tools-generic || true
           fi
+      - uses: actions/cache/save@v4
+        if: steps.restored.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target/release
+          key: probe-1202-release-${{ hashFiles('rust/Cargo.lock') }}
       - name: Profile new worktrees
         run: |
           export TMPDIR="$RUNNER_TEMP/r1202"
-          export PERF=$(find /usr/lib/linux-tools -type f -name perf 2>/dev/null | head -1)
+          export PERF=$(find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | head -1)
+          test -x "$PERF" && "$PERF" version || true
           python3 -u - <<'PY'
           import json,os,sqlite3,time,subprocess as sp,signal,shutil,contextlib
           from pathlib import Path as P
@@ -98,6 +107,14 @@ jobs:
            with con:
             con.execute("""insert or ignore into checks(kind,project,test_path,full_name,templated,first_seen_at) select 'file',project,path,'',0,1 from test_files""")
             con.execute("""insert or ignore into results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at) select checks.id,lower(hex(randomblob(32))),'pass',120,w.id,1,1,'history-'||w.id,1,1 from checks,worktrees w where kind='file'""")
+            from collections import defaultdict
+            observed=defaultdict(dict)
+            for project,path,paths in con.execute('select project,path,closure_paths from test_files'):
+             if path==test: continue
+             observed[project][path]=[p for p in json.loads(paths) if p.startswith('src/') and p.endswith('.ts')]
+            for project,rows in observed.items():
+             for family in ['observed','observedModules']:
+              raw=json.dumps(rows,separators=(',',':')); print('seeded',project,family,len(raw)); con.execute('insert or replace into meta values (?,?)',(family+'.'+project,raw))
           def stable_triggers():
            with contextlib.closing(sqlite3.connect(db)) as con:
             con.execute('create table events(t text primary key,n integer) without rowid')
@@ -123,7 +140,7 @@ jobs:
            # stable: highest ancestor with squeal in the title
            p=max(found,key=lambda f:task(f)[1]); best=p
            while p.name!='1':
-            if b'squeal' in (p/'cmdline').read_bytes() and p!=proc/str(os.getpid()): best=p
+            if b'squeal' in (p/'cmdline').read_bytes() and p!=proc/str(os.getpid()) and (p/'exe').resolve().name=='node': best=p
             p=proc/str(task(p)[0]);
            return best,best/'task'/best.name
           def sample(p,t):
@@ -143,7 +160,7 @@ jobs:
            perf=os.environ.get('PERF'); data=T/(case+'.perf')
            if not perf: print('no perf'); yield; return
            # Only this engine thread.
-           q=sp.Popen(['sudo','-n',perf,'record','-q','-e','cpu-clock','-F','97','-g','-t',t.name,'-o',data]); time.sleep(.25)
+           q=sp.Popen(['sudo','-n',perf,'record','-q','-e','cpu-clock:u','-F','97','-g','-t',t.name,'-o',data]); time.sleep(.25)
            try: yield
            finally:
             if q.poll() is None: q.send_signal(signal.SIGINT)
@@ -160,12 +177,12 @@ jobs:
             print('PROFILE',case, '\n'.join(line[:190] for line in r.stdout.splitlines()[:50]),r.stderr[:150])
           for side in ('rust','stable'):
            if side=='stable': stable_triggers()
-           cli=cmds[side]; c=tree(side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
-           s=wait(c); print('listed',s,round(now()-since,3)); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
+           cli=cmds[side]; c=tree('new-'+side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
+           s=wait(c,limit=250); print('listed',s,round(now()-since,3)); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
            for case in ('commit','edit','source'):
             with prof(t,case) if side=='rust' else contextlib.nullcontext():
              rev=state(c)[0]; before=sample(p,t); start_case=now()
-             if case=='source': leaf(c,2)
+             if case=='source': leaf(c,2 if side=='rust' else 3)
              else:
               with open(c/note,'a') as f: f.write('\n# '+case+'\n')
               if case=='commit': git(c,'commit','-qam','unrelated')
