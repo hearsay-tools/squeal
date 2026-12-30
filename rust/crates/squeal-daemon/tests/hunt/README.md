@@ -1,0 +1,90 @@
+# The random hunt
+
+One test for every review that asks "can this change make a wrong result?". It works on two
+worktrees of one repository, with real engines, real Vitest runs and one store. It takes random
+steps, and compares after each of them. Please add to it. Do not write another hunt.
+
+## What it compares
+
+Directly after each step, as soon as the first whole look at the disk is saved, and again when all is
+settled:
+
+1. Every result that the store calls current has the key that a **cold engine** makes: a new engine
+   with an empty store, on a copy of the same disk (`OLD KEY`).
+2. It also has the verdict that the files give. `world.rs` works that out without Squeal, and plain
+   Vitest confirms it at the start and at the end (`WRONG RESULT`, `NO ANSWER`).
+3. The news that a session reads through the cache of this process is the news that the store has
+   (`OLD NEWS`).
+
+## Run it
+
+It runs on GitHub, not on the shared machine. From a branch that has the change:
+
+    gh workflow run random-hunt.yml --ref <branch> -f seeds=8 -f steps=40
+
+- `seeds`: so many jobs side by side, seeds 1 to n. The same seed takes the same choices. The engine
+  works in real time, so a failure can need more than one run of its seed.
+- `steps`: how many steps for each seed. The first ones take each kind of step once.
+- `only`: kinds of steps, with commas, to stay near one change: `folder,shadow,restart`.
+- `shadow`: `true` also takes the step `shadow`, see the end of this page.
+- `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
+  home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
+  machine gets git's list of files, so here the files under `.build/` are not ignored.
+- `faults`: `true` also builds five known faults, and each has to be found. Do this once when you
+  changed the hunt itself.
+
+A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
+counts. Read them: `narrow edit: 9` says that nine edits took keys from some files only. If your
+change has a path of its own and its count is 0, the hunt did not test it.
+
+## The steps
+
+`edit`, `build` (an ignored output, often with the same bytes), `folder` (a name in an ignored folder
+that a test lists), `shadow` (a name that an import takes before its present one), `commit`,
+`checkout`, `new-file`, `deleted-file`, `config`, `lockfile`, `withdrawal` (a first read here takes a
+key from the other worktree), `import` (results of another clone), `restart` (asked, or killed) and
+`foreign-writer` (another process changes the store).
+
+One in four times the hunt goes on before a step has settled, so steps also meet running tests.
+
+## Add a step
+
+Write it in `extra.rs`. The example there is complete. It gets the hunt, the number of the worktree
+and the random choices, changes the disk or the store, and returns what it did in words. All
+comparisons follow by themselves. If the step needs a new kind of test file, add the file in
+`world::create` and its verdict in `world::truth`. A step that found a fault moves to `steps.rs`.
+
+## Add a deliberate fault
+
+A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
+fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
+the list in `.github/workflows/random-hunt.yml`. There are five:
+
+| Patch | The fault | Found as |
+| --- | --- | --- |
+| `readers` | an edit takes no key from the tests that import the file | `OLD KEY` |
+| `epoch` | a write of this process does not end what it keeps of the store | `OLD NEWS` |
+| `shadow` | a new name in a listed folder takes the key of the lister only (`3481f46177`) | `OLD KEY` |
+| `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
+| `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
+
+If a patch no longer applies, make it again from the code of today.
+
+## The step that is off: row 032-1208
+
+A new name in an ignored folder that an import takes before its present one (`vx.mjs` beside
+`vx.js`) gives a wrong pass, in stable too: the key is taken away at once, and comes back with the next
+listing until the daemon starts again. The repair waits until after stable, so the hunt leaves out the
+step `shadow`. With `-f shadow=true`, or `only=shadow`, it takes the step, counts that fault
+(`ROW 032-1208 seen`) and goes on. It excuses one test only, only in a worktree where the step came
+since its daemon started, and only when the key is exactly what a second cold engine makes from the
+same disk with the folder as it was before the step. (A run under such a key saves a result that
+stays wrong; the hunt remembers those keys.) All else is found as always, also a key that stays
+directly after the step. Turn it on for a change to what a new name in a listed folder does. The
+repair of the row takes out `known.rs`.
+
+## What it does not cover
+
+Vitest only: no node:test, pytest or Jest. No lint. With `machine`, no lost or sleeping machine, no change on it that the
+worktree does not make, and `import` brings results that ran here. No real daemon process, so no
+hooks and no sockets. One writer for both worktrees.
