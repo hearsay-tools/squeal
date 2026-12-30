@@ -63,6 +63,28 @@ test('x works',async()=>{ appendFileSync('../starts',import.meta.dirname.split('
         for p in Path('/proc').iterdir():
             with contextlib.suppress(OSError):
                 if p.name.isdigit() and os.readlink(p/'exe').startswith(str(s.pkg)) and str(s.base) in (p/'environ').read_bytes().decode(errors='replace'): yield int(p.name)
+def late(w):
+    """w1 runs x at a new key. w2 meets that key at a start, so x is background work there: it waits for w1."""
+    one, two = w.one, w.two; w.sq(two,'stop'); w.dep(one,2); w.until('x runs in w1', lambda: w.runs('w1',2)); w.dep(two,2); w.sq(two,'start'); time.sleep(4); w.rows('w2 met the key')
+    w.saves(two,3); time.sleep(1); w.rows('x does not wait in the store; three lists later')
+    def again(): w.sq(two,'stop'); w.rows('stopped: x comes to wait'); w.sq(two,'start')
+    k = name[5:]
+    if k == 'restart': again(); time.sleep(4)
+    elif k == 'restart-at-once': again()
+    elif k == 'twice': again(); time.sleep(3); w.saves(two,2); w.rows('saves'); again(); time.sleep(3)
+    elif k == 'while-stopped': w.sq(two,'stop'); w.go(True); time.sleep(5); w.rows('the result came while w2 was stopped'); w.sq(two,'start')
+    elif k == 'edit-stopped': w.sq(two,'stop'); w.saves(two,1); w.rows('stopped, saved'); w.sq(two,'start'); time.sleep(4)
+    elif k == 'kill':
+        [os.kill(p, signal.SIGKILL) for p in list(w.daemon())]; time.sleep(1); w.rows('daemons killed'); w.sq(two,'start'); time.sleep(4); w.rows('only w2 started')
+    elif k == 'no-restart': pass
+    elif k == 'wait': again(); time.sleep(3); w.waiter = w.bg(two,'status','--wait','60000','x.test.mjs'); time.sleep(2)
+    elif k == 'peer-withdrawn': again(); time.sleep(3); w.dep(one,3); time.sleep(3)
+    elif k == 'peer-stopped': again(); time.sleep(3); w.sq(one,'stop'); time.sleep(3)
+    elif k == 'peer-runner-killed': again(); time.sleep(3); os.kill(int([s for s in w.starts() if s.startswith('w1 dep 2')][-1].split()[-1]), signal.SIGKILL); time.sleep(4)
+    elif k == 'retry': again(); time.sleep(3); print(w.label, w.sq(two,'retry','x.test.mjs')[1][:200]); time.sleep(2)
+    elif k == 'there-and-back': again(); time.sleep(3); w.dep(two,3); time.sleep(2); w.dep(two,2); time.sleep(3)
+    elif k == 'run': again(); time.sleep(3); w.bg(two,'run','x.test.mjs','--wait','60000'); time.sleep(3)
+    w.rows('just before the result')
 def scenario(w):
     one, two = w.one, w.two; w.mark = len(w.starts())
     if name == 'retry': p = w.bg(two,'retry','x.test.mjs'); w.until('x runs', lambda: w.runs('w2',1), 12); w.saves(two,2); w.rows('retry runs, saves')
@@ -86,6 +108,7 @@ def scenario(w):
         w.dep(two,2); w.until('x runs', lambda: w.runs('w2',2)); [os.kill(p, signal.SIGKILL) for p in list(w.daemon())]; time.sleep(1); w.rows('killed'); w.sq(two,'start'); w.sq(one,'start'); time.sleep(4); w.rows('started'); w.saves(two,2); w.rows('saves')
     elif name == 'fail-retry':
         w.dep(two,2); w.until('x runs', lambda: w.runs('w2',2)); (w.base/'bad').write_text(''); w.go(True); w.until('x fails', lambda: w.x(two)[3]=='fail'); (w.base/'bad').unlink(); time.sleep(3); w.go(False); w.saves(two,3); w.rows('x failed, saves'); w.mark=len(w.starts()); w.bg(two,'retry','x.test.mjs'); w.until('x runs again', lambda: w.runs('w2',2), 12); w.saves(two,1); w.rows('retry runs')
+    elif name.startswith('late-'): late(w)
     elif name == 'switch-branch':
         w.dep(two,2); w.sh(two,'git','commit','-qam','two'); w.until('x runs', lambda: w.runs('w2',2)); w.sh(two,'git','checkout','-q','--detach','main'); time.sleep(2); w.saves(two,1); w.sh(two,'git','checkout','-q','two','-f'); time.sleep(2); w.saves(two,1); w.rows('branch there and back')
     w.go(True); done = w.until('nothing waits', lambda: w.x(two)[0] is None and w.x(one)[0] is None and w.x(two)[2]=='current', 30); time.sleep(1.5); w.rows('result here')

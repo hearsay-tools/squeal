@@ -2,7 +2,7 @@
 import sys, json, os, random, time, contextlib, sqlite3, shutil, subprocess as sp, uuid
 from pathlib import Path
 top, seed = Path(sys.argv[1]).resolve(), int(sys.argv[2]); rng = random.Random(seed); N, M = 14, 6
-mode = 'lookup-only' if seed % 3 == 0 else 'lookup-then-run-missing'
+mode = 'lookup-only' if seed % 4 == 0 else 'lookup-then-run-missing'
 class World:
     def __init__(s, label, pkg):
         s.label, s.pkg = label, Path(pkg).resolve(); b = s.base = top/label; b.mkdir(parents=True); (b/'home').mkdir(); (b/'tmp').mkdir(); (b/'run').mkdir(mode=0o700); s.names = {}
@@ -28,7 +28,7 @@ class World:
             except sqlite3.OperationalError: time.sleep(.1)
         raise SystemExit('store')
     def view(s):
-        rows, states, meta = s.sql(["select substr(w.root,-2),k.path,k.key,k.revision,k.pending,(select max(number) from revisions r where r.worktree_id=w.id),(select cast(value as integer) from meta where key='dev.ledger.'||w.id||'.listed') from test_file_keys k join worktrees w on w.id=k.worktree_id order by 1,2",
+        rows, states, meta = s.sql(["select substr(w.root,-2),k.path,k.key,k.revision,k.pending,(select coalesce(max(number),0) from revisions r where r.worktree_id=w.id),(select cast(value as integer) from meta where key='dev.ledger.'||w.id||'.listed') from test_file_keys k join worktrees w on w.id=k.worktree_id order by 1,2",
           "select substr(w.root,-2),c.test_path,c.kind,s.validity,s.outcome,s.pending_phase from known_states s join checks c on c.id=s.check_id join worktrees w on w.id=s.worktree_id where c.kind in ('file','test') order by 1,2,3", "select 1"])
         out, raw = [], []
         for t,p,k,r,q,last,listed in rows:
@@ -73,7 +73,7 @@ for step in range(16):
         both(lambda w: (w.sq(i,'stop'), w.sq(i,'start'))); time.sleep(3); put(i,(m+2)%M,val[i,(m+2)%M],f'q{step}'); time.sleep(3); both(lambda w: (w.base/'go').write_text(''))
     elif op == 'share':  # both trees want the same key, one runs it, the other restarts and saves something else
         both(lambda w: (w.base/'go').unlink()); val[0,m] = val[1,m] = ok
-        put(0,m,ok,f's{step}'); time.sleep(3); put(1,m,ok,f's{step}'); time.sleep(3)
+        put(0,m,ok,f's{step}'); time.sleep(3); both(lambda w: w.sq(1,'stop')); put(1,m,ok,f's{step}'); both(lambda w: w.sq(1,'start')); time.sleep(4)
         both(lambda w: (w.sq(1,'stop'), w.sq(1,'start'))); time.sleep(4); both(lambda w: (w.t[1]/f'README{step}.mjs').write_text('export const a = 1;\n')); put(1,(m+1)%M,val[1,(m+1)%M],f's{step}'); time.sleep(4)
         w = worlds[1]; q = [x for x in w.view()[2] if x[4]]; held += len(q); print('   waiting at', w.label, [(x[0],x[1][:3],x[3],x[4],x[5]) for x in q]); both(lambda w: (w.base/'go').write_text(''))
     if op != 'retry': compare(what, 20)
