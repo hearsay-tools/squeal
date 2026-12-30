@@ -1,0 +1,76 @@
+name: Review1235
+on:
+  push:
+    branches: ['probe/review-1235b-release']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, rev: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5}
+          - {which: head, rev: f517a84e98736df1308ab3d39ee4656021d36536}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ matrix.rev }}'}
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.rev }}'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/${{ matrix.which }}" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET")
+          git diff --exit-code
+      - name: Package
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          sha256sum "$CARGO_TARGET_DIR/$TARGET/release/squeal"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "$CARGO_TARGET_DIR/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'pkg-${{ matrix.which }}', path: bundles/squeal-linux-x64.tar.gz, retention-days: 2}
+  costs:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['base head','head base']
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          path: ${{ runner.temp }}
+      - env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" PYTHONPATH="$PWD/bench/beta-check/load"
+          cp .github/review-b/cost.py "$TMPDIR/"
+          cd "$TMPDIR"
+          for label in base head; do
+            mkdir "$label"; tar xzf "pkg-$label/squeal-linux-x64.tar.gz" -C "$label"; sha256sum "$label/bin/squeal"
+          done
+          python3 -uB cost.py cpu $ORDER
