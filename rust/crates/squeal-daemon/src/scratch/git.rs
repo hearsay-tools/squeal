@@ -80,3 +80,32 @@ pub(super) fn validate(common: &Path, ns: Namespace) -> io::Result<()> {
         common,
     )
 }
+
+impl super::Scratch {
+    /// A retained hook location can be the main root or a linked worktree.
+    /// The caller validates the candidate (including the backlink) before use.
+    pub(crate) fn find_worktree<T>(
+        &self,
+        by: std::time::Instant,
+        candidate: impl Fn(&Path) -> Option<T>,
+    ) -> Option<T> {
+        if let Some(main) = candidate(self.common.parent()?) {
+            return Some(main);
+        }
+        let peers = self.common.join("worktrees");
+        directory(&peers, self.ns).ok()?;
+        fs::read_dir(peers)
+            .ok()?
+            .take_while(|_| std::time::Instant::now() < by)
+            .find_map(|entry| {
+                let admin = entry.ok()?.path();
+                directory(&admin, self.ns).ok()?;
+                let dot = line(&admin.join("gitdir"), self.ns).ok()?;
+                let dot = Path::new(&dot);
+                if !dot.is_absolute() || !dot.ends_with(".git") {
+                    return None;
+                }
+                candidate(dot.parent()?)
+            })
+    }
+}
