@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       what: {type: string, default: wide}
+      labels: {type: string, default: '["head","base","readers"]'}
+      runs: {type: string, default: '[]'}
 permissions:
   contents: read
 env:
@@ -72,3 +74,67 @@ jobs:
             restart) run "${d[@]}" --lib --test store_and_engine --test hooks_and_settlement --test daemon_service -- restart reopen again recover rested markers listing folder --include-ignored --test-threads=1 --skip dev_hook::pair::respond --skip launch::process::real_scope_ ;;
           esac
           exit $result
+
+  build:
+    if: inputs.what == 'hunt'
+    strategy: {fail-fast: false, matrix: {label: '${{ fromJSON(inputs.labels) }}'}}
+    name: build ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          set -e
+          cp .github/probe/mutate.py rust/crates/squeal-daemon/tests/journal/hunt1199.rs "$RUNNER_TEMP/"
+          sha=3481f46177a068903ba752a867a805f52559aa91; [ ${{ matrix.label }} = base ] && sha=930410c569
+          git checkout -q --detach $sha; git rev-parse HEAD
+          cp "$RUNNER_TEMP/hunt1199.rs" rust/crates/squeal-daemon/tests/journal/
+          printf '\nmod hunt1199;\n' >> rust/crates/squeal-daemon/tests/journal/mod.rs
+          case ${{ matrix.label }} in base|head) ;; *) python3 -I "$RUNNER_TEMP/mutate.py" ${{ matrix.label }}; git diff rust/crates/squeal-engine ;; esac
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run --message-format=json > "$RUNNER_TEMP/m.json"
+          bin=$(python3 -I -c "import json,sys;print([j['executable'] for j in map(json.loads,open(sys.argv[1])) if j.get('executable') and j['target']['name']=='store_and_engine'][-1])" "$RUNNER_TEMP/m.json")
+          mkdir "$RUNNER_TEMP/out"; cp "$bin" "$RUNNER_TEMP/out/hunt"; sha256sum "$RUNNER_TEMP/out/hunt"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'hunt-${{ matrix.label }}', path: '${{ runner.temp }}/out', retention-days: 2}
+  hunt:
+    needs: build
+    strategy: {fail-fast: false, matrix: {run: '${{ fromJSON(inputs.runs) }}'}}
+    name: hunt ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 3481f46177a068903ba752a867a805f52559aa91}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2'}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins'}
+      - shell: bash
+        run: |
+          # label world seed steps two
+          read -r label world seed steps two <<< "${{ matrix.run }}"
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          export HUNT_WORLD=$world HUNT_SEED=$seed HUNT_STEPS=$steps HUNT_TWO=${two:-0} RUST_BACKTRACE=1
+          if [ $world = node-pytest ]; then uv venv -q --python 3.13 "$RUNNER_TEMP/py"; uv pip install -q --python "$RUNNER_TEMP/py/bin/python" pytest; export HUNT_PYTHON=$RUNNER_TEMP/py/bin/python; fi
+          export TMPDIR=$RUNNER_TEMP
+          bin=$RUNNER_TEMP/bins/hunt-$label/hunt; chmod +x "$bin"; sha256sum "$bin"
+          cd rust/crates/squeal-daemon
+          "$bin" journal::hunt1199::random_moves --exact --ignored --nocapture 2>&1 | grep -v '^$' | cut -c1-1500; exit ${PIPESTATUS[0]}
