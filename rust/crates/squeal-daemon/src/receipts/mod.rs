@@ -355,7 +355,7 @@ impl<E, P> Authority<E, P> {
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T, Error> {
         timely(by)?;
-        let job = Job::new(self.worktree.clone(), Priority::Edit, apply);
+        let job = Job::new(self.worktree.clone(), Priority::Edit, apply).no_observations();
         match self.enqueue(StoreKind::Main, job)?.settle(by) {
             Some(crate::writer::Completion::Committed(value)) => Ok(value),
             None => Err(Error::Busy),

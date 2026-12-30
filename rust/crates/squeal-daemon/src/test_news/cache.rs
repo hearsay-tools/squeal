@@ -465,8 +465,11 @@ impl Epoch {
                     ..Self::default()
                 };
             }
+            // Of a session, not of a file: a withdrawal here or in any other
+            // worktree still has the proof that it can name its files.
             Effect::NoObservations => {
                 return Self {
+                    verified: next.verified,
                     shared: next.shared,
                     ..Self::default()
                 };

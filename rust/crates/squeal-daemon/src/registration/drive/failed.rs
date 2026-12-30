@@ -5,7 +5,7 @@ use crate::{
     inventory::withheld::Failed,
     journal::queue::Request,
     results,
-    writer::{Job, Priority},
+    writer::{Effect, Job, Priority},
 };
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ pub(super) fn note(owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
 
 fn store(owner: &Owner, row: Failed, revision: Option<i64>) -> io::Result<()> {
     let id = owner.id.clone();
-    Request::new(Job::new(id.clone(), Priority::Ledger, move |tx| {
+    let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
         let last = "SELECT COALESCE(max(number),0) FROM revisions WHERE worktree_id=?";
         let revision = match revision {
             Some(n) => n,
@@ -46,9 +46,8 @@ fn store(owner: &Owner, row: Failed, revision: Option<i64>) -> io::Result<()> {
         };
         let withdrawn = row.apply(tx, &id, revision)?;
         results::reclassify_files(tx, &id, &[], &withdrawn)
-    }))
-    .wait(&owner.pool.writer)?;
-    Ok(())
+    });
+    Request::new(job.declared(|| Effect::Worktree)).wait(&owner.pool.writer)
 }
 
 /// Why this owner ended without an engine or with a broken one (032-546). The

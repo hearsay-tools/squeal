@@ -567,7 +567,8 @@ impl Journal {
         let owner = self.incarnation.clone();
         let job = Job::new(id.clone(), Priority::Ledger, move |tx| {
             ledger::unlooked::owe(tx, &id, &owner, true)
-        });
+        })
+        .no_observations();
         Request::new(job).wait(&self.writer).map(drop)
     }
 

@@ -8,7 +8,7 @@
 use super::queue::Request;
 use crate::{
     ledger, results,
-    writer::{Job, Priority, Writer},
+    writer::{Effect, Job, Priority, Writer},
 };
 use rusqlite::{Transaction, params};
 use squeal_engine::assembly::{Claimed, Handover};
@@ -83,7 +83,7 @@ pub(super) fn hand_over(
         return Ok(vec![]);
     }
     let root = root.to_owned();
-    Request::new(Job::new(root.clone(), Priority::Ledger, move |tx| {
+    let job = Job::new(root.clone(), Priority::Ledger, move |tx| {
         if scheduled {
             ledger::unanswered::settled(tx, &root)?;
         }
@@ -119,6 +119,6 @@ pub(super) fn hand_over(
             results::reclassify_files(tx, &root, &[], &marked)?;
         }
         Ok(marked)
-    }))
-    .wait(writer)
+    });
+    Request::new(job.declared(|| Effect::Worktree)).wait(writer)
 }

@@ -107,7 +107,7 @@ impl Slots {
                     }
                 }
             })
-            .declared(|| crate::writer::Effect::NoObservations),
+            .no_observations(),
         )
     }
 

@@ -204,13 +204,15 @@ impl Tracker {
                 consume(tx, &key, &debt.raw)?;
                 store::close(tx, &wt, &ids, at, "abandoned", None)?;
                 Ok(true)
-            });
+            })
+            .no_observations();
             self.owner = Slot::Closing(active, Request::new(end));
             return Ok(());
         }
         let take = Job::new(owner.id.clone(), Priority::Ledger, move |tx| {
             consume(tx, &key, &debt.raw)
-        });
+        })
+        .no_observations();
         self.owner = Slot::Opening(active, Request::new(take), None);
         Ok(())
     }
@@ -287,7 +289,8 @@ impl Tracker {
                 (format!("checkpoint.{wt}"), to_string(&progress)),
             )?;
             Ok(())
-        });
+        })
+        .no_observations();
         Request::new(save).wait(&owner.pool.writer)
     }
 }
