@@ -3,291 +3,14 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  probe:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 7
+  spelling:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        route: [claude, stable-claude]
-        version: ['0.1.813', '0.2.0']
-        rollback: [rust]
-        exclude:
-          - {route: stable-claude, version: '0.2.0'}
-        include:
-          - {route: claude, version: '0.1.813', rollback: shell}
-          - {route: claude, version: '0.1.813', rollback: reinstall}
-          - {route: claude, version: '0.1.813', rollback: forward, beta: 217}
-          - {route: claude, version: '0.1.813', rollback: forward, beta: 240}
-          - {route: claude, version: '0.1.813', rollback: forward, beta: 255}
-          - {route: update, version: '0.1.813', rollback: none}
-          - {route: codex, version: '0.1.813', rollback: rust}
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      STAMP: ${{ matrix.version }}
-      ROUTE: ${{ matrix.route }}
-      ROLLBACK: ${{ matrix.rollback }}
-      BETA: ${{ matrix.beta || 255 }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.beta == 217 && 'cfbb659833480f75830ffd6a139457aeda8325dc' || matrix.beta == 240 && '03a4c6a40d4494c0ad4ccd1b3e6f62242c2f8fe5' || 'cd67d09146002c60db4092edb2645aa9b73f8d60' }}
-          path: beta
-          persist-credentials: false
-          sparse-checkout: install.sh
-          sparse-checkout-cone-mode: false
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - name: Private home and marketplace
-        run: |
-          set +e
-          set -uo pipefail
-          export TMPDIR="$RUNNER_TEMP/s4"; mkdir "$TMPDIR"; w=$TMPDIR; src=$PWD
-          export HOME=$w/home CODEX_HOME=$w/home/.codex DISABLE_AUTOUPDATER=1
-          mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/tools" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool"
-          cd "$w/tools"; echo '{"private":true}' >package.json
-          pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
-          node node_modules/@anthropic-ai/claude-code/install.cjs
-          mkdir "$w/tmp"; export TMPDIR="$w/tmp"
-          export PATH="$HOME/.local/bin:$w/bin:$PATH"
-          for x in claude codex; do ln -s "$w/tools/node_modules/.bin/$x" "$w/bin/$x"; "$x" --version; done
-          git config --global user.email probe@example.com; git config --global user.name probe; git config --global init.defaultBranch main
-          cd "$w/project"; git init -q
-          echo '{"nodeTest":[{"name":"probe","include":["*.test.mjs"]}]}' >squeal.config.json
-          echo 'import test from "node:test"; test("flip",()=>{});' >a.test.mjs
-          git add .; git commit -qm fixture
-          for r in tool hub; do git -C "$w/$r" init -q; ln -s "$w/$r/.git" "$w/srv/$r.git"; done
-          node "$src/docs/specifications/001-core-loop/research/probes/release-hub/git-http.mjs" "$w/srv" 8765 >"$w/http.log" 2>&1 & srv=$!
-          trap 'kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$RUNNER_TEMP/s4"' EXIT
-          export CLAUDE_CODE_SESSION_ATTENDED=1
-          export SQUEAL_MARKETPLACE=http://127.0.0.1:8765/hub.git
-          pin() {
-            local root=$1 v=$2
-            if test -d "$w/tool/plugins"; then mv "$w/tool/plugins" "$w/old"; fi
-            mkdir -p "$w/tool/plugins"
-            for h in claude-code codex; do cp -aT "$root/plugins/$h" "$w/tool/plugins/$h"; done
-            git -C "$w/tool" add .; git -C "$w/tool" commit -qm "$v"; git -C "$w/tool" branch "pin-$v"
-            local sha=$(git -C "$w/tool" rev-parse HEAD)
-            for p in .claude-plugin .agents/plugins; do
-              jq --arg ref "pin-$v" --arg sha "$sha" '.name="hearsay" | .plugins[0].source={source:"git-subdir",url:"http://127.0.0.1:8765/tool.git",path:(.plugins[0].source|ltrimstr("./")),ref:$ref,sha:$sha}' "$src/$p/marketplace.json" >"$w/hub/$p/marketplace.json"
-            done
-            git -C "$w/hub" add .; git -C "$w/hub" commit -qm "$v"; echo "PIN $v $sha"
-          }
-          check() { echo "DO $*"; timeout 65 "$@"; echo "RC $?"; }
-          cd "$src"
-          pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
-          sed -i 's/^  "version": "0.1.812",/  "version": "'"$STAMP"'",/' package.json
-          sed -i "s/^SQUEAL_VERSION=.*/SQUEAL_VERSION=$STAMP/" install.sh
-          pnpm run build:plugin >"$w/build.log" 2>&1 || { tail -35 "$w/build.log"; exit 1; }
-          for f in plugins/claude-code/.claude-plugin/plugin.json plugins/codex/.codex-plugin/plugin.json plugins/codex/seed/runtime.json plugins/codex-runtime/runtime.json plugins/pi/package.json plugins/opencode/package.json plugins/antigravity/plugin.json; do echo "BUILD $f $(jq -r .version "$f")"; done
-          git add plugins package.json install.sh; git commit -qm 'private stamp'
-          pnpm exec tsx scripts/prepare-release.ts --commit "$(git rev-parse HEAD)" --out "$w/latest" || exit 1
-          cd "$w/project"
-          data=$CODEX_HOME/plugins/data/squeal-hearsay
-          ccache=$HOME/.claude/plugins/cache/hearsay/squeal
-          xcache=$CODEX_HOME/plugins/cache/hearsay/squeal/1.0.4
-          if [[ $ROUTE = update || $ROUTE = fresh ]]; then
-            node "$src/node_modules/opencode-ai/postinstall.mjs"
-            for x in pi opencode; do ln -s "$src/node_modules/.bin/$x" "$w/bin/$x"; done
-            export SQUEAL_SOURCE=file://$w
-            for v in 0.1.812 0.1.813; do
-              root=$src; if [[ $v = 0.1.812 ]]; then root=$src/stable; fi
-              git -C "$root" archive --format=tar.gz --prefix=src/ HEAD plugins/pi plugins/opencode plugins/antigravity >"$w/squeal--v$v.tar.gz"
-            done
-          fi
-          cat >"$w/local.cjs" <<'JS'
-          const fs = require('node:fs');
-          const w=process.env.MIRROR;
-          const real=global.fetch;
-          fs.appendFileSync(w+'/events', 'NODE '+process.argv.slice(1,3).join(' ')+'\n');
-          global.fetch=async (url,...args)=>{
-            if(String(url).includes('hearsay-tools/squeal/releases/')) {
-              fs.appendFileSync(w+'/events','GET '+url+'\n');
-              if(url.endsWith('/latest')) return Response.json({tag_name:'squeal--v0.1.813',draft:false,prerelease:false,assets:fs.readdirSync(w+'/latest').map(name=>({name}))});
-              if(url.includes('/squeal--v0.1.813/')) return new Response(fs.readFileSync(w+'/latest/'+new URL(url).pathname.split('/').pop()));
-              throw Error('unexpected asset');
-            }
-            return real(url,...args);
-          };
-          JS
-          cat >"$w/hook.py" <<'PY'
-          import os,json,sys,subprocess,pathlib
-          h,e,session=sys.argv[1:]; p=os.environ['CLAUDE_PLUGIN_ROOT' if h=='claude' else 'PLUGIN_ROOT']
-          hook=json.load(open(p+'/hooks/hooks.json'))['hooks'][e][0]['hooks'][0]
-          cmd=[os.path.expandvars(s) for s in [hook['command'],*hook['args']]] if 'args' in hook else ['sh','-c',hook['command']]
-          print('HOOK',h,e,cmd,flush=True)
-          payload=dict(cwd=os.getcwd(),session_id=session,hook_event_name=e,source='startup',prompt='go',turn_id='turn')
-          # Keep the harness ancestor alive across hooks; the daemon watches its PID.
-          rd,wr=os.pipe(); os.write(wr,json.dumps(payload).encode()); os.close(wr); os.dup2(rd,0)
-          if h=='codex': cmd[-1]='exec '+cmd[-1]
-          os.execvp(cmd[0],cmd)
-          PY
-          hook() {
-            export CLAUDE_PLUGIN_ROOT=$(jq -r '.plugins["squeal@hearsay"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json") PLUGIN_ROOT=$xcache PLUGIN_DATA=$data CLAUDE_PROJECT_DIR=$PWD
-            timeout 2 python3 "$w/hook.py" "$@"; echo "hookRC $?"
-          }
-          snap() {
-            echo SNAP "$1"; readlink "$HOME/.local/share/squeal/native/current" || echo 'no native/current'
-            jq -r .version "$data/runtime/current.json"; stat -c '%i %n' "$xcache/dist/session-start.mjs"
-            for f in "$data"/versions/*/dist/runtime.mjs; do echo "RUNTIME $f $(head -c 85 "$f")"; done
-            for p in /proc/[0-9]*/exe; do
-              x=$(readlink "$p"); case "$x" in */node|*/squeal) echo "PROC $p $x $(tr '\0' ' ' <"${p%/exe}/cmdline" | cut -c1-200)";; esac
-            done
-          }
-          if [[ $ROUTE != fresh ]]; then
-            pin "$src/stable" 0.1.812
-            check sh "$src/stable/install.sh"
-            check squeal --version
-            check squeal start
-            check squeal status --wait 10000 a.test.mjs
-            snap initial
-          fi
-          if [[ $ROUTE = claude || $ROUTE = codex ]]; then
-            for ver in $(printf '%s\n' "$BETA" 255 | sort -u); do
-              mkdir "$w/bundle-$ver"
-              for f in squeal-linux-x64.tar.gz squeal-linux-x64.sha256.json; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.$ver/$f" -o "$w/bundle-$ver/$f" || exit 1; done
-              echo "BETA $ver"; sha256sum "$w/bundle-$ver/squeal-linux-x64.tar.gz"; head -c 360 "$w/bundle-$ver/squeal-linux-x64.sha256.json"; echo
-            done
-            echo "dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  $w/bundle-255/squeal-linux-x64.tar.gz" | sha256sum -c - || exit 1
-            check sh "$src/beta/install.sh" --native --version "0.2.0-beta.$BETA" --release-source "$w/bundle-$BETA" --yes
-            check squeal --version
-            check squeal start
-            check squeal status --wait 10000 a.test.mjs
-          fi
-          case "$ROUTE" in
-            *claude|*codex) hook "${ROUTE#stable-}" SessionStart before; sleep 1; snap before; hook "${ROUTE#stable-}" SessionEnd before;;
-          esac
-          pin "$src" "$STAMP"
-          if [[ $ROUTE = update ]]; then
-            export SQUEAL_INSTALL_SH=file://$w/latest/install.sh MIRROR=$w NODE_OPTIONS=--require=$w/local.cjs
-            check squeal update
-            unset NODE_OPTIONS
-          else
-            check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay
-          fi
-          sleep 1; snap refresh
-          users='claude codex'; case "$ROUTE" in *claude|*codex) users=${ROUTE#stable-};; esac
-          for h in $users; do hook "$h" SessionStart "after-$h"; sleep 2; snap "$h"; done
-          check squeal --version; check squeal ps --repo
-          entry=$ccache/$STAMP
-          sha256sum "$src/stable/plugins/claude-code/bin/squeal" "$entry/bin/squeal"
-          check "$entry/bin/squeal" --version
-          check "$entry/bin/squeal-launcher" --version
-          check "$src/stable/plugins/claude-code/bin/squeal-launcher" --version
-          check node --disable-warning=ExperimentalWarning "$entry/dist/cli/squeal.mjs" --version
-          check "$src/stable/plugins/claude-code/bin/squeal-launcher" ps --repo
-          if [[ -f $HOME/.local/share/squeal/native/previous.json ]]; then head -c 86 "$HOME/.local/share/squeal/native/previous.json"; echo; fi
-          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
-          echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
-          sleep 4
-          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
-          snap failure
-          git restore a.test.mjs; sleep 4
-          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
-          snap recovery
-          check squeal status --wait 10000 a.test.mjs
-          check squeal ps --repo
-          check squeal stop
-          if [[ $ROUTE = *claude || $ROUTE = *codex ]]; then
-            mkdir "$w/cold"; cd "$w/cold"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
-            git add .; git commit -qm cold
-            hook "$users" SessionStart cold; sleep 3; snap cold
-            check squeal ps --repo
-            hook "$users" UserPromptSubmit cold
-            echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
-            sleep 3; hook "$users" UserPromptSubmit cold
-            git restore a.test.mjs; sleep 3; hook "$users" UserPromptSubmit cold
-            check squeal ps --repo
-            check squeal stop
-          fi
-
-          if [[ $ROUTE = claude && $ROLLBACK = forward ]]; then
-            python3 - "$entry/bin/squeal" "$HOME/.local/bin/squeal" <<'PY'
-          import os,sys,subprocess,signal,statistics,time,pathlib,select
-          cli,direct=sys.argv[1:]
-          for cmd in [direct,cli]:
-            args=['hold','--','sh','-c','printf "<%s>" "$@"; cat; exit 7','sh','a b','',"'x$foo",'--']
-            r=subprocess.run([cmd,*args],input=b'input bytes\n',capture_output=True,timeout=8)
-            print('ARGS',cmd,r.returncode,r.stdout,r.stderr,flush=True)
-            p=subprocess.Popen([cmd,'hold','--','sh','-c','echo $$; exec sleep 15'],start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.DEVNULL)
-            if select.select([p.stdout],[],[],5)[0]:
-              child=p.stdout.readline().strip().decode(); pid=p.pid
-              print('BEFORE-INT',cmd,pid,os.readlink('/proc/%s/exe'%pid),child,flush=True)
-              os.killpg(pid,signal.SIGINT);out,err=p.communicate(timeout=6)
-              print('AFTER-INT',p.returncode,'parent-live',os.path.exists('/proc/%s'%pid),'child-live',os.path.exists('/proc/'+child),out,err,flush=True)
-            else: print('INT not ready',cmd,p.communicate(timeout=18))
-          pairs=[]
-          for i in range(34):
-            pair=[0,0]
-            for idx in [i%2,1-i%2]:
-              start=time.perf_counter_ns(); res=subprocess.run([[direct,cli][idx],'--version'],capture_output=True,timeout=4); pair[idx]=round((time.perf_counter_ns()-start)/1e6,3)
-              assert res.returncode==0 and res.stdout.strip()==('0.2.0-beta.'+os.environ['BETA']).encode(),res
-            if i>=4: pairs.append(pair)
-          b,a=map(statistics.median,zip(*pairs));print('BASH-COST',len(pairs),b,a,'delta',round(a-b,3),'paired',statistics.median(y-x for x,y in pairs),pairs)
-          PY
-            echo "Bash test RC $?"
-          fi
-          if [[ $ROUTE = claude || $ROUTE = codex ]]; then
-            case "$ROLLBACK" in
-              shell) check sh "$src/beta/install.sh" --rollback --yes ;;
-              reinstall)
-                echo TEST-OLD-INSTALLER
-                check sh "$src/beta/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle-255" --yes
-                echo TEST-NEW-INSTALLER
-                check sh "$src/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle-255" --yes
-                check squeal --version
-                check sh "$src/install.sh" --rollback --yes ;;
-              forward)
-                cp -p "$entry/bin/squeal" "$w/clean"
-                echo 'echo custom' >> "$entry/bin/squeal"
-                echo TEST-CUSTOM
-                check squeal update --source "$w/bundle-255" --version 0.2.0-beta.255 --yes
-                tail -1 "$entry/bin/squeal"
-                cp -p "$w/clean" "$entry/bin/squeal"
-                echo TEST-FORWARD
-                check squeal update --source "$w/bundle-255" --version 0.2.0-beta.255 --yes
-                check squeal --version
-                check "$entry/bin/squeal" --version
-                check "$src/plugins/claude-code/bin/squeal" --version
-                mkdir "$w/forward"; cd "$w/forward"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
-                git add .; git commit -qm forward
-                hook claude SessionStart forward
-                sleep 2
-                snap forward
-                check squeal status --wait 10000 a.test.mjs
-                check squeal ps --repo
-                check squeal stop
-                check squeal update --rollback --yes ;;
-              rust) check squeal update --rollback --yes ;;
-            esac
-            check squeal --version
-            snap rollback
-            mkdir "$w/rollback"; cd "$w/rollback"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
-            git add .; git commit -qm rollback
-            hook claude SessionStart rollback
-            sleep 2; snap rollback-hook
-            check "$entry/bin/squeal" --version
-            check squeal status --wait 10000 a.test.mjs
-            check squeal ps --repo
-            check squeal stop
-          fi
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['26.13.0', '22.19.0', rust]
+        os: [ubuntu-24.04, macos-26]
+        node: [26.13.0]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CELL: ${{ matrix.node }}
@@ -295,68 +18,59 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cd67d09146002c60db4092edb2645aa9b73f8d60
+          path: beta
+          persist-credentials: false
+          sparse-checkout: install.sh
+          sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node == 'rust' && '26.13.0' || matrix.node }}
-      - name: Guard checks
+          node-version: ${{ matrix.node }}
+      - name: Guard B1
+        shell: bash
         run: |
           set +e
           set -uo pipefail
-          export TMPDIR=$RUNNER_TEMP/g
-          mkdir "$TMPDIR"; export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} HOME=$TMPDIR/home
-          mkdir "$HOME"; trap 'rm -rf -- "$RUNNER_TEMP/g"' EXIT
+          tmp=$RUNNER_TEMP
+          if [[ $(uname) = Darwin && ${TMPDIR:-} == /var/* ]]; then tmp=$TMPDIR; fi
+          w=$(mktemp -d "${tmp%/}/guard.XXXXXXXX") || exit 1
+          trap 'rm -rf -- "$w"' EXIT
+          export TMPDIR="$w" HOME="$(cd "$w" && pwd -P)/home"
+          mkdir "$HOME" || exit 1
+          echo "PLATFORM $(uname -sm) Node $(node -v) TMPDIR=$TMPDIR HOME=$HOME"
+          pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
           check() { echo "DO $*"; "$@"; echo "RC $?"; }
-          check node --version
-          pnpm install --frozen-lockfile >"$TMPDIR/install.log" 2>&1 || { tail -25 "$TMPDIR/install.log"; exit 1; }
-          if [[ $CELL = 26* ]]; then
-            check pnpm run lint
-            check pnpm run typecheck
-          fi
-          check pnpm run build
-          git diff --stat -- plugins
-          git diff --binary -- plugins >"$RUNNER_TEMP/bundles.patch"
-          git rev-parse HEAD:plugins/codex HEAD:plugins/codex/seed
-          check git diff --exit-code -- plugins/codex
-          # Redirect hard-coded fixture scratch paths on this disposable runner only.
-          sed -i 's|scratchDir("/tmp/sq-")|scratchDir(process.env.TMPDIR + "/sq-")|' test/harness/bundle-helpers.ts
-          sed -i 's|mkdtempSync("/tmp/sq-beta-")|mkdtempSync(process.env.TMPDIR + "/sq-beta-")|' test/cli/install-sh-rust.test.ts
-          if [[ $CELL = rust ]]; then
-            cd rust
-            check rustup toolchain install
-            check cargo fmt --all -- --check
-            sed -i 's|fs::canonicalize("/tmp")|fs::canonicalize(std::env::temp_dir())|' crates/squeal-cli/tests/update/mod.rs
-            export CARGO_PROFILE_TEST_DEBUG=0
-            cargo test --locked -p squeal-cli --test cli -- update::launchers:: --test-threads=1 >"$TMPDIR/cargo.log" 2>&1; echo "cargo RC $?"; tail -48 "$TMPDIR/cargo.log"
-            cd ..
-            check pnpm exec vitest run test/cli/install-sh-claude-cached.test.ts
-            exit 0
-          fi
-          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/harness/plugin.test.ts test/harness/fast-path.test.ts test/harness/dropped-args.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts test/cli/launcher-antigravity.test.ts test/cli/startup-env.test.ts test/cli/install-sh-claude-cached.test.ts
-          check pnpm exec vitest run test/cli/install-sh-rust.test.ts -t 'wrappers|harness-local launchers'
-          if [[ $CELL = 26* ]]; then
-            git show HEAD:plugins/claude-code/hooks/run | sed '/^# A marketplace refresh/,/^done$/d' >"$TMPDIR/before"; chmod +x "$TMPDIR/before"
-            sha256sum "$TMPDIR/before" plugins/claude-code/hooks/run
-            mkdir "$TMPDIR/bare"
-            python3 - <<'PY'
-          import os,pathlib,subprocess,statistics,time,json
-          tmp=pathlib.Path(os.environ['TMPDIR']); root=pathlib.Path.cwd()/'plugins/claude-code'; bare=tmp/'bare'
-          for event,action,flags in [('SessionStart','session-start',[]),('PreToolUse','pre-tool-use',['--if-squeal'])]:
-            pairs=[]
-            for i in range(34):
-              pair=[0,0]
-              for idx in [i%2,1-i%2]:
-                cmd=[[tmp/'before',root/'hooks/run'][idx],*flags,'node','--disable-warning=ExperimentalWarning',root/'dist'/(action+'.mjs')]
-                payload=json.dumps(dict(cwd=str(bare),session_id='cost',hook_event_name=event,source='startup')).encode()
-                t=time.perf_counter_ns(); res=subprocess.run(cmd,cwd=bare,input=payload,capture_output=True,timeout=3); pair[idx]=round((time.perf_counter_ns()-t)/1e6,3)
-                assert res.returncode==0 and not res.stderr,(cmd,res)
-              if i>=4: pairs.append(pair)
-            b,a=map(statistics.median,zip(*pairs));print('MEASURE',event,len(pairs),b,a,'delta',round(a-b,3),'paired',statistics.median(y-x for x,y in pairs),pairs)
+          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
+          if [[ $CELL != 26.13.0 ]]; then exit 0; fi
+          platform=$(node -p 'process.platform+"-"+process.arch')
+          for suffix in .sha256.json .tar.gz; do
+            f=squeal-$platform$suffix
+            curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.255/$f" -o "$w/$f" || exit 1
+          done
+          cat "$w/squeal-$platform.sha256.json"; echo
+          python3 - <<'PY'
+          import os, pathlib, subprocess as sp, sys
+          tmp=pathlib.Path(os.environ['TMPDIR']); home=pathlib.Path(os.environ['HOME'])
+          plugin=pathlib.Path.cwd()/'plugins/claude-code'; script=pathlib.Path.cwd()/'beta/install.sh'
+          version='0.2.0-beta.255'; app=home/'.local/bin/squeal'; data=home/'.local/share'; native=data/'squeal/native'
+          def run(tag, args, env):
+            p=sp.run(args,env=dict(os.environ,**env),input='',capture_output=True,text=True,cwd=home,timeout=45)
+            print('RESULT',tag,p.returncode,repr(p.stdout.strip())[:140],repr(p.stderr.strip())[:190],flush=True)
+            return p.returncode
+          install=['sh',script,'--native','--version',version,'--release-source',tmp,'--yes']
+          if run('base',install,{}):sys.exit(1)
+          update=[app,'update','--version',version,'--source',tmp,'--yes']
+          (home/'alias').symlink_to(native); (home/'redirect').symlink_to(data)
+          cases=[('native-trailing',{'SQUEAL_NATIVE_HOME':str(native)+'/'}),('data-trailing',{'XDG_DATA_HOME':str(data)+'/'}),('native-slashes',{'SQUEAL_NATIVE_HOME':str(native.parent)+'//native'}),('data-slashes',{'XDG_DATA_HOME':str(data.parent)+'//share'}),('native-dot',{'SQUEAL_NATIVE_HOME':str(native.parent)+'/./native'}),('data-dot',{'XDG_DATA_HOME':str(data.parent)+'/./share'}),('native-alias',{'SQUEAL_NATIVE_HOME':str(home/'alias')+'/'}),('data-alias',{'XDG_DATA_HOME':str(home/'redirect')}),('traversal',{'SQUEAL_NATIVE_HOME':str(native)+'/versions/..'})]
+          if sys.platform=='darwin' and str(native).startswith('/private/var/'):
+            cases.append(('darwin-var',{'SQUEAL_NATIVE_HOME':str(native)[8:]}))
+          for label,env in cases:
+            run(label+'-PATH',[plugin/'bin/squeal-launcher','--version'],env)
+            run(label+'-Bash',[plugin/'bin/squeal','--version'],env)
+            run(label+'-shell-install',install,env)
+            run(label+'-rust-update',update,env)
           PY
-          fi
-      - uses: actions/upload-artifact@v4
-        if: matrix.node == '26.13.0'
-        with:
-          name: guard-build
-          path: ${{ runner.temp }}/bundles.patch
-          retention-days: 1
+          echo "BETA RC $?"

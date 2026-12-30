@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { tempDir } from "../store/helpers.js";
 
@@ -102,6 +102,25 @@ it("covers the Bash tool, PATH, and both CLI targets an older launcher imports",
   }
 });
 
+for (const variable of ["SQUEAL_NATIVE_HOME", "XDG_DATA_HOME"]) {
+  it.each(["/", "//", "/./"])(`accepts ${variable} with %s in every entry`, (separator) => {
+    const { run, env, home, native } = fixture();
+    const base = variable === "SQUEAL_NATIVE_HOME" ? native : join(home, ".local/share");
+    env[variable] =
+      separator === "/" ? `${base}/` : `${dirname(base)}${separator}${basename(base)}`;
+    for (const entry of entries) {
+      expect
+        .soft(run(entry, ["ps"]), entry)
+        .toEqual({ status: 0, stdout: "native <ps>\n", stderr: "" });
+    }
+    expect(run("hooks/run", ["node", "waiter.mjs"])).toEqual({
+      status: 0,
+      stdout: "native <hook>\nnative <claude-code>\nnative <waiter>\n",
+      stderr: "",
+    });
+  });
+}
+
 it.each([
   "pending",
   "dangling",
@@ -114,8 +133,17 @@ it.each([
   "history only",
   "pending with current",
   "indirect",
+  "linked native root",
+  "linked parent",
+  "parent traversal",
 ])("%s: no TypeScript fallback and one repair at SessionStart", (failure) => {
-  const { run, native, exe, history } = fixture();
+  const { run, native, exe, history, home, env } = fixture();
+  if (failure === "linked native root" || failure === "linked parent") {
+    const alias = join(home, "link");
+    symlinkSync(failure === "linked native root" ? native : dirname(native), alias);
+    env.SQUEAL_NATIVE_HOME = failure === "linked native root" ? `${alias}/` : `${alias}/./native`;
+  }
+  if (failure === "parent traversal") env.SQUEAL_NATIVE_HOME = `${native}/versions/..`;
   const current = join(native, "current");
   if (failure === "pending") {
     unlinkSync(history);
