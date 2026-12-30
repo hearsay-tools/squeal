@@ -500,12 +500,11 @@ impl Outcomes {
                     out.cause = cause;
                     if refused {
                         out.rest(previous, reason, &self.roots);
-                    } else if let Some(state) = out
-                        .states
-                        .iter_mut()
-                        .find(|s| s.check == Check::File && s.summary.is_none())
-                    {
-                        state.summary = Some(format!("result not saved: {reason}").into());
+                    } else if let Some(now) = &now {
+                        out.unsaved = Some((
+                            now.key.clone(),
+                            format!("result not saved: {reason}").into(),
+                        ));
                     }
                 }
             }

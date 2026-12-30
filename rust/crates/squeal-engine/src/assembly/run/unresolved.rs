@@ -41,7 +41,9 @@ impl WorktreeEngine {
         match file.decision {
             _ if self.saves(id).and_then(Saving::refusal).is_some() => Some(Report::Unknown),
             Decision::Accepted => Some(Report::Accepted),
-            Decision::Seen if file.cause.is_some() => file.cause.map(Report::Refused),
+            Decision::Seen if file.unsaved.is_some() => {
+                Some(file.cause.map_or(Report::Unstable, Report::Refused))
+            }
             Decision::Unstable | Decision::Stale => {
                 Some(file.cause.map_or(Report::Unstable, Report::Refused))
             }
@@ -96,8 +98,17 @@ impl WorktreeEngine {
             .files
             .iter()
             .zip(&f.tier.files)
-            .filter(|(file, id)| unknown(**id, file))
+            .filter(|(file, id)| file.unsaved.is_some() || unknown(**id, file))
             .map(|(file, &id)| {
+                if let Some((key, reason)) = &file.unsaved {
+                    return Unresolved {
+                        file: file.file.clone(),
+                        key: Some(key.clone()),
+                        reason: reason.clone(),
+                        ran: true,
+                        timed_out: false,
+                    };
+                }
                 let timed_out = end == Finish::TimedOut && self.config.timeout.is_some();
                 let refusal = self.saves(id).and_then(Saving::refusal);
                 let summary = file.states.iter().find_map(|s| s.summary.as_ref());
