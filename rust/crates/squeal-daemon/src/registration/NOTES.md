@@ -353,6 +353,9 @@ got none. Now a finished call may be stored although the revision moved:
 - A linted file or a config that was written during the call and has its old text
   again counts as written. Its stamp shows it (`source::stamp`: ctime, inode and
   size), for its bytes do not.
+  Such a file or call is asked again after 1 s, without a new revision: Git may
+  ignore the file. Something can write it all the time, so each pause in a row is
+  twice as long, up to 32 s. A call in which nothing was written ends the row.
 
 ESLint and oxlint's `import` plugin can read any source, so for them every write
 still refuses the call.

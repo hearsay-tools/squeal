@@ -327,6 +327,12 @@ impl<'a> Round<'a> {
         batch.depends(known);
         self.store.commit(batch)
     }
+    /// Asks again after a call whose input was written meanwhile and is as before.
+    /// Something can write it all the time, so each pause is longer, up to 32 s.
+    fn again(&mut self) {
+        self.wake(1000 << self.session.written.min(5));
+        self.session.written += 1;
+    }
     fn wake(&mut self, ms: i64) {
         let at = self.source.now.saturating_add(ms);
         self.report.wake_at = Some(self.report.wake_at.map_or(at, |w| w.min(at)));

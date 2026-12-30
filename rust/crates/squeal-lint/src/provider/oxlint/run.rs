@@ -189,7 +189,7 @@ impl OxlintProvider {
         configs.verify(&self.options.root, self.format, &names)?;
         let after = configs.stamps(&self.options.root);
         if let Some(n) = after.iter().zip(&stamps).position(|(a, b)| a != b) {
-            return Err(source::unavailable(configs.hashes.keys().nth(n).unwrap()));
+            return Err(source::written(configs.hashes.keys().nth(n).unwrap()));
         }
         for (path, read) in &held {
             let hash = disk(&self.options.root, path, self.format)?;
