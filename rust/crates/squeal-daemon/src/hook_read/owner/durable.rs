@@ -4,6 +4,7 @@ use crate::sql_budget::{BYTES, HOOKS_READ, WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
+use squeal_store::repos::KEY_REVISION;
 
 /// This worktree's own facts, and the walk of each file as last published.
 pub(super) struct Mark {
@@ -116,12 +117,12 @@ fn scan(
     let mut walks = Vec::with_capacity(e.files.len());
     // The ordered walk is released at inventory ack. Trust the captured list
     // only for our publication or a peer still holding the same non-null key.
-    let mut q = tx.prepare(
-        "SELECT k.project,k.path,k.key,t.closure_paths,t.updated_by,p.key,k.revision
+    let mut q = tx.prepare(&format!(
+        "SELECT k.project,k.path,k.key,t.closure_paths,t.updated_by,p.key,{KEY_REVISION}
         FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
         LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
-        WHERE k.worktree_id=? ORDER BY k.project,k.path",
-    )?;
+        WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
+    ))?;
     let mut rows = q.query([wt])?;
     let mut walk_bytes = WALK_HASH_BYTES;
     let mut hash = |text: &str| -> Result<[u8; 32]> {

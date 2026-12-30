@@ -486,6 +486,48 @@ fn a_kept_read_outlives_seconds_without_a_job() {
     ));
 }
 
+/// The daemon's own small jobs come so often that the writer never cleans up:
+/// 70 MB stayed for each worktree in which an agent had once worked (032-1245).
+#[test]
+fn a_read_that_no_hook_used_for_a_minute_goes_with_any_commit() {
+    use writer::Effect;
+    let effects: [fn() -> Effect; 4] = [
+        || Effect::Unchanged,
+        || Effect::Settlement,
+        Effect::no_result,
+        || Effect::Files {
+            dirty: vec![TestFileRef::new("p", "x.js")],
+            inventory: None,
+        },
+    ];
+    for effect in effects {
+        let (_tmp, s, writers, _db, pin, _) = fixture();
+        let commit = |effect: fn() -> Effect| {
+            let job = Job::journal("w", Priority::Edit, move |_, trusted| {
+                Ok((trusted, effect()))
+            });
+            let ticket = writers.writer(Main).submit(job).unwrap();
+            match ticket.wait_until(Instant::now() + Duration::from_secs(5)) {
+                Completion::Committed(trusted) => trusted,
+                other => panic!("{other:?}"),
+            }
+        };
+        let images =
+            || writer::snapshot(&s, Main, |tx| Ok(writer::epoch(tx).unwrap().images.clone()));
+        commit(|| Effect::Verified);
+        let rows = std::sync::Arc::downgrade(&snapshot(&s, &pin).rows);
+        assert!(commit(effect));
+        assert!(images().unwrap().warm());
+        images().unwrap().older();
+        assert!(commit(effect));
+        assert!(!images().unwrap().warm());
+        assert!(rows.upgrade().is_none(), "somebody else keeps it");
+        // That was no write: an edit still withdraws its own tests alone.
+        assert!(commit(effect), "the trust in the rows");
+        assert_eq!(snapshot(&s, &pin).rows.states.len(), 1);
+    }
+}
+
 #[test]
 fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
     use writer::Effect;

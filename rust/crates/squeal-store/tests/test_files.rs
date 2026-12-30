@@ -50,3 +50,40 @@ fn list_keeps_sqlite_order_identity_and_independent_nulls() {
         ]
     );
 }
+
+/// Row 032-1233: a whole listing leaves the rows that it does not change, and
+/// says once which revision it listed.
+#[test]
+fn a_row_that_the_last_whole_listing_left_has_its_revision() {
+    let dir = common::TempDir::new("listed");
+    let path = dir.path().join("store.sqlite");
+    let db = common::load_section(&common::section(StoreKind::Main), "", &path);
+    db.execute_batch(
+        "INSERT INTO test_file_keys VALUES
+         ('w', 'a', 'left', 'k', 2, NULL), ('w', 'a', 'moved', 'k', 7, NULL),
+         ('w', 'a', 'withdrawn', NULL, 3, 'queued'), ('peer', 'a', 'left', 'k', 2, NULL);
+         INSERT INTO revisions VALUES ('w', 6, 1, NULL, 0, 'watch', '[]'),
+         ('w', 7, 1, NULL, 0, 'watch', '[]'), ('peer', 9, 1, NULL, 0, 'watch', '[]');",
+    )
+    .unwrap();
+    let seen = |wt: &str| {
+        let keys = read(&path, StoreKind::Main, |s| test_file_keys(s, wt)).unwrap();
+        keys.iter().map(|k| k.revision).collect::<Vec<_>>()
+    };
+    // As stable and each beta before this one leave a store.
+    assert_eq!(seen("w"), [2, 7, 3]);
+    let listed = |revision: &str| {
+        let sql = "INSERT OR REPLACE INTO meta VALUES ('dev.ledger.w.listed', ?)";
+        db.execute(sql, [revision]).unwrap();
+    };
+    listed("6");
+    assert_eq!(seen("w"), [6, 7, 6]);
+    assert_eq!(seen("peer"), [2]);
+    listed("7");
+    assert_eq!(seen("w"), [7, 7, 7]);
+    // Left by a worktree of this name that another version ended, or damaged.
+    for stale in ["8", "500", "x", "", "-1"] {
+        listed(stale);
+        assert_eq!(seen("w"), [2, 7, 3], "{stale}");
+    }
+}

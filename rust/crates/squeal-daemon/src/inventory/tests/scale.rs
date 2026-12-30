@@ -328,6 +328,8 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         [],
     )
     .unwrap();
+    let revision = "INSERT INTO revisions VALUES (?,2,200,NULL,0,'watch','[]')";
+    db.execute(revision, [ROOT]).unwrap();
     let before = snapshot(&db);
     // D5 rotates these two random nonces on writes. Check the rotation
     // before comparing every deterministic cell, including all witnesses.

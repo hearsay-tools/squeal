@@ -82,6 +82,34 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
     landed(f, id, "x.test.mjs", test);
 }
 
+/// The row of this file as a later list leaves it: its revision is an older one
+/// than that of the list, and counts as that of the list (032-1233). In a
+/// repository this small each edit withdraws all, which writes every row.
+pub(super) fn left(f: &Fixture, name: &'static str) {
+    let job = Job::new("engine", Priority::Edit, move |tx| {
+        let revisions = || {
+            let sql = format!(
+                "SELECT revision,{} FROM test_file_keys k
+                 WHERE worktree_id=?1 AND path=?2",
+                squeal_store::repos::KEY_REVISION
+            );
+            let id: String = tx.query_row("SELECT id FROM worktrees", [], |r| r.get(0))?;
+            tx.query_row(&sql, [id.as_str(), name], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })
+        };
+        let before = revisions()?;
+        let sql = "UPDATE test_file_keys SET revision=revision-1 WHERE path=?";
+        tx.execute(sql, [name])?;
+        Ok((before, revisions()?))
+    });
+    let done = f.service.writers[0].submit(job).unwrap();
+    let writer::Completion::Committed((before, after)) = done.wait_until(end()) else {
+        panic!("not stored");
+    };
+    assert_eq!(after, (before.0 - 1, before.1));
+}
+
 /// Each new failure of this status has run once more (032-904).
 pub(super) fn looked_again(status: &Value) -> bool {
     let mut files = status["files"].as_array().unwrap().iter();

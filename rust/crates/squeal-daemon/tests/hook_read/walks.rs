@@ -37,6 +37,24 @@ fn unkeyed(tx: &Transaction<'_>, id: &str, same: bool) -> Result<()> {
     Ok(())
 }
 
+/// Moves the row's own revision, and not the one that readers take.
+fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
+    let sql = format!(
+        "SELECT revision,{} FROM test_file_keys k WHERE worktree_id=?1",
+        squeal_store::repos::KEY_REVISION
+    );
+    let read = || {
+        tx.query_row(&sql, [id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        })
+    };
+    let before = read()?;
+    let sql = "UPDATE test_file_keys SET revision=revision+?2 WHERE worktree_id=?1";
+    assert_eq!(tx.execute(sql, (id, by))?, 1);
+    assert_eq!(read()?, (before.0 + by, before.1));
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
@@ -69,13 +87,28 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
         })
         .unwrap_or_else(|e| panic!("{name}: {e:?}"))
     };
-    let tool = guard("tool", Plan::News(news(Event::Tool)));
-    let others = [
-        guard("facts", Plan::Facts),
-        guard("peek", Plan::News(news(Event::Peek))),
-        guard("prompt", Plan::News(news(Event::Prompt))),
-        guard("stop", Plan::Both(news(Event::Stop))),
-    ];
+    let all = || {
+        let tool = guard("tool", Plan::News(news(Event::Tool)));
+        let others = [
+            guard("facts", Plan::Facts),
+            guard("peek", Plan::News(news(Event::Peek))),
+            guard("prompt", Plan::News(news(Event::Prompt))),
+            guard("stop", Plan::Both(news(Event::Stop))),
+        ];
+        (tool, others)
+    };
+    // 032-1233: a later list that moved nothing leaves the row at its older
+    // revision. The row counts as that of the list, for each plan.
+    write(&repo, |tx, id| left(tx, id, -1));
+    let (tool, others) = all();
+    write(&repo, move |tx, id| {
+        assert!(tool.revalidate(tx)?);
+        for guard in &others {
+            assert!(guard.revalidate(tx)?);
+        }
+        left(tx, id, 1)
+    });
+    let (tool, others) = all();
     write(&repo, move |tx, id| {
         // Each case from the same rows, as the writer compares them at the vote.
         let after = |change: &dyn Fn() -> Result<()>| -> Result<(bool, Vec<bool>)> {
