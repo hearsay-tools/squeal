@@ -1,0 +1,118 @@
+name: Review 1220 2a
+on:
+  push:
+    branches: ['probe/review-1220-2a-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base,head]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned builds and test drivers
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/target-${{ matrix.side }}"
+          side=${{ matrix.side }}
+          sha=1a94d770d7b9776e4ae5bc11e1d3fc4a3b2791e4
+          if [ "$side" = base ]; then sha=8b98974621fb696f38c3acae3e4b3482c45cc311; fi
+          git restore --source="$sha" --staged --worktree -- rust
+          git diff --exit-code "$sha" -- rust plugins package.json
+          echo "BUILD $side $sha"
+          dir="$TMPDIR/$side"; mkdir "$dir"
+          (cd rust; rustup toolchain install; cargo build --locked -p squeal-cli)
+          cp "$CARGO_TARGET_DIR/debug/squeal" "$dir/cli"
+          python3 prepare.py "$side"
+          (cd rust; cargo test --locked -p squeal-daemon --features dev-harness --lib --test store_and_engine --no-run --message-format=json-render-diagnostics > "$TMPDIR/programs")
+          for pair in squeal_daemon:lib store_and_engine:store; do
+            file=$(jq -r "select(.executable != null and .target.name == \"${pair%:*}\")|.executable" "$TMPDIR/programs"|tail -1)
+            cp "$file" "$dir/${pair#*:}"
+          done
+          python3 gate.py "$side"
+          (cd rust; cargo build --locked -p squeal-cli)
+          cp "$CARGO_TARGET_DIR/debug/squeal" "$dir/gate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-${{ matrix.side }}
+          path: ${{ runner.temp }}/${{ matrix.side }}
+          retention-days: 1
+  probe:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        test: [cli,locked,races,shared,flood,1,3,5,7,fault]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}
+          pattern: review-*
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52825194101
+          name: review-head
+          path: ${{ runner.temp }}/review-old
+      - name: Rows
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node)
+          mkdir -p "$TMPDIR/target-head/tmp" "$TMPDIR/target-base/tmp"; chmod +x "$TMPDIR"/review-*/*
+          head="$TMPDIR/review-head"; base="$TMPDIR/review-base"; what=${{ matrix.test }}
+          cd rust/crates/squeal-daemon
+          failed=0
+          case "$what" in
+           cli) cd "$GITHUB_WORKSPACE"; for v in old head base; do echo "SIDE $v"; for a in both edit; do python3 -u cli.py "$TMPDIR/review-$v/cli" "$a" || failed=1; done; done;;
+           locked) cd "$GITHUB_WORKSPACE"; for v in base head; do echo "SIDE $v"; for a in prior during; do python3 -u cli.py "$TMPDIR/review-$v/gate" "$a" || failed=1; done; done;;
+           races|flood) for v in base head; do echo "SIDE $v"; "$TMPDIR/review-$v/store" review_$what --nocapture || failed=1; done;;
+           shared) cd "$GITHUB_WORKSPACE"; for v in base head; do echo "SIDE $v"; for a in left right; do python3 -u cli.py "$TMPDIR/review-$v/cli" "$a" || failed=1; done; done;;
+           fault) if LOSE_LIST=1 HUNT_SEED=1 HUNT_STEPS=8 HUNT_ONLY=edit,new-file,deleted-file,restart,withdrawal "$head/lib" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/red"; then exit 1; fi
+             grep -E 'MISSING READER|LIST MISMATCH' "$TMPDIR/red";;
+           *) export HUNT_ONLY=edit,new-file,deleted-file,restart,withdrawal HUNT_STEPS=8
+              for seed in "$what" "$((what+1))"; do
+               for v in base head; do
+                echo "SIDE $v SEED $seed"
+                HUNT_SEED=$seed "$TMPDIR/review-$v/lib" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/$v.$seed" || failed=1
+               done
+               (cd "$TMPDIR"; python3 "$GITHUB_WORKSPACE/compare.py" "$seed") || failed=1
+              done;;
+          esac
+          exit "$failed"
