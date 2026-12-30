@@ -32,6 +32,7 @@ elif [ "$version" = stable ]; then
 elif [ -n "${PROBE_PARENT_PACKAGE:-}" ]; then
   mkdir "$TMPDIR/$version/bin"
   cp "$PROBE_PARENT_PACKAGE/squeal" "$TMPDIR/$version/bin/squeal"
+  chmod +x "$TMPDIR/$version/bin/squeal"
   cli_json="[\"$TMPDIR/$version/bin/squeal\"]"
 else
   (cd "$source_dir"; pnpm run build > "$TMPDIR/$version/output/build.log" 2>&1; git diff --stat > "$TMPDIR/$version/output/build-drift.txt")

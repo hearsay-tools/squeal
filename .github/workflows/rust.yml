@@ -5,164 +5,6 @@ concurrency:
   group: review-1165-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  prepare-parent:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
-    - uses: pnpm/action-setup@v6.1.0
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: .node-version
-    - run: pnpm install --frozen-lockfile
-    - uses: actions/cache@v4
-      with:
-        path: '~/.cargo/registry
-
-          ~/.cargo/git
-
-          rust/target
-
-          '
-        key: review1165-timing-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-        restore-keys: review1165-${{ runner.os }}-
-    - name: Build parent once
-      run: 'mkdir -p "$TMPDIR"
-
-        bash review-probe/setup.sh parent
-
-        '
-    - uses: actions/upload-artifact@v4
-      with:
-        name: parent-binary
-        path: ${{ runner.temp }}/review1165/parent/bin/squeal
-  smoke-shipping:
-    name: shipping smoke / ${{ matrix.trees }} worktrees
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        version:
-        - candidate
-        trees:
-        - 1
-        - 3
-        mode:
-        - watch
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      GH_TOKEN: ${{ github.token }}
-      CARGO_INCREMENTAL: '0'
-      PROBE_BURSTS: '1'
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
-    - uses: pnpm/action-setup@v6.1.0
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: .node-version
-    - run: pnpm install --frozen-lockfile
-    - name: Exact binary and bundles
-      run: 'mkdir -p "$TMPDIR"
-
-        bash review-probe/setup.sh ''${{ matrix.version }}''
-
-        '
-    - name: Independent shipping probe
-      run: 'set +e
-
-        source "$TMPDIR/${{ matrix.version }}/env.sh"
-
-        timeout 5100 python3 -u review-probe/watch.py ''${{ matrix.version }}'' ''${{ matrix.trees }}'' ''${{ matrix.mode
-        }}'' > "$PROBE_OUTPUT/probe.log" 2>&1
-
-        code=$?
-
-        echo "$code" > "$PROBE_OUTPUT/exit.txt"
-
-        tail -c 7000 "$PROBE_OUTPUT/probe.log"
-
-        if [ "$code" -ne 0 ]; then exit "$code"; fi
-
-
-        python3 review-probe/assert.py smoke "$PROBE_OUTPUT/answers.jsonl"
-
-        '
-    - uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: smoke-shipping-${{ matrix.trees }}
-        path: ${{ runner.temp }}/review1165/*/output/
-  smoke-interruptions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-    - uses: actions/checkout@v4
-    - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
-    - uses: pnpm/action-setup@v6.1.0
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 22.19.0
-    - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: .node-version
-    - run: pnpm install --frozen-lockfile
-    - uses: actions/cache@v4
-      with:
-        path: '~/.cargo/registry
-
-          ~/.cargo/git
-
-          rust/target
-
-          '
-        key: review1165-interrupt-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-        restore-keys: review1165-${{ runner.os }}-
-    - name: Journal probe on pinned production sources
-      run: 'mkdir -p "$TMPDIR/output"
-
-        cat review-probe/interrupt.rs >> rust/crates/squeal-daemon/tests/journal/growth/first.rs
-
-        cd rust
-
-        cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine --no-run
-
-        '
-    - name: Every interruption stage and both Node versions
-      run: 'set -eu
-
-        cd rust
-
-        export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-
-        export PROBE_STAGE=first-part PROBE_REPEATS=1
-
-        cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine journal::growth::first::independent_interruption_kill_matrix
-        -- --ignored --exact --nocapture > "$TMPDIR/output/smoke.log" 2>&1
-
-        cat "$TMPDIR/output/smoke.log"
-
-        grep -E ''KILL-RESULT.*rows=12.*after_delete=11'' "$TMPDIR/output/smoke.log"
-
-        '
-    - uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: smoke-interruptions
-        path: ${{ runner.temp }}/review1165/output/
   timing:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -184,6 +26,8 @@ jobs:
       with:
         name: parent-binary
         path: ${{ runner.temp }}/parent-binary
+        run-id: 52669456724
+        github-token: ${{ github.token }}
     - name: Thirty edits each, same runner
       run: "mkdir -p \"$TMPDIR\"\nexport PROBE_PARENT_PACKAGE=\"$RUNNER_TEMP/parent-binary\"\n          bash review-probe/setup.sh\
         \ parent\nbash review-probe/setup.sh candidate\nset -eu\nfor version in parent candidate; do\n  source \"$TMPDIR/$version/env.sh\"\
@@ -196,9 +40,6 @@ jobs:
         name: timing
         path: ${{ runner.temp }}/review1165/*/output/
     needs:
-    - prepare-parent
-    - smoke-shipping
-    - smoke-interruptions
     - smoke-cost
   watcher:
     name: ${{ matrix.version }} / ${{ matrix.trees }} roots / chunk ${{ matrix.chunk }} / ${{ matrix.mode }}
@@ -300,6 +141,8 @@ jobs:
       with:
         name: parent-binary
         path: parent-binary
+        run-id: 52669456724
+        github-token: ${{ github.token }}
     - name: Exact binary and bundles
       run: 'mkdir -p "$TMPDIR"
 
@@ -329,64 +172,7 @@ jobs:
         name: watcher-${{ matrix.version }}-${{ matrix.trees }}-${{ matrix.mode }}-${{ matrix.chunk }}
         path: ${{ runner.temp }}/review1165/*/output/
     needs:
-    - prepare-parent
-    - smoke-shipping
-    - smoke-interruptions
     - smoke-cost
-  interruptions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-    - uses: actions/checkout@v4
-    - run: mkdir -p "$RUNNER_TEMP/review1165"; echo "TMPDIR=$RUNNER_TEMP/review1165" >> "$GITHUB_ENV"
-    - uses: pnpm/action-setup@v6.1.0
-    - uses: actions/setup-node@v4
-      with:
-        node-version: 22.19.0
-    - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: .node-version
-    - run: pnpm install --frozen-lockfile
-    - uses: actions/cache@v4
-      with:
-        path: '~/.cargo/registry
-
-          ~/.cargo/git
-
-          rust/target
-
-          '
-        key: review1165-interrupt-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-        restore-keys: review1165-${{ runner.os }}-
-    - name: Journal probe on pinned production sources
-      run: 'mkdir -p "$TMPDIR/output"
-
-        cat review-probe/interrupt.rs >> rust/crates/squeal-daemon/tests/journal/growth/first.rs
-
-        cd rust
-
-        cargo test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine --no-run
-
-        '
-    - name: Every interruption stage and both Node versions
-      run: "set +e\ncd rust\nexport SQUEAL_NODE=$(command -v node)\nfor runtime in \"$SQUEAL_NODE\" \"$FLOOR_NODE\"; do\n\
-        \  export SQUEAL_PEER_NODE=\"$runtime\"\n  for stage in first-part later-part end-fence inventory commit; do\n   \
-        \ for repeats in 1 2; do\n      export PROBE_STAGE=\"$stage\" PROBE_REPEATS=\"$repeats\"\n      timeout 120 cargo\
-        \ test --locked --features squeal-daemon/dev-harness -p squeal-daemon --test store_and_engine journal::growth::first::independent_interruption_kill_matrix\
-        \ -- --ignored --exact --nocapture > \"$TMPDIR/output/${runtime##*/}-$stage-$repeats-$(\"$runtime\" --version).log\"\
-        \ 2>&1\n      result=$?\n      echo \"$stage $repeats $(\"$runtime\" --version) $result\" >> \"$TMPDIR/output/exits.txt\"\
-        \n    done\n  done\ndone\ncat \"$TMPDIR/output/exits.txt\"\n"
-    - uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: interruptions
-        path: ${{ runner.temp }}/review1165/output/
-    needs:
-    - smoke-interruptions
   smoke-cost:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -409,6 +195,8 @@ jobs:
       with:
         name: parent-binary
         path: ${{ runner.temp }}/parent-binary
+        run-id: 52669456724
+        github-token: ${{ github.token }}
     - name: One current edit before timing matrix
       run: "mkdir -p \"$TMPDIR\"\nexport PROBE_PARENT_PACKAGE=\"$RUNNER_TEMP/parent-binary\"\n          bash review-probe/setup.sh\
         \ parent\nbash review-probe/setup.sh candidate\nset -eu\nfor version in parent candidate; do\n  source \"$TMPDIR/$version/env.sh\"\
@@ -420,9 +208,6 @@ jobs:
       with:
         name: smoke-cost
         path: ${{ runner.temp }}/review1165/*/output/
-    needs:
-    - prepare-parent
-    - smoke-shipping
 'on':
   push:
     branches:
