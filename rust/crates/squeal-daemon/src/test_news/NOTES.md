@@ -148,11 +148,21 @@ only read once more. So a missed touch is the one danger. Each case:
   all. The default is `Unknown`. `Shared` is one of these with what the job took
   from other worktrees: their files are touched, or their images end. The touch is noted under the observer's lock
   together with the new epoch, so no reader has the commit without the touch.
+- *A first part of a listing* (032-560) names the files that it lists, also those
+  that only got its revision, and leaves every other row alone. After a
+  withdrawal of all it looks at every file and names none: `Verified`. Before,
+  it always said `Verified`. In a project whose listing takes long enough for a
+  first part, each save then ended the image and the decode that ran, so each
+  save read all checks again (032-1235). So a file's revision is the newer one of
+  its own row and of the last whole list. That is safe because each revision is
+  the one before plus one, and the end of a worktree ends its image.
 - *A write of another process* moves `data_version`. The next sample starts a
   new chain with no image. A reader samples before and after it opens its
   snapshot, so it never pairs a snapshot with an epoch of another commit.
 - *A rollback, a failed COMMIT, an unclear completion, an idle shrink* start a
   new chain. Nothing is decided about what they did.
+  The idle shrink comes 30 s after the last commit, not 1 s, while there is an
+  image or a decode that will be one.
 - *A read that a commit overtakes* is kept for its own commit M. Touches are
   noted also while no image exists, so those after M are all there. It is not
   kept if its worktree was ended after M or a newer image exists. A reader

@@ -593,7 +593,7 @@ impl Epoch {
         Ok((states, keys))
     }
 
-    /// Holds a worktree's decoded checks.
+    /// Holds a worktree's decoded checks, or decodes them.
     pub(crate) fn warm(&self) -> bool {
         self.images.warm()
     }
