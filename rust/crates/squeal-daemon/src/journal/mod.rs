@@ -68,6 +68,8 @@ pub struct Journal {
     logged_loss: Option<String>,
     /// This start left a row that the first saved look at the disk takes away.
     unlooked: bool,
+    /// Whether this worktree has a durable install wait to clear.
+    awaiting_install: bool,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
 }
@@ -128,10 +130,12 @@ impl Journal {
             tx.execute("DELETE FROM meta WHERE key=?", [format!("claim-wait:{id}")])?;
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
-            Ok((id, owed, unlooked, installs))
+            let awaiting_install = install::waiting(tx, &id)?;
+            Ok((id, owed, unlooked, installs, awaiting_install))
         })
         .declared(|| writer::Effect::NoObservations);
-        let (id, owed, unlooked, installs) = Request::new(register).wait(writer)?;
+        let (id, owed, unlooked, installs, awaiting_install) =
+            Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {
             results::copy_legacy(writer, &id)?;
@@ -224,6 +228,7 @@ impl Journal {
             linked,
             logged_loss: None,
             unlooked,
+            awaiting_install,
             coverage_generation: Arc::default(),
             failed: false,
         };
@@ -341,6 +346,9 @@ impl Journal {
         self.runs = None;
         if let Some(cursor) = commit.cursor {
             self.cursor = cursor;
+        }
+        if let Some(waiting) = commit.awaiting_install {
+            self.awaiting_install = waiting;
         }
         if let Some(growth) = commit.growth
             && growth.before == self.stamp

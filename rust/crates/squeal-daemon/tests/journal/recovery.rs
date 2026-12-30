@@ -248,3 +248,51 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     read("pass");
     d.retire().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn no_install_on_restart_withdraws_keys_and_a_later_install_clears_the_wait() {
+    let repo = Repo::live(PASS, true);
+    fs::write(
+        repo.root.join("package.json"),
+        r#"{"dependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    let lock = repo.root.join("node_modules/.package-lock.json");
+    fs::write(&lock, "{}").unwrap();
+    let mut seed = repo.start("seed");
+    assert!(settle(&mut seed).is_empty());
+    let key = format!("awaiting-install.{}", seed.engine().worktree());
+    let stored = || -> (String, i64) {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT coalesce((SELECT value FROM meta WHERE key=?),'absent'),
+                        count(key) FROM test_file_keys",
+                [&key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+    };
+    seed.retire().unwrap();
+
+    fs::remove_file(&lock).unwrap();
+    let mut missing = repo.start("missing");
+    missing.engine_mut().step(0, 1000).unwrap();
+    repo.rollback(&mut missing);
+    assert_eq!(stored(), ("absent".into(), 1));
+    assert!(commit(&mut missing).is_empty());
+    assert_eq!(stored(), ("true".into(), 0));
+    missing.retire().unwrap();
+
+    fs::write(lock, "{}").unwrap();
+    let mut restored = repo.start("restored");
+    restored.engine_mut().step(0, 1000).unwrap();
+    assert!(commit(&mut restored).is_empty());
+    assert_eq!(stored(), ("false".into(), 0));
+    restored.retire().unwrap();
+
+    let mut same = repo.start("unchanged");
+    same.engine_mut().step(0, 1000).unwrap();
+    commit_noop(&repo, &mut same);
+    same.retire().unwrap();
+}
