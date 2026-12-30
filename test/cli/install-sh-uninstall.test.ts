@@ -1,6 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildPlugin } from "../../src/harness/build.js";
+import { CLAUDE_CODE_PLUGIN } from "../../src/harness/claude-code/build.js";
+import { release } from "../harness/stable-fixture.js";
 import {
   install,
   LAUNCHER,
@@ -33,6 +36,18 @@ const claudeEntries = (m: Machine) =>
     .plugins as Record<string, unknown>;
 const codexHas = (m: Machine) =>
   existsSync(join(m.codexHome, "plugins", "cache", "hearsay", "squeal"));
+
+/** A stable release from 0.2.0 on, whose plugin installs the native program. */
+async function nativeRelease() {
+  const m = machine(["claude"]);
+  m.publish("0.2.0");
+  const plugin = join(m.hub, "plugins/claude-code");
+  await buildPlugin({ ...CLAUDE_CODE_PLUGIN, pluginDir: plugin }, "0.2.0");
+  cpSync("plugins/claude-code/hooks", join(plugin, "hooks"), { recursive: true });
+  await release({ home: m.home, tools: join(m.root, "stubs"), env: m.env });
+  return m;
+}
+const native = (m: Machine) => join(m.home, ".local/share/squeal/native/current");
 
 // Each installer run spawns about ten processes; 1.9 s alone at a load of 77 on 24 cores, past 5 s under the full suite.
 describe("install.sh --uninstall", { timeout: 30_000 }, () => {
@@ -174,6 +189,41 @@ describe("install.sh --uninstall", { timeout: 30_000 }, () => {
       "codex plugin remove squeal@hearsay",
     ]);
     expect(existsSync(OWNED(m))).toBe(false);
+  });
+
+  // 032-1170: the plugin brings the program with it. One left behind installed
+  // Squeal again at the next session, and a second uninstall did not help.
+  it("from 0.2.0 on also removes the plugin, so that no later session installs again", async () => {
+    const m = await nativeRelease();
+    const installed = install(m);
+    expect(installed.status, installed.stderr).toBe(0);
+    expect(existsSync(native(m))).toBe(true);
+    // Every session of Claude Code runs the hooks of this folder.
+    const [entry] = claudeEntries(m)["squeal@hearsay"] as { installPath: string }[];
+    const start = join(entry?.installPath as string, "dist/session-start.mjs");
+    expect(existsSync(start)).toBe(true);
+    const outcome = join(m.home, ".local/state/squeal/install.json");
+    writeFileSync(outcome, "{}");
+    m.clearLog();
+    const r = install(m, "--uninstall");
+    expect(r.status, r.stderr).toBe(0);
+    expect(m.calls()).toEqual(["claude plugin uninstall squeal@hearsay"]);
+    expect(claudeEntries(m)).toEqual({});
+    for (const path of [start, native(m), launcherOf(m), OWNED(m), outcome])
+      expect(existsSync(path), path).toBe(false);
+  });
+
+  it("from 0.2.0 on says that a plugin that was there before installs Squeal again", async () => {
+    const m = await nativeRelease();
+    pluginFirst(m, "claude");
+    expect(install(m).status).toBe(0);
+    m.clearLog();
+    const r = install(m, "--uninstall");
+    expect(r.status, r.stderr).toBe(0);
+    expect(m.calls()).toEqual([]);
+    expect(existsSync(native(m))).toBe(false);
+    expect(r.stdout).toContain("claude plugin uninstall squeal@hearsay removes it");
+    expect(r.stdout).toContain("the next Claude Code session installs Squeal again");
   });
 
   it("keeps a recorded plugin when its harness is no longer on the PATH", () => {

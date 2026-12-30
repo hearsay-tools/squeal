@@ -35,7 +35,8 @@
 # launcher it creates is recorded in ${XDG_STATE_HOME:-~/.local/state}/squeal/installed,
 # and `sh -s -- --uninstall` removes only those, so one that was there before stays.
 #
-# Opt into a pinned native release, outside the marketplace:
+# Stable releases from 0.2.0 install the native package by default.
+# To test a pinned prerelease outside the marketplace:
 #   sh install.sh --prerelease --version 0.2.0-beta.3 [--yes]
 #   sh install.sh --rollback [--yes]
 # Only native switches ask for confirmation, and only from a terminal.
@@ -240,6 +241,11 @@ const listed = ["opencode.json", "opencode.jsonc", "config.json"].some((name) =>
 });
 process.exit(listed ? 0 : 1);
 ' "$1"
+}
+
+# Stable releases from 0.2.0 on install the native program.
+stable_release() {
+  case "$SQUEAL_VERSION" in 0.0.*|0.1.*|*-*) return 1 ;; esac
 }
 
 # The hub is private until a public release (spec 005 open question 11).
@@ -563,6 +569,8 @@ uninstall_in() {
     forget "$1"
   else
     say "$2 had $PLUGIN before install.sh ran, so it stays; $1 plugin $3 $PLUGIN removes it"
+    # The plugin brings the program with it (032-1170).
+    if stable_release; then say "Until you remove that plugin, the next $2 session installs Squeal again"; fi
   fi
 }
 
@@ -681,8 +689,8 @@ uninstall() {
   esac
 }
 
-# Native releases are opt-in. The bootstrap uses Node for JSON, bounded tar
-# validation and SQLite only. Neither the installed launcher nor hooks do.
+# Stable 0.2 installs the native release. This bootstrap uses Node for JSON,
+# bounded tar validation and SQLite. A hook starts it outside the hook.
 native() {
   check_node
   export BIN_DIR OWNED SQUEAL_VERSION
@@ -705,6 +713,7 @@ const launcher = join(BIN_DIR, 'squeal');
 const current = join(home, 'current');
 const history = join(home, 'previous.json');
 const pending = join(home, 'pending.json');
+const stableRelease = /^\d+\.\d+\.\d+$/.test(env.SQUEAL_VERSION) && !/^0\.[01]\./.test(env.SQUEAL_VERSION);
 const validVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const exe = join(current, 'bin/squeal');
 const stat = p => fs.lstatSync(p, {throwIfNoEntry:false});
@@ -725,7 +734,7 @@ const targets = {
 function platformKey() {
   const machine = command('uname','-m');
   const arch = {x86_64:'x64',amd64:'x64',aarch64:'arm64',arm64:'arm64'}[machine];
-  return command('uname','-s').toLowerCase() + '-' + arch;
+  return command('uname','-s').toLowerCase() + '-' + (arch || machine);
 }
 
 // Keep this bootstrap copy identical to squeal-cli/src/update/inventory.txt.
@@ -830,7 +839,7 @@ function download(tmp,version,source) {
   const fetch = suffix => {
     const file = join(tmp,stem+suffix);
     const url = base.replace(/\/$/,'')+'/'+stem+suffix;
-    if (/^https?:\/\//.test(url)) command('curl','-q','-fsSL','--proto','=http,https','-o',file,'--',url);
+    if (/^https?:\/\//.test(url)) command('curl','-q','-fsSL','--max-time','120','--proto',/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(url)?'=http':'=https','--proto-redir','=https','-o',file,'--',url);
     else fs.copyFileSync(url.startsWith('file://') ? new URL(url) : url,file);
     return file;
   };
@@ -1602,6 +1611,34 @@ function claim(path,wait) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
   }
 }
+// Do not require all worktrees to be quiet at the same instant. Wait for
+// the groups in flight at handover, not the next groups a busy editor queues.
+async function finishGroups(processes) {
+  const end = Date.now()+120000;
+  const groups = processes.filter(p=>p.kind!=='TS store-process').map(p=>{
+    const path = join(p.common,'squeal/store.sqlite');
+    if (!stat(path)) return;
+    check(stat(path).isFile() && fs.realpathSync(path)===path,'unsafe store: '+path);
+    const db = new DatabaseSync(path,{readOnly:true});
+    try {
+      db.exec('PRAGMA busy_timeout=1000');
+      const rows = db.prepare(`SELECT runs.id FROM runs JOIN worktrees w ON w.id=runs.worktree_id
+        WHERE ended_at IS NULL AND runs.started_at>=w.daemon_started_at AND w.root=?`);
+      return {p,path,ids:p.roots.flatMap(root=>rows.all(root).map(row=>row.id))};
+    } finally { db.close(); }
+  }).filter(g=>g?.ids.length);
+  for (const {p,path,ids} of groups) {
+    const db = new DatabaseSync(path,{readOnly:true});
+    try {
+      db.exec('PRAGMA busy_timeout=1000');
+      const active = db.prepare('SELECT 1 FROM runs WHERE id=? AND ended_at IS NULL');
+      while (alive(p.pid) && ids.some(id=>active.get(id))) {
+        check(Date.now()<end,'test group still running; retry after it finishes');
+        await new Promise(done=>setTimeout(done,100));
+      }
+    } finally { db.close(); }
+  }
+}
 async function stop(processes,scan=discover) {
   // Already published native versions take this lock before every launch.
   const by = Date.now()+20000;
@@ -1695,9 +1732,11 @@ async function stopGroup(group,deadline) {
 // command that is already running keeps its old code and can write a store
 // after every file is switched. Its argv names the entry it runs from one of
 // the stable trees this switch replaces. That is evidence for a bounded
-// refusal, never for a signal. An entry this run found already native is not
-// stable; one it switches counts until the process exits.
+// refusal, never for a signal; idleWaiter() asks for more. An entry this run
+// found already native is not stable; one it switches counts until the process
+// exits.
 const stableTrees = new Set();
+if (stat(join(home,'rollback-pin'))) children(join(home,'rollback/0.1.812')).forEach(stableTree);
 const settled = new Set();
 function stableTree(dir) {
   stableTrees.add(dir);
@@ -1792,6 +1831,56 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
+// 032-1170: every open 0.1 session of Claude Code keeps an idle waiter for up
+// to 59 minutes and starts a new one at each prompt and Stop, so a switch that
+// waits for them never comes. A waiter only reads the store and holds a lock
+// file that the system frees when it ends. Claude Code wakes a session on exit
+// code 2 alone, and the session's next prompt starts the native waiter. This
+// proves one: beside us, not in a container, Node with exactly the arguments
+// that hooks.json and hooks/run give it, and it holds its lock. The result
+// names this one process, for a second look just before the signal.
+const proxyPreload = `data:text/javascript,if(process.env.SQUEAL_CARRIED_NODE_USE_ENV_PROXY!==undefined){process.env.NODE_USE_ENV_PROXY=process.env.SQUEAL_CARRIED_NODE_USE_ENV_PROXY;Reflect.deleteProperty(process.env,'SQUEAL_CARRIED_NODE_USE_ENV_PROXY')}`;
+const waiterArgs = entry => [[],['--import',proxyPreload]].map(preload=>[...preload,'--disable-warning=ExperimentalWarning',entry]);
+// The lock is SQLite's exclusive one and its file names no owner. The kernel
+// does. A process that only reads the file, or has it open, holds no such lock.
+function heldWaiterLock(pid) {
+  const lock = /\/squeal\/locks\/waiter-[0-9a-f]{16}\.sqlite$/;
+  // SQLite's shared range, 510 bytes: written to only by an exclusive holder.
+  const from = 0x40000002, to = from+509;
+  if (linux) for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) try {
+    const path = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+    if (!lock.test(path)) continue;
+    for (const [,start,end] of text(`/proc/${pid}/fdinfo/${fd}`).matchAll(/^lock:.* POSIX +ADVISORY +WRITE \S+ \S+ (\d+) (\d+)$/gm))
+      if (Number(start)<=from && Number(end)>=to) return path;
+  } catch {}
+  if (!linux) for (const line of command('/usr/sbin/lsof','-nP','-p',String(pid),'-Fn').split('\n')) {
+    const path = line.slice(1);
+    // Ask whose write lock keeps us from reading. This takes no lock.
+    if (lock.test(path) && command('/usr/bin/perl','-e',`use Fcntl; open(F,'<',$ARGV[0]) or exit 1;
+      my $l = pack('qqlss',${from},510,0,F_RDLCK,0); fcntl(F,F_GETLK,$l) or exit 1;
+      my @l = unpack('qqlss',$l); print $l[3]==F_WRLCK ? $l[2] : 0;`,path).trim()===String(pid)) return path;
+  }
+}
+function idleWaiter(pid,entry) {
+  try {
+    if (!entry.endsWith('/dist/waiter.mjs') || interpreter(pid)!=='node' || container(pid)!==undefined) return;
+    let started, ours;
+    if (linux) {
+      const status = text(`/proc/${pid}/stat`);
+      started = status.slice(status.lastIndexOf(')')+2).split(' ')[19];
+      const args = text(`/proc/${pid}/cmdline`).split('\0').slice(1,-1);
+      ours = waiterArgs(entry).some(known=>known.length===args.length && known.every((a,i)=>a===args[i]));
+    } else {
+      started = command('ps','-p',String(pid),'-o','lstart=').trim();
+      const args = command('ps','-ww','-p',String(pid),'-o','args=').trim();
+      const names = ['node',command('ps','-p',String(pid),'-o','comm=').trim()];
+      ours = waiterArgs(entry).some(known=>names.some(name=>args===[name,...known].join(' ')));
+    }
+    const lock = ours && heldWaiterLock(pid);
+    const file = fileAt(entry);
+    return started && lock && file && [started,lock,file.dev,file.ino].join(' ');
+  } catch {} // Not proven: it counts like any other process.
+}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code. A daemon holds
 // its container's runner host by a `docker exec` child that names the
@@ -1845,23 +1934,32 @@ function loaded(census=[]) {
     const name = entry.split('/').at(-1);
     const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
       name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
-    found.push({pid,line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
+    found.push({pid,entry,waiter:idleWaiter(pid,entry),line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
   }
   return found;
 }
-// Short stable hooks end within their 2 s harness timeout. A waiter or a
-// slow Stop can run for an hour: refuse with advice instead of waiting.
+// Short stable hooks end within their 2 s harness timeout. A slow Stop can
+// run for an hour: refuse with advice instead of waiting. The idle waiters end
+// last, once nothing else is in the way: a refusal then costs no session its
+// waiter. No daemon is left at that point, so a waiter that still had news has
+// printed it a few of its 250 ms looks later, and the others have none.
 async function drain(early,census) {
-  const end = Date.now()+5000;
+  const quiet = Date.now()+1000;
+  let end = Date.now()+5000, ending = false;
   for (;;) {
-    const found = loaded(census?.filter(p=>p.box===undefined));
+    const found = loaded(census?.filter(p=>p.box===undefined)).filter(f=>!(early && f.waiter));
     const more = early ? census.filter(p=>p.box!==undefined && alive(p.pid)) : await discover();
     for (const p of more) if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push(listed(p));
     if (!found.length) return;
+    const idle = !early && Date.now()>=quiet && found.every(f=>f.waiter);
+    if (idle && !ending) { ending = true; end = Date.now()+5000; }
     check(Date.now()<end,'Squeal 0.1 processes are still running and could write after the switch:\n  '+
       found.map(f=>f.line).join('\n  ')+'\nEnd those sessions or let them finish, then retry. Squeal does not stop them. '+
       (found.some(f=>/ in (?:another )?container /.test(f.line)) ? 'For a daemon in a container, run `squeal stop` there. ' : '')+
       (early ? 'Nothing changed.' : 'The previous installation was restored.'));
+    if (idle) for (const {pid,entry,waiter} of found) if (idleWaiter(pid,entry)===waiter) {
+      try { process.kill(pid,'SIGTERM'); } catch (e) { if (e.code!=='ESRCH') throw e; }
+    }
     await new Promise(resolve=>setTimeout(resolve,100));
   }
 }
@@ -1919,7 +2017,7 @@ function recover() {
       if (same(look(path),from)) write(path,to);
     }
     for (const path of finish ? [] : made) {
-      check([join(home,'versions'),PI_HOME,OPENCODE_HOME].includes(dirname(path)),'unsafe installed path: '+path);
+      check([join(home,'versions'),join(home,'rollback/0.1.812'),PI_HOME,OPENCODE_HOME].includes(dirname(path)),'unsafe installed path: '+path);
       clear(dirname(path));
       fs.rmSync(path,{recursive:true,force:true});
       try { fs.rmdirSync(dirname(path)); } catch {}
@@ -1954,6 +2052,17 @@ function ownSwitch(before) {
   locked = true;
   release.push(()=>{ if (stat(home)) bare(); });
   if (before!==undefined) check(!stat(pending) && same(before,snapshot(history)) && same(owned,snapshot(OWNED)), 'installation changed; retry');
+}
+// The action consumes a bundle, not an installation. Stop here before
+// reading or repairing any journal, discovering processes or touching HOME.
+if (process.argv[2]==='--ci') {
+  check(stableRelease && isAbsolute(env.RUNNER_TEMP || '') && !/[\r\n]/.test(env.RUNNER_TEMP),
+    'CI needs a stable package and an absolute RUNNER_TEMP');
+  cache.tmp = fs.mkdtempSync(join(env.RUNNER_TEMP,'squeal-ci-'));
+  const {dir} = download(cache.tmp,env.SQUEAL_VERSION);
+  console.log(join(dir,'bin/squeal'));
+  cache.tmp = undefined; // GitHub removes RUNNER_TEMP after the job.
+  return;
 }
 if (stat(pending)) ownSwitch();
 const recovered = recover();
@@ -2096,6 +2205,63 @@ function loadHistory(before) {
   }
   records.set(current,{path:current,original:null,value:active});
 }
+// Hash of the sorted `dist/path sha256\n` lines of the tagged 0.1.812
+// packages. Keep only a complete, unmodified copy the user already had.
+// A refreshed plugin and a pruned runtime are not durable rollback targets.
+const previousDist = {
+  'claude-code':'11a67faf443246f91ea1af5352f30497ec7d8a39a31a87e5ac31ef60484e9691',
+  codex:'0b60175302ecde69add8a4c6bc7e341b67d82dd0c3f403ffc24ea6cfaa232f61',
+  pi:'24ea49d8f5bc3ce3dfb5058ed193e8fc5bc235bd316b39bf1b7470291d9691b1',
+  opencode:'f0a4821d43c2ab34c28891989adfe2f6ff708fd39b8151ae2f0679de3732aab0',
+  antigravity:'337726a047e7d451d2b4b28bdd4dc0aa3233db9b9a70d9052d01f8a645b7eeb2'
+};
+function retain(dir,roles) {
+  if (!stat(join(dir,'dist/cli/squeal.mjs'))?.isFile()) return false;
+  const files = [];
+  function collect(rel) {
+    const parent = join(dir,rel);
+    checkDirectory(parent);
+    for (const entry of fs.readdirSync(parent,{withFileTypes:true})) {
+      if (entry.name==='__pycache__') continue;
+      const file = join(rel,entry.name);
+      if (entry.isDirectory()) collect(file);
+      else if (entry.isFile()) files.push(file);
+    }
+  }
+  collect('dist');
+  const parts = files.sort().map(path=>({path,data:fs.readFileSync(join(dir,path)),mode:path.startsWith('dist/cli/')?0o755:0o644}));
+  const digest = hash(parts.map(f=>`${f.path} ${hash(f.data)}\n`).join(''));
+  const name = Object.keys(previousDist).find(role=>previousDist[role]===digest);
+  if (!name || roles.has(name)) return;
+  const path = join(home,'rollback/0.1.812',name);
+  tree(path,{dir,files:parts,retained:true});
+  roles.add(name);
+}
+function saveTarget(before,version) {
+  if (!stableRelease || version.includes('-')) return;
+  const marker = join(home,'rollback-target'), pin = join(home,'rollback-pin');
+  const from = before && JSON.parse(content(before)).version;
+  replace(pin,snapshot(pin),null);
+  if (from===version) return;
+  let target = null;
+  if (from) {
+    const dir = join(home,'versions',from);
+    const manifest = snapshot(join(dir,'bundle.json'));
+    check(manifest?.file,'previous bundle manifest missing');
+    const digest = hash(Buffer.from(manifest.file,'base64'));
+    const recorded = records.get(dir)?.hashes?.['bundle.json'];
+    check(!recorded || recorded===digest,'previous bundle manifest changed');
+    target = from+' '+digest;
+  } else {
+    const roles = new Set();
+    for (const dir of stableTrees) {
+      if (dir.endsWith('/0.1.812') || dir===ANTIGRAVITY_PLUGIN || dirname(dir)===join(home,'rollback/0.1.812'))
+        retain(dir,roles);
+    }
+    target = roles.size ? '0.1.812 '+[...roles].join(',') : 'none';
+  }
+  replace(marker,snapshot(marker),regular(target,0o600));
+}
 function saveHistory(before,version) {
   const originals = [];
   for (const [path,r] of records) {
@@ -2187,7 +2353,7 @@ function tree(path,bundle,shim) {
   checkDirectory(path);
   if (stat(path)) {
     // A killed Rust install recorded its bundle in pending, not the shell manifest.
-    check(old ? same(old.files,names) : path===recoveredBundle, 'unowned directory: '+path);
+    check(old ? same(old.files,names) : path===recoveredBundle || (stableRelease && !shim && !bundle.retained), 'unowned directory: '+path);
     // Older manifests knew only names. Adopt hashes only after comparison
     // against the independently verified release, never from installed bytes.
     check(!old?.hashes || same(old.hashes,hashes),'modified release: '+path);
@@ -2213,7 +2379,7 @@ function tree(path,bundle,shim) {
         else fs.copyFileSync(join(dir,f.path),to);
         fs.chmodSync(to,f.mode);
       }
-      if (!shim) verify(stage,files,identity,desc);
+      if (!shim && !bundle.retained) verify(stage,files,identity,desc);
       fs.renameSync(stage,path);
       undo.push(()=>fs.rmSync(path,{recursive:true,force:true}));
     } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
@@ -2658,9 +2824,15 @@ function codexSeed(dir,data) {
   }
   write(chosen,regular(JSON.stringify({schema:1,version:seed.version})+'\n'));
 }
+// The 0.2 runtime and Claude plugin already defer to current. Rewriting
+// those files would put disposable cache paths into the rollback journal.
+function forwarding(dir) {
+  return stat(join(dir,'dist/native.mjs'))?.isFile() && stat(join(dir,'dist/install.sh'))?.isFile();
+}
 function codexRuntimes(data,selected) {
   let native = true;
   for (const root of children(join(data,'versions'))) {
+    if (forwarding(root)) continue;
     const path = join(root,'dist/runtime.mjs');
     const before = snapshot(path);
     if (!before) continue;
@@ -2713,7 +2885,8 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
 const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
   'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
   '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c',
-  'c31ae52e156ba46590fc2f9c70c254a2e302c03310dd1aa07040ea01af030ec8']);
+  'c31ae52e156ba46590fc2f9c70c254a2e302c03310dd1aa07040ea01af030ec8',
+  '421380b53fdf84aa5496ce3bb323dac4fbc2cd016b1d69e401f3ba5d139b5ad5']);
 function claudeRunner(dir) {
   const path = join(dir,'hooks/run');
   const before = snapshot(path);
@@ -2772,7 +2945,10 @@ function hooks(name,version) {
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
     const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
     check(!stat(manifest) || installed,'not a Squeal plugin: '+manifest);
-    if (!installed || records.has(manifest)) manage(manifest,regular(json({name:'squeal',version,displayName:'Squeal'})));
+    if (!installed || records.has(manifest) || stableRelease) {
+      const meta = installed ? JSON.parse(text(manifest)) : {name:'squeal',displayName:'Squeal'};
+      manage(manifest,regular(json({...meta,version})),installed);
+    }
     const path = join(ANTIGRAVITY_PLUGIN,'hooks.json');
     manage(path,regular(json({squeal:declarations})),installed && stat(path) && text(path).includes('./dist/session-start.mjs'));
     return;
@@ -2797,6 +2973,7 @@ function hooks(name,version) {
   const selected = claude ? new Map() : new Map(cache.map(dir=>[dir,codexSelected(dir,data)]).filter(([,root])=>root));
   const native = selected.size>0 && codexRuntimes(data,[...selected.values()][0]);
   for (const dir of dirs) {
+    if (forwarding(dir)) continue;
     stableTree(dir);
     if (named!==plugins) stableTree(named+dir.slice(plugins.length));
     if (selected.has(dir)) { codexPlugin(dir,actions,native); continue; }
@@ -2805,6 +2982,7 @@ function hooks(name,version) {
   }
   let replaced = false;
   for (const dir of cache) {
+    if (claude && forwarding(dir)) { replaced=true; continue; }
     const path = join(dir,'hooks/hooks.json');
     const r = records.get(path);
     if (!claude && r) {
@@ -2832,7 +3010,20 @@ function hooks(name,version) {
 function integrations(v,bundle) {
   const version = bundle.identity.version;
   const selected = v.claude || v['claude-code'] || v.codex || v.antigravity || v.pi || v.opencode;
-  const use = (name,...tools) => v[name] || (!selected && tools.some(available));
+  // An old updater can call --pi, --opencode and --antigravity separately.
+  // Switch every installed tool together, but a plugin-only update must not
+  // register a new integration just because its command is on PATH.
+  const installed = name => {
+    if (name==='pi') return stat(PI_HOME);
+    if (name==='opencode') return stat(join(OPENCODE_HOME,'current'));
+    if (name==='antigravity') return stat(join(ANTIGRAVITY_PLUGIN,'plugin.json'));
+    const base = name==='codex' ? env.CODEX_HOME || join(HOME,'.codex') : env.CLAUDE_CONFIG_DIR || join(HOME,'.claude');
+    const plugins = join(base,'plugins');
+    return stat(join(plugins,'cache/hearsay/squeal')) || stat(join(plugins,'data/squeal-hearsay')) ||
+      (name==='claude-code' && parsed(join(plugins,'installed_plugins.json'))?.plugins?.['squeal@hearsay']);
+  };
+  const use = (name,...tools) => v[name] || (stableRelease && installed(name)) ||
+    (!v.bootstrap && !selected && tools.some(available));
   if (v.claude || use('claude-code','claude')) hooks('claude-code',version);
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
@@ -2860,7 +3051,7 @@ function integrations(v,bundle) {
 async function run() {
   const bool = {type:'boolean'};
   const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
-    native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
+    bootstrap:bool,native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
     yes:{...bool,short:'y'},rollback:bool,uninstall:bool,recover:bool,
     claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
   }});
@@ -2878,6 +3069,11 @@ async function run() {
   loadHistory(before);
   const previous = records.get(launcher);
   const active = records.has(current);
+  if (v.rollback && stableRelease && before && !JSON.parse(content(before)).version.includes('-')) {
+    // The Rust command verifies and selects exactly one previous version.
+    execFileSync(exe,['update','--rollback'],{stdio:'inherit'});
+    return;
+  }
   if (v.rollback || v.uninstall) {
     check(!v.rollback || previous?.original, 'no previous TypeScript installation to restore');
     for (const [path,r] of records) {
@@ -2893,6 +3089,10 @@ async function run() {
       records.delete(path);
     }
     replace(history,before,null);
+    if (v.uninstall) for (const name of ['rollback-pin','rollback-target']) {
+      const marker=join(home,name);
+      replace(marker,snapshot(marker),null);
+    }
     for (const [path,r] of records) {
       const matched = r.files.filter(name=>ownedFile(r,name));
       if (!v.rollback || !r.bundle) {
@@ -2915,23 +3115,35 @@ async function run() {
     if (v.rollback) rolledBack();
     return;
   }
-  const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
+  const pinned = stableRelease || (validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-'))
     ? env.SQUEAL_VERSION : '0.2.0-beta.104';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
+  if (before) {
+    const from = JSON.parse(content(before)).version;
+    const order = name => /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(name)?.slice(1)
+      .map(n=>n===undefined ? Infinity : Number(n));
+    const old = order(from), next = order(version);
+    const at = old && next ? old.findIndex((n,i)=>n!==next[i]) : -1;
+    check(from===version || (at>=0 && old[at]<next[at]),
+      `not replacing newer or unknown Squeal ${from} with ${version}`);
+    if (v.bootstrap && version===from && !(v.pi || v.opencode || v.antigravity)) return;
+  }
   cache.tmp ??= fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
   {
     const bundle = cache.bundle ??= download(cache.tmp,version,v['release-source']);
     tree(join(home,'versions',version),bundle);
     manageLauncher(launcher);
     integrations(v,bundle);
+    saveTarget(before,version);
     rememberEntries();
     saveHistory(before,version);
     const usable = changes.length;
     manage(current,symlink('versions/'+version));
     const processes = await discover();
     if (!processes.some(p=>p.kind==='TS daemon')) await drain(true,processes);
-    confirm(processes,v.yes,'switch to native '+version);
+    confirm(processes,v.yes || stableRelease,'switch to native '+version);
+    if (stableRelease) await finishGroups(processes);
     ownSwitch(before);
     await commit(usable,undefined,processes);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
@@ -2992,22 +3204,53 @@ main() {
       recovered=yes
     fi ;;
   esac
+  # The release pin, not a second user command, selects Rust. Older pins and
+  # prereleases keep the installer they shipped with. Check support before
+  # invoking any harness command that could displace an existing plugin.
+  if stable_release; then
+    case "$*" in
+      "$COMPLETE"|"--pi $COMPLETE"|"--opencode $COMPLETE"|"--antigravity $COMPLETE")
+        check_node
+        node -e 'if (!["linux","darwin"].includes(process.platform) || !["x64","arm64"].includes(process.arch)) {
+          console.error(`Squeal has no package for ${process.platform}-${process.arch}. Keep 0.1.812.`); process.exit(1);
+        }'
+        if [ "$*" = "$COMPLETE" ]; then
+          if has claude; then install_in claude "Claude Code" install; fi
+          if has codex; then install_in codex Codex add; provision_codex; fi
+          native "$@"
+          say "Next, in each repository: squeal setup"
+        else native --bootstrap "$@"; fi
+        return ;;
+    esac
+  fi
   case "$*" in
   "$COMPLETE") install ;;
+  # Only the repair of an interrupted switch. The plugin's own start uses it,
+  # and then looks again at which version the user had chosen.
+  "--recover $COMPLETE") native "$@" ;;
   "--uninstall $COMPLETE")
     if [ -f "$NATIVE_HOME/previous.json" ] ||
-       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"
+       { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then
+      native "$@"
+      # A prerelease went over an installation that stays. From 0.2.0 on the
+      # plugins belong to this one, and a plugin left behind would install
+      # the program again at the next session (032-1170).
+      stable_release || return 0
     # The repair took the native version away, as one uninstall does.
-    elif [ -n "$recovered" ]; then
+    elif [ -n "$recovered" ] && ! stable_release; then
       say "The native version of Squeal is removed. A Squeal installed before it stays; run install.sh --uninstall again to remove that too."
-    else uninstall; fi ;;
+      return 0
+    fi
+    # What the plugins' own installation last ended with.
+    rm -f "${OWNED%/*}/install.json"
+    uninstall ;;
   "--pi $COMPLETE") install_pi_only ;;
   "--opencode $COMPLETE") install_opencode_only ;;
   "--antigravity $COMPLETE") install_antigravity_only ;;
   *)
     for flag in "$@"; do
       case $flag in
-        --prerelease|--native|--version|--rollback|--uninstall) native "$@"; return ;;
+        --ci|--prerelease|--native|--version|--rollback|--uninstall) native "$@"; return ;;
       esac
     done
     say "usage: install.sh [--uninstall | --pi | --opencode | --antigravity]" >&2

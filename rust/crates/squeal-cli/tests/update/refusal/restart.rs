@@ -8,13 +8,7 @@ fn shell_prevents_a_restart_before_rollback() {
 
 #[test]
 fn shell_prevents_a_restart_before_upgrade() {
-    restart(&[
-        "--native",
-        "--version",
-        "0.2.0-beta.105",
-        "--yes",
-        "--claude",
-    ]);
+    restart(&["--native", "--version", "0.3.0", "--yes", "--claude"]);
 }
 
 #[test]
@@ -35,7 +29,7 @@ fn restart(args: &[&str]) {
         .cmd(BIN)
         .args(["update", "--yes"])
         .args(channel::opt_in()));
-    fixture::release(h, "0.2.0-beta.105");
+    fixture::release(h, "0.3.0");
     ok(repo.cmd(h.join("bin/squeal")).arg("start"));
     let check = || ok(repo.cmd(BIN).args(["update", "--check"]));
     let report = check();
@@ -81,7 +75,7 @@ cp.execFileSync = (cmd,args,...rest) => {
     if args[0] == "--native" {
         assert_eq!(
             h.join("native/current").read_link().unwrap(),
-            Path::new("versions/0.2.0-beta.105")
+            Path::new("versions/0.3.0")
         );
     } else {
         assert!(!h.join("native/current").is_symlink());

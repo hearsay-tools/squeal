@@ -10,6 +10,36 @@ pub(super) fn valid(version: &str) -> bool {
             .is_match(version)
 }
 
+// These are the two channels Squeal ships. Never guess the order of an
+// unrecognized prerelease when replacing an active installation.
+fn order(name: &str) -> Option<([u64; 3], bool, u64)> {
+    let (version, stable, n) = match name.split_once("-beta.") {
+        None => (name, true, 0),
+        Some((version, n)) => (version, false, n.parse().ok()?),
+    };
+    let mut parts = version.split('.');
+    let mut next = || parts.next()?.parse().ok();
+    let core = [next()?, next()?, next()?];
+    parts.next().is_none().then_some((core, stable, n))
+}
+
+pub(super) fn forward(link: &std::path::Path, target: &str) -> Result<()> {
+    let from = link
+        .strip_prefix("versions")?
+        .to_str()
+        .ok_or("invalid version")?;
+    if from != target
+        && !matches!((order(from), order(target)), (Some(old), Some(new)) if old < new)
+    {
+        return Err(format!("not replacing newer or unknown Squeal {from} with {target}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn stable() -> bool {
+    matches!(order(env!("SQUEAL_VERSION")), Some((v, true, _)) if v >= [0, 2, 0])
+}
+
 pub(super) struct Source {
     pub platform: &'static str,
     pub target: &'static str,

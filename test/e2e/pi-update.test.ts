@@ -20,16 +20,16 @@ const unavailable = piUnavailable();
 if (unavailable && process.env.CI) throw new Error(`Pi unavailable on CI: ${unavailable}`);
 
 const RELOAD =
-  "Pi sessions already open keep the Squeal they loaded; /reload in each loads 1.0.1. " +
+  "Pi sessions already open keep the Squeal they loaded; /reload in each loads 0.1.1. " +
   "Reload them before the next update: it removes the version they loaded unless its daemon is running\n";
 
 describe.skipIf(unavailable !== undefined)("an open Pi session across two updates", () => {
   it("keeps its package through one update, loses it to the second, and is told to /reload first", {
     timeout: 120_000,
   }, async () => {
-    // Directory names only order the versions; the open session's holds the shipped package.
+    // Keep this legacy package-pruning fixture on the TypeScript side of 0.2.
     const m = machine(["pi"]);
-    m.publish("1.0.0");
+    m.publish("0.1.0");
     expect(install(m).status).toBe(0);
     const old = piDirOf(m);
     rmSync(old, { recursive: true });
@@ -68,10 +68,10 @@ describe.skipIf(unavailable !== undefined)("an open Pi session across two update
       0,
       () => finished,
       () => {
-        m.publish("1.0.1");
+        m.publish("0.1.1");
         updates.push(install(m, "--pi"));
         keptAfterFirst = existsSync(cli);
-        m.publish("1.0.2");
+        m.publish("0.1.2");
         updates.push(install(m, "--pi"));
       },
     );

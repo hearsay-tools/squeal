@@ -35,12 +35,15 @@ function save(cwd: string): string {
   return git(cwd, ["rev-parse", "HEAD"]).trim();
 }
 
-function fixture() {
+function fixture(release = version) {
   const scratch = tempDir("squeal-prepare-");
   cleanups.push(scratch.cleanup);
   const cwd = join(scratch.path, "repo");
-  initRepo(cwd, { "package.json": JSON.stringify({ version }), "install.sh": installer });
-  runtimeTree(join(cwd, RUNTIME_TREE), version);
+  initRepo(cwd, {
+    "package.json": JSON.stringify({ version: release }),
+    "install.sh": installer.replace(version, release),
+  });
+  runtimeTree(join(cwd, RUNTIME_TREE), release);
   return { cwd, out: join(scratch.path, "assets"), commit: save(cwd) };
 }
 
@@ -225,3 +228,65 @@ it("refuses an invalid UTF-8 name in the committed runtime", () => {
   expect(() => prepareRelease({ ...options, commit })).toThrow(/utf-?8/i);
   expect(existsSync(options.out)).toBe(false);
 });
+
+it("will not prepare a stable Rust release with only the old three assets", () => {
+  const options = fixture("0.2.0");
+  expect(() => prepareRelease(options)).toThrow(/--bundles/);
+  expect(existsSync(options.out)).toBe(false);
+});
+
+it("pins all four packages to this commit on both preparation and verification", async () => {
+  const { packageRustBundle } = await import("../../scripts/package-rust-bundle.js");
+  const options = fixture("0.2.0");
+  const { cwd, commit, out } = options;
+  const binary = join(cwd, "binary");
+  writeFileSync(binary, "fixture");
+  const bundles = join(cwd, "bundles");
+  const release = { ...options, bundles };
+  for (const target of [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+  ]) {
+    expect(() => prepareRelease(release)).toThrow(/missing regular release asset/);
+    await packageRustBundle({ binary, target, commit, version: "0.2.0", out: bundles });
+  }
+  const lines = prepareRelease(release);
+  expect(readdirSync(out)).toHaveLength(11);
+  expect(prepareRelease({ ...release, verify: true })).toBe(lines);
+  const { publishRelease } = await import("../../scripts/publish-release.js");
+  const commands: string[][] = [];
+  const uploaded = readdirSync(out).map((name) => ({
+    name,
+    digest: `sha256:${digest(join(out, name))}`,
+    state: "uploaded",
+  }));
+  let complete = false;
+  const run = (args: string[]) => {
+    commands.push(args);
+    if (args[0] === "api")
+      return args[1]?.includes("commits/")
+        ? commit
+        : JSON.stringify(complete ? uploaded : uploaded.slice(1));
+    if (args[1] === "view")
+      return JSON.stringify({ isDraft: true, databaseId: 123, tagName: "squeal--v0.2.0" });
+    return "";
+  };
+  const publish = () => publishRelease({ ...release, notes: "review" }, run);
+  expect(publish).toThrow(/incomplete/);
+  expect(commands.some((args) => args[1] === "edit")).toBe(false);
+  complete = true;
+  publish();
+  expect(commands.find((args) => args[1] === "create")).toEqual(
+    expect.arrayContaining(uploaded.map((asset) => join(out, asset.name))),
+  );
+  expect(commands.at(-1)).toContain("--draft=false");
+  writeFileSync(join(out, "squeal-darwin-arm64.tar.gz"), "edited");
+  commands.length = 0;
+  expect(publish).toThrow(/differs/);
+  expect(commands).toEqual([]);
+  expect(() => prepareRelease({ ...release, verify: true })).toThrow(/differs/);
+  writeFileSync(join(cwd, "other"), "later");
+  expect(() => prepareRelease({ ...release, commit: save(cwd) })).toThrow(/does not match/);
+}, 30000);
