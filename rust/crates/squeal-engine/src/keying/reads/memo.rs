@@ -118,8 +118,8 @@ impl Inputs<'_> {
         // A glob expansion or gitfile may need additional proof. Always
         // rebuild those, as well as a remote machine's selection.
         let Some(attempt) = attempt.filter(|_| {
-            let of_git = [GIT_ENTRY_PATH, GIT_HEAD_PATH].map(|p| self.names.find(p));
-            let mut of_git = of_git.into_iter().flatten();
+            let of_git = [&[GIT_ENTRY_PATH][..], &IN_GIT].concat();
+            let mut of_git = of_git.into_iter().filter_map(|p| self.names.find(p));
             file.closure.globs.is_none() && !of_git.any(|p| file.paths.contains(&p))
         }) else {
             return self.file(source, file, project, shared, dependencies, imports);

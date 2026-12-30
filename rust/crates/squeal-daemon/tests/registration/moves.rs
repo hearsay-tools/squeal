@@ -184,7 +184,7 @@ fn a_move_that_the_reflog_does_not_explain_waits() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
     let looks = "import {it} from 'vitest';import fs from 'node:fs';\
-        it('works',()=>{fs.readFileSync('.git/HEAD','utf8')});";
+        it('works',()=>{fs.existsSync('.git');fs.readFileSync('.git/HEAD','utf8')});";
     let repo = Repo::init(|root| {
         fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
         fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
