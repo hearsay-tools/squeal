@@ -88,3 +88,23 @@ use crate as daemon;
 
 mod harness_process;
 pub use harness_process::harness_process;
+
+/// Probe only.
+pub(crate) fn trace1230(text: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    static TO: std::sync::LazyLock<Option<std::sync::Mutex<std::fs::File>>> =
+        std::sync::LazyLock::new(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("SQUEAL_NATIVE_HOME"));
+            let path = home.map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+            let mut to = std::fs::OpenOptions::new();
+            let to = to
+                .create(true)
+                .append(true)
+                .open(path.join("trace1230.txt"));
+            Some(to.ok()?.into())
+        });
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    if let (Some(to), Ok(at)) = (&*TO, at) {
+        let _ = writeln!(to.lock().unwrap(), "{:.3} {text}", at.as_secs_f64());
+    }
+}

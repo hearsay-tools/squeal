@@ -78,8 +78,12 @@ class Check(run.Check):
             old = only.read_text()
             self.edit(one, 'src/only.mjs', old, text + f'// {n}\n')
         self.scene('nothing', None)
-        self.scene('note', lambda n: (one / 'note.txt').write_text(f'note {n}\n'))
+        if os.environ.get('SCENES') != 'source':
+            self.scene('note', lambda n: (one / 'note.txt').write_text(f'note {n}\n'))
+        import time
+        begin = time.time()
         self.scene('source', source)
+        Path(os.environ.get('RUNNER_TEMP', '.'), f'window-{FILES}.json').write_text(json.dumps([begin, time.time()]))
 
     def costs(self):
         path = self.out / 'processes.txt'

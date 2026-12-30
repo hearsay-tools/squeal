@@ -95,6 +95,14 @@ impl Line {
 }
 
 impl Images {
+    pub(crate) fn trace(&self, wt: &str) -> String {
+        let lines = self.0.lock().unwrap();
+        lines.get(wt).map_or("no line".into(), |l| {
+            format!("[image {:?} counts {:?} since {} revised {} touched {} revisions {} decoding {:?}]",
+                l.image.as_ref().map(|i| (i.commit, i.base.records.len(), i.refuted)), l.counts.as_ref().map(|c| c.commit),
+                l.since, l.revised, l.touched.len(), l.revisions.len(), l.decoding)
+        })
+    }
     /// None beside another, or where a commit has made it worthless.
     pub fn begin<'a>(&'a self, wt: &'a str, commit: u64) -> Option<Decoding<'a>> {
         let mut lines = self.0.lock().unwrap();
@@ -152,8 +160,13 @@ impl Images {
         let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.into()).or_default();
         if commit < line.since.max(line.revised) {
+            crate::trace1230(format_args!(
+                "NOT KEPT {wt} {commit} since {} revised {}",
+                line.since, line.revised
+            ));
             return;
         }
+        crate::trace1230(format_args!("KEPT {wt} {commit}"));
         line.image = Some(Image {
             commit,
             base: base.clone(),
@@ -199,6 +212,7 @@ impl Images {
             && std::mem::replace(&mut image.refuted, !fits)
             && !fits
         {
+            crate::trace1230(format_args!("REFUTED {wt}"));
             line.image = None;
         }
     }
@@ -258,6 +272,7 @@ impl Images {
     fn bound(lines: &mut HashMap<Arc<str>, Line>, most: usize) {
         let image = |l: &Line| Some((l.image.as_ref()?.read, l.image.as_ref()?.base.records.len()));
         for wt in Self::excess(lines, image, most) {
+            crate::trace1230(format_args!("BOUND {wt}"));
             lines.get_mut(&wt).unwrap().image = None;
         }
         let counts = |l: &Line| Some((l.counts.as_ref()?.read, l.counts.as_ref()?.counts.rows()));

@@ -186,7 +186,15 @@ impl Worker<'_> {
             Ok(None) => io::ErrorKind::Interrupted.into(),
             Ok(Some(value)) => match fence.map_or_else(
                 || tx.execute_batch("COMMIT"),
-                |f| f.commit(&tx, version, epoch, &job.root, effect),
+                |f| {
+                    let at = format!(
+                        "{}:{} {}",
+                        job.at.file().rsplit('/').next().unwrap(),
+                        job.at.line(),
+                        effect.trace()
+                    );
+                    f.commit(&tx, version, epoch, &job.root, effect, &at)
+                },
             ) {
                 Ok(()) => {
                     let committed = Instant::now();
@@ -230,6 +238,7 @@ impl Worker<'_> {
 
     pub fn shrink(&mut self) -> rusqlite::Result<Option<bool>> {
         let Some(db) = &self.db else { return Ok(None) };
+        crate::trace1230(format_args!("SHRINK {:?}", self.store.kind));
         let trust = self.fence.as_ref().map(|f| f.rest(db));
         #[cfg(test)]
         rest::tests::at(rest::tests::Step::CleanUp);
@@ -392,6 +401,7 @@ impl Fence {
         prior: Option<Arc<Epoch>>,
         root: &Arc<str>,
         effect: Effect,
+        at: &str,
     ) -> rusqlite::Result<()> {
         let mut state = self.observer.lock().unwrap();
         db.execute_batch("COMMIT")?;
@@ -399,6 +409,8 @@ impl Fence {
             return Ok(());
         }
         let (observer, last, epoch) = &mut *state;
+        let was = epoch.images.trace(root);
+        let had = prior.is_some();
         *last = data_version(observer);
         if last.is_none()
             || version.is_none()
@@ -409,6 +421,10 @@ impl Fence {
         } else {
             *epoch = Arc::new(epoch.successor(root, effect));
         }
+        crate::trace1230(format_args!(
+            "COMMIT {root} {at} prior={had} image {was} -> {}",
+            epoch.images.trace(root)
+        ));
         Ok(())
     }
 
@@ -434,6 +450,7 @@ impl Fence {
         let (db, last, epoch) = &mut *state;
         let version = data_version(db);
         if *last != version {
+            crate::trace1230(format_args!("EXTERNAL {last:?} -> {version:?}"));
             *last = version;
             *epoch = Arc::default();
         }
@@ -441,6 +458,7 @@ impl Fence {
     }
 
     fn invalidate(&self) {
+        crate::trace1230(format_args!("INVALIDATE"));
         self.observer.lock().unwrap().2 = Arc::default();
     }
 

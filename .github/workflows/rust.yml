@@ -10,7 +10,7 @@ jobs:
   package:
     name: Packages with names
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       TARGET: x86_64-unknown-linux-musl
     steps:
@@ -34,10 +34,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y musl-tools
           pnpm install --frozen-lockfile
           (cd rust && rustup toolchain install && rustup target add "$TARGET")
-          for label in named c; do
-            git checkout -q -- rust
-            if [ $label = c ]; then git apply bench/beta-check/load/c.patch; fi
-            python3 -B bench/beta-check/load/instrument.py rust
+          for label in traced; do
             git diff --stat | tail -3
             (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
             rm -rf bundles
@@ -47,89 +44,14 @@ jobs:
             tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/packages/$label"
           done
           cd rust; nm target/$TARGET/release/squeal | grep -c membership || true; sha256sum "$RUNNER_TEMP"/packages/*/bin/squeal
-      - run: tar cf packages.tar -C "$RUNNER_TEMP" packages
-      - uses: actions/upload-artifact@v4
-        with: {name: packages-named, path: packages.tar, retention-days: 3}
-  beta:
-    name: beta sizes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    env: {GH_TOKEN: "${{ github.token }}"}
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
       - run: command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
-      - run: gh run download 52795148475 -n packages && tar xf packages.tar -C "$RUNNER_TEMP" && mv "$RUNNER_TEMP/packages/base" "$RUNNER_TEMP/packages/beta"
       - name: Measure
+        working-directory: candidate
         run: |
           rc=0
-          for n in 256 1000 2500; do
-            LOAD_FILES=$n timeout 2400 python3 -uB bench/beta-check/load/scale.py beta "$RUNNER_TEMP/packages/beta" "$RUNNER_TEMP/w$n" "$RUNNER_TEMP/beta-$n.json" || rc=$?
+          for n in 1000 2500; do
+            SCENES=source LOAD_FILES=$n timeout 2400 python3 -uB bench/beta-check/load/scale.py traced "$RUNNER_TEMP/packages/traced" "$RUNNER_TEMP/w$n" "$RUNNER_TEMP/traced-$n.json" || rc=$?
+            for f in $(sudo find "$RUNNER_TEMP" /tmp -name trace1230.txt); do echo "TRACE ===== $n $(wc -l < $f)"; python3 -B bench/beta-check/load/decodes.py $f "$RUNNER_TEMP/window-$n.json"; sudo rm $f; done
             sudo rm -rf "$RUNNER_TEMP/w$n"
           done
           exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: "result-beta", path: "${{ runner.temp }}/beta-*.json", if-no-files-found: ignore}
-  stable:
-    name: stable sizes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    env: {GH_TOKEN: "${{ github.token }}"}
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
-      - run: mkdir "$RUNNER_TEMP/packages" && bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/packages/stable"
-      - name: Measure
-        run: |
-          rc=0
-          for n in 256 1000 2500; do
-            LOAD_FILES=$n timeout 2400 python3 -uB bench/beta-check/load/scale.py stable "$RUNNER_TEMP/packages/stable" "$RUNNER_TEMP/w$n" "$RUNNER_TEMP/stable-$n.json" || rc=$?
-            sudo rm -rf "$RUNNER_TEMP/w$n"
-          done
-          exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: "result-stable", path: "${{ runner.temp }}/stable-*.json", if-no-files-found: ignore}
-  profile:
-    name: profile ${{ matrix.label }}
-    needs: package
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        label: [named, c]
-    env:
-      LABEL: ${{ matrix.label }}
-      LOAD_FILES: "2500"
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
-      - run: sudo apt-get update -q && sudo apt-get install -yq linux-tools-common "linux-tools-$(uname -r)" && sudo perf --version
-      - uses: actions/download-artifact@v4
-        with: {name: packages-named}
-      - name: Measure
-        run: |
-          tar xf packages.tar -C "$RUNNER_TEMP"; mkdir "$RUNNER_TEMP/perf"
-          rc=0
-          PERF="$RUNNER_TEMP/perf" python3 -uB bench/beta-check/load/scale.py "$LABEL" "$RUNNER_TEMP/packages/$LABEL" "$RUNNER_TEMP/w" "$RUNNER_TEMP/$LABEL.json" || rc=$?
-          for s in note source; do
-            sudo perf script --no-inline -F comm,tid,time,ip,sym -i "$RUNNER_TEMP/perf/$LABEL-$s.data" > "$RUNNER_TEMP/perf/$s.txt" 2>/dev/null
-            echo "PHASE ===== $LABEL $s"
-            python3 -B bench/beta-check/load/phases.py "$RUNNER_TEMP/perf/$s.txt" 20
-          done
-          gzip "$RUNNER_TEMP"/perf/*.txt
-          exit $rc
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: "profile-${{ matrix.label }}", path: "${{ runner.temp }}/perf/*.txt.gz", if-no-files-found: ignore}

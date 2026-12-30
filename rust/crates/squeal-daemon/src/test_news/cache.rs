@@ -13,7 +13,7 @@ pub(crate) struct Epoch {
     pub(crate) verified: HashSet<Arc<str>>,
     /// Which commit of `images` this is.
     commit: u64,
-    images: Arc<Images>,
+    pub(crate) images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Arc<Cached>>,
     /// The finished read of an epoch before this one, with only writes to
@@ -194,15 +194,30 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     if let Some(run) = DECODING.take() {
         run();
     }
+    let began = Instant::now();
+    crate::trace1230(format_args!(
+        "DECODE {wt} at {} kept {} {}",
+        epoch.commit,
+        kept.is_some(),
+        epoch.images.trace(wt)
+    ));
     if kept.is_none() {
         let base = Arc::new(Base::load(tx, key, None)?);
         epoch.images.keep(wt, epoch.commit, &base);
     }
+    crate::trace1230(format_args!(
+        "DECODED rows {wt} {} ms",
+        began.elapsed().as_millis()
+    ));
     if epoch.context.get().is_none() {
         let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
         let facts = epoch.facts(&store, wt)?;
         let _ = epoch.context.set((wt.clone(), facts.into()));
     }
+    crate::trace1230(format_args!(
+        "DECODED all {wt} {} ms",
+        began.elapsed().as_millis()
+    ));
     Ok(())
 }
 
