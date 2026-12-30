@@ -121,3 +121,12 @@ const commands=objectKeys(variable('src/cli/main.ts','COMMANDS'));
 const rm=fs.readFileSync(path.join(beta,'rust/crates/squeal-cli/src/main.rs'),'utf8').split('match first {')[1].split('fn unsupported')[0];
 const rc=[...rm.matchAll(/"([a-z][a-z-]*)"/g)].map(m=>m[1]);
 write('commands.json',{stable:commands,beta:[...new Set(rc)].sort(),stableOnly:commands.filter(x=>!rc.includes(x))});
+// Cross-language spelling index. This deliberately does not equate finding a field with
+// accepting it in the same object or implementing its effect.
+function rustStrings(root){
+ const index=Object.create(null);for(const p of files(root,['.rs'])){if(/\/tests?\//.test(p))continue;const text=fs.readFileSync(p,'utf8');for(const m of text.matchAll(/"([A-Za-z_][A-Za-z_0-9]*)"/g)) (index[m[1]]??=[]).push(path.relative(root,p)+':'+(text.slice(0,m.index).split('\n').length));}return index;
+}
+const strings=rustStrings(path.join(beta,'rust'));
+write('environment-spellings.json',Object.fromEntries(Object.keys(se).map(key=>[key,{stable:se[key],native:strings[key]??[],retainedJavaScript:shared[key]??[]}])));
+const decls=interfaces(path.join(stable,'src'));
+write('json-spellings.json',Object.fromEntries(Object.entries(decls).map(([name,fields])=>[name,fields.map(field=>({...field,nativeSpelling:(strings[field.path.split('.').at(-1)]??[]).slice(0,3),nativeSpellingCount:(strings[field.path.split('.').at(-1)]??[]).length}))])));

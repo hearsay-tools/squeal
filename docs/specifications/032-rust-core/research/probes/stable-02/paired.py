@@ -68,7 +68,7 @@ try:
             return record
         def hook(label, event, bundle):
             previous = cmd[:]
-            args = ['hook', 'claude-code', event]
+            args = ['hook', 'claude-code', bundle]
             if side == 'stable':
                 cmd[:] = ['node', str(Path(entry).resolve().parent.parent / (bundle + '.mjs'))]
                 args = []
