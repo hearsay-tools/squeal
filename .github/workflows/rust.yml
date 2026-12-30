@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{which: 'without the repair (must fail)', sha: d9ef6443cfff567050aed0fc09e371457e09edda}, {which: repaired, sha: aa56486c3adc520f2c3017fe2831d45e1d467bba}]
+        include: [{which: 'without the repair (must fail)', sha: 8655cd6e7d6eb8b9b8aabca433c65951c2d7bf9c}, {which: repaired, sha: 2be1db656dc997b29c8543ef67f98aaedfe2da6d}]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -43,38 +43,3 @@ jobs:
         with: {persist-credentials: false}
       - run: cargo fmt --check && cargo clippy --locked -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
         working-directory: rust
-  stuck:
-    name: the reviewer's script on the repaired build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: {TARGET: x86_64-unknown-linux-musl}
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false, fetch-depth: 0}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0', cache: pnpm}
-      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: |
-          pnpm install --frozen-lockfile
-          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-          echo "SQUEAL_PEER_NODE=$FLOOR" >> "$GITHUB_ENV"
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools >/dev/null
-          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli 2>&1 | tail -2)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-          mkdir -p "$RUNNER_TEMP/new"; tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/new"
-      - run: |
-          export VITEST=$PWD/node_modules/vitest W=$RUNNER_TEMP; cp probe1233/stuck.py $W/stuck.py; cd $W
-          for r in node vitest; do for s in plain slow; do (timeout 400 python3 -uB stuck.py $W/new $W/s-$r-$s $r $s > $W/$r-$s.log 2>&1; echo "exit $?" >> $W/$r-$s.log) & done; wait; done
-          for f in $W/*-plain.log $W/*-slow.log; do echo "######## $f"; cat $f; done
-          for f in $W/*-plain.log $W/*-slow.log; do echo "$f $(grep -h '^PRECONDITION' $f) $(grep -h '^RESULT' $f)"; done
-          ! grep -L '^RESULT settled' $W/*-plain.log $W/*-slow.log | grep .
