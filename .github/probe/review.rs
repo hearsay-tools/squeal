@@ -630,6 +630,14 @@ fn rounds(seed: u64, rounds: usize) {
         eprintln!("T {} settle", w.now());
         w.settle(true);
         eprintln!("T {} settled", w.now());
+        for (k, t) in w.trees.iter().enumerate() {
+            for f in t.j.as_ref().unwrap().engine().status().files {
+                if !f.current {
+                    let known = f.known.as_ref().map(|k| (k.run.run_id.clone(), k.key.as_ref().map(|k| k[..8.min(k.len())].to_owned())));
+                    eprintln!("T     tree={k} {} missing {}@{} known={known:?}", t.id, f.file.path, &f.key[..8]);
+                }
+            }
+        }
         w.rows("held");
         w.truth("held");
         if ended > 0 {

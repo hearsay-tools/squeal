@@ -101,3 +101,15 @@ impl WorktreeEngine {
 """)
 c = 'candidate' if label != 'base' else 'true'
 sub(j, 'let look = imported', 'if imported { let c = self.engine.control(); eprintln!("T   {} noticed import changed={changed} restore={} lost={lost} candidate={} ready={} no_edit={} running={}", self.engine.worktree(), restore.is_some(), ' + c + ', c.ready, c.no_edit, c.running); }\n        let look = imported')
+
+sub(e/'complete.rs', """            if !self.may_lookup(f, &key.key)
+                || !first""", """            {
+                let known = self.outcomes.known(&self.ledger, f).and_then(|k| k.key.clone()).unwrap_or_default();
+                let old = before.and_then(|i| i.get(&self.ledger, f)).map(|b| b.key.clone()).unwrap_or_default();
+                if old != key.key || known != key.key {
+                    let n = |k: &str| k.get(..8).unwrap_or("-").to_owned();
+                    eprintln!("T     {} lists {} {}>{} known={} may={} first={first} look={} runs={runs} incomplete={} forced={}", self.worktree, f.path, n(&old), n(&key.key), n(&known), self.may_lookup(f, &key.key), self.look.contains(f), self.scan.incomplete.contains_key(f), self.forced(f));
+                }
+            }
+            if !self.may_lookup(f, &key.key)
+                || !first""")
