@@ -8,6 +8,10 @@ ln -s "$src/bundles" "$w/latest"
 export XDG_RUNTIME_DIR="$w/run" XDG_STATE_HOME="$w/state" XDG_CACHE_HOME="$w/cache"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 export PATH="$HOME/.local/bin:$w/bin:$PATH"
+# The tagged macOS daemon requires the optional watcher resolvable from its CLI.
+mkdir -p "$HOME/node_modules/@parcel"
+ln -s "$src/node_modules/@parcel/watcher" "$HOME/node_modules/@parcel/watcher"
+test -d "$HOME/node_modules/@parcel/watcher"
 for x in claude codex; do ln -s "$RUNNER_TEMP/tools/node_modules/.bin/$x" "$w/bin/$x"; done
 git config --global user.email probe@example.com; git config --global user.name probe; git config --global init.defaultBranch main
 cd "$w/project"; git init -q
