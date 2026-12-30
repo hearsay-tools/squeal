@@ -241,14 +241,14 @@ def seam():
         helper.unlink()
         emit('after-killed-lock-helper',**h.switch())
     finally:h.close()
-def rustkill():
+def rustkill(idle=False):
     for back in [False,True]:
         n=20
         for step in range(21):
             h=Home('rust-kill')
             try:
                 if back:need(h.switch(method='cli'),'rust kill prep')
-                need(h.call([h.launch,'start']),'rust pre-kill start')
+                if back or not idle:need(h.call([h.launch,'start']),'rust pre-kill start')
                 r=h.switch(method='cli',back=back,extra={'SQUEAL_TEST_CRASH_AT':str(step)})
                 journal=h.h/'native/pending.json'
                 record=json.loads(journal.read_text()) if journal.exists() else {}
@@ -349,6 +349,8 @@ def main():
         smoke();seam2()
     if a.mode=='quotes':
         smoke();quotes_and_delivery()
+    if a.mode=='rustkillidle':
+        smoke();rustkill(idle=True)
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
