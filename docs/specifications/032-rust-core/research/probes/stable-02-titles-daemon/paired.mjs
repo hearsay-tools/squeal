@@ -21,7 +21,7 @@ function fixture(name, files) {
   fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
   fs.writeFileSync(path.join(root,'.gitignore'),'private-home/\nprivate-tmp/\nnode_modules/\n');
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({name:'s5-fixture',private:true,type:'module'}));
-  fs.writeFileSync(path.join(root,'squeal.config.json'),JSON.stringify({nodeTest:[{name:'node',include:['test/*.test.mjs'],slots:{max:1}}],runner:{tierSize:1,backlogTierSize:1},baseline:{onStart:'lookup-only'}}));
+  fs.writeFileSync(path.join(root,'squeal.config.json'),JSON.stringify({nodeTest:[{name:'node',include:['test/*.test.mjs']}],runner:{tierSize:1,backlogTierSize:1},baseline:{onStart:'lookup-only'}}));
   for (const name of files) fs.writeFileSync(path.join(root,'test',`${name}.test.mjs`),`import {test} from 'node:test';\nimport {appendFileSync} from 'node:fs';\ntest('${name}',()=>{appendFileSync(process.env.ORDER_LOG,JSON.stringify({file:'${name}',side:process.cwd()===process.env.FIXTURE_ROOT?'work':'commit'})+'\\n');});\n`);
   const git=(...args)=>execFileSync('git',args,{cwd:root,env,encoding:'utf8'}).trim();
   git('init','-q');git('config','user.email','probe@example.invalid');git('config','user.name','Probe');git('add','.');git('commit','-qm','fixture');
