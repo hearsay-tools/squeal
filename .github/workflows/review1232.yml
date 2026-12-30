@@ -1,0 +1,56 @@
+name: Joined review
+on:
+  push:
+    branches: ['probe/review-1232-more-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: b9e660e9432de4fbe1bbe72667db56c1b9dfe617
+  BASE_PIN: 20f0c70849115ddfb0c41dffb1f5af388d3567ca
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        side: [head, base]
+        probe: [names, reverse]
+    env:
+      WH: ${{ matrix.side }}
+      REV: ${{ matrix.side == 'head' && 'b9e660e9432de4fbe1bbe72667db56c1b9dfe617' || '20f0c70849115ddfb0c41dffb1f5af388d3567ca' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 28
+          persist-credentials: false
+      - run: |
+          cp .github/${{ matrix.probe }}.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          github-token: ${{ github.token }}
+          run-id: 52857899034
+          path: ${{ runner.temp }}
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$PWD/rust/target/debug/squeal" --out "$TMPDIR/assets" --version 0.1.812
+          python3 -u "$TMPDIR/${{ matrix.probe }}.py"
