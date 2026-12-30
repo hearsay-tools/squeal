@@ -420,7 +420,9 @@ mod faults;
 
 #[cfg(all(test, feature="dev-harness"))]
 pub(crate) fn review_runner_notes(repo:&crate::review_engine::journal::Repo,id:&str,step:usize) {
+ use std::os::unix::fs::PermissionsExt;
  let tmp=tempfile::tempdir().unwrap();let path=tmp.path().canonicalize().unwrap();
+ std::fs::set_permissions(&path,std::fs::Permissions::from_mode(0o700)).unwrap();
  let owners=Owners::new(repo.scratch.clone(),repo.writer.clone(),squeal_scheduler::capacity::Capacity::new(1.try_into().unwrap(),2.try_into().unwrap()),path,std::time::Duration::from_secs(30)).unwrap();
  let temp=Arc::new(Temp::create(&owners.0.temp_parent).unwrap());
  let (_,mail)=Handle::channel(&temp,&crate::review_engine::settings(&repo.root),Instant::now()).unwrap();
