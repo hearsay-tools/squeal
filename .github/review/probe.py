@@ -420,6 +420,104 @@ def news(variant, cli, kind):
     finally:
         for x in ('go', 'end'): (t.hold / x).write_text('')
         t.stop()
+# ---------------------------------------------------------------- round three: what survives a refused pass
+OTHERCFG = BASECFG(False)
+def own_config(t):
+    for r in t.roots:
+        (r / 'generated').mkdir(exist_ok=True); (r / 'generated/base.json').write_text(BASECFG()); (r / '.oxlintrc.json').write_text(ROOTCFG().replace('./base.json', './generated/base.json')); t.git('add', '-A', root=r); t.git('commit', '-qm', 'own', root=r, ok=False)
+def refuse(t, act):
+    """`act` starts a pass. Its lint call sees the ignored config written again with the same bytes. True when the call was held."""
+    c = t.root / 'generated/base.json'
+    for x in ('started', 'go', 'ran', 'end'): (t.hold / x).unlink(missing_ok=True)
+    (t.hold / 'arm').write_text(''); act()
+    try: wait(t.hold / 'started', 12)
+    except TimeoutError: (t.hold / 'arm').unlink(missing_ok=True); return False
+    time.sleep(.05); c.write_bytes(c.read_bytes()); (t.hold / 'go').write_text(''); wait(t.hold / 'ran'); (t.hold / 'end').write_text(''); return True
+STORM = ['other', 'other-back', 'edit-again', 'undo', 'delete', 'edit-two', 'new', 'nested', 'root-config', 'refuse-again', 'kill', 'kill-edit', 'kill-other', 'second', 'commit', 'nothing']
+def storm(variant, cli, seed):
+    g = random.Random(seed); t = Tree(f'{variant}-s{seed}', cli, slow=100, files=10, second=int(seed) % 2 == 0); end = now() + 330; n = bad = late = 0; tally = {}; other = False
+    try:
+        own_config(t); t.start(); say('STORM', variant, seed, 'start', t.settle(90))
+        while now() < end:
+            k = STORM[n % len(STORM)] if n < len(STORM) else g.choice(STORM); n += 1; tally[k] = tally.get(k, 0) + 1; r = t.root; c = r / 'generated/base.json'; f = r / f'src/f{g.randrange(8):02}.js'; old = f.read_bytes() if f.exists() else None; f2 = r / f'src/f{g.randrange(8, 10):02}.js'; v = f'{seed}.{n}'
+            time.sleep(.6); many = g.random() < .3
+            def act():
+                if many: (r / '.oxlintrc.json').write_text(ROOTCFG(100 + n).replace('./base.json', './generated/base.json'))
+                f.write_text(src(v))
+            held = refuse(t, act); time.sleep(g.choice([.05, .2, .5, .8]))
+            def flip(): c.write_text(BASECFG() if json.loads(c.read_text()) == json.loads(OTHERCFG) else OTHERCFG)
+            if k == 'other': flip()
+            if k == 'other-back': b = c.read_bytes(); flip(); time.sleep(g.choice([.05, .5, 1])); c.write_bytes(b)
+            if k == 'edit-again': f.write_text(src(v + ' again'))
+            if k == 'undo' and old: f.write_bytes(old)
+            if k == 'delete': f.unlink()
+            if k == 'edit-two': f2.write_text(src(v + ' two'))
+            if k == 'new': (r / f'src/n{g.randrange(3)}.js').write_text(src(v + ' new'))
+            if k == 'nested': x = r / 'src/sub/.oxlintrc.json'; x.unlink() if x.exists() else x.write_text(NESTED(False))
+            if k == 'root-config': (r / '.oxlintrc.json').write_text(ROOTCFG(200 + n, g.random() < .5).replace('./base.json', './generated/base.json'))
+            if k == 'refuse-again': refuse(t, lambda: None); refuse(t, lambda: None)
+            if k == 'kill': t.kill(); t.start()
+            if k == 'kill-edit': t.kill(); f.write_text(src(v + ' killed')); f2.write_text(src(v + ' killed')); t.start()
+            if k == 'kill-other': t.kill(); flip(); t.start()
+            if k == 'second' and len(t.roots) > 1: w = t.roots[1]; (w / 'src' / f.name).write_text(src(v + ' second')); (w / 'generated/base.json').write_bytes((w / 'generated/base.json').read_bytes())
+            if k == 'commit': t.git('add', '-A'); t.git('commit', '-qm', v, ok=False)
+            ok = t.settle(50, 1.6); d = [x for x in (t.compare(q) for q in t.roots) if x]
+            if d and ok: time.sleep(4); d = [x for x in (t.compare(q) for q in t.roots) if x]
+            if d or not ok:
+                bad += 1; say('STORMROW', variant, seed, n, k, 'many' if many else 'one', 'held', held, f.name, 'WRONG' if ok else 'NOT-SETTLED', [brief(x)[:420] for x in d]); (r / 'note.txt').write_text(v); s2 = t.settle(40, 1.6); d = [x for x in (t.compare(q) for q in t.roots) if x]; say('STORMROW', variant, seed, n, 'after a write to another file', s2, 'equal' if not d else [brief(x)[:300] for x in d])
+                if d: (r / '.oxlintrc.json').write_text(ROOTCFG(900 + n).replace('./base.json', './generated/base.json')); t.settle(40)
+        (t.root / 'data/sync.txt').write_text('planted'); say('STORMS', variant, seed, 'rounds', n, 'not equal', bad, 'planted', 'found' if t.compare(t.root) else 'MISSED', json.dumps(tally))
+    except Exception as e: say('STORMS', variant, seed, 'ERROR', repr(e), traceback.format_exc()[-400:])
+    finally:
+        for x in ('go', 'end'): (t.hold / x).write_text('')
+        t.stop()
+def shown(variant, cli, kind):
+    """What the commands say while the ignored config is written without a pause and no call can count."""
+    fine = {f'src/f{i:02}.js': f'export const a = {i};\n' for i in range(6)}; every = .02 if 'fast' in kind else .3
+    t = Tree(f'{variant}-w-{kind}', cli, plugin=NEWS, more={**fine, 'src/sub/x.js': 'export const x = 1;\n', 'src/sub/y5.js': 'export const y = 1;\n', 'src/f02.js': 'export const a = 1; if (a) {}\n'}); stop = threading.Event(); hold = threading.Lock()
+    try:
+        own_config(t); c = t.root / 'generated/base.json'; t.start(); say('SHOWN', variant, kind, 'start', t.settle(60), 'equal' if not t.compare(t.root) else 'differs')
+        def writer():
+            while not stop.is_set():
+                with hold: c.write_bytes(c.read_bytes())
+                stop.wait(every)
+        time.sleep(1); w = threading.Thread(target=writer); w.start(); time.sleep(.3)
+        if 'other' in kind:
+            with hold: c.write_text(OTHERCFG)
+        if 'root' in kind: (t.root / '.oxlintrc.json').write_text(json.dumps({**json.loads(ROOTCFG(1).replace('./base.json', './generated/base.json')), 'rules': {'local/d': 'off', 'no-empty': 'off'}}))
+        (t.root / 'src/f01.js').write_text('export const a = 1; // BAD one\n'); a = now()
+        for at in (4, 14):
+            time.sleep(max(0, a + at - now())); st = {p: v[0:1] + v[2:4] for rows in t.states().values() for p, v in rows.items() if p in ('src/f01.js', 'src/f02.js', 'src/f03.js')}
+            say('SHOWN', variant, kind, f'{at} s', 'rows', json.dumps(st))
+            for a2 in (['status', 'src/f01.js', 'src/f02.js'], ['lint'], ['status', '--wait', '1500', 'src/f01.js']): say('SHOWN', variant, kind, f'{at} s', ' '.join(a2), '=>', run(t.root, t.env, *cli, *a2, ok=False)[:700].replace('\n', ' / '))
+        stop.set(); w.join(); b = now(); ok = t.settle(75, .5); d = t.compare(t.root); say('SHOWN', variant, kind, 'after the last write', ok, round(now() - b, 1), 's', 'equal' if not d else brief(d))
+    except Exception as e: say('SHOWN', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally: stop.set(); t.stop()
+def backlog(variant, cli, kind):
+    """A config change asks for all of 90 files in several calls. One call is refused, and a file that has its answer already is edited in the pause."""
+    files = {f'src/f{i:02}.js': f'export const a = {i};\n' for i in range(90)}
+    t = Tree(f'{variant}-b-{kind}', cli, plugin=NEWS.replace("export default", "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);\nexport default"), more={**files, 'src/sub/x.js': 'export const x = 1;\n', 'src/sub/y5.js': 'export const y = 1;\n'})
+    def hook(name, event, **extra):
+        p = sp.run([*cli, 'hook', 'claude-code', name], cwd=t.root, env={**t.env, 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(t.root)}, input=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555', transcript_path='/dev/null', cwd=str(t.root), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=30); return p.stdout.strip()
+    try:
+        own_config(t); t.start(); t.settle(60); hook('session-start', 'SessionStart', source='startup'); hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
+        for i in range(3):
+            time.sleep(1.5); calls = len(t.lints()); last = (t.query('select max(id) from transitions') or [[0]])[0][0] or 0; r = t.root / '.oxlintrc.json'
+            for x in ('started', 'go', 'ran', 'end'): (t.hold / x).unlink(missing_ok=True)
+            r.write_text(ROOTCFG(300 + i).replace('./base.json', './generated/base.json')); a = now()
+            while len(t.lints()) == calls and now() - a < 20: time.sleep(.005)
+            (t.hold / 'arm').write_text(''); wait(t.hold / 'started', 20); first = t.lints()[calls][0]; c = t.root / 'generated/base.json'; f = t.root / first; bad = 'BAD' not in f.read_text(); state = [v[first][0] for v in t.states().values() if first in v]
+            if kind == 'refused': c.write_bytes(c.read_bytes())
+            time.sleep(.2); (t.hold / 'go').write_text(''); wait(t.hold / 'ran'); (t.hold / 'end').write_text(''); time.sleep(.3); hook('pre-tool-use', 'PreToolUse', tool_name='Edit', tool_input={'file_path': str(f)}); f.write_text(f'export const a = {i}; // {"BAD" if bad else "fine"} {i}\n'); a = now(); told = []
+            while now() - a < 14:
+                o = hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
+                if o: told.append(f'{now() - a:.1f} s ' + json.loads(o)['hookSpecificOutput']['additionalContext'][:330].replace('\n', ' / '))
+                time.sleep(.3)
+            ok = t.settle(40, .5); d = t.compare(t.root); say('BACKLOG', variant, kind, i, first, 'was', state, 'becomes', 'fail' if bad else 'pass', 'settled', ok, 'equal' if not d else brief(d), 'calls', [len(x) for x in t.lints()[calls:]], 'transitions', t.query('select c.path, t.kind from transitions t join checks c on c.id=t.check_id where t.id>?', last), 'told', told)
+    except Exception as e: say('BACKLOG', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally:
+        for x in ('go', 'end'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -428,6 +526,8 @@ if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.enviro
 if mode == 'taken': todo = [lambda v=v, c=c, k=k, n=n: taken(v, c, k, n) for k, n in (('hang7', 6), ('hang14', 5), ('throw', 8), ('exit', 8), ('hangkill', 8), ('killflash', 25), ('busyflash', 40)) for v, c in variants]
 if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
 if mode == 'two': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((grow, 'ignored@0.1'), (grow, 'ignored@3'), (grow, 'tracked@3'), (grow, 'tracked@0.1'), (grow, 'ignored@1'), (grow, 'ignored@0.5'), (news, 'none'), (news, 'ignored'), (news, 'tracked')) if not os.environ.get('KINDS') or k in os.environ['KINDS'].split(',') for v, c in variants]
+if mode == 'storm': todo = [lambda v=v, c=c, s=s: storm(v, c, s) for s in os.environ['SEEDS'].split(',') for v, c in variants]
+if mode == 'three': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((shown, 'edit'), (shown, 'edit-fast'), (shown, 'other'), (shown, 'other-fast'), (shown, 'root-fast'), (backlog, 'refused'), (backlog, 'plain')) for v, c in variants] + [lambda k=k: news(*variants[0], k) for k in ('none', 'ignored', 'tracked')]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:

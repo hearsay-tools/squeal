@@ -9,17 +9,49 @@ env:
   CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
   BUILT: '52811787373'
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      matrix:
+        include:
+          - {which: now, sha: 4c353be3e55d8ca1019d77619ac52886846e602d}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: cp .github/review/trace.py "$RUNNER_TEMP/trace.py"
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; git status --short
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'three-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 2}
   probe:
+    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
         include:
-          - {name: written now, cmd: two, v: now, kinds: 'tracked@0.1,ignored@0.5,ignored@1'}
-          - {name: written under, cmd: two, v: under, kinds: 'tracked@0.1,ignored@0.5,ignored@1'}
+          - {name: storm, cmd: storm, v: now prev, seeds: '61,62'}
+          - {name: random, cmd: random, v: now, seeds: '6:c,63,64,66'}
+          - {name: shown and news, cmd: three, v: now prev under}
     steps:
       - &checkout
         uses: actions/checkout@v4
@@ -28,9 +60,11 @@ jobs:
         uses: actions/download-artifact@v4
         with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
-        with: {name: two-now, path: '${{ runner.temp }}/out', run-id: '52826156361', github-token: '${{ github.token }}'}
+        with: {name: two-now, path: '${{ runner.temp }}/prev', run-id: '52826156361', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
         with: {name: traced-under, path: '${{ runner.temp }}/out', run-id: '52822967256', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {name: three-now, path: '${{ runner.temp }}/out'}
       - &pnpm
         uses: pnpm/action-setup@v6.1.0
       - &node
@@ -41,8 +75,8 @@ jobs:
         env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
           set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
-          declare -A sha=([now]=5fedcceba443bee86f7a588d22facc8acc2b6f9e [old]=24e74de4ece38dedc8a2c148a610e78059eccdc0 [under]=8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5)
-          mv "$RUNNER_TEMP/out/head" "$RUNNER_TEMP/out/old"
+          declare -A sha=([now]=4c353be3e55d8ca1019d77619ac52886846e602d [prev]=5fedcceba443bee86f7a588d22facc8acc2b6f9e [old]=24e74de4ece38dedc8a2c148a610e78059eccdc0 [under]=8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5)
+          mv "$RUNNER_TEMP/prev/now" "$RUNNER_TEMP/out/prev"
           args=()
           for v in $V; do CANDIDATE=${sha[$v]}; git fetch -q --depth=1 origin $CANDIDATE
             t="$TMPDIR/tree-$v"; mkdir -p "$t"
