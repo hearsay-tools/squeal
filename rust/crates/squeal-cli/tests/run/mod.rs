@@ -45,6 +45,7 @@ mod never_saved;
 mod newer_revision;
 mod no_install;
 mod outside_preload;
+mod outside_preload_812;
 mod owed;
 mod owed_selection;
 mod repairs;
