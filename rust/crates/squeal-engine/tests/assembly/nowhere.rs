@@ -149,7 +149,7 @@ type Later = fn(&Scratch);
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn names_that_are_nowhere_here_move_nothing_until_they_come() {
-    let cases: [(&[&str], Later); 7] = [
+    let cases: [(&[&str], Later); 8] = [
         (&["src/none"], |t| t.write("src/none", "now")),
         (&["none.log"], |t| t.write("none.log", "now")),
         (&["later/none"], |t| {
@@ -160,6 +160,13 @@ fn names_that_are_nowhere_here_move_nothing_until_they_come() {
             fs::create_dir_all(t.0.join("repo/later/deep/er")).unwrap();
             std::thread::sleep(Duration::from_millis(100));
             t.write("later/deep/er/none", "now");
+        }),
+        // A repository of its own, into which git does not look.
+        (&["later/none"], |t| {
+            fs::create_dir(t.0.join("repo/later")).unwrap();
+            scratch::git(t, &["init", "-q", "later"]);
+            std::thread::sleep(Duration::from_millis(100));
+            t.write("later/none", "now");
         }),
         // Ignored once it is there.
         (&["made/new/none"], |t| {
@@ -235,6 +242,21 @@ fn any_other_news_is_looked_at_as_before() {
         assert_eq!(fresh(&t, reads).0, seen.key, "{paths:?} {folders:?}");
         e.shutdown().unwrap();
     }
+}
+
+/// The look finds no file, but the engine has not heard yet that it went.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_has_just_gone_is_an_edit() {
+    let t = worktree("gone", "");
+    let (mut e, _) = started(&t);
+    fs::remove_file(t.0.join("repo/src/one")).unwrap();
+    let reads = evidence(&e, &["src/one"], &[]);
+    assert!(news(&mut e, &reads));
+    assert!(e.pending().is_none());
+    let whole = fresh(&t, reads).0;
+    told(&mut e, &mut 0, |e| key(e) == whole);
+    e.shutdown().unwrap();
 }
 
 /// A loaded name can stand for another one, by a link of the project, and a

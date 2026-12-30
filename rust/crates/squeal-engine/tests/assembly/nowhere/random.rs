@@ -1,5 +1,7 @@
 //! News, edits, folders and links in any order. In the end each key is the one
-//! that a start gives which knows all reads, whichever way the news went.
+//! that a start gives which knows all reads, whichever way the news went. A
+//! link of before can stay in the key of a `node:test` file, and a start knows
+//! none, so there the long way of the same news says what is right.
 use super::*;
 
 const NAMES: [&str; 14] = [
@@ -62,8 +64,9 @@ fn edit(r: &mut Rng, t: &Scratch, round: usize) -> String {
                 [".tmp/a", ".tmp/b", "src", "src/one", "none", ""][r.below(6)],
             );
             remove(&repo.join(link));
+            let up = if link == "out" { "" } else { "../" };
             if !to.is_empty() {
-                symlink(repo.join(to), repo.join(link)).unwrap();
+                symlink(format!("{up}{to}"), repo.join(link)).unwrap();
             }
             format!("{link} -> {to}")
         }
@@ -82,9 +85,10 @@ fn edit(r: &mut Rng, t: &Scratch, round: usize) -> String {
     }
 }
 
-/// How many of the news moved nothing.
-fn rounds(seed: u64, node: bool) -> usize {
-    let name = format!("random-{seed}");
+/// The key after each round, and how many of the news moved nothing. `listed`:
+/// all go the long way.
+fn rounds(seed: u64, node: bool, listed: bool) -> (Vec<String>, usize) {
+    let name = format!("random-{seed}-{listed}");
     let t = match node {
         true => loads(&name),
         false => worktree(&name, ""),
@@ -92,7 +96,7 @@ fn rounds(seed: u64, node: bool) -> usize {
     let (mut e, _) = started(&t);
     let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let (mut paths, mut now, mut kept) = (BTreeSet::new(), 0, 0);
-    let mut log = vec![];
+    let (mut log, mut keys) = (vec![], vec![]);
     for round in 0..ROUNDS {
         for _ in 0..1 + r.below(3) {
             if r.below(2) == 0 {
@@ -106,7 +110,9 @@ fn rounds(seed: u64, node: bool) -> usize {
                     assert!(pump(&mut e, now).is_none());
                 }
                 let told = evidence(&e, &new, &[]);
-                news(&mut e, &told);
+                let file = e.status().files[0].file.clone();
+                let news = [(Some(&told), &[][..])];
+                e.take_news(&news, Some(&[file]), listed).unwrap();
                 if matches!(e.pending(), Some((_, Write::Kept(..)))) {
                     kept += 1;
                     // The daemon asks this in its transaction.
@@ -123,6 +129,11 @@ fn rounds(seed: u64, node: bool) -> usize {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
+        if node {
+            e.reconcile();
+            keys.push(settle(&mut e, now).key);
+            continue;
+        }
         let paths: Vec<_> = paths.iter().copied().collect();
         let whole = fresh(&t, evidence(&e, &paths, &[])).0;
         let end = Instant::now() + Duration::from_secs(10);
@@ -134,19 +145,24 @@ fn rounds(seed: u64, node: bool) -> usize {
         }
     }
     e.shutdown().unwrap();
-    kept
+    (keys, kept)
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn no_order_of_news_and_edits_leaves_another_key_than_a_start_gives() {
-    let kept: usize = (1..=4).map(|seed| rounds(seed, false)).sum();
+    let kept: usize = (1..=4).map(|seed| rounds(seed, false, false).1).sum();
     assert!(kept > 10, "{kept} moved nothing");
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn nor_where_each_read_is_a_load() {
-    let kept: usize = (5..=8).map(|seed| rounds(seed, true)).sum();
+    let mut kept = 0;
+    for seed in 5..=8 {
+        let (keys, stood) = rounds(seed, true, false);
+        assert_eq!(keys, rounds(seed, true, true).0, "seed {seed}");
+        kept += stood;
+    }
     assert!(kept > 5, "{kept} moved nothing");
 }
