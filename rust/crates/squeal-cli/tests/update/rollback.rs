@@ -186,3 +186,26 @@ fs.unlinkSync = path => {
         "{report}"
     );
 }
+
+#[test]
+fn a_beta_without_an_inventory_is_not_permission_to_restore_older_launchers() {
+    let tmp = temp();
+    let home = tmp.path();
+    install(home, true);
+    fixture::release(home, "0.2.0");
+    ok(isolated(home, BIN).args(["update", "--yes"]));
+    // Published beta updaters do not write a target. Without the installer's
+    // inventory there is no recorded hash for the beta that is still there.
+    fs::remove_file(home.join("native/rollback-target")).unwrap();
+    fs::remove_file(home.join(OWNED)).unwrap();
+    let out = isolated(home, BIN)
+        .args(["update", "--rollback", "--check"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot identify the previous beta"));
+    assert_eq!(
+        home.join("native/current").read_link().unwrap(),
+        Path::new("versions/0.2.0")
+    );
+}

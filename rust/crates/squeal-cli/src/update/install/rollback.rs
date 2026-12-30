@@ -69,8 +69,10 @@ impl Paths {
     // Released betas predate TARGET. A shell install tracks the bundle and
     // its checksums in installed. Only a single retained beta is unambiguous.
     fn beta_backup(&self) -> Result<Option<(String, String)>> {
-        let File(bytes, _) = Node::read(&self.owned)? else {
-            return Ok(None);
+        let bytes = match Node::read(&self.owned)? {
+            File(bytes, _) => bytes,
+            Missing => Vec::new(),
+            Link(_) => return Err("unsafe installation inventory".into()),
         };
         let mut backup = None;
         for json in std::str::from_utf8(&bytes)?
@@ -101,6 +103,17 @@ impl Paths {
                 .as_str()
                 .ok_or("missing beta bundle checksum")?;
             backup = Some((version.to_owned(), hash.to_owned()));
+        }
+        let beta_count = super::super::harness::children(&self.native.join("versions"))?
+            .iter()
+            .filter(|dir| {
+                dir.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("0.2.0-beta."))
+            })
+            .count();
+        if beta_count > 1 || (beta_count == 1 && backup.is_none()) {
+            return Err("cannot identify the previous beta; no unique recorded checksum".into());
         }
         Ok(backup)
     }
@@ -133,7 +146,9 @@ impl Paths {
             if target.version == TS {
                 return Ok(());
             }
-            return put(TARGET, Missing);
+            // A second rollback must not reach an older cache or a TS
+            // launcher from before the last native upgrade.
+            return put(TARGET, text("none"));
         }
         put(PIN, Missing)?;
         if let (Link(link), Some(bundle)) = (active, bundle) {
