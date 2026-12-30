@@ -1,0 +1,86 @@
+name: Review1235
+on:
+  push:
+    branches: ['probe/review-1235b-replay']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, rev: 43af0376447ced5ab17fbd7e53e8442e122423d3}
+          - {which: head, rev: 1469bb0298d97421b9fd29c225baf1a63db235df}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ matrix.rev }}'}
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.rev }}'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/${{ matrix.which }}" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET")
+          git diff --exit-code
+      - name: Package
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          sha256sum "$CARGO_TARGET_DIR/$TARGET/release/squeal"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "$CARGO_TARGET_DIR/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'pkg-${{ matrix.which }}', path: bundles/squeal-linux-x64.tar.gz, retention-days: 2}
+  news:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: 1469bb0298d97421b9fd29c225baf1a63db235df}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 7}
+      - run: |
+          cp .github/review-b/news.rs "$RUNNER_TEMP/"
+          git checkout --detach '${{ matrix.rev }}'
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -eo pipefail
+          mv target "target-${{ matrix.which }}" || test ! -d target
+          export CARGO_TARGET_DIR="$PWD/target-${{ matrix.which }}"
+          cargo fmt --check
+          N=crates/squeal-daemon/src/test_news
+          printf '\nmod reviewb;\n' >> "$N/parity.rs"
+          cp "$TMPDIR/news.rs" "$N/parity/reviewb.rs"
+          git diff
+          probe(){ cargo test --locked -p squeal-daemon --features dev-harness --lib -- "$@" --test-threads=1 --nocapture; }
+          REAL_SIZES=1 probe review1235b_real_mixed | tee "$TMPDIR/replay"
+          grep 'LARGE after_background peer=46000 next=0 ' "$TMPDIR/replay"
+          grep 'LARGE after 20 quiet tools peer=46000 next=0 decode_attempts=0' "$TMPDIR/replay"
