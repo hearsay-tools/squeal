@@ -1,9 +1,10 @@
 //! Validate settings before disrupting an old owner and again after waiting.
 use super::{Service, temp};
-use crate::socket::{Refusal, Settings};
+use crate::socket::{Refusal, Reply, Settings};
 use rustix::fs::{Access, access};
 use squeal_engine::keying::ci_mode;
 use squeal_hooks::{Action, Hook, stop};
+use squeal_json::object;
 use std::{
     ffi::OsStr,
     io,
@@ -38,36 +39,21 @@ impl Service {
             };
             &history.settings
         };
-        if caller == *owner {
-            return Ok(caller);
+        match differing(&mut caller, owner)? {
+            None => Ok(caller),
+            Some(_) => Err(Refusal::Conflict),
         }
-        // Preserve the literal runtime and registration fences. Only ambient
-        // variables that are not part of result identity may differ. Do not
-        // hold the registry lock across the bounded policy read.
-        if ci_mode(&caller.env) != ci_mode(&owner.env) {
-            return Err(Refusal::Conflict);
-        }
-        caller.validate_runtime()?;
-        let policy =
-            squeal_policy::load_bounded_policy(&owner.root).map_err(|_| Refusal::Unavailable)?;
-        if policy.unparsed || policy.retained().contains(&"env") {
-            return Err(Refusal::Unavailable);
-        }
-        let policy = squeal_json::Value::Object(policy.policy);
-        for name in policy["env"]["allowlist"]
-            .as_array()
-            .ok_or(Refusal::Invalid)?
-        {
-            let key = OsStr::new(name.as_str().ok_or(Refusal::Invalid)?);
-            if caller.env.get(key) != owner.env.get(key) {
-                return Err(Refusal::Conflict);
-            }
-        }
-        caller.env.clone_from(&owner.env);
-        if caller != *owner {
-            return Err(Refusal::Conflict);
-        }
-        Ok(caller)
+    }
+
+    /// Why `hook_inputs` refuses this caller, for as long as the root keeps
+    /// its engine or History. Null: it does not.
+    pub(super) fn differs(&self, mut caller: Settings) -> Reply {
+        let owner = self.registry.lock().unwrap().settings(&caller.root);
+        let name = match owner {
+            Some(owner) => differing(&mut caller, &owner)?,
+            None => None,
+        };
+        Ok(object! {"differs"=>name})
     }
 
     pub(super) fn validate(&self, s: &Settings) -> Result<(), Refusal> {
@@ -81,6 +67,51 @@ impl Service {
         s.worktree_env(&self.temp).map_err(|_| Refusal::Invalid)?;
         Ok(())
     }
+}
+
+/// The first input of the results that the caller has otherwise than `owner`,
+/// by its name. Without one the caller gets the owner's environment.
+fn differing(caller: &mut Settings, owner: &Settings) -> Result<Option<String>, Refusal> {
+    if caller == owner {
+        return Ok(None);
+    }
+    // Preserve the literal runtime and registration fences. Only ambient
+    // variables that are not part of result identity may differ. Do not
+    // hold the registry lock across the bounded policy read.
+    if ci_mode(&caller.env) != ci_mode(&owner.env) {
+        return Ok(Some("CI".into()));
+    }
+    caller.validate_runtime()?;
+    let policy =
+        squeal_policy::load_bounded_policy(&owner.root).map_err(|_| Refusal::Unavailable)?;
+    if policy.unparsed || policy.retained().contains(&"env") {
+        return Err(Refusal::Unavailable);
+    }
+    let policy = squeal_json::Value::Object(policy.policy);
+    for name in policy["env"]["allowlist"]
+        .as_array()
+        .ok_or(Refusal::Invalid)?
+    {
+        let name = name.as_str().ok_or(Refusal::Invalid)?;
+        let key = OsStr::new(name);
+        if caller.env.get(key) != owner.env.get(key) {
+            return Ok(Some(name.into()));
+        }
+    }
+    caller.env.clone_from(&owner.env);
+    if caller == owner {
+        return Ok(None);
+    }
+    // The literal spelling counts, as in `Settings::eq`.
+    let name = [
+        ("HOME", &caller.home, &owner.home),
+        ("git", &caller.git, &owner.git),
+        ("node", &caller.node, &owner.node),
+    ]
+    .into_iter()
+    .find(|(_, a, b)| a.as_os_str() != b.as_os_str())
+    .map_or("SQUEAL_RUNNER_HOST", |(name, ..)| name);
+    Ok(Some(name.into()))
 }
 
 impl Settings {
