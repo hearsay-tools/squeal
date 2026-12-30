@@ -33,7 +33,7 @@ jobs:
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP/s5-tmp"
-          python3 -u docs/specifications/032-rust-core/research/probes/stable-02-messages/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "$RUNNER_TEMP/s5-out" > "$RUNNER_TEMP/s5-out/raw.log" 2>&1
+          python3 -u docs/specifications/032-rust-core/research/probes/stable-02-messages/auxiliary.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "$RUNNER_TEMP/s5-out" > "$RUNNER_TEMP/s5-out/raw.log" 2>&1
           code=$?
           cat "$RUNNER_TEMP/s5-out/raw.log"
           echo "PROBE_EXIT=$code"
