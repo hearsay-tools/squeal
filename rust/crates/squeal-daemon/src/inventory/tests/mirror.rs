@@ -8,6 +8,7 @@ use super::{
 use crate::results;
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
+mod revisions;
 mod sequence;
 mod sweeps;
 mod writers;

@@ -166,7 +166,7 @@ impl Inventory {
             while let Some(pair) = next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) < id)
             {
                 dirty.push(pair.0.clone());
-                changed.push(pair);
+                changed.push((pair, None));
             }
             let Some((file, entry)) =
                 next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) == id)
@@ -188,13 +188,14 @@ impl Inventory {
                     mirror.moved(file, old, entry.key.as_deref());
                 }
                 dirty.push(file.clone());
-                changed.push((file, entry));
+                changed.push(((file, entry), None));
             } else {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
                 }
-                if row.get::<_, i64>(3)? != self.revision {
-                    changed.push((file, entry));
+                let revision = row.get::<_, i64>(3)?;
+                if revision != self.revision {
+                    changed.push(((file, entry), Some(revision)));
                 }
             }
         }
@@ -209,8 +210,35 @@ impl Inventory {
             VALUES (?,?,?,?,?,?) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
             key=excluded.key,revision=excluded.revision,pending=excluded.pending",
         )?;
-        changed.extend(next.inspect(|(file, _)| dirty.push((*file).clone())));
-        for (file, row) in changed {
+        changed.extend(next.map(|pair| {
+            dirty.push(pair.0.clone());
+            (pair, None)
+        }));
+        let mut refresh = None;
+        for ((file, row), previous) in changed {
+            // Only the scan in this transaction proves key and pending equality.
+            // Keep the marker trigger, but leave test_file_keys_by_key untouched.
+            if let Some(revision) = previous {
+                let update = match &mut refresh {
+                    Some(stmt) => stmt,
+                    None => refresh.insert(tx.prepare(
+                        "UPDATE test_file_keys SET revision=? WHERE worktree_id=? AND project=?
+                         AND path=? AND revision=? AND key IS ? AND pending IS ?",
+                    )?),
+                };
+                if update.execute(params![
+                    self.revision,
+                    self.worktree,
+                    file.project,
+                    file.path,
+                    revision,
+                    row.key,
+                    row.pending
+                ])? == 1
+                {
+                    continue;
+                }
+            }
             upsert.execute(params![
                 self.worktree,
                 file.project,
