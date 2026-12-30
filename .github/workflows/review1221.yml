@@ -1,0 +1,51 @@
+name: Review 1221 independent aliases
+on:
+  push:
+    branches: ['probe/review-1221w-alias*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  aliases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: alias, pin: 'd50ff95c473f7136df128b88f9a1dec065ad2d5f'}
+          - {side: base, pin: 'c9f4cfa66cfb0bd688424ed62f729dfa794bf353'}
+    env:
+      PIN: ${{ matrix.pin }}
+      SIDE: ${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3, persist-credentials: false }
+      - run: |
+          cp .github/review1221/aliases.py "$RUNNER_TEMP/aliases.py"
+          git switch --detach "$PIN"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$PIN"
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/$SIDE" SQUEAL_NODE="$(command -v node)"
+          pnpm install --frozen-lockfile
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly --no-run
+          python3 -uB "$TMPDIR/aliases.py"
+          git status --short
+          test -z "$(git status --porcelain)"
+      - if: always() && matrix.side == 'alias'
+        run: |
+          export TMPDIR="$RUNNER_TEMP" CARGO_TARGET_DIR="$RUNNER_TEMP/$SIDE" SQUEAL_NODE="$(command -v node)"
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=1 shared_walks::an_alias_with_a_query_is_not_left_out shared_walks::a_second_worktree_walks_nothing_and_has_the_same_keys
+          cargo test --locked -p squeal-engine --lib shared_walks::aliases
+          git status --short
+          test -z "$(git status --porcelain)"
