@@ -54,3 +54,86 @@ fn global_setup_fails_once_and_recovers_across_a_restart() {
     );
     assert_eq!(transitions().as_deref(), Some("setup:fail,setup:pass"));
 }
+
+fn hook(r: &super::Repo, name: &str, event: &str) -> String {
+    use squeal_json::{array, object, to_string};
+    use std::{io::Write, process::Stdio};
+    let body = object! {
+        "session_id" => "setup",
+        "source" => "startup",
+        "cwd" => r.root.to_str().unwrap(),
+        "hook_event_name" => event,
+        "tool_calls" => array![object!{"tool_name"=>"Edit"}]
+    };
+    let mut child = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .args(["hook", "claude-code", name])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(to_string(&body).as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn stop_tells_the_setup_once_and_a_sibling_project_still_runs() {
+    let r = repo("", "");
+    r.put(
+        "squeal.config.json",
+        r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+    );
+    r.put(
+        "vitest.config.mjs",
+        r#"export default {test:{projects:[
+      {test:{name:'broken',include:['a.test.mjs'],globalSetup:['./setup.mjs']}},
+      {test:{name:'healthy',include:['a.test.mjs']}}
+    ]}};"#,
+    );
+    r.put("setup.mjs", "import fs from 'node:fs';export default function(){if(!fs.existsSync('../ready'))throw Error('missing service')}");
+    r.cli(&["start"], 0);
+    hook(&r, "session-start", "SessionStart");
+    hook(&r, "user-prompt-submit", "UserPromptSubmit");
+    let post = || hook(&r, "post-tool-batch", "PostToolBatch");
+    post();
+    let text = r.cli(&["run", "--all", "--wait", "20000"], 3);
+    assert!(
+        text.contains("1 test file without a current result"),
+        "{text}"
+    );
+    let project:String = r.db().query_row("SELECT c.project FROM results r JOIN checks c ON r.check_id=c.id WHERE c.kind='test' AND r.outcome='pass'",[],|row| row.get(0)).unwrap();
+    assert_eq!(project, "healthy");
+    let stop = hook(&r, "stop", "Stop");
+    assert!(
+        stop.contains("FAIL  [broken] setup.mjs (global setup)")
+            && stop.contains("missing service"),
+        "{stop}"
+    );
+    assert!(!post().contains("missing service"));
+    r.put("../ready", "yes");
+    r.cli(&["retry", "a.test.mjs"], 0);
+    super::until(|| {
+        r.db()
+            .query_row(
+                "SELECT count(*) FROM transitions WHERE kind='fail-to-pass'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            == 1
+    });
+    let pass = post();
+    assert!(
+        pass.contains("PASS  [broken] setup.mjs (global setup)"),
+        "{pass}"
+    );
+    assert!(!hook(&r, "stop", "Stop").contains("setup.mjs"));
+}

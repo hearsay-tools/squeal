@@ -41,6 +41,15 @@ fn a_shared_setup_fails_its_owners_once_not_the_files_or_absent_projects() {
         start(&mut t, i as u64);
         let b = t.finish(i as u64, Completion::Report(&startup(names)));
         assert_eq!(b.end, End::NotStarted);
+        assert_eq!(
+            b.files[0].decision,
+            if i == 0 {
+                Decision::Cancelled
+            } else {
+                Decision::NotStarted
+            }
+        );
+        assert_eq!(b.files[1].decision, Decision::NotStarted);
         assert!(
             b.files
                 .iter()

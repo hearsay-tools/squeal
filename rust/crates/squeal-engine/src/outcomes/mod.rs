@@ -476,7 +476,7 @@ impl Outcomes {
             revision: ledger.number(),
             at,
             end: reply.end,
-            setups: Setups::of(&reply, &files, ledger, &self.roots),
+            setups: Setups::of(&reply, &mut files, ledger, &self.roots),
             failure: reply.failure,
             files,
         }))

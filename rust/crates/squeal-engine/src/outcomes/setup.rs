@@ -13,7 +13,7 @@ pub struct Setups {
 impl Setups {
     pub(super) fn of(
         report: &report::Report<'_>,
-        files: &[FileOutcome],
+        files: &mut [FileOutcome],
         ledger: &Ledger,
         roots: &TempRoots,
     ) -> Self {
@@ -55,7 +55,7 @@ impl Setups {
     }
 }
 
-fn failed(startup: &Value, files: &[FileOutcome], roots: &TempRoots) -> Option<Setups> {
+fn failed(startup: &Value, files: &mut [FileOutcome], roots: &TempRoots) -> Option<Setups> {
     let path = match startup.get("setupFile")? {
         Value::Null => "",
         value => value.as_str()?,
@@ -86,10 +86,10 @@ fn failed(startup: &Value, files: &[FileOutcome], roots: &TempRoots) -> Option<S
         .collect::<Option<HashSet<_>>>()?;
     let mut tier = BTreeSet::new();
     let mut active = BTreeSet::new();
-    for f in files {
+    for f in files.iter() {
         if listed.remove(&f.file) {
-            let name = f.file.project.as_str();
-            tier.insert(name);
+            let name = f.file.project.clone();
+            tier.insert(name.clone());
             if f.decision == Decision::NotStarted {
                 active.insert(name);
             }
@@ -103,8 +103,20 @@ fn failed(startup: &Value, files: &[FileOutcome], roots: &TempRoots) -> Option<S
         .iter()
         .map(Value::as_str)
         .collect::<Option<HashSet<_>>>()?;
-    if tier.iter().any(|name| named.contains(name)) {
-        active.retain(|name| named.contains(name));
+    if tier.iter().any(|name| named.contains(name.as_str())) {
+        active.retain(|name| named.contains(name.as_str()));
+        // Vitest aborted the entire request. Requeue the other projects as
+        // an interrupted tail, never the setup that just failed.
+        if !active.is_empty() {
+            for f in files {
+                if f.decision == Decision::NotStarted
+                    && tier.contains(&f.file.project)
+                    && !named.contains(f.file.project.as_str())
+                {
+                    f.decision = Decision::Cancelled;
+                }
+            }
+        }
     }
     Some(Setups {
         failed: active

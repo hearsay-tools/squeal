@@ -89,12 +89,19 @@ pub(super) fn verify(
             CheckId::Setup { .. } => {
                 // No key: only this worktree's direct observation at this
                 // revision can stand for a current setup, never a peer hit.
-                let same = s.evidence.setup_current && s.observed_at == Some(read.revision);
-                s.evidence.setup_current = same;
-                if let Some(claim @ None) = read.stored.get_mut(i)
-                    && same
+                if s.evidence.setup_current
+                    && let Some(at) = s.observed_at
                 {
-                    *claim = Some(super::RecordedClass::Matched);
+                    s.evidence.setup_current = at == read.revision;
+                    if let Some(claim @ None) = read.stored.get_mut(i) {
+                        *claim = Some(if at == read.revision {
+                            super::RecordedClass::Matched
+                        } else {
+                            super::RecordedClass::Stale
+                        });
+                    }
+                } else {
+                    s.evidence.setup_current = false;
                 }
                 continue;
             }

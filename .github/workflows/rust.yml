@@ -242,7 +242,7 @@ jobs:
           echo "CLI_EXIT=$code"
           cargo build --locked -p squeal-cli || exit 2
           cd ..
-          for mode in root projects shared stop mixed workspace; do
+          for mode in stop mixed root projects workspace shared; do
             python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$PWD/rust/target/debug/squeal" "$mode"
             result=$?
             echo "PROBE_EXIT=$result"
@@ -280,5 +280,7 @@ jobs:
           cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || code=1
           cargo test --locked -p squeal-engine --test outcomes || code=1
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- results:: stop_facts:: || code=1
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- test_news:: stop_text:: || code=1
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement -- test_news:: delivery:: || code=1
           echo "CHECK_EXIT=$code"
           exit "$code"

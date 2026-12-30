@@ -85,13 +85,20 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
     else:
      call('status','--notes');stores();time.sleep(.8)
      if mode=='stop':
-      failure=hook('Stop','stop');hook('PostToolBatch','post-tool-batch')
+      failure=hook('Stop','stop');follow=hook('PostToolBatch','post-tool-batch');print('NO_DUP',side,'FAIL' not in follow)
      else:
       failure=hook('PostToolBatch','post-tool-batch');hook('Stop','stop')
      if mode in ('root','projects','shared','stop','mixed','workspace'):
       call('run','--all','--wait','12000');time.sleep(.8);repeat=hook('PostToolBatch','post-tool-batch');stores()
-      if mode=='root': call('stop');call('start');time.sleep(.9);call('status','--notes')
+      if mode=='root':
+       call('retry','setup.mjs');call('stop')
+       if side=='candidate':
+        rust_cmd=cmd;cmd=['node',stable];call('start');time.sleep(.9);call('status','--notes');stores();call('stop');cmd=rust_cmd
+       call('start');time.sleep(.9);call('status','--notes')
       (base/'ok').touch();call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']));time.sleep(3);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')
       hook('Stop','stop');print('SETUP_PARITY',mode,side,'FAIL' in failure,'FAIL' not in repeat,'PASS' in recovery,summary.count("'setup'"))
+      if side=='candidate':
+       assert 'FAIL' in failure and 'setup-A-failed' in failure and 'FAIL' not in repeat and 'PASS' in recovery
+       assert summary.count("'setup'")== (4 if mode in ('shared','workspace') else 2)
      hook('SessionEnd','session-end')
    finally: call('stop')
