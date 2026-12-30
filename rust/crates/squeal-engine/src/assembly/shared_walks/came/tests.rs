@@ -26,6 +26,7 @@ fn walk() -> Closure {
         "src/nowhere",
         "src/nowhere.ts",
         "src/nowhere/index.ts",
+        "src/emptied/package.json",
         "linked/gone.ts",
     ];
     let package = |name: &str| PackageImport {
@@ -119,6 +120,10 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
         ("src/nowhere/index.ts", Some(true)),
         // The name is a folder now.
         ("src/nowhere/x.ts", Some(true)),
+        // A folder without an entry was required, and nobody told that it went.
+        ("src/emptied", Some(true)),
+        ("src/emptied.js", Some(true)),
+        ("src/emptied/index.js", Some(true)),
         // A target of a manifest above the walk, there or not.
         ("packages/p/es.js", Some(true)),
         ("tools/shim.js", Some(true)),
