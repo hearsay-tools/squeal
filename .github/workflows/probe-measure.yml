@@ -11,9 +11,9 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { code: [base, forget], junk: [460000], packages: [install] } }
-    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480", LOOP: "", BACK: "${{ matrix.code == 'forget' && 'base,stable' || '' }}" }
-    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { order: ['prev final', 'final prev', 'prev final '], junk: [460000] } }
+    env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "" }
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -22,11 +22,9 @@ jobs:
         with: { package_json_file: project/package.json }
       - uses: actions/setup-node@v4
         with: { node-version-file: project/.node-version }
-      - uses: actions/download-artifact@v4
-        with: { name: package, run-id: 52767861184, github-token: "${{ github.token }}" }
-      - if: matrix.code == 'forget'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: until gh run download 52774585479 -R "$GITHUB_REPOSITORY" -n package -D new 2>/dev/null; do sleep 20; done; mv new/forget.tar.gz .
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        timeout-minutes: 45
+        run: until gh run download 52777897439 -R "$GITHUB_REPOSITORY" -n package -D new 2>/dev/null; do sleep 20; done; mv new/*.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
@@ -35,13 +33,12 @@ jobs:
           corepack --version || true; (cd project && pnpm install --frozen-lockfile)
           git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
           git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
-          mkdir /home/runner/pkg
-          if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
-          else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
-          mkdir /home/runner/base /home/runner/stable; tar xzf base.tar.gz -C /home/runner/base
-          git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
-          touch /home/runner/probe.log
-          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 180 "$RUNNER_TEMP/out"
+          for CODE in $ORDER; do
+            mkdir /home/runner/pkg; tar xzf "$CODE.tar.gz" -C /home/runner/pkg; : > /home/runner/probe.log
+            python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 180 "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
+            sudo pkill -f /home/runner/pkg/ || true; sleep 5
+            chmod -R u+w /home/runner/w; rm -rf /home/runner/w /home/runner/pkg /home/runner/perf.data
+          done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "out-${{ matrix.code }}-${{ matrix.junk }}-${{ matrix.packages }}", path: "${{ runner.temp }}/out", retention-days: 7 }
+        with: { name: "out-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }
