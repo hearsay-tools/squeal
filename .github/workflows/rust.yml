@@ -10,13 +10,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26]
-        node: [26.13.0]
+        node: [26.13.0, 22.19.0]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CELL: ${{ matrix.node }}
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -44,7 +45,31 @@ jobs:
           pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
           check() { echo "DO $*"; "$@"; echo "RC $?"; }
           check pnpm exec node -p 'require("node:fs").realpathSync(require("node:os").tmpdir())'
-          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
+          if [[ $CELL = 26.13.0 && $(uname) = Linux ]]; then
+            check pnpm run lint
+            check pnpm run typecheck
+          fi
+          # The test runner normally forces its own temporary root. Keep it under the private home here.
+          python3 - <<'PY'
+          import os,pathlib
+          f=pathlib.Path('test/global-teardown.ts'); f.write_text(f.read_text().replace('root: "/tmp"','root: process.env.TMPDIR!'))
+          PY
+          source=plugins/claude-code/bin/squeal-launcher
+          if [[ $CELL = 26.13.0 ]]; then
+            echo RED
+            git show 12cd91ee25:"$source" >"$source" || exit 1
+            git hash-object "$source"
+            check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
+            git show HEAD:"$source" >"$source" || exit 1
+          fi
+          echo GREEN
+          git hash-object "$source"
+          check pnpm run build
+          git diff --stat -- plugins
+          git diff --binary -- plugins >"$RUNNER_TEMP/guard-b1.patch"
+          git rev-parse HEAD:plugins/codex HEAD:plugins/codex/seed
+          check git diff --exit-code -- plugins/codex
+          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts --reporter=verbose
           if [[ $CELL != 26.13.0 ]]; then exit 0; fi
           platform=$(node -p 'process.platform+"-"+process.arch')
           for suffix in .sha256.json .tar.gz; do
@@ -76,3 +101,8 @@ jobs:
             run(label+'-rust-update',update,env)
           PY
           echo "BETA RC $?"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && matrix.node == '26.13.0'
+        with:
+          name: guard-b1
+          path: ${{ runner.temp }}/guard-b1.patch

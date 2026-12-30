@@ -129,8 +129,8 @@ for (const variable of ["SQUEAL_NATIVE_HOME", "XDG_DATA_HOME"]) {
 }
 
 // Rust's install::parents allows the system alias, not arbitrary symlinks.
-it.runIf(process.platform === "darwin" && realpathSync(tmpdir()).startsWith("/private/var/"))(
-  "accepts the macOS /var alias in every entry",
+it.runIf(process.platform === "darwin" && /^\/private\/(var|tmp)\//.test(realpathSync(tmpdir())))(
+  "accepts the macOS system alias in every entry",
   () => {
     const { run, env, native } = fixture();
     env.SQUEAL_NATIVE_HOME = native.slice("/private".length);
