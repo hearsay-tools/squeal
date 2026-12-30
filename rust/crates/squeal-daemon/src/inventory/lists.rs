@@ -6,6 +6,7 @@ pub(super) struct Lists<'a> {
     put: Statement<'a>,
     producer: Statement<'a>,
     claim: Statement<'a>,
+    bound: Statement<'a>,
     peer: Statement<'a>,
     package: Statement<'a>,
     unpack: Statement<'a>,
@@ -40,6 +41,11 @@ impl<'a> Lists<'a> {
             claim: tx.prepare(
                 "UPDATE test_files SET complete=0,method='static imports plus declared inputs',
                  updated_at=?3,updated_by=?4 WHERE project=?1 AND path=?2",
+            )?,
+            bound: tx.prepare(
+                "SELECT 1 FROM test_file_list_walks w JOIN test_file_keys k
+                     ON k.worktree_id=w.list_updated_by AND k.project=w.project AND k.path=w.path
+                 WHERE w.project=?1 AND w.path=?2 AND w.list_updated_by<>?3 AND w.key=k.key",
             )?,
             peer: tx.prepare(
                 "SELECT 1 FROM test_files t JOIN test_file_list_walks w USING(project,path)
@@ -88,6 +94,12 @@ impl<'a> Lists<'a> {
         };
         let id = params![file.project, file.path, walk.key, walk.hash];
         self.producer.query_row(id, |r| r.get(0)).optional()
+    }
+
+    /// `of_a_peer` as far as the binding tells it. The writer of a row is behind
+    /// its long text, so SQLite reads all of that to find it.
+    pub fn bound_to_a_peer(&mut self, file: &TestFileRef) -> Result<bool> {
+        self.bound.exists([&file.project, &file.path, self.by])
     }
 
     /// Whether another worktree wrote the stored list, at the key that it has
