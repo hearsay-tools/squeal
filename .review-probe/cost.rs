@@ -11,7 +11,36 @@ fn sample() -> (u64, f64, f64) {
     let fields:Vec<_>=stat.rsplit_once(") ").unwrap().1.split_whitespace().collect();
     let ticks=|a:usize,b:usize|fields[a].parse::<f64>().unwrap()+fields[b].parse::<f64>().unwrap();
     // Linux runners use USER_HZ=100. /proc stat children count reaped children.
-    (wchar,ticks(11,12)/100.,ticks(13,14)/100.)
+    fn descendants(pid:u32, seen:&mut std::collections::HashSet<u32>)->f64 {
+        if !seen.insert(pid){return 0.;}
+        let mut cpu=0.;
+        if let Ok(stat)=fs::read_to_string(format!("/proc/{pid}/stat")){
+            if let Some((_,tail))=stat.rsplit_once(") "){
+                let f:Vec<_>=tail.split_whitespace().collect();
+                cpu=[11,12,13,14].iter().filter_map(|&i|f.get(i).and_then(|v|v.parse::<f64>().ok())).sum::<f64>()/100.;
+            }
+        }
+        if let Ok(tasks)=fs::read_dir(format!("/proc/{pid}/task")){
+            for task in tasks.flatten(){
+                if let Ok(ids)=fs::read_to_string(task.path().join("children")){
+                    for id in ids.split_whitespace().filter_map(|id|id.parse::<u32>().ok()){
+                        cpu+=descendants(id,seen);
+                    }
+                }
+            }
+        }
+        cpu
+    }
+    let mut seen=std::collections::HashSet::from([std::process::id()]);
+    let mut children=ticks(13,14)/100.;
+    for task in fs::read_dir("/proc/self/task").unwrap().flatten(){
+        if let Ok(ids)=fs::read_to_string(task.path().join("children")){
+            for id in ids.split_whitespace().filter_map(|id|id.parse::<u32>().ok()){
+                children+=descendants(id,&mut seen);
+            }
+        }
+    }
+    (wchar,ticks(11,12)/100.,children)
 }
 fn runs(repo:&Repo)->i64 {repo.read(|tx|tx.query_row("SELECT count(*) FROM runs",[],|r|r.get(0)))}
 fn settled(j:&mut Journal) {
