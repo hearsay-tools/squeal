@@ -43,12 +43,16 @@ fn sample() -> (u64, f64, f64) {
     (wchar,ticks(11,12)/100.,children)
 }
 fn runs(repo:&Repo)->i64 {repo.read(|tx|tx.query_row("SELECT count(*) FROM runs",[],|r|r.get(0)))}
+fn now()->u64 {
+    static START:std::sync::OnceLock<Instant>=std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis()as u64
+}
 fn settled(j:&mut Journal) {
     let start=Instant::now();
     loop {
         assert!(start.elapsed()<Duration::from_secs(240),"{:?}",j.engine().control());
         if j.engine().pending().is_none(){j.sync_shared().unwrap();}
-        j.engine_mut().step(start.elapsed().as_millis() as u64 + 100_000,1000).unwrap();
+        j.engine_mut().step(now(),1000).unwrap();
         j.poll(1000).unwrap();
         let s=j.engine().status();
         if j.engine().control().ready&&!s.running&&s.files.len()==1000&&s.files.iter().all(|f| f.current){
@@ -110,7 +114,7 @@ fn independent_three_tree_cost(){
     while idle.elapsed()<Duration::from_secs(60){
         for j in &mut trees{
             if j.engine().pending().is_none(){j.sync_shared().unwrap();}
-            j.engine_mut().step(200_000+idle.elapsed().as_millis()as u64,1000).unwrap();
+            j.engine_mut().step(now(),1000).unwrap();
             if let Progress::Committed(_)=j.poll(1000).unwrap(){}
         }
         thread::sleep(Duration::from_millis(20));

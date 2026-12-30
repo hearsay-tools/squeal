@@ -3,12 +3,16 @@ use crate::engine::journal::*;
 use squeal_daemon::journal::Journal;
 use squeal_engine::outcomes::Outcome;
 use std::{fs, path::Path, process::Command, thread, time::{Duration, Instant}};
+fn now()->u64 {
+    static START:std::sync::OnceLock<Instant>=std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis()as u64
+}
 fn current(j:&mut Journal){
     let at=Instant::now();
     loop {
         assert!(at.elapsed()<Duration::from_secs(90),"{:?}",j.engine().control());
         if j.engine().pending().is_none(){j.sync_shared().unwrap();}
-        j.engine_mut().step(at.elapsed().as_millis()as u64,1000).unwrap();
+        j.engine_mut().step(now(),1000).unwrap();
         j.poll(1000).unwrap();
         if j.engine().control().ready&&j.engine().status().files.iter().all(|f|f.current){return;}
         thread::sleep(Duration::from_millis(5));
