@@ -13,7 +13,7 @@ struct Quiet {
     drops: bool,
 }
 
-const QUIET: [Quiet; 8] = [
+const QUIET: [Quiet; 10] = [
     Quiet {
         code: "import './pkg/choice'",
         had: &["pkg/choice.js"],
@@ -68,13 +68,29 @@ const QUIET: [Quiet; 8] = [
         },
         drops: false,
     },
+    // An index that is no module: the list names no imports of it.
+    Quiet {
+        code: "import './data'",
+        had: &["data/index.json"],
+        change: |t| {
+            let repo = t.0.join("repo");
+            fs::rename(repo.join("data/index.json"), repo.join("build/a.css")).unwrap();
+        },
+        drops: true,
+    },
+    Quiet {
+        code: "import './build/data'",
+        had: &["build/data/index.json"],
+        change: |t| fs::remove_file(t.0.join("repo/build/data/index.json")).unwrap(),
+        drops: true,
+    },
 ];
 
 /// Six tests that nothing here concerns, and one for each of `QUIET`. `lists`:
 /// a test reads the folders, so their names are watched too.
 fn quiet(name: &str, lists: bool) -> Scratch {
     let t = worktree(name);
-    let ignored = "node_modules/\nbuild/\npkg/choice.mjs\nsrc/gen.mjs\nix/index.mjs\nsrc/made.js\n";
+    let ignored = "node_modules/\nbuild/\npkg/choice.mjs\nsrc/gen.mjs\nix/index.mjs\nsrc/made.js\ndata/index.json\n";
     t.write(".gitignore", ignored);
     let test = |code: &str, run: &str| {
         let head = "import {it} from 'vitest';import fs from 'node:fs'";
@@ -82,7 +98,8 @@ fn quiet(name: &str, lists: bool) -> Scratch {
     };
     for (at, case) in QUIET.iter().enumerate() {
         for path in case.had {
-            t.write_deep(path, "export default 1;");
+            let json = path.ends_with(".json");
+            t.write_deep(path, if json { "{}" } else { "export default 1;" });
         }
         t.write(&format!("u{at}.test.mjs"), &test(case.code, ""));
     }
