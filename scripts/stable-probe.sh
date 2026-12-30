@@ -5,11 +5,15 @@ w=$(mktemp -d "$RUNNER_TEMP/default.XXXXXX"); src=$PWD; w=$(cd "$w" && pwd -P)
 export HOME=$w/home CODEX_HOME=$w/home/.codex DISABLE_AUTOUPDATER=1 TMPDIR=$w/tmp
 mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool" "$TMPDIR"
 ln -s "$src/bundles" "$w/latest"
+export XDG_RUNTIME_DIR="$w/run" XDG_STATE_HOME="$w/state" XDG_CACHE_HOME="$w/cache"
+mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 export PATH="$HOME/.local/bin:$w/bin:$PATH"
 for x in claude codex; do ln -s "$RUNNER_TEMP/tools/node_modules/.bin/$x" "$w/bin/$x"; done
 git config --global user.email probe@example.com; git config --global user.name probe; git config --global init.defaultBranch main
 cd "$w/project"; git init -q
-echo '{"nodeTest":[{"name":"probe","include":["*.test.mjs"]}]}' >squeal.config.json
+mkdir node_modules
+echo '{"name":"probe","private":true,"type":"module"}' >package.json
+echo '{"nodeTest":[{"name":"probe","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}' >squeal.config.json
 echo 'import test from "node:test"; test("flip",()=>{});' >a.test.mjs
 git add .; git commit -qm fixture
 for r in tool hub; do git -C "$w/$r" init -q; ln -s "$w/$r/.git" "$w/srv/$r.git"; done
@@ -42,7 +46,7 @@ data=$CODEX_HOME/plugins/data/squeal-hearsay
 xcache=$CODEX_HOME/plugins/cache/hearsay/squeal/1.0.4
 cat >"$w/local.cjs" <<'JS'
 const fs = require('node:fs');
-const w=process.env.MIRROR;
+const w=__dirname;
 const real=global.fetch;
 fs.appendFileSync(w+'/events', 'NODE '+process.argv.slice(1,3).join(' ')+'\n');
 global.fetch=async (url,...args)=>{
@@ -78,7 +82,7 @@ owner() {
 import os,sys,subprocess,pathlib
 root=os.path.realpath('.git/squeal');found=[]
 for row in subprocess.check_output(['ps','-axww','-o','pid=,command='],text=True).splitlines():
-    if (' daemon ' not in row and ' --serve-live' not in row) or os.getcwd() not in row:continue
+    if (' daemon ' not in row and ' --serve-live' not in row) or os.path.dirname(os.environ["HOME"]) not in row:continue
     pid,cmd=row.strip().split(None,1)
     print('PROC',pid,cmd[:260])
     files=subprocess.run(['lsof','-nP','-p',pid,'-Fn'],capture_output=True,text=True).stdout.splitlines()
@@ -111,15 +115,15 @@ if [[ $ROUTE = update || $ROUTE = refresh || $ROUTE = reinstall || $ROUTE = busy
   owner 0.1.812
   first=$(history); echo "FIRST TS RUN $first"
   if [[ $ROUTE = busy ]]; then
-    for tree in b c; do git worktree add -q "$w/$tree"; (cd "$w/$tree" && squeal start && squeal status --wait 15000 a.test.mjs); done
+    for tree in b c; do git worktree add -q "$w/$tree"; (cd "$w/$tree" && mkdir node_modules && squeal start && squeal status --wait 15000 a.test.mjs); done
     for tree in project b c; do
       (cd "$w/$tree" && hook claude SessionStart "active-$tree" && cat >a.test.mjs <<EOF
 import test from "node:test"; import fs from "node:fs";
-test('hold', async ()=>{fs.writeFileSync('$w/$tree.begin',''); await new Promise(resolve=>setTimeout(resolve,9000)); fs.writeFileSync('$w/$tree.done','');});
+test('hold', async ()=>{fs.writeFileSync('$w/$tree.begin',''); await new Promise(resolve=>setTimeout(resolve,16000)); fs.writeFileSync('$w/$tree.done','');});
 EOF
       )
     done
-    for i in {1..120}; do [[ -f $w/project.begin && -f $w/b.begin && -f $w/c.begin ]] && break; sleep .1; done
+    for i in {1..65}; do [[ -f $w/project.begin && -f $w/b.begin && -f $w/c.begin ]] && break; sleep .1; done
     ls "$w"/*.begin
     owner 0.1.812 3
   fi
@@ -132,6 +136,7 @@ case $ROUTE in
   refresh) claude plugin marketplace update hearsay; claude plugin update squeal@hearsay; codex plugin marketplace upgrade hearsay;;
   plugin|offline) claude plugin marketplace add "$SQUEAL_MARKETPLACE"; claude plugin install squeal@hearsay; users=claude;;
 esac
+unset NODE_OPTIONS MIRROR
 if [[ $ROUTE = busy ]]; then
   for tree in project b c; do test -f "$w/$tree.done"; git -C "$w/$tree" restore a.test.mjs; (cd "$w/$tree" && hook claude UserPromptSubmit "active-$tree"); done
 fi
@@ -157,7 +162,11 @@ if owner 0.1.812 >/dev/null 2>&1; then echo 'control accepted old owner'; exit 1
 if [[ -n ${first:-} ]]; then echo "FIRST RETAINED RUN $(history)"; test "$first" = "$(history)"; fi
 echo "FIRST OWNER $(( $(clock) - begin )) ms"
 for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
-squeal status --wait 15000 a.test.mjs
+squeal status --wait 15000 a.test.mjs || {
+  squeal status --full || true
+  find "$w" -name '*.log' -type f |grep -E 'squeal|daemon|runner' |head -10 |while read -r f; do echo "LOG $f"; tail -10 "$f"|cut -c1-260; done
+  exit 1
+}
 for phase in fail pass; do
   if [[ $phase = fail ]]; then echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs; else git restore a.test.mjs; fi
   sleep 3
@@ -173,5 +182,5 @@ done
 
 if [[ $ROUTE = fresh ]]; then
   export GITHUB_ENV=$w/github-env; sh "$src/ci/setup.sh"; source "$GITHUB_ENV"; export SQUEAL_CI_NATIVE; test "$("$src/ci/bin/squeal" --version)" = 0.2.0
-  test -x "$SQUEAL_CI_NATIVE"; test -f "$SQUEAL_NODE_TEST_REPORTER"; "$src/ci/bin/squeal" ci record --out "$w/parts" -- node --test a.test.mjs; ls "$w/parts"
+  test -x "$SQUEAL_CI_NATIVE"; test -f "$SQUEAL_NODE_TEST_REPORTER"; export SQUEAL_NODE_TEST_REPORTER SQUEAL_TEST_SETTLED_MS=-Infinity; "$src/ci/bin/squeal" ci record --shard=1/1 --out "$w/parts" -- sh -c 'exec node --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr a.test.mjs'; "$src/ci/bin/squeal" ci export --parts "$w/parts" --out "$w/results.gz"; test -s "$w/results.gz"
 fi
