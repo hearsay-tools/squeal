@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -217,7 +218,8 @@ export interface Result {
 
 /** A scratch machine; `harnesses` names the stubs on its PATH. */
 export function machine(harnesses: readonly Harness[] = ["claude", "codex"]): Machine {
-  const root = runtimeDir();
+  // The native installer follows no link, and macOS's /tmp is one.
+  const root = realpathSync(runtimeDir());
   const home = join(root, "home");
   const claudeConfig = join(home, ".claude");
   const codexHome = join(home, ".codex");

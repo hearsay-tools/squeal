@@ -33,7 +33,8 @@ const mode = (path: string) => statSync(path).mode & 0o777;
 // current one: 0.1.633 to 0.1.812 (ffec4231a2), 0.1.630 (9a8504f0a4), 0.1.230 (3bd95a6e60).
 const current = contents("plugins/claude-code/hooks/run");
 const guard = current.slice(0, current.indexOf("\nfi\n") + 4);
-const v812 = current.replace(/# A marketplace refresh.*?\ndone\n/s, "");
+const guarded = current.replace(/# SessionStart in a stable.*?\nfi\n/s, "");
+const v812 = guarded.replace(/# A marketplace refresh.*?\ndone\n/s, "");
 const v630 = v812
   .replace(
     "# The command is node or a path ending in /node; the carry keeps that path.\ncase $1 in node | */node)",
@@ -43,7 +44,7 @@ const v630 = v812
   .replace('set -- "$node_cmd" --import', "set -- node --import")
   .replace("  ;;\nesac\nexec", "fi\nexec");
 const v230 = `${guard}exec "$@"\n`;
-const shipped = { "0.1.230": v230, "0.1.630": v630, "0.1.812": v812, guard: current };
+const shipped = { "0.1.230": v230, "0.1.630": v630, "0.1.812": v812, guarded, guard: current };
 
 function nativeRunner(home: string) {
   const launch = contents(join(home, "bin/squeal")).split("\n").slice(2).join("\n");

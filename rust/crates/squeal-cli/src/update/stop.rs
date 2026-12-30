@@ -1,5 +1,6 @@
 //! Drain TS worktrees before their shared store. Pin each endpoint through
 //! the stop request and verify process exit separately from socket closure.
+mod groups;
 mod pin;
 use super::{
     Result,
@@ -67,6 +68,9 @@ impl Host {
             if !pins.contains_key(&p.common) {
                 pins.insert(&p.common, Pin::new(&p.common)?);
             }
+        }
+        if super::release::stable() {
+            self.finish_groups(listed)?;
         }
         // The inventory may have changed while waiting for the launchers.
         let fresh = self.discover()?;
@@ -310,7 +314,7 @@ impl Guards {
         Ok(())
     }
 }
-fn checkpoint(dir: &Path, name: &str) -> Result<()> {
+fn safe_database(dir: &Path, name: &str) -> Result<std::path::PathBuf> {
     // SQLite NOFOLLOW also rejects system aliases such as macOS /var.
     // Resolve only the directory, never a database or one of its sidecars.
     let dir = dir.canonicalize()?;
@@ -323,6 +327,10 @@ fn checkpoint(dir: &Path, name: &str) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
+    Ok(path)
+}
+fn checkpoint(dir: &Path, name: &str) -> Result<()> {
+    let path = safe_database(dir, name)?;
     if path.try_exists()? && path.metadata()?.len() != 0 {
         let db = Connection::open_with_flags(
             &path,

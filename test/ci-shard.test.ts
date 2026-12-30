@@ -454,6 +454,7 @@ describe("CI shards by duration (row 010-35)", () => {
         "test/daemon/handover.test.ts",
         "test/e2e/codex-migration.test.ts",
         "test/e2e/run-triggers-control.test.ts",
+        "test/harness/stable-rust-install.test.ts",
       ]),
     );
     // The step-down kit offers `hasCommit`, but a file that calls none of its readers reads nothing.

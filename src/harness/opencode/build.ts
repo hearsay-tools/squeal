@@ -18,8 +18,10 @@ import {
   nodeFloor,
   type PluginBuild,
   REPO_ROOT,
+  rootVersion,
   writePluginVersions,
 } from "../build.js";
+import { nativeDist, stableRust } from "../native-build.js";
 
 /*
  * The OpenCode package's build (spec 008 D1, D4, D6), on the shared one in
@@ -84,7 +86,12 @@ export function pluginBundleOptions(outdir: string): BuildOptions {
  * What `dist/` holds, built into `outdir`: the bridge, the CLI pair, the
  * runtimes and the plugin. Returns both builds' metafiles as one (011-141).
  */
-export async function buildOpencodeDist(outdir: string): Promise<Metafile> {
+export async function buildOpencodeDist(
+  outdir: string,
+  version = rootVersion(),
+): Promise<Metafile> {
+  if (stableRust(version))
+    return nativeDist(REPO_ROOT, outdir, version, "opencode", [], nodeFloor());
   const bridge = await build({ ...bridgeBundleOptions(outdir), metafile: true });
   asciiBundles(bridge.metafile, REPO_ROOT); // Spec 025 D20 (row 025-57), as `buildDist`.
   const plugin = await build({ ...pluginBundleOptions(outdir), metafile: true });

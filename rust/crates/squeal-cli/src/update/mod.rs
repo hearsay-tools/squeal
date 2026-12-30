@@ -197,6 +197,14 @@ fn attempt(
         Err(e) => return Err(e.into()),
     };
     let release = release::Source::new(options, io)?;
+    let rollback = if options.rollback {
+        paths.rollback_target()?
+    } else {
+        None
+    };
+    if let Some(target) = &rollback {
+        *bundle = target.verify(&paths, &release)?;
+    }
     let host = active::Host::new(io, &paths)?;
     let list = if options.rollback && !options.check {
         let remaining = until.map(|end| end.saturating_duration_since(Instant::now()));
@@ -222,7 +230,9 @@ fn attempt(
         "Current: {installed} ({}); target: {} ({})",
         paths.launcher.display(),
         if options.rollback {
-            "TypeScript 0.1.x"
+            rollback
+                .as_ref()
+                .map_or("TypeScript 0.1.x", |t| t.version.as_str())
         } else {
             desc.as_ref()
                 .and_then(|d| d["version"].as_str())
@@ -242,7 +252,7 @@ fn attempt(
     // names those processes on stderr and leaves its stdout as it was.
     let stable = (!options.rollback).then(|| paths.stable(io)).transpose()?;
     if options.check {
-        if let Err(e) = paths.check_install(io, options.rollback) {
+        if let Err(e) = paths.check_install(io, options.rollback && bundle.is_none()) {
             writeln!(io.stderr, "squeal update: {e}")?;
         }
         if let Some(stable) = &stable {
@@ -258,7 +268,12 @@ fn attempt(
         host.drain(stable, &list, true)?;
     }
     active::none_in_a_container(&list)?;
-    if !options.yes {
+    let regular = release::stable()
+        && current.is_symlink()
+        && !options.rollback
+        && !options.prerelease
+        && options.version.is_none();
+    if !options.yes && !regular && rollback.is_none() {
         write!(
             io.stderr,
             "Stop all listed daemons and switch installations? [y/N] "
@@ -282,6 +297,7 @@ fn attempt(
     let outcome = paths.switch(
         bundle.as_ref(),
         plan,
+        rollback.as_ref(),
         || {
             if legacy && let Some(stable) = &stable {
                 host.drain(stable, &list, true)?;
@@ -301,8 +317,17 @@ fn attempt(
     writeln!(
         io.stdout,
         "Activated {}",
-        bundle.as_ref().map_or(ROLLED_BACK, |b| b.version.as_str())
+        rollback.as_ref().map_or_else(
+            || bundle.as_ref().map_or(ROLLED_BACK, |b| b.version.as_str()),
+            |t| t.version.as_str()
+        )
     )?;
+    if rollback.is_some() {
+        writeln!(
+            io.stdout,
+            "Restart open harness sessions. This version stays selected until you update."
+        )?;
+    }
     if approve_codex {
         writeln!(io.stdout, "{}", codex::APPROVE)?;
     }
