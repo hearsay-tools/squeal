@@ -40,6 +40,18 @@ fi
 # no hook needs: the switch waits in SQUEAL_CARRIED_NODE_USE_ENV_PROXY, and a
 # preload puts it back before the hook's code runs, for what the hook spawns.
 # The command is node or a path ending in /node; the carry keeps that path.
+# A marketplace refresh can install this runner after the native switch.
+# Map cached commands exactly as install.sh does, before starting Node.
+native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/native}
+for marker in current previous.json pending.json; do
+  [ -e "$native/$marker" ] || [ -L "$native/$marker" ] || continue
+  [ "$#" -gt 0 ] || exit 0
+  for arg do :; done
+  case "$arg" in
+    *.mjs) event=${arg##*/}; exec "$(dirname "$0")/../bin/squeal-launcher" hook claude-code "${event%.mjs}" ;;
+    *) exit 0 ;;
+  esac
+done
 case $1 in node | */node)
   if [ -z "${NODE_COMPILE_CACHE+set}" ]; then
     cache=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}

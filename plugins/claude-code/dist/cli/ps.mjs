@@ -2,6 +2,44 @@
 import { createRequire as __squealCreateRequire } from "node:module";
 const require = __squealCreateRequire(import.meta.url);
 
+// src/harness/claude-code/cli/native.ts
+import { lstatSync as nativeStat } from "node:fs";
+import { flushCompileCache } from "node:module";
+import { join as nativePath } from "node:path";
+import { fileURLToPath as nativeLauncher } from "node:url";
+
+// src/core/env/compile-cache.ts
+var COMPILE_CACHE = "NODE_COMPILE_CACHE";
+var OWN_COMPILE_CACHE = "SQUEAL_OWN_COMPILE_CACHE";
+function hasOwnCompileCache(env) {
+  return env[OWN_COMPILE_CACHE] === "1";
+}
+function withoutOwnCompileCache(env) {
+  if (!hasOwnCompileCache(env)) return env;
+  const { [COMPILE_CACHE]: _cache, [OWN_COMPILE_CACHE]: _own, ...rest2 } = env;
+  return rest2;
+}
+
+// src/harness/claude-code/cli/native.ts
+function handOffNativeCli() {
+  const env = process.env;
+  const data = env.XDG_DATA_HOME || nativePath(env.HOME || "/", ".local/share");
+  const native = env.SQUEAL_NATIVE_HOME || nativePath(data, "squeal/native");
+  if (["current", "previous.json", "pending.json"].some(
+    (name2) => nativeStat(nativePath(native, name2), { throwIfNoEntry: false })
+  )) {
+    const launcher = nativeLauncher(new URL("../../bin/squeal-launcher", import.meta.url));
+    if (!process.execve) throw new Error("Cannot start native Squeal. Rerun install.sh --native.");
+    flushCompileCache();
+    process.execve(
+      "/bin/sh",
+      ["sh", launcher, ...process.argv.slice(2)],
+      withoutOwnCompileCache(env)
+    );
+  }
+}
+handOffNativeCli();
+
 // src/cli/ps.ts
 import { homedir as homedir5 } from "node:os";
 import { isAbsolute as isAbsolute12, resolve as resolve5 } from "node:path";
