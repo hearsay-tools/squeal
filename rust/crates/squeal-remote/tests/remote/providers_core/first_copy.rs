@@ -23,6 +23,16 @@ impl Repo {
             r#"echo "$*" >> "$HOME/git.log"
 exec /usr/bin/git "$@""#,
         );
+        // With a file "cut", the connection is lost at the second bundle.
+        script(
+            ssh.ssh.as_ref().unwrap(),
+            r#"cd "$HOME" || exit 1
+for last do :; done
+case "$last" in *"git bundle"*)
+  if [ -f cut ]; then echo x >> cut; [ $(wc -l < cut) -lt 2 ] || exit 255; fi ;;
+esac
+exec /bin/sh -c "$last""#,
+        );
         fs::create_dir(dir.path().join("main")).unwrap();
         let repo = Self { dir, ssh };
         repo.git("main", &["init", "-q", "-b", "main"]);
@@ -65,12 +75,61 @@ exec /usr/bin/git "$@""#,
         );
         self.commit(name, name);
     }
-    fn copy(&self, tree: &str, machine: &str) -> GitTree {
+    fn try_copy(
+        &self,
+        tree: &str,
+        machine: &str,
+    ) -> squeal_remote::provider::MachineResult<GitTree> {
         let deadlines = BootstrapDeadlines {
             bundle_ms: 20_000,
             ..BOOTSTRAP_DEADLINES
         };
-        ensure_git_tree(&self.env(tree), &self.ssh, machine, deadlines, None).unwrap()
+        ensure_git_tree(&self.env(tree), &self.ssh, machine, deadlines, None)
+    }
+    fn copy(&self, tree: &str, machine: &str) -> GitTree {
+        self.try_copy(tree, machine).unwrap()
+    }
+    /// What git tells there about where HEAD was, and each file of the
+    /// repository that is no object. Times are left out.
+    fn told(&self, machine: &str) -> String {
+        let root = self.path(machine).join("root");
+        let mut told = String::new();
+        for args in [
+            &["reflog", "show", "--all"][..],
+            &["log", "--reflog", "--format=%H %s"],
+            &["rev-parse", "--verify", "HEAD@{1}"],
+            &["rev-parse", "--verify", "ORIG_HEAD"],
+            &["for-each-ref"],
+            &["log", "--all", "--format=%H"],
+        ] {
+            let out = Command::new("/usr/bin/git")
+                .current_dir(&root)
+                .args(args)
+                .output()
+                .unwrap();
+            told.push_str(&format!("{args:?}: {out:?}\n"));
+        }
+        let mut dirs = vec![root.join(".git")];
+        let mut files = Vec::new();
+        while let Some(dir) = dirs.pop() {
+            for f in fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()) {
+                if f.is_dir() && !f.ends_with(".git/objects") {
+                    dirs.push(f);
+                } else if f.is_file() {
+                    files.push(f);
+                }
+            }
+        }
+        files.sort();
+        for f in files {
+            told.push_str(&format!("{}\n", f.strip_prefix(&root).unwrap().display()));
+        }
+        let mut beside = fs::read_dir(self.path(machine))
+            .unwrap()
+            .map(|f| f.unwrap().file_name())
+            .collect::<Vec<_>>();
+        beside.sort();
+        told + &format!("{beside:?}")
     }
     /// The machine has HEAD, branch, tags and index of the worktree, with their history.
     fn copied(&self, tree: &str, machine: &str) {
@@ -175,6 +234,95 @@ fn rewritten_history_and_changed_tags_arrive_exactly() {
     r.git("main", &["tag", "-f", "moved"]);
     r.copied("main", "m1");
     assert_eq!(r.full_packs(), 1);
+}
+
+#[test]
+fn nothing_there_tells_of_the_commit_that_was_sent_first() {
+    let r = Repo::new();
+    // An unpublished commit of one worktree, then the first copy of another one.
+    r.worktree("sibling");
+    r.git("sibling", &["tag", "-am", "x", "moved"]);
+    r.git("sibling", &["tag", "gone"]);
+    r.copied("sibling", "m0");
+    r.commit("main", "release");
+    r.git("main", &["tag", "-d", "gone"]);
+    r.git("main", &["tag", "-fam", "y", "moved"]);
+    for detach in [false, true] {
+        if detach {
+            r.git("main", &["checkout", "-q", "--detach"]);
+        }
+        let (two, one) = (format!("two-{detach}"), format!("one-{detach}"));
+        r.copied("main", &two);
+        assert_eq!(r.full_packs(), 1);
+        // The same commit in one step, as it is without a base.
+        let away = r.path("away");
+        fs::rename(r.cache(), &away).unwrap();
+        fs::write(r.path("git.log"), "").unwrap();
+        r.copied("main", &one);
+        assert_eq!(r.full_packs(), 1);
+        fs::remove_dir_all(r.cache()).unwrap();
+        fs::rename(&away, r.cache()).unwrap();
+        assert_eq!(r.told(&two), r.told(&one));
+        let sibling = r.git("sibling", &["rev-parse", "HEAD"]);
+        assert!(!r.told(&two).contains(sibling.trim()));
+    }
+}
+
+#[test]
+fn a_copy_cut_after_the_first_step_leaves_no_commit_and_starts_again() {
+    let r = Repo::new();
+    r.copied("main", "m0");
+    r.commit("main", "two");
+    fs::write(r.path("cut"), "").unwrap();
+    // The error ends the machine's acquire: no lane opens and no run starts.
+    assert!(r.try_copy("main", "m1").is_err());
+    let head = |args: &[&str]| {
+        Command::new("/usr/bin/git")
+            .current_dir(r.path("m1/root"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(!head(&["rev-parse", "--verify", "HEAD"]).status.success());
+    assert_eq!(head(&["for-each-ref"]).stdout, b"");
+    assert_eq!(head(&["ls-files"]).stdout, b"");
+    fs::remove_file(r.path("cut")).unwrap();
+    r.copied("main", "m1");
+    r.copied("main", "m2");
+    assert_eq!(r.told("m1"), r.told("m2"));
+    assert_eq!(r.full_packs(), 1);
+}
+
+#[test]
+fn a_cut_first_step_changes_nothing_of_a_repository_that_was_there() {
+    let r = Repo::new();
+    r.copied("main", "m0");
+    // A machine whose HEAD is not known here gets a first copy, too.
+    let there = r.path("m1/root");
+    fs::create_dir_all(&there).unwrap();
+    r.git("m1/root", &["init", "-q", "-b", "other"]);
+    r.commit("m1/root", "foreign");
+    r.git(
+        "m1/root",
+        &["commit", "-q", "--amend", "-m", "foreign again"],
+    );
+    let before = r.told("m1");
+    r.commit("main", "two");
+    fs::write(r.path("cut"), "").unwrap();
+    assert!(r.try_copy("main", "m1").is_err());
+    let cut = r.told("m1");
+    // Only the directory beside it is new. The next copy removes it.
+    assert_eq!(cut.replace("\"git.first\", ", ""), before);
+    fs::remove_file(r.path("cut")).unwrap();
+    assert_eq!(
+        r.copy("main", "m1").state(),
+        local_git_state(&r.env("main"), None).unwrap().as_ref()
+    );
+    let after = r.told("m1");
+    assert!(
+        after.contains("foreign again") && !after.contains("git.first"),
+        "{after}"
+    );
 }
 
 #[test]

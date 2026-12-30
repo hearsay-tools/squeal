@@ -18,7 +18,7 @@ const STALE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// What brings a machine from the history it was sent first to the local one.
 pub struct Since {
-    /// The refs to set with the first bundle.
+    /// What the second bundle builds on. The machine never shows these refs.
     pub refs: String,
     /// None: only the refs differ.
     pub bundle: Option<PathBuf>,
@@ -68,9 +68,8 @@ fn cached(
         fs::remove_file(full)?;
     }
 }
-/// The base's refs that are also names here, and what the machine then
-/// lacks. A tag that is gone here must not stand in the way of a new name
-/// there. An error means that the base is not usable.
+/// The base's HEAD and its tags that are also names here, and what the machine
+/// then lacks. An error means that the base is not usable.
 fn since(cache: &Cache<'_>, base: &GitState, full: &Path) -> MachineResult<Since> {
     let names = tags(&cache.local.refs).map(|t| t.1).collect::<HashSet<_>>();
     let kept = tags(&base.refs).filter(|(_, name)| names.contains(name));

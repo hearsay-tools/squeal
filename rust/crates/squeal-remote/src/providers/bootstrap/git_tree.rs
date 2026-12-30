@@ -86,6 +86,7 @@ pub enum Sent {
 }
 struct Payload {
     script: &'static str,
+    arg: &'static str,
     header: String,
     file: Option<PathBuf>,
     what: &'static str,
@@ -98,7 +99,10 @@ fn send(
     payload: Payload,
 ) -> MachineResult<Sent> {
     check(opts.cancelled)?;
-    let cmd = script_command(&format!("{}{}", payload.script, scripts::STATE), &[tree]);
+    let cmd = script_command(
+        &format!("{}{}", payload.script, scripts::STATE),
+        &[tree, payload.arg],
+    );
     let file: Box<dyn Read> = match payload.file {
         Some(path) => Box::new(File::open(path)?),
         None => Box::new(std::io::empty()),
@@ -140,15 +144,17 @@ pub fn send_git(
 ) -> MachineResult<Sent> {
     let ms = opts.deadlines.bundle_ms;
     let cancel = opts.cancelled;
-    let sync = |refs: &str, file| {
+    let step = |script, arg, refs: &str, file| {
         let payload = Payload {
-            script: scripts::SYNC,
+            script,
+            arg,
             header: format!("{refs}\n.\n"),
             file,
             what: "unpack the git bundle",
         };
         send(env, target, tree, opts, payload)
     };
+    let sync = |file| step(scripts::SYNC, "", &local.refs, file);
     if let Some(base) = base {
         let path = opts.dir.join("since.bundle");
         // A branch or tag change alone can yield an empty bundle. Send refs
@@ -157,7 +163,7 @@ pub fn send_git(
         let file = create_git_bundle(env, &path, &args, ms, cancel)
             .ok()
             .map(|_| path);
-        return sync(&local.refs, file);
+        return sync(file);
     }
     let failed = |e| match check(cancel) {
         Err(stopped) => stopped,
@@ -165,17 +171,20 @@ pub fn send_git(
     };
     let copy = first_copy(env, local, opts.dir, ms, cancel).map_err(failed)?;
     let Some(since) = copy.since else {
-        return sync(&local.refs, Some(copy.full));
+        return sync(Some(copy.full));
     };
-    // An earlier commit's history under its own refs, then this one like any
-    // later sync: a connection lost in between leaves a repository to go on from.
-    if matches!(sync(&since.refs, Some(copy.full))?, Sent::State(_))
-        && let sent @ Sent::State(_) = sync(&local.refs, since.bundle)?
+    // The objects of an earlier commit's history, which no ref there names, then
+    // the local HEAD. A connection lost in between leaves HEAD and refs as they
+    // were, in a new repository none, and the next copy starts again.
+    if matches!(
+        step(scripts::FIRST, "", &since.refs, Some(copy.full))?,
+        Sent::State(_)
+    ) && let sent @ Sent::State(_) = step(scripts::SYNC, "first", &local.refs, since.bundle)?
     {
         return Ok(sent);
     }
     let full = shared_full_bundle(env, local, opts.dir, ms, cancel).map_err(failed)?;
-    sync(&local.refs, Some(full))
+    sync(Some(full))
 }
 pub fn send_index(
     env: &WorktreeEnv,
@@ -191,6 +200,7 @@ pub fn send_index(
         opts,
         Payload {
             script: scripts::INDEX_SCRIPT,
+            arg: "",
             header: format!("{}.\n{}.\n", staged.lines, staged.intent),
             file: staged.pack,
             what: "set the git index",
