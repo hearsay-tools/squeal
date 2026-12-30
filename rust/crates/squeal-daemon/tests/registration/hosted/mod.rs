@@ -10,6 +10,7 @@ mod groups;
 #[path = "joined.rs"]
 mod joined;
 mod share;
+mod share_edit;
 mod share_owed;
 #[path = "startup.rs"]
 mod startup;
