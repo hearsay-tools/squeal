@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.kind == 'suite' && '["ubuntu-24.04","macos-26"]' || '["ubuntu-24.04"]') }}
-        seed: ${{ fromJSON(inputs.kind == 'cost' && '[1,2,3]' || inputs.kind == 'series' && '[1,3,5,7]' || '[1]') }}
+        seed: ${{ fromJSON((inputs.kind == 'cost' || inputs.kind == 'pairedcost') && '[1,2,3]' || inputs.kind == 'series' && '[1,3,5,7]' || '[1]') }}
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -115,6 +115,28 @@ jobs:
           cd rust
           mkdir -p "$RUNNER_TEMP/probe-results"
           REVIEW_COST='${{ inputs.variant }}' cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine independent_three_tree_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/probe-results/cost.log"
+      - name: Paired cost on the same runner
+        if: inputs.kind == 'pairedcost'
+        run: |
+          review_source=$PWD
+          git worktree add "$RUNNER_TEMP/cost-base" 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/cost-base/node_modules"
+          (cd "$RUNNER_TEMP/cost-base" && pnpm run build)
+          mkdir -p "$RUNNER_TEMP/probe-results"
+          measure() {
+            tree=$1
+            label=$2
+            cp "$RUNNER_TEMP/probe/cost.rs" "$tree/rust/crates/squeal-daemon/tests/independent_cost.rs"
+            echo 'mod independent_cost;' >> "$tree/rust/crates/squeal-daemon/tests/store_and_engine.rs"
+            (cd "$tree/rust" && REVIEW_COST='${{ inputs.variant }}' cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine independent_three_tree_cost -- --ignored --nocapture --test-threads=1) 2>&1 | tee "$RUNNER_TEMP/probe-results/cost-$label.log"
+          }
+          if [ '${{ matrix.seed }}' = 2 ]; then
+            measure "$review_source" head
+            measure "$RUNNER_TEMP/cost-base" base
+          else
+            measure "$RUNNER_TEMP/cost-base" base
+            measure "$review_source" head
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
