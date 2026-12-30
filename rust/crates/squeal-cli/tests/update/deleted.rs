@@ -285,6 +285,9 @@ fn stable_switch(installer: bool) {
     };
     let report = check();
     let old = [&linked[0], &linked[1], &gone].map(|repo| pid(&report, &repo.root));
+    // Paused, it outlasts the time that the installer waits. macOS does not
+    // show that its lock is unlinked, so there it only has to end in time.
+    let paused = (installer && cfg!(target_os = "linux")).then(|| Stuck::new(old[2]));
     delete(&linked[0].root);
     ok(kept
         .cmd("git")
@@ -302,14 +305,13 @@ fn stable_switch(installer: bool) {
     let out = out.unwrap();
     let (stdout, stderr) = text(&out);
     assert!(out.status.success(), "{installer}: {stdout}{stderr}");
-    for (repo, pid) in [&linked[0], &linked[1], &gone].into_iter().zip(old) {
-        let line = format!("PID {pid}: {}", repo.root.display());
+    drop(paused);
+    for pid in old {
         if installer {
             ends(pid);
-            continue;
         }
-        assert!(stdout.contains(&line), "{line}: {stdout}{stderr}");
-        assert!(!runs(pid), "{line} still runs: {stdout}");
+        // One that ended by itself before the switch looked is not in its list.
+        assert!(!runs(pid), "PID {pid} still runs: {stdout}");
     }
     assert!(home.join("native/current").is_symlink());
     assert!(!check().contains("PID"));
