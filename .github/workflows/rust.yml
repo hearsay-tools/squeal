@@ -43,7 +43,8 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "$TARGET"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -113,6 +114,15 @@ jobs:
           assets=(--archive "bundles/squeal-$PLATFORM.tar.gz" --descriptor "bundles/squeal-$PLATFORM.sha256.json")
           pack --verify "${assets[@]}"
           pack --extract "$RUNNER_TEMP/unpacked" "${assets[@]}"
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
       - name: Stage private release and CLI tools
         run: |
           git rev-parse HEAD:plugins/codex HEAD:plugins/codex/seed
@@ -127,7 +137,7 @@ jobs:
       - name: Private loopback hub
         run: |
           failed=0
-          for route in fresh update refresh plugin; do
+          for route in fresh update refresh plugin offline reinstall busy; do
             echo "::group::$route"
             bash scripts/stable-probe.sh "$route" || { echo "::error::failed $route"; failed=1; }
             echo '::endgroup::'

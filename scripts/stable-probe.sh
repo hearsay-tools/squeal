@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 ROUTE=$1
-w=$(mktemp -d "$RUNNER_TEMP/default.XXXXXX"); src=$PWD
+w=$(mktemp -d "$RUNNER_TEMP/default.XXXXXX"); src=$PWD; w=$(cd "$w" && pwd -P)
 export HOME=$w/home CODEX_HOME=$w/home/.codex DISABLE_AUTOUPDATER=1 TMPDIR=$w/tmp
 mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool" "$TMPDIR"
 ln -s "$src/bundles" "$w/latest"
@@ -14,7 +14,17 @@ echo 'import test from "node:test"; test("flip",()=>{});' >a.test.mjs
 git add .; git commit -qm fixture
 for r in tool hub; do git -C "$w/$r" init -q; ln -s "$w/$r/.git" "$w/srv/$r.git"; done
 node "$src/docs/specifications/001-core-loop/research/probes/release-hub/git-http.mjs" "$w/srv" 8765 >"$w/http.log" 2>&1 & srv=$!
-trap 'set +e; test ! -x "$HOME/.local/bin/squeal" || squeal stop; kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$w"' EXIT
+python3 -u - "$w/latest" <<'PYHTTP' >"$w/asset.log" 2>&1 & assets=$!
+import os,sys,time,http.server
+os.chdir(sys.argv[1])
+class Handler(http.server.SimpleHTTPRequestHandler):
+ def copyfile(self, source, outputfile):
+  while data:=source.read(62500):
+   time.sleep(.01)
+   outputfile.write(data)
+http.server.ThreadingHTTPServer(('127.0.0.1',8766),Handler).serve_forever()
+PYHTTP
+trap 'set +e; cat "$w/asset.log"; kill "$assets"; test ! -x "$HOME/.local/bin/squeal" || squeal stop; kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$w"' EXIT
 export SQUEAL_MARKETPLACE=http://127.0.0.1:8765/hub.git
 pin() {
   local root=$1 v=$2
@@ -64,18 +74,18 @@ hook() {
 clock() { node -p Date.now'()'; }
 check_version() { local actual; actual=$(squeal --version); echo "VERSION $actual EXPECT $1"; [[ $actual == "$1" ]]; }
 owner() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-1}" <<'PY'
 import os,sys,subprocess,pathlib
 root=os.path.realpath('.git/squeal');found=[]
 for row in subprocess.check_output(['ps','-axww','-o','pid=,command='],text=True).splitlines():
-    if (' daemon ' not in row and ' daemon-' not in row) or os.getcwd() not in row:continue
+    if (' daemon ' not in row and ' --serve-live' not in row) or os.getcwd() not in row:continue
     pid,cmd=row.strip().split(None,1)
     print('PROC',pid,cmd[:260])
     files=subprocess.run(['lsof','-nP','-p',pid,'-Fn'],capture_output=True,text=True).stdout.splitlines()
     locks=[line for line in files if line.startswith('n'+root+'/locks/') or line=='n'+root+'/daemon-lifetime.lock']
     print('LOCKS',locks)
     if locks:found.append((pid,cmd,locks))
-assert len(found)==1,found
+assert len(found)==int(sys.argv[2]),found
 pid,cmd,locks=found[0]
 assert any(l.endswith('daemon-lifetime.lock') for l in locks)==(sys.argv[1]!='0.1.812'),found
 if os.path.exists('/proc/'+pid+'/exe'):
@@ -83,8 +93,15 @@ if os.path.exists('/proc/'+pid+'/exe'):
     assert ('/versions/'+sys.argv[1]+'/bin/squeal' in exe if sys.argv[1]!='0.1.812' else exe.endswith('/node'))
 PY
 }
-users='claude codex'
-if [[ $ROUTE = update || $ROUTE = refresh ]]; then
+history() {
+  python3 - <<'PYDB'
+import sqlite3
+conn=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True)
+print(conn.execute('select id from runs where ended_at is not null order by started_at limit 1').fetchone()[0])
+PYDB
+}
+users='claude codex' 
+if [[ $ROUTE = update || $ROUTE = refresh || $ROUTE = reinstall || $ROUTE = busy ]]; then
   pin "$src/stable" 0.1.812
   sh "$src/stable/install.sh"
   check_version 0.1.812
@@ -92,15 +109,36 @@ if [[ $ROUTE = update || $ROUTE = refresh ]]; then
   squeal start
   squeal status --wait 15000 a.test.mjs
   owner 0.1.812
+  first=$(history); echo "FIRST TS RUN $first"
+  if [[ $ROUTE = busy ]]; then
+    for tree in b c; do git worktree add -q "$w/$tree"; (cd "$w/$tree" && squeal start && squeal status --wait 15000 a.test.mjs); done
+    for tree in project b c; do
+      (cd "$w/$tree" && hook claude SessionStart "active-$tree" && cat >a.test.mjs <<EOF
+import test from "node:test"; import fs from "node:fs";
+test('hold', async ()=>{fs.writeFileSync('$w/$tree.begin',''); await new Promise(resolve=>setTimeout(resolve,9000)); fs.writeFileSync('$w/$tree.done','');});
+EOF
+      )
+    done
+    for i in {1..120}; do [[ -f $w/project.begin && -f $w/b.begin && -f $w/c.begin ]] && break; sleep .1; done
+    ls "$w"/*.begin
+    owner 0.1.812 3
+  fi
 fi
 pin "$src" 0.2.0
-export SQUEAL_INSTALL_SH=file://$w/latest/install.sh SQUEAL_RELEASE_SOURCE=$w/latest MIRROR=$w NODE_OPTIONS=--require=$w/local.cjs
+export SQUEAL_INSTALL_SH=file://$w/latest/install.sh SQUEAL_RELEASE_SOURCE=http://127.0.0.1:8766 MIRROR=$w NODE_OPTIONS=--require=$w/local.cjs
 case $ROUTE in
-  fresh) curl -fsSL "$SQUEAL_INSTALL_SH" | sh;;
+  fresh|reinstall|busy) curl -fsSL "$SQUEAL_INSTALL_SH" | sh;;
   update) squeal update;;
   refresh) claude plugin marketplace update hearsay; claude plugin update squeal@hearsay; codex plugin marketplace upgrade hearsay;;
-  plugin) claude plugin marketplace add "$SQUEAL_MARKETPLACE"; claude plugin install squeal@hearsay; users=claude;;
+  plugin|offline) claude plugin marketplace add "$SQUEAL_MARKETPLACE"; claude plugin install squeal@hearsay; users=claude;;
 esac
+if [[ $ROUTE = busy ]]; then
+  for tree in project b c; do test -f "$w/$tree.done"; git -C "$w/$tree" restore a.test.mjs; (cd "$w/$tree" && hook claude UserPromptSubmit "active-$tree"); done
+fi
+if [[ $ROUTE = offline ]]; then
+  before=$(clock); SQUEAL_RELEASE_SOURCE="$w/missing" hook claude SessionStart failed | tee "$w/offline"; elapsed=$(( $(clock) - before )); echo "OFFLINE $elapsed ms"; test "$elapsed" -lt 1800
+  grep -i 'not watching tests' "$w/offline"; sleep 1; test ! -x "$HOME/.local/bin/squeal"
+fi
 begin=$(clock)
 for h in $users; do
   before=$(clock); hook "$h" SessionStart "after-$h"; elapsed=$(( $(clock) - before )); echo "HOOK $elapsed ms"; test "$elapsed" -lt 1800
@@ -109,10 +147,14 @@ for h in $users; do
     if [[ ! -x $HOME/.local/share/squeal/native/current/bin/squeal ]]; then echo 'did not bootstrap'; sh "$src/install.sh" --bootstrap --version 0.2.0; exit 1; fi
   fi
 done
-sleep 1
+for i in {1..50}; do test ! -e .git/squeal/daemon-lifetime.lock || break; sleep .1; done
+echo "FIRST LOCK FILE $(( $(clock) - begin )) ms"
+sleep .3
 check_version 0.2.0
 squeal ps --repo
 owner 0.2.0
+if owner 0.1.812 >/dev/null 2>&1; then echo 'control accepted old owner'; exit 1; fi
+if [[ -n ${first:-} ]]; then echo "FIRST RETAINED RUN $(history)"; test "$first" = "$(history)"; fi
 echo "FIRST OWNER $(( $(clock) - begin )) ms"
 for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
 squeal status --wait 15000 a.test.mjs
@@ -125,6 +167,11 @@ for phase in fail pass; do
   owner 0.2.0
 done
 for h in $users; do
-  test "$(grep -c 'FAIL ' "$w/$h-fail")" = 1
-  test "$(grep -c 'PASS ' "$w/$h-pass")" = 1
+  test "$(grep -c 'FAIL  ' "$w/$h-fail")" = 1
+  test "$(grep -c 'PASS  ' "$w/$h-pass")" = 1
 done
+
+if [[ $ROUTE = fresh ]]; then
+  export GITHUB_ENV=$w/github-env; sh "$src/ci/setup.sh"; source "$GITHUB_ENV"; export SQUEAL_CI_NATIVE; test "$("$src/ci/bin/squeal" --version)" = 0.2.0
+  test -x "$SQUEAL_CI_NATIVE"; test -f "$SQUEAL_NODE_TEST_REPORTER"; "$src/ci/bin/squeal" ci record --out "$w/parts" -- node --test a.test.mjs; ls "$w/parts"
+fi
