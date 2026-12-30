@@ -1,11 +1,11 @@
 // 032-1236: the 0.1 daemon of a deleted worktree lets go of its lock and then
 // ends. install.sh, looking in between, waits for it and lists again.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { fixture, node, VERSION } from "./install-loaded-fixture.js";
+import { ARGS, fixture, node, script, VERSION } from "./install-loaded-fixture.js";
 
 // Holds the daemon's lock until it is told, then lives on without it.
 const DAEMON = `import { closeSync, existsSync, openSync, writeFileSync } from "node:fs";
@@ -50,7 +50,19 @@ async function beside(linger: number) {
     },
   });
   const before = f.state();
-  return { f, before, daemon, out: f.install() };
+  // Not in step: only a running event loop reaps the daemon, and macOS counts
+  // a process that nobody reaped as alive.
+  const child = spawn("sh", [script, ...ARGS], {
+    env: f.env,
+    cwd: f.home,
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (text) => {
+    stderr += text;
+  });
+  const status = await new Promise((done) => child.once("close", done));
+  return { f, before, daemon, out: { status, stderr } };
 }
 
 it("waits for a daemon that is ending, lists again and switches", { timeout: 60000 }, async () => {
