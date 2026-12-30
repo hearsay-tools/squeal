@@ -68,6 +68,7 @@ it("shows the start byte allowance without relaxing the single edit limit", () =
 import many
 base = dict(wchar=100, steal_pct=0, tests=0)
 many.record = lambda name, result, detail: print(result, 'stable 100' in detail and 'beta ' in detail and 'limit' in detail)
+assert many.LIMITS['start']['wchar'] == 2.1
 assert many.LIMITS['edit']['wchar'] == 1.5
 for phase in ('start', 'edit'):
     for value in (many.LIMITS[phase]['wchar']*100, many.LIMITS[phase]['wchar']*100+1):

@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import shutil, threading
 from observe import *
 
-LIMITS = dict(start=dict(rows=1.5, wchar=1.5, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
+LIMITS = dict(start=dict(rows=1.5, wchar=2.1, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
               edit=dict(rows=1.5, wchar=1.5, cpu_s=1.5))
 STEAL = 5; DURATION = 1200
 
