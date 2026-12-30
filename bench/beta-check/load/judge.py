@@ -39,25 +39,25 @@ def damage(r):
     names = [s.get('name') for s in r.get('steps', [])]
     if names != list(STEPS):
         return [f"steps {names} instead of {list(STEPS)}"]
-    out = []
-    for s in r['steps']:
-        lost = [k for k in FIELDS if k not in s]
-        if s.get('skipped') or lost:
-            out.append(f"{s['name']}: did not run" if s.get('skipped') else f"{s['name']}: no {', '.join(lost)}")
-            continue
-        if s['unseen']:
-            out.append(f"{s['name']}: {s['unseen']} parts of a log were not read")
-        if s['name'] in STORED and not (s['rows'] and s['log_bytes'] and s['daemon_wrote']):
-            out.append(f"{s['name']}: nothing was written to the stores")
-        if s['name'] in ('start', 'lint') and not commands(s)[LINTER]:
-            out.append(f"{s['name']}: the linter never started")
-        if s['name'] == 'start' and not s['cpu'].get('daemon'):
-            out.append('start: no daemon was seen')
-        if s['name'] in ('start', 'edit', 'break') and not s['cpu'].get('remote'):
-            out.append(f"{s['name']}: no test ran on the other machine")
-        if s['name'] in ('break', 'repair') and not (s['told'] or s['missing']):
-            out.append(f"{s['name']}: nobody listened for the message")
-    return out
+    return [f"{s['name']}: {x}" for s in r['steps'] for x in idle(s)]
+
+
+def idle(s):
+    """What a step lacks that every version has in it."""
+    if s.get('skipped'):
+        return ['did not run']
+    lost = [k for k in FIELDS if k not in s]
+    if lost:
+        return [f"no {', '.join(lost)}"]
+    name, stored = s['name'], s['rows'] and s['log_bytes'] and s['daemon_wrote']
+    checks = {
+        f"{s['unseen']} parts of a log were not read": s['unseen'],
+        'nothing was written to the stores': name in STORED and not stored,
+        'the linter never started': name in ('start', 'lint') and not commands(s)[LINTER],
+        'no daemon was seen': name == 'start' and not s['cpu'].get('daemon'),
+        'no test ran on the other machine': name in ('start', 'edit', 'break') and not s['cpu'].get('remote'),
+        'nobody listened for the message': name in ('break', 'repair') and not (s['told'] or s['missing'])}
+    return [what for what, wrong in checks.items() if wrong]
 
 
 def sound(results, runs):

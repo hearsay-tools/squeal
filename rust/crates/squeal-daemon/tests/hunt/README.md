@@ -27,7 +27,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `steps`: how many steps for each seed. The first ones take each kind of step once.
 - `only`: kinds of steps, with commas, to stay near one change: `folder,shadow,restart`.
 - `shadow`: `true` also takes the step `shadow`, see the end of this page.
-- `faults`: `true` also builds three known faults, and each has to be found. Do this once when you
+- `faults`: `true` also builds four known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -55,13 +55,14 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are three:
+the list in `.github/workflows/random-hunt.yml`. There are four:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
 | `readers` | an edit takes no key from the tests that import the file | `OLD KEY` |
 | `epoch` | a write of this process does not end what it keeps of the store | `OLD NEWS` |
 | `shadow` | a new name in a listed folder takes the key of the lister only (`3481f46177`) | `OLD KEY` |
+| `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
 
 If a patch no longer applies, make it again from the code of today.
 
@@ -71,9 +72,12 @@ A new name in an ignored folder that an import takes before its present one (`vx
 `vx.js`) gives a wrong pass, in stable too: the key is taken away at once, and comes back with the next
 listing until the daemon starts again. The repair waits until after stable, so the hunt leaves out the
 step `shadow`. With `-f shadow=true`, or `only=shadow`, it takes the step, counts that fault
-(`ROW 032-1208 seen`) and goes on; a key that stays directly after the step is still found. Turn it on
-for a change to what a new name in a listed folder does. The repair of the row takes out `KNOWN` and
-`SHADOW` in `mod.rs`.
+(`ROW 032-1208 seen`) and goes on. It excuses one test only, only in a worktree where the step came
+since its daemon started, and only when the key is exactly what a second cold engine makes from the
+same disk with the folder as it was before the step. (A run under such a key saves a result that
+stays wrong; the hunt remembers those keys.) All else is found as always, also a key that stays
+directly after the step. Turn it on for a change to what a new name in a listed folder does. The
+repair of the row takes out `known.rs`.
 
 ## What it does not cover
 

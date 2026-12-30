@@ -11,6 +11,7 @@ use crate::{
     test_news,
     writer::{self, Completion, Job, Priority},
 };
+use known::{Known, SHADOW};
 use life::Life;
 use rusqlite::Transaction;
 use squeal_hooks::{
@@ -30,19 +31,10 @@ use std::{
 use steps::{STEPS, Step};
 
 mod extra;
+mod known;
 mod life;
 mod steps;
 mod world;
-
-/// This step meets row 032-1208, which waits until after stable. It is left out
-/// unless `HUNT_SHADOW=1` or `HUNT_ONLY` asks for it.
-const SHADOW: &str = "shadow";
-
-/// Row 032-1208, in stable too: after `vx.mjs` came to an ignored folder, the
-/// next listing gives this test its old key back, until the daemon starts
-/// again. Directly after the step the hunt still wants the key gone. Repaired?
-/// Then take this out, and `SHADOW`.
-const KNOWN: &str = "name.test.mjs";
 
 type Keys = BTreeMap<String, String>;
 type Observed = Vec<(String, String)>;
@@ -69,6 +61,7 @@ pub struct Hunt {
     now: &'static str,
     log: Vec<String>,
     cold: Option<Cold>,
+    known: Known,
     counts: BTreeMap<String, usize>,
 }
 
@@ -86,6 +79,7 @@ impl Hunt {
             now: "",
             log: vec![],
             cold: None,
+            known: Known::default(),
             counts: BTreeMap::new(),
             repo,
         };
@@ -185,9 +179,19 @@ impl Hunt {
         if let Some(cold) = self.cold.as_ref().filter(known) {
             return cold.keys.clone();
         }
-        let root = self.root(at);
-        let copy = Repo::init(|to| copy(&root, to));
-        for row in &observed {
+        let keys = self.make(&self.root(at), &observed);
+        self.cold = Some(Cold {
+            at,
+            step,
+            observed,
+            keys: keys.clone(),
+        });
+        keys
+    }
+
+    fn make(&mut self, root: &Path, observed: &Observed) -> Keys {
+        let copy = Repo::init(|to| copy(root, to));
+        for row in observed {
             let sql = "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)";
             copy.fault_db().execute(sql, (&row.0, &row.1)).unwrap();
         }
@@ -207,12 +211,6 @@ impl Hunt {
         life.end();
         copy.close().unwrap();
         self.count("cold engines");
-        self.cold = Some(Cold {
-            at,
-            step,
-            observed,
-            keys: keys.clone(),
-        });
         keys
     }
 
@@ -246,15 +244,20 @@ impl Hunt {
             return self.count("checks before the first look");
         }
         let (cold, truth) = (self.cold(at), world::truth(&self.root(at)));
-        let mut wrong = false;
+        let (mut expected, mut excused) = (truth.clone(), 0);
         for (file, pass) in &says {
             let Some(key) = keys.get(file) else {
                 self.found(&format!("CURRENT WITHOUT A KEY {file}"), when)
             };
             let right = truth.get(file);
             let old = cold.get(file) != Some(key);
-            if file == KNOWN && !direct && (old || right != Some(pass)) {
-                wrong = true;
+            if (old || right != Some(pass))
+                && !direct
+                && self.is_row_1208(at, file, key, old, *pass)
+            {
+                self.count("ROW 032-1208 seen");
+                expected.insert(file.clone(), *pass);
+                excused += 1;
                 continue;
             }
             if old {
@@ -266,12 +269,10 @@ impl Hunt {
                 self.found(&what, when);
             }
         }
-        if wrong {
-            self.count("ROW 032-1208 seen");
-        } else if whole && says != truth {
-            self.found(&format!("NO ANSWER: {says:?} of {truth:?}"), when);
+        if whole && says != expected {
+            self.found(&format!("NO ANSWER: {says:?} of {expected:?}"), when);
         }
-        *self.counts.entry("results compared".into()).or_default() += says.len();
+        *self.counts.entry("results compared".into()).or_default() += says.len() - excused;
     }
 
     fn settle(&mut self, at: usize) {

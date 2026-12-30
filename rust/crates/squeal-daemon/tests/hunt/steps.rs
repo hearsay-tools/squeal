@@ -1,6 +1,6 @@
 //! What can happen to a worktree. Each step says in words what it did.
 //! Add your own in `extra.rs`.
-use super::{Hunt, life::Life, world};
+use super::{Hunt, known, life::Life, world};
 use crate::{common::git, hunt_engine::journal::Repo, random::Random};
 use squeal_ci::{endpoints::blobs_of, transfer};
 use squeal_keys::digest::sha256_hex;
@@ -27,7 +27,7 @@ pub const STEPS: &[Step] = &[
     step("edit", 6, edit),
     step("build", 3, build),
     step("folder", 4, folder),
-    step(super::SHADOW, 3, shadow),
+    step(known::SHADOW, 3, shadow),
     step("commit", 3, commit),
     step("checkout", 2, checkout),
     step("new-file", 2, new_file),
@@ -83,8 +83,8 @@ fn folder(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 
 /// The same folder, a name that an import takes before the one it has now.
 fn shadow(h: &mut Hunt, at: usize, _: &mut Random) -> String {
-    let path = format!("{}/vx.mjs", world::LISTED);
-    let did = toggle(&h.root(at), &path, "export default 1;\n");
+    let did = known::toggle(&h.root(at));
+    h.known.shadowed.insert(at);
     format!("{did} vx.mjs beside vx.js")
 }
 
@@ -149,6 +149,7 @@ fn withdrawal(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 fn restart(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let (killed, name) = (r.below(2) == 0, format!("life{}", h.fresh()));
     h.trees[at].restart(&h.repo, &name, killed);
+    h.known.shadowed.remove(&at);
     format!("killed {killed}")
 }
 
