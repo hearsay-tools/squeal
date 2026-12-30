@@ -6,25 +6,54 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   GH_TOKEN: ${{ github.token }}
 jobs:
-  together:
+  both:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      CARGO_INCREMENTAL: '0'
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+        - pair: 1
+          order: base d3
+        - pair: 2
+          order: d3 base
+        - pair: 3
+          order: base d3
     steps:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
-        ref: 8b1d229fa9467d4a6159a4edf7286b6ec3782fef
-    - run: rustup toolchain install && cargo fmt --check
-    - run: cargo clippy --locked -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      if: success() || failure()
-    - run: cargo test --locked --no-fail-fast -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness
-      if: success() || failure()
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: pkg-*
+        path: in
+        run-id: '52831623647'
+        github-token: ${{ github.token }}
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: pkg-*
+        path: in
+        run-id: '52830280510'
+        github-token: ${{ github.token }}
+    - uses: actions/download-artifact@v4
+      with:
+        name: made
+        path: in
+        run-id: '52820463356'
+        github-token: ${{ github.token }}
+    - name: Measure
+      run: "set -euo pipefail\ngrep -m1 'model name' /proc/cpuinfo; nproc; free -m\nfor label in ${{ matrix.order }}; do\n  echo \"VARIANT $label\"\n  rm -rf /home/runner/p; zstd -dc in/made.tar.zst | tar xf - -C /home/runner\n  mkdir \"$RUNNER_TEMP/$label\"; tar xzf \"in/pkg-$label/squeal-linux-x64.tar.gz\" -C \"$RUNNER_TEMP/$label\"\n  python3 -uB .github/memory1247/run.py measure made \"$RUNNER_TEMP/$label\" release \"$RUNNER_TEMP/out/$label\"\n  \"$RUNNER_TEMP/$label/bin/squeal\" ps || true\n  pkill -f -- --serve-live || true\n  sleep 5\ndone\n"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: out-both-${{ matrix.pair }}
+        path: ${{ runner.temp }}/out
+        retention-days: 14
 'on':
   push:
     branches:
-    - probe/memory-1247-c
+    - probe/memory-1247-d
