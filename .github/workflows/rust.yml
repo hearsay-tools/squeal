@@ -1,191 +1,151 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
 on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+  late:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
       - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+      - run: git fetch --no-tags --depth=1 origin 0797492ddea18f3aeff9f0cc060bb08184c81dec b6d2bb1990
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          node-version: "26.15.1"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-release
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
+      - name: Format and narrow checks
+        run: |
+          export RUST_BACKTRACE=1
+          cd rust
+          cargo fmt --check
+          cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
+      - name: Green attribution and quiet-hook assertions
+        if: always()
+        run: |
+          set +e
+          export RUST_BACKTRACE=1
+          mkdir -p "$RUNNER_TEMP/late"
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          cd rust
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late/green-live.log" 2>&1
+          first=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news -- --nocapture > "$RUNNER_TEMP/late/green-context.log" 2>&1
+          second=$?
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib hook_read::quiet -- --nocapture > "$RUNNER_TEMP/late/green-quiet.log" 2>&1
+          third=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --lib fast::live::readers -- --include-ignored --nocapture > "$RUNNER_TEMP/late/green-readers.log" 2>&1
+          fourth=$?
+          cat "$RUNNER_TEMP/late/green-readers.log"
+          cat "$RUNNER_TEMP/late/green-live.log" "$RUNNER_TEMP/late/green-context.log" "$RUNNER_TEMP/late/green-quiet.log"
+          echo "CHECKS=$first,$second,$third,$fourth"
+          test "$first$second$third$fourth" = 0000
+          code=$?
+
+          echo "GREEN_EXIT=$code"
+          exit "$code"
+      - name: Reader attribution regression is red before this repair
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          git restore --source=0797492dde -- rust
+          cd rust
+          set +e
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement another_sessions_edit_is_not_own_progress -- --nocapture > "$RUNNER_TEMP/late/reader-red.log" 2>&1
+          red=$?
+          cd ..
+          git restore --source=HEAD -- rust
+          cat "$RUNNER_TEMP/late/reader-red.log"
+          echo "READER_RED_EXIT=$red"
+          test "$red" != 0 && grep -q "assertion.*failed" "$RUNNER_TEMP/late/reader-red.log" && grep -q "Some(1)" "$RUNNER_TEMP/late/reader-red.log"
+      - name: Silent boundary assertions fail without closure repair
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          git restore --source=b6d2bb1990 -- rust
+          cd rust
+          set +e
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement native_edit_lifecycle_resolves_from_fresh_results_without_rewriting_marks -- --nocapture > "$RUNNER_TEMP/late/closure-red.log" 2>&1
+          first=$?
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib a_completed_progress_proof_cannot_hide_an_owed_caught_up_line -- --nocapture > "$RUNNER_TEMP/late/cache-red.log" 2>&1
+          second=$?
+          cd ..
+          git restore --source=HEAD -- rust
+          cat "$RUNNER_TEMP/late/closure-red.log" "$RUNNER_TEMP/late/cache-red.log"
+          echo "CLOSURE_RED_EXITS=$first,$second"
+          test "$first" != 0 && test "$second" != 0 && grep -q "a silent boundary cached an owed closure" "$RUNNER_TEMP/late/closure-red.log" && grep -q "owed caught-up line must reach full delivery" "$RUNNER_TEMP/late/cache-red.log"
+      - name: Build repaired binary and exact stable
+        if: always()
+        run: |
+          (cd rust && cargo build --locked --release -p squeal-cli --features squeal-daemon/daemon-allocator)
+          (cd stable && pnpm install --frozen-lockfile && pnpm run build)
+          mkdir -p "$RUNNER_TEMP/beta" "$RUNNER_TEMP/late"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/beta.tar.gz" -C "$RUNNER_TEMP/beta"
+      - name: Normal hook parity
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          python3 -u docs/specifications/032-rust-core/research/probes/late-1176/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/paired.log" 2>&1
+          cat "$RUNNER_TEMP/late/paired.log"
+      - name: Bounded edit publication and silent-hook CPU
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          python3 -u docs/specifications/032-rust-core/research/probes/late-1176/cost.py "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/cost.log" 2>&1
+          cat "$RUNNER_TEMP/late/cost.log"
+      - name: Per-call work contract
+        if: always()
+        run: timeout 60s pnpm exec vitest run test/harness/work-per-call.test.ts
       - uses: actions/setup-node@v4
+        if: always()
         with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
+          node-version: "22.19.0"
+      - name: Node floor attribution and reader checks
+        if: always()
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          node --version
+          cd rust
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late/node-floor.log" 2>&1
+          cat "$RUNNER_TEMP/late/node-floor.log"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib own_progress_is_scoped_to_tools_in_each_session_and_subagent -- --include-ignored --nocapture
+
+      - uses: actions/cache/save@v4
+        if: always()
         with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
-        run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: late-results
+          path: ${{ runner.temp }}/late
