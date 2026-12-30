@@ -145,11 +145,9 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
             &[thread, proxy, changed],
         );
         assert!(
-            refused.status.success() && refused.stdout.is_empty(),
-            "{changed:?}: {refused:?}"
-        );
-        assert!(
-            String::from_utf8_lossy(&refused.stderr).contains("validation settings conflict"),
+            refused.status.success()
+                && String::from_utf8_lossy(&refused.stdout)
+                    .contains("SQUEAL · No results in this session: "),
             "{changed:?}: {refused:?}"
         );
         check_registration();

@@ -97,12 +97,16 @@ fn a_session_start_that_is_always_refused_says_so() {
             call.body.contains(r#"["preflight""#).then_some(instead)
         });
         let (text, why) = start(&r, &relay, &r.root, name);
+        let (line, status) = match instead {
+            Instead::Refuse(Refusal::Conflict) => ("in this session: ", "the daemon's results"),
+            _ => ("at this start: ", "the results now"),
+        };
         assert!(
-            text.contains("SQUEAL · No results at this start"),
+            text.contains(&format!("SQUEAL · No results {line}")),
             "{name}: {text:?} {why:?} {}",
             relay.timeline()
         );
-        assert!(text.contains("status` shows the results now"), "{text}");
+        assert!(text.contains(&format!("status` shows {status}")), "{text}");
     }
     r.stop();
     daemon.wait().unwrap();

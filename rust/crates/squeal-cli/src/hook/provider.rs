@@ -41,6 +41,7 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+const CONFLICT: Fault = Fault("hook unavailable: registration or validation settings conflict");
 /// The longest a hook looks for its daemon, whatever its own deadline.
 pub(super) const CONNECT: Duration = Duration::from_secs(2);
 /// SessionStart's reserve inside its unchanged deadline for one intent to a
@@ -68,6 +69,8 @@ pub(super) struct Client<'a> {
     /// This start met another version, a daemon that hangs or one that is
     /// full. The session was told once and need not hear it again.
     pub known: bool,
+    /// A result depends on something that is different in this session.
+    pub conflict: bool,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -292,9 +295,7 @@ impl Session {
         self.client(request.by())
             .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
             .map_err(|error| match error {
-                native::Error::Refused(socket::Refusal::Conflict) => {
-                    Fault("hook unavailable: registration or validation settings conflict")
-                }
+                native::Error::Refused(socket::Refusal::Conflict) => CONFLICT,
                 _ => MISS,
             })
     }
@@ -592,6 +593,7 @@ impl Provider for Client<'_> {
         let Event::Wait { timeout_ms } = call.event else {
             let answer = self.enter(request.clone(), layout.clone());
             self.known |= matches!(answer, Err(Fault(FULL)));
+            self.conflict = answer.as_ref().is_err_and(|why| why.0 == CONFLICT.0);
             if matches!(answer, Err(Fault(FULL)))
                 && hung::speaks(call.event)
                 && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
@@ -662,10 +664,16 @@ impl Provider for Client<'_> {
             return news;
         }
         // The daemon refused it, or did not answer, twice.
-        let line = format!(
-            "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; `{} status` shows the results now.",
-            call.command
-        );
+        let status = format!("`{} status` shows", call.command);
+        let line = if self.conflict {
+            format!(
+                "SQUEAL · No results in this session: CI, the home, the tools or a variable of `env.allowlist` differs here from what this worktree's daemon runs with, and test results depend on it. {status} the daemon's results."
+            )
+        } else {
+            format!(
+                "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; {status} the results now."
+            )
+        };
         Some(line.into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

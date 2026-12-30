@@ -218,9 +218,9 @@ fn a_variable_that_changes_results_still_counts_while_stopped() {
             &[(TAB, "2"), ("FLAVOR", "sweet"), ("CI", "true")],
         ] {
             let out = at(harness, harness, env).start();
-            assert!(out.stdout.is_empty(), "{env:?}: {out:?}");
-            let why = String::from_utf8_lossy(&out.stderr);
-            assert!(why.contains("validation settings conflict"), "{out:?}");
+            let said = String::from_utf8_lossy(&out.stdout);
+            let line = "SQUEAL · No results in this session: ";
+            assert!(said.contains(line), "{env:?}: {out:?}");
         }
         // The refusal leaves nothing behind.
         at(harness, harness, &[(TAB, "2"), ("FLAVOR", "sweet")]).hears();
