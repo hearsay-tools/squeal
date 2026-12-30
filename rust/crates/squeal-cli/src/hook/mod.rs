@@ -91,7 +91,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         preparing: false,
         known: false,
         differs: None,
-        tried: Default::default(),
+        opened: None,
         slow: None,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit

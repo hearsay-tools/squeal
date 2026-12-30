@@ -74,7 +74,8 @@ pub(super) struct Client<'a> {
     /// The name of what keeps this session out as long as the daemon has its
     /// settings, when this start is the one that says so.
     pub differs: Option<String>,
-    pub tried: Tried,
+    /// What an earlier try of this call registered.
+    pub opened: Option<Generation>,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -126,17 +127,6 @@ pub(super) fn bind(
         _ => return Err(MISS),
     };
     Ok((session.owner, bound))
-}
-
-/// What the last Open of this call left behind.
-#[derive(Default)]
-pub(super) enum Tried {
-    /// No registration by this call.
-    #[default]
-    Nothing,
-    Opened(Generation),
-    /// Its answer got lost, or a refusal that can come after the write.
-    Unsure,
 }
 
 struct Session {
@@ -348,7 +338,6 @@ impl Session {
         request: &Admission<'_>,
         origin: Origin,
         prior: OpenPrior,
-        tried: &mut Tried,
     ) -> Result<Option<(Generation, bool)>> {
         let target = self
             .engine
@@ -372,28 +361,25 @@ impl Session {
             lifecycle::open_seeded(&self.scratch, &self.settings, owner, check, hook, by)
                 .map(|(_, reply)| reply)
         });
-        let (g, kept) = match reply {
-            Ok(Ok(LifecycleReply::Opened(g))) => (g, false),
-            Ok(Ok(LifecycleReply::Kept(g))) => (g, true),
-            // Neither of the two wrote anything.
-            Ok(Err(socket::Refusal::Conflict)) => return Ok(None),
-            Ok(Err(socket::Refusal::Busy)) => return Err(Fault("registration unavailable")),
-            other => {
-                *tried = Tried::Unsure;
-                return Err(other.map_or(MISS, |_| Fault("registration unavailable")));
-            }
-        };
-        *tried = Tried::Opened(g.clone());
-        Ok(Some((g, kept)))
+        match reply.map_err(|_| MISS)? {
+            Ok(LifecycleReply::Opened(g)) => Ok(Some((g, false))),
+            Ok(LifecycleReply::Kept(g)) => Ok(Some((g, true))),
+            Err(socket::Refusal::Conflict) => Ok(None),
+            _ => Err(Fault("registration unavailable")),
+        }
     }
 
-    fn prepare(mut self, request: Admission<'_>, tried: &mut Tried) -> Result<Option<Prepared>> {
+    fn prepare(
+        mut self,
+        request: Admission<'_>,
+        opened: &mut Option<Generation>,
+    ) -> Result<Option<Prepared>> {
         let mut paired = None;
         let (eligible, prior) = match plan::plan(&self.scratch, &self.settings, &request, true)? {
             None => return Ok(None),
             Some(Plan::Open(origin, Some(prior))) => {
                 // To open again would bring a session back that has ended.
-                if let Tried::Opened(mine) = tried
+                if let Some(mine) = opened
                     && !matches!(&prior, OpenPrior::Present(now) if now.generation == *mine)
                 {
                     return Err(GONE);
@@ -413,11 +399,12 @@ impl Session {
                 if self.refused.as_ref() == Some(&prior) {
                     return Err(Fault("registration unavailable"));
                 }
-                paired = self.open(&request, origin, prior.clone(), tried)?;
+                paired = self.open(&request, origin, prior.clone())?;
                 if paired.is_none() {
                     self.refused = Some(prior);
-                    return self.prepare(request, tried);
+                    return self.prepare(request, opened);
                 }
+                *opened = paired.as_ref().map(|(g, _)| g.clone());
                 (eligible, Prior::Paired)
             }
             Some(Plan::Open(_, None)) => return Err(MISS),
@@ -479,10 +466,6 @@ impl Client<'_> {
         let start = matches!(request.call().event, Event::Start { .. });
         let end = request.by().min(Instant::now() + CONNECT);
         for _ in 0..TRIES {
-            // The session may be registered, and may have ended since.
-            if start && matches!(self.tried, Tried::Unsure) {
-                break;
-            }
             thread::sleep(AGAIN);
             let layout = self.roots.borrow_mut().lookup(at).map_err(|_| why)?;
             let Ok(Some(session)) = Session::joined(layout, &at.root, end) else {
@@ -493,7 +476,7 @@ impl Client<'_> {
             let step = match self.slow.clone() {
                 // Only the turn that it waits for.
                 Some(stamp) => handoff::admit(request, session, stamp, None).map(Some),
-                None => session.prepare(request, &mut self.tried),
+                None => session.prepare(request, &mut self.opened),
             };
             match step {
                 Err(e) if (!self.engine || start) && ![FULL, GONE.0].contains(&e.0) => why = e,
@@ -521,7 +504,7 @@ impl Client<'_> {
         if self.other.is_some() {
             return Err(MISS);
         }
-        session.prepare(request, &mut self.tried)
+        session.prepare(request, &mut self.opened)
     }
 
     fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
@@ -549,8 +532,8 @@ impl Client<'_> {
                     if why.0 == FULL || self.other.is_some() || self.known {
                         return Err(why);
                     }
-                    // Nothing was printed, so all of it starts again, unless
-                    // that could register the session twice (032-1232).
+                    // Nothing was printed, so all of it starts again. A lost
+                    // or refused step must not end a start (032-1232).
                     self.follow(again, why)
                 });
             }
@@ -567,7 +550,7 @@ impl Client<'_> {
                 }
                 let again = (!self.engine).then(|| request.clone());
                 return session
-                    .prepare(request, &mut self.tried)
+                    .prepare(request, &mut self.opened)
                     .or_else(|why| match again {
                         Some(request) if why.0 != FULL => self.follow(request, why),
                         _ => Err(why),
@@ -724,7 +707,7 @@ impl Provider for Client<'_> {
                 "SQUEAL · No results in this session: `{name}` differs here from what this worktree's daemon runs with, and test results depend on it. Run your tests yourself; {status} the daemon's results."
             )
         } else {
-            // The daemon refused it or did not answer.
+            // The daemon refused it, or did not answer, twice.
             format!(
                 "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; {status} the results now."
             )
