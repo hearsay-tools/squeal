@@ -35,6 +35,7 @@ pub(in crate::keying) fn build(
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
         // absence for a path still named by a closure. Check once per id.
+        let mut holds = source.absence_checks();
         for name in project_plan.inputs(names) {
             let p = names.text(name);
             if p == ".git" {
@@ -49,7 +50,7 @@ pub(in crate::keying) fn build(
                 ledger.hash(id) != Content::Absent
                     || lockfile(p)
                     || !checked.insert(id)
-                    || !source.holds(p)?
+                    || !holds(p)?
             };
             if !known {
                 unproved.insert(name);
@@ -61,6 +62,7 @@ pub(in crate::keying) fn build(
                 }
             }
         }
+        drop(holds);
         project_plan.withhold(ledger, names, &unproved, &boundaries)?;
         let Project {
             source: host,

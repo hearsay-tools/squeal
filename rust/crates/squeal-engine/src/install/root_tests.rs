@@ -204,7 +204,7 @@ fn one_absence_check_for_a_gone_subtree() -> io::Result<()> {
     {
         #[cfg(target_os = "linux")]
         super::root::SPLITS.set(0);
-        let holds = |name: &str| source.holds(name);
+        let mut holds = source.absence_checks();
         for n in 0..256 {
             assert!(!holds(&format!("src/.tmp/{n}/pkg/entry.ts"))?);
         }
@@ -213,6 +213,15 @@ fn one_absence_check_for_a_gone_subtree() -> io::Result<()> {
         assert!(holds("src/.tmp-next/a")?);
     }
     t.link("tree/src/.tmp", ".tmp-next");
-    assert!(source.holds("src/.tmp/a")?);
+    {
+        let mut holds = source.absence_checks();
+        assert!(!holds("src/.tmp/missing/leaf")?);
+        assert!(holds("src/.tmp/a")?);
+        // Missing behind a link cannot prove anything about its siblings.
+        t.link("tree/src/link", ".tmp-next/missing");
+        assert!(!holds("src/link/absent")?);
+        t.write("tree/src/.tmp-next/missing/file", "appeared");
+        assert!(holds("src/link/file")?);
+    }
     source.finish()
 }
