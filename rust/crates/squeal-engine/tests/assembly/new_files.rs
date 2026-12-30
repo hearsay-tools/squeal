@@ -288,6 +288,53 @@ fn every_way_to_name_a_file_sees_it_come() {
     o.e.shutdown().unwrap();
 }
 
+/// An alias can take a name that is none of a package: one of Node's modules, one
+/// with a scheme, a path. The runner tells nothing then of where it led.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_alias_for_what_is_no_package_sees_its_file_come() {
+    let cases = [
+        ("path/later", "src/own/later.mjs"),
+        ("node:util/later", "src/util/later.mjs"),
+        ("app:later", "src/app/later.mjs"),
+        (".gen/later", "src/gen/later.mjs"),
+        ("./made/later", "src/made/later.mjs"),
+        ("/top/later", "src/top/later.mjs"),
+        ("#in/later", "src/in/later.mjs"),
+    ];
+    let t = worktree("names");
+    t.write(
+        "vitest.config.mjs",
+        r"const src=import.meta.dirname+'/src';
+          export default {resolve:{alias:[{find:'~',replacement:src},
+            {find:'path',replacement:src+'/own'},{find:'node:util',replacement:src+'/util'},
+            {find:/^app:/,replacement:src+'/app/'},{find:/^\.gen\//,replacement:src+'/gen/'},
+            {find:/^\.\/made\//,replacement:src+'/made/'},
+            {find:/^\/top\//,replacement:src+'/top/'},{find:/^#in\//,replacement:src+'/in/'}]},
+            test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};",
+    );
+    for (at, (name, file)) in cases.iter().enumerate() {
+        t.write_deep(&file.replace("later", "old"), "export default 1;");
+        let code = format!("import('{name}').catch(()=>0)");
+        let test = format!("import {{it}} from 'vitest';{code};it('works',()=>{{}});");
+        t.write(&format!("u{at}.test.mjs"), &test);
+    }
+    let tests = 6 + cases.len();
+    let mut e = start(&t, true);
+    settled(&mut e, tests);
+    let (mut o, mut wrong) = (Open { t, e }, vec![]);
+    for (at, (name, file)) in cases.iter().enumerate() {
+        let (_, kept) = o.add(file, "export default 1;", tests);
+        // This one ends every walk.
+        let (_, again) = o.add(&format!("again/{at}.json"), "{}", tests);
+        if kept != again {
+            wrong.push(*name);
+        }
+    }
+    o.e.shutdown().unwrap();
+    assert!(wrong.is_empty(), "kept wrongly: {wrong:?}");
+}
+
 /// The engine heard of the test, and an edit ended the listing before the
 /// runner had said which tests there are.
 #[test]
