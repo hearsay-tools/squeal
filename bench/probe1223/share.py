@@ -3,7 +3,7 @@ share.py <remote|local> <package> <out folder> <delay>..."""
 import sys
 from pathlib import Path
 place, me, out_name, *delays = sys.argv[1:]
-text = (Path(__file__).parents[1] / 'probe1223/trace.py').read_text()
+text = Path(__file__).with_name('trace.py').read_text()
 sys.argv = ['trace.py', place + '-same', me, me, out_name]
 exec(text.split("beta, stable = Path(beta)")[0])
 cli = Path(me).resolve() / 'bin/squeal'
@@ -17,7 +17,7 @@ for t in trees: say('run --all', t.name, run(t, cli, 'run', '--all', '--wait', '
 say(classes())
 names = {r[0]: Path(r[1]).name for r in sql('select id,root from worktrees')}
 def counts():
-    return {names[r[0]]: r[1:] for r in sql("""select k.worktree_id,count(*),sum(k.key is not null),count(distinct k.key),sum(k.pending='running'),sum(k.pending='queued'),
+    return {names.get(r[0], r[0]): r[1:] for r in sql("""select k.worktree_id,count(*),sum(k.key is not null),count(distinct k.key),sum(k.pending='running'),sum(k.pending='queued'),
         sum(exists(select 1 from results r join checks d on d.id=r.check_id where r.key=k.key and d.test_path=k.path)) from test_file_keys k group by 1""")}
 for d in delays:
     d = int(d); time.sleep(8)

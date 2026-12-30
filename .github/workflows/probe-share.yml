@@ -27,4 +27,4 @@ jobs:
           git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
           tar xzf head.tar.gz -C /home/runner/pkg
           P=/home/runner/pkg; if [ "$CODE" = stable ]; then P=/home/runner/stable; fi
-          FILES=160 TREES=3 python3 -uB bench/probe1230/share.py "$PLACE" "$P" "$RUNNER_TEMP/out" $DELAYS
+          FILES=160 TREES=3 python3 -uB bench/probe1223/share.py "$PLACE" "$P" "$RUNNER_TEMP/out" $DELAYS
