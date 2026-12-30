@@ -6,6 +6,7 @@ use super::{Cursor, get, key, put};
 use rusqlite::{Result, Transaction};
 use squeal_json::{Value, object, parse, to_string};
 use squeal_keys::js_number::string_to_number;
+use std::collections::BTreeSet;
 
 /// The runner part of `cursor`'s revision is applied. Call only in the inventory
 /// transaction, after `replace_exact` checked `cursor` against the durable ledger, so
@@ -45,9 +46,33 @@ pub(crate) fn asks(revision: i64, projects: &[&str]) -> Option<String> {
 }
 
 /// One row, which the listing need not take away: it counts until `refined` is
-/// at its revision, also for a later daemon.
+/// at its revision, also for a later daemon. What an earlier revision asked for
+/// and did not get yet is asked again.
 pub(crate) fn asked(tx: &Transaction<'_>, id: &str, asks: &str) -> Result<()> {
-    put(tx, &key(id, ASKED), asks)
+    let names = |row: &Value| {
+        let names = row["projects"].as_array().into_iter().flatten();
+        names
+            .filter_map(|p| p.as_str().map(str::to_owned))
+            .collect::<BTreeSet<_>>()
+    };
+    let Some((before, row)) = waiting(tx, id)?.zip(parse(asks).ok()) else {
+        return put(tx, &key(id, ASKED), asks);
+    };
+    let all: Vec<_> = names(&before).union(&names(&row)).cloned().collect();
+    let all: Vec<_> = all.iter().map(String::as_str).collect();
+    let revision = row["revision"].as_i64().unwrap_or(i64::MAX);
+    put(tx, &key(id, ASKED), &self::asks(revision, &all).unwrap())
+}
+
+/// What `asked` left, while no whole listing has answered it.
+fn waiting(tx: &Transaction<'_>, id: &str) -> Result<Option<Value>> {
+    let asks = get(tx, &key(id, ASKED))?.and_then(|row| parse(&row).ok());
+    let refined = read(get(tx, &format!("refined.{id}"))?.as_deref());
+    #[allow(clippy::cast_precision_loss)] // As in `write`.
+    Ok(asks.filter(|row| {
+        let revision = row["revision"].as_i64();
+        revision.is_some_and(|n| refined.is_none_or(|refined| refined < n as f64))
+    }))
 }
 
 /// Whether a project's key of some revision still waits for that listing. One
@@ -56,13 +81,7 @@ pub(crate) fn unconfirmed(
     tx: &Transaction<'_>,
     id: &str,
 ) -> Result<impl Fn(&str, i64) -> bool + use<>> {
-    let asks = get(tx, &key(id, ASKED))?.and_then(|row| parse(&row).ok());
-    let refined = read(get(tx, &format!("refined.{id}"))?.as_deref());
-    #[allow(clippy::cast_precision_loss)] // As in `write`.
-    let asks = asks.filter(|row| {
-        let revision = row["revision"].as_i64();
-        revision.is_some_and(|n| refined.is_none_or(|refined| refined < n as f64))
-    });
+    let asks = waiting(tx, id)?;
     Ok(move |project: &str, revision: i64| {
         asks.as_ref().is_some_and(|row| {
             let mut projects = row["projects"].as_array().into_iter().flatten();
@@ -142,8 +161,14 @@ mod tests {
             assert!(!waits("app", 7) && !waits("here", 6));
             pending(&tx, &cursor).unwrap();
         }
+        // An edit before that listing asks for less, and takes nothing back.
+        asked(&tx, "w", &asks(8, &["app"]).unwrap()).unwrap();
         applied(&tx, &cursor).unwrap();
-        assert!(!waits("app", 6) && !waits("lib", 2));
+        assert!(waits("app", 7) && waits("lib", 7) && !waits("here", 7));
+        put(&tx, "refined.w", "8").unwrap();
+        assert!(!waits("app", 7) && !waits("lib", 2));
+        asked(&tx, "w", &asks(9, &["app"]).unwrap()).unwrap();
+        assert!(waits("app", 8) && !waits("lib", 8));
     }
 
     /// Readers hold a revision above the marker unlisted, and none without one.
