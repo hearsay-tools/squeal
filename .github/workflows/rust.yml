@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [gate]
+        part: [waits, glob, cert, gate2, lint]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -266,6 +266,83 @@ jobs:
             before=sizes();p.send_signal(sig);rc=p.wait(timeout=10);exit=sizes();time.sleep(.55);log('CANCEL',sig,rc,'before',before,'exit',exit,'after',sizes(),'stdout', (d/'out').stat().st_size,'stderr',(d/'err').read_text()[:900]);time.sleep(3)
            init('gate');put('a.test.cjs',"const n='./x.cjs';require('node:test')('one',()=>require(n)())\n");put('b.test.cjs',"require('node:test')('two',()=>{throw Error('other')})\n");save();put('x.cjs','module.exports=()=>2\n');run('code','--base','HEAD');put('a.test.cjs',"require('node:test')('one',()=>require('./x.cjs')())\n");run('code','--base','HEAD','--test','b.test.cjs');run('code','--base','HEAD','--test','b.test.cjs','--json');run('code','--base','HEAD','--timeout','1')
            init('left',{'nodeTest':[{'name':'n','include':['*.test.cjs']}],'checks':[{'runner':'nodeTest','name':'m','project':'n','at':'manual'}]});put('a.test.cjs',"//edit\nrequire('node:test')('one',()=>require('./x.cjs')())\n");run('code','--base','HEAD')
+          mods=Path.cwd()/'stable/node_modules'
+          node={'nodeTest':[{'name':'n','include':['*.test.cjs']}]}
+          lookup={'baseline':{'onStart':'lookup-only'}}
+          def status(*a):
+           z=run('status','--json',*a)
+           if z and z.stdout.startswith('{'):
+            s=json.loads(z.stdout);log('selection',a,z.returncode,s.get('selection'),s.get('wait',{}).get('outcome'))
+          def waits():
+           global r
+           init('wait',node|lookup);put('b.test.cjs',"require('node:test')('b',()=>{})\n");put('sub/.keep','');save();top=r
+           try:
+            run('start');time.sleep(2);r=top/'sub';status('../a.test.cjs','../b.test.cjs');run('status','a.test.cjs');run('status','../a');run('retry','a.test.cjs');r=top;run('run','--all','--wait','10000');run('status','--wait','5000','a.test.cjs');run('status','--wait','5000')
+            put('a.test.cjs',"require('node:test')('failed',()=>{throw Error('edited')})\n");status('--wait','0','a.test.cjs');status('--wait','5000','a.test.cjs')
+           finally:r=top;run('stop')
+           init('unseen',node);put('../git','''#!/bin/sh
+          case "$*" in *ls-files*) if test -f "$HOME/go"; then echo . >> "$HOME/held"; sleep 2; fi;; esac
+          exec /usr/bin/git "$@"
+          ''');(d/'git').chmod(0o755);env['PATH']=str(d)+':'+env['PATH']
+           try:
+            run('start');run('run','--all','--wait','10000');status('a.test.cjs');put('../h/go','');put('a.test.cjs',"require('node:test')('edited',()=>{throw Error('bad')})\n");status('--wait','300','a.test.cjs');log('GIT HELD',(d/'h/held').exists());(d/'h/go').unlink();status('--wait','10000','a.test.cjs')
+           finally:run('stop')
+           init('pending',node|{'checks':[{'name':'suite','runner':'nodeTest','at':'manual','tests':['b.test.cjs']}]});put('b.test.cjs',"require('node:test')('b',()=>{})\n");save()
+           try:
+            run('start');run('status','--wait','10000','a.test.cjs');put('b.test.cjs',"require('node:test')('b2',()=>{})\n");run('status','--wait','5000','a.test.cjs');run('status','--wait','5000');put('a.test.cjs',"require('node:test')('sleep',()=>new Promise(r=>setTimeout(r,3400)))\n");status('--wait','1100','a.test.cjs');run('status','--wait','350','a.test.cjs')
+           finally:run('stop')
+          def deps():
+           (r/'node_modules').symlink_to(mods,target_is_directory=True);put('package.json',{'name':'s5','private':True,'type':'module','devDependencies':{'vitest':'5.0.3','oxlint':'1.90.0'}})
+          def vit(label,options='',conf=None):
+           init(label,lookup if conf is None else conf);deps();put('vitest.config.ts',"export default {test:{include:['test/*.test.ts'],"+options+"}}\n");put('src/plugins/kept.ts','export const name="kept";\n');put('src/registry.ts',"const plugins=import.meta.glob('./plugins/*.ts',{ eager:true });export const count=Object.keys(plugins).length;\n");put('test/registry.test.ts',"import {expect,it} from 'vitest';import {count} from '../src/registry.ts';it('counts one',()=>expect(count).toBe(1))\n");save()
+          def glob():
+           global r
+           vit('glob');base=r;run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz')
+           for name in ['same','added']:
+            r=base;git('clone','-q','.',str(d/name));r=d/name;(r/'node_modules').symlink_to(mods,target_is_directory=True);git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
+            if name=='added':put('src/plugins/new.ts','export const name="new";\n');save();run('ci','select','--base','HEAD^','--export','../e.gz')
+            run('import','../e.gz')
+            try:
+             run('start');time.sleep(3);status('test/registry.test.ts');run('run','--all','--force','--wait','15000')
+            finally:run('stop')
+          def cert():
+           init('cert');(r/'loop').symlink_to('loop');run('ci','export','--parts','loop');(r/'loop').unlink();run('ci','record','--out','../parts','--','node','--test','a.test.cjs');put('x.cjs','module.exports=()=>2\n');run('code','--base','HEAD','--parts','../parts','--json');run('code','--base','HEAD','--parts','../parts')
+           init('kill');put('../git','''#!/bin/sh
+          case "$*" in *ls-tree*) exec node -e 'const fs=require("fs");setInterval(()=>fs.appendFileSync("../tick","x"),100);setTimeout(()=>process.exit(),7200)' ;; esac
+          exec /usr/bin/git "$@"
+          ''');(d/'git').chmod(0o755);env['PATH']=str(d)+':'+env['PATH'];tick=d/'tick'
+           with open(d/'log','w') as f:
+            p=sp.Popen(cmd+['ci','record','--out','../parts','--','node','--test','a.test.cjs'],cwd=r,env=env,stdout=f,stderr=f)
+            for i in range(250):
+             if tick.exists() or p.poll()!=None:break
+             time.sleep(.04)
+            if tick.exists() and p.poll()==None:
+             p.kill();rc=p.wait(timeout=5);before=tick.stat().st_size;time.sleep(5.2);log('KILL',rc,before,tick.stat().st_size);time.sleep(2.2)
+            else:log('NO TICK',p.wait(timeout=15))
+           log('KILL LOG',(d/'log').read_text()[:750])
+          def gate2():
+           vit('teardown',"pool:'forks',maxWorkers:1,teardownTimeout:1,globalSetup:['./setup.ts']");put('setup.ts',"import {execFileSync} from 'node:child_process';export default function setup(){console.log('SETUP_PARENT');execFileSync(process.execPath,['-e',`console.log('SETUP_CHILD')`],{stdio:'inherit'})}\n");put('src/value.ts','export function value(){return 1}\n');put('test/registry.test.ts',"import {expect,it} from 'vitest';import {value} from '../src/value';it('counts one',()=>expect(value()).toBe(1))\n");save();put('src/value.ts','export function value(){return 1+0}\n');run('code','--base','HEAD','--json');put('test/failure.test.ts',"import {expect,it} from 'vitest';import {value} from '../src/value';it('wrong',()=>expect(value()).toBe(2))\n");run('code','--base','HEAD','--json')
+           init('group',node|{'checks':[{'name':'suite','runner':'nodeTest','at':'manual','tests':['b.test.cjs']}]});put('b.test.cjs',"require('node:test')('b',()=>{})\n");save();put('b.test.cjs',"require('node:test')('b',()=>{throw Error('edit')})\n");put('x.cjs','module.exports=()=>2\n');run('code','--base','HEAD')
+           init('timeout',node);put('a.test.cjs',"require('node:test')('sleep',()=>new Promise(r=>setTimeout(r,3500)))\n");run('code','--base','HEAD','--timeout','1')
+           init('parent',node);put('a.test.cjs',"require('node:test')('wait',()=>new Promise(r=>{const f=require('fs');setInterval(()=>f.appendFileSync('../tick','x'),100).unref();setTimeout(r,7200)}))\n");tick=d/'tick'
+           with open(d/'log','w') as f:
+            p=sp.Popen(cmd+['code','--base','HEAD','--json'],cwd=r,env=env,stdout=f,stderr=f)
+            for i in range(300):
+             if tick.exists() or p.poll()!=None:break
+             time.sleep(.04)
+            if tick.exists() and p.poll()==None:
+             p.kill();rc=p.wait(timeout=5);before=tick.stat().st_size;time.sleep(5.2);log('GATE KILL',rc,before,tick.stat().st_size);time.sleep(2.3)
+            else:log('NO TICK',p.wait(timeout=15))
+           log('KILL LOG',(d/'log').read_text()[:750])
+          def lint():
+           init('vendor',node|{'lint':{'enabled':True}});deps();put('.gitignore','node_modules\nvendor/\n');cfg=lambda v:{'plugins':['eslint'],'rules':{'no-debugger':v}};put('.oxlintrc.json',cfg('error'));put('src/a.js','debugger;\n');put('vendor/kept/.oxlintrc.json',cfg('warn'));put('vendor/kept/b.js','debugger;\n');save()
+           try:
+            run('start');time.sleep(4);run('lint');git('add','-f','vendor/kept/b.js');put('src/a.js','debugger; // add\n');run('status','--wait','5000','vendor/kept/b.js');time.sleep(3);run('lint','vendor/kept/b.js');put('vendor/kept/.oxlintrc.json',cfg('error'));put('src/a.js','debugger; // change\n');run('status','--wait','5000','vendor/kept/b.js');time.sleep(3);run('lint','vendor/kept/b.js');run('status','--full')
+           finally:run('stop')
+           vit('optimizer','deps:{optimizer:{ssr:{enabled:true},client:{enabled:true}}}')
+           try:
+            run('start');run('run','--all','--wait','12000');run('status','--full');p=r/'vitest.config.ts';put('vitest.config.ts',p.read_text().replace('enabled:true','enabled:false'));run('run','--all','--wait','12000');run('status','--full')
+           finally:run('stop')
           for side in ('s','b'):
            try:
             smoke()
