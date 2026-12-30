@@ -1,0 +1,126 @@
+diff --git a/rust/crates/squeal-cli/src/status_wait/ask.rs b/rust/crates/squeal-cli/src/status_wait/ask.rs
+index ef020411f3..882e450282 100644
+--- a/rust/crates/squeal-cli/src/status_wait/ask.rs
++++ b/rust/crates/squeal-cli/src/status_wait/ask.rs
+@@ -55,6 +55,10 @@ impl Wait {
+         }
+         Ok(())
+     }
++    pub fn trace(&self) -> String {
++        format!("decided={} settled={} looked={} joined={} committed={:?}", self.decided, self.settled, self.looked, self.joined.len(),
++            self.committed.iter().map(|a| (&a.id[..8], a.outcome.clone())).collect::<Vec<_>>())
++    }
+     pub fn holds(&self, f: &selection::File) -> bool {
+         if f.left() {
+             return false;
+@@ -181,7 +185,9 @@ impl Wait {
+         let barred = free.iter().all(|(_, turn)| matches!(turn, Turn::Barred));
+         let free: Vec<_> = free.into_iter().map(|(f, _)| f).collect();
+         if !std::mem::replace(&mut self.looked, true) {
+-            match live.take_stored(end) {
++            let took = live.take_stored(end);
++            eprintln!("T {} take_stored {took:?}", crate::status::wall_ms());
++            match took {
+                 // The files are listed once more, and that takes the results.
+                 Ok(true) => {
+                     self.settled = false;
+diff --git a/rust/crates/squeal-cli/src/status_wait/mod.rs b/rust/crates/squeal-cli/src/status_wait/mod.rs
+index 23023a4994..1d66bc4186 100644
+--- a/rust/crates/squeal-cli/src/status_wait/mod.rs
++++ b/rust/crates/squeal-cli/src/status_wait/mod.rs
+@@ -448,6 +448,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
+                 {
+                     outcome = Some("timeout");
+                 } else if reread {
++                    eprintln!("T {} reread {}", crate::status::wall_ms(), asks.trace());
+                     kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
+                     continue;
+                 } else if selected.files.is_empty() {
+@@ -459,6 +460,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
+                 }
+             }
+         }
++        eprintln!("T {} rev={} ref={refreshed} ready={} quiet={} synced={synced} moved={moved} out={outcome:?} files={:?} {}",
++            crate::status::wall_ms(), n(&obs["revision"]), yes(&obs["ready"]), yes(&obs["quiet"]),
++            selected.files.iter().map(|f| (f.state.as_str(), f.verdict, f.row.pending, f.live, f.row.revision, f.row.key.as_ref().map(|k| k[..8].to_owned()))).collect::<Vec<_>>(), asks.trace());
+         // Each phase page costs the owner a projection: poll in proportion.
+         // Every pass that does not end the wait is paced, confirmed or not.
+         let base = Duration::from_millis(60 * u64::from(pages.max(1)));
+diff --git a/rust/crates/squeal-cli/src/status_wait/one_run.rs b/rust/crates/squeal-cli/src/status_wait/one_run.rs
+index da36ec122b..f7f35fdc3e 100644
+--- a/rust/crates/squeal-cli/src/status_wait/one_run.rs
++++ b/rust/crates/squeal-cli/src/status_wait/one_run.rs
+@@ -166,7 +166,6 @@ pub(super) fn record(
+     Ok(done)
+ }
+ 
+-// Only re-read the named rows while holding the writer, not the entire inventory.
+ fn turn(
+     db: &Snapshot<'_>,
+     wt: &str,
+@@ -174,6 +173,24 @@ fn turn(
+     kept: &Kept,
+     now: i64,
+     stats: &Value,
++) -> Result<Turn, StoreError> {
++    let t = turn_(db, wt, f, kept, now, stats)?;
++    let name = match &t { Turn::Moved => "moved", Turn::Elsewhere => "elsewhere", Turn::Barred => "barred", Turn::Ask(_) => "ask" };
++    let row: rusqlite::Result<(Option<String>, Option<String>, i64)> = db.connection().query_row(
++        "SELECT key,pending,revision FROM test_file_keys WHERE worktree_id=? AND path=?", (wt, &f.row.test_file.path), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
++    eprintln!("T {now} turn={name} state={} row={row:?} rows={} facts={}", f.state.as_str(),
++        squeal_json::to_string(&Value::Array(kept.rows.clone())), squeal_json::to_string(&Value::Array(kept.facts.clone())));
++    Ok(t)
++}
++
++// Only re-read the named rows while holding the writer, not the entire inventory.
++fn turn_(
++    db: &Snapshot<'_>,
++    wt: &str,
++    f: &selection::File,
++    kept: &Kept,
++    now: i64,
++    stats: &Value,
+ ) -> Result<Turn, StoreError> {
+     let Some(key) = f.row.key.as_deref() else {
+         return Ok(Turn::Moved);
+diff --git a/rust/crates/squeal-cli/tests/status_wait/shared.rs b/rust/crates/squeal-cli/tests/status_wait/shared.rs
+index d66966a6b8..b1cab44e52 100644
+--- a/rust/crates/squeal-cli/tests/status_wait/shared.rs
++++ b/rust/crates/squeal-cli/tests/status_wait/shared.rs
+@@ -177,7 +177,7 @@ fn a_file_that_never_gets_a_result_is_not_run_by_each_wait() {
+ /// lose the race at the lock, each with a verdict all the same.
+ #[test]
+ fn waits_that_start_together_all_get_a_verdict() {
+-    for (names, held) in [(1, false), (2, false), (1, true), (2, true)] {
++    for (names, held) in [(2, true)] {
+         for (body, code) in [
+             ("import test from 'node:test'; test('x',()=>{});", 0),
+             (
+@@ -201,9 +201,25 @@ fn waits_that_start_together_all_get_a_verdict() {
+             }
+             let codes = waits.into_iter().map(|w| {
+                 let out = w.wait_with_output().unwrap();
+-                out.status.code()
++                (out.status.code(), out)
+             });
+-            let codes: Vec<_> = codes.collect();
++            let (codes, outs): (Vec<_>, Vec<_>) = codes.unzip();
++            println!("CASE {code} {codes:?}");
++            if codes != vec![Some(code); names + 1] {
++                for (root, out) in trees.roots.iter().zip(&outs) {
++                    println!("---- {:?} {:?}", root.file_name(), out.status.code());
++                    println!("{}{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
++                }
++                for sql in ["SELECT id||' '||root FROM worktrees", "SELECT key||' '||value FROM meta WHERE key LIKE 'retries%'",
++                    "SELECT worktree_id||' '||path||' '||substr(key,1,8)||' '||revision||' '||ifnull(pending,'-') FROM test_file_keys",
++                    "SELECT worktree_id||' '||run_id||' '||substr(key,1,8)||' '||outcome||' '||recorded_at FROM results",
++                    "SELECT worktree_id||' '||check_id||' '||outcome||' '||validity||' '||observed_at||' '||ifnull(origin_kind,'-') FROM known_states",
++                    "SELECT id||' '||worktree_id||' '||started_at||' '||ifnull(ended_at,'-')||' '||ifnull(end_state,'-') FROM runs"] {
++                    println!("## {sql}");
++                    let rows = db.prepare(sql).and_then(|mut q| q.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>());
++                    println!("{rows:#?}");
++                }
++            }
+             let why = format!("{names} more, held {held}");
+             assert_eq!(codes, vec![Some(code); names + 1], "{why}");
+             // A pass serves them all. A failure counts only where it ran.
