@@ -514,7 +514,7 @@ impl World {
         let (go, wait) = mpsc::channel();
         let join = thread::spawn(move || {
             GATE.set(Some((paused_at, wait)));
-            Work { ctx: &ctx, input: &input }.take(&commit, &bytes, true, None)
+            Work { ctx: &ctx, input: &input }.take(&commit, &bytes, false, None) // the development layout has no place for kept exports
         });
         Import { paused, go, stop, join, waits: false, writes: 0 }
     }
