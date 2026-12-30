@@ -28,6 +28,9 @@ pub(super) struct Looks {
 impl WorktreeEngine {
     /// Keeps count of each look, and says with the pause that it may be repeated.
     pub(super) fn looked<T>(&mut self, look: io::Result<T>) -> io::Result<T> {
+        if look.is_err() {
+            self.burst.end();
+        }
         match &look {
             // The next look is a strict one again, and if that one is disturbed
             // too it does not take three to do without.

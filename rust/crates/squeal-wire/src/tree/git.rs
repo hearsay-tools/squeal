@@ -50,6 +50,19 @@ impl Tree<'_> {
         ))
     }
 
+    /// A small local object only. Never fetch a missing pre-edit blob.
+    pub fn local_blob(&self, hash: &str) -> io::Result<Vec<u8>> {
+        if !matches!(hash.len(), 40 | 64) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let args = ["--no-replace-objects", "cat-file", "blob", hash];
+        let out = self.command(&args, &[], 65537)?;
+        if !out.status.success() || !out.stderr.is_empty() || out.stdout.len() > 65536 {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(out.stdout)
+    }
+
     fn error(&self, verb: &str, e: io::Error) -> io::Error {
         io::Error::new(
             e.kind(),
@@ -70,6 +83,10 @@ impl Tree<'_> {
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .env("TMPDIR", self.temp_dir)
             .env("GIT_OPTIONAL_LOCKS", "0");
+        if matches!(args, ["--no-replace-objects", "cat-file", "blob", _]) {
+            cmd.env("GIT_NO_LAZY_FETCH", "1")
+                .env("GIT_ALLOW_PROTOCOL", "");
+        }
         // A hook can carry the caller's repository into another worktree.
         for name in [
             "GIT_DIR",

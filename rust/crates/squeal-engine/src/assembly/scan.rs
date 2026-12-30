@@ -24,6 +24,8 @@ pub(super) enum Poll {
 
 #[derive(Default)]
 pub(super) struct Scan {
+    /// A reconcile sets Dirty before it spends or interrupts the active scan.
+    pub borrowed_at: Option<u64>,
     /// Only a timed rediscovery owns this. Replacing or interrupting the
     /// scan drops the permit, even if a listing is still in flight.
     pub retry: Option<std::sync::Arc<squeal_remote::machine_share::ListingRetry>>,
@@ -425,6 +427,7 @@ impl Scan {
                             return Ok(Poll::Progressed);
                         }
                         self.moved |= cache.moved;
+                        cache.owner = None;
                         let known = std::mem::take(&mut cache.files);
                         if std::mem::take(&mut self.listed) {
                             self.moved |= self.files != known;
