@@ -682,8 +682,8 @@ uninstall() {
   esac
 }
 
-# Native releases are opt-in. The bootstrap uses Node for JSON, bounded tar
-# validation and SQLite only. Neither the installed launcher nor hooks do.
+# Stable 0.2 installs the native release. This bootstrap uses Node for JSON,
+# bounded tar validation and SQLite. A hook starts it outside the hook.
 native() {
   check_node
   export BIN_DIR OWNED SQUEAL_VERSION
