@@ -1,0 +1,163 @@
+name: Joined targets
+on:
+  push:
+    branches: ['probe/review-1232-fixed-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  REV: b9e660e9432de4fbe1bbe72667db56c1b9dfe617
+jobs:
+  targeted:
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+        part: [process, daemon, registration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node == '26.13.0' && '22.19.0' || '26.13.0' }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: head
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 52857899034
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$TMPDIR/fixtures" "$TMPDIR/cargo-tests"
+          cat > "$TMPDIR/tests" <<'END'
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/rust/target/debug/squeal
+          "$SQUEAL_NODE" --version
+          "$SQUEAL_PEER_NODE" --version
+          fail=0
+          run() { echo "RUN: $*"; "$@" || fail=1; }
+          case $1 in
+          process)
+            cd rust/crates/squeal-daemon
+            run ../../target/review/hook_process --ignored --test-threads=1;;
+          daemon)
+            cd rust/crates/squeal-daemon
+            run ../../target/review/hook_protocol --include-ignored --test-threads=1
+            run ../../target/review/hooks_and_settlement --include-ignored --test-threads=2
+            run ../../target/review/daemon_service invocation:: socket:: native_caller:: registration hook --include-ignored --skip container --test-threads=2;;
+          registration)
+            cd rust/crates/squeal-engine
+            (cd ../../.. && pnpm exec vitest run test/cli/install-sh-rust.test.ts -t "installs only verified tag assets" --reporter=verbose) || fail=1
+            cd ../squeal-daemon
+            run ../../target/review/registration_root_lock --include-ignored --test-threads=2
+            run ../../target/review/registration_hosted --include-ignored --skip host_pool_child --test-threads=2;;
+          esac
+          echo "OUTCOME $1 $fail"
+          exit "$fail"
+          END
+          sudo unshare --mount --propagation private bash -ec '
+            chown root:root "$1/fixtures"
+            chmod 1777 "$1/fixtures"
+            mount --bind "$1/fixtures" /tmp
+            mount --bind "$1/cargo-tests" rust/target/tmp
+            test "$1/fixtures" -ef /tmp
+            exec runuser -u "$2" -- env PATH="$3" TMPDIR="$1" SQUEAL_PEER_NODE="$4" GIT_NO_REPLACE_OBJECTS=1 CI=true bash "$1/tests" "$5"
+          ' _ "$TMPDIR" "$(id -un)" "$PATH" "$SQUEAL_PEER_NODE" '${{ matrix.part }}'
+      - if: always()
+        run: git status --short
+  base_sanity:
+    env:
+      REV: 20f0c70849115ddfb0c41dffb1f5af388d3567ca
+    needs: targeted
+    if: always()
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        node: ['22.19.0']
+        part: [process, registration, daemon]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node == '26' && '22.19.0' || '26' }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: base
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 52857899034
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          mkdir -m 700 "$TMPDIR/fixtures" "$TMPDIR/cargo-tests"
+          cat > "$TMPDIR/tests" <<'END'
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/rust/target/debug/squeal
+          "$SQUEAL_NODE" --version
+          "$SQUEAL_PEER_NODE" --version
+          fail=0
+          run() { echo "RUN: $*"; "$@" || fail=1; }
+          case $1 in
+          process)
+            cd rust/crates/squeal-daemon
+            run ../../target/review/hook_process --ignored --test-threads=1;;
+          daemon)
+            cd rust/crates/squeal-daemon
+            run ../../target/review/hook_protocol --include-ignored --test-threads=1
+            run ../../target/review/hooks_and_settlement --include-ignored --test-threads=2
+            run ../../target/review/daemon_service invocation:: socket:: native_caller:: registration hook --include-ignored --skip container --test-threads=2;;
+          registration)
+            cd rust/crates/squeal-daemon
+            run ../../target/review/registration_root_lock --include-ignored --test-threads=2
+            run ../../target/review/registration_hosted --include-ignored --skip host_pool_child --test-threads=2;;
+          esac
+          echo "OUTCOME $1 $fail"
+          echo "Control only: original setup, new peer patch and user-owned scratch"
+          END
+          sudo unshare --mount --propagation private bash -ec '
+            mount --bind "$1/fixtures" /tmp
+            mount --bind "$1/cargo-tests" rust/target/tmp
+            test "$1/fixtures" -ef /tmp
+            exec runuser -u "$2" -- env PATH="$3" TMPDIR="$1" SQUEAL_PEER_NODE="$4" GIT_NO_REPLACE_OBJECTS=1 CI=true bash "$1/tests" "$5"
+          ' _ "$TMPDIR" "$(id -un)" "$PATH" "$SQUEAL_PEER_NODE" '${{ matrix.part }}'
+      - if: always()
+        run: git status --short
