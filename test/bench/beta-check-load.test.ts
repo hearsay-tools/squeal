@@ -39,9 +39,9 @@ it("gates each measure at its own ratio, with unequal work overriding even a fai
 import many
 from many import compare
 many.record = lambda *a, **k: None
-base = dict(cpu_s=10, daemon_pss=10, total_pss=10, wchar=10, silent=0, answer_s=10, tests=10, rows=10, steal_pct=5)
-for delta in (dict(cpu_s=15, tests=11, answer_s=11), dict(cpu_s=15.01), dict(silent=1),
-              dict(answer_s=11.01), dict(cpu_s=20, tests=12), dict(tests=8), dict(wchar=30),
+base = dict(total_cpu_s=10, daemon_pss=10, total_pss=10, wchar=10, silent=0, answer_s=10, tests=10, rows=10, steal_pct=5)
+for delta in (dict(total_cpu_s=15, tests=11, answer_s=11), dict(total_cpu_s=15.01), dict(silent=1),
+              dict(answer_s=11.01), dict(total_cpu_s=20, tests=12), dict(tests=8), dict(wchar=30),
               dict(rows=16), dict(rows=16, steal_pct=5.1), dict(timeout=1), dict(oom=1), dict(keyed_min=2000)):
     note = []
     try:
@@ -153,7 +153,7 @@ with TemporaryDirectory() as d:
     common.EV.mkdir()
     common.log = lambda *a: None
     many.check, many.step = common.check, common.step
-    base = dict(wchar=100, cpu_s=1, rows=10, steal_pct=0, tests=0, edits=10)
+    base = dict(wchar=100, total_cpu_s=1, rows=10, steal_pct=0, tests=0, edits=10)
     over = dict(base, rows=16)
     for edit in (base, over, {}, dict(over, oom=1), dict(over, edits=9), dict(over, wchar=None), over):
         many.cost_per_edit({True:(base, base), False:(base, edit)})
@@ -194,4 +194,27 @@ with TemporaryDirectory() as d:
         print(row['result'], f'oom_kill {count-3}' in row['detail'])
 `),
   ).toBe("200\nFAIL False\nERROR True\nERROR True");
+});
+
+it("limits the sum, counting a live child and its reaped work exactly once", () => {
+  expect(
+    verdict(`
+import many
+# pid -> (parent, start time, own ticks, waited ticks); store is a daemon too.
+ps = {1:(0,1,80,10),2:(1,2,20,0),3:(1,3,7,5),4:(3,4,8,0),5:(0,5,500,0)}
+roots = {1:1, 2:2}
+print(many.cpu_ticks(many.family(ps, roots), roots))
+ps[1] = (0,1,80,30)
+del ps[3],ps[4]
+print(many.cpu_ticks(many.family(ps, roots), roots))
+try: many.family(ps, {1:2})
+except ValueError: print('changed')
+many.record = lambda *a, **k: None
+for phase in ('start', 'edit'):
+    base = dict(cpu_s=1, children_cpu_s=9, total_cpu_s=10, wchar=10, tests=0, steal_pct=0)
+    many.compare(base, dict(base, cpu_s=14, children_cpu_s=1, total_cpu_s=15), [], phase=phase)
+    try: many.compare(base, dict(base, children_cpu_s=15, total_cpu_s=16), [], phase=phase)
+    except AssertionError: print('over')
+`),
+  ).toBe("(100, 30)\n(100, 30)\nchanged\nover\nover");
 });
