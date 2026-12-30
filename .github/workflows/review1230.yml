@@ -1,0 +1,71 @@
+name: Review1230
+on:
+  push:
+    branches: ['probe/review-1230-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: base, sha: db3bb1e93cfb549f86fc39b9c545b32bbfa6c335 }
+          - { side: head, sha: 8c86b862f1a356faf23160bb518167b6baee5b0b }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.sha }}', persist-credentials: false }
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked -p squeal-cli
+          strip -o "$TMPDIR/squeal" target/debug/squeal
+          sha256sum "$TMPDIR/squeal"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.side }}', path: '${{ runner.temp }}/squeal', retention-days: 2 }
+      - if: matrix.side == 'head'
+        working-directory: rust
+        run: cargo test --locked -p squeal-scheduler --test deferred -- --nocapture
+  cases:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix: { side: [base, head], case: [count] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}/bin
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/bin/squeal"
+          sha256sum "$TMPDIR/bin/squeal"
+          pnpm install --frozen-lockfile
+          python3 -uB .github/probe.py ${{ matrix.side }} ${{ matrix.case }}
