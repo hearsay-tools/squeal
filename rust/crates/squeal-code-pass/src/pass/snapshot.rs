@@ -166,6 +166,8 @@ impl Snapshot<'_> {
         } = self.0;
         let due = meta.due(p, &r);
         if r.mode == "edit" && since == r.revision && p.retry.is_empty() && due.is_empty() {
+            // Whatever `update` brings from here on is a change, not the first look.
+            p.started = true;
             return Ok(None);
         }
         let due: HashSet<_> = due.into_iter().collect();
@@ -176,6 +178,21 @@ impl Snapshot<'_> {
                     || p.retry.contains(&e.id)
                     || due.contains(&e.id))
         });
+        // A new `Pass` knows no file, so its caller names every one as changed.
+        // Keep those that differ from the stored rows (032-1218).
+        if r.mode == "edit" && !p.started {
+            let mut open = Vec::new();
+            for e in entries {
+                let settled = match &e.file {
+                    Some(file) if !due.contains(&e.id) => judge::settled(&r, file)?,
+                    _ => false,
+                };
+                if !settled {
+                    open.push(e);
+                }
+            }
+            entries = open;
+        }
         entries.sort_by(|a, b| compare_utf16(p.paths.get(a.id), p.paths.get(b.id)));
         meta.big_files(p, &r, &entries, since);
         let mut retry = HashSet::new();
