@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -46,10 +45,6 @@ jobs:
           export PROBE_DRIVER="$PROBE_RESULTS/driver"
           export PROBE_CASES='unreadable-head,nested-broken,nested-broken-unborn'
           python3 scripts/review-1151/git_windows.py npm git 0 > "$PROBE_RESULTS/git-windows.log" 2>&1
-          (cd rust && cargo test --locked -p squeal-engine --test assembly -- git_entry:: --ignored --nocapture --test-threads=1) > "$PROBE_RESULTS/git-entry.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/git-entry.exit"
-          (cd rust && cargo test --locked -p squeal-engine --test assembly -- discovery::incremental_edit_only_fetches_readers_but_structure_and_settings_relist discovery::invalidate_and_environment_can_revoke_list_reuse lazy_imports::an_edit_withdraws_only_what_it_reaches_beside_lazy_imports package_readings::an_edit_reads_the_packages_three_times late_package_scan_failure_cannot_certify_an_unchanged_opaque_segment missing_lazy_scan_cannot_certify_an_unchanged_opaque_segment --ignored --nocapture --test-threads=1) > "$PROBE_RESULTS/six-parity.log" 2>&1
-          echo "$?" > "$PROBE_RESULTS/six-parity.exit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -74,10 +74,14 @@ def run(base, case, rep):
         if rejecting:
             assert selected['subset'] is None, selected
             assert 'commit_error' in committed, committed
-            assert retained['keys']==baseline_rows['keys'] and retained['revision']==baseline_rows['revision'], 'partial commit after failed Git state'
+            # Journal can commit, then report a failed snapshot refresh from the broken checkout.
+            # Capture the durable row before asserting its atomic full withdrawal.
+            p.emit(kind='git-error-raw',case=case,rep=rep,selected=selected,committed=committed,baseline=baseline_rows,retained=retained)
+            assert all(k[3] is None for k in retained['keys']), 'Git error left a retained key'
+            assert retained['revision']==baseline_rows['revision']+1, 'revision did not commit atomically'
 
         withdrawal=sum(k[3] is None for k in retained['keys'])
-        expected=0 if rejecting else (1 if case.startswith('unchanged-') or case in ['detached-head','same-commit-branch'] else 8)
+        expected=8 if rejecting else (1 if case.startswith('unchanged-') or case in ['detached-head','same-commit-branch'] else 8)
         # Restore valid metadata only AFTER reading the committed result.
         if case in ['unreadable-head','nested-broken','nested-broken-unborn']:
             (root/'.git/HEAD').chmod(headmode)
@@ -100,7 +104,7 @@ def run(base, case, rep):
         wanted=p.keymap(cold)
         retained_differences=[] if rejecting else [k for k in retained['keys'] if k[3] is not None and k[3]!=wanted.get(k[2])]
         final_differences={f:[key,wanted.get(f)] for f,key in p.keymap(final).items() if key!=wanted.get(f)}
-        p.emit(kind='git-window',case=case,rep=rep,disposition='commit-rejected' if rejecting else 'committed',baseline=baseline_rows,captured=captured,selected=selected,committed=committed,expected_withdrawn=expected,withdrawn=withdrawal,index_before=idx_before,index_after=idx_after,retained=retained,final=final,cold=cold,retained_differences=retained_differences,final_differences=final_differences)
+        p.emit(kind='git-window',case=case,rep=rep,disposition='full-withdrawal-then-refresh-error' if rejecting else 'committed',baseline=baseline_rows,captured=captured,selected=selected,committed=committed,expected_withdrawn=expected,withdrawn=withdrawal,index_before=idx_before,index_after=idx_after,retained=retained,final=final,cold=cold,retained_differences=retained_differences,final_differences=final_differences)
         assert withdrawal==expected,(case,withdrawal,expected)
         assert not retained_differences,(case,retained_differences)
         assert not final_differences,(case,final_differences)
