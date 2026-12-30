@@ -64,6 +64,13 @@ the list in `.github/workflows/random-hunt.yml`. There are three:
 
 If a patch no longer applies, make it again from the code of today.
 
+## A known fault
+
+A new name in an ignored folder that an import takes before its present one (`vx.mjs` beside
+`vx.js`) gives a wrong pass on `main` too: the key is taken away at once, and comes back with the next
+listing until the daemon starts again. The hunt counts it (`KNOWN FAULT seen`) and goes on. `KNOWN` in
+`mod.rs` is the one test that this is about. Take it out with the repair.
+
 ## What it does not cover
 
 Vitest only: no node:test, pytest or Jest. No lint. No remote machines. No real daemon process, so no

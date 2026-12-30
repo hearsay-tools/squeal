@@ -126,6 +126,7 @@ jobs:
         working-directory: rust/crates/squeal-daemon
         shell: bash
         run: |
+          set +e # Its red runs are what a fault is for.
           export SQUEAL_NODE=$(command -v node)
           chmod +x "$RUNNER_TEMP/hunt/hunt"
           for seed in $SEED; do

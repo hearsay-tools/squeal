@@ -1,5 +1,5 @@
 diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
-index 0f78c2fcbb..c7a5b36e6c 100644
+index 0f78c2fcbb..43d5efb36e 100644
 --- a/rust/crates/squeal-engine/src/assembly/writer.rs
 +++ b/rust/crates/squeal-engine/src/assembly/writer.rs
 @@ -161,9 +161,9 @@ impl WorktreeEngine {
@@ -23,3 +23,14 @@ index 0f78c2fcbb..c7a5b36e6c 100644
              || !impact.invalidations.iter().all(scan::incremental)
          {
              return None;
+@@ -408,7 +408,9 @@ impl WorktreeEngine {
+     // so only a complete local JS inventory is eligible for this shortcut.
+     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
+         let mut check = self.observe(batch, at)?;
+-        if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
++        if (check.pass.revision().number().is_some()
++            || !check.pass.revision().touched().is_empty()
++            || check.pass.moved().len() == 1)
+             && self.can_confirm_refresh()
+             && self
+                 .inventory
