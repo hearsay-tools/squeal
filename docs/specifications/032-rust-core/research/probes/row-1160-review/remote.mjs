@@ -121,7 +121,7 @@ try{
    try{
     await fx.call('run','tests','--wait','30000');let x=await fx.snapshot('initial');if(!x.s.runs.length)throw Error('No fixture run: '+JSON.stringify(x.status));emit({version,case:name,stage:'initial',runs:x.s.runs.length,results:x.s.results.length});
     const n=fx.count();await fx.call('stop');await fx.call('start');await fx.call('status','--wait','1000','--json');x=await fx.snapshot('restart');emit({version,case:name,stage:'restart',runs:x.s.runs.length,before:n,results:x.s.results.length});
-    for(let i=2;i<=3;i++){write(path.join(fx.repo,'source.txt'),'edit'+i);await fx.call('status','--wait','30000','--json');x=await fx.snapshot('edit'+i);emit({version,case:name,stage:'edit'+i,runs:x.s.runs.length,results:x.s.results.length});}
+    for(let i=2;i<=3;i++){write(path.join(fx.repo,'source.txt'),'edit'+i);await fx.call('status','--wait','30000','a.test.mjs',...(name==='build-rewrite-reuse'?['b.test.mjs']:[]),'--json');x=await fx.snapshot('edit'+i);emit({version,case:name,stage:'edit'+i,runs:x.s.runs.length,results:x.s.results.length});}
     await fx.session();await fx.call('status','--wait','1000','--json');x=await fx.snapshot('new-session');emit({version,case:name,stage:'new-session',runs:x.s.runs.length,results:x.s.results.length});
     await fx.call('status');
     if(version==='candidate'){await fx.call('stop');for(const old of ['base','stable']){const read=await fx.older(old,'status','--json');emit({version,case:name,stage:'read-'+old,code:read.code,json:!!JSON.parse(read.stdout),runs:fx.count()});}}
