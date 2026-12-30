@@ -3,10 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 import shutil, threading
 from observe import *
 
-LIMITS = dict(rows=1.5, wchar=1.5, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1)
+LIMITS = dict(start=dict(rows=1.5, wchar=1.5, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
+              edit=dict(rows=1.5, wchar=1.5, cpu_s=1.5))
 STEAL = 5; DURATION = 1200
 
-def compare(stable, beta, note, other=()):
+def compare(stable, beta, note, other=(), phase='start'):
     ratio = {k: round(beta[k] / x, 3) if x else 'inf' if beta[k] else '-' for k, x in stable.items() if isinstance(beta.get(k), (int, float)) and isinstance(x, (int, float))}
     note.append(f'stable {stable} beta {beta} ratio {ratio}')
     # A bad arm invalidates both steps, including edits after an incomplete start.
@@ -15,7 +16,10 @@ def compare(stable, beta, note, other=()):
     for a, b in [(stable, beta)] + ([other] if other else []):
         if abs(b['tests'] - a['tests']) * 10 > a['tests']:
             raise ValueError('unequal test workload')
-    over = [k for k in LIMITS if k in stable and beta[k] > LIMITS[k] * stable[k]]
+    limits = LIMITS[phase]
+    if phase == 'start':
+        record('Start logical bytes (032-1162)', 'MEASURED', detail=f"stable {stable['wchar']} beta {beta['wchar']} ratio {ratio['wchar']} limit {limits['wchar']}")
+    over = [k for k, limit in limits.items() if k in stable and beta[k] > limit * stable[k]]
     check(not over, f'above limit: {over}')
 
 def counters(db):
@@ -205,11 +209,8 @@ def play(trees, stable, pool, meter, b, c):
 
 def many(mine):
     """Every arm gets the same sanitized, offline store. Never run this beside the ordinary check."""
-    # Stable's warm test hosts exhausted 16 GiB even with six worktrees. Keep every file and default heaps.
     import prepare, seed
-    gib = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 1024**3
-    count = 4 if gib <= 16 else 6 if gib <= 32 else 10
-    trees = [R / x for x in 'cdefghijkl'[:count]]; base = W / 'original'; stable_root = W / 'stable'
+    trees = [R / x for x in 'cdefghijkl'[:opt.trees]]; base = W / 'original'; stable_root = W / 'stable'
     def setup(w):
         run(w, 'pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts')
     both = {}
@@ -250,5 +251,5 @@ def many(mine):
     with step('Cost per edit', duration=lambda elapsed: singles()) as note:
         if not all(both.get(i, ({}, {}))[1] for i in [True, False]):
             raise ValueError('no paired measurements')
-        compare(both[True][1], both[False][1], note, (both[True][0], both[False][0]))
+        compare(both[True][1], both[False][1], note, (both[True][0], both[False][0]), phase='edit')
     return not base.exists()

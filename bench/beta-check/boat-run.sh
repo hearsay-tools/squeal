@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the check of a fresh clone on a boat.dev sandbox of its own: `check.py run --local`. See README.md.
 #
-# Usage: bench/beta-check/boat-run.sh [--snapshot <name>] <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
+# Usage: bench/beta-check/boat-run.sh [--snapshot <name> [--trees 3|4|6|10]] <package dir> <commit> <sha256 of the archive> <new out dir> [stable version]
 #
 # The sandbox gets the Linux x64 package, the scripts of this folder and nothing else. It is deleted at the end,
 # also after a failure or a signal. Several of these commands can run side by side.
@@ -14,6 +14,11 @@ if [ "${1:-}" = --snapshot ]; then
   [[ ${2:-} =~ ^[a-zA-Z0-9-]+$ ]] || exit 3
   FROM=(--from "$2")
   shift 2
+  TREES=3
+  if [ "${1:-}" = --trees ]; then
+    [[ ${2:-} =~ ^(3|4|6|10)$ ]] || exit 3
+    TREES=$2; shift 2
+  fi
 fi
 if (($# < 4 || $# > 5)); then
   sed -n '4p' "$0" >&2
@@ -77,7 +82,7 @@ for _ in 1 2 3 4 5; do
 done
 arrived || { echo "the upload did not arrive" >&2; exit 3; }
 # The folder guards a repeated start whose first answer was lost.
-START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE ${FROM:+store} >bc/run.log 2>&1 </dev/null &)"
+START="tar xf bc.tar && mkdir started && (setsid bash bc/harness/boat-sandbox.sh $COMMIT $DIGEST $STABLE ${FROM:+store $TREES} >bc/run.log 2>&1 </dev/null &)"
 for _ in 1 2 3 4 5; do
   boat ssh "$ID" -- "[ -e started ] || { $START; }" >/dev/null 2>&1 && break
   sleep 5

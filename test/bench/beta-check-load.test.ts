@@ -36,10 +36,12 @@ for complete in (False, True):
 it("gates each measure at its own ratio, with unequal work overriding even a failure", () => {
   expect(
     verdict(`
+import many
 from many import compare
+many.record = lambda *a, **k: None
 base = dict(cpu_s=10, daemon_pss=10, total_pss=10, wchar=10, silent=0, answer_s=10, tests=10, rows=10, steal_pct=5)
 for delta in (dict(cpu_s=15, tests=11, answer_s=11), dict(cpu_s=15.01), dict(silent=1),
-              dict(answer_s=11.01), dict(cpu_s=20, tests=12), dict(tests=8), dict(wchar=16),
+              dict(answer_s=11.01), dict(cpu_s=20, tests=12), dict(tests=8), dict(wchar=30),
               dict(rows=16), dict(rows=16, steal_pct=5.1), dict(timeout=1), dict(oom=1), dict(keyed_min=2000)):
     note = []
     try:
@@ -58,6 +60,21 @@ except ValueError: print('error')
   ).toBe(
     "pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror\nerror",
   );
+});
+
+it("shows the start byte allowance without relaxing the single edit limit", () => {
+  expect(
+    verdict(`
+import many
+base = dict(wchar=100, steal_pct=0, tests=0)
+many.record = lambda name, result, detail: print(result, 'stable 100' in detail and 'beta ' in detail and 'limit' in detail)
+assert many.LIMITS['edit']['wchar'] == 1.5
+for phase in ('start', 'edit'):
+    for value in (many.LIMITS[phase]['wchar']*100, many.LIMITS[phase]['wchar']*100+1):
+        try: many.compare(base, dict(base, wchar=value), [], phase=phase); print('ok')
+        except AssertionError: print('over')
+`),
+  ).toBe("MEASURED True\nok\nMEASURED True\nover\nok\nover");
 });
 
 it("counts a committed rewrite even when the value is unchanged, but not a rollback", () => {
