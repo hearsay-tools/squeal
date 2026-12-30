@@ -22,6 +22,11 @@ ADR 0001 chose TypeScript on Node to prove the interaction model fast, and named
 6. **A confirmed hard cutover, no coexistence.** `squeal update` and `install.sh` warn, list the active worktrees and daemons, ask for confirmation (`--yes` for scripts), stop every Node daemon and the store process cleanly with the WAL flushed, swap the binaries and shims, and let the next hook start the Rust project daemon on the existing results. No schema bump; no result is re-run because of the switch.
 7. **Retired at cutover:** the store process, the front-desk and store-relay worker isolates, idle-gc, web-tree-sitter WASM, `@parcel/watcher` and the Node daemon bundles.
 
+**Amendment to 6 and 7, 2026-12-30 (032-1170).** The human: "We never updated the codebase to make rust the default option and we never updated the hub to serve it as a regular update."
+
+6. Stable 0.2 is a normal update, not a second command or a choice. On supported machines the first updated entry installs Rust. A hook starts that work outside the hook and says when it is not watching. Finish the groups already running, not every future edit. Stop the old daemons, flush, switch once and keep the stores. A fresh run is acceptable. Two engines on one store are not.
+7. Do not ship a TypeScript engine in stable 0.2. Keep the names that existing launchers import, the fixed Codex adapter and seed, the harness shims and the Node runner host. On supported machines only an explicit rollback may use a verified previous installation retained on the user's machine. Unsupported hosts stay on their existing installation. A missing download is not a rollback. See [the release checks](../specifications/032-rust-core/tasks/032-1170.md).
+
 ## Alternatives considered
 
 - **Keep tuning TypeScript.** Spec 025 continues and its fixes stay worth landing, but it moves tens of MiB against a floor of hundreds per worktree. It does not give the project daemon threads.

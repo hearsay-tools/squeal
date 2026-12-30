@@ -147,11 +147,15 @@ Each wave is briefed when the one before it is reviewed. Rows that change the da
 | 11 | Shipping: four static targets (`linux-x64` and `linux-arm64` musl, `darwin-arm64`, `darwin-x64` built on arm64) as release assets with a sha256 descriptor inside a version-checked bundle directory; launcher and `install.sh`; the confirmed cutover in `squeal update` | ADR 0006 decision 6 |
 | 12 | Cutover release and dogfooding (`lessons.md`) | |
 
+**Stable 0.2 (2026-12-30, 032-1170).** The human: "We never updated the codebase to make rust the default option and we never updated the hub to serve it as a regular update." This supersedes Wave 11's confirmation step. A stable update, plugin refresh or plain install selects Rust without a second command. A hook never waits for the download. It says when tests are not watched and how to retry. Wait for the groups already running, not for all worktrees to go idle. Keep one daemon and the existing stores. One revalidation is acceptable. The installation journal records the previous version and checksum or the verified 0.1.812 packages outside the plugin cache. Explicit rollback keeps that version through refresh until an explicit update. Reject an unknown, ambiguous or changed target. See [the release checks and entry boundaries](tasks/032-1170.md).
+
 ### D13. Maintenance mode for TypeScript
 
 TypeScript rows already in flight on 2026-12-11 (running, in review, landing, or dispatched to a worker; listed in `status.md`) land as planned. After that, and from Wave 0's landing at the latest, `src/` takes bug, provenance and crash fixes only. A TypeScript behaviour fix adds a regression case that both implementations must pass (a contract file or a parity case) and a `rust-parity` row on this board. New features are specified for Rust. The rule is in `docs/process.md`, "TypeScript maintenance mode" (the human approved it, 2026-12-11).
 
 **Replacement work (2026-12-22, task `8e974372`).** Do not fix TypeScript now. Record a defect already present in TypeScript for a later Rust fix rather than holding beta.7 to fix it. Keep the failed evidence. Distinguish a shared defect from a new or worse Rust outcome under D15. See the [beta.7 working rules](tasks/beta-7.md#working-rules).
+
+**Entry and install code (2026-12-30, 032-1170).** The human approved this exception to D13 for the D12 decision above. TypeScript can build and start the installed entries, including the names cached launchers import. It cannot ship a second engine or open a store in those entries. Keep the old implementation only for comparison builds. Do not change the pinned Codex adapter or seed.
 
 ### D14. Daemon boundaries (2026-12-12)
 
