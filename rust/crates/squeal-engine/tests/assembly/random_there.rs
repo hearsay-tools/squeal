@@ -157,32 +157,37 @@ fn a_random_name_that_this_run_did_not_make_up_stays_an_input() {
 }
 
 /// `a` makes the folder and says its name, and `b` reads a file in it. For `b`
-/// it is a name like any other.
+/// it is a name like any other, also in the process that made it up. One worker
+/// runs `b` after `a`, since Vitest begins with the longer file.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_made_up_folder_of_one_test_is_an_input_of_another() {
-    let t = Scratch::new("random-pair");
-    let out = t.0.display();
-    let wait = |name: &str| {
-        format!("while(!fs.existsSync('{out}/{name}'))await new Promise(r=>setTimeout(r,10));")
-    };
-    let a = format!(
-        "const d='fix/.tmp/s-'+{UUID};fs.mkdirSync(d,{{recursive:true}});fs.writeFileSync(d+'/f','1');\
-fs.writeFileSync('{out}/part',d);fs.renameSync('{out}/part','{out}/said');{}fs.rmSync(d,{{recursive:true}});",
-        wait("read")
-    );
-    repo(&t, IGNORE, &a);
-    let b = format!(
-        "{}const d=fs.readFileSync('{out}/said','utf8');read(d+'/f','1');fs.writeFileSync('{out}/read','');",
-        wait("said")
-    );
-    super::scratch::spec(&t, FILES[1], &b);
-    git(&t, &["add", "-A"]);
-    let mut e = there(&t);
-    let names = taught(&mut e, FILES[1]);
-    let of_a = |p: &String| p.starts_with("fix/.tmp/s-") && p.ends_with("/f");
-    assert!(names.iter().any(of_a), "{names:?}");
-    e.shutdown().unwrap();
+    for isolate in [true, false] {
+        println!("isolate {isolate}");
+        let t = Scratch::new("random-pair");
+        let out = t.0.display();
+        let a = format!(
+            "const d='fix/.tmp/s-'+{UUID};fs.mkdirSync(d,{{recursive:true}});fs.writeFileSync(d+'/f','1');\
+fs.writeFileSync('{out}/said',d);/*{}*/",
+            "-".repeat(4096)
+        );
+        repo(&t, IGNORE, &a);
+        // `rm` says nothing of what it removes.
+        let b = format!(
+            "const d=fs.readFileSync('{out}/said','utf8');read(d+'/f','1');execFileSync('rm',['-r',d]);"
+        );
+        super::scratch::spec(&t, FILES[1], &b);
+        let config = format!(
+            "export default {{test:{{cache:false,include:['*.test.mjs'],maxWorkers:1,isolate:{isolate}}}}};"
+        );
+        t.write("vitest.config.mjs", &config);
+        git(&t, &["add", "-A"]);
+        let mut e = there(&t);
+        let names = taught(&mut e, FILES[1]);
+        let of_a = |p: &String| p.starts_with("fix/.tmp/s-") && p.ends_with("/f");
+        assert!(names.iter().any(of_a), "{names:?}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// The report's word is about the machine. Here the folder comes, or an input
