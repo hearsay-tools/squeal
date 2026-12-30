@@ -21,7 +21,7 @@ pub(in crate::assembly) struct Part {
     /// published listing.
     pub(super) moved: bool,
     /// A file came that no list of the runner knows: it can be a test.
-    pub(super) unlisted: bool,
+    pub(in crate::assembly) unlisted: bool,
     age: Age,
 }
 

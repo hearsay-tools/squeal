@@ -144,6 +144,52 @@ fn a_new_file_has_only_those_tests_walked_that_it_can_change() {
     o.ends_as_a_new_start(8);
 }
 
+/// The edited test is keyed and runs before all others are listed, also when
+/// none of them has to be walked again.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn beside_a_new_file_the_edited_test_goes_first() {
+    let t = worktree("new-file-first");
+    std::thread::sleep(Duration::from_millis(100));
+    let mut reg = t.reg();
+    reg.whole_listing = 2;
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let before = settled(&mut e, 6);
+    let edit = |n: usize| {
+        let test = format!("import {{it}} from 'vitest';it('works {n}',()=>{{}});");
+        t.write("t0.test.mjs", &test);
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut last = before["t0.test.mjs"].clone();
+    for n in 0..3 {
+        t.write_deep(&format!("src/other{n}.mjs"), "export default 1;");
+        edit(n);
+        e.reconcile();
+        until(|| {
+            pump(&mut e, 0);
+            assert!(e.status().problem.is_none());
+            let files = e.status().files;
+            files.iter().any(|f| f.file.path == "t0.test.mjs" && f.key != last)
+        });
+        assert!(e.partial_inventory(), "{n}: all were listed first");
+        let now = settled(&mut e, 6);
+        let others = |keys: &Keys| keys.clone().split_off("t1");
+        assert_eq!(others(&now), others(&before));
+        last = now["t0.test.mjs"].clone();
+    }
+    // An edit alone is one listing, as before.
+    edit(3);
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(!e.partial_inventory());
+        let files = e.status().files;
+        files.iter().any(|f| f.file.path == "t0.test.mjs" && f.key != last)
+    });
+    settled(&mut e, 6);
+    e.shutdown().unwrap();
+}
+
 /// The ways of a test to name a file that is not there yet. After each file all
 /// walks are read again, which shows one that was kept wrongly. (A new start is
 /// no measure here: it does not know what earlier runs looked for in vain.)
