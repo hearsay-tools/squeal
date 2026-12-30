@@ -46,7 +46,7 @@ fn rejected_commit_never_exposes_a_replay_successor() {
     let (_tmp, scratch, store) = store();
     let mut db = store.writer(true).unwrap();
     let fence = Fence::register(&scratch, &store).unwrap().unwrap();
-    db.commit_hook(Some(|| true));
+    db.commit_hook(Some(|| true)).unwrap();
     publish(&mut db, &fence);
     assert_empty(&store.writer(false).unwrap());
 }
@@ -65,7 +65,8 @@ fn killed_at_commit_leaves_no_result_or_note() {
                 .status()
                 .unwrap();
             true
-        }));
+        }))
+        .unwrap();
         publish(&mut db, &fence);
         panic!("writer survived");
     }

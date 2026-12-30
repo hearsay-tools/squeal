@@ -211,6 +211,17 @@ impl Repo {
 fn native_hooks_share_detached_clone() {
     let repo = Repo::new();
     seed(&repo.root, &repo.runtime);
+    // install.sh verifies the binary before the first session. On macOS that
+    // first exec also pays for the system check of a newly built executable.
+    #[cfg(target_os = "macos")]
+    assert!(
+        repo.cli()
+            .arg("--version")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     let mut first = None;
     for h in ["claude-code", "codex", "antigravity"] {
         // Include process startup and exit, before waiting for Ready or trying another hook.

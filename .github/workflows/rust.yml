@@ -6,27 +6,60 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  key:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 26
+  cuts:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, profile: dev }
+          - { os: macos-26, profile: release }
+          - { os: ubuntu-24.04, profile: dev }
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
-      - uses: astral-sh/setup-uv@v10.3.0
+      - uses: actions/cache/restore@v4
+        timeout-minutes: 4
+        continue-on-error: true
         with:
-          version: "0.12.2"
-      - run: uv python install 3.10 3.13
-      - run: pnpm install --frozen-lockfile
-      - run: |
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - if: runner.os == 'macOS'
+        run: |
+          cd rust
+          sed -i '' '/let elapsed = began.elapsed();/a\
+                  eprintln!("{h} first {elapsed:?}");
+          /    #\[cfg(target_os = "macos")\]/a\
+              let verify = Instant::now();
+          /    let mut first = None;/i\
+              eprintln!("installer version took {:?}", verify.elapsed());
+          ' crates/squeal-cli/tests/daemon/mod.rs
+          cargo test --locked --profile ${{ matrix.profile }} -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture
+      - if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - if: runner.os == 'Linux'
+        run: echo "SQUEAL_PEER_NODE=$(command -v node)" >>"$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - if: runner.os == 'Linux'
+        run: |
+          cd rust
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/target/debug/squeal
           set +e
-          pnpm run lint; echo lint=$?
-          pnpm run typecheck; echo types=$?
-          pnpm exec vitest run test/ci-shard.test.ts test/keys/validity/trees.test.ts; echo shard=$?
-          git describe --tags --match 'squeal--v*' --abbrev=0 HEAD
-          git describe --tags --match 'squeal--v*' --exclude 'squeal--v*-*' --abbrev=0 HEAD
-          pnpm exec vitest run test/keys/key-format.test.ts; echo key=$?
+          cargo fmt --all -- --check; echo fmt=$?
+          cargo clippy --locked -p squeal-daemon -p squeal-text -p squeal-cli --features squeal-daemon/dev-harness --tests -- -D warnings; echo clippy=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- writer::transaction:: inventory::tests::replay:: journal::tests:: --test-threads=1; echo daemon=$?
+          cargo test --locked -p squeal-text --test detail; echo detail=$?
+          cargo test --locked -p squeal-cli --test cli daemon::native_hooks_share_detached_clone; echo first=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::growth::peer:: --ignored --test-threads=1; echo peer=$?
