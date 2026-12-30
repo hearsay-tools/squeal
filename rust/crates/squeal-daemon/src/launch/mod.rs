@@ -2,12 +2,14 @@
 mod guard;
 mod hung;
 mod spawn;
+mod switch;
 mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::{ServerGuard, with_private_entry};
 pub use hung::Hung;
 pub use spawn::{Launch, Mode, told};
+pub use switch::switching;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
 
@@ -79,6 +81,9 @@ fn ensure_inner(
     let began = Instant::now();
     let deadline = deadline.min(began + Duration::from_secs(30));
     loop {
+        if child.is_none() && switching(&launch.program) {
+            return Err(ErrorKind::WouldBlock.into());
+        }
         let mut observed = observe(scratch, deadline, probe)?;
         if observed.is_none()
             && child.is_none()

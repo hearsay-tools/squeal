@@ -2,6 +2,7 @@
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
 mod pending;
+mod seal;
 mod settings;
 use super::{
     Paths, Result,
@@ -448,21 +449,31 @@ esac
         }
         // A legacy rollback can have no previous.json to remove.
         changes.retain(|c| c.before != c.after);
+        let seals = if bundle.is_some() && !current.is_symlink() {
+            seal::prepare(&mut changes, &current)
+        } else {
+            vec![]
+        };
         let usable = changes
             .iter()
             .position(|c| c.path == current)
             .unwrap_or(changes.len());
-        let _guards = stop()?;
         pending::write(
             &self.native,
-            &changes,
+            seals.iter().chain(&changes),
             publish.as_ref().map(|(_, dir)| dir.as_path()),
         )?;
-        let done = publish
-            .as_ref()
-            .map_or(Ok(()), |(stage, dir)| fs::rename(stage.path(), dir))
-            .map_err(Into::into)
-            .and_then(|()| commit(&changes, usable, gate));
+        let done = (|| {
+            for seal in &seals {
+                seal.apply()?;
+            }
+            let guards = stop()?;
+            if let Some((stage, dir)) = &publish {
+                fs::rename(stage.path(), dir)?;
+            }
+            commit(&changes, usable, gate)?;
+            Ok::<_, Box<dyn std::error::Error>>(guards)
+        })();
         if let Err(e) = done {
             // Also takes the published version back.
             return Err(match self.recover_locked() {
