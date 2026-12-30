@@ -1,4 +1,5 @@
 mod bootstrap;
+mod first_copy;
 mod git;
 mod machines;
 mod proxy;

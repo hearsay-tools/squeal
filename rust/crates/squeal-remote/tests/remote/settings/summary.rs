@@ -252,6 +252,7 @@ fn all_stack_lines_match_the_status_reader() {
         }
         for state in [
             StackState::Walking,
+            StackState::Preparing { pool: "lan" },
             StackState::Here { forbidden: true },
             StackState::Here { forbidden: false },
             StackState::Local {

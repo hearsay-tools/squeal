@@ -99,6 +99,44 @@ fn slot_trees_follow_the_slot_through_release_and_reuse() {
     u.release().unwrap();
 }
 #[test]
+fn the_line_names_the_pool_that_is_prepared_and_a_failed_one_no_longer() {
+    let dir = tempdir().unwrap();
+    let d = dir.path();
+    let mut o = stack(d, "a", vec![remote("one", None), remote("two", None)]);
+    let said = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let lines = said.clone();
+    o.say = Arc::new(move |line, topic| {
+        if topic == squeal_remote::summary::REMOTE_SUMMARY_TOPIC {
+            lines.lock().unwrap().push(line.to_owned())
+        }
+    });
+    let r = create_pool_router(o, |c: PoolContext| {
+        if c.lane.name.as_deref() == Some("one") {
+            return Err("no route".into());
+        }
+        share_machine(c.share_options("v22"))
+    })
+    .unwrap();
+    r.wake();
+    let said = said.lock().unwrap().clone();
+    let finding = "stack: finding a free pool of one, two";
+    let preparing = |pool| {
+        format!("stack: preparing pool {pool} (copying the repository, checking dependencies)")
+    };
+    assert_eq!(
+        said[1..5],
+        [
+            finding.to_owned(),
+            preparing("one"),
+            finding.to_owned(),
+            preparing("two")
+        ],
+        "{said:?}"
+    );
+    assert!(said[5].starts_with("pool two: "), "{said:?}");
+    r.release().unwrap();
+}
+#[test]
 fn wait_is_dormant_exec_refuses_without_waiting_then_timer_rebinds_once() {
     let dir = tempdir().unwrap();
     let d = dir.path();

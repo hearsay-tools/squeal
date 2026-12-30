@@ -1,6 +1,7 @@
 //! SSH bootstrap shared by managed machines (029 D2).
 mod abort;
 mod bundle_cache;
+mod first_copy;
 mod git;
 mod git_index;
 mod git_keeper;
@@ -17,6 +18,7 @@ use abort::check;
 pub use bundle_cache::{
     SINGLE_THREAD_PACK, create_git_bundle, full_bundle_key, shared_full_bundle,
 };
+pub use first_copy::{FirstCopy, Since, first_copy};
 pub use git_index::{StagedIndex, staged_index};
 pub use git_keeper::{GitKeeper, GitPlace, git_keeper, git_place};
 pub use git_state::{GitState, git_state_of, local_git_state};
