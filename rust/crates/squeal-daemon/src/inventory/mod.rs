@@ -206,7 +206,9 @@ impl Inventory {
                     dirty.push(file.clone());
                 }
                 // A whole listing speaks for a row that it leaves (`KEY_REVISION`).
-                if (self.partial || entry.key.is_none()) && row.get::<_, i64>(3)? != self.revision {
+                // What still waits is settled at the revision that the row has.
+                let open = self.partial || entry.key.is_none() || entry.pending.is_some();
+                if open && row.get::<_, i64>(3)? != self.revision {
                     changed.push((file, entry));
                 }
             }
