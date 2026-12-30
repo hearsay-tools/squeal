@@ -146,11 +146,19 @@ var unsupported = `Squeal ${version} has no package for ${process.platform}-${pr
 function selected() {
   return ["pending.json", "current", "previous.json"].some(exists);
 }
+function pin() {
+  const path = join3(home, "rollback-pin");
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync2(path, "utf8") : void 0;
+}
+function previous() {
+  return !selected() && pin() === "0.1.812" ? join3(home, "rollback/0.1.812") : void 0;
+}
 function needsInstall() {
   if (!selected()) return true;
   if (exists("pending.json") || !exists("previous.json") || !lstatSync(join3(home, "current"), { throwIfNoEntry: false })?.isSymbolicLink())
     return false;
   const match = /^versions\/(\d+\.\d+\.\d+)(-.*)?$/.exec(readlinkSync(join3(home, "current")));
+  if (match && `versions/${pin()}` === match[0]) return false;
   const core = match?.[1];
   return !!core && (isNewer(version, core) || version === core && !!match[2]);
 }
@@ -158,6 +166,17 @@ function cli(args) {
   if (!supported) {
     console.error(unsupported);
     process.exitCode = 1;
+    return;
+  }
+  const old = previous();
+  if (old && args[0] !== "update") {
+    const path = ["claude-code", "codex", "pi", "opencode", "antigravity"].map((name) => join3(old, name, "dist/cli/squeal.mjs")).find((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile());
+    if (!path || !process.execve) throw Error("Missing Squeal 0.1.812. Run squeal update.");
+    process.execve(
+      process.execPath,
+      [process.execPath, "--disable-warning=ExperimentalWarning", path, ...args],
+      env
+    );
     return;
   }
   if (needsInstall()) {
@@ -190,6 +209,25 @@ function notice(harness, text) {
   );
 }
 function hook(harness, event, stdin, environment = env) {
+  const old = previous();
+  if (old) {
+    const root = join3(old, harness);
+    const file = join3(root, "dist", `${event}.mjs`);
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile() || !process.execve) {
+      if (event === "session-start")
+        notice(
+          harness,
+          "Rolled back to 0.1.812. No retained plugin for this tool. Not watching tests. Run squeal update."
+        );
+      return;
+    }
+    process.execve(
+      process.execPath,
+      [process.execPath, "--disable-warning=ExperimentalWarning", file],
+      { ...environment, CLAUDE_PLUGIN_ROOT: root }
+    );
+    return;
+  }
   const args = ["hook", harness, event];
   if (selected() && (event !== "session-start" || !needsInstall())) {
     if (stdin === void 0 && process.execve)
@@ -246,6 +284,24 @@ function hook(harness, event, stdin, environment = env) {
   );
 }
 async function runRuntimeHook(name, stdin, runtime) {
+  const old = previous();
+  if (old) {
+    const root = join3(old, "codex");
+    const file = join3(root, "dist/runtime.mjs");
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+      if (name === "session-start")
+        notice(
+          "codex",
+          "Rolled back to 0.1.812. No retained Codex runtime. Not watching tests. Run squeal update."
+        );
+      return;
+    }
+    await (await import(pathToFileURL(file).href)).runRuntimeHook(name, stdin, {
+      ...runtime,
+      PLUGIN_ROOT: root
+    });
+    return;
+  }
   if (name === "session-start" && selected() && !needsInstall()) {
     try {
       scheduleRuntimeUpdate({ env: runtime });

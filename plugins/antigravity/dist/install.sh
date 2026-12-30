@@ -1728,6 +1728,7 @@ async function stopGroup(group,deadline) {
 // refusal, never for a signal. An entry this run found already native is not
 // stable; one it switches counts until the process exits.
 const stableTrees = new Set();
+if (stat(join(home,'rollback-pin'))) children(join(home,'rollback/0.1.812')).forEach(stableTree);
 const settled = new Set();
 function stableTree(dir) {
   stableTrees.add(dir);
@@ -1949,7 +1950,7 @@ function recover() {
       if (same(look(path),from)) write(path,to);
     }
     for (const path of finish ? [] : made) {
-      check([join(home,'versions'),PI_HOME,OPENCODE_HOME].includes(dirname(path)),'unsafe installed path: '+path);
+      check([join(home,'versions'),join(home,'rollback/0.1.812'),PI_HOME,OPENCODE_HOME].includes(dirname(path)),'unsafe installed path: '+path);
       clear(dirname(path));
       fs.rmSync(path,{recursive:true,force:true});
       try { fs.rmdirSync(dirname(path)); } catch {}
@@ -2137,6 +2138,65 @@ function loadHistory(before) {
   }
   records.set(current,{path:current,original:null,value:active});
 }
+// Hash of the sorted `dist/path sha256\n` lines of the tagged 0.1.812
+// packages. Keep only a complete, unmodified copy the user already had.
+// A refreshed plugin and a pruned runtime are not durable rollback targets.
+const previousDist = {
+  'claude-code':'11a67faf443246f91ea1af5352f30497ec7d8a39a31a87e5ac31ef60484e9691',
+  codex:'0b60175302ecde69add8a4c6bc7e341b67d82dd0c3f403ffc24ea6cfaa232f61',
+  pi:'24ea49d8f5bc3ce3dfb5058ed193e8fc5bc235bd316b39bf1b7470291d9691b1',
+  opencode:'f0a4821d43c2ab34c28891989adfe2f6ff708fd39b8151ae2f0679de3732aab0',
+  antigravity:'337726a047e7d451d2b4b28bdd4dc0aa3233db9b9a70d9052d01f8a645b7eeb2'
+};
+function retain(dir,name) {
+  const path = join(home,'rollback/0.1.812',name);
+  if (records.has(path)) return true;
+  if (!stat(join(dir,'dist/cli/squeal.mjs'))?.isFile()) return false;
+  const files = [];
+  function collect(rel) {
+    const parent = join(dir,rel);
+    checkDirectory(parent);
+    for (const entry of fs.readdirSync(parent,{withFileTypes:true})) {
+      if (entry.name==='__pycache__') continue;
+      const file = join(rel,entry.name);
+      if (entry.isDirectory()) collect(file);
+      else if (entry.isFile()) files.push(file);
+    }
+  }
+  collect('dist');
+  const parts = files.sort().map(path=>({path,data:fs.readFileSync(join(dir,path)),mode:path.startsWith('dist/cli/')?0o755:0o644}));
+  if (hash(parts.map(f=>`${f.path} ${hash(f.data)}\n`).join(''))!==previousDist[name]) return false;
+  tree(path,{dir,files:parts,retained:true});
+  return true;
+}
+function saveTarget(before,version) {
+  if (!stableRelease || version.includes('-')) return;
+  const marker = join(home,'rollback-target'), pin = join(home,'rollback-pin');
+  const from = before && JSON.parse(content(before)).version;
+  replace(pin,snapshot(pin),null);
+  if (from===version) return;
+  let target = null;
+  if (from) {
+    const dir = join(home,'versions',from);
+    const manifest = snapshot(join(dir,'bundle.json'));
+    check(manifest?.file,'previous bundle manifest missing');
+    const digest = hash(Buffer.from(manifest.file,'base64'));
+    const recorded = records.get(dir)?.hashes?.['bundle.json'];
+    check(!recorded || recorded===digest,'previous bundle manifest changed');
+    target = from+' '+digest;
+  } else {
+    const roles = [];
+    for (const name of Object.keys(previousDist)) {
+      const roots = [join(home,'rollback/0.1.812',name),...stableTrees];
+      if (roots.some(dir=>{
+        if (!dir.endsWith('/0.1.812') && dir!==ANTIGRAVITY_PLUGIN && dir!==roots[0]) return false;
+        return retain(dir,name);
+      })) roles.push(name);
+    }
+    target = roles.length ? '0.1.812 '+roles.join(',') : 'none';
+  }
+  replace(marker,snapshot(marker),regular(target,0o600));
+}
 function saveHistory(before,version) {
   const originals = [];
   for (const [path,r] of records) {
@@ -2228,7 +2288,7 @@ function tree(path,bundle,shim) {
   checkDirectory(path);
   if (stat(path)) {
     // A killed Rust install recorded its bundle in pending, not the shell manifest.
-    check(old ? same(old.files,names) : path===recoveredBundle, 'unowned directory: '+path);
+    check(old ? same(old.files,names) : path===recoveredBundle || (stableRelease && !shim && !bundle.retained), 'unowned directory: '+path);
     // Older manifests knew only names. Adopt hashes only after comparison
     // against the independently verified release, never from installed bytes.
     check(!old?.hashes || same(old.hashes,hashes),'modified release: '+path);
@@ -2254,7 +2314,7 @@ function tree(path,bundle,shim) {
         else fs.copyFileSync(join(dir,f.path),to);
         fs.chmodSync(to,f.mode);
       }
-      if (!shim) verify(stage,files,identity,desc);
+      if (!shim && !bundle.retained) verify(stage,files,identity,desc);
       fs.renameSync(stage,path);
       undo.push(()=>fs.rmSync(path,{recursive:true,force:true}));
     } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
@@ -3001,6 +3061,7 @@ async function run() {
     tree(join(home,'versions',version),bundle);
     manageLauncher(launcher);
     integrations(v,bundle);
+    saveTarget(before,version);
     rememberEntries();
     saveHistory(before,version);
     const usable = changes.length;

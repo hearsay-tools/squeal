@@ -28,7 +28,7 @@
       "mode": 493
     },
     "dist/install.sh": {
-      "sha256": "639bd19f25f4bfc822c6fa783dc204a493fc904422beb74ca2bb1ba0e6f34e53",
+      "sha256": "700943d24a7da080c44af1629eeed5c3bc78b2a17c874bba0edd3ce833b1c041",
       "mode": 420
     },
     "dist/interrupt.mjs": {
@@ -36,7 +36,7 @@
       "mode": 420
     },
     "dist/native.mjs": {
-      "sha256": "0b030fbe67506dd413255dadafced228961f35a402f18720cb4f271313786334",
+      "sha256": "68c2ce1cd8510287817f8e182e8e6e2f37829e11f11bba23fdb81e0865787181",
       "mode": 420
     },
     "dist/post-tool-use.mjs": {
