@@ -2,52 +2,45 @@ name: Rust
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
-  BASE: 578ae30859df3c7917d2d2643ef39582d2a0fae1
+  STAMP: c204b786f4340a2790524d6372934335b4914019
 jobs:
-  stamp:
-    name: Stamp 0.2.0 and the cheap checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+  routes:
+    name: Routes (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x64, os: ubuntu-24.04, routes: freshno fresh five betaupdate}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: "578ae30859df3c7917d2d2643ef39582d2a0fae1", persist-credentials: false, fetch-depth: 0}
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.1.812, path: stable, persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - name: Merged head before the stamp, lint, types and build drift
+      - name: The plugins, installer and version here are those of the stamp
         run: |
-          pnpm run lint; pnpm run typecheck; pnpm run build
-          git status --short --untracked-files=all -- plugins; test -z "$(git status --porcelain --untracked-files=all -- plugins)"
-      - name: Stamp and commit
-        id: stamp
-        if: always()
+          printf 'stable\nstage\nold\n' >> .git/info/exclude
+          git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
+      - uses: actions/download-artifact@v4
+        with: {name: "stage-${{ matrix.platform }}", path: stage, run-id: "52740922887", github-token: "${{ github.token }}"}
+      - name: SHAKEOUT ONLY, the binaries of an earlier probe beside the installer and Codex runtime of this stamp
         run: |
-          git checkout -q -- plugins
-          node scripts/prepare-version.ts "$BASE" 0.2.0
-          git add -A -- plugins package.json install.sh; git status --short | awk '{print $1}' | sort | uniq -c; test -z "$(git status --porcelain | grep -v '^[AMD]  ')"
-          export GIT_AUTHOR_DATE='2026-12-30T15:30:00Z' GIT_COMMITTER_DATE='2026-12-30T15:30:00Z'
-          git -c user.name=probe -c user.email=probe@example.com commit -q -m 'probe(032-1170): stamp 0.2.0 for a release rehearsal, never for main' -m 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>'
-          git log -1 --stat --format='STAMP %H%nTREE %T' | tail -4; git rev-parse HEAD
-          git bundle create "$RUNNER_TEMP/stamp.bundle" "$BASE..HEAD"
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.stamp.outcome == 'success'
-        with: {name: stamp, path: "${{ runner.temp }}/stamp.bundle", if-no-files-found: error}
-      - name: Check the clean stamp and its drift
-        if: always() && steps.stamp.outcome == 'success'
+          pnpm exec tsx scripts/package-codex-runtime.ts --commit "$STAMP" --out "$RUNNER_TEMP/fresh"
+          cp "$RUNNER_TEMP/fresh/"* stage/; cp install.sh stage/; ls -l stage
+      - name: Tools and the published beta
         run: |
-          node scripts/prepare-version.ts --check "$BASE" 0.2.0
-          pnpm run lint; pnpm run typecheck; pnpm run check:private
-          pnpm run build; test -z "$(git status --porcelain --untracked-files=all -- plugins)"
-          for p in plugins/codex plugins/codex-runtime; do git rev-parse "$BASE:$p" "HEAD:$p"; done
-          git diff --stat "$BASE" HEAD -- plugins/codex 'plugins/*/hooks' | tail -3
-      - uses: astral-sh/setup-uv@v10.3.0
-        if: always()
-        with: {version: "0.12.2"}
-      - name: Key format and the release scripts' tests
-        if: always()
-        run: |
-          uv python install 3.10 3.13
-          pnpm exec vitest run test/keys/key-format.test.ts test/harness/prepare-release.test.ts test/harness/prepare-version.test.ts test/harness/stable-rust.test.ts test/harness/stable-rust-install.test.ts
+          mkdir "$RUNNER_TEMP/tools"; (cd "$RUNNER_TEMP/tools"; echo '{"private":true}' >package.json
+          pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
+          node node_modules/@anthropic-ai/claude-code/install.cjs)
+          v=0.2.0-beta.257; mkdir -p "old/$v"
+          curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
+          for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
+      - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/routes.py ${{ matrix.routes }}
