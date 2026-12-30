@@ -20,7 +20,7 @@ def first(one, sq, beta):
     end = time.time() + 150
     while beta and time.time() < end and 'stored for other worktrees' not in logs(one): time.sleep(.5)
     good = [f for f in names if (lambda o: 'no known failures' in o and 'current result' in o)(run(one, sq, 'status', f)[1])]
-    say(ready=str(sq), run=c, good=len(good), tail=o[-200:]); time.sleep(5); run(one, sq, 'stop'); return names, good
+    say(ready=str(sq), run=c, good=len(good), tail=o[-200:], one=run(one, sq, 'status', names[3])[1][:500]); time.sleep(5); run(one, sq, 'stop'); return names, good
 def tree(one, name, at='HEAD'):
     t = B / name; run(one, 'git', 'worktree', 'add', '-q', '--detach', t, at)
     p = sp.run(['corepack', 'pnpm', 'install', '--prefer-offline', '--frozen-lockfile'], cwd=t, capture_output=True, text=True, timeout=300)
@@ -29,7 +29,7 @@ def tree(one, name, at='HEAD'):
 if sys.argv[1] == 'stable':
     st, be = (Path(p).resolve() / 'bin/squeal' for p in sys.argv[2:4]); a, b = (Path(p).resolve() for p in sys.argv[4:6])
     names, ga = first(a, st, False); _, gb = first(b, be, True)
-    good = [f for f in names if f in ga and f in gb]
+    good = gb
     kinds = dict(named10=good[:10], named1=[good[3]], whole=[], source=[SOURCE])
     n = 0
     for kind, what in kinds.items():
