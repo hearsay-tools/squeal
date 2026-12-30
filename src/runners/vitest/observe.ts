@@ -133,17 +133,18 @@ export class VitestObserver {
   take(
     completed: readonly TestFileRef[],
     imported: ReadonlyMap<AbsolutePath, ImportReads> = new Map(),
+    sources?: ReadonlyMap<AbsolutePath, string | undefined>,
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
     const plain = plainModules(imported.keys(), this.paths);
     const only = new Map<AbsolutePath, Set<AbsolutePath>>();
-    for (const [file, { paths, missed, modules, other }] of imported) {
+    for (const [file, { paths, missed, modules, other, generated }] of imported) {
       const entry = recordedFile(recorded, file);
       // Before unioning the recorder and Vite. A worker read, even of the
       // same module, has to survive a remote proof (026-38).
       const late = new Set<AbsolutePath>();
-      for (const path of modules) {
+      for (const path of [...modules, ...(generated ?? [])]) {
         if (!entry.paths.has(path) && !entry.missed.has(path) && !other.has(path) && plain(path))
           late.add(path);
       }
@@ -158,7 +159,17 @@ export class VitestObserver {
     return observedInputs(recorded, completed, this.paths).map((row) => {
       const late = only.get(this.paths.toAbsolute(row.testFile.path));
       const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-      return computedOnly?.length ? { ...row, computedOnly } : row;
+      if (!late) return row;
+      const entries = [...row.paths, ...(row.rewritten ?? [])].flatMap((p) => {
+        if (!late.has(this.paths.toAbsolute(p))) return [];
+        const hash = sources?.get(this.paths.toAbsolute(p));
+        return hash ? [[p, hash]] : [];
+      });
+      return {
+        ...row,
+        ...(computedOnly?.length ? { computedOnly } : {}),
+        ...(entries.length ? { moduleSources: Object.fromEntries(entries) } : {}),
+      };
     });
   }
 
