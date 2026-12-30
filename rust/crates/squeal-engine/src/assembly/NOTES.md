@@ -555,7 +555,9 @@ other way round (`shared_walks/came.rs`, `Came`).
 - **Which walks go.** Those that name a path that the file, or a folder it stands
   in, has nearly the name of: a walk names also what it looked for in vain. Those
   below a manifest that names the file, or below a link. Those that import a
-  package of the project itself by its name. All of a project where an alias
+  package of the project itself by its name. Those with a module in the folder of a
+  new index file, or in one of its folders: the runner does not tell of an
+  `import ".."` that led nowhere. All of a project where an alias
   names the file, or that has it in its public folder.
 - **What is never kept.** A walk whose lists do not say all: with a folder listing
   (`import.meta.glob`, an import with a variable), or with a file from outside.
@@ -567,8 +569,18 @@ other way round (`shared_walks/came.rs`, `Came`).
   edit ends that listing: the new file can be a test.
 - The runner is told of the file as before, so a walk that is read again is read
   with it.
-- A file that Git ignores is not heard of, as before. Before, it was found by
-  chance when some other file came.
+- **What nobody announced.** Git ignores a compiler's output, so no listing tells
+  that such a file came or went. The runner finds it all the same when it looks
+  anew for a new file. So the disk is asked before a list is used again: a name
+  that comes, goes or moves gives its folder a new time, and only in a folder that
+  is newer than the lists are the names read. One that is newer itself, and that no
+  edit explains, counts like an announced one. A module that a walk read and that
+  is gone, or has a new time without an edit, ends that walk.
+- The same is asked when an edit ends the listing after a new file, before the next
+  one goes on with the lists read so far. If nothing came at all in the worktree,
+  the walks that nobody can judge are kept too.
+- Only a listing that has more to tell than new bytes in files asks this. After an
+  edit alone the runner does not look anew either.
 
 ## An edited tsconfig (032-614)
 

@@ -4,6 +4,9 @@ use super::shared_walks::worktree;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "new_files/quiet.rs"]
+mod quiet;
+
 /// Notes every walk that the runner is asked for.
 const HOST: &str = r#"
 import {appendFileSync} from 'node:fs';

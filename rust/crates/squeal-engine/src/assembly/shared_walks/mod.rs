@@ -51,10 +51,10 @@ pub trait WalkStore: Send + Sync {
 }
 
 /// The clock of a file system moves in steps of some milliseconds.
-const STEP_NS: i128 = 50_000_000;
+pub(super) const STEP_NS: i128 = 50_000_000;
 
 /// Since 1970, as a file's times are.
-fn now() -> i128 {
+pub(super) fn now() -> i128 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.map_or(0, |now| i128::try_from(now.as_nanos()).unwrap_or_default())
 }

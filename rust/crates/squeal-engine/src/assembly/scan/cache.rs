@@ -221,22 +221,25 @@ impl WorktreeEngine {
     /// The walks that this scan goes on from. One holds as long as the files it
     /// names do, and the pass before this scan compared those. Being asked
     /// again, a run that ended or a pause says nothing against it (032-550). A
-    /// new file does if it can lead an import of it elsewhere (`Came`). A file
-    /// that went or a setting ends every walk of before it.
+    /// new file does if it can lead an import of it elsewhere, and so does one
+    /// that nobody announced (`Came`). A file that went or a setting ends every
+    /// walk of before it.
     pub(in crate::assembly) fn admit_walks(&mut self, mut cache: Cache) {
         // The edits of an open first part are not told again until it closes.
-        let at = match self.first.owes_edits() {
-            true => 0,
-            false => self.arrivals.last(),
-        };
+        let mut at = self.arrivals.moment(!self.first.owes_edits());
         let changes = &self.invalidations;
         let root = Path::new(self.reg.env.root());
         cache.retain(|_, part| {
             part.age.begin(changes, &self.arrivals, at);
             part.unpack();
-            let newer = part.newer(changes);
-            newer.iter().all(incremental) || part.outlasts(root, &newer)
+            // A new file has the runner look anew, so it finds also what nobody
+            // announced. A walk that is not made again must hold against that.
+            changes.iter().all(incremental)
+                || part.outlasts(root, changes, self.arrivals.explained(changes), at)
         });
+        // The walks of this scan are kept beside those that it goes on from.
+        at.time = cache.values().map(|p| p.age.time()).fold(at.time, i128::min);
+        self.arrivals.forget_before(at.time - STEP_NS);
         self.scan.at = at;
         self.scan.cache = cache;
     }
@@ -327,7 +330,7 @@ impl Part {
         projects: Vec<(Environment, Identity)>,
         walks: Vec<Closure>,
         known: Option<Self>,
-        at: u64,
+        at: Moment,
     ) -> Self {
         let (environments, identities) = projects.into_iter().unzip();
         let age = known.as_ref().map(|k| k.age.joined(at));
@@ -367,7 +370,7 @@ impl Part {
     }
 
     /// Without walks yet, for those that a scan of this number makes.
-    pub(super) fn read_at(at: u64) -> Self {
+    pub(super) fn read_at(at: Moment) -> Self {
         Self {
             age: Age::of(at),
             ..Self::default()
@@ -397,14 +400,23 @@ impl Part {
         files.any(|p| paths.contains(p.as_str()))
     }
 
-    /// Drops the walks that a new file among these can lead elsewhere. False:
-    /// nobody can tell which.
-    fn outlasts(&mut self, root: &Path, changes: &[InvalidatedPath]) -> bool {
-        let Some(mut came) = Came::of(root, changes) else {
+    /// Drops the walks that a file which came after them can lead elsewhere.
+    /// False: nobody can tell which.
+    fn outlasts(
+        &mut self,
+        root: &Path,
+        changes: &[InvalidatedPath],
+        explained: HashSet<String>,
+        now: Moment,
+    ) -> bool {
+        let (newer, since) = (self.newer(changes), self.age.time() - STEP_NS);
+        let ended = Came::of(root, &newer, since, explained)
+            .and_then(|mut came| came.ends(self.closures.values(), &self.environments));
+        let Some(ended) = ended else {
             return false;
         };
-        let ended = came.ends(self.closures.values(), &self.environments);
         self.closures.retain(|file, _| !ended.contains(file));
+        self.age.stands_at(now);
         self.moved = true;
         self.unlisted = true;
         true

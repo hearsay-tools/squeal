@@ -54,7 +54,7 @@ pub(super) fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
 
 /// When it last changed in any way, in nanoseconds. A copied or restored file
 /// can keep its other time, but not this one.
-fn changed(meta: &fs::Metadata) -> i128 {
+pub(super) fn changed(meta: &fs::Metadata) -> i128 {
     i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec())
 }
 

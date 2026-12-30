@@ -30,7 +30,7 @@ struct Progress {
     moved: bool,
     walks: Walks,
     /// The scan's own (`Scan::at`).
-    at: u64,
+    at: scan::Moment,
 }
 
 /// What the lane has answered so far. An edit can end the scan at any call;
@@ -153,7 +153,7 @@ impl Discovery {
         h: &host::Routed,
         changes: &[InvalidatedPath],
         // Kept walks, and how many edits had come when the scan began.
-        (known, at): (Option<scan::Part>, u64),
+        (known, at): (Option<scan::Part>, scan::Moment),
         pick: Option<first::Pick>,
         // The part, and what the first part had of it.
         first: Option<(usize, Arc<first::Lanes>)>,

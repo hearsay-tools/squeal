@@ -3,6 +3,7 @@
 use super::super::print::tests::Repo;
 use super::*;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
+use squeal_wire::runner::FileImports;
 
 const SETTINGS: &str = r#"[{"alias":[["@","src"]]}]"#;
 
@@ -68,11 +69,18 @@ fn environment(targets: &[&str], folders: &[&str]) -> Environment {
     squeal_wire::runner::environment_entry(&text, &Default::default()).unwrap()
 }
 
-/// Whether these new files end the walk. None: any walk.
-fn ends(r: &Repo, changes: &[InvalidatedPath], walk: &Closure) -> Option<bool> {
+/// A file made from here on is newer: the clock of a file system has steps.
+fn later() -> i128 {
+    std::thread::sleep(Duration::from_millis(20));
+    now()
+}
+
+/// Whether these new files end the walk of before `since`. None: any walk.
+fn ends(r: &Repo, since: i128, changes: &[InvalidatedPath], walk: &Closure) -> Option<bool> {
     let e = environment(&["alias", "fresh", "src/named.ts"], &["public"]);
-    let mut came = Came::of(&r.0, changes)?;
-    let ended = came.ends([walk].into_iter(), &[e]);
+    let explained = changes.iter().map(|c| c.path.clone()).collect();
+    let mut came = Came::of(&r.0, changes, since, explained)?;
+    let ended = came.ends([walk].into_iter(), &[e])?;
     Some(ended.contains(&walk.test_file))
 }
 
@@ -96,6 +104,9 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
         // The source of a script that another ending had answered for.
         ("src/late.ts", Some(true)),
         ("src/dir/index.js", Some(true)),
+        // `..` of a module there may have led nowhere, and nobody told.
+        ("packages/index.js", Some(true)),
+        ("index.ts", Some(true)),
         // Beside a folder of the name: it can hold links.
         ("src/dir.ts", None),
         // What an import that led nowhere looked for.
@@ -132,9 +143,25 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
     for (at, (path, expected)) in cases.iter().enumerate() {
         let r = repo(&format!("case{at}"));
         let _ = fs::remove_file(r.0.join(path));
+        let since = later();
         r.write(path, "");
         let came = [edit(path, Change::Add)];
-        assert_eq!(ends(&r, &came, &walk()), *expected, "{path}");
+        assert_eq!(ends(&r, since, &came, &walk()), *expected, "{path}");
+        // Nobody announced it: Git ignores it. Another new file has us look.
+        r.write("docs/other.md", "");
+        let other = [edit("docs/other.md", Change::Add)];
+        let expected_here = match *path {
+            // Nothing asks for a folder without a name in the walk, and what is
+            // installed has its own watch.
+            "docs/base.json" => Some(false),
+            "node_modules/not-there/index.js" => Some(true),
+            _ => *expected,
+        };
+        assert_eq!(
+            ends(&r, since, &other, &walk()),
+            expected_here,
+            "{path} unannounced"
+        );
         // Beside another one, and beside an edit.
         r.write("src/other.ts", "");
         let [came] = came;
@@ -143,7 +170,7 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
             edit("src/other.ts", Change::Add),
             came,
         ];
-        assert_eq!(ends(&r, &all, &walk()), *expected, "{path} beside others");
+        assert_eq!(ends(&r, since, &all, &walk()), *expected, "{path} beside others");
     }
 }
 
@@ -151,11 +178,12 @@ fn a_new_file_ends_the_walks_that_it_can_lead_elsewhere() {
 #[test]
 fn a_name_behind_a_link_is_never_kept() {
     let r = repo("behind");
+    let since = later();
     r.write("lib/other.ts", "");
     let came = [edit("lib/other.ts", Change::Add)];
-    assert_eq!(ends(&r, &came, &walk()), Some(false));
+    assert_eq!(ends(&r, since, &came, &walk()), Some(false));
     r.link("linked", "lib");
-    assert_eq!(ends(&r, &came, &walk()), Some(true));
+    assert_eq!(ends(&r, since, &came, &walk()), Some(true));
 }
 
 #[test]
@@ -163,13 +191,14 @@ fn a_package_that_a_new_file_can_be_in_ends_the_walk() {
     let r = repo("packages");
     r.write("src/other.ts", "");
     r.write("src/package.json", r#"{"name":"own"}"#);
+    let since = later();
     let came = [edit("src/other.ts", Change::Add)];
     let from = |dir: &str, name: &str| {
         let mut walk = walk();
         let all = walk.packages.as_mut().unwrap();
         all.imports[0].from = dir.into();
         all.imports[0].name = name.into();
-        ends(&r, &came, &walk)
+        ends(&r, since, &came, &walk)
     };
     assert_eq!(from("src", "installed"), Some(false));
     assert_eq!(from("packages/p", "dep"), Some(false));
@@ -185,11 +214,12 @@ fn a_package_that_a_new_file_can_be_in_ends_the_walk() {
 fn a_walk_that_does_not_say_what_led_it_is_never_kept() {
     let r = repo("unknown");
     r.write("src/other.ts", "");
+    let since = later();
     let came = [edit("src/other.ts", Change::Add)];
     let with = |edit: fn(&mut Closure)| {
         let mut walk = walk();
         edit(&mut walk);
-        ends(&r, &came, &walk)
+        ends(&r, since, &came, &walk)
     };
     assert_eq!(with(|_| ()), Some(false));
     assert_eq!(with(|w| w.own_walk = true), Some(true));
@@ -200,15 +230,94 @@ fn a_walk_that_does_not_say_what_led_it_is_never_kept() {
     // A project whose plugins nobody looked at.
     let mut e = environment(&[], &[]);
     e.walks = None;
-    let mut came = Came::of(&r.0, &came).unwrap();
-    let ended = came.ends([&walk()].into_iter(), &[e]);
-    assert_eq!(ended.len(), 1);
+    let ended = |changes: &[InvalidatedPath], e: &Environment| {
+        let explained = HashSet::from(["src/other.ts".to_owned()]);
+        let mut came = Came::of(&r.0, changes, since, explained).unwrap();
+        let ended = came.ends([&walk()].into_iter(), std::slice::from_ref(e));
+        ended.map(|ended| ended.len())
+    };
+    assert_eq!(ended(&came, &e), Some(1));
+    // The walks know all that was announced. Then only what came can end them.
+    assert_eq!(ended(&[], &e), Some(0));
+    r.write("src/other.ts", "1");
+    fs::create_dir(r.0.join("empty")).unwrap();
+    assert_eq!(ended(&[], &e), Some(0));
+    r.write("empty/new.js", "");
+    assert_eq!(ended(&[], &e), Some(1));
+    // Of the others only those that it can lead elsewhere.
+    assert_eq!(ended(&[], &environment(&[], &[])), Some(0));
+}
+
+/// Git ignores them, so nobody says that they came or went.
+#[test]
+fn what_nobody_announced_ends_the_walk_too() {
+    let cases: &[(&str, fn(&Repo), Option<bool>)] = &[
+        ("nothing", |_| (), Some(false)),
+        (
+            "a folder with the name of a module",
+            |r| r.rename("lib", "src/a.js"),
+            Some(false),
+        ),
+        (
+            "a file that was elsewhere",
+            |r| r.rename("lib/x.ts", "src/nowhere.ts"),
+            Some(true),
+        ),
+        (
+            "a folder with old files where an import led nowhere",
+            |r| r.rename("lib", "src/nowhere"),
+            Some(true),
+        ),
+        ("a module that went", |r| r.remove("src/a.ts"), Some(true)),
+        ("its folder went", |r| r.remove("src"), Some(true)),
+        (
+            "other bytes in a module",
+            |r| r.write("src/a.ts", "import './b';"),
+            Some(true),
+        ),
+        (
+            "other bytes in a file beside it",
+            |r| r.write("src/dir/other.ts", "1"),
+            Some(false),
+        ),
+        ("a link", |r| r.link("src/a.js", "../lib/x.ts"), Some(true)),
+        (
+            "an index in a folder that was there without one",
+            |r| r.write("empty/index.js", ""),
+            Some(true),
+        ),
+        (
+            "a manifest there",
+            |r| r.write("empty/package.json", "{}"),
+            None,
+        ),
+    ];
+    for (at, (name, change, expected)) in cases.iter().enumerate() {
+        let r = repo(&format!("quiet{at}"));
+        r.write("empty/x.md", "");
+        let mut walk = walk();
+        walk.paths.push("empty".into());
+        walk.imports = Some(vec![FileImports {
+            path: "src/a.ts".into(),
+            sha1: "0".into(),
+            static_paths: vec![],
+            dynamic: vec![],
+        }]);
+        let since = later();
+        change(&r);
+        r.write("docs/other.md", "");
+        let other = [edit("docs/other.md", Change::Add)];
+        assert_eq!(ends(&r, since, &other, &walk), *expected, "{name}");
+    }
 }
 
 #[test]
 fn what_is_no_new_file_ends_every_walk() {
     let r = repo("kinds");
-    let of = |path: &str, kind| Came::of(&r.0, &[edit(path, kind)]).is_some();
+    let of = |path: &str, kind| {
+        let changes = [edit(path, kind)];
+        Came::of(&r.0, &changes, now(), HashSet::new()).is_some()
+    };
     assert!(of("lib/x.ts", Change::Add));
     assert!(of("lib/x.ts", Change::Change));
     for kind in [Change::Delete, Change::NamedTouch] {

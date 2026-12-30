@@ -4,10 +4,10 @@ mod cache;
 mod packed;
 mod proof;
 mod window;
-pub(super) use arrivals::{Age, Arrivals};
+pub(super) use arrivals::{Age, Arrivals, Moment};
 pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
-use super::shared_walks::{Came, Stored, Unconfirmed, Walks};
+use super::shared_walks::{Came, STEP_NS, Stored, Unconfirmed, Walks};
 use super::*;
 use crate::keying::{Identity, Producer};
 use host::worker::Asked;
@@ -41,8 +41,8 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     window: window::Window,
     pub cache: Cache,
-    /// How many edits had come when it began (`Arrivals`).
-    at: u64,
+    /// When its walks are made, or the older ones that it goes on from were.
+    at: Moment,
     /// Ask for the files again, also beside kept walks.
     relist: bool,
     pub pick: Option<first::Pick>,
