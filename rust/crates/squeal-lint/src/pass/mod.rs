@@ -211,6 +211,8 @@ impl<P: LintProvider> LintPass<P> {
         loop {
             round.report = report;
             if !round.ready(&mut self.provider)? {
+                let report = &mut round.report;
+                report.untaken = report.off.is_none() && report.failed.is_none();
                 return Ok(round.report);
             }
             let mut keys = Keys::new(&round);

@@ -6,6 +6,8 @@ use std::os::unix::fs::DirBuilderExt;
 mod moved;
 #[path = "lane_permits.rs"]
 mod permits;
+#[path = "lane_taken.rs"]
+mod taken;
 
 #[test]
 fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
