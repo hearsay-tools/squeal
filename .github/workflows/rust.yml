@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26]
+        os: [ubuntu-24.04, macos-26]
         node: [26.13.0]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -38,13 +38,13 @@ jobs:
           if [[ $(uname) = Darwin && ${TMPDIR:-} == /var/* ]]; then tmp=$TMPDIR; fi
           w=$(mktemp -d "${tmp%/}/guard.XXXXXXXX") || exit 1
           trap 'rm -rf -- "$w"' EXIT
-          export TMPDIR="$w" HOME="$(cd "$w" && pwd -P)/home"
+          export TMPDIR="$(cd "$w" && pwd -P)" HOME="$(cd "$w" && pwd -P)/home"
           mkdir "$HOME" || exit 1
           echo "PLATFORM $(uname -sm) Node $(node -v) TMPDIR=$TMPDIR HOME=$HOME"
           pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
           check() { echo "DO $*"; "$@"; echo "RC $?"; }
-          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose -t "macOS /var"
-          exit 0
+          check pnpm exec node -p 'require("node:fs").realpathSync(require("node:os").tmpdir())'
+          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
           if [[ $CELL != 26.13.0 ]]; then exit 0; fi
           platform=$(node -p 'process.platform+"-"+process.arch')
           for suffix in .sha256.json .tar.gz; do
@@ -58,7 +58,7 @@ jobs:
           plugin=pathlib.Path.cwd()/'plugins/claude-code'; script=pathlib.Path.cwd()/'beta/install.sh'
           version='0.2.0-beta.255'; app=home/'.local/bin/squeal'; data=home/'.local/share'; native=data/'squeal/native'
           def run(tag, args, env):
-            p=sp.run(args,env=dict(os.environ,**env),input='',capture_output=True,text=True,cwd=home,timeout=45)
+            p=sp.run(args,env=dict(os.environ,**env),input='{}' if tag.endswith('-session') else '',capture_output=True,text=True,cwd=home,timeout=45)
             print('RESULT',tag,p.returncode,repr(p.stdout.strip())[:140],repr(p.stderr.strip())[:190],flush=True)
             return p.returncode
           install=['sh',script,'--native','--version',version,'--release-source',tmp,'--yes']
@@ -71,6 +71,7 @@ jobs:
           for label,env in cases:
             run(label+'-PATH',[plugin/'bin/squeal-launcher','--version'],env)
             run(label+'-Bash',[plugin/'bin/squeal','--version'],env)
+            run(label+'-session',[plugin/'hooks/run','node',plugin/'dist/session-start.mjs'],env)
             run(label+'-shell-install',install,env)
             run(label+'-rust-update',update,env)
           PY

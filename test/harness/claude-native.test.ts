@@ -109,11 +109,13 @@ function expectNativeEntries(run: ReturnType<typeof fixture>["run"]) {
       .soft(run(entry, ["ps"]), entry)
       .toEqual({ status: 0, stdout: "native <ps>\n", stderr: "" });
   }
-  expect(run("hooks/run", ["node", "waiter.mjs"])).toEqual({
-    status: 0,
-    stdout: "native <hook>\nnative <claude-code>\nnative <waiter>\n",
-    stderr: "",
-  });
+  for (const event of ["session-start", "waiter"]) {
+    expect.soft(run("hooks/run", ["node", `${event}.mjs`]), event).toEqual({
+      status: 0,
+      stdout: `native <hook>\nnative <claude-code>\nnative <${event}>\n`,
+      stderr: "",
+    });
+  }
 }
 
 for (const variable of ["SQUEAL_NATIVE_HOME", "XDG_DATA_HOME"]) {
