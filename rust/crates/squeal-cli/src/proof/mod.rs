@@ -42,14 +42,14 @@ pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
             let _ = writeln!(io.stderr, "squeal proof: {e}");
             2
         }
-        Ok((code, v)) => {
+        Ok((code, v, root)) => {
             let _ = writeln!(
                 io.stdout,
                 "{}",
                 if json {
                     squeal_json::to_string_pretty(&v)
                 } else {
-                    report::format(&v)
+                    report::format(&v, &io.cwd, &root)
                 }
             );
             code
@@ -66,7 +66,11 @@ struct Proof<'a> {
     conditions: &'a Conditions,
     end: Instant,
 }
-fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), String> {
+fn prove(
+    mut a: Args,
+    io: &Io<'_>,
+    words: &[String],
+) -> Result<(u8, Value, std::path::PathBuf), String> {
     let start = Instant::now();
     let end = deadline(a.timeout);
     let root = squeal_store::layout::find_worktree_root(&io.cwd)
@@ -292,5 +296,6 @@ fn prove(mut a: Args, io: &Io<'_>, words: &[String]) -> Result<(u8, Value), Stri
             "counts" => verdict::VERDICTS.into_iter().zip(counts).collect::<squeal_json::Object>(),
             "files" => files
         },
+        root,
     ))
 }

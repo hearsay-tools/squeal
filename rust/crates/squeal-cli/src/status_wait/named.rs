@@ -31,9 +31,12 @@ pub(super) fn named(
     let snapshot = opts.wait.is_none();
     let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
         || (a.synced && !unlisted && !sel.failed);
+    let since = unseen::Since::of(&sel.unseen, a.outcome == "no-daemon");
     for (i, f) in sel.files.iter().enumerate() {
-        let unseen = unseen::entry(&sel.unseen, i, f, rev);
-        files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd)));
+        let unseen = since
+            .as_ref()
+            .and_then(|at| unseen::entry(&sel.unseen, i, f, at));
+        files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd, cwd)));
     }
     let left = moments::describe(a, cwd, cmd, &mut files);
     let total = files.len();
@@ -95,7 +98,7 @@ pub(super) fn named(
             _ => (),
         }
     }
-    let asked = details::asked(a, cmd, &mut lines);
+    let asked = details::asked(a, cmd, cwd, &mut lines);
     if let Some(focus) = &sel.focus {
         focus::lines(focus, &mut lines);
     }
@@ -108,8 +111,13 @@ pub(super) fn named(
         }
         if !opts.json && sel.focus.is_none() {
             let when = format!(
-                "observed at revision {}, current",
-                n(&failure["observedAt"])
+                "observed at revision {}, {}",
+                n(&failure["observedAt"]),
+                if sel.unseen.is_empty() {
+                    "current"
+                } else {
+                    "stored result"
+                }
             );
             lines.push(details::failure(failure, &check, &when));
         }
@@ -126,7 +134,9 @@ pub(super) fn named(
         insert(&mut payload, "reason", reason);
     }
     if outcome == "timeout" || a.outcome != "settled" || counts[0] != total as i64 {
-        unseen::lines(&sel.unseen, &sel.files, rev, &mut lines);
+        if let Some(at) = &since {
+            unseen::lines(&sel.unseen, &sel.files, at, &mut lines);
+        }
         let running = n(&a.status["testFilesByPhase"]["running"]);
         details::classes(&files, running, &mut lines);
         if !opts.json && sel.focus.is_none() {
@@ -158,8 +168,8 @@ pub(super) fn named(
     if !asked.is_empty() {
         insert(&mut payload, "asked", asked);
     }
-    if !sel.unseen.is_empty() {
-        let unseen = unseen::payload(&sel.unseen, &sel.files, rev);
+    if let Some(at) = &since {
+        let unseen = unseen::payload(&sel.unseen, &sel.files, at);
         insert(&mut payload, "unseen", unseen);
     }
     let result = if failed.is_empty() {
@@ -276,7 +286,9 @@ pub(super) fn named(
     if reason != Some("paused") && !left.text.is_empty() {
         line += &format!("; {}", left.text);
     }
-    line += &if unlisted || yes(&a.status["testFilesListed"]) {
+    line += &if !sel.unseen.is_empty() {
+        format!(". Selected files on record at revision {rev}: {result}")
+    } else if unlisted || yes(&a.status["testFilesListed"]) {
         worktree(&a.status)
     } else {
         // The decision took an empty list for a list, so its line does too.

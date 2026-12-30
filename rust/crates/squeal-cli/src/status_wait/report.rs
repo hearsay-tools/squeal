@@ -186,6 +186,12 @@ pub(super) fn print(
         let _ = writeln!(io.stderr, "{}", lines.join("\n"));
     } else {
         let text = snapshot::render(io, status, opts, &command);
+        if opts.full && !a.selected.unseen.is_empty() {
+            let _ = writeln!(
+                io.stdout,
+                "Stored at revision {rev}; see the named edits below:"
+            );
+        }
         if opts.full || opts.paths.is_empty() {
             let _ = writeln!(io.stdout, "{text}");
         } else {

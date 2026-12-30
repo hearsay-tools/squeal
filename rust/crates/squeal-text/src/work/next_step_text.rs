@@ -3,7 +3,7 @@
 use squeal_json::JsString;
 
 use crate::js;
-use crate::words::{plural, shell_word};
+use crate::words::{path_word, plural};
 use crate::work::next_step::{NextStep, Step};
 
 /// `PATHS_IN_COMMAND`: the paths a group's command names before `<test file>...`.
@@ -76,7 +76,7 @@ pub fn step_command(step: &Step, paths: &[JsString], command: &JsString) -> Opti
             let files = if paths.len() > PATHS_IN_COMMAND {
                 JsString::from("<test file>...")
             } else {
-                let words: Vec<JsString> = paths.iter().map(shell_word).collect();
+                let words: Vec<JsString> = paths.iter().map(path_word).collect();
                 js::join(&words, " ")
             };
             let reason = if *again { " --reason environment" } else { "" };

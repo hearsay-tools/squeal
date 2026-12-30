@@ -79,7 +79,7 @@ impl Call {
             _ => undetermined("no runner lists it"),
         }
     }
-    pub(super) fn report(&self, s: Comparison) -> Result<(Value, u8), String> {
+    pub(super) fn report(&self, s: Comparison, cwd: &Path) -> Result<(Value, u8), String> {
         let mut refs: Vec<_> = s.now.selected.union(&s.at.selected).cloned().collect();
         let mut unmatched = vec![];
         let unread = matches!(s.source["kind"].as_str(), Some("unserved" | "setting up"));
@@ -135,7 +135,11 @@ impl Call {
                 set(
                     &mut file,
                     "proof",
-                    format!("squeal proof {} --base {}", quote(&f.path), self.short()),
+                    format!(
+                        "squeal proof {} --base {}",
+                        crate::code::path_word(cwd, &self.root, &f.path),
+                        self.short()
+                    ),
                 )
             }
             files.push(file);

@@ -3,10 +3,10 @@ use super::*;
 use squeal_text::{
     check::{CheckId, format_check},
     retry::unsaved_text,
-    words::{plural, shell_word},
+    words::plural,
 };
 
-pub(super) fn asked(a: &Answer, cmd: &str, lines: &mut Vec<String>) -> Vec<Value> {
+pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) -> Vec<Value> {
     let mut entries = vec![];
     for ask in &a.asked {
         let state = ask.state;
@@ -17,14 +17,14 @@ pub(super) fn asked(a: &Answer, cmd: &str, lines: &mut Vec<String>) -> Vec<Value
             insert(&mut entry, "outcome", outcome.as_str());
         }
         let path = &ask.file.path;
-        let arg = shell_word(&path.as_str().into());
+        let arg = crate::code::path_word(cwd, Path::new(s(&a.status["worktreeRoot"])), path);
         let tail = if pending { "; the run is pending" } else { "" };
-        lines.push(format!("Run asked: {path} was {state} with nothing queued, so this wait asked its one run at these inputs, as `{cmd} retry {}` does{tail}.",arg.to_string_lossy()));
+        lines.push(format!("Run asked: {path} was {state} with nothing queued, so this wait asked its one run at these inputs, as `{cmd} retry {arg}` does{tail}."));
         entries.push(entry);
     }
     entries
 }
-pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
+pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) -> Value {
     let mut entry = f.row.test_file.json();
     insert(&mut entry, "state", f.state.as_str());
     if let Some(word) = f.verdict {
@@ -71,10 +71,8 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
         }
         insert(&mut entry, "reason", reason);
         if f.row.key.is_some() {
-            let action = format!(
-                "{cmd} retry {}",
-                shell_word(&path.as_str().into()).to_string_lossy()
-            );
+            let arg = crate::code::path_word(cwd, Path::new(s(&status["worktreeRoot"])), path);
+            let action = format!("{cmd} retry {arg}");
             insert(&mut entry, "next", format!("`{action}` runs it once"));
             insert(&mut entry, "command", action);
         }

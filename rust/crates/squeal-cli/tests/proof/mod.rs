@@ -93,9 +93,33 @@ fn proves_commits_not_dirty_tree() {
     assert_eq!(v["counts"]["proven"].as_i64(), Some(1));
     assert_eq!(v["runs"].as_i64(), Some(2));
     assert_eq!(v["dirty"].as_array().unwrap()[0], "x.cjs");
-    let text = r.run(&["proof", "x.test.cjs", "--base=HEAD^"], 0);
+    let sub = r.root().join("sub");
+    fs::create_dir(&sub).unwrap();
+    let run = |args: &[&str], code| {
+        let out = r
+            .command(env!("CARGO_BIN_EXE_squeal"))
+            .current_dir(&sub)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let text = run(&["proof", "../x.test.cjs", "--base=HEAD^"], 0);
     assert!(text.contains("the new test fails on the old code"));
     assert!(text.contains("not the uncommitted change to x.cjs"));
+    let at = run(&["status", "--at", "HEAD^", "../x.test.cjs", "--json"], 3);
+    let v = squeal_json::parse(&at).unwrap();
+    let file = &v["files"][0];
+    assert_eq!(file["path"], "x.test.cjs", "{v}");
+    assert!(text.contains(" ../x.test.cjs --run`"), "{text}");
+    assert!(
+        file["proof"]
+            .as_str()
+            .unwrap()
+            .starts_with("squeal proof ../x.test.cjs --base "),
+        "{v}"
+    );
 }
 #[test]
 fn dependency_proof_hides_only_in_temporary_trees_and_runs_control() {

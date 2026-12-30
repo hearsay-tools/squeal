@@ -2,22 +2,59 @@
 use super::{Answer, Request, TestFileRef};
 use rusqlite::{Connection, OptionalExtension, Result};
 use squeal_json::Value;
-use squeal_policy::{InputMatcher, Kind, facts::PolicyFacts, load_policy};
-use squeal_text::words::{cap, shell_word};
+use squeal_policy::{facts::PolicyFacts, load_policy};
+use squeal_text::words::cap;
 use std::{os::unix::fs::MetadataExt, path::Path};
 
 fn meta(db: &Connection, name: &str) -> Result<Option<String>> {
     db.query_row("SELECT value FROM meta WHERE key=?", [name], |r| r.get(0))
         .optional()
 }
-fn matches(globs: &Value, path: &str) -> bool {
-    let patterns = globs
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_js_str);
-    InputMatcher::new(patterns).is_ok_and(|matcher| matcher.matches(path))
+
+/// Why an unkeyed test may still be awaiting discovery, as of this store read.
+pub(crate) fn unlisted(
+    db: &Connection,
+    id: &str,
+    file: &std::fs::Metadata,
+) -> Result<Option<String>> {
+    let changed = file.ctime() * 1000 + file.ctime_nsec() / 1_000_000;
+    let keyed: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM test_file_keys WHERE worktree_id=?)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if !keyed {
+        return Ok(Some(
+            "the daemon has not listed this worktree's test files yet".into(),
+        ));
+    }
+    let rev: i64 = db.query_row(
+        "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+        [id],
+        |r| r.get(0),
+    )?;
+    let listed = meta(db, &format!("refined.{id}"))?
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(rev)
+        .min(rev);
+    let scanned = meta(db, &format!("daemon-bootstrapped:{id}"))?
+        .and_then(|s| s.split_whitespace().next()?.parse::<i64>().ok());
+    let at: Option<i64> = db
+        .query_row(
+            "SELECT created_at FROM revisions WHERE worktree_id=? AND number=?",
+            (id, listed),
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(at.max(scanned).filter(|&time| changed > time).map(|_| {
+        if rev > listed {
+            format!("revision {rev} is not listed yet")
+        } else {
+            format!("it changed after revision {rev}, the newest the daemon listed")
+        }
+    }))
 }
+
 impl Request<'_> {
     pub(super) fn not_keyed(&self, db: &Connection) -> rusqlite::Result<Answer> {
         let path = self.path;
@@ -41,15 +78,20 @@ impl Request<'_> {
                 format!("Not retried: {path} does not exist in this worktree."),
             ));
         };
-        if meta.is_file() && self.may_list() {
-            let changed = meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000;
-            let why = self.unlisted(db, changed)?;
+        if meta.is_file()
+            && crate::test_names::TestNames::new(
+                self.root,
+                &Value::Object(load_policy(self.root).policy),
+            )
+            .may_list(path)
+        {
+            let why = unlisted(db, self.id, &meta)?;
             if let Some(why) = why {
                 return Ok((
                     3,
                     format!(
-                        "Not listed yet: {path} has no key because {why}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. squeal status --wait 60000 {} waits for that listing and its result.",
-                        shell_word(&self.given.into())
+                        "Not listed yet: {path} has no key because {why}, so it has nothing to retry; a new test file is queued once its revision is listed, without a retry. {} waits for that listing and its result.",
+                        self.wait_command()
                     ),
                 ));
             }
@@ -58,68 +100,6 @@ impl Request<'_> {
             1,
             format!("Not retried: {path} is not a test file Squeal has keyed in this worktree."),
         ))
-    }
-    fn may_list(&self) -> bool {
-        let loaded = load_policy(self.root);
-        let Ok(facts) = PolicyFacts::of(self.root, &loaded) else {
-            return false;
-        };
-        let policy = Value::Object(loaded.policy);
-        facts.listing_runners().iter().any(|kind| {
-            let entry = &policy[kind.key()];
-            if *kind == Kind::Vitest {
-                return !matches(&entry["exclude"], self.path);
-            }
-            entry.as_array().into_iter().flatten().any(|project| {
-                let cwd = project["cwd"]
-                    .as_str()
-                    .unwrap_or("")
-                    .trim_start_matches("./");
-                let Ok(rel) = Path::new(self.path).strip_prefix(if cwd == "." { "" } else { cwd })
-                else {
-                    return false;
-                };
-                let path = rel.to_string_lossy();
-                matches(&project["include"], &path) && !matches(&project["exclude"], &path)
-            })
-        })
-    }
-    fn unlisted(&self, db: &Connection, changed: i64) -> Result<Option<String>> {
-        let keyed: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM test_file_keys WHERE worktree_id=?)",
-            [self.id],
-            |r| r.get(0),
-        )?;
-        if !keyed {
-            return Ok(Some(
-                "the daemon has not listed this worktree's test files yet".into(),
-            ));
-        }
-        let rev: i64 = db.query_row(
-            "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
-            [self.id],
-            |r| r.get(0),
-        )?;
-        let listed = meta(db, &format!("refined.{}", self.id))?
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(rev)
-            .min(rev);
-        let scanned = meta(db, &format!("daemon-bootstrapped:{}", self.id))?
-            .and_then(|s| s.split_whitespace().next()?.parse::<i64>().ok());
-        let at: Option<i64> = db
-            .query_row(
-                "SELECT created_at FROM revisions WHERE worktree_id=? AND number=?",
-                (self.id, listed),
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(at.max(scanned).filter(|&time| changed > time).map(|_| {
-            if rev > listed {
-                format!("revision {rev} is not listed yet")
-            } else {
-                format!("it changed after revision {rev}, the newest the daemon listed")
-            }
-        }))
     }
     pub(super) fn unbound(&self, db: &Connection) -> Result<Option<String>> {
         let summary = meta(db, &format!("remote-summary:{}", self.id))?;
