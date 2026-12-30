@@ -30,9 +30,9 @@ for label in base head legacy; do
 done
 git checkout --force "$candidate"
 mkdir -p "$result_dir/stable"
-git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex/dist | tar -x -C "$result_dir/stable"
+git archive squeal--v0.1.812 plugins/claude-code/dist plugins/codex-runtime/dist | tar -x -C "$result_dir/stable"
 mv "$result_dir/stable/plugins/claude-code/dist" "$result_dir/stable/dist"
-mv "$result_dir/stable/plugins/codex/dist" "$result_dir/stable/codex"
+mv "$result_dir/stable/plugins/codex-runtime/dist" "$result_dir/stable/codex"
 rm -rf "$result_dir/stable/plugins"
 ln -s "$GITHUB_WORKSPACE/node_modules" "$result_dir/stable/node_modules"
 pnpm run build > "$result_dir/build-final.log" 2>&1
