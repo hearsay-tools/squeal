@@ -1,0 +1,70 @@
+name: Review scan 1227
+on:
+  push:
+    branches: ['probe/review-1227b1-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  REF: 34eed37c651e54331b3839dd8e7143a5ef55ca6c
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [library, scans, discovery, floor, tools]
+    env:
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code --stat
+      - name: lint and typecheck
+        if: matrix.part == 'tools'
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+      - name: Engine
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          export TMPDIR="$PWD/target/tmp"
+          mkdir -p "$TMPDIR"
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE="$FLOOR_NODE"
+          rustup toolchain install
+          t() { cargo test --locked -p squeal-engine --no-fail-fast "$@" --test-threads=2 --include-ignored; }
+          case $PART in
+            library) t --lib -- ;;
+            scans) t --test assembly -- listing_edits:: first_part:: walks_again:: kept_edits:: ;;
+            discovery) t --test assembly -- discovery:: remote::routing::listings:: first_folders:: first_run:: missed_imports:: ;;
+            floor) export SQUEAL_PEER_NODE="$SQUEAL_NODE" SQUEAL_NODE="$FLOOR_NODE"; t --test assembly -- listing_edits:: first_part:: walks_again:: kept_edits:: ;;
+            tools) cargo fmt --all --check; cargo clippy --locked -p squeal-engine --all-targets -- -D warnings ;;
+          esac
