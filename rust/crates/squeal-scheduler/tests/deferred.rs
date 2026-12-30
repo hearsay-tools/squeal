@@ -356,3 +356,53 @@ fn explicit_edited_forced_and_second_work_does_not_wait_for_a_peer() {
         }
     }
 }
+
+/// 032-1230. A changed source marks each file that reads it. Only the first
+/// tests of the edit are its own, and a new listing of the rest ends no wait.
+#[test]
+fn what_an_edit_leaves_to_catch_up_waits_for_a_peer() {
+    let edited = || Work {
+        edited: true,
+        ..file(0)
+    };
+    let id = edited().id;
+    let peer = || Some(Peer::Running("peer".into()));
+    for origin in [Origin::EditCatchUp, Origin::CatchUp, Origin::Backlog] {
+        let mut s = Scheduler::new(Policy::new(2, 10, None));
+        s.enqueue(1, edited(), origin);
+        assert_eq!(s.share(id, "k0", 2), Some((true, None)), "{origin:?}");
+        assert!(s.wait_on_peer(2, id, "k0", peer()), "{origin:?}");
+        s.enqueue(3, edited(), origin);
+        assert_eq!(s.waiting_for(id, 3), Some("peer"), "{origin:?}");
+        // The first edit that has it among its own tests does not wait on.
+        s.enqueue(4, edited(), Origin::Edit);
+        assert_eq!(s.waiting_for(id, 4), None, "{origin:?}");
+        assert_eq!(s.share(id, "k0", 4), None, "{origin:?}");
+        assert!(!s.wait_on_peer(4, id, "k0", peer()), "{origin:?}");
+        assert_eq!(start(&mut s, 4).files, [id], "{origin:?}");
+    }
+}
+
+/// The owner is cut and claims the key again, over and over. The waiter's time
+/// goes on through all of that.
+#[test]
+fn an_owner_that_claims_again_and_again_is_not_waited_for_longer() {
+    let mut s = Scheduler::new(Policy::new(2, 10, Some(1_000)));
+    let id = file(0).id;
+    let peer = || Some(Peer::Running("peer".into()));
+    let work = || Work {
+        edited: true,
+        ..file(0)
+    };
+    s.enqueue(0, work(), Origin::EditCatchUp);
+    assert!(s.wait_on_peer(1, id, "k0", peer()));
+    for now in (500..7_000).step_by(500) {
+        assert!(s.release_peer(id, "k0", "peer"));
+        s.enqueue(now, work(), Origin::EditCatchUp);
+        assert!(s.wait_on_peer(now, id, "k0", peer()), "{now}");
+    }
+    assert!(!s.wait_on_peer(7_001, id, "k0", peer()));
+    // Each of these edits also asked for a quiet time.
+    s.release_catch_up(None);
+    assert_eq!(start(&mut s, 7_001).files, [id]);
+}
