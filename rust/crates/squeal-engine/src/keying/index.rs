@@ -318,8 +318,11 @@ impl Index {
     pub(crate) fn misses(&self, id: PathId) -> bool {
         self.readers.contains_key(&id) && !self.beyond.contains(&id)
     }
+    pub(crate) fn live(&self) -> bool {
+        self.live.upgrade().is_some()
+    }
     pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
-        self.live.upgrade().is_some() && ledger.epoch() == self.epoch
+        self.live() && ledger.epoch() == self.epoch
     }
     pub(crate) fn remote_current(
         &self,

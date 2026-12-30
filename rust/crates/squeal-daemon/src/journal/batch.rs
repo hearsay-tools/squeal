@@ -31,6 +31,7 @@ pub(super) struct Commit {
     pub sweep: Option<Sweep>,
     pub retained: Vec<(TestFileRef, Option<Known>)>,
     pub cursor: Option<ledger::Cursor>,
+    pub withdrawn: Option<Vec<TestFileRef>>,
     pub growth: Option<inventory::Growth>,
     pub notifications: Vec<results::Notification>,
     /// Every input was compared with the disk for the first time.
@@ -74,13 +75,15 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
-                let narrow = engine.pending_withdrawal();
+                let narrow = std::cell::Cell::new(engine.pending_withdrawal());
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
                 // must be as it was, or the first listing is the look.
                 let looked = self.unlooked && (revoke || engine.unlisted_stand());
                 let first = looked.then(|| self.incarnation.clone());
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
+                    // A rolled back attempt cannot lend a proof to its retry.
+                    let narrow = narrow.take();
                     let cursor = ledger::apply(tx, &pass)?;
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
@@ -108,6 +111,9 @@ impl Journal {
                     };
                     Ok((
                         Commit {
+                            withdrawn: matches!(effect, Effect::Files { .. })
+                                .then_some(narrow)
+                                .flatten(),
                             cursor: Some(cursor),
                             looked,
                             ..Default::default()
