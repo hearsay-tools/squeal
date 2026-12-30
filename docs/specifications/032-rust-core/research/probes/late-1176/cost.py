@@ -1,6 +1,6 @@
-"""Logical SQLite writes and silent public-hook CPU over ten 2,600-file edits.
+"""Silent public-hook CPU over ten 2,600-file edits.
 Manual test policy isolates publication/hook cost from execution; no result lands.
-Audit triggers count logical new-cell bytes, not WAL or physical disk bytes.
+The companion Rust cost1176 probe measures logical rows/bytes separately.
 """
 import argparse,json,os,resource,shutil,subprocess,tempfile,time
 from pathlib import Path
@@ -8,19 +8,7 @@ p=argparse.ArgumentParser();p.add_argument('beta');p.add_argument('fixed');p.add
 base=Path(tempfile.mkdtemp(prefix='late-cost-',dir=os.environ['TMPDIR']));rows=[]
 DB=r'''import sqlite3,json,sys
 c=sqlite3.connect(sys.argv[1],timeout=5)
-if sys.argv[2]=='install':
- c.execute('CREATE TABLE probe_writes(tab TEXT,op TEXT,bytes INTEGER,k TEXT)')
- for (tab,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='probe_writes'").fetchall():
-  cols=[r[1] for r in c.execute('PRAGMA table_info('+json.dumps(tab)+')')]
-  for op in ['INSERT','UPDATE','DELETE']:
-   prefix='OLD' if op=='DELETE' else 'NEW'
-   size='+'.join('coalesce(length(CAST('+prefix+'.'+json.dumps(k)+' AS BLOB)),0)' for k in cols) or '0'
-   key=prefix+'.key' if tab=='meta' else "''"
-   c.execute('CREATE TRIGGER '+json.dumps('probe_'+tab+'_'+op)+' AFTER '+op+' ON '+json.dumps(tab)+" BEGIN INSERT INTO probe_writes VALUES('"+tab+"','"+op+"',"+size+','+key+'); END')
- c.commit()
-elif sys.argv[2]=='clear':c.execute('DELETE FROM probe_writes');c.commit()
-else:
- q=sys.argv[2];print(json.dumps(c.execute(q).fetchall()))
+q=sys.argv[2];print(json.dumps(c.execute(q).fetchall()))
 c.close()
 '''
 try:
@@ -57,15 +45,11 @@ try:
    while sql('SELECT count(key) FROM test_file_keys')[0][0]!=2600:
     assert time.monotonic()<deadline;time.sleep(.15)
    hook('session-start','SessionStart');hook('user-prompt-submit','UserPromptSubmit')
-   sql('install');rev=sql('SELECT coalesce(max(number),0) FROM revisions')[0][0]
-   # Installing the audit connection deliberately invalidates writer trust once.
+   rev=sql('SELECT coalesce(max(number),0) FROM revisions')[0][0]
+   # One unmeasured warm edit precedes the paired ten edits.
    (root/'shared.cjs').write_text('exports.value=-1;\n');rev=ready(rev);hook('post-tool-batch','PostToolBatch')
-   marker=sql('SELECT coalesce(max(rowid),0) FROM probe_writes')[0][0]
    for i in range(10):
     (root/'shared.cjs').write_text('exports.value='+str(i+1)+';\n');rev=ready(rev)
-    writes=sql("SELECT tab,op,count(*),sum(bytes) FROM probe_writes WHERE rowid>"+str(marker)+" GROUP BY tab,op ORDER BY tab,op")
-    attribution=sql("SELECT count(*),coalesce(sum(bytes),0) FROM probe_writes WHERE tab='meta' AND k LIKE 'rekeyed.%' AND rowid>"+str(marker))[0]
-    marker=sql('SELECT coalesce(max(rowid),0) FROM probe_writes')[0][0]
     marks=sql("SELECT value FROM meta WHERE key LIKE 'rekeyed.%'")
     affected=len([k for k in json.loads(marks[0][0]) if '\x00' in k]) if marks else 0
     hook('post-tool-batch','PostToolBatch')
@@ -84,9 +68,8 @@ try:
     for _ in range(10):
      r=hook('post-tool-batch','PostToolBatch');assert not r.stdout.strip(),(side,'not silent',r.stdout)
     elapsed=(time.monotonic()-start)*1000;dc=daemon_cpu()-dc;after=resource.getrusage(resource.RUSAGE_CHILDREN)
-    row={'side':side,'edit':i,'files':2600,'attributed_files':affected,'attribution_rows':attribution[0],'attribution_logical_bytes':attribution[1],'writes':writes,'silent_hooks':10,'cli_cpu_ms':(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime)*1000,'daemon_cpu_ms':dc,'wall_ms':elapsed};rows.append(row);print(json.dumps(row),flush=True)
-    if side=='fixed':assert attribution[0]==1 and affected==2600,row
-    marker=sql('SELECT coalesce(max(rowid),0) FROM probe_writes')[0][0]
+    row={'side':side,'edit':i,'files':2600,'attributed_files':affected,'attribution_value_bytes':len(marks[0][0].encode()) if marks else 0,'silent_hooks':10,'cli_cpu_ms':(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime)*1000,'daemon_cpu_ms':dc,'wall_ms':elapsed};rows.append(row);print(json.dumps(row),flush=True)
+    if side=='fixed':assert affected==2600,row
   finally:call(['stop'])
 finally:
  Path(a.out).mkdir(parents=True,exist_ok=True);(Path(a.out)/'cost-observations.json').write_text(json.dumps(rows,indent=2)+'\n');shutil.rmtree(base)

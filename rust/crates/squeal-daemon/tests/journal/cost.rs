@@ -46,7 +46,7 @@ fn status(field: &str) -> u64 {
 }
 
 /// Drive to the next inventory and publish it. Only the publication counts.
-fn publication(repo: &Repo, j: &mut Journal, label: &str) {
+pub(super) fn publication(repo: &Repo, j: &mut Journal, label: &str) {
     let start = Instant::now();
     let mut sync = (0, 0.);
     while !matches!(j.engine().pending(), Some((_, Write::Inventory(_)))) {

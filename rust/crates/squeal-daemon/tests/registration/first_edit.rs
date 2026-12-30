@@ -258,25 +258,27 @@ fn an_unattended_edit_writes_no_attribution_and_results_do_not_rewrite_it() {
     assert!(!j.engine_mut().confirm_inputs(2000).unwrap());
     commit(&mut j);
     ready(&mut j);
-    repo.fault_db()
-        .execute_batch(
-            "CREATE TABLE edit_writes(bytes INTEGER);
-         CREATE TRIGGER count_edits AFTER UPDATE ON meta
-         WHEN NEW.key LIKE 'rekeyed.%' BEGIN
-           INSERT INTO edit_writes VALUES(length(CAST(NEW.value AS BLOB)));
-         END;",
-        )
-        .unwrap();
+    let job = Job::journal("count", Priority::Ledger, |tx, _| {
+        tx.execute_batch(
+            "CREATE TEMP TABLE edit_writes(bytes INTEGER);
+             CREATE TEMP TRIGGER count_edits AFTER UPDATE ON main.meta
+             WHEN NEW.key LIKE 'rekeyed.%' BEGIN
+               INSERT INTO edit_writes VALUES(length(CAST(NEW.value AS BLOB)));
+             END;",
+        )?;
+        Ok(((), Effect::Settlement))
+    });
+    Request::new(job).wait(&repo.writer).unwrap();
     j.engine_mut().hold_until(None);
     drive(&mut j, |j| {
         j.engine().status().files.iter().all(|f| f.current)
     });
-    assert_eq!(
-        repo.read(
-            |tx| tx.query_row("SELECT count(*) FROM edit_writes", [], |r| r
-                .get::<_, i64>(0),)
-        ),
-        0
-    );
+    let job = Job::journal("count", Priority::Ledger, |tx, _| {
+        let count = tx.query_row("SELECT count(*) FROM edit_writes", [], |r| {
+            r.get::<_, i64>(0)
+        })?;
+        Ok((count, Effect::Unchanged))
+    });
+    assert_eq!(Request::new(job).wait(&repo.writer).unwrap(), 0);
     j.retire().unwrap();
 }

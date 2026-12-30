@@ -37,6 +37,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
       - name: Green attribution and quiet-hook assertions
+        if: always()
         run: |
           set +e
           mkdir -p "$RUNNER_TEMP/late"
@@ -57,6 +58,7 @@ jobs:
           echo "GREEN_EXIT=$code"
           exit "$code"
       - name: Original producer assertion must fail without repair
+        if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/late"
           export TMPDIR="$RUNNER_TEMP/late"
@@ -72,6 +74,7 @@ jobs:
           echo "RED_EXIT=$red"
           test "$red" != 0 && grep -q QueryReturnedNoRows "$RUNNER_TEMP/late/red.log"
       - name: Build repaired binary and exact stable
+        if: always()
         run: |
           (cd rust && cargo build --locked --release -p squeal-cli --features squeal-daemon/daemon-allocator)
           (cd stable && pnpm install --frozen-lockfile && pnpm run build)
@@ -80,16 +83,39 @@ jobs:
           echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/beta.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/beta.tar.gz" -C "$RUNNER_TEMP/beta"
       - name: Normal hook parity
+        if: always()
         run: |
           export TMPDIR="$RUNNER_TEMP/late"
           python3 -u docs/specifications/032-rust-core/research/probes/late-1176/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/paired.log" 2>&1
           cat "$RUNNER_TEMP/late/paired.log"
       - name: Bounded edit publication and silent-hook CPU
+        if: always()
         run: |
           export TMPDIR="$RUNNER_TEMP/late"
           python3 -u docs/specifications/032-rust-core/research/probes/late-1176/cost.py "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/cost.log" 2>&1
           cat "$RUNNER_TEMP/late/cost.log"
+      - name: Paired logical rows and bytes
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          cp rust/crates/squeal-daemon/tests/journal/cost1176.rs "$RUNNER_TEMP/late/cost1176.rs"
+          cp rust/crates/squeal-daemon/tests/journal/mod.rs "$RUNNER_TEMP/late/journal-mod.rs"
+          git restore --source=cd67d09146002c60db4092edb2645aa9b73f8d60 -- rust
+          cp "$RUNNER_TEMP/late/cost1176.rs" rust/crates/squeal-daemon/tests/journal/cost1176.rs
+          cp "$RUNNER_TEMP/late/journal-mod.rs" rust/crates/squeal-daemon/tests/journal/mod.rs
+          sed -i 's/^fn publication(/pub(super) fn publication(/' rust/crates/squeal-daemon/tests/journal/cost.rs
+          set +e
+          (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::cost1176 -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-beta.log" 2>&1
+          beta=$?
+          git restore --source=HEAD -- rust
+          (cd rust && EXPECT_NATIVE_EDIT=1 cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine journal::cost1176 -- --ignored --nocapture) > "$RUNNER_TEMP/late/logical-fixed.log" 2>&1
+          fixed=$?
+          cat "$RUNNER_TEMP/late/logical-beta.log" "$RUNNER_TEMP/late/logical-fixed.log"
+          echo "LOGICAL_EXITS=$beta,$fixed"
+          test "$beta$fixed" = 00
       - name: Per-call work contract
+        if: always()
         run: pnpm exec vitest run test/harness/work-per-call.test.ts
       - uses: actions/cache/save@v4
         if: always()

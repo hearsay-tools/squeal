@@ -385,7 +385,7 @@ fn native_progress_skips_the_file_map_only_until_its_proof_changes() {
     bed.meta("rekeyed.", Some("must not be read".into()));
     let quiet = |at, engine: &str, closed| {
         let external = bed.r.inputs(at, true);
-        bed.r.read(|tx| {
+        writer::snapshot(&bed.r.scratch, StoreKind::Main, |tx| {
             external.quiet(
                 tx,
                 &bed.agents[0].consumer,
