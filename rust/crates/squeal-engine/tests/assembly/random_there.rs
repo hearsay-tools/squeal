@@ -2,7 +2,7 @@
 //! below a name that it makes up, on a remote machine. Each run named other files,
 //! so it got no result, all worktrees listed anew, and it ran again and again.
 use super::missed_names::put;
-use super::missed_there::{FILES, both, edit, fails, keys, repo, there};
+use super::missed_there::{FILES, both, edit, fails, held, keys, repo, there};
 use super::scratch::git;
 use super::*;
 
@@ -168,4 +168,46 @@ fs.writeFileSync('{out}/part',d);fs.renameSync('{out}/part','{out}/said');{}fs.r
     let of_a = |p: &String| p.starts_with("fix/.tmp/s-") && p.ends_with("/f");
     assert!(names.iter().any(of_a), "{names:?}");
     e.shutdown().unwrap();
+}
+
+/// The report's word is about the machine. Here the folder comes, or an input
+/// changes, while the machine still runs the test.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_change_here_beside_a_made_up_folder_there_leaves_no_pass() {
+    for (name, text) in [
+        ("fix/.tmp/other", "x"),
+        (
+            "lib/load.mjs",
+            "export const load=()=>{throw Error('new')};load();",
+        ),
+    ] {
+        println!("{name}");
+        let t = Scratch::new("random-meanwhile");
+        let body = format!("{{{}}}", scratch(UUID));
+        repo(&t, IGNORE, &held(&t, &body, &body));
+        fs::write(t.0.join("gate"), "").unwrap();
+        let mut e = there(&t);
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            t.0.join("entered").exists()
+        });
+        put(&t, name, text);
+        fs::remove_file(t.0.join("gate")).unwrap();
+        for file in result(&mut e, 0).files {
+            if file.file.path == FILES[0] {
+                assert_ne!(file.decision, Decision::Accepted, "{file:?}");
+            }
+        }
+        if name == "lib/load.mjs" {
+            fails(&mut e);
+        } else {
+            until(|| {
+                pump(&mut e, 0);
+                let s = e.status();
+                s.ready && s.files.iter().all(|f| f.current)
+            });
+        }
+        e.shutdown().unwrap();
+    }
 }

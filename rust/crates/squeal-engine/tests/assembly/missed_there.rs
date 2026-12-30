@@ -187,7 +187,7 @@ fn comes_here(t: &Scratch, name: &str, what: &str) {
 }
 
 /// A test waits on the guest until this side has gone on.
-fn held(t: &Scratch, before: &str, after: &str) -> String {
+pub(super) fn held(t: &Scratch, before: &str, after: &str) -> String {
     let dir = t.0.display();
     format!(
         "{before}fs.writeFileSync('{dir}/entered','');\
