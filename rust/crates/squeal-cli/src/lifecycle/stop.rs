@@ -1,12 +1,13 @@
 use super::{
-    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, legacy, marks, native, now, store,
+    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, guard, legacy, marks, native, now,
+    store,
 };
 use squeal_daemon::{
     launch::{self, Registration, Target},
     scratch::Scratch,
     socket::{self, Lifecycle, Refusal, Request},
 };
-use std::{path::Path, thread};
+use std::{ops::ControlFlow, path::Path, sync::mpsc, thread};
 mod checkout;
 pub(crate) use checkout::{DeadRetire, checkout_reads, retire_dead};
 pub(super) mod process;
@@ -14,12 +15,14 @@ pub(super) use checkout::at;
 use squeal_store::layout;
 
 pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
+    let hold = if until { guard::holding(repo)? } else { None };
+    let permit = hold.as_ref().and_then(|_| guard::arm(repo).ok());
     let tree = marks::print(repo);
     // Install the mark once the socket closes, before waiting for a legacy
     // lock or children. A hook during that wait must not restart this root.
     let mut mark = None;
-    let stopped = retire(repo, now(io), || {
-        mark = Some(marks::leave(repo, tree, until, now(io)));
+    let stopped = retire(repo, io, until, |at, end| {
+        mark = Some(marks::leave(repo, tree, until, at, end, permit));
     })?;
     let root = repo.root.display();
     let line = if stopped {
@@ -28,8 +31,8 @@ pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
         format!("No daemon running for {root}")
     };
     let held = match mark.ok_or("stop not confirmed")? {
-        Ok(Some(held)) => held,
-        Ok(None) => return Err(overtaken(repo).into()),
+        Ok(ControlFlow::Continue(held)) => held,
+        Ok(ControlFlow::Break(why)) => return Err(why.into()),
         Err(e) if until => {
             writeln!(
                 io.stderr,
@@ -55,19 +58,46 @@ pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
     writeln!(io.stdout, "{line}; {clause}")?;
     Ok(0)
 }
-fn retire(repo: &Repo, at: i64, closed: impl FnOnce()) -> Result<bool> {
+fn retire(
+    repo: &Repo,
+    io: &mut Io<'_>,
+    until: bool,
+    closed: impl FnOnce(i64, Option<Instant>),
+) -> Result<bool> {
+    let at = now(io);
     let state = repo.read()?;
     let ping = legacy::ping(repo, state.record.as_ref(), at)?;
     if let Some(p) = ping {
-        stop_legacy(repo, &p, state.record.as_ref(), false, closed)?;
+        stop_legacy(repo, &p, state.record.as_ref(), false, || {
+            closed(now(io), None)
+        })?;
         return Ok(true);
     }
     // 032-436: a native owner holds this root's legacy lock while it is
     // registered. Waiting for it first would wait on the stop not yet sent.
-    let native_held = free_or_native(repo)?;
-    let stopped = native::stop(repo, false, Instant::now() + Duration::from_secs(60))?;
-    closed();
-    if native_held {
+    let end = Instant::now() + Duration::from_secs(60);
+    let (native_held, stopped) = thread::scope(|scope| -> Result<_> {
+        // Unregister can be silent for the whole first scan. No second RPC.
+        let (done, wait) = mpsc::channel::<()>();
+        let call = scope.spawn(move || {
+            let _done = done;
+            free_or_native(repo)
+                .and_then(|held| native::stop(repo, false, end).map(|s| (held, s)))
+                .map_err(|e| e.to_string())
+        });
+        if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(1)) {
+            let _ = writeln!(
+                io.stderr,
+                "squeal: waiting for the daemon to finish the worktree's first scan or save its results and release its lock: {}",
+                repo.root.display()
+            );
+        }
+        Ok(call.join().unwrap()?)
+    })?;
+    // A held stop checks this root's lock before publishing the mark, so
+    // there is no fallible wait after it. Plain stops retain stable's order.
+    closed(now(io), Some(end));
+    if native_held && !until {
         // The owner released it before its retirement returned. A holder now
         // is a legacy daemon that started meanwhile, or one still exiting.
         let state = repo.read()?;
@@ -168,9 +198,16 @@ fn still_locked(repo: &Repo, marks: Option<&process::Marks>) -> String {
     )
 }
 /// 032-542: this stop ended its target, and a later daemon serves the root.
-fn overtaken(repo: &Repo) -> String {
+pub(super) fn overtaken(repo: &Repo, until: bool, served: bool) -> String {
+    let advice = if served {
+        "an explicit `squeal start` won"
+    } else if until {
+        "end the session there and repeat the stop"
+    } else {
+        "a session can restart it; use `squeal stop --until-start`"
+    };
     format!(
-        "Stop requested; a new daemon serves {}: it started while this stop ran; stop again to stop it",
+        "The worktree at {} stopped and started again while this stop ran; {advice}",
         repo.root.display()
     )
 }
@@ -182,7 +219,7 @@ fn wait_lock(repo: &Repo, marks: Option<&process::Marks>) -> Result<()> {
     while !store::free(repo)? {
         if Instant::now() >= ask {
             if native::registered(repo).is_ok_and(|id| id.is_some()) {
-                return Err(overtaken(repo).into());
+                return Err(overtaken(repo, false, false).into());
             }
             ask = Instant::now() + NATIVE_EVERY;
         }
