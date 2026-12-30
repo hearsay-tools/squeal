@@ -4,7 +4,7 @@ on:
     inputs:
       group:
         type: choice
-        options: [smoke, corners, round, compat]
+        options: [smoke, corners, round, compat, declared]
         default: smoke
 permissions:
   contents: read
