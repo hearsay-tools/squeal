@@ -110,6 +110,7 @@ impl External {
         // sequence. No result or re-key can change it without a new sequence
         // or revision. Silent hooks need neither the file map nor its timings.
         let read = slot(tx, pin, Slot::EditProgress)?;
+        let late = slot(tx, pin, Slot::Late)?;
         let resting = read["rest"].as_bool() == Some(true) && read["busy"].as_bool() == Some(busy);
         if ((edits["said"].as_bool() == Some(true) && read["rest"].as_bool() != Some(true))
             || resting)
@@ -117,7 +118,9 @@ impl External {
             && read["engine"].as_str() == Some(engine)
             && read["revision"].as_i64() == Some(rev)
             && read["closed"].as_i64() == Some(closed)
-            && (slot(tx, pin, Slot::Late)?.as_i64().is_some()
+            // An old completed proof cannot hide a still-owed closure.
+            && !(late.as_i64().is_some() && read["next"].is_null())
+            && (late.as_i64().is_some()
                 || read["next"].is_null()
                 || number(&read["next"]).is_some_and(|at| self.at as f64 <= at))
         {
@@ -132,7 +135,7 @@ impl External {
         // counts can ride on the next news. An open alert needs fresh proof.
         let native = rekeyed["native"].as_array().is_some();
         if native && edits["said"].as_bool() == Some(true) {
-            if slot(tx, pin, Slot::Late)?.as_i64().is_some() {
+            if late.as_i64().is_some() {
                 return Ok(false);
             }
             if !busy {
@@ -178,7 +181,6 @@ impl External {
         if counted && edits["said"].as_bool() != Some(true) {
             return Ok(false);
         }
-        let late = slot(tx, pin, Slot::Late)?;
         if late.as_i64().is_some() {
             return Ok(!due.is_empty());
         }

@@ -177,7 +177,9 @@ impl Read<'_> {
                 });
             }
         }
-        if native && !fresh.refining {
+        // A silent boundary may observe completion without delivering or
+        // consuming the late closure. It cannot certify later tools silent.
+        if native && !fresh.refining && !(prior.as_i64().is_some() && owed.is_empty()) {
             let after = since.max(prior["ended"].as_i64().unwrap_or_default());
             let due: Vec<_> = owed.iter().filter(|o| o.from > after).collect();
             let bound = edits

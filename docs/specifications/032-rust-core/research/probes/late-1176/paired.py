@@ -50,6 +50,7 @@ try:
    if side=='fixed':assert 'your edit' not in text(reader),(side,reader)
    call('known-running',['status','--full','--json'])
    (root/'done-known').write_text('done');call('known-settled',['status','--wait','12000','--json','.'])
+   for session in ['one','two']:hook('silent-prompt-before-closure-'+session,'user-prompt-submit','UserPromptSubmit',session,'Read')
    for session in ['one','two']:
     caught=hook('known-caught-'+session,'post-tool-batch','PostToolBatch',session,'Read');again=hook('known-caught-repeat-'+session,'post-tool-batch','PostToolBatch',session,'Read')
     if side in ['stable','fixed']:
