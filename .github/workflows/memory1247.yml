@@ -2,85 +2,13 @@ name: Memory 1247
 on:
   push:
     branches: ["probe/memory-1247-*"]
-permissions:
-  contents: read
-  actions: read
-env:
-  GIT_NO_REPLACE_OBJECTS: "1"
-  GH_TOKEN: ${{ github.token }}
+permissions: { contents: read }
 jobs:
-  tests:
+  compile:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    defaults: { run: { working-directory: rust } }
-    env: { CARGO_INCREMENTAL: "0" }
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: "050dd4d5e8ca076ff0c9c2a4b0d6b8d8a8d5b91d" }
-      - run: rustup toolchain install && cargo fmt --check
-      - run: cargo clippy --locked -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
-        if: success() || failure()
-      - run: cargo test --locked --no-fail-fast -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness
-        if: success() || failure()
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        include: [{"label": "base", "ref": "72f1eca85bf2892437a2aa27ac5517f62653b515"}, {"label": "c1", "ref": "050dd4d5e8ca076ff0c9c2a4b0d6b8d8a8d5b91d"}]
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false, ref: "${{ matrix.ref }}" }
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - name: Build
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_INCREMENTAL: "0"
-          TARGET: x86_64-unknown-linux-musl
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          pnpm install --frozen-lockfile
-          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
-            --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-      - uses: actions/upload-artifact@v4
-        with: { name: "pkg-${{ matrix.label }}", path: bundles/squeal-linux-x64.tar.gz, retention-days: 7 }
-  measure:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        include: [{"pair": 1, "order": "base c1"}, {"pair": 2, "order": "c1 base"}, {"pair": 3, "order": "base c1"}]
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - uses: actions/download-artifact@v4
-        with: { pattern: "pkg-*", path: in }
-      - uses: actions/download-artifact@v4
-        with: { name: made, path: in, run-id: "52820463356", github-token: "${{ github.token }}" }
-      - name: Measure
-        run: |
-          set -euo pipefail
-          grep -m1 'model name' /proc/cpuinfo; nproc; free -m
-          for label in ${{ matrix.order }}; do
-            echo "VARIANT $label"
-            rm -rf /home/runner/p; zstd -dc in/made.tar.zst | tar xf - -C /home/runner
-            mkdir "$RUNNER_TEMP/$label"; tar xzf "in/pkg-$label/squeal-linux-x64.tar.gz" -C "$RUNNER_TEMP/$label"
-            python3 -uB .github/memory1247/run.py measure made "$RUNNER_TEMP/$label" release "$RUNNER_TEMP/out/$label"
-            "$RUNNER_TEMP/$label/bin/squeal" ps || true
-            pkill -f -- --serve-live || true
-            sleep 5
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "out-${{ matrix.pair }}", path: "${{ runner.temp }}/out", retention-days: 14 }
+        with: { persist-credentials: false, ref: "4612f0be4cba8adb33d2d64cd73a326bb4a86567" }
+      - run: rustup toolchain install && cargo fmt --check && cargo clippy --locked -p squeal-engine --all-targets -- -D warnings
+        working-directory: rust
