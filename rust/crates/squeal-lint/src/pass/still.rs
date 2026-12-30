@@ -1,7 +1,7 @@
 //! Proof that nothing a call of oxlint's own rules reads by its path moved while it
 //! ran (032-1209). Equal bytes before and after prove nothing: the tool can have
 //! read what stood there between. What this cannot tell apart from a change counts
-//! as one. A call that can run other code is never here (`LintProvider::native`).
+//! as one.
 //!
 //! What such a call reads (oxlint 1.90 under strace), and its proof:
 //! - The linted file: its stamp, and its name and folders in the watch.
@@ -15,9 +15,14 @@
 //! - `.git` and `.jj`, which bound its walk: the watch.
 //! - Each folder up to `/`, as the paths go through them: the watch, else stamps.
 //! - Other sources, for `import` rules: no result is kept (`Keys::whole`).
+//! - With a JS plugin, also what its code looks up. The bytes it reads are hashed
+//!   as it reads; that a name was there or not is not. So no name in the worktree
+//!   may come or go from the load to the end, not even by a save that renames.
+//!   Above the root that is only for `package.json`, `node_modules` and `tsconfig*`.
+//!   What `stat` says of a file that a write changed in place and back is NOT seen.
 //!
 //! It does not read `.gitignore` or `.ignore` for a named file, and looks up no
-//! `package.json` and no `tsconfig.json`. The files inside its package, Node and the
+//! `package.json` and no `tsconfig.json` by itself. The files inside its package, Node and the
 //! system are in no key: every result trusts them as the lockfile names them. A
 //! write from another machine to a network folder, or through memory mapped and
 //! written before the call, leaves no trace here.
@@ -32,6 +37,9 @@ use std::{
 /// More than the clock tick that stamps a change. Two writes within one tick
 /// leave the same stamp.
 const TICK: Duration = Duration::from_millis(20);
+
+/// What says how an import of a plugin resolves, there or not.
+const RESOLVES: [&str; 3] = ["package.json", "node_modules", "node_modules/.pnpm"];
 
 #[derive(PartialEq)]
 struct Stamp([i64; 7]);
@@ -72,6 +80,31 @@ impl Stamp {
     }
 }
 
+/// Adds the folders without any file, which no revision tells of.
+fn empty_folders(root: &Path, folders: &mut Vec<PathBuf>) -> Option<()> {
+    let listed: HashSet<_> = folders.iter().cloned().collect();
+    let mut n = 0;
+    while let Some(dir) = folders.get(n).cloned() {
+        n += 1;
+        for entry in std::fs::read_dir(root.join(&dir)).ok()? {
+            let entry = entry.ok()?;
+            let path = dir.join(entry.file_name());
+            let skipped = [".git", ".jj", "node_modules"];
+            if !entry.file_type().ok()?.is_dir()
+                || skipped.iter().any(|p| path.ends_with(p))
+                || listed.contains(&path)
+            {
+                continue;
+            }
+            let mut inside = std::fs::read_dir(entry.path()).ok()?;
+            if inside.all(|e| e.is_ok_and(|e| e.file_type().is_ok_and(|t| t.is_dir()))) {
+                folders.push(path);
+            }
+        }
+    }
+    Some(())
+}
+
 /// None: what stands there now cannot be told from what stood there before.
 struct Stamps {
     shared: Option<Vec<Stamp>>,
@@ -81,6 +114,8 @@ struct Stamps {
 }
 
 pub(super) struct Still {
+    /// The call runs a JS plugin.
+    code: bool,
     /// When the provider loaded, which reads the shared inputs too.
     loaded: SystemTime,
     started: SystemTime,
@@ -95,23 +130,41 @@ pub(super) struct Still {
 }
 impl Still {
     /// Before the bytes are proven that the call is keyed by. `loaded` is in
-    /// milliseconds since 1970.
-    pub fn start(root: &Path, loaded: i64, shared: Vec<String>, files: Vec<String>) -> Self {
-        Self::watching(root, loaded, shared, files, Watch::start)
+    /// milliseconds since 1970. `tree` has the worktree's folders for a call that
+    /// runs a JS plugin, which can look anywhere.
+    pub fn start(
+        root: &Path,
+        loaded: i64,
+        shared: Vec<String>,
+        files: Vec<String>,
+        tree: Option<Vec<PathBuf>>,
+    ) -> Option<Self> {
+        Self::watching(root, loaded, shared, files, tree, Watch::start)
     }
     fn watching(
         root: &Path,
         loaded: i64,
         shared: Vec<String>,
         files: Vec<String>,
+        mut tree: Option<Vec<PathBuf>>,
         watch: impl FnOnce(&Path, &[&Path]) -> Option<Watch>,
-    ) -> Self {
+    ) -> Option<Self> {
+        let loaded = Duration::from_millis(loaded.try_into().unwrap_or(0));
+        let loaded = SystemTime::UNIX_EPOCH + loaded;
+        if let Some(folders) = &mut tree {
+            empty_folders(root, folders)?;
+        }
         // A folder comes before those in it, so none can be swapped unseen.
         let mut above: Vec<_> = root.ancestors().skip(1).collect();
         above.reverse();
         above.extend(source::folders(
             shared.iter().chain(&files).map(String::as_str),
         ));
+        let resolves = above.len();
+        let known: HashSet<_> = above.iter().copied().collect();
+        let mut more: Vec<_> = tree.iter().flatten().map(PathBuf::as_path).collect();
+        more.retain(|dir| !known.contains(dir));
+        above.extend(more);
         let watch = watch(root, &above);
         let name = |path: &Path| path.to_string_lossy().into_owned();
         let folders = match &watch {
@@ -133,9 +186,18 @@ impl Still {
                 }
             }
         }
-        let loaded = Duration::from_millis(loaded.try_into().unwrap_or(0));
+        if tree.is_some() {
+            for dir in &above[..resolves] {
+                optional.extend(RESOLVES.map(|p| name(&dir.join(p))));
+            }
+            // Only now, with the watch on: no name came or went since the load.
+            for dir in above.iter().filter(|dir| dir.is_relative()) {
+                Stamp::folder(root, dir.to_str()?, loaded)?;
+            }
+        }
         let mut still = Self {
-            loaded: SystemTime::UNIX_EPOCH + loaded,
+            code: tree.is_some(),
+            loaded,
             started: SystemTime::now(),
             shared,
             optional,
@@ -145,7 +207,7 @@ impl Still {
             watch,
         };
         still.stamps = Some(still.stamps(root));
-        still
+        Some(still)
     }
     fn stamps(&self, root: &Path) -> Stamps {
         let input = |path: &String, before| Stamp::input(root, path, before);
@@ -165,14 +227,18 @@ impl Still {
     fn still(mut self, root: &Path) -> Option<HashSet<String>> {
         let (then, now) = (self.stamps.take()?, self.stamps(root));
         let named = match self.watch.take() {
-            Some(watch) => watch.names()?,
+            Some(watch) => watch.names(self.code)?,
             None => HashSet::new(),
         };
         let moved = |path: &str| Path::new(path).ancestors().any(|p| named.contains(p));
         // A config can come and go, so its name counts wherever it was seen.
         let config = |p: &Path| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
             oxlint::is_oxlint_config_input(&p.to_string_lossy())
-                || [".git", ".jj"].iter().any(|name| p.ends_with(name))
+                || matches!(&*name, ".git" | ".jj")
+                || self.code
+                    && p.is_absolute()
+                    && (RESOLVES.contains(&&*name) || name.starts_with("tsconfig"))
         };
         // Through a link the tool's own path to the root has other folders above.
         if root.canonicalize().ok()? != root
@@ -214,8 +280,10 @@ impl Watch {
         let folders = ids.collect::<Option<_>>()?;
         Some(Self { fd, folders })
     }
-    /// Every name that moved. None when a folder itself did, or events were lost.
-    fn names(self) -> Option<HashSet<PathBuf>> {
+    /// Every name that moved. None when a folder itself did, or events were lost,
+    /// or with `code` when a name of the worktree came or went.
+    fn names(self, code: bool) -> Option<HashSet<PathBuf>> {
+        use rustix::fs::inotify::ReadFlags as On;
         use std::{ffi::OsStr, mem::MaybeUninit, os::unix::ffi::OsStrExt};
         let mut buffer = [MaybeUninit::uninit(); 16 * 1024];
         let mut events = rustix::fs::inotify::Reader::new(&self.fd, &mut buffer);
@@ -225,6 +293,10 @@ impl Watch {
                 Ok(event) => {
                     let folder = self.folders.get(&event.wd())?;
                     let name = event.file_name()?;
+                    let came = On::CREATE | On::DELETE | On::MOVED_FROM | On::MOVED_TO;
+                    if code && folder.is_relative() && event.events().intersects(came) {
+                        return None;
+                    }
                     names.insert(folder.join(OsStr::from_bytes(name.to_bytes())));
                 }
                 Err(rustix::io::Errno::AGAIN) => return Some(names),
@@ -240,7 +312,7 @@ impl Watch {
     fn start(_: &Path, _: &[&Path]) -> Option<Self> {
         None
     }
-    fn names(self) -> Option<HashSet<PathBuf>> {
+    fn names(self, _: bool) -> Option<HashSet<PathBuf>> {
         match self {}
     }
 }
@@ -253,13 +325,18 @@ mod tests {
     /// Which of `a.js`, `b.js` and `d/e.js` stay, by the kernel's names and by
     /// stamps. `loading` runs after the provider loaded, `during` in the call.
     fn kept(loading: impl Fn(&Path), during: impl Fn(&Path)) -> [Vec<String>; 2] {
+        kept_by(false, loading, during)
+    }
+    /// `js`: the call runs a plugin's code.
+    fn kept_by(js: bool, loading: impl Fn(&Path), during: impl Fn(&Path)) -> [Vec<String>; 2] {
         [true, false].map(|watched| {
             let tmp = tempfile::tempdir().unwrap();
             let root = tmp.path().canonicalize().unwrap().join("tree");
             fs::create_dir(&root).unwrap();
-            for dir in ["d", "node_modules", "node_modules/@s", "node_modules/@s/p"] {
-                fs::create_dir(root.join(dir)).unwrap();
+            for dir in ["d", "more", "none/none", "node_modules/@s/p"] {
+                fs::create_dir_all(root.join(dir)).unwrap();
             }
+            fs::write(root.join("more/x.txt"), "old").unwrap();
             for name in ["a.js", "b.js", "d/e.js", "extended.json", "note.txt"] {
                 fs::write(root.join(name), "old").unwrap();
             }
@@ -273,9 +350,10 @@ mod tests {
             let start = |root: &Path, folders: &[&Path]| {
                 (watched.then(|| Watch::start(root, folders))).flatten()
             };
-            let still = Still::watching(&root, loaded, shared, files, start);
+            let tree = js.then(|| ["", "d", "more"].map(PathBuf::from).to_vec());
+            let still = Still::watching(&root, loaded, shared, files, tree, start);
             during(&root);
-            let mut kept: Vec<_> = still.kept(&root).into_iter().collect();
+            let mut kept: Vec<_> = still.map(|s| s.kept(&root)).into_iter().flatten().collect();
             kept.sort();
             kept
         })
@@ -344,6 +422,26 @@ mod tests {
         ] {
             assert!(by.iter().all(Vec::is_empty), "{by:?}");
         }
+    }
+    #[test]
+    fn with_a_plugin_no_name_may_come_or_go() {
+        let none = |by: [Vec<String>; 2], what: &str| {
+            assert!(by.iter().all(Vec::is_empty), "{what}: {by:?}");
+        };
+        for name in ["tsconfig.json", "d/x", "more/a.tmp", "none/none/x"] {
+            let gone = |root: &Path| come_and_gone(root.join(name));
+            none(kept_by(true, |_| (), gone), name);
+            none(kept_by(true, gone, |_| ()), name);
+        }
+        let above = |root: &Path| come_and_gone(root.join("../tsconfig.json"));
+        none(kept_by(true, |_| (), above), "above");
+        let save = |root: &Path| {
+            fs::write(root.join("note.tmp"), "new").unwrap();
+            fs::rename(root.join("note.tmp"), root.join("note.txt")).unwrap();
+        };
+        none(kept_by(true, |_| (), save), "a save by a rename");
+        let by = kept_by(true, |_| (), |root| there_and_back(root.join("note.txt")));
+        only(by, &ALL);
     }
     #[test]
     fn a_stamp_that_cannot_tell_a_second_write_is_none() {

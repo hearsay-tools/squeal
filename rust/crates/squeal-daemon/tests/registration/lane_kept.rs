@@ -297,7 +297,7 @@ fn bytes_that_went_and_came_during_a_superseded_call_leave_no_result() {
 
 /// Its code can look up what no key holds. What cannot be told counts as such code.
 #[test]
-fn a_call_that_may_run_a_plugin_keeps_nothing() {
+fn a_call_that_may_run_a_plugin_keeps_nothing_when_a_name_came() {
     let plugin = r#"{"jsPlugins":["./plugin.js"]}"#;
     for (config, print) in [
         (plugin, "{}"),
@@ -315,7 +315,8 @@ fn a_call_that_may_run_a_plugin_keeps_nothing() {
     ] {
         let t = Tree::of(config, print);
         let mut pass = t.pass();
-        t.superseded(&mut pass, |_| (), |_| ());
+        let name = |root: &Path| fs::write(root.join("new.txt"), "").unwrap();
+        t.superseded(&mut pass, name, |_| ());
         assert!(t.results().is_empty(), "{config} {print}");
         t.next();
         let report = pass.run(&t.revision(2, "note.txt"), &policy()).unwrap();

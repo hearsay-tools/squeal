@@ -120,8 +120,8 @@ pub trait LintProvider {
         None
     }
     /// Its calls surely run only the tool's own rules. Code of the project can look
-    /// up any name, which no key holds, so nothing of such a call may outlive its
-    /// revision (032-1209).
+    /// up any name, which no key holds, so the results of such a call outlive its
+    /// revision only if no name came or went (032-1209).
     fn native(&self) -> bool {
         false
     }
