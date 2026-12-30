@@ -121,6 +121,8 @@ impl Lane {
         // Only if the environments name others does this take one more turn.
         let there = match answers.next() {
             Some(Value::Object(blobs)) if files.iter().all(|f| likely.contains(f)) => blobs,
+            // No speculative request was sent, and neither side names a file.
+            None if likely.is_empty() && files.is_empty() => Object::new(),
             _ => h.blobs(&files)?,
         };
         let here = self.blobs(&files);

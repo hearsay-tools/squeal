@@ -6,6 +6,8 @@ use squeal_remote::{connect::*, lane::*, settings::*};
 use squeal_wire::Method;
 use std::{fs, sync::Mutex};
 
+mod empty;
+
 /// The remote names these files, and answers their hashes from its own tree.
 fn body(there: &str) -> String {
     format!(
