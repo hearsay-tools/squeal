@@ -45,11 +45,12 @@ impl<'a> Lists<'a> {
             live: tx.prepare(
                 "SELECT 1 FROM test_files t
                  JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
-                 LEFT JOIN test_file_list_walks w ON w.project=t.project AND w.path=t.path
-                 WHERE t.project=?1 AND t.path=?2 AND k.key IS NOT NULL AND t.complete=0
+                 JOIN test_file_list_walks w ON w.project=t.project AND w.path=t.path
+                 WHERE t.project=?1 AND t.path=?2 AND t.updated_by<>?3 AND t.complete=0
                    AND t.method='static imports plus declared inputs'
-                   AND (w.key IS NULL OR (w.key=k.key AND w.list_updated_by=t.updated_by
-                       AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at))",
+                   AND w.key=k.key AND w.list_updated_by=t.updated_by
+                   AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
+                   AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)",
             )?,
             // No package proof is captured. Only invalidate actual rows, not every
             // fresh file, and never rely on local membership to infer shared absence.
@@ -92,9 +93,10 @@ impl<'a> Lists<'a> {
         self.producer.query_row(id, |r| r.get(0)).optional()
     }
 
-    /// Whether the stored list is that of a worktree at its key of now.
+    /// Whether the stored list is that of another worktree, bound to a walk at
+    /// the key that it has now.
     pub fn live(&mut self, file: &TestFileRef) -> Result<bool> {
-        self.live.exists([&file.project, &file.path])
+        self.live.exists([&file.project, &file.path, self.by])
     }
 
     /// Become the producer of the stored list, without its text. False if the
