@@ -8,7 +8,7 @@ from pathlib import Path
 
 RATIO = 3             # Counts repeat within a few percent between runs. The faults people met were 5 to 100 times stable.
 ROWS_FLOOR = 2000     # Fewer rows in a step are one small transaction: a few milliseconds, whatever stable needs.
-STARTS_FLOOR = 40     # Fewer processes in a step cost less than a processor second, and git calls vary by some.
+STARTS_FLOOR = 60     # The betas start 60 in a minute of rest (stable 21), and those took 0.1 processor seconds.
 CPU_RUNS = 3          # Processor time varies with the runner's machine. It is judged only when this many runs of each agree.
 CPU_FLOOR = 5         # seconds in a step
 LABELS = ('stable', 'previous', 'candidate')

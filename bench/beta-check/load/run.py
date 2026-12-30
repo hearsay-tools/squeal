@@ -8,7 +8,8 @@ import processes, recorder, rows
 from project import CHECKS, FILES, TITLE, Project
 
 LIMIT = 640                                     # seconds for all steps, so that a job ends within 12 minutes
-QUIET = 4                                       # no commit for this long: the daemon has caught up
+QUIET = 4                                       # seconds with next to no commits: the daemon has caught up
+STIR = 24                                       # pages in that time. Stable's three heartbeats write about 8, one edit of a beta over 600
 now, sleep = time.monotonic, time.sleep
 HEAD = re.compile(r'^\s*(FAIL|PASS)\s\s+(\S.*)$', re.M)
 
@@ -79,7 +80,7 @@ class Check:
         last, since = None, now()
         while now() < until:
             seen = recorder.signature(self.state)
-            if seen != last:
+            if last is None or recorder.apart(last, seen) > STIR:
                 last, since = seen, now()
             elif now() - since >= QUIET:
                 return True

@@ -30,6 +30,11 @@ def signature(folder):
     return out
 
 
+def apart(old, new):
+    """Pages committed from one signature to another. A log that began again counts as many."""
+    return sum(b[1] - a[1] if a and b and a[0] == b[0] else 0 if a == b else 1000 for a, b in zip(old, new))
+
+
 class Log:
     def __init__(self, folder, out, number, name):
         self.db, self.out, self.number, self.name = folder / f'{name}.sqlite', out, number, name
@@ -81,7 +86,8 @@ class Log:
             if self.generation is not None:     # the end of the old log stays in the file until it is written over
                 self.frames(self.read, 20000, to)
                 step = int.from_bytes(generation[:4], 'big') - int.from_bytes(self.generation[:4], 'big')
-                self.lost += max(0, step - 1)
+                # The number goes up by one for each new log. A log that was deleted starts at any number.
+                self.lost += step - 1 if 0 < step < 1000 else 0
             self.generation, self.read = generation, 0
         if last > self.read:
             self.read += self.frames(self.read, last - self.read, to)
