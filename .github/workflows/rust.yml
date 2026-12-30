@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [update, fresh, claude, codex, stable-refresh]
+        route: [update, fresh, claude, codex, stable-claude, stable-codex]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       ROUTE: ${{ matrix.route }}
@@ -81,6 +81,7 @@ jobs:
           ccache=$HOME/.claude/plugins/cache/hearsay/squeal
           xcache=$CODEX_HOME/plugins/cache/hearsay/squeal/1.0.4
           if [[ $ROUTE = update || $ROUTE = fresh ]]; then
+            node "$src/node_modules/opencode-ai/postinstall.mjs"
             for x in pi opencode; do ln -s "$src/node_modules/.bin/$x" "$w/bin/$x"; done
             export SQUEAL_SOURCE=file://$w
             for v in 0.1.812 0.2.0; do
@@ -114,7 +115,7 @@ jobs:
           print('hookRC',r.returncode)
           PY
           hook() {
-            export CLAUDE_PLUGIN_ROOT=$(jq -r '.plugins["squeal@hearsay"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json") PLUGIN_ROOT=$xcache CLAUDE_PROJECT_DIR=$PWD
+            export CLAUDE_PLUGIN_ROOT=$(jq -r '.plugins["squeal@hearsay"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json") PLUGIN_ROOT=$xcache PLUGIN_DATA=$data CLAUDE_PROJECT_DIR=$PWD
             python3 "$w/hook.py" "$@"
           }
           snap() {
@@ -141,9 +142,10 @@ jobs:
             check squeal --version
             check squeal start
             check squeal status --wait 10000 a.test.mjs
-            hook "$ROUTE" SessionStart before
-            sleep 1; snap before
           fi
+          case "$ROUTE" in
+            *claude|*codex) hook "${ROUTE#stable-}" SessionStart before; sleep 1; snap before; hook "${ROUTE#stable-}" SessionEnd before;;
+          esac
           pin "$src" 0.2.0
           export SQUEAL_INSTALL_SH=file://$w/latest/install.sh MIRROR=$w NODE_OPTIONS=--require=$w/local.cjs
           case "$ROUTE" in
@@ -152,7 +154,7 @@ jobs:
             *) check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay;;
           esac
           sleep 1; snap refresh
-          users='claude codex'; case "$ROUTE" in claude|codex) users=$ROUTE;; esac
+          users='claude codex'; case "$ROUTE" in *claude|*codex) users=${ROUTE#stable-};; esac
           for h in $users; do hook "$h" SessionStart "after-$h"; sleep 2; snap "$h"; done
           check squeal --version; check squeal ps --repo
           echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
@@ -165,6 +167,17 @@ jobs:
           check squeal status --wait 10000 a.test.mjs
           check squeal ps --repo
           check squeal stop
+          if [[ $ROUTE = *claude || $ROUTE = *codex ]]; then
+            mkdir "$w/cold"; cd "$w/cold"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
+            git add .; git commit -qm cold
+            hook "$users" SessionStart cold; sleep 3; snap cold
+            check squeal ps --repo
+            echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
+            sleep 3; hook "$users" UserPromptSubmit cold
+            git restore a.test.mjs; sleep 3; hook "$users" UserPromptSubmit cold
+            check squeal ps --repo
+            check squeal stop
+          fi
           cat "$w/events" | cut -c1-205 | head -55
           if [[ $ROUTE = claude || $ROUTE = codex ]]; then
             check squeal update --rollback --yes
