@@ -135,7 +135,7 @@ def trial():
         note.append(prepare.installs())
     if not passed(f'stable {STABLE} installed, then upgraded to the package'):
         return
-    if opt.local and opt.store and not opt.setup_only and not many():
+    if opt.local and opt.store and not opt.setup_only and not many(mine):
         return
     if not begin():
         return
