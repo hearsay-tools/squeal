@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 12
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -59,25 +59,25 @@ jobs:
           set +e
           export TMPDIR="$RUNNER_TEMP"
           git restore --source=396a40cc5a --worktree -- crates/squeal-cli/src crates/squeal-ci/src || exit 1
-          cargo test --locked -p squeal-cli --test cli ci::endpoint:: code_gate::cancel:: -- --nocapture
+          cargo test --locked -p squeal-cli --test cli -- ci::endpoint:: code_gate::cancel:: --nocapture
           echo "RED_RC=$?"
           cp target/debug/squeal "$TMPDIR/base-squeal" || exit 1
           git restore --source=HEAD --worktree -- crates/squeal-cli/src crates/squeal-ci/src || exit 1
           git diff --exit-code --stat || exit 1
           cargo fmt --check
           echo "FMT_RC=$?"
-          cargo test --locked -p squeal-cli --test cli code_gate:: proof:: ci:: -- --nocapture
+          cargo test --locked -p squeal-cli --test cli -- code_gate:: proof:: ci:: --nocapture
           rc=$?; echo "SCOPED_RC=$rc"
           if [ "$rc" = 0 ]; then
             PATH="$(dirname "$FLOOR_NODE"):$PATH" node --version
-            PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli code_gate::cancel:: ci::endpoint:: -- --nocapture
+            PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli -- code_gate::cancel:: ci::endpoint:: --nocapture
             echo "FLOOR_RC=$?"
             for i in $(seq 1 30); do
               cargo test --locked -q -p squeal-cli --test cli code_gate::cancel::signal_ -- --nocapture
               rc=$?; echo "ITER $i RC=$rc"; if [ "$rc" != 0 ]; then break; fi
             done
           fi
-          cargo test --locked -p squeal-ci --test ci ci::record:: ci::contracts::
+          cargo test --locked -p squeal-ci --test ci -- ci::record:: ci::contracts::
           echo "CI_RC=$?"
           cargo test --locked -p squeal-cli --lib exec_ssh::
           echo "SSH_RC=$?"
