@@ -106,6 +106,28 @@ impl Tree<'_> {
         })
     }
 
+    /// The list of each file that a reader in this worktree trusts, as a
+    /// question about a source file finds its tests.
+    fn lists(&self) -> BTreeMap<String, String> {
+        self.repo.read(|tx| {
+            let sql = "SELECT t.path,t.closure_paths FROM test_files t
+                JOIN test_file_keys own USING(project,path)
+                LEFT JOIN test_file_keys k ON k.worktree_id=t.updated_by
+                    AND k.project=t.project AND k.path=t.path
+                WHERE own.worktree_id=?1 AND (t.updated_by=?1 OR k.key=own.key)";
+            let mut rows = tx.prepare(sql)?;
+            rows.query_map([self.id()], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+    }
+
+    /// Its lists name what those of a start do that knows all reads.
+    fn listed(&self, before: &BTreeMap<String, String>) {
+        let now = self.lists();
+        assert_eq!(now.len(), FILES);
+        assert!(before.iter().all(|(file, list)| now[file] == *list));
+    }
+
     /// The files that all saves up to a current worktree classified.
     fn turn(&mut self, n: usize) -> usize {
         let before = classified(&self.id());
@@ -340,12 +362,13 @@ fn orders(seed: u64, missing: bool) {
         drive_at(&mut tree.j, 2_000_000, |j| {
             j.engine().control().ready && j.engine().status().files.iter().all(|f| f.current)
         });
-        let keys = tree.keys();
+        let (keys, lists) = (tree.keys(), tree.lists());
         tree.j.retire().unwrap();
         tree.j = repo.at(tree.root, name);
         tree.current();
         tree.proven();
         assert_eq!(tree.keys(), keys);
+        tree.listed(&lists);
         tree.j.retire().unwrap();
     }
 }

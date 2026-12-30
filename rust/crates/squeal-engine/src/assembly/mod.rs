@@ -27,6 +27,7 @@ pub mod kit;
 pub use install_wait::MissingInstall;
 mod later;
 mod learn;
+pub use learn::Stands;
 mod logs;
 pub use logs::RunArchive;
 mod look;
@@ -208,7 +209,8 @@ pub enum Write<'a> {
     Inventory(&'a Index),
     /// The published keys of these files stand. The store took them for names
     /// that are nowhere here (`Keying::nowhere`), and is to hold them again.
-    Kept(&'a Index, &'a [TestFileRef]),
+    /// No list of the index has those names: every copy of one takes them now.
+    Kept(&'a Index, &'a [Stands]),
     Results(&'a ResultBatch),
 }
 
