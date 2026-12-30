@@ -41,4 +41,4 @@ jobs:
         run: cd rust && cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness
       - name: Live
         if: matrix.code == 'live'
-        run: cd rust && cargo build --locked -p squeal-cli && SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 journal growth kit::
+        run: cd rust && cargo build --locked -p squeal-cli && SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 journal growth kit
