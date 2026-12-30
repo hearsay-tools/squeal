@@ -14,6 +14,7 @@ export async function nativeDist(
   version: string,
   harness: string,
   hooks: string[],
+  floor: string,
 ): Promise<Metafile> {
   rmSync(out, { force: true, recursive: true });
   mkdirSync(join(out, "cli"), { recursive: true });
@@ -25,7 +26,7 @@ export async function nativeDist(
     bundle: true,
     platform: "node",
     format: "esm",
-    target: "node22.19",
+    target: `node${floor}`,
     metafile: true,
   });
   const emit = (path: string, body: string) => writeFileSync(join(out, path), `${body}\n`);

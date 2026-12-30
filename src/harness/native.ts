@@ -5,6 +5,7 @@ import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { withoutOwnCompileCache } from "../core/env/compile-cache.js";
 import { isNewer } from "./codex/adapter/layout.js";
+import { scheduleRuntimeUpdate } from "./codex/runtime-update/schedule.js";
 
 declare const __SQUEAL_VERSION__: string;
 const version = __SQUEAL_VERSION__;
@@ -98,11 +99,16 @@ export function hook(harness: string, event: string, stdin?: string, environment
   // The download and the initial registration both outlive this hook. The
   // payload travels by pipe, not in argv, the environment or a file.
   const child = spawn(
-    "/bin/sh",
+    process.execPath,
     [
-      "-c",
-      'sh "$1" --bootstrap --version "$2" && exec sh "$3" hook "$4" session-start',
-      "squeal",
+      "--input-type=module",
+      "-e",
+      `import { readFileSync } from "node:fs";
+       import { spawnSync } from "node:child_process";
+       const [installer, version, launcher, harness] = process.argv.slice(1);
+       const input = readFileSync(0);
+       const result = spawnSync("/bin/sh", [installer, "--bootstrap", "--version", version], {stdio:"ignore"});
+       if (result.status === 0) spawnSync("/bin/sh", [launcher, "hook", harness, "session-start"], {input});`,
       installer,
       version,
       launcher,
@@ -126,6 +132,15 @@ export function hook(harness: string, event: string, stdin?: string, environment
 }
 
 export async function runRuntimeHook(name: string, stdin: string, runtime: NodeJS.ProcessEnv) {
+  if (name === "session-start" && selected() && !needsInstall()) {
+    // The Rust CLI implements codex-runtime update. As before, only check
+    // when due, in a detached process. The fixed adapter owns session pins.
+    try {
+      scheduleRuntimeUpdate({ env: runtime });
+    } catch {
+      /* Retry at next SessionStart. */
+    }
+  }
   hook(
     "codex",
     name,
