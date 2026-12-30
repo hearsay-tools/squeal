@@ -1965,7 +1965,6 @@ function empty(dir) {
   for (const path of children(dir)) empty(path);
   try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
 }
-let recoveredBundle;
 function recover() {
   const found = snapshot(pending);
   if (!found) return false;
@@ -1978,7 +1977,6 @@ function recover() {
   // Another installation has finished since when one record is not known.
   if (known(moved) && known(record)) {
     const finish = moved ? same(look(current),moved.after) : gone.length>0;
-    if (finish && moved) recoveredBundle = made.find(path=>path===join(home,moved.after?.link || ""));
     for (const {path,before,after} of finish ? changes : changes.reverse()) {
       const [from,to] = finish ? [before,after] : [after,before];
       if (removed(path)) continue;
@@ -2180,21 +2178,20 @@ function manage(path,next,allow=false,before=snapshot(path)) {
   replace(path,before,next);
 }
 // Harness loaders need a runnable default export, not the private factory.
-function entrypoint(shim) {
-  return shim==='pi' ? `import { execFile } from "node:child_process";
+// `squeal update` writes the same folder: keep these bytes equal to `entry` in
+// update/harness.rs. An update runs the updater of the older version, so a new
+// text there meets the folder of this version with the old one (032-1238).
+function entrypoint(shim,path) {
+  return `import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { squealExtension } from "./shims/pi/index.mjs";
-
 const run = promisify(execFile);
 const bin = ${JSON.stringify(exe)};
-
-export default squealExtension(async ({ cwd, by, signal }) => {
+${shim==='pi' ? `import { squealExtension } from "./shims/pi/index.mjs";
+export default squealExtension(async ({ cwd, phase, by, signal }) => {
   const timeout = Math.max(100, Math.min(2000, by - Date.now()));
   try {
-    const { stdout } = await run(bin, ["hook", "bind", "pi", cwd], {
-      timeout,
-      signal,
-      encoding: "utf8",
+    const { stdout } = await run(bin, ["hook", "bind", "pi", "--phase", phase, cwd], {
+      timeout, signal, encoding: "utf8",
     });
     const facts = JSON.parse(stdout);
     return facts ? { ...facts, process: [process.pid] } : null;
@@ -2202,39 +2199,45 @@ export default squealExtension(async ({ cwd, by, signal }) => {
     return null;
   }
 });
-` : `import { execFile } from "node:child_process";
-import { dirname } from "node:path";
-import { promisify } from "node:util";
+` : `const binDir = ${JSON.stringify(join(path,'bin'))};
 import { squealPlugin } from "./shims/opencode/index.mjs";
-
-const run = promisify(execFile);
-const bin = ${JSON.stringify(exe)};
-
+async function bind(target, phase, timeout, signal) {
+  const { stdout } = await run(bin, ["hook", "bind", "opencode", "--phase", phase, target], {
+    timeout, signal, encoding: "utf8",
+  });
+  const binding = JSON.parse(stdout);
+  return binding ? { ...binding, process: [process.pid] } : null;
+}
 export default {
   id: "squeal",
   async server(input) {
     const target = input?.directory || input?.worktree;
     if (!target) return {};
+    let binding;
     try {
-      const { stdout } = await run(bin, ["hook", "bind", "opencode", target], {
-        timeout: 2000,
-        encoding: "utf8",
-      });
-      const binding = JSON.parse(stdout);
-      if (!binding) return {};
-      return squealPlugin({
-        directory: input.directory,
-        worktree: input.worktree,
-        bin: dirname(bin),
-        binding: { ...binding, process: [process.pid] },
-        path: process.env.PATH ?? "",
+      binding = await bind(target, "prepare", 2000);
+      if (binding === null) return {};
+    } catch {
+      binding = undefined; // Unavailable now: the next safe boundary resolves.
+    }
+    const resolve = async ({ phase, by, signal }) => {
+      try {
+        return await bind(target, phase, Math.max(100, Math.min(2000, by - Date.now())), signal);
+      } catch {
+        return null;
+      }
+    };
+    try {
+      return await squealPlugin({
+        directory: input.directory, worktree: input.worktree, bin: binDir,
+        binding, resolve, path: process.env.PATH ?? "",
       })(input);
     } catch {
       return {};
     }
   },
 };
-`;
+`}`;
 }
 function tree(path,bundle,shim) {
   const {dir,files,identity,desc} = bundle;
@@ -2242,9 +2245,10 @@ function tree(path,bundle,shim) {
   if (shim) {
     const entry = './entry.mjs';
     const meta = shim==='pi' ? {pi:{extensions:[entry]}} : {exports:{'./server':entry}};
-    parts.push({path:'entry.mjs',mode:0o644,data:entrypoint(shim)},
-      {path:'package.json',mode:0o644,data:json({name:'squeal-'+shim,
-        version:identity.version,type:'module',main:entry,...meta})});
+    parts.push({path:'entry.mjs',mode:0o644,data:entrypoint(shim,path)},
+      {path:'package.json',mode:0o644,data:JSON.stringify({name:'squeal-'+shim,
+        type:'module',version:identity.version,main:entry,...meta},null,2)},
+      {path:'bin/squeal',mode:0o755,data:Buffer.from(launcherScript.file,'base64')});
   }
   const old = records.get(path);
   const names = parts.map(f=>f.path);
@@ -2253,15 +2257,23 @@ function tree(path,bundle,shim) {
   const record = {path,files:names,hashes,modes,bundle:!shim};
   checkDirectory(path);
   if (stat(path)) {
-    // A killed Rust install recorded its bundle in pending, not the shell manifest.
-    check(old ? same(old.files,names) : path===recoveredBundle, 'unowned directory: '+path);
+    // `squeal update` writes these folders without a record of ours. Take one
+    // over when each file is the verified release's or stands unchanged in the
+    // shared history, there also with an older updater's text (032-1238).
+    const listed = new Set(names.map(name=>join(path,name)).filter(file=>records.has(file)));
+    check(!old || same(old.files,names), 'unowned directory: '+path);
     // Older manifests knew only names. Adopt hashes only after comparison
     // against the independently verified release, never from installed bytes.
     check(!old?.hashes || same(old.hashes,hashes),'modified release: '+path);
     check(!old?.modes || same(old.modes,modes),'modified release: '+path);
     for (const f of parts) {
       const file = join(path,f.path);
-      check(ownedFile(record,f.path),'modified installed file: '+file);
+      if (listed.has(file)) {
+        const before = snapshot(file);
+        check(same(records.get(file).value,before),'modified installed file: '+file);
+        replace(file,before,regular(f.data ?? fs.readFileSync(join(dir,f.path)),f.mode));
+        records.delete(file);
+      } else check(ownedFile(record,f.path),'modified installed file: '+file);
     }
     records.set(path,record);
     return;
