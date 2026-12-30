@@ -11,7 +11,6 @@ use super::{
 };
 use std::{
     io::ErrorKind,
-    path::PathBuf,
     process::Output,
     time::{Duration, Instant},
 };
@@ -216,11 +215,7 @@ fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
     let home = tmp.path();
     fixture::release(home, "0.2.0");
     let kept = Repo::new(home, "kept clone");
-    let start = |root: PathBuf| {
-        let repo = Repo { home, root };
-        ok(repo.ts().arg("start"));
-        repo
-    };
+    let gone = Repo::new(home, "deleted clone");
     let linked = ["deleted tree", "removed tree"].map(|name| {
         let root = home.join(name);
         ok(kept
@@ -228,10 +223,11 @@ fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
             .args(["worktree", "add", "--detach", "-q"])
             .arg(&root));
         fs::create_dir(root.join("node_modules")).unwrap();
-        start(root)
+        Repo { home, root }
     });
-    let kept = start(kept.root.clone());
-    let gone = start(Repo::new(home, "deleted clone").root.clone());
+    for repo in [&linked[0], &linked[1], &kept, &gone] {
+        ok(repo.ts().arg("start"));
+    }
     let check = || {
         let mut cmd = isolated(home, BIN);
         ok(cmd.args(["update", "--check"]))
