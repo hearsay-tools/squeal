@@ -130,7 +130,9 @@ impl Journal {
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
             Ok((id, owed, unlooked, installs))
         })
-        .declared(|| writer::Effect::NoObservations);
+        // The worktrees row and all markers above belong to this root.
+        // Forget its predecessor, not the proof of every served neighbour.
+        .declared(|| writer::Effect::Worktree);
         let (id, owed, unlooked, installs) = Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {

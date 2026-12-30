@@ -45,7 +45,8 @@ pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
         set(tx, &key, &value)
     });
     if known {
-        write.declared(|| writer::Effect::NoObservations)
+        // These three meta families never change a result, key, witness or inventory.
+        write.declared(writer::Effect::no_result)
     } else {
         write
     }
