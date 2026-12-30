@@ -18,8 +18,11 @@
 //! a new time: one `stat` for each folder, and only in one that is newer than
 //! the walks are the names read. A newer one that no edit explains came
 //! unannounced, and counts like the others. Of each module that a walk read, its
-//! own time is asked. A folder that a walk looked into can go as well: an import
-//! that failed in it fails, or does not, one level higher.
+//! own time is asked.
+//!
+//! A folder that goes unannounced ends nothing. An import that failed in it then
+//! fails one level higher, and the walk names what was looked for before. A file
+//! that it could find there still ends the walk, by the folders above that name.
 use super::aliases::Aliases;
 use super::print::{
     Decided, Entry, Kind, Undecided, changed, entries, joined, last, parent, stem, there, under,
@@ -91,8 +94,6 @@ pub(in crate::assembly) struct Came {
     indexed: HashSet<String>,
     /// The folders that were looked at, and whether all in them is new.
     looked: HashMap<String, bool>,
-    /// The folders that may have gone after the walks.
-    lost: HashMap<String, bool>,
     /// Whether a new file changes what this folder says of an import.
     led: HashMap<String, bool>,
     manifests: HashMap<String, Arc<Manifest>>,
@@ -120,7 +121,6 @@ impl Came {
             folders: Names::default(),
             indexed: HashSet::new(),
             looked: HashMap::new(),
-            lost: HashMap::new(),
             led: HashMap::new(),
             manifests: HashMap::new(),
             packages: HashMap::new(),
@@ -184,21 +184,12 @@ impl Came {
         // Walks share what they name, and none goes before the end.
         let mut known = HashMap::<*const (), bool>::new();
         let mut gone = HashMap::<*const (), bool>::new();
-        let mut lost = HashMap::<*const (), bool>::new();
         let mut ended = HashSet::new();
         for walk in walks {
             let project = projects.get(walk.test_file.project.as_str());
             let led = match project {
                 // Something outside the worktree.
-                _ if quiet => {
-                    walk.own_walk && walk.globs.is_none()
-                        || walk.paths.iter().any(|path| {
-                            let at = Arc::as_ptr(path).cast();
-                            *lost
-                                .entry(at)
-                                .or_insert_with(|| self.is_lost(parent(path)))
-                        })
-                }
+                _ if quiet => walk.own_walk && walk.globs.is_none(),
                 Some(Some(aliases)) => {
                     self.unknown(walk, aliases)
                         || walk.paths.iter().any(|path| {
@@ -352,24 +343,6 @@ impl Came {
         Ok(true)
     }
 
-    /// This folder is not there, and the one that it would be in had a name come
-    /// or go since the walks. Nothing tells which.
-    fn is_lost(&mut self, dir: &str) -> bool {
-        if let Some(&known) = self.lost.get(dir) {
-            return known;
-        }
-        let meta = |dir: &str| {
-            let meta = fs::metadata(self.root.join(dir)).ok();
-            meta.filter(fs::Metadata::is_dir)
-        };
-        let lost = !dir.is_empty() && meta(dir).is_none() && {
-            let above = meta(parent(dir)).map(|m| changed(&m) >= self.since);
-            above.unwrap_or_else(|| self.is_lost(parent(dir)))
-        };
-        self.lost.insert(dir.to_owned(), lost);
-        lost
-    }
-
     /// A module that the walk read is no more, or it is another one, and no edit
     /// said so.
     fn went(&self, path: &str) -> bool {
@@ -456,7 +429,6 @@ impl Came {
         self.stands_for(path)
             || self.indexed.contains(dir)
             || self.indexed.contains(parent(dir))
-            || self.is_lost(dir)
             || self.is_led(dir)
             || self.is_no_file(path) && self.is_led(path)
     }

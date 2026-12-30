@@ -277,11 +277,6 @@ fn what_nobody_announced_ends_the_walk_too() {
         ("a module that went", |r| r.remove("src/a.ts"), Some(true)),
         ("its folder went", |r| r.remove("src"), Some(true)),
         (
-            "a folder that an import led nowhere in",
-            |r| r.remove("hollow"),
-            Some(true),
-        ),
-        (
             "other bytes in a module",
             |r| r.write("src/a.ts", "import './b';"),
             Some(true),
@@ -306,10 +301,8 @@ fn what_nobody_announced_ends_the_walk_too() {
     for (at, (name, change, expected)) in cases.iter().enumerate() {
         let r = repo(&format!("quiet{at}"));
         r.write("empty/x.md", "");
-        r.write("hollow/x.md", "");
         let mut walk = walk();
         walk.paths.push("empty".into());
-        walk.paths.push("hollow/in/late.js".into());
         let module = FileImports {
             path: "src/a.ts".into(),
             sha1: "0".into(),
@@ -322,6 +315,30 @@ fn what_nobody_announced_ends_the_walk_too() {
         r.write("docs/other.md", "");
         let other = [edit("docs/other.md", Change::Add)];
         assert_eq!(ends(&r, since, &other, &walk), *expected, "{name}");
+    }
+}
+
+/// The runner looked into a folder that has gone since, and nobody said so.
+#[test]
+fn a_name_in_a_folder_that_has_gone_stands_for_the_folder_too() {
+    for (at, (path, expected)) in [
+        ("src/gone.js", true),
+        ("src/gone", true),
+        ("src/gone/late.ts", true),
+        ("src/gone/late", true),
+        ("src/gone/index.js", true),
+        ("src/other.js", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = repo(&format!("gone{at}"));
+        let mut walk = walk();
+        walk.paths.push("src/gone/late.js/package.json".into());
+        let since = later();
+        r.write(path, "");
+        let came = [edit(path, Change::Add)];
+        assert_eq!(ends(&r, since, &came, &walk), Some(expected), "{path}");
     }
 }
 
