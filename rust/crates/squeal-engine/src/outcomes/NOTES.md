@@ -244,6 +244,13 @@ every later one, and the scheduler hears `Unknown`. A run whose own inputs
 moved is refused as before. Reads that no key covers are not looked at: there
 is no key for them to make false.
 
+A local Vitest run that keeps changing its own module can also end `Seen`
+(032-1196), but only at the repeat limit. The module Vite served must match
+what is on disk at settlement. The input set, the other inputs, listings and
+environment must stand. Publish the actual failure or recovery without a
+result row. The scheduler still hears the refusal. Record its reason against
+the final key so status explains why the observed result was not saved.
+
 ## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`
