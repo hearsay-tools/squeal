@@ -144,6 +144,23 @@ def call_import(path, node, issues):
     return ()
 
 
+def plugin_imports(path, node, issues):
+    # Never evaluate a declaration. Pytest registers the computed names and
+    # the runtime reporter records their imports for the reaching tests.
+    value = node.value
+    if isinstance(value, (ast.List, ast.Tuple)):
+        names = [item.value if isinstance(item, ast.Constant) else None for item in value.elts]
+    elif isinstance(value, ast.Constant) and isinstance(value.value, str):
+        names = value.value.split(',')
+    else:
+        names = [None]
+    for name in names:
+        if isinstance(name, str) and all(part.isidentifier() for part in name.split('.')):
+            yield from anywhere(name)
+        else:
+            issues.add(f'{relative(path)}:{node.lineno}: computed pytest_plugins')
+
+
 def imports(path, node, issues):
     if isinstance(node, ast.Import):
         for alias in node.names:
@@ -160,9 +177,7 @@ def imports(path, node, issues):
     elif isinstance(node, (ast.Assign, ast.AnnAssign)):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         if any(isinstance(t, ast.Name) and t.id == 'pytest_plugins' for t in targets):
-            names = ast.literal_eval(node.value)
-            for name in names.split(',') if isinstance(names, str) else names:
-                yield from anywhere(name)
+            yield from plugin_imports(path, node, issues)
 
 
 def statements(tree):
