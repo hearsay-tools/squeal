@@ -75,3 +75,67 @@ fn one_removed_hook_stays_removed_while_the_other_updates() {
     ok(cmd(h, false).args(["--rollback", "--yes"]));
     assert_eq!(read()["hooks"]["SessionStart"], squeal_json::array![mine]);
 }
+
+#[test]
+fn first_native_update_does_not_opt_removed_harnesses_back_in() {
+    let tmp = machine();
+    let h = tmp.path();
+    let configs = [
+        (OC, r#"{"plugin":[]}"#),
+        (PI, r#"{"packages":["other"]}"#),
+        (
+            "claude/settings.json",
+            r#"{"enabledPlugins":{"squeal@hearsay":false}}"#,
+        ),
+        (
+            "codex/config.toml",
+            "[plugins.\"squeal@hearsay\"]\nenabled = false\n",
+        ),
+        (
+            ".gemini/config/plugins/squeal/hooks.json",
+            r#"{"squeal":{}}"#,
+        ),
+    ];
+    for (path, text) in configs {
+        write(h, path, text);
+    }
+    for dir in [
+        "claude/plugins/cache/hearsay/squeal/0.1.812",
+        "codex/plugins/cache/hearsay/squeal/1.0.4",
+        ".gemini/config/plugins/squeal",
+    ] {
+        write(h, &format!("{dir}/bin/squeal"), TS);
+    }
+    let secondary = ".config/opencode/opencode.jsonc";
+    let moved = format!(
+        "// moved\n{{\"plugin\":[\"file:{}/data/squeal/opencode/current\"]}}",
+        h.display()
+    );
+    for pass in 0..2 {
+        if pass == 1 {
+            ok(cmd(h, false).args(["--rollback", "--yes"]));
+            write(h, secondary, &moved);
+        }
+        install(h, false);
+        for (path, text) in configs {
+            assert_eq!(fs::read_to_string(h.join(path)).unwrap(), text, "{path}");
+        }
+        assert!(!h.join("codex/hooks.json").exists());
+        if pass == 1 {
+            assert_eq!(fs::read_to_string(h.join(secondary)).unwrap(), moved);
+        }
+    }
+}
+
+#[test]
+fn an_explicit_first_install_registers_the_requested_packages() {
+    let tmp = machine();
+    let h = tmp.path();
+    write(h, OC, r#"{"plugin":[]}"#);
+    write(h, PI, r#"{"packages":[]}"#);
+    ok(cmd(h, true).args(["--yes", "--version", BETA, "--opencode", "--pi"]));
+    for (path, key) in [(OC, "plugin"), (PI, "packages")] {
+        let doc = parse(&fs::read_to_string(h.join(path)).unwrap()).unwrap();
+        assert_eq!(doc[key].as_array().unwrap().len(), 1);
+    }
+}
