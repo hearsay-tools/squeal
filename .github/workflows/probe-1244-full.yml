@@ -1,0 +1,112 @@
+name: Probe 1244 full
+on: { push: { branches: ["probe/aliases-1244-full"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_TERM_COLOR: never, PIN: da48f63c63a2950665c477f2ec64d31b8c164f6a, PROBE: "${{ github.sha }}" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: late-none
+          restore-keys: |
+            late-cli-build-fence-
+            late-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          set -euo pipefail; cp test/probe/judge.rs "$RUNNER_TEMP/"; git switch -q --detach "$PIN"; git rev-parse HEAD
+          pnpm install --frozen-lockfile | tail -2; O="$RUNNER_TEMP/out"; mkdir -p "$O/plugins/claude-code"; cp -a plugins/claude-code/dist "$O/plugins/claude-code/"
+          cd rust; rustup toolchain install > /dev/null
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness; cp target/debug/squeal "$O/"; strip "$O/squeal"
+          cat "$RUNNER_TEMP/judge.rs" >> crates/squeal-engine/src/assembly/shared_walks/tests.rs
+          cargo test --locked -p squeal-engine --lib --no-run --message-format=json > "$RUNNER_TEMP/bin.json"
+          cp "$(jq -r 'select(.target.name=="squeal_engine" and .executable!=null)|.executable' "$RUNNER_TEMP/bin.json")" "$O/judge"; strip "$O/judge"
+      - uses: actions/upload-artifact@v4
+        with: { name: new, path: "${{ runner.temp }}/out", retention-days: 2 }
+      - run: |
+          git checkout -qf "$PIN"; pnpm run lint; pnpm run typecheck; pnpm run build > /dev/null; git status --short; git diff --exit-code --stat && echo "NO DRIFT"
+          cd rust; cargo fmt --all --check && echo "FMT OK"
+  keys:
+    name: keys ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { node: ["22.19.0", "26.13.0"] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: pnpm }
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: |
+          set -o pipefail; git switch -q --detach "$PIN"; git rev-parse HEAD; node -v; pnpm install --frozen-lockfile | tail -2; uv python install 3.10 3.13
+          code=0; pnpm exec vitest run test/keys || code=1; pnpm exec vitest run test/runners/vitest || code=1
+          git checkout -q HEAD~2 -- src/runners; pnpm exec vitest run test/runners/vitest/shared-walk.test.ts > red.txt 2>&1 && code=1
+          sed 's/^/RED /' red.txt | grep -E "×|Tests "; exit $code
+  fuzz:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { repository: hearsay-tools/squawk, ref: 217c30f641962f9518f68ae7d1745c7e6bbe35f5, path: project }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/download-artifact@v4
+        with: { name: new, path: "${{ runner.temp }}/bins/new" }
+      - run: |
+          set -o pipefail; T="$RUNNER_TEMP"; export TMPDIR="$T"; mv project "$T/project"; cp test/probe/*.ts "$T/"; chmod +x "$T/bins/new/judge"
+          git switch -q --detach "$PIN"; git rev-parse HEAD; pnpm install --frozen-lockfile | tail -2; mkdir -p test/probe; cp "$T"/*.test.ts test/probe/; code=0
+          for s in 124401 124402 124403; do
+            export SEED=$s AUDIT_MODE=new OUT="$T/$s.log"; pnpm exec vitest run test/probe/fuzz.test.ts > "$T/vt" 2>&1 || { code=1; tail -40 "$T/vt"; }
+            grep -E "^(DONE|WRONG [0-9]+ [0-9]+ W)" "$OUT"; grep "^PAIR" "$OUT"
+          done
+          (cd "$T/project"; corepack enable; corepack pnpm install --frozen-lockfile | tail -2)
+          export PROJECT="$T/project" OUT="$T/share"
+          for side in new old; do
+            if [ $side = old ]; then git checkout -q "$PIN~2" -- src/runners/vitest/graph.ts src/runners/vitest/shared-walk.ts; fi
+            SIDE=$side pnpm exec vitest run test/probe/share.test.ts > "$T/vt" 2>&1 || { code=1; tail -30 "$T/vt"; }
+          done
+          sed 's/^/SHARE /' "$T/share"; diff "$T/share.old" "$T/share.new" | head -20; exit $code
+  real:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/download-artifact@v4
+        with: { name: new, path: "${{ runner.temp }}/bins/new" }
+      - uses: actions/download-artifact@v4
+        with: { path: "${{ runner.temp }}/bins", run-id: 52857680478, github-token: "${{ github.token }}" }
+      - run: |
+          T="$RUNNER_TEMP"; cp test/probe/*.py "$T/"; git switch -q --detach "$PIN"; git rev-parse HEAD; pnpm install --frozen-lockfile | tail -2; chmod +x "$T"/bins/*/squeal; sha256sum "$T"/bins/*/squeal
+          code=0; new="$T/bins/new/squeal"
+          go() { # name, script, writer, side, mode, must
+            export RUNNER_TEMP="$T/r-$1"; mkdir "$RUNNER_TEMP"; echo "== $1"; c=0; python3 -uB "$T/$2" "$T/bins/$3/squeal" "$4" "$5" "$new" 2>&1 | cut -c1-1600 || true; c=${PIPESTATUS[0]}; echo "== $1 exit $c"; if [ "$c" != "$6" ]; then code=1; fi; }
+          go forms real.py new head further 0
+          go forms-old real.py head base further 0
+          go array real.py new head array 0
+          go builtin real.py new head builtin 0
+          go oldwriter-colon real.py base head upgrade 0
+          go oldwriter-forms real.py head head further-upgrade 0
+          go ordinary ordinary.py new head count 0
+          go oldwriter-ordinary ordinary.py head head old-count 0
+          go upgrade ordinary.py head head upgrade 0
+          exit $code
