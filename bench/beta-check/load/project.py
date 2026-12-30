@@ -1,6 +1,6 @@
 """The generated project: 256 test files with 20 tests each, a linter whose plugin imports files of the repository,
 a remote with CI results, and a second home folder that stands for the machine that runs the tests."""
-import json, subprocess as sp
+import json, subprocess as sp, time
 
 FILES, TESTS, MODULES, SHARED = 256, 20, 32, 20
 CHECKS = FILES * TESTS
@@ -86,7 +86,14 @@ class Project:
 
     def ci(self, out):
         """All tests at the donor's commit, as the results a CI job shares."""
-        self.sq(self.donor, 'run', '--all', '--wait', '180000')
+        for _ in range(3):                      # a run asked for while the files are still being listed covers none of them
+            self.sq(self.donor, 'status', '--wait', '60000', ok=False)
+            said = self.sq(self.donor, 'run', '--all', '--wait', '180000', ok=False)
+            if f'{FILES} test files,' in said and 'completed' in said:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('the CI job has no complete run: ' + said[-900:])
         return self.sq(self.donor, 'export', '--out', out)
 
     def make(self):

@@ -17,7 +17,6 @@ class Rows(unittest.TestCase):
             want = []
             with open(Path(tmp) / 'frames.bin', 'wb') as to:
                 log.follow(to)
-                skip = to.tell()
                 for sql in ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000) INSERT INTO a SELECT i,'x'||i FROM n",
                             "INSERT INTO b SELECT x, id FROM a", "UPDATE b SET v=NULL WHERE k<'x2'", "UPDATE a SET x='y'||id WHERE id%7=0",
                             "DELETE FROM a WHERE id%50=0", "UPDATE b SET v='same'", "UPDATE b SET v='same'", "INSERT INTO b VALUES('long', hex(zeroblob(9000)))"):
@@ -27,25 +26,25 @@ class Rows(unittest.TestCase):
                     log.follow(to)
             db.close()
             got = [x for x in rows.changes(Path(tmp), folder)]
-            if skip:
-                got = got[1:]
-            want[6] = 0                         # the same bytes again are no change
+            del want[6]                         # SQLite commits nothing when it writes the same bytes again
             self.assertEqual([x[2].total() for x in got][-len(want):], want)
             self.assertEqual(sum(x[4] for x in got), 0)
 
 
 class Processes(unittest.TestCase):
     def test_daemon_child_and_other_machine_apart(self):
-        text = '\n'.join(['X 1 10 /p/bin/squeal start', 'E 1 10', 'F 2 10 20', 'X 3 20 /p/bin/squeal daemon /p/w1', 'E 3 20',
-                          'F 4 20 21', 'X 5 21 /nowhere/git -c a=b status', 'X 5 21 git -c a=b status -z', 'E 5 21', 'Q 6 21 2000000000',
-                          'F 6 20 22', 'X 7 22 ssh host node x', 'E 7 22', 'X 8 22 sh -c node x', 'E 8 22', 'F 9 22 23', 'X 9 23 node x.mjs', 'E 9 23',
-                          'Q 10 23 5000000000', ''])
+        start = lambda at, pid, *words: f'E {at} {pid} 0 {len(chr(0).join(words)) + 1} ' + '\\x00'.join(words) + '\\x00PATH=/x'
+        lines = [start(1, 10, '/p/bin/squeal', 'start'), 'F 2 10 20', start(3, 20, '/p/bin/squeal', 'daemon', '/p/w1'),
+                 'F 4 20 21', start(5, 21, '/usr/bin/env', 'node', 'oxlint'), start(6, 21, 'node', '/p/oxlint', '-c'), 'Q 7 21 2000000000',
+                 'F 6 20 22', start(7, 22, '/bin/sh', '/p/home/ssh', 'host', 'node x'), start(8, 22, 'sh', '-c', 'node x'), 'F 9 22 23',
+                 start(9, 23, 'node', 'x.mjs'), 'Q 10 23 5000000000']
+        text = '\n'.join(reversed(lines[:4])) + '\n' + '\n'.join(lines[4:])   # the processors report in any order
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'p'
             path.write_text(text)
             cpu, starts = processes.between(*processes.read(path, '/p/'), (0, {}), (11, {20: 10 ** 9}))
         self.assertEqual(cpu, {'child': 2.0, 'remote': 5.0, 'daemon': 1.0})
-        self.assertEqual(starts['child'], {'git status': 1, 'ssh': 1})
+        self.assertEqual(starts['child'], {'node oxlint': 1, 'ssh': 1})
 
 
 class Verdict(unittest.TestCase):
