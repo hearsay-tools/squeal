@@ -192,3 +192,22 @@ fn a_first_part_after_a_removed_test_is_read_as_the_store_has_it() {
     // With the one that is gone.
     assert_eq!(whole.map(|files| files.len()), Some(FILES));
 }
+
+/// Between a first part and the whole list, another save.
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn a_save_between_a_first_part_and_the_whole_list_withdraws_its_own_tests() {
+    for (second, again) in [
+        ("x.test.mjs", reads(2)),
+        ("3.test.mjs", format!("{PASS}\n// again")),
+    ] {
+        let repo = repo();
+        let mut tree = listed(&repo);
+        assert_eq!(tree.edit("x.test.mjs", &reads(1)), ["x.test.mjs"]);
+        tree.first_part(FILES);
+        assert_eq!(tree.edit(second, &again), [second]);
+        tree.current();
+        tree.proven();
+        tree.j.retire().unwrap();
+    }
+}
