@@ -1,13 +1,14 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
-    keying::{FileKey, NO_HEAD},
-    listing::{Own, Stamp, Unmoved},
+    keying::{Commit, FileKey, Head, NO_HEAD},
+    listing::{Git, Own, Stamp, Unmoved},
     revision::Content,
 };
+use squeal_keys::digest::sha1_hex;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
 type ListingRead = (Option<PathId>, String);
@@ -115,11 +116,19 @@ pub(super) struct Runtime {
     pub created: Vec<PathId>,
 }
 
-/// What `HEAD` said where the run took place, each time that it looked.
-fn heads(row: &Value) -> impl Iterator<Item = &str> {
-    let heads = row["gitLook"]["heads"].as_array();
-    heads.into_iter().flatten().filter_map(Value::as_str)
+/// What the repository said where the run took place, each time that it looked.
+fn said<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> + use<'a> {
+    let said = row["gitLook"][field].as_array();
+    said.into_iter().flatten().filter_map(Value::as_str)
 }
+
+/// The hash of the `config` that `git init` writes, which is all that Squeal does
+/// to the settings of the repository on a machine. Ours never goes there: it can
+/// hold a password. So a pass from there says what the test does with this text.
+static MACHINE_CONFIG: LazyLock<String> = LazyLock::new(|| {
+    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
+    sha1_hex(&[text.as_bytes()])
+});
 
 pub struct Selection {
     pub(super) file: TestFileRef,
@@ -144,8 +153,8 @@ pub struct Selection {
     pub(super) never: HashSet<PathId>,
     /// The key names the worktree's `.git`.
     git: bool,
-    /// What `HEAD` says, if the key has that too.
-    head: Option<Arc<str>>,
+    /// What the repository says, if the key has that too.
+    head: Option<Arc<Head>>,
 }
 
 impl Selection {
@@ -196,36 +205,73 @@ impl Selection {
         self.git && path == ".git" && (kind || self.saw_head(row))
     }
 
-    /// The run looked into `.git`, and the `HEAD` that stood there was all the
-    /// time the one of the key (032-1021).
+    /// The run looked into `.git`, at nothing that the key has not, and all of it
+    /// said the same all the time as the key does (032-1021).
     pub(super) fn saw_head(&self, row: &Value) -> bool {
-        let mut heads = heads(row).peekable();
-        self.unmoved.git.is_some()
-            && self.head.is_some()
-            && heads.peek().is_some()
-            && heads.all(|head| Some(head) == self.head.as_deref())
+        let (Some(git), Some(own)) = (&self.unmoved.git, &self.head) else {
+            return false;
+        };
+        let [head, config, commit] = git.still();
+        let there = matches!(git, Git::There);
+        let all = |field, still: bool, own: &dyn Fn(&str) -> bool| {
+            let mut said = said(row, field).peekable();
+            still && said.peek().is_some() && said.all(own)
+        };
+        let has = |field| row["gitLook"].get(field).is_some();
+        !has("unheld")
+            && all("heads", head, &|said| *said == *own.text)
+            && (!has("configs")
+                || own.config.as_ref().is_some_and(|own| {
+                    let plain = |said: &str| there && said == *MACHINE_CONFIG;
+                    all("configs", config, &|said| {
+                        own.here.as_deref() == Some(said) || plain(said)
+                    })
+                }))
+            && (!has("commits")
+                || own.commit.as_ref().is_some_and(|own| {
+                    // Here a packed ref has no file, and the key says so.
+                    let packed = |said: &str| !there && !own.loose && said == NO_HEAD;
+                    all("commits", commit, &|said| said == own.id || packed(said))
+                }))
     }
 
-    /// Why that is not so, though the key has it.
-    pub(super) fn other_head(&self, row: &Value) -> Option<&'static str> {
+    /// Why that is not so, though the key has it, and at which looks.
+    pub(super) fn other_head<'a>(&self, row: &'a Value) -> Option<(&'static str, Vec<&'a str>)> {
+        let looks = |field| said(row, field).collect();
+        if row["gitLook"].get("unheld").is_some() {
+            return Some(("looked at names in .git that no key holds", looks("unheld")));
+        }
         let own = self.head.as_deref()?;
-        if row.get("gitLook").is_none() || self.saw_head(row) {
+        let git = &row["gitLook"];
+        let new = git.get("configs").is_some() && own.config.is_none()
+            || git.get("commits").is_some() && own.commit.is_none();
+        if git.is_null() || new || self.saw_head(row) {
             return None;
         }
-        let heads: Vec<_> = heads(row).collect();
+        let heads: Vec<_> = said(row, "heads").collect();
         let branch = |head: &str| head.starts_with("ref:");
-        Some(match heads[..] {
-            [there] if there != own && self.remote.is_some() => {
+        let one = |field| said(row, field).count() < 2;
+        let why = match heads[..] {
+            [there] if there != &*own.text && self.remote.is_some() => {
                 if there == NO_HEAD {
                     "looked into .git, and the test machine has no repository there"
-                } else if branch(there) || branch(own) {
+                } else if branch(there) || branch(&own.text) {
                     "looked into .git, and the test machine has another branch checked out"
                 } else {
                     "looked into .git, and the test machine has another commit checked out"
                 }
             }
-            _ => "looked into .git while HEAD moved",
-        })
+            [there] if there == &*own.text && self.remote.is_some() && one("configs") => {
+                let commit = |own: &Commit| said(row, "commits").all(|said| said == own.id);
+                if own.commit.as_ref().is_some_and(|own| !commit(own)) {
+                    "looked into .git, and the test machine has another commit checked out"
+                } else {
+                    "looked into .git, and the repository on the test machine has settings of its own"
+                }
+            }
+            _ => "looked into .git while HEAD or the settings there moved",
+        };
+        Some((why, looks("looks")))
     }
 
     /// What `now` holds beyond this selection, if the two keys can differ only

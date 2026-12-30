@@ -72,7 +72,7 @@ const replace = (target, name, make) => {
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
  * folder with a name that the system made up (also `w`). `proof`, when
  * present, records a candidate call and may return a success observer.
- * `calls`, when present, gets the name of the function being recorded.
+ * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
   const { lstatSync } = fs;
@@ -103,7 +103,7 @@ function wrapFs(api) {
       name,
       (original) =>
         function (...args) {
-          calls.name = name;
+          Object.assign(calls, { name, kind });
           const done = record(kind, args[index], proof);
           const result = original.apply(this, args);
           if (done) {
@@ -123,7 +123,7 @@ function wrapFs(api) {
       name,
       (original) =>
         function (...args) {
-          calls.name = name;
+          Object.assign(calls, { name, kind: "l" });
           record("l", args[0]);
           const options = args[1];
           if (options !== null && typeof options === "object" && options.recursive === true) {
@@ -143,14 +143,16 @@ function wrapFs(api) {
         },
     );
 
-  /** Records what opening `abs` with `flags` does; `undefined` flags Node rejects. */
+  /** The flags of an open(2); `undefined` for some that Node rejects. */
+  const flagsOf = (flags) =>
+    flags == null || typeof flags === "function"
+      ? R
+      : typeof flags === "number"
+        ? flags
+        : FLAGS[flags];
+  /** Records what opening `abs` with `flags` does. */
   const opening = (abs, flags) => {
-    const f =
-      flags == null || typeof flags === "function"
-        ? R
-        : typeof flags === "number"
-          ? flags
-          : FLAGS[flags];
+    const f = flagsOf(flags);
     if (typeof f !== "number") return;
     if ((f & O_ACCMODE) !== O_WRONLY) api.record("f", abs);
     const creates = (f & O_CREAT) !== 0 && lstatSync(abs, { throwIfNoEntry: false }) === undefined;
@@ -194,7 +196,8 @@ function wrapFs(api) {
       (original) =>
         function (p, ...rest) {
           let abs = null;
-          calls.name = name;
+          const reads = ((flagsOf(rest[0]) ?? W) & (O_ACCMODE | O_CREAT | O_TRUNC)) === O_RDONLY;
+          Object.assign(calls, { name, kind: reads ? "f" : "w" });
           try {
             abs = api.scoped(p);
             if (abs !== null) opening(abs, rest[0]);
@@ -229,6 +232,7 @@ function wrapFs(api) {
     );
 
   const made = (dir) => {
+    Object.assign(calls, { name: "mkdtemp", kind: "w" });
     record("w", dir, "created");
     record("n", dir);
   };

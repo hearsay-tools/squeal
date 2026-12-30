@@ -1,7 +1,7 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
 use crate::listing::Scratch;
-use squeal_keys::files::{GIT_ENTRY_PATH, GIT_HEAD_PATH};
+use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH};
 use std::collections::BTreeSet;
 
 /// The row as evidence of inputs: without the paths that are the run's own,
@@ -32,8 +32,8 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
     Value::Object(fields.collect())
 }
 
-/// Whoever looked into `.git` has what `HEAD` says as an input. No list has the
-/// names in there.
+/// Whoever looked into `.git` has what `HEAD` says as an input, and what else of
+/// it was read and a key can hold. No list has the names in there.
 fn with_head(row: &mut Value) {
     let Some(mut fields) = row
         .as_object()
@@ -48,7 +48,14 @@ fn with_head(row: &mut Value) {
             fields.insert(field, paths);
         }
     };
-    set("paths", &|paths| paths.push(GIT_HEAD_PATH.into()));
+    set("paths", &|paths| {
+        paths.push(GIT_HEAD_PATH.into());
+        for (field, path) in [("configs", GIT_CONFIG_PATH), ("commits", GIT_COMMIT_PATH)] {
+            if row["gitLook"].get(field).is_some() {
+                paths.push(path.into());
+            }
+        }
+    });
     set("directories", &|dirs| {
         dirs.retain(|dir| *dir != GIT_ENTRY_PATH)
     });
