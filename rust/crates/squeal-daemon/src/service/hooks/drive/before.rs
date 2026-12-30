@@ -44,8 +44,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
             answer: Answer::Reason(None),
             ..
         })
-    )
-        && let Some(tool) = tool
+    ) && let Some(tool) = tool
     {
         reader::note_writer(ctx, &tool, h);
     }
