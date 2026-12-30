@@ -70,6 +70,6 @@ jobs:
           cd rust/crates/squeal-daemon
           one() { REVIEW_SEED=$1 REVIEW_ROUNDS=$rounds timeout 400 "$bin" random_steps --ignored --nocapture > "$RUNNER_TEMP/$1.log" 2>&1; echo "EXIT $1 $?" >> "$RUNNER_TEMP/$1.log"; }
           for n in 0 1 2; do (for ((s = seed + n; s < seed + count; s += 3)); do one $s; done) & done; wait
-          result=0
+          result=0; set +e
           for ((s = seed; s < seed + count; s++)); do echo "== $label seed $s"; grep -aE '^(STATS|TOTAL|EXIT|VIOLATION|PROBLEM)' "$RUNNER_TEMP/$s.log" | cut -c1-1800 | head -14; grep -aA3 panicked "$RUNNER_TEMP/$s.log" | grep -v violations | cut -c1-3000 | head -8; grep -q "^EXIT $s 0" "$RUNNER_TEMP/$s.log" || result=1; done
           exit $result

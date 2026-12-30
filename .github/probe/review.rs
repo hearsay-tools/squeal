@@ -36,7 +36,7 @@ const DYNAMIC: usize = 4;
 fn code(i: usize, note: usize) -> String {
     let m = i % MODULES;
     if i % 7 == 4 {
-        format!("// {note}\nimport test from 'node:test';const n=['d','{}'].join('_');test('works',async()=>{{const v=(await import('./'+n+'.mjs')).default;if(v<0)throw Error('red')}});", note % DYNAMIC)
+        format!("// {note}\nimport test from 'node:test';const n=['d','{}'].join('_');test('works',async()=>{{const v=process.getBuiltinModule('node:module').createRequire(import.meta.url)('./'+n+'.mjs').default;if(v<0)throw Error('red')}});", note % DYNAMIC)
     } else {
         format!("// {note}\nimport test from 'node:test';import v from './m{m}.mjs';test('works',()=>{{if(v<0)throw Error('red')}});")
     }
