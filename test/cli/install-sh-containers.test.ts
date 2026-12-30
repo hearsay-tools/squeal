@@ -372,7 +372,11 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       const f = fixture();
       const [before, root] = [f.state(), project(f)];
       const stop = () => run(f, root, "node", join(f.plugin, "dist/cli/squeal.mjs"), "stop", root);
-      onTestFinished(stop);
+      // After the install the plugin hands over to the native program (032-1170).
+      let stopped = false;
+      onTestFinished(() => {
+        if (!stopped) stop();
+      });
       await start(f, root, ["sh", "-c", `sg docker -c "'$1' '$2' '$3'"`, "sh"]);
       const refused = install(f);
       expect(refused.status, refused.stderr).toBe(1);
@@ -380,6 +384,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       expect(refused.stderr).toContain(`Run \`squeal stop '${root}'\`, then retry`);
       expect([refused.signals, f.state()]).toEqual([[], before]);
       stop();
+      stopped = true;
       expect(install(f).status).toBe(0);
     },
   );

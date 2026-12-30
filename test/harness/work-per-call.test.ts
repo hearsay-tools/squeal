@@ -71,8 +71,9 @@ const LIMITS: Readonly<Record<string, { readonly sql: number; readonly files: nu
   stop: { sql: 150, files: 16 },
   "stop-slow": { sql: 0, files: 5 },
   "waiter (-p)": { sql: 0, files: 4 },
-  status: { sql: 71, files: 20 },
-  "status --json": { sql: 71, files: 20 },
+  // Three of the files ask whether a native Squeal is selected (032-1170).
+  status: { sql: 71, files: 23 },
+  "status --json": { sql: 71, files: 23 },
   "session-end": { sql: 79, files: 15 },
 };
 
