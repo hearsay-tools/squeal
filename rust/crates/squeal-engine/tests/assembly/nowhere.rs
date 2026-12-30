@@ -33,7 +33,10 @@ fn loads(name: &str) -> Scratch {
     let t = worktree(name, "");
     fs::remove_file(t.0.join("repo/out")).unwrap();
     fs::remove_file(t.0.join("repo/vitest.config.mjs")).unwrap();
-    t.write("a.test.mjs", "import test from 'node:test';test('works',()=>{});");
+    t.write(
+        "a.test.mjs",
+        "import test from 'node:test';test('works',()=>{});",
+    );
     t.write(
         "squeal.config.json",
         r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-only"},
