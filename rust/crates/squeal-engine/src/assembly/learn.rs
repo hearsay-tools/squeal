@@ -161,6 +161,7 @@ impl WorktreeEngine {
         if ids.is_empty() {
             return Ok(false); // This worktree does not list them.
         }
+        self.peer_growth.extend(&ids);
         self.grow_files(ids)?;
         Ok(true)
     }

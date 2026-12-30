@@ -302,6 +302,8 @@ pub struct WorktreeEngine {
     stands: Option<u64>,
     /// Files whose inputs another worktree extended since that publication.
     grown: HashSet<FileId>,
+    /// Of these, the files for which a peer actually reported new reads.
+    peer_growth: HashSet<FileId>,
     sequence: u64,
     /// What waited or ran when the settings changed, and how.
     reschedule: HashMap<FileId, Origin>,
@@ -474,6 +476,7 @@ impl WorktreeEngine {
             withdrawals: 0,
             stands: None,
             grown: HashSet::new(),
+            peer_growth: HashSet::new(),
             sequence: 0,
             reschedule: HashMap::new(),
             now,
