@@ -35,19 +35,25 @@ impl Rules {
             rules.entry(path)?.excluded = true;
         }
         for path in spec.extra_files {
-            for parent in path
-                .ancestors()
-                .skip(1)
-                .take_while(|p| !p.as_os_str().is_empty())
-            {
-                rules.entry(parent.to_owned())?.has_extra = true;
-            }
-            rules.entry(path)?.extra = true;
+            rules.expect(&path)?;
         }
         for (path, inode) in spec.hard_links {
             rules.entry(path)?.inode = Some(inode);
         }
         Ok(rules)
+    }
+
+    /// One more exact input.
+    pub fn expect(&mut self, path: &Path) -> io::Result<()> {
+        for parent in path
+            .ancestors()
+            .skip(1)
+            .take_while(|p| !p.as_os_str().is_empty())
+        {
+            self.entry(parent.to_owned())?.has_extra = true;
+        }
+        self.entry(path.to_owned())?.extra = true;
+        Ok(())
     }
 
     fn entry(&mut self, path: PathBuf) -> io::Result<&mut Flags> {

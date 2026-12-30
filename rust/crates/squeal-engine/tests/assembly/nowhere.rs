@@ -1,0 +1,320 @@
+//! 032-1220. Another worktree tells which names a run asked for. One that is
+//! nowhere here moves no key, so the published keys stand: no look at the
+//! worktree, no listing and no plan, but the name is an input from then on.
+use super::*;
+use squeal_engine::keying::Index;
+use std::{collections::BTreeSet, os::unix::fs::symlink};
+#[path = "nowhere/random.rs"]
+mod random;
+
+type Names = BTreeSet<String>;
+
+/// It asks no store and runs nothing by itself. All of `made` is there.
+fn worktree(name: &str, body: &str) -> Scratch {
+    let t = Scratch::new(name);
+    scratch::project(
+        &t,
+        ".tmp/\nmade/\n*.log\n",
+        &["src/one", "src/two"],
+        &[".tmp/a/here", ".tmp/b/here", ".tmp/b/none"],
+        body,
+    );
+    symlink("a", t.0.join("repo/.tmp/link")).unwrap();
+    symlink("src", t.0.join("repo/out")).unwrap();
+    t.write(
+        "squeal.config.json",
+        r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+    );
+    t
+}
+
+fn evidence(e: &WorktreeEngine, paths: &[&str], folders: &[&str]) -> squeal_json::Value {
+    let f = &e.status().files[0].file;
+    let list = |names: &[&str]| -> squeal_json::Value {
+        let names = names.iter().map(|&n| squeal_json::Value::from(n));
+        names.collect::<Vec<_>>().into()
+    };
+    object! {"observed" => array![object! {
+        "testFile" => object! {"project" => f.project.clone(), "path" => f.path.clone()},
+        "paths" => list(paths), "directories" => list(folders)
+    }]}
+}
+
+/// With all of these reads from the start, and none of the past.
+fn fresh(t: &Scratch, observed: squeal_json::Value) -> (String, Names) {
+    let seed = Seed {
+        observed: Some(observed),
+        ..Seed::default()
+    };
+    let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
+    e.hold_until(Some(u64::MAX));
+    let seen = settle(&mut e, 0);
+    e.shutdown().unwrap();
+    (seen.key, seen.inputs)
+}
+
+/// The writes until the worktree is ready, and what the last list says.
+#[derive(Default)]
+struct Seen {
+    looks: usize,
+    kept: usize,
+    key: String,
+    inputs: Names,
+}
+impl Seen {
+    fn list(&mut self, e: &WorktreeEngine, index: &Index) {
+        let file = &e.status().files[0].file;
+        let key = index.get(e.ledger(), file).unwrap();
+        let name = |&id| String::from_utf8(e.ledger().paths().require(id).unwrap().into());
+        self.inputs = key.inputs.iter().map(|id| name(id).unwrap()).collect();
+    }
+}
+
+fn settle(e: &mut WorktreeEngine, now: u64) -> Seen {
+    let mut seen = Seen::default();
+    until(|| {
+        e.step(now, 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            match write {
+                Write::Revision(_) => seen.looks += 1,
+                Write::Inventory(index) => seen.list(e, index),
+                Write::Kept(index, files) => {
+                    assert_eq!(files.len(), 1);
+                    seen.kept += 1;
+                    seen.list(e, index);
+                }
+                Write::Results(_) => panic!("ran"),
+            }
+            e.ack(token).unwrap();
+        }
+        assert!(e.status().problem.is_none(), "{:?}", e.status());
+        e.control().ready
+    });
+    seen.key = e.status().files[0].key.clone().unwrap();
+    seen
+}
+
+fn started(t: &Scratch) -> (WorktreeEngine, String) {
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    e.hold_until(Some(u64::MAX));
+    let key = settle(&mut e, 0).key;
+    (e, key)
+}
+
+/// As the daemon hands it over: the store has no key for the file any more.
+fn news(e: &mut WorktreeEngine, told: &squeal_json::Value) -> bool {
+    let file = e.status().files[0].file.clone();
+    e.take_news(&[(Some(told), &[])], Some(&[file]), false).unwrap()
+}
+
+/// What the watch tells comes a little later, and only the time that a step is
+/// given lets it out.
+fn told(e: &mut WorktreeEngine, now: &mut u64, moved: impl Fn(&WorktreeEngine) -> bool) -> Seen {
+    let mut all = Seen::default();
+    until(|| {
+        *now += 50;
+        let seen = settle(e, *now);
+        all.looks += seen.looks;
+        all.key = seen.key;
+        moved(e)
+    });
+    all
+}
+
+fn key(e: &WorktreeEngine) -> String {
+    e.status().files[0].key.clone().unwrap()
+}
+
+/// What a person does once the names are told, and the name that comes by it.
+type Later = fn(&Scratch);
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn names_that_are_nowhere_here_move_nothing_until_they_come() {
+    let cases: [(&[&str], Later); 7] = [
+        (&["src/none"], |t| t.write("src/none", "now")),
+        (&["none.log"], |t| t.write("none.log", "now")),
+        (&["later/none"], |t| {
+            fs::create_dir(t.0.join("repo/later")).unwrap();
+            t.write("later/none", "now");
+        }),
+        (&["later/deep/er/none", "src/other"], |t| {
+            fs::create_dir_all(t.0.join("repo/later/deep/er")).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            t.write("later/deep/er/none", "now");
+        }),
+        // Ignored once it is there.
+        (&["made/new/none"], |t| {
+            fs::create_dir_all(t.0.join("repo/made/new")).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            t.write("made/new/none", "now");
+        }),
+        // It comes whole, by one rename.
+        (&["made/new/none"], |t| {
+            fs::create_dir_all(t.0.join("aside/new")).unwrap();
+            fs::write(t.0.join("aside/new/none"), "now").unwrap();
+            fs::rename(t.0.join("aside"), t.0.join("repo/made")).unwrap();
+        }),
+        // A link that the name goes through then.
+        (&["later/none"], |t| {
+            symlink(".tmp/b", t.0.join("repo/later")).unwrap();
+        }),
+    ];
+    for (n, (paths, later)) in cases.into_iter().enumerate() {
+        let t = worktree("come", "");
+        let (mut e, before) = started(&t);
+        let reads = evidence(&e, paths, &[]);
+        assert!(news(&mut e, &reads), "{paths:?}");
+        assert!(matches!(e.pending(), Some((_, Write::Kept(..)))), "{n}");
+        assert!(e.kept_absence()());
+        let seen = settle(&mut e, 0);
+        assert_eq!((seen.looks, seen.kept), (0, 1), "{n}: {paths:?}");
+        assert_eq!(seen.key, before, "{n}: {paths:?}");
+        assert!(paths.iter().all(|&p| seen.inputs.contains(p)), "{n}");
+        assert_eq!(fresh(&t, reads.clone()), (seen.key, seen.inputs), "{n}");
+        // The same once more is no news, but the store lost the key again.
+        assert!(news(&mut e, &reads));
+        assert_eq!(settle(&mut e, 0).looks, 0, "{n}: {paths:?}");
+        later(&t);
+        let mut now = 0;
+        told(&mut e, &mut now, |e| key(e) != before);
+        // The folder can have come in two steps, each with a look.
+        let whole = fresh(&t, reads).0;
+        told(&mut e, &mut now, |e| key(e) == whole);
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn any_other_news_is_looked_at_as_before() {
+    let cases: [(&[&str], &[&str]); 11] = [
+        (&["src/one"], &[]),
+        (&["src/none", "src/one"], &[]),
+        // A folder stands there, or a link.
+        (&["src"], &[]),
+        (&["out"], &[]),
+        // Behind a link, that git ignores or not.
+        (&[".tmp/link/none"], &[]),
+        (&["out/none"], &[]),
+        // The watch does not go into it for names that it was not told.
+        (&[".tmp/a/none"], &[]),
+        (&[".tmp/a/here"], &[]),
+        (&["src/none"], &["src"]),
+        (&["src/none"], &["later"]),
+        (&["later/package-lock.json"], &[]),
+    ];
+    for (paths, folders) in cases {
+        let t = worktree("other", "");
+        let (mut e, _) = started(&t);
+        let reads = evidence(&e, paths, folders);
+        assert!(news(&mut e, &reads), "{paths:?} {folders:?}");
+        assert!(e.pending().is_none(), "{paths:?} {folders:?}");
+        let seen = settle(&mut e, 0);
+        assert_eq!(seen.kept, 0, "{paths:?} {folders:?}");
+        assert!(seen.looks > 0, "{paths:?} {folders:?}");
+        assert_eq!(fresh(&t, reads).0, seen.key, "{paths:?} {folders:?}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// A name behind a link is not there, and then the link leads to where it is.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_link_that_leads_elsewhere_later_brings_the_name() {
+    for link in [".tmp/link", "out"] {
+        let t = worktree("lead", "");
+        let (mut e, _) = started(&t);
+        let name = format!("{link}/none");
+        let reads = evidence(&e, &[&name], &[]);
+        assert!(news(&mut e, &reads));
+        assert_eq!(settle(&mut e, 0).kept, 0, "{link}");
+        let at = t.0.join("repo").join(link);
+        fs::remove_file(&at).unwrap();
+        symlink(t.0.join("repo/.tmp/b"), &at).unwrap();
+        let whole = fresh(&t, reads).0;
+        told(&mut e, &mut 0, |e| key(e) == whole);
+        e.shutdown().unwrap();
+    }
+}
+
+/// Between the look and the write, which asks once more.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_name_that_comes_before_the_write_is_seen_by_it() {
+    let comes: [Later; 3] = [
+        |t| t.write("src/none", "now"),
+        |t| fs::create_dir(t.0.join("repo/src/none")).unwrap(),
+        |t| symlink("one", t.0.join("repo/src/none")).unwrap(),
+    ];
+    for later in comes {
+        let t = worktree("race", "");
+        let (mut e, _) = started(&t);
+        let reads = evidence(&e, &["src/none"], &[]);
+        assert!(news(&mut e, &reads));
+        let absent = e.kept_absence();
+        assert!(absent());
+        later(&t);
+        assert!(!absent());
+        // The daemon then writes no key, and asks for the long way.
+        let (token, _) = e.pending().unwrap();
+        e.ack(token).unwrap();
+        let file = e.status().files[0].file.clone();
+        e.restore_keys(&[file], false).unwrap();
+        let seen = settle(&mut e, 0);
+        assert!(seen.looks > 0);
+        assert_eq!(fresh(&t, reads).0, seen.key);
+        e.shutdown().unwrap();
+    }
+}
+
+/// The run goes on, and its result is the one of the key that stands. A name
+/// that comes during the run is not in it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_run_of_meanwhile_keeps_its_result_unless_the_name_comes() {
+    for comes in [false, true] {
+        let t = worktree("meanwhile", "fs.appendFileSync('../ran','1');await pause();");
+        fs::write(t.0.join("gate"), "").unwrap();
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        settle(&mut e, 0);
+        let before = key(&e);
+        let file = e.status().files[0].file.clone();
+        e.request(&[file], 60_000).unwrap();
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            t.0.join("entered").exists()
+        });
+        let reads = evidence(&e, &["src/none"], &[]);
+        assert!(news(&mut e, &reads));
+        assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
+        assert!(pump(&mut e, 0).is_none());
+        assert!(matches!(
+            e.status().files[0].phase,
+            Some(Phase::Running(_))
+        ));
+        if comes {
+            t.write("src/none", "now");
+        }
+        fs::remove_file(t.0.join("gate")).unwrap();
+        let batch = result(&mut e, 0);
+        if comes {
+            // Refused, or a pass at the key of before.
+            let mut now = 0;
+            until(|| {
+                now += 10;
+                pump(&mut e, now);
+                let f = &e.status().files[0];
+                f.current && f.key.as_ref() != Some(&before)
+            });
+        } else {
+            assert_eq!(batch.files[0].decision, Decision::Accepted);
+            let f = &e.status().files[0];
+            assert!(f.current);
+            assert_eq!(f.key.as_ref(), Some(&before));
+        }
+        let ran = fs::read_to_string(t.0.join("ran")).unwrap();
+        assert_eq!(ran.len(), 1 + usize::from(comes));
+        e.shutdown().unwrap();
+    }
+}

@@ -2,6 +2,7 @@
 mod batch;
 pub(crate) mod coverage;
 mod install;
+mod kept;
 mod linked;
 mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};
@@ -72,6 +73,8 @@ pub struct Journal {
     awaiting_install: bool,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
+    /// Files whose keys a newer write took before `Write::Kept` came.
+    left: Vec<TestFileRef>,
 }
 
 fn main_snapshot<T>(
@@ -241,6 +244,7 @@ impl Journal {
             awaiting_install,
             coverage_generation: Arc::default(),
             failed: false,
+            left: vec![],
         };
         journal.sync_shared()?;
         start.done("the engine");
@@ -366,6 +370,11 @@ impl Journal {
             self.stamp = growth.after;
         }
         self.unlooked &= !commit.looked;
+        match commit.left {
+            None => (),
+            Some(kept::Left::Newer(files)) => self.left = files,
+            Some(kept::Left::Moved(files)) => self.engine.restore_keys(&files, false)?,
+        }
         // A later point lookup must not interrupt a project scan. Unchecked
         // candidates stay in the mirror for the next publication.
         if let Some(sweep) = commit.sweep
@@ -522,19 +531,18 @@ impl Journal {
         if stamp < self.stamp {
             return Err(io::Error::other("journal growth stamp regressed"));
         }
-        let mut changed = false;
-        for shared in reports {
-            changed |= self
-                .engine
-                .merge_shared(shared.observed.as_ref(), &shared.globs)?;
-            if replayed {
-                self.replay.applied();
-            }
-        }
-        // Both roots can independently learn the same paths. An unchanged
-        // in-memory union does not restore withdrawn durable keys.
-        if let Some(files) = &restore {
-            self.engine.restore_keys(files, changed)?;
+        let news = reports.iter();
+        let news = news.map(|s| (s.observed.as_ref(), s.globs.as_slice()));
+        let news: Vec<_> = news.collect();
+        // Those that `kept.rs` left without a key are among the withdrawn.
+        let left = std::mem::take(&mut self.left);
+        let restore = match (restore, left.is_empty()) {
+            (restore, true) => restore,
+            (restore, false) => Some(restore.into_iter().flatten().chain(left).collect()),
+        };
+        let changed = self.engine.take_news(&news, restore.as_deref(), imported)?;
+        if replayed {
+            reports.iter().for_each(|_| self.replay.applied());
         }
         self.stamp = stamp;
         self.origin = origin;

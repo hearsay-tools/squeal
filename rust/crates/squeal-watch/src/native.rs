@@ -111,6 +111,19 @@ impl Watch {
         }
     }
 
+    /// Whether a file that comes at this path is told, as the rules are now. A
+    /// lost watch says nothing before its replacement.
+    pub fn covers(&self, path: &Path) -> bool {
+        !self.rearm && self.feed.spec.includes(path)
+    }
+
+    /// Exact inputs that it covers, and that are not there. The folders that are
+    /// have their watch, so only the rules name more: a boundary that comes
+    /// above one of them later is then followed to it, as after an `update`.
+    pub fn expect<'a>(&mut self, names: impl IntoIterator<Item = &'a Path>) -> io::Result<()> {
+        names.into_iter().try_for_each(|p| self.feed.spec.expect(p))
+    }
+
     /// Register the replacement first. On error the old subscription is still live.
     pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;

@@ -38,6 +38,8 @@ pub(super) struct Commit {
     pub looked: bool,
     /// New failures to look at again, by the key they failed at.
     pub looks: Vec<(TestFileRef, String)>,
+    /// What `Write::Kept` did not write.
+    pub left: Option<super::kept::Left>,
 }
 
 impl Journal {
@@ -279,6 +281,7 @@ impl Journal {
                 parts = Some(next);
                 first
             }
+            Write::Kept(index, files) => self.keep(index, files, at)?,
             Write::Results(batch) => {
                 let claims: Vec<_> = batch
                     .files

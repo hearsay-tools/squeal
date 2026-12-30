@@ -1,7 +1,13 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
-use crate::listing::Scratch;
+use crate::{keying::Growth, listing::Scratch};
 use std::collections::BTreeSet;
+
+/// `Write::Kept`, and the names that it rests on.
+pub(super) struct Kept {
+    pub files: Vec<TestFileRef>,
+    names: BTreeSet<Vec<u8>>,
+}
 
 /// The row as evidence of inputs: without the paths that are the run's own,
 /// but with what must stay absent for them (`Own::input`).
@@ -114,6 +120,111 @@ impl WorktreeEngine {
         observed: Option<&Value>,
         globs: &[GlobListings],
     ) -> io::Result<bool> {
+        let growth = self.merge(observed, globs)?;
+        self.grow(growth)
+    }
+
+    /// All of `news` came to the store since the last call, one report after the
+    /// other, and it took the keys of `withdrawn` from this worktree. True if
+    /// there is more to do. `listed`: a listing may follow in any case.
+    pub fn take_news(
+        &mut self,
+        news: &[(Option<&Value>, &[GlobListings])],
+        withdrawn: Option<&[TestFileRef]>,
+        listed: bool,
+    ) -> io::Result<bool> {
+        let mut changed = false;
+        // Keys were taken, but not which: `restore_keys` then lists.
+        let named = withdrawn.is_none_or(|files| !files.is_empty());
+        if !listed && named && self.keeps_keys() {
+            // The index stays the published one meanwhile, so each report is
+            // merged as it would be after the one before.
+            let grown = news.iter().map(|(o, g)| self.merge(*o, g));
+            let grown = grown.collect::<io::Result<Vec<_>>>()?;
+            if self.keep_keys(&grown, withdrawn.unwrap_or_default())? {
+                return Ok(self.kept.is_some());
+            }
+            for growth in grown {
+                changed |= self.grow(growth)?;
+            }
+        } else {
+            for (observed, globs) in news {
+                changed |= self.merge_shared(*observed, globs)?;
+            }
+        }
+        // Both roots can independently learn the same paths. An unchanged
+        // in-memory union does not restore withdrawn durable keys.
+        if let Some(files) = withdrawn {
+            self.restore_keys(files, changed)?;
+        }
+        Ok(changed)
+    }
+
+    /// The published keys are those of now, and nothing is under way for new ones.
+    fn keeps_keys(&self) -> bool {
+        self.pending().is_none()
+            && self.settled_inventory()
+            && self.can_grow_files()
+            && self.grown.is_empty()
+            && !self.inventory.partial
+            && self.missing_install().is_none()
+            && (self.config.loaded.policy.get("observe"))
+                .is_some_and(|o| o["runtimeInputs"] == Value::Bool(true))
+    }
+
+    /// Without a listing, a plan or a key step, if every new name is a file that
+    /// is nowhere here (032-1220). The store then only has to hold the keys again.
+    fn keep_keys(&mut self, news: &[Growth], withdrawn: &[TestFileRef]) -> io::Result<bool> {
+        if news.iter().any(|g| g.shared || g.other) {
+            return Ok(false);
+        }
+        let index = self.inventory.index.as_mut().unwrap();
+        let names = news.iter().flat_map(|g| g.names.iter().cloned()).collect();
+        let (ledger, listing, watch) = (&mut self.ledger, &mut self.listing, &mut self.watch);
+        let Some(found) = (self.keying).nowhere(ledger, listing, watch, index, &names)? else {
+            return Ok(false);
+        };
+        (self.keying).hold(ledger, listing, watch, index, &found)?;
+        let names = found.iter().flat_map(|(_, names)| names);
+        let names = names.map(|&id| self.ledger.paths().require(id).map(<[u8]>::to_vec));
+        let names = names.collect::<io::Result<_>>()?;
+        let grown = found.iter().filter_map(|(f, _)| self.inventory.listed(f));
+        let ids = withdrawn.iter();
+        let ids = ids.filter_map(|f| self.inventory.id(&self.ledger, f));
+        // One that the store never had a key of was not taken now.
+        let index = self.inventory.index.as_ref().unwrap();
+        let files: BTreeMap<_, _> = (grown.chain(ids))
+            .map(|id| self.inventory.file(&self.ledger, id))
+            .filter(|f| index.get(&self.ledger, f).is_some_and(|k| self.keyed(f, k)))
+            .map(|f| ((f.project.clone(), f.path.clone()), f))
+            .collect();
+        if !files.is_empty() {
+            let files = files.into_values().collect();
+            self.kept = Some(Kept { files, names });
+            self.submit()?;
+        }
+        Ok(true)
+    }
+
+    /// For the writer to ask inside the transaction, also on a retry: are the
+    /// names of `Write::Kept` still nowhere?
+    pub fn kept_absence(&self) -> impl Fn() -> bool + use<> {
+        let names = self.kept.as_ref().map(|k| k.names.clone());
+        let (root, format) = (self.listing.root().to_owned(), self.listing.format());
+        move || {
+            let disk = crate::revision::Disk::new(&root, format, || 0);
+            disk.is_ok_and(|d| {
+                let mut names = names.iter().flatten();
+                names.all(|n| str::from_utf8(n).is_ok_and(|n| d.missing(n)))
+            })
+        }
+    }
+
+    fn merge(
+        &mut self,
+        observed: Option<&Value>,
+        globs: &[GlobListings],
+    ) -> io::Result<Growth> {
         if self.pending().is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -133,13 +244,17 @@ impl WorktreeEngine {
             Some(index) => index.projects.contains_key(name),
             None => cold.as_ref().is_none_or(|projects| projects.contains(name)),
         };
-        let growth = self.keying.merge_shared(
+        self.keying.merge_shared(
             &mut self.ledger,
             selected,
             led(&self.listing),
             observed,
             globs,
-        )?;
+        )
+    }
+
+    /// New keys for all that grew.
+    fn grow(&mut self, growth: Growth) -> io::Result<bool> {
         if !growth.any() {
             return Ok(false);
         }
