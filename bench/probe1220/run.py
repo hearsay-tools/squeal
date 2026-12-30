@@ -176,7 +176,17 @@ for t, f in zip(trees, ['src/core/fs/json.ts', 'src/core/keys/key-format.ts', 's
     if not p.exists(): p = sorted((t / 'src/core/keys').glob('*.ts'))[int(t.name[1])]
     p.write_text(p.read_text() + '// note\n'); say('edited', t.name, p)
 time.sleep(45)                                  # the edit's own cost is not the question
-measure('backlog', seconds, perf=label != 'stable')
+measure('backlog', seconds, perf=label != 'stable' and not os.environ.get('CRASH'))
+if os.environ.get('CRASH'):                     # what is stored of each run that did not end by itself
+    odd = sql("select r.id,w.root,r.started_at,r.ended_at,r.end_state,r.log_dir,r.test_files from runs r join worktrees w on w.id=r.worktree_id where r.end_state is not 'completed'")
+    say('runs in all', sql('select end_state,count(*) from runs group by 1'), 'odd', odd)
+    for id, root, a, b, end, folder, files in odd:
+        for base in (Path(folder), state / folder, Path(root) / folder):
+            if base.is_dir():
+                for f in sorted(base.rglob('*'))[:40]:
+                    if f.is_file(): say('ODD', id, f.name, f.stat().st_size, f.read_text(errors='replace')[:6000])
+                shutil.copytree(base, out / 'odd' / id, dirs_exist_ok=True); break
+        else: say('ODD no folder', id, folder)
 say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
 for t in trees: run(t, *sq, 'stop', ok=False)
 def marks(): return {k: [sum('/made-up:' in x for v in json.loads(t).values() for x in v if isinstance(x, str)), sum(len(v) for v in json.loads(t).values())] for k, t in sql("select key,value from meta where key like 'observed.%' and json_valid(value)") if k != 'error' and t.startswith('{')}
