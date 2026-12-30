@@ -5,7 +5,7 @@ pub use hash::{blobs_of, committed_inputs, here, object_format};
 use squeal_hosts::process::group::{Signal, spawn_stdio};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::Path,
     process::{Command, Stdio},
     sync::{
@@ -21,6 +21,21 @@ const IPC: &str = "SQUEAL_CI_ENDPOINT_PIPE";
 fn send(v: Value) -> Result<(), String> {
     writeln!(io::stdout().lock(), "{}", to_string(&v)).map_err(|e| e.to_string())
 }
+// The recorder holds the request pipe open through receive(). Even SIGKILL
+// closes it. Only a group leader can own the endpoint subprocesses here.
+#[allow(unsafe_code)]
+fn watch_recorder() -> io::Result<()> {
+    // SAFETY: no pointers. A live leader pins its own process group id.
+    if unsafe { libc::getpgrp() == libc::getpid() } {
+        thread::Builder::new().spawn(|| {
+            if matches!(io::stdin().read(&mut [0]), Ok(0)) {
+                // SAFETY: signal only our own group, including blocking git.
+                unsafe { libc::kill(0, libc::SIGKILL) };
+            }
+        })?;
+    }
+    Ok(())
+}
 /// A private newline-delimited pipe, not an argv path list.
 pub fn serve_end() -> i32 {
     if std::env::var(IPC).as_deref() != Ok("1") {
@@ -31,6 +46,7 @@ pub fn serve_end() -> i32 {
         io::stdin()
             .read_line(&mut text)
             .map_err(|e| e.to_string())?;
+        watch_recorder().map_err(|e| e.to_string())?;
         let work = parse(&text).map_err(|e| e.to_string())?;
         let root = std::env::current_dir().map_err(|e| e.to_string())?;
         hash::hash_end(&root, &work, send)
@@ -56,7 +72,8 @@ pub fn hash_in_child(
     work: &Value,
     stop: Option<&AtomicBool>,
 ) -> Result<Value, String> {
-    let (input, mut writer) = io::pipe().map_err(pipe_error)?;
+    let (input, lease) = io::pipe().map_err(pipe_error)?;
+    let mut writer = lease.try_clone().map_err(pipe_error)?;
     let (reader, output) = io::pipe().map_err(pipe_error)?;
     let group = spawn_stdio(
         Command::new(exe)
@@ -87,6 +104,7 @@ pub fn hash_in_child(
         }
     });
     let result = receive(&rx, stop);
+    drop(lease);
     if result.is_err() {
         let _ = group.kill(Signal::KILL);
     }
