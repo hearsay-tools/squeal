@@ -1,0 +1,46 @@
+name: Probe kept lists
+on:
+  push:
+    branches: ["probe/late-keep*-1227"]
+permissions:
+  contents: read
+jobs:
+  keep:
+    name: ${{ matrix.at }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - at: squeal
+            repo: hearsay-tools/squeal
+            ref: main
+            files: src/core/store/zz-probe.ts test/store/zz-probe-helper.ts docs/zz-probe.md
+            exclude: '["test/e2e/**"]'
+          - at: squawk
+            repo: hearsay-tools/squawk
+            ref: main
+            files: packages/cezar/src/zz-probe.ts packages/web/src/zz-probe.ts docs/zz-probe.md
+            exclude: "[]"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: "${{ matrix.repo }}", ref: "${{ matrix.ref }}", path: project }
+      - run: mv project "$RUNNER_TEMP/project"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: cd "$RUNNER_TEMP/project" && corepack enable && corepack pnpm install --frozen-lockfile
+      - shell: bash
+        env:
+          PROBE_FILES: ${{ matrix.files }}
+          PROBE_EXCLUDE: ${{ matrix.exclude }}
+          NODE_OPTIONS: --max-old-space-size=10000
+        run: |
+          set -o pipefail
+          export PROBE_ROOT="$RUNNER_TEMP/project"
+          git -C "$PROBE_ROOT" rev-parse HEAD; nproc
+          pnpm exec vitest run test/probe/keep.test.ts 2>&1 | tee out.txt | grep -vE "^$" | cut -c1-6000
+          grep -c "^KEEP" out.txt
