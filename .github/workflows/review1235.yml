@@ -1,0 +1,88 @@
+name: Review1235b
+on:
+  push:
+    branches: ['probe/review-1235b-projection']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  news:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, rev: 43af0376447ced5ab17fbd7e53e8442e122423d3}
+          - {which: head, rev: 184d374fe001d307a31f3ff40e3c84d9be7d021e}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 7}
+      - run: |
+          cp .github/review-b/news.rs "$RUNNER_TEMP/"
+          git checkout --detach '${{ matrix.rev }}'
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -eo pipefail
+          mv target "target-${{ matrix.which }}" || test ! -d target
+          export CARGO_TARGET_DIR="$PWD/target-${{ matrix.which }}"
+          N=crates/squeal-daemon/src/test_news
+          sed -i 's/TOGETHER: usize = 100_000;/TOGETHER: usize = 4;/' "$N/images.rs"
+          printf '\nmod reviewb;\n' >> "$N/parity.rs"
+          cp "$TMPDIR/news.rs" "$N/parity/reviewb.rs"
+          git diff
+          probe(){ cargo test --locked -p squeal-daemon --features dev-harness --lib -- "$@" --test-threads=1 --nocapture; }
+          rc=0; probe review1235b_ 2>&1 | tee "$TMPDIR/out" || rc=$?
+          sed -i "s/TOGETHER: usize = 4;/TOGETHER: usize = 100_000;/" "$N/images.rs"
+          REAL_SIZES=1 probe review1235b_real_mixed || rc=$?
+          sed -i "s/TOGETHER: usize = 100_000;/TOGETHER: usize = 4;/" "$N/images.rs"
+          if FAULT=1 probe review1235b_random > "$TMPDIR/red" 2>&1; then echo NO_FAULT; exit 1; fi
+          tail -32 "$TMPDIR/red"
+          grep 'DIFFERENT HOOK\|DIFFERENT GUARD' "$TMPDIR/red"
+          test "$(grep -c 'SERIES ' "$TMPDIR/out")" = 8
+          exit $rc
+  delivery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['delivery-head','delivery-base']
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          github-token: ${{ github.token }}
+          run-id: 52836658088
+          path: ${{ runner.temp }}
+      - env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP" PYTHONPATH="$PWD/bench/beta-check/load"
+          cp .github/review-b/live.py "$TMPDIR/"
+          cd "$TMPDIR"
+          for label in base head; do
+            mkdir "$label"; tar xzf "pkg-$label/squeal-linux-x64.tar.gz" -C "$label"; sha256sum "$label/bin/squeal"
+          done
+          echo "434fffebaf06b7984ca3cb80ba63b09117c0c54d1e0345ae8fc0cc55c3d1564b  base/bin/squeal" | sha256sum -c
+          echo "66213ce8bc613eec4918be28b7fafc7b62b88764701c37e9bddd59289ef45b35  head/bin/squeal" | sha256sum -c
+          python3 -uB live.py $ORDER
