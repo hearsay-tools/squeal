@@ -36,8 +36,14 @@ jobs:
           set +e
           mkdir -p "$RUNNER_TEMP/sibling-results" "$RUNNER_TEMP/review-data"
           export TMPDIR="$RUNNER_TEMP/review-data"
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::faults::later::carry:: -- --ignored --nocapture --test-threads=1 > "$RUNNER_TEMP/sibling-results/siblings.log" 2>&1
+          cargo test --locked -p squeal-daemon --features dev-harness --lib registration::faults::later::carry:: -- --ignored --nocapture --test-threads=1 > "$RUNNER_TEMP/sibling-results/siblings.log" 2>&1
           echo "$?" > "$RUNNER_TEMP/sibling-results/exit"
+          python3 - "$RUNNER_TEMP/sibling-results/siblings.log" <<'PYCODE'
+          import sys
+          text=open(sys.argv[1]).read()
+          assert '3 passed; 0 failed' in text, text[-4000:]
+          assert text.count('REVIEW_SIBLING matching_first=') == 2, text[-4000:]
+          PYCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
