@@ -314,9 +314,9 @@ fn an_edit_during_the_take_over_counts() {
     }
 }
 
-/// Two files that only the second worktree has, and that no path of the walks in
-/// the first one names: behind an alias, where the runner told of a package `~`,
-/// and the source of a script that `twin.js.jsx` had answered for.
+/// Three files that only the second worktree has, and that no path of the walks
+/// in the first one names: two behind an alias, where the runner told of a package
+/// `~` or `opt`, and the source of a script that `twin.js.jsx` had answered for.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_file_that_only_this_worktree_has_is_not_left_out() {
@@ -325,6 +325,19 @@ fn a_file_that_only_this_worktree_has_is_not_left_out() {
         let test = |code: &str| format!("import {{it}} from 'vitest';{code};it('works',()=>{{}});");
         t.write("t0.test.mjs", &test("import('~/later').catch(()=>0)"));
         t.write("t1.test.mjs", &test("import '~/user'"));
+        t.write("t2.test.mjs", &test("import('opt/gone').catch(()=>0)"));
+        // A package of the workspace, where the package manager links it.
+        t.write(
+            "vitest.config.mjs",
+            "export default {resolve:{alias:{'~':import.meta.dirname+'/src',
+              opt:import.meta.dirname+'/node_modules/own'}},
+              test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};",
+        );
+        let own = t.0.join("repo/packages/own");
+        fs::create_dir_all(&own).unwrap();
+        t.write("packages/own/package.json", r#"{"name":"own"}"#);
+        let link = t.0.join("repo/node_modules/own");
+        std::os::unix::fs::symlink("../packages/own", link).unwrap();
         t.write("src/user.ts", "import './twin.js';");
         t.write("src/twin.js.jsx", "export default 1;");
         t
@@ -337,11 +350,12 @@ fn a_file_that_only_this_worktree_has_is_not_left_out() {
     let b = gaps("has");
     b.write("src/later.mjs", "export default 1;");
     b.write("src/twin.ts", "export default 1;");
+    b.write("packages/own/gone.mjs", "export default 1;");
     let (mut e, said) = start(&b, Some(&store));
     let keys = settled(&mut e);
     e.shutdown().unwrap();
-    said.has("walks of test files: 4 taken over from other worktrees");
     assert_eq!(keys, alone(&b));
+    said.has("walks of test files: 3 taken over from other worktrees");
 }
 
 /// Vite writes the imports of these from the files that are there. No path of
