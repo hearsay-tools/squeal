@@ -123,3 +123,30 @@ cat >> "$HOME/events"
   expect(codexHook.status, codexHook.stderr).toBe(0);
   expect(readFileSync(log, "utf8")).toContain("hook codex user-prompt-submit\n{}");
 }, 10000);
+
+it("the Pi, OpenCode and Antigravity packages don't retain a Node engine", async () => {
+  const { buildDist } = await import("../../src/harness/build.js");
+  const { PI_PLUGIN } = await import("../../src/harness/pi/build.js");
+  const { ANTIGRAVITY_PLUGIN } = await import("../../src/harness/antigravity/build.js");
+  const { buildOpencodeDist } = await import("../../src/harness/opencode/build.js");
+  const home = tempDir("native-shim-");
+  const make = async (name: string) => {
+    const out = join(home, name, "dist");
+    const meta =
+      name === "opencode"
+        ? await buildOpencodeDist(out, version)
+        : await buildDist(name === "pi" ? PI_PLUGIN : ANTIGRAVITY_PLUGIN, out, version);
+    expect(
+      Object.keys(meta.inputs).filter((path) => /src\/(store|daemon|runners)\//.test(path)),
+    ).toEqual([]);
+    expect(readdirSync(join(out, "cli")).sort()).toEqual(["ps.mjs", "squeal.mjs"]);
+    return out;
+  };
+  expect(readFileSync(join(await make("pi"), "extension.mjs"), "utf8")).toContain("export default");
+  expect(readFileSync(join(await make("opencode"), "plugin.mjs"), "utf8")).toContain(
+    "export default",
+  );
+  expect(readFileSync(join(await make("antigravity"), "session-start.mjs"), "utf8")).toContain(
+    'hook("antigravity"',
+  );
+});
