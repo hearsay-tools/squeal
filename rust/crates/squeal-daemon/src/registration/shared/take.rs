@@ -36,6 +36,21 @@ fn file(f: &Value) -> TestFileRef {
     )
 }
 
+#[cfg(test)]
+mod lineage;
+
+// Upload never writes a worktree's keys, known_states, runs or witnesses.
+// A placement skips held result keys and completion only inserts missing
+// import headers. New candidates still need lookup and normal acceptance.
+fn admission() -> writer::Effect {
+    writer::Effect::Import { observations: true }
+}
+fn placement() -> writer::Effect {
+    writer::Effect::Import {
+        observations: false,
+    }
+}
+
 impl Work<'_> {
     fn identity(&self, hash: &str) -> io::Result<String> {
         let pairs = self.read(|tx| {
@@ -167,6 +182,7 @@ impl Work<'_> {
                 let fresh = begin.begin(tx, &protected, &maps).map_err(sql)?;
                 Ok(fresh.then_some(()))
             })
+            .declared(admission)
             .signal_commit(&self.ctx.writer.stored().imports);
             // Interrupted means a proven rollback of our superseded plan
             // (or a stopped reader). Never replay an ambiguous write.
@@ -254,7 +270,7 @@ impl Work<'_> {
                         let here = Rekeying::new(&id, env.root(), None);
                         part.write(tx, &batch, &here, outcomes.clone()).map_err(sql)
                     })
-                    .declared(|| writer::Effect::NoObservations),
+                    .declared(placement),
                 )?;
             }
         }
@@ -264,7 +280,7 @@ impl Work<'_> {
                 upload.finish(tx).map_err(sql)?;
                 notes::set(tx, &refusal, "")
             })
-            .declared(|| writer::Effect::NoObservations)
+            .declared(placement)
             .signal_commit(signal),
         )?;
         self.served(id);

@@ -153,7 +153,9 @@ impl Worker<'_> {
                 if let Some(inputs) = inputs
                     && !matches!(
                         effect,
-                        Effect::Unknown | Effect::Shared { step: Some(_), .. }
+                        Effect::Unknown
+                            | Effect::Import { observations: true }
+                            | Effect::Shared { step: Some(_), .. }
                     )
                 {
                     assert!(

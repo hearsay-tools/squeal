@@ -384,6 +384,18 @@ impl Journal {
         };
     }
 
+    /// Use the real store for lookup in a journal without a registration owner.
+    #[cfg(feature = "dev-harness")]
+    pub fn enable_result_lookup(&mut self) {
+        let scratch = self.scratch.clone();
+        let id = self.engine.worktree().to_owned();
+        self.engine.dormant_results(move |files| {
+            writer::snapshot(&scratch, StoreKind::Main, |tx| {
+                results::dormant::lookup(tx, &id, files)
+            })
+        });
+    }
+
     #[cfg(feature = "dev-harness")]
     pub fn replay_stats(&self) -> &ReplayStats {
         &self.replay
@@ -471,11 +483,19 @@ impl Journal {
                 Ok(reports) => (reports, true),
                 Err(why) => (vec![history.full(tx, stamp, why, &mut self.replay)?], false),
             };
+            let candidate = imported && shared::candidate(tx, &self.engine)?;
             Ok((
                 schema,
                 lost,
                 imports,
-                Some((stamp, history.origin.clone(), reports, replayed, restore)),
+                Some((
+                    stamp,
+                    history.origin.clone(),
+                    reports,
+                    replayed,
+                    restore,
+                    candidate,
+                )),
             ))
         })?;
         self.reader.validated(&self.scratch, schema);
@@ -488,7 +508,7 @@ impl Journal {
         };
         self.taken = taken;
         let imported = (self.imports.replace(imports)).is_some_and(|seen| seen != imports) || new;
-        let Some((stamp, origin, reports, replayed, restore)) = shared else {
+        let Some((stamp, origin, reports, replayed, restore, candidate)) = shared else {
             return Ok(lost);
         };
         if stamp < self.stamp {
@@ -510,7 +530,11 @@ impl Journal {
         }
         self.stamp = stamp;
         self.origin = origin;
-        let look = imported && self.engine.look_again(changed)?;
+        // A learned list can give a miss a *different* key. Only an unchanged
+        // inventory may use a negative result at the pre-merge keys.
+        let look = imported
+            && (changed || restore.is_some() || lost || candidate)
+            && self.engine.look_again(changed)?;
         Ok(lost || changed || restore.is_some() || look)
     }
 
