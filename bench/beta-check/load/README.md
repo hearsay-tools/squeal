@@ -34,7 +34,7 @@ One generated project (`project.py`): 256 test files with 5,120 tests, three wor
 
 `judge.py`. The limits and their reasons are the constants at its top. A step is **red** when its rows, its child processes or the starts of one command are above three times stable's, or when a message is missing, wrong or doubled. Processor time is printed; it is judged only when three runs of each version agree. No verdict (exit 2) means that a run ended early or a part of a log was not read; it says nothing about the candidate.
 
-`recorded/` has the runs of beta.256 and stable. `test_load.py` proves on them that the check is red for the two faults it was made for: the edit with tests on another machine (row 032-1211) and the linter's backlog (row 032-1209). To prove it live: `-f commit=squeal--v0.2.0-beta.256 -f previous=squeal--v0.2.0-beta.255 -f expect=edit,...` with every step that must be red.
+`recorded/` has the runs of beta.256 and stable. `test_load.py` proves on them that the check is red for the two faults it was made for: the edit with tests on another machine (row 032-1211) and the linter's backlog (row 032-1209). To prove it live: `-f commit=squeal--v0.2.0-beta.256 -f previous=squeal--v0.2.0-beta.255 -f expect=edit,break,repair,lint,commit,import`. The other four are red for the edit's reason: each whole look at the disk writes about 11,000 rows again.
 
 ## Not covered
 

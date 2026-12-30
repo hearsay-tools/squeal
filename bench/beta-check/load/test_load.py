@@ -56,7 +56,7 @@ class Verdict(unittest.TestCase):
         word, why, red = judge.verdict(self.results)
         self.assertEqual(word, 'RED')
         self.assertTrue(any('rows' in x for x in red['edit']), why)
-        self.assertTrue(any('oxlint' in x for x in red['lint']), why)
+        self.assertTrue(any('child processes' in x for x in red['lint']), why)
 
     def test_stable_against_itself_is_green(self):
         same = copy.deepcopy(self.results['stable'])
