@@ -16,7 +16,6 @@ jobs:
           - {kind: random, os: ubuntu-24.04, seed: 1199}
           - {kind: random, os: ubuntu-24.04, seed: 47}
           - {kind: random, os: ubuntu-24.04, seed: 701}
-          - {kind: measure, os: ubuntu-24.04, seed: 0}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 65
     env:

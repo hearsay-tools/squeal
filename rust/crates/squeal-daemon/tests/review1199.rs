@@ -7,18 +7,22 @@ use squeal_store::StoreKind;
 use std::{fs,path::{Path,PathBuf},time::{Duration,Instant},collections::BTreeMap};
 use std::sync::atomic::{AtomicBool,AtomicU64,Ordering};
 const N:usize=6;
-fn code(n:usize, value:usize)->String { format!("import test from 'node:test'; import assert from 'node:assert/strict'; import value from './m{n}.cjs'; test('value',()=>assert.equal(value,{value}));") }
+fn code(n:usize, value:usize)->String {
+ let extra=if n==0 {"readFileSync(new URL('./.hidden/output',import.meta.url),'utf8');"}else{""};
+ format!("import test from 'node:test'; import assert from 'node:assert/strict'; import {{readFileSync}} from 'node:fs'; import value from './m{n}.cjs'; test('value',()=>{{assert.equal(value,{value});{extra}}});")
+}
 fn policy()->String { format!(r#"{{"baseline":{{"onStart":"lookup-then-run-missing"}},"nodeTest":[{{"name":"app","node":"{}","include":["**/*.test.mjs"]}}],"coverage":{{"enabled":false}}}}"#,std::env::var("SQUEAL_PEER_NODE").unwrap()) }
 fn fixture()->Repo { Repo::init(|root| {
  fs::write(root.join("squeal.config.json"),policy()).unwrap();
  fs::write(root.join(".gitignore"),"node_modules/\n.hidden/\n").unwrap();
- fs::create_dir(root.join("node_modules")).unwrap(); fs::create_dir(root.join(".hidden")).unwrap();
+ fs::create_dir(root.join("node_modules")).unwrap(); fs::create_dir(root.join(".hidden")).unwrap();fs::write(root.join(".hidden/output"),"initial").unwrap();
  for n in 0..N { fs::write(root.join(format!("m{n}.cjs")),"module.exports = 1;").unwrap(); fs::write(root.join(format!("{n}.test.mjs")),code(n,1)).unwrap(); }
 }) }
 fn settled(j:&mut crate::journal::Journal) { drive_at(j,1_000_000,|j| j.engine().control().ready && j.engine().status().files.len()==N && j.engine().status().files.iter().all(|f| f.current)); }
 fn compare(repo:&Repo,root:&Path,j:&crate::journal::Journal,label:&str) {
  let mut reg=repo.registration(root,label); reg.incarnation=format!("cold-{label}");
- let mut cold=WorktreeEngine::start(reg,Seed::default(),0).unwrap(); cold.hold_until(Some(u64::MAX));
+ let shared=repo.read(crate::inventory::load);
+ let mut cold=WorktreeEngine::start_shared(reg,Seed::default(),0,shared.observed.as_ref(),&shared.globs).unwrap(); cold.hold_until(Some(u64::MAX));
  let start=Instant::now();
  loop {
   assert!(start.elapsed()<Duration::from_secs(30),"cold {label}: {:?}",cold.status());
@@ -58,7 +62,7 @@ fn wrong_pass_random_interleavings() {
  let seed=std::env::var("REVIEW_SEED").unwrap_or("1199".into()).parse().unwrap(); let mut rng=crate::random::Random::seeded(seed);
  let mut repo=fixture();
  let roots=[repo.root.clone(),repo.root.parent().unwrap().join("peer1"),repo.root.parent().unwrap().join("peer2")];
- for root in &roots[1..] {crate::common::git(&repo.root,&["worktree","add","-qd",root.to_str().unwrap()]);fs::create_dir(root.join("node_modules")).unwrap();fs::create_dir(root.join(".hidden")).unwrap();}
+ for root in &roots[1..] {crate::common::git(&repo.root,&["worktree","add","-qd",root.to_str().unwrap()]);fs::create_dir(root.join("node_modules")).unwrap();fs::create_dir(root.join(".hidden")).unwrap();fs::write(root.join(".hidden/output"),"peer").unwrap();}
  let mut js:Vec<Option<crate::journal::Journal>>=vec![Some(repo.at(&roots[0],"start")),None,None]; settled(js[0].as_mut().unwrap());
  let mut counts=[0usize;15];
  for step in 0..120 {
@@ -91,7 +95,7 @@ fn wrong_pass_random_interleavings() {
    11 => {let at=1+rng.below(2);if let Some(j)=js[at].take(){j.retire().unwrap();}
     crate::common::git(&repo.root,&["worktree","remove","--force",roots[at].to_str().unwrap()]);
     crate::common::git(&repo.root,&["worktree","add","-qd",roots[at].to_str().unwrap()]);
-    fs::create_dir(roots[at].join("node_modules")).unwrap();fs::create_dir(roots[at].join(".hidden")).unwrap();
+    fs::create_dir(roots[at].join("node_modules")).unwrap();fs::create_dir(roots[at].join(".hidden")).unwrap();fs::write(roots[at].join(".hidden/output"),format!("rejoin {step}")).unwrap();
     fs::write(roots[at].join("m0.cjs"),format!("module.exports = {};",step+3)).unwrap();js[at]=Some(repo.at(&roots[at],&format!("rejoin-{step}")));
    },
    12 => {for j in &mut js {if let Some(j)=j.take(){j.retire().unwrap();}}
