@@ -41,6 +41,7 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+const CONFLICT: Fault = Fault("hook unavailable: registration or validation settings conflict");
 /// The longest a hook looks for its daemon, whatever its own deadline.
 pub(super) const CONNECT: Duration = Duration::from_secs(2);
 /// SessionStart's reserve inside its unchanged deadline for one intent to a
@@ -68,6 +69,9 @@ pub(super) struct Client<'a> {
     /// This start met another version, a daemon that hangs or one that is
     /// full. The session was told once and need not hear it again.
     pub known: bool,
+    /// The name of what keeps this session out as long as the daemon has its
+    /// settings, when this start is the one that says so.
+    pub differs: Option<String>,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -292,9 +296,7 @@ impl Session {
         self.client(request.by())
             .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
             .map_err(|error| match error {
-                native::Error::Refused(socket::Refusal::Conflict) => {
-                    Fault("hook unavailable: registration or validation settings conflict")
-                }
+                native::Error::Refused(socket::Refusal::Conflict) => CONFLICT,
                 _ => MISS,
             })
     }
@@ -573,6 +575,15 @@ impl Client<'_> {
     }
 }
 
+/// None: the refusal had another reason, which the next call can find gone.
+fn differs(layout: &Scratch, root: &str, by: Instant) -> Option<String> {
+    let owner = socket::ping(layout, by).ok()?;
+    let ask = Request::Differs(settings(Path::new(root)).ok()?);
+    let reply = when_free(by, || socket::call(layout, &owner, &ask, by));
+    let name = reply.ok()?.ok()?["differs"].as_str()?.to_owned();
+    Some(name)
+}
+
 impl Provider for Client<'_> {
     fn entry_cwd(&self) -> Option<&Path> {
         Some(self.cwd)
@@ -592,6 +603,16 @@ impl Provider for Client<'_> {
         let Event::Wait { timeout_ms } = call.event else {
             let answer = self.enter(request.clone(), layout.clone());
             self.known |= matches!(answer, Err(Fault(FULL)));
+            if answer.as_ref().is_err_and(|why| why.0 == CONFLICT.0)
+                && matches!(call.event, Event::Start { .. })
+                && hung::speaks(call.event)
+                && let Some(name) = differs(&layout, &call.at.root, request.by())
+            {
+                match waiter_lock::tell_differs(&layout, &plan::key(call)?) {
+                    Ok(false) => self.known = true,
+                    _ => self.differs = Some(name),
+                }
+            }
             if matches!(answer, Err(Fault(FULL)))
                 && hung::speaks(call.event)
                 && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
@@ -661,11 +682,17 @@ impl Provider for Client<'_> {
         if news.is_some() || !start || self.known || self.other.is_some() {
             return news;
         }
-        // The daemon refused it, or did not answer, twice.
-        let line = format!(
-            "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; `{} status` shows the results now.",
-            call.command
-        );
+        let status = format!("`{} status` shows", call.command);
+        let line = if let Some(name) = self.differs.take() {
+            format!(
+                "SQUEAL · No results in this session: `{name}` differs here from what this worktree's daemon runs with, and test results depend on it. Run your tests yourself; {status} the daemon's results."
+            )
+        } else {
+            // The daemon refused it, or did not answer, twice.
+            format!(
+                "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; {status} the results now."
+            )
+        };
         Some(line.into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

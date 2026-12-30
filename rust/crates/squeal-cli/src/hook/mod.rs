@@ -90,6 +90,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         engine: false,
         preparing: false,
         known: false,
+        differs: None,
         slow: None,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit

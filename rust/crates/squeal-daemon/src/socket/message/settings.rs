@@ -138,11 +138,12 @@ pub(super) fn request(tag: u8, fields: &[Value], private: bool) -> io::Result<Re
             phase,
         });
     }
-    if tag == super::RESUME {
-        return last
-            .is_null()
-            .then_some(Request::Resume { settings })
-            .ok_or_else(invalid);
+    if tag == super::RESUME || tag == super::STATS {
+        return match last {
+            Value::Null if tag == super::STATS => Ok(Request::Differs(settings)),
+            Value::Null => Ok(Request::Resume { settings }),
+            _ => Err(invalid()),
+        };
     }
     if tag == REGISTER {
         let replace = match last {
