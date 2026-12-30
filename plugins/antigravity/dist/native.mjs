@@ -150,8 +150,31 @@ function pin() {
   const path = join3(home, "rollback-pin");
   return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync2(path, "utf8") : void 0;
 }
-function previous() {
-  return !selected() && pin() === "0.1.812" ? join3(home, "rollback/0.1.812") : void 0;
+function previous(harness) {
+  if (selected()) return;
+  if (pin() === "0.1.812") {
+    const root2 = join3(home, "rollback/0.1.812");
+    if (harness) return join3(root2, harness);
+    const cli2 = ["claude-code", "codex", "pi", "opencode", "antigravity"].map((name) => join3(root2, name)).find(
+      (dir) => lstatSync(join3(dir, "dist/cli/squeal.mjs"), { throwIfNoEntry: false })?.isFile()
+    );
+    if (!cli2) throw Error("Missing Squeal 0.1.812. Run squeal update.");
+    return cli2;
+  }
+  if (supported) return;
+  const root = join3(import.meta.dirname, "../../0.1.812");
+  if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const name of [".claude-plugin/plugin.json", "runtime.json"]) {
+    const path = join3(root, name);
+    if (lstatSync(path, { throwIfNoEntry: false })?.isFile() && JSON.parse(readFileSync2(path, "utf8")).version === "0.1.812")
+      return root;
+  }
+}
+function runNode(path, args, environment) {
+  const argv = ["--disable-warning=ExperimentalWarning", path, ...args];
+  if (process.execve && process.platform !== "win32")
+    process.execve(process.execPath, [process.execPath, ...argv], environment);
+  process.exitCode = spawnSync(process.execPath, argv, { stdio: "inherit", env: environment }).status ?? 1;
 }
 function needsInstall() {
   if (!selected()) return true;
@@ -163,20 +186,11 @@ function needsInstall() {
   return !!core && (isNewer(version, core) || version === core && !!match[2]);
 }
 function cli(args) {
+  const old = args[0] !== "update" && previous();
+  if (!supported) console.error(unsupported);
+  if (old) return runNode(join3(old, "dist/cli/squeal.mjs"), args, env);
   if (!supported) {
-    console.error(unsupported);
     process.exitCode = 1;
-    return;
-  }
-  const old = previous();
-  if (old && args[0] !== "update") {
-    const path = ["claude-code", "codex", "pi", "opencode", "antigravity"].map((name) => join3(old, name, "dist/cli/squeal.mjs")).find((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile());
-    if (!path || !process.execve) throw Error("Missing Squeal 0.1.812. Run squeal update.");
-    process.execve(
-      process.execPath,
-      [process.execPath, "--disable-warning=ExperimentalWarning", path, ...args],
-      env
-    );
     return;
   }
   if (needsInstall()) {
@@ -209,11 +223,11 @@ function notice(harness, text) {
   );
 }
 function hook(harness, event, stdin, environment = env) {
-  const old = previous();
-  if (old) {
-    const root = join3(old, harness);
+  const root = previous(harness);
+  if (root) {
+    if (!supported && event === "session-start") console.error(unsupported);
     const file = join3(root, "dist", `${event}.mjs`);
-    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile() || !process.execve) {
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
       if (event === "session-start")
         notice(
           harness,
@@ -221,12 +235,7 @@ function hook(harness, event, stdin, environment = env) {
         );
       return;
     }
-    process.execve(
-      process.execPath,
-      [process.execPath, "--disable-warning=ExperimentalWarning", file],
-      { ...environment, CLAUDE_PLUGIN_ROOT: root }
-    );
-    return;
+    return runNode(file, [], { ...environment, CLAUDE_PLUGIN_ROOT: root });
   }
   const args = ["hook", harness, event];
   if (selected() && (event !== "session-start" || !needsInstall())) {
@@ -284,9 +293,9 @@ function hook(harness, event, stdin, environment = env) {
   );
 }
 async function runRuntimeHook(name, stdin, runtime) {
-  const old = previous();
-  if (old) {
-    const root = join3(old, "codex");
+  const root = previous("codex");
+  if (root) {
+    if (!supported && name === "session-start") console.error(unsupported);
     const file = join3(root, "dist/runtime.mjs");
     if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
       if (name === "session-start")
