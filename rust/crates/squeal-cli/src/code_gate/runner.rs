@@ -1,7 +1,7 @@
 //! One isolated protocol-1 session per adapter. Only completed files give evidence.
 mod prepare;
 pub use super::evidence::Evidence;
-use super::{Stop, cache, coverage, list};
+use super::{Stop, cache, cancel, coverage, list};
 use squeal_json::{Value, object};
 use squeal_policy::{Kind, facts::PolicyFacts};
 use squeal_store::repos::TestFileRef;
@@ -32,6 +32,8 @@ pub struct Runner {
     pub container: bool,
     pub target: Option<String>,
     vars: Vars,
+    pub(super) prepare_budget: bool,
+    pub(super) prepare_count: usize,
     prepared: Option<bool>,
 }
 fn cli() -> Result<PathBuf, String> {
@@ -143,9 +145,18 @@ impl Runner {
                 "vitest",
             )
         };
-        let mut host = Session::start(launch, kind, options, p, Stop::left(end)?)?;
-        let files = host.test_files(Stop::left(end)?)?.wait()?;
-        let environments = host.environment(Stop::left(end)?)?.wait()?;
+        let mut host = Session::from(squeal_wire::Client::start_interruptible(
+            launch,
+            kind,
+            options,
+            p,
+            Stop::left(end)?,
+            &crate::exec_ssh::INTERRUPTED,
+        )?);
+        let owner = std::thread::current();
+        host.on_answer(std::sync::Arc::new(move || owner.unpark()));
+        let files = cancel::wait(host.test_files(Stop::left(end)?)?, None)?;
+        let environments = cancel::wait(host.environment(Stop::left(end)?)?, None)?;
         Stop::left(end)?;
         Ok(Self {
             name,
@@ -158,6 +169,8 @@ impl Runner {
             temp,
             node,
             cli,
+            prepare_budget: false,
+            prepare_count: 0,
             prepared: None,
             vars: vars.clone(),
             target: entry.and_then(|p| p["container"].as_str().map(str::to_owned)),
@@ -165,7 +178,7 @@ impl Runner {
         })
     }
     pub fn closure(&mut self, file: &TestFileRef) -> Result<Closure, Stop> {
-        let c = self.host.closure(file, Stop::left(self.end)?)?.wait()?;
+        let c = cancel::wait(self.host.closure(file, Stop::left(self.end)?)?, None)?;
         Stop::left(self.end)?;
         Ok(c)
     }
@@ -177,7 +190,7 @@ impl Runner {
             return Evidence::unknown("in-container");
         }
         let left = self.end.saturating_duration_since(Instant::now());
-        if left < Duration::from_secs(1) {
+        if cancel::interrupted() || left < Duration::from_secs(1) {
             return Stop::Budget.evidence();
         }
         let id = match squeal_ci::parts::uuid() {
@@ -191,8 +204,8 @@ impl Runner {
         let options = object! {"runId"=>&id,"logDir"=>logs.display().to_string(),"timeoutMs"=>left.as_millis() as i64};
         let report = self
             .host
-            .run(std::slice::from_ref(file), options, left)
-            .and_then(|p| p.wait());
+            .run(std::slice::from_ref(file), options, left + cancel::GRACE)
+            .and_then(|p| cancel::wait(p, Some(&mut self.host)));
         let mut result = match report {
             Ok(v) => Evidence::report(&v, file),
             Err(squeal_wire::ClientError::Lost {
@@ -220,6 +233,9 @@ impl Runner {
         result
     }
     pub fn close(self) {
+        if cancel::interrupted() {
+            return;
+        }
         if let Err(e) = self.host.close(Duration::from_secs(3)) {
             eprintln!("squeal: {e}")
         }

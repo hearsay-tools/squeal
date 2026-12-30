@@ -10,6 +10,9 @@ pub(crate) enum Stop {
 }
 impl Stop {
     pub fn left(end: Instant) -> Result<Duration, Self> {
+        if super::cancel::interrupted() {
+            return Err("interrupted".into());
+        }
         end.checked_duration_since(Instant::now())
             .ok_or(Self::Budget)
     }

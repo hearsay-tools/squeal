@@ -169,7 +169,7 @@ pub(super) fn affected(
     let mut affected = |paths: &[String]| {
         r.host
             .affected(paths, r.end.saturating_duration_since(Instant::now()))
-            .and_then(|p| p.wait())
+            .and_then(|p| super::cancel::wait(p, None))
             .map_err(|e| e.to_string())
     };
     let selected = affected(&inv.changed)?;

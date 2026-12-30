@@ -1,5 +1,6 @@
 //! One-shot quality gate. The proof command shares the runner and key readers, never a daemon.
 pub(crate) mod cache;
+pub(crate) mod cancel;
 mod coverage;
 mod estimate;
 mod evidence;
@@ -77,16 +78,20 @@ pub(crate) fn bounded_exit(
     cmd: &mut std::process::Command,
     end: Instant,
 ) -> Result<Option<i32>, Stop> {
-    if Instant::now() >= end {
-        return Err(Stop::Budget);
-    }
+    Stop::left(end)?;
     let mut child = squeal_hosts::process::group::spawn_stdio(cmd).map_err(|e| e.to_string())?;
     loop {
         if let Some(exit) = child.try_wait() {
             return Ok(exit.code);
         }
-        if Instant::now() >= end {
-            return Err(Stop::Budget);
+        if let Err(stop) = Stop::left(end) {
+            // Drop KILLs survivors and joins the waiter while it owns the pgid.
+            child.kill(squeal_hosts::process::group::Signal::TERM)?;
+            let grace = Instant::now() + cancel::FAST;
+            while !cancel::forced() && child.try_wait().is_none() && Instant::now() < grace {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            return Err(stop);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -109,7 +114,7 @@ fn number(v: &Value) -> f64 {
 }
 pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
     let usage = |e: String| format!("{e}\n\nUsage: {}", args::USAGE);
-    let mut gate = || {
+    let gate = || {
         let mut a = Args::parse(words, &io.cwd).map_err(usage)?;
         let root = squeal_store::layout::find_worktree_root(&io.cwd)
             .ok_or_else(|| format!("{} is not inside a git worktree", io.cwd.display()))?;
@@ -187,7 +192,11 @@ pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
             },
         ))
     };
-    match gate() {
+    let result = match cancel::guard(words.iter().any(|w| w == "--json"), gate) {
+        Ok(result) => result,
+        Err(code) => return code,
+    };
+    match result {
         Ok((code, output)) => {
             let _ = writeln!(io.stdout, "{output}");
             code

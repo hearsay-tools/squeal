@@ -1,4 +1,5 @@
 //! Exercise the executable (including its private child) in disposable checkouts.
+mod endpoint;
 use squeal_ci::git_names::git;
 use std::{
     env, fs,

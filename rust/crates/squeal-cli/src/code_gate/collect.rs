@@ -89,6 +89,8 @@ impl Collection {
             estimates: Default::default(),
             logs: Default::default(),
         };
+        let mut groups = std::collections::BTreeMap::new();
+        let retry = |ev: &Evidence| a.rerun && ev.from == Some("store") && ev.end == "fail";
         let mut plans = Vec::new();
         let mut estimates = super::estimate::Estimates::default();
         for (index, mut r) in runners.into_iter().enumerate() {
@@ -115,6 +117,9 @@ impl Collection {
                 if !left && narrow && !named && !keep.contains(f) {
                     left = true;
                     scope.narrowed += 1
+                }
+                if !left && r.name == "node-test" {
+                    *groups.entry(group.clone()).or_insert(0usize) += 1;
                 }
                 selected.push((f.clone(), left, group));
             }
@@ -143,6 +148,7 @@ impl Collection {
                     super::parts::part(&r, &file, c.as_ref(), parts, &inv.changed, &mut out.refused)
                 };
                 let prior = part.or_else(|| r.stored(root, c.as_ref()?, true));
+                r.prepare_count += usize::from(!left && prior.as_ref().is_none_or(retry));
                 if !left && prior.is_none() && !r.container {
                     estimates.add(
                         &r,
@@ -156,14 +162,52 @@ impl Collection {
             plans.push((r, work));
         }
         out.estimates = estimates.finish();
+        // Selection is final. Tell the caller before any prepare command writes.
+        if plans.iter().all(|(_, work)| work.is_empty()) && !out.closures.is_empty() {
+            for (runner, name) in [("vitest", "Vitest"), ("node-test", "node:test")] {
+                if plans.iter().any(|(r, _)| r.name == runner) {
+                    eprintln!("squeal code: {name}: no test file to run");
+                }
+            }
+            let excluded = super::inventory::matcher(&inv.policy["coverageExclude"])?;
+            for f in &inv.counted {
+                if !excluded.matches(&f.path) {
+                    let functions = super::report::plural(f.changed.len(), "changed function");
+                    eprintln!(
+                        "squeal code: no test Squeal runs loads {}: no Vitest or node:test project lists it, and no listed test file imports it. Its {functions} will read incomplete (no-loader). To measure it, give it to a runner (a nodeTest entry, with prepare when it needs a build); to skip its coverage, name it in coverage.exclude at the base.",
+                        f.path
+                    );
+                }
+            }
+        }
+        let n = groups.values().sum::<usize>();
+        if let Some(estimate) = out.estimates.get("node-test")
+            && estimate["known"] == 0
+            && estimate["files"] == n as i64
+        {
+            let names = groups
+                .iter()
+                .map(|(name, n)| format!("{name} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let files = super::report::plural(n, "test file");
+            eprintln!("squeal code: node:test: {files} to run ({names})");
+            eprintln!(
+                "squeal code: node:test: {files} to run here, up to {} at once; no stored duration, so the time is unknown",
+                squeal_json::to_string(&estimate["width"])
+            );
+        }
+        for gap in &out.closures {
+            super::report::closure_line(gap);
+        }
         for (mut r, work) in plans {
             for (file, left, group, loads, mut prior) in work {
+                if super::cancel::interrupted() {
+                    return Err("interrupted".into());
+                }
                 let mut rerun = None;
                 let mut ms = 0;
-                let retry = a.rerun
-                    && prior
-                        .as_ref()
-                        .is_some_and(|ev| ev.from == Some("store") && ev.end == "fail");
+                let retry = prior.as_ref().is_some_and(retry);
                 let ev = if left {
                     prior.unwrap_or_else(|| Evidence::unknown("left-out"))
                 } else if !retry && let Some(ev) = prior.take() {
@@ -173,6 +217,9 @@ impl Collection {
                         if r.prepare(&file.project, Some(&inv.loaded.policy), &mut out.prepares) {
                             let started = Instant::now();
                             let answer = r.run(&file, true);
+                            if super::cancel::interrupted() {
+                                return Err("interrupted".into());
+                            }
                             ms = started.elapsed().as_millis() as i64;
                             out.logs.retain(root, r.name, &file.path, &answer);
                             answer
@@ -212,6 +259,7 @@ impl Collection {
                 }
                 out.files.push(row);
             }
+            out.timed_out |= r.prepare_budget;
             r.close();
         }
         out.scope = scope.report();
