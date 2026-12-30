@@ -236,7 +236,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/paired.mjs '${{ matrix.side }}' "$PROBE_EXE" "$PROBE_ROOT/result.json"
+          node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/focused.mjs '${{ matrix.side }}' "$PROBE_EXE" "$PROBE_ROOT/result.json"
           probe_exit=$?
           echo "probe_exit=$probe_exit"
           exit "$probe_exit"
