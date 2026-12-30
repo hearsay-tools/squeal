@@ -92,8 +92,11 @@ impl Lane {
         }
         // A reconnect cannot repair a proof of inputs read by a completed
         // run. Keep its reason, but do not report an outage or retry it.
-        let completed =
-            !tally.refused.is_empty() && tally.completed_refusals == tally.refused.len();
+        let completed = !tally.refused.is_empty()
+            && tally
+                .refused
+                .iter()
+                .all(|f| contains(&tally.completed_refusals, f));
         let refusal = || {
             let mut r = refused(self.target(), &reason);
             if completed {

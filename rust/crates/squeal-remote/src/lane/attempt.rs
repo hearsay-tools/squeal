@@ -8,7 +8,7 @@ pub(super) enum AttemptOutcome {
 #[derive(Default)]
 pub(super) struct Tally {
     pub parts: Vec<Value>,
-    pub completed_refusals: usize,
+    pub completed_refusals: Vec<Value>,
     pub coverage: Vec<RemoteRecord>,
     pub ignored: Vec<Value>,
     pub refused: Vec<Value>,
@@ -145,13 +145,15 @@ impl Lane {
             // The test finished, even when its proof failed. A refusal
             // before admission, or a crash without completion, did not.
             if ran && reply["end"] == "completed" {
-                tally.completed_refusals += split
-                    .only_there
-                    .iter()
-                    .chain(&split.ignored)
-                    .chain(&split.stayed)
-                    .filter(|file| contains(list(&reply["completedFiles"]), file))
-                    .count();
+                tally.completed_refusals.extend(
+                    split
+                        .only_there
+                        .iter()
+                        .chain(&split.ignored)
+                        .chain(&split.stayed)
+                        .filter(|file| contains(list(&reply["completedFiles"]), file))
+                        .cloned(),
+                );
             }
             tally.refused.extend(split.only_there);
             tally.remote_paths.extend(split.remote_paths);
