@@ -1,0 +1,104 @@
+name: Review1235
+on:
+  push:
+    branches: ['probe/review-1235b-round']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  news:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: 1469bb0298d97421b9fd29c225baf1a63db235df}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 7}
+      - run: |
+          cp .github/review-b/round.rs "$RUNNER_TEMP/"
+          git checkout --detach '${{ matrix.rev }}'
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -eo pipefail
+          mv target "target-${{ matrix.which }}" || test ! -d target
+          export CARGO_TARGET_DIR="$PWD/target-${{ matrix.which }}"
+          cargo fmt --check
+          git diff --exit-code
+          N=crates/squeal-daemon/src/test_news
+          printf '\nmod reviewb;\n' >> "$N/parity.rs"
+          cp "$TMPDIR/round.rs" "$N/parity/reviewb.rs"
+          python3 - <<'PY'
+          from pathlib import Path
+          f=Path('crates/squeal-daemon/src/test_news/cache.rs')
+          src=f.read_text()
+          src+='\npub(super) static REVIEW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n'
+          src=src.replace('let records = records::load(tx, key, seed)?;', '''let review_start=Instant::now();let records = records::load(tx, key, seed)?;
+              if seed.is_none(){
+                REVIEW.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+                if std::env::var_os("TRACE").is_some(){println!("WHOLE {wt} {} records={} sql={:?}",key.identity().session_id,records.len(),review_start.elapsed());}
+              }''')
+          src=src.replace('let ahead = kept.is_none()', '''if std::env::var_os("TRACE").is_some() && kept.is_none() && images.fits(wt){println!("AHEAD {wt} counted={}",records::count(tx,key)?);}
+              let ahead = kept.is_none()''')
+          f.write_text(src)
+          PY
+          git diff
+          probe(){ cargo test --release --locked -p squeal-daemon --features dev-harness --lib -- "$@" --test-threads=1 --nocapture; }
+          rc=0; TRACE=1 probe reviewround_ || rc=$?
+          sed -i "s/TOGETHER: usize = 100_000;/TOGETHER: usize = 4;/" "$N/images.rs"
+          probe review1235b_random review1235b_race 2>&1 | tee "$TMPDIR/out" || rc=$?
+          if FAULT=1 probe review1235b_random > "$TMPDIR/red" 2>&1; then echo NO_FAULT; exit 1; fi
+          tail -32 "$TMPDIR/red"
+          grep 'DIFFERENT HOOK\|DIFFERENT GUARD' "$TMPDIR/red"
+          test "$(grep -c 'SERIES ' "$TMPDIR/out")" = 8
+          exit $rc
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '1469bb0298d97421b9fd29c225baf1a63db235df'}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
+          git diff --exit-code
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- test_news::images:: test_news::parity::kept:: test_news::parity::a_read_that_no_hook_used test_news::parity::images::an_image_reads --test-threads=2
+          git status --short
+          git diff --exit-code
