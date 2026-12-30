@@ -159,3 +159,38 @@ fn a_session_start_that_was_overtaken_does_not_open_again() {
     r.stop();
     daemon.wait().unwrap();
 }
+
+/// The daemon may have registered the session, which can end before a second
+/// Open. That one would bring it back for good.
+#[test]
+fn a_session_start_whose_open_may_have_worked_does_not_open_again() {
+    let r = Repo::new();
+    let mut daemon = r.start();
+    r.run(&["status", "--wait", "20000"], 0);
+    for (name, instead) in ONCE {
+        if matches!(name, "busy" | "conflict") {
+            continue;
+        }
+        let end = Mutex::new(Some(hook(&r, &r.root, "session-end")));
+        let root = r.root.clone();
+        let relay = Relay::replying(&r, move |call, before| {
+            if before.last().is_some_and(|c| c.tag == OPEN)
+                && let Some(end) = end.lock().unwrap().take()
+            {
+                sent(end, &root, name, "SessionEnd");
+            }
+            let first = before.iter().all(|c| c.tag != OPEN);
+            (call.tag == OPEN && first).then_some(instead)
+        });
+        let (text, why) = start(&r, &relay, &r.root, name);
+        let opens = relay.calls().iter().filter(|c| c.tag == OPEN).count();
+        assert_eq!(opens, 1, "{name}: {}", relay.timeline());
+        assert_eq!(relay.failure(), None, "{name}");
+        assert!(
+            text.contains("No results at this start") && text.contains("Your next tool call"),
+            "{name}: {text:?} {why:?}"
+        );
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
