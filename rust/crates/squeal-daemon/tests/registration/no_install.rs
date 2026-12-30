@@ -44,3 +44,78 @@ fn waits_for_own_install_then_catches_up_without_an_edit() {
     assert_eq!(handle.last().unwrap().notifications, 0);
     assert!(!handle.retire(end()).unwrap().failed);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn removal_during_a_run_discards_the_reply_and_restores_the_edited_file() {
+    let repo = Repo::live(
+        r#"import test from 'node:test';
+        import {appendFileSync, existsSync} from 'node:fs';
+        test('reads', async () => {
+          appendFileSync('../started','x');
+          while (!existsSync('../go')) await new Promise(r=>setTimeout(r,10));
+          await import('example');
+        });"#,
+        true,
+    );
+    let root = &repo.root;
+    let outer = root.parent().unwrap();
+    let modules = root.join("node_modules");
+    fs::write(
+        root.join("package.json"),
+        r#"{"optionalDependencies":{"example":"2"}}"#,
+    )
+    .unwrap();
+    fs::create_dir(modules.join("example")).unwrap();
+    fs::write(modules.join("example/index.js"), "module.exports = 2;").unwrap();
+    fs::write(modules.join(".package-lock.json"), "{}").unwrap();
+    let pool = owners(&repo);
+    let handle = pool.start(settings(root)).unwrap();
+    wait(|| outer.join("started").exists());
+    let pass = || {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT count(*) FROM results WHERE outcome='pass'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        })
+    };
+    let none = || {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT count(*) FROM results WHERE outcome='fail'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        })
+    };
+    fs::rename(&modules, outer.join("gone")).unwrap();
+    fs::write(outer.join("go"), "").unwrap();
+    wait(|| {
+        handle
+            .last()
+            .is_ok_and(|o| o.awaiting_install && !o.running && o.hosts == 0)
+    });
+    assert_eq!((none(), pass()), (0, 0));
+    fs::rename(outer.join("gone"), &modules).unwrap();
+    wait(|| pass() > 0);
+    // In-place empty with the lockfile still present. No edit after the restore.
+    fs::rename(modules.join("example"), outer.join("gone")).unwrap();
+    fs::write(
+        root.join("x.test.mjs"),
+        "import 'example';import test from 'node:test';test('again',()=>{});",
+    )
+    .unwrap();
+    wait(|| {
+        handle
+            .last()
+            .is_ok_and(|o| o.awaiting_install && o.hosts == 0)
+    });
+    let before = pass();
+    fs::rename(outer.join("gone"), modules.join("example")).unwrap();
+    wait(|| pass() > before);
+    assert_eq!(none(), 0);
+    assert_eq!(handle.last().unwrap().notifications, 0);
+    assert!(!handle.retire(end()).unwrap().failed);
+}
