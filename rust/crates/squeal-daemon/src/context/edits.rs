@@ -60,11 +60,11 @@ impl Read<'_> {
             notes.patches.push(pin.patch(tx, Change::EndLate(rev))?)
         }
         let Some(fresh) = fresh else { return Ok(notes) };
-        let slot = slot(tx, pin, Slot::Edits)?;
-        let Some(since) = slot["since"].as_i64().filter(|n| *n < rev) else {
+        let edits_slot = slot(tx, pin, Slot::Edits)?;
+        let Some(since) = edits_slot["since"].as_i64().filter(|n| *n < rev) else {
             return Ok(notes);
         };
-        let said = slot["said"].as_bool() == Some(true);
+        let said = edits_slot["said"].as_bool() == Some(true);
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
         let Some(first) = first(tx, pin, since)? else {
             return Ok(notes);

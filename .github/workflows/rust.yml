@@ -10,8 +10,13 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
       CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -25,7 +30,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
       - name: Format and narrow checks
         run: |
           cd rust
@@ -51,8 +56,47 @@ jobs:
 
           echo "GREEN_EXIT=$code"
           exit "$code"
+      - name: Original producer assertion must fail without repair
+        run: |
+          mkdir -p "$RUNNER_TEMP/late"
+          export TMPDIR="$RUNNER_TEMP/late"
+          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
+          git restore --source=fd49744196 -- rust
+          cd rust
+          set +e
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib an_attended_edit_publishes_attribution_without_a_seeded_row -- --include-ignored --nocapture > "$RUNNER_TEMP/late/red.log" 2>&1
+          red=$?
+          cd ..
+          git restore --source=HEAD -- rust
+          cat "$RUNNER_TEMP/late/red.log"
+          echo "RED_EXIT=$red"
+          test "$red" != 0 && grep -q QueryReturnedNoRows "$RUNNER_TEMP/late/red.log"
+      - name: Build repaired binary and exact stable
+        run: |
+          (cd rust && cargo build --locked --release -p squeal-cli --features squeal-daemon/daemon-allocator)
+          (cd stable && pnpm install --frozen-lockfile && pnpm run build)
+          mkdir -p "$RUNNER_TEMP/beta" "$RUNNER_TEMP/late"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/beta.tar.gz" -C "$RUNNER_TEMP/beta"
+      - name: Normal hook parity
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          python3 -u docs/specifications/032-rust-core/research/probes/late-1176/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/paired.log" 2>&1
+          cat "$RUNNER_TEMP/late/paired.log"
+      - name: Per-call work contract
+        run: pnpm exec vitest run test/harness/work-per-call.test.ts
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: late-results
-          path: ${{ runner.temp }}/late/*.log
+          path: ${{ runner.temp }}/late

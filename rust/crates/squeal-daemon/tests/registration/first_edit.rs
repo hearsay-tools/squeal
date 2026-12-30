@@ -221,7 +221,7 @@ fn an_attended_edit_publishes_attribution_without_a_seeded_row() {
     });
     let row = squeal_json::parse(&row).unwrap();
     assert_eq!(row["app\0x.test.mjs"][1], 1);
-    assert!(row["app\01.test.mjs"].is_null());
+    assert!(row["app\x001.test.mjs"].is_null());
     j.retire().unwrap();
 }
 
