@@ -47,7 +47,7 @@ pub(super) struct Selection {
     pub paths: Vec<Value>,
     /// The files that each of `paths` selects, by index.
     pub hits: Vec<Vec<usize>>,
-    /// Edits on disk that no daemon has seen (`Store::unseen`).
+    /// Edits on disk not yet recorded (`Store::unseen`).
     pub unseen: Vec<unseen::Edit>,
     pub unmatched: Vec<String>,
     /// A source has only local evidence, never proof of its full reader set.
@@ -189,15 +189,18 @@ impl Store {
     pub fn read(
         &self,
         live: &HashMap<String, Value>,
-        alone: bool,
+        compare: bool,
         asks: &mut ask::Wait,
     ) -> Result<Selection, StoreError> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
             asks.observe(db)?;
             let mut selected = self.select(db, live)?;
             // From this same cut: a daemon that starts now may record the edit next.
-            if alone {
+            if compare {
                 selected.unseen = self.unseen(db, &selected)?;
+                if !selected.unseen.is_empty() {
+                    selected.focus = None;
+                }
             }
             Ok(selected)
         })
