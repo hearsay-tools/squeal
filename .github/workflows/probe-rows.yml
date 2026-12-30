@@ -75,5 +75,8 @@ jobs:
             rust/target
           key: probe1221-test-${{ github.sha }}
           restore-keys: probe1221-test-
-      - run: cd rust && rustup toolchain install && cargo test --locked -p squeal-daemon --lib inventory:: 2>&1 | tail -150; exit ${PIPESTATUS[0]}
-        shell: bash
+      - shell: bash
+        run: |
+          set -euo pipefail
+          cd rust && rustup toolchain install
+          cargo test --locked -p squeal-daemon --lib inventory:: 2>&1 | tail -150
