@@ -102,6 +102,15 @@ fn used_remote(tx: &rusqlite::Connection) -> Result<bool> {
     Ok(false)
 }
 
+// 032-1188. Collect candidate rowids from the covering run index before
+// reading results. The same predicate works without that index, and does
+// not rely on runs still existing. Keep the delete and mark in one job.
+pub(super) const RESET: &str = "DELETE FROM results WHERE rowid IN (
+        SELECT rowid FROM results WHERE substr(run_id,33,1)='-'
+        AND length(run_id)>33 AND substr(run_id,1,32) NOT GLOB '*[^a-f0-9]*'
+        AND substr(run_id,34) NOT GLOB '*[^0-9]*')
+    AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))";
+
 pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
     // Record a negative decision too. Adding the first pool later is not an upgrade.
     if tx.execute(
@@ -114,13 +123,7 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
     }
     // Results by key, including older sets and the actual-machine key of a
     // routed run. runs.test_files.sets alone cannot supply any outcome.
-    tx.execute(
-        "DELETE FROM results WHERE substr(run_id,33,1)='-'
-        AND length(run_id)>33 AND substr(run_id,1,32) NOT GLOB '*[^a-f0-9]*'
-        AND substr(run_id,34) NOT GLOB '*[^0-9]*'
-        AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",
-        [],
-    )?;
+    tx.execute(RESET, [])?;
     let names = tx
         .prepare("SELECT key FROM meta WHERE key GLOB 'dev.results.*'")?
         .query_map([], |r| r.get::<_, String>(0))?
