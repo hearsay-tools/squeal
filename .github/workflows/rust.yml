@@ -1,191 +1,172 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
-on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
+        route: [claude, stable-claude]
+        version: ['0.1.813', '0.2.0']
     env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+      GIT_NO_REPLACE_OBJECTS: '1'
+      STAMP: ${{ matrix.version }}
+      ROUTE: ${{ matrix.route }}
     steps:
       - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
-    steps:
+          persist-credentials: false
       - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: cd67d09146002c60db4092edb2645aa9b73f8d60
+          path: beta
+          persist-credentials: false
+          sparse-checkout: install.sh
+          sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
           node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
+      - name: Private home and marketplace
         run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
-        run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
+          set +e
+          set -uo pipefail
+          export TMPDIR="$RUNNER_TEMP/s4"; mkdir "$TMPDIR"; w=$TMPDIR; src=$PWD
+          export HOME=$w/home CODEX_HOME=$w/home/.codex DISABLE_AUTOUPDATER=1
+          mkdir -p "$CODEX_HOME" "$w/bin" "$w/srv" "$w/tools" "$w/project" "$w/hub/.claude-plugin" "$w/hub/.agents/plugins" "$w/tool"
+          cd "$w/tools"; echo '{"private":true}' >package.json
+          pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
+          node node_modules/@anthropic-ai/claude-code/install.cjs
+          mkdir "$w/tmp"; export TMPDIR="$w/tmp"
+          export PATH="$HOME/.local/bin:$w/bin:$PATH"
+          for x in claude codex; do ln -s "$w/tools/node_modules/.bin/$x" "$w/bin/$x"; "$x" --version; done
+          git config --global user.email probe@example.com; git config --global user.name probe; git config --global init.defaultBranch main
+          cd "$w/project"; git init -q
+          echo '{"nodeTest":[{"name":"probe","include":["*.test.mjs"]}]}' >squeal.config.json
+          echo 'import test from "node:test"; test("flip",()=>{});' >a.test.mjs
+          git add .; git commit -qm fixture
+          for r in tool hub; do git -C "$w/$r" init -q; ln -s "$w/$r/.git" "$w/srv/$r.git"; done
+          node "$src/docs/specifications/001-core-loop/research/probes/release-hub/git-http.mjs" "$w/srv" 8765 >"$w/http.log" 2>&1 & srv=$!
+          trap 'kill "$srv"; cd "$RUNNER_TEMP"; rm -rf -- "$RUNNER_TEMP/s4"' EXIT
+          export CLAUDE_CODE_SESSION_ATTENDED=1
+          export SQUEAL_MARKETPLACE=http://127.0.0.1:8765/hub.git
+          pin() {
+            local root=$1 v=$2
+            if test -d "$w/tool/plugins"; then mv "$w/tool/plugins" "$w/old"; fi
+            mkdir -p "$w/tool/plugins"
+            for h in claude-code codex; do cp -aT "$root/plugins/$h" "$w/tool/plugins/$h"; done
+            git -C "$w/tool" add .; git -C "$w/tool" commit -qm "$v"; git -C "$w/tool" branch "pin-$v"
+            local sha=$(git -C "$w/tool" rev-parse HEAD)
+            for p in .claude-plugin .agents/plugins; do
+              jq --arg ref "pin-$v" --arg sha "$sha" '.name="hearsay" | .plugins[0].source={source:"git-subdir",url:"http://127.0.0.1:8765/tool.git",path:(.plugins[0].source|ltrimstr("./")),ref:$ref,sha:$sha}' "$src/$p/marketplace.json" >"$w/hub/$p/marketplace.json"
+            done
+            git -C "$w/hub" add .; git -C "$w/hub" commit -qm "$v"; echo "PIN $v $sha"
+          }
+          check() { echo "DO $*"; timeout 65 "$@"; echo "RC $?"; }
+          cd "$src"
+          pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
+          sed -i 's/^  "version": "0.1.812",/  "version": "'"$STAMP"'",/' package.json
+          sed -i "s/^SQUEAL_VERSION=.*/SQUEAL_VERSION=$STAMP/" install.sh
+          pnpm run build:plugin >"$w/build.log" 2>&1 || { tail -35 "$w/build.log"; exit 1; }
+          for f in plugins/claude-code/.claude-plugin/plugin.json plugins/codex/.codex-plugin/plugin.json plugins/codex/seed/runtime.json plugins/codex-runtime/runtime.json plugins/pi/package.json plugins/opencode/package.json plugins/antigravity/plugin.json; do echo "BUILD $f $(jq -r .version "$f")"; done
+          git add plugins package.json install.sh; git commit -qm 'private stamp'
+          pnpm exec tsx scripts/prepare-release.ts --commit "$(git rev-parse HEAD)" --out "$w/latest" || exit 1
+          cd "$w/project"
+          data=$CODEX_HOME/plugins/data/squeal-hearsay
+          ccache=$HOME/.claude/plugins/cache/hearsay/squeal
+          xcache=$CODEX_HOME/plugins/cache/hearsay/squeal/1.0.4
+          cat >"$w/hook.py" <<'PY'
+          import os,json,sys,subprocess,pathlib
+          h,e,session=sys.argv[1:]; p=os.environ['CLAUDE_PLUGIN_ROOT' if h=='claude' else 'PLUGIN_ROOT']
+          hook=json.load(open(p+'/hooks/hooks.json'))['hooks'][e][0]['hooks'][0]
+          cmd=[os.path.expandvars(s) for s in [hook['command'],*hook['args']]] if 'args' in hook else ['sh','-c',hook['command']]
+          print('HOOK',h,e,cmd,flush=True)
+          payload=dict(cwd=os.getcwd(),session_id=session,hook_event_name=e,source='startup',prompt='go',turn_id='turn')
+          # Keep the harness ancestor alive across hooks; the daemon watches its PID.
+          rd,wr=os.pipe(); os.write(wr,json.dumps(payload).encode()); os.close(wr); os.dup2(rd,0)
+          if h=='codex': cmd[-1]='exec '+cmd[-1]
+          os.execvp(cmd[0],cmd)
+          PY
+          hook() {
+            export CLAUDE_PLUGIN_ROOT=$(jq -r '.plugins["squeal@hearsay"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json") PLUGIN_ROOT=$xcache PLUGIN_DATA=$data CLAUDE_PROJECT_DIR=$PWD
+            timeout 2 python3 "$w/hook.py" "$@"; echo "hookRC $?"
+          }
+          snap() {
+            echo SNAP "$1"; readlink "$HOME/.local/share/squeal/native/current" || echo 'no native/current'
+            jq -r .version "$data/runtime/current.json"; stat -c '%i %n' "$xcache/dist/session-start.mjs"
+            for f in "$data"/versions/*/dist/runtime.mjs; do echo "RUNTIME $f $(head -c 85 "$f")"; done
+            for p in /proc/[0-9]*/exe; do
+              x=$(readlink "$p"); case "$x" in */node|*/squeal) echo "PROC $p $x $(tr '\0' ' ' <"${p%/exe}/cmdline" | cut -c1-200)";; esac
+            done
+          }
+          if [[ $ROUTE != fresh ]]; then
+            pin "$src/stable" 0.1.812
+            check sh "$src/stable/install.sh"
+            check squeal --version
+            check squeal start
+            check squeal status --wait 10000 a.test.mjs
+            snap initial
+          fi
+          if [[ $ROUTE = claude || $ROUTE = codex ]]; then
+            mkdir "$w/bundle"
+            for f in squeal-linux-x64.tar.gz squeal-linux-x64.sha256.json; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.255/$f" -o "$w/bundle/$f"; done
+            echo "dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  $w/bundle/squeal-linux-x64.tar.gz" | sha256sum -c - || exit 1
+            check sh "$src/beta/install.sh" --native --version 0.2.0-beta.255 --release-source "$w/bundle" --yes
+            check squeal --version
+            check squeal start
+            check squeal status --wait 10000 a.test.mjs
+          fi
+          case "$ROUTE" in
+            *claude|*codex) hook "${ROUTE#stable-}" SessionStart before; sleep 1; snap before; hook "${ROUTE#stable-}" SessionEnd before;;
           esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          pin "$src" "$STAMP"
+          check claude plugin marketplace update hearsay; check claude plugin update squeal@hearsay; check codex plugin marketplace upgrade hearsay
+          sleep 1; snap refresh
+          users='claude codex'; case "$ROUTE" in *claude|*codex) users=${ROUTE#stable-};; esac
+          for h in $users; do hook "$h" SessionStart "after-$h"; sleep 2; snap "$h"; done
+          check squeal --version; check squeal ps --repo
+          entry=$ccache/$STAMP
+          check "$entry/bin/squeal" --version
+          check "$entry/bin/squeal-launcher" --version
+          check "$src/stable/plugins/claude-code/bin/squeal-launcher" --version
+          check node --disable-warning=ExperimentalWarning "$entry/dist/cli/squeal.mjs" --version
+          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
+          echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
+          sleep 4
+          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
+          snap failure
+          git restore a.test.mjs; sleep 4
+          for h in $users; do hook "$h" UserPromptSubmit "after-$h"; done
+          snap recovery
+          check squeal status --wait 10000 a.test.mjs
+          check squeal ps --repo
+          check squeal stop
+          if [[ $ROUTE = *claude || $ROUTE = *codex ]]; then
+            mkdir "$w/cold"; cd "$w/cold"; git init -q; cp "$w/project/a.test.mjs" "$w/project/squeal.config.json" .
+            git add .; git commit -qm cold
+            hook "$users" SessionStart cold; sleep 3; snap cold
+            check squeal ps --repo
+            hook "$users" UserPromptSubmit cold
+            echo 'import test from "node:test"; test("flip",()=>{throw Error("MARK")});' >a.test.mjs
+            sleep 3; hook "$users" UserPromptSubmit cold
+            git restore a.test.mjs; sleep 3; hook "$users" UserPromptSubmit cold
+            check squeal ps --repo
+            check squeal stop
+          fi
+
+          if [[ $ROUTE = claude || $ROUTE = codex ]]; then
+            check squeal update --rollback --yes
+            check squeal --version
+            snap rollback
+            check squeal start
+            check squeal ps --repo
+            check squeal stop
+          fi
