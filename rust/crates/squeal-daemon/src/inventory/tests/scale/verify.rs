@@ -1,4 +1,5 @@
 use super::*;
+use squeal_store::repos::KEY_REVISION;
 
 type Rows = Vec<Vec<Sql>>;
 type Snapshot = std::collections::BTreeMap<&'static str, Rows>;
@@ -30,10 +31,16 @@ pub(super) fn snapshot(db: &Connection) -> Snapshot {
             table,
             rows(
                 db,
-                &format!(
-                    "SELECT * FROM {table} ORDER BY 1,2{}",
-                    if table == "test_file_keys" { ",3" } else { "" }
-                ),
+                &if table == "test_file_keys" {
+                    // As each reader has it: a listing leaves the rows it does not change.
+                    let revision = KEY_REVISION.replace("?1", &format!("'{ROOT}'"));
+                    format!(
+                        "SELECT worktree_id,project,path,key,{revision},pending
+                         FROM test_file_keys k ORDER BY 1,2,3"
+                    )
+                } else {
+                    format!("SELECT * FROM {table} ORDER BY 1,2")
+                },
             ),
         )
     })
@@ -131,6 +138,9 @@ pub(super) fn committed(
         meta.retain(|r| r[0] != key);
         meta.push(row.clone());
     }
+    let listed = Sql::Text(format!("dev.ledger.{ROOT}.listed"));
+    meta.retain(|r| r[0] != listed);
+    meta.push(vec![listed, Sql::Text(inv.revision.to_string())]);
     // The D5 triggers mint random markers. Check rotation and format, and
     // compare every other meta value (including the witnesses) byte for byte.
     for key in [
