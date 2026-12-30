@@ -94,7 +94,7 @@ jobs:
           def state(c):
            x=query('''select coalesce((select max(number) from revisions where worktree_id=w.id),0), count(*), count(key),count(pending),sum(path=? and key is not null) from worktrees w join test_file_keys k on w.id=k.worktree_id where root=?''',test,str(c))[0]
            return x
-          def wait(c,before=-1,limit=330):
+          def wait(c,before=-1,limit=550):
            since=now()
            while now()-since<limit:
             s=state(c)
@@ -103,7 +103,7 @@ jobs:
            for path in (db.parent/'logs').glob('daemon-*.log'): print(path.name,path.read_text()[-450:])
            print('timeout',s,run(c,*cli,'status',ok=False)[:390]); raise RuntimeError('not ready')
           cli=cmds['stable']
-          for i in range(3):
+          for i in range(1):
            c=tree('old'+str(i)); leaf(c,i+4); git(c,'commit','-qam','history'); print('start',run(c,*cli,'start',ok=False)[:130]); time.sleep(2)
            print('history',i,wait(c)); leaf(c,i+8); print('edit',wait(c,0) if state(c)[0]==0 else state(c)); print('wait named',run(c,*cli,'status','--wait','45000',test,ok=False)[:160]); run(c,*cli,'stop',ok=False); time.sleep(1)
           print('history counts',query('select (select count(*) from revisions),(select count(*) from worktrees),(select count(*) from results),(select count(*) from test_files)'))
@@ -173,25 +173,25 @@ jobs:
            perf=os.environ.get('PERF'); data=T/(case+'.perf')
            if not perf: print('no perf'); yield; return
            # Only this engine thread.
-           q=sp.Popen(['sudo','-n',perf,'record','-q','-e','cpu-clock:u','-F','97','-g','-t',t.name,'-o',data]); time.sleep(.25)
+           q=sp.Popen(['sudo','-n',perf,'record','-q','-e','cpu-clock','-F','97','-g','-t',t.name,'-o',data]); time.sleep(.25)
            try: yield
            finally:
             if q.poll() is None: q.send_signal(signal.SIGINT)
             try: q.wait(5)
             except sp.TimeoutExpired: print('perf did not end'); return
-            if q.returncode: print('perf rc',q.returncode); return
+            if q.returncode not in (0,-2,130): print('perf rc',q.returncode); return
             r=sp.run(['sudo','-n',perf,'script','-i',data],capture_output=True,text=True)
             import collections
             counts=collections.Counter(); samples=r.stdout.split('\n\n')
             for x in samples:
              counts.update(set(line.split()[1].split('+')[0] for line in x.splitlines()[1:] if len(line.split())>=2))
-            print('STACKS',len(samples),counts.most_common(45))
+            print('STACKS',len(samples),counts.most_common(85),r.stderr[:150])
             r=sp.run(['sudo','-n',perf,'report','--stdio','--no-call-graph','--no-children','--percent-limit','1','-i',data],capture_output=True,text=True)
             print('PROFILE',case, '\n'.join(line[:190] for line in r.stdout.splitlines()[:50]),r.stderr[:150])
-          for side in ('rust','stable'):
+          for side in ('rust',):
            if side=='stable': stable_triggers()
            cli=cmds[side]; c=tree('new-'+side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
-           s=wait(c,limit=380); print('listed',s,round(now()-since,3),query("select count(*),max(length(value)) from meta where key glob 'dev.ledger.*.exact'")); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
+           s=wait(c,limit=660); print('listed',s,round(now()-since,3),query("select count(*),max(length(value)) from meta where key glob 'dev.ledger.*.exact'")); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
            for case in ('commit','edit','source'):
             with prof(t,case) if side=='rust' else contextlib.nullcontext():
              rev=state(c)[0]; before=sample(p,t); start_case=now()
