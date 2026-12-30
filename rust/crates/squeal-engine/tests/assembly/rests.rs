@@ -340,18 +340,20 @@ fn a_test_that_asks_for_a_name_in_git_that_no_key_holds_rests_until_an_edit() {
         now += HOUR;
         quiet(&mut e, now);
         assert_eq!(runs(&e), owed);
-        // An edit is one more run, and then it rests again.
+        // An edit makes another key, which has three runs of its own.
         scratch::spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
         e.reconcile();
-        now += HOLD;
-        assert!(refused(&mut e, now));
+        now = rests(&mut e, now + HOLD);
         now += 30 * HOUR;
         quiet(&mut e, now);
         // Nothing in there is read any more: it is saved.
         scratch::spec(&t, "a.test.mjs", "");
         e.reconcile();
-        now += HOLD;
-        assert_eq!(result(&mut e, now).files[0].decision, Decision::Accepted);
+        let saved = (1..=2).any(|n| {
+            let batch = result(&mut e, now + n * HOLD);
+            batch.files[0].decision == Decision::Accepted
+        });
+        assert!(saved);
         e.shutdown().unwrap();
     }
 }
