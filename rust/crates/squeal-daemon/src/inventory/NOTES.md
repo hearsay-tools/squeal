@@ -42,6 +42,23 @@ Check again after seed, at refinement and before claiming fresh in a new
 snapshot. If unable to catch up, report unavailable. The stamp assumes all
 shared writers use this protocol. It is not a general SQLite change marker.
 
+## Random names of before (`made_up.rs`, 032-1220)
+
+Until 032-1220 a run on another machine taught the random names of its own
+temporary folders. One store held 460,000 of them in 775,000 names, and each
+listing of each worktree read them. When a journal starts, and before its engine
+does, each test file with more than 256 names that hold a version 4 UUID loses
+them all, in one transaction. The file gets a mark, as in `keying/forget.rs`, and
+all worktrees lose their keys of it. So each such file runs again once.
+
+- No result of before can count: none is at a key with the mark. The mark differs
+  for each store, so a result from another clone is not at such a key either.
+- What a later run needs of the names, it learns again, also a fixed name that
+  only looks random. A file with the mark is never cleaned again.
+- A folder that is also in `dev.inventory.recursive` stays: a store that has it
+  there and not in `observed` cannot be read.
+- Stable reads the mark as one more folder that is not there.
+
 ## Evidence and limits
 
 - Use 73's keyed `closure_paths` in order, not stability inputs. Resolve

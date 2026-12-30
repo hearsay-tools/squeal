@@ -144,7 +144,7 @@ impl Journal {
             start.done("copying the results of the stable release");
         }
         let mut replay = ReplayStats::default();
-        let (mut seed, unproved, cursor, shared, origin, owed, unanswered, looks, alone, linked) =
+        let mut read = || {
             main_snapshot(scratch, |tx| {
                 let ledger = ledger::load(tx, &id)?;
                 let history = History::at(tx);
@@ -173,7 +173,15 @@ impl Journal {
                     !others,
                     linked::load(tx, &id)?,
                 ))
-            })?;
+            })
+        };
+        let mut found = read()?;
+        if shared::forget_made_up(writer, &id, &reg.incarnation, &found.3)? {
+            start.done("forgetting the names of old temporary folders");
+            found = read()?;
+        }
+        let (mut seed, unproved, cursor, shared, origin, owed, unanswered, looks, alone, linked) =
+            found;
         start.done("reading what is recorded");
         if let Some(f) = unproved.first() {
             let (n, f) = (unproved.len(), f.id());

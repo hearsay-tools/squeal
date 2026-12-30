@@ -49,4 +49,5 @@ fn a_step_opens_the_store_only_after_growth_and_a_forced_refresh_always() {
     writers.close().unwrap();
 }
 
+mod made_up;
 mod replay;

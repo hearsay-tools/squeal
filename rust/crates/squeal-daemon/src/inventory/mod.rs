@@ -4,6 +4,7 @@ mod handover;
 pub(crate) use handover::Handover;
 mod lists;
 pub(crate) mod made;
+pub(crate) mod made_up;
 mod mirror;
 pub(crate) mod parts;
 pub(crate) mod replay;
