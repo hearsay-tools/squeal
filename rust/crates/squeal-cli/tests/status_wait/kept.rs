@@ -113,10 +113,10 @@ fn a_last_look_that_moves_does_not_lose_the_proved_list() {
 #[test]
 fn a_last_proof_past_the_deadline_does_not_lose_the_proved_list() {
     let r = reader("");
-    let began = Instant::now();
-    let relay = Relay::new(&r, move |s: &Seen| {
+    let relay = Relay::new(&r, |s: &Seen| {
         if s.checkpoint == 2 && s.pass >= FROM {
-            sleep(ms(WAIT + 300).saturating_sub(began.elapsed()));
+            // From the relay's own clock: a slow start of it came off this once.
+            sleep(ms(WAIT + 1000).saturating_sub(s.pass));
         }
         false
     });

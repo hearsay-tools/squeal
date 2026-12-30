@@ -278,6 +278,12 @@ over all files, within 30 s.
   ended 60 ms or more before, that is `unsynced` too. A result or a failure
   that lands after the last look is not looked for: the answer says when it
   was proved.
+- 032-1207: the reads after the deadline together wait at most 250 ms for a
+  locked store (`squeal_store::until`). They give a whole answer or none
+  (`reread`). Without one the wait answers `unsynced` with the cut that it had
+  proved, its revision and failures included, and the text says when that was.
+  If it had proved none, it only says that the store could not be read. A look
+  that began before the deadline still has the ordinary store timeout.
 - For a named wait, `decision.rs` classifies the final selection after
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that
