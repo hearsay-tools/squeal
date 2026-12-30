@@ -202,6 +202,11 @@ class Run:
                 sleep(.2)
             with contextlib.suppress(OSError, ValueError):
                 got['probe'] = {k: round(v / 1048576, 1) for k, v in json.loads((ASK / f'{label}.json').read_text()).items()}
+            for p in ASK.glob(f'{label}.*'):
+                shutil.copy(p, self.out)
+            for p in ('maps', 'said'):
+                if (ASK / p).exists():
+                    shutil.copy(ASK / p, self.out)
         log('MARK', json.dumps(got))
         self.marks.append(got)
         (self.out / 'marks.json').write_text(json.dumps(self.marks, indent=1))
@@ -289,8 +294,6 @@ class Run:
         if mode != 'release':
             for p in ASK.iterdir():
                 shutil.copy(p, self.out)
-        if mode == 'track':
-            symbols(debug, self.out)
 
 
 def symbols(binary, out):
@@ -320,4 +323,10 @@ if __name__ == '__main__':
     if what == 'setup':
         r.setup()
     else:
-        r.measure(*sys.argv[4:7])
+        try:
+            r.measure(*sys.argv[4:7])
+        finally:                                # what is there counts, also after a fault
+            with open(r.out / 'samples.csv', 'w') as f:
+                f.writelines(','.join(map(str, s)) + '\n' for s in r.samples)
+            if r.mode == 'track' and (r.out / 'maps').exists():
+                symbols(sys.argv[6], r.out)

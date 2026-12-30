@@ -9,11 +9,51 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   GH_TOKEN: ${{ github.token }}
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: memory1245-${{ github.sha }}
+          restore-keys: memory1245-
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CFLAGS_x86_64_unknown_linux_musl: -fno-omit-frame-pointer
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+          TARGET: x86_64-unknown-linux-musl
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          mkdir bundles; cp "rust/target/$TARGET/release/squeal" bundles/squeal.debug
+          strip "rust/target/$TARGET/release/squeal"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles/out \
+            --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          ls -l bundles bundles/out; mv bundles/out/squeal-linux-x64.tar.gz bundles/; zstd -q --rm bundles/squeal.debug
+      - uses: actions/upload-artifact@v4
+        with: { name: probe, path: "bundles/squeal*", retention-days: 7 }
   setup:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: { kind: [large, aged] }
     env: { KIND: "${{ matrix.kind }}" }
     steps:
@@ -33,10 +73,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "project-${{ matrix.kind }}", path: "${{ runner.temp }}/${{ matrix.kind }}.tar.zst", retention-days: 7, compression-level: 0 }
   measure:
-    needs: setup
-    if: always()
+    needs: [build, setup]
+    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -54,7 +94,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version }
       - uses: actions/download-artifact@v4
-        with: { name: probe, path: in, run-id: "52822031782", github-token: "${{ github.token }}" }
+        with: { name: probe, path: in }
       - uses: actions/download-artifact@v4
         with: { name: "project-${{ matrix.kind }}", path: in }
       - name: Measure

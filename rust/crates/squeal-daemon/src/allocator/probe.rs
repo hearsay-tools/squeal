@@ -371,9 +371,10 @@ fn dump(label: &str, track: bool, top: i64) {
             let at = trees.iter().position(|x| *x == id).unwrap_or_else(|| { trees.push(id); trees.len() - 1 });
             of[i] = at.min(30) as u8;
         }
-        // [leaf cross, leaf within, deep cross, deep within] of each stack, written by the child.
+        // Of each stack, written by the child: [leaf cross, leaf within, deep cross, deep within] asked for,
+        // then the bytes on pages that are really there: [all, deep cross, deep within].
         let out = unsafe {
-            libc::mmap(null_mut(), STACKS * 32, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0)
+            libc::mmap(null_mut(), STACKS * 64, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0)
         } as *mut u64;
         for s in 0..SHARDS {
             lock(s);
@@ -399,15 +400,15 @@ fn dump(label: &str, track: bool, top: i64) {
                 continue;
             }
             let s = stack(i);
-            let d = |k: usize| unsafe { *out.add(i * 4 + k) };
-            let _ = write!(text, "{}\t{live}\t{count}\t{peak}\t{}\t{}\t{}\t{}\t", name(s.name.load(Relaxed) as usize), d(0), d(1), d(2), d(3));
+            let d = |k: usize| unsafe { *out.add(i * 8 + k) };
+            let _ = write!(text, "{}\t{live}\t{count}\t{peak}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t", name(s.name.load(Relaxed) as usize), d(0), d(1), d(2), d(3), d(4), d(5), d(6));
             for f in &s.frames[..s.depth.load(Acquire) as usize] {
                 let _ = write!(text, "{:x} ", f.load(Relaxed));
             }
             text.push('\n');
         }
         let _ = std::fs::write(format!("{DIR}/{label}.stacks"), text);
-        unsafe { libc::munmap(out.cast(), STACKS * 32) };
+        unsafe { libc::munmap(out.cast(), STACKS * 64) };
         say(&format!("{label}: compared, status {status}, {} trees", trees.len()));
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
         let _ = std::fs::write(format!("{DIR}/maps"), maps);
@@ -443,6 +444,39 @@ unsafe fn compare(out: *mut u64, of: &[u8]) {
                 high = high.max(x.at + x.size as u64);
             }
         }
+        // Before anything reads a page here: a read of one that is not there makes it look present.
+        let there = map(SLOTS * 4) as *mut u32;
+        let pages = libc::open(c"/proc/self/pagemap".as_ptr(), libc::O_RDONLY);
+        let mut bits = [0u64; 512];
+        for i in 0..SLOTS {
+            let x = *table.add(i);
+            if x.at == 0 {
+                continue;
+            }
+            let (end, mut at) = (x.at + x.size as u64, x.at);
+            let mut real = 0u64;
+            if pages < 0 || x.size < 4096 {
+                real = x.size as u64;
+                at = end;
+            }
+            while at < end {
+                let first = at >> 12;
+                let n = (((end + 4095) >> 12) - first).min(512);
+                let got = libc::pread(pages, bits.as_mut_ptr().cast(), n as usize * 8, (first * 8) as i64);
+                if got != n as isize * 8 {
+                    bits = [1 << 63; 512];
+                }
+                for (k, b) in bits[..n as usize].iter().enumerate() {
+                    let (a, z) = (((first + k as u64) << 12).max(x.at), ((first + k as u64 + 1) << 12).min(end));
+                    if b >> 62 != 0 {
+                        real += z - a;
+                    }
+                }
+                at = (first + n) << 12;
+            }
+            *there.add(i) = real as u32;
+            *out.add(x.stack as usize * 8 + 4) += real;
+        }
         let mut now = map(SLOTS * 8) as *mut u64;
         let mut next = map(SLOTS * 8) as *mut u64;
         let leaf = map(SLOTS) as *mut u8;
@@ -474,13 +508,13 @@ unsafe fn compare(out: *mut u64, of: &[u8]) {
             }
             std::mem::swap(&mut now, &mut next);
             if round == 0 {
-                count(table, now, Some(leaf), out, 0, of);
+                count(table, now, Some(leaf), out, 0, of, there);
             }
         }
-        count(table, now, None, out, 2, of);
+        count(table, now, None, out, 2, of, there);
     }
 }
-unsafe fn count(table: *const Slot, hash: *const u64, leaf: Option<*mut u8>, out: *mut u64, k: usize, of: &[u8]) {
+unsafe fn count(table: *const Slot, hash: *const u64, leaf: Option<*mut u8>, out: *mut u64, k: usize, of: &[u8], there: *const u32) {
     unsafe {
         let seen = map(SLOTS * 16) as *mut (u64, u64);
         for i in 0..SLOTS {
@@ -499,8 +533,11 @@ unsafe fn count(table: *const Slot, hash: *const u64, leaf: Option<*mut u8>, out
                     j = (j + 1) % SLOTS;
                     continue;
                 } else {
-                    let at = out.add(x.stack as usize * 4 + k + usize::from(mask & bit != 0));
+                    let at = out.add(x.stack as usize * 8 + k + usize::from(mask & bit != 0));
                     *at += x.size as u64;
+                    if k == 2 {
+                        *at.add(3) += *there.add(i) as u64;
+                    }
                     (*seen.add(j)).1 |= bit;
                 }
                 break;
