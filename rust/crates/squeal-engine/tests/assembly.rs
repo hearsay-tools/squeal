@@ -408,6 +408,8 @@ mod pytest_stands;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/regenerated.rs"]
+mod regenerated;
 #[path = "assembly/reloaded.rs"]
 mod reloaded;
 #[path = "assembly/rests.rs"]
