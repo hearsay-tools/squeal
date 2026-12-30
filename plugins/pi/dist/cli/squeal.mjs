@@ -35152,9 +35152,10 @@ function observedInputs(recorded2, completed2, paths) {
     const recursive = relative48(entry4.recursive, () => true);
     const rewritten = rewrittenOf(asked, entry4.written, paths);
     const outside2 = outsideOf(entry4.outside, paths);
-    if (read8.length + listed17.length + rewritten.length + outside2.length > 0) {
+    const named5 = [...read8, ...listed17, ...rewritten];
+    const looked2 = entry4.used.has(git3) && (named5.concat(recursive).includes(".git") || [...entry4.looks].some((look) => look.includes(" .git/")));
+    if (named5.length + outside2.length > 0 || looked2) {
       const written2 = writtenAbove([...read8, ...listed17], entry4.written, paths);
-      const named5 = [...read8, ...listed17, ...rewritten];
       const temporary = [
         .../* @__PURE__ */ new Set([
           ...writtenAbove(named5, entry4.temporary, paths),
@@ -35172,7 +35173,6 @@ function observedInputs(recorded2, completed2, paths) {
         const abs = paths.toAbsolute(path);
         return isDirectory5(abs) && !entry4.listed.has(abs) && !entry4.recursive.has(abs);
       });
-      const looked2 = entry4.used.has(git3) && named5.concat(recursive).includes(".git");
       if (looked2) now ??= repositoryNow(paths.root);
       const absent4 = read8.filter((path) => !entry4.paths.has(paths.toAbsolute(path)));
       out2.push({
