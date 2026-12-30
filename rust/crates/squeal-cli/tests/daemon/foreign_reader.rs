@@ -65,6 +65,44 @@ impl Trees {
         assert_eq!(exit, Some(code), "{args:?}: {text}");
         text
     }
+    /// Who wrote the stored list of `NEW`, and whether it has the file.
+    fn held(&self) -> (PathBuf, bool) {
+        let db = Connection::open(self.repo.root.join(".git/squeal/store.sqlite")).unwrap();
+        let sql = "SELECT updated_by,EXISTS(SELECT 1 FROM json_each(closure_paths) WHERE value=?2)
+            FROM test_files WHERE path=?1";
+        let row = db.query_row(sql, (NEW, FILE), |r| {
+            Ok((r.get::<_, String>(0)?, r.get(1)?))
+        });
+        let (id, reads) = row.unwrap();
+        let mut trees = [&self.repo.root, &self.peer].into_iter();
+        let by = trees.find(|at| squeal_store::layout::worktree_id_for(at).unwrap() == id);
+        (by.unwrap().clone(), reads)
+    }
+    /// A session of the other worktree.
+    fn session_there(&self) {
+        use std::{io::Write, process::Stdio};
+        let mut hook = self.repo.cli();
+        let hook = hook.current_dir(&self.peer).stdin(Stdio::piped());
+        let hook = hook.args(["hook", "claude-code", "session-start"]);
+        let mut hook = hook.stdout(Stdio::null()).spawn().unwrap();
+        let text = r#"{"cwd":".","session_id":"first","source":"startup",
+            "hook_event_name":"SessionStart"}"#;
+        let mut stdin = hook.stdin.take().unwrap();
+        stdin.write_all(text.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(hook.wait().unwrap().success());
+    }
+    /// A wait names both readers. `why` of the one that fails names the file.
+    #[track_caller]
+    fn reads(&self, at: &Path, code: i32) {
+        let (exit, text) = self.cli(at, &["status", "--wait", "20000", FILE]);
+        assert_eq!(exit, Some(code), "{text}");
+        assert!(text.contains(NEW) && text.contains("ok.test.mjs"), "{text}");
+        let (exit, text) = self.cli(at, &["why", "both"]);
+        assert_eq!(exit, Some(0), "{text}");
+        let why = text.lines().find(|l| l.contains("Its imports include"));
+        assert_eq!(why.is_some_and(|l| l.contains(FILE)), code == 1, "{text}");
+    }
     fn hook(&self, session: &str, name: &str, event: &str) -> String {
         let out = (self.repo).hook_output("claude-code", session, name, event, &[]);
         assert!(out.status.success(), "{out:?}");
@@ -141,4 +179,54 @@ fn a_file_that_another_worktree_reads_has_its_reader_here_at_once() {
     trees.here(&["start"], 0);
     trees.here(&["status", "--wait", "20000", NEW], 1);
     trees.asks("after a start", "second");
+}
+
+/// There is one stored list per test file. The other worktree has it, without
+/// the name, when the name comes here with no listing (032-1220 with 032-1221).
+#[test]
+fn a_list_that_the_other_worktree_holds_does_not_hide_the_reader() {
+    let trees = Trees::new();
+    let (here, there) = (&trees.repo.root, &trees.peer);
+    for at in [here, there] {
+        assert_eq!(trees.cli(at, &["start"]).0, Some(0));
+        let (code, text) = trees.cli(at, &["run", "--all", "--wait", "20000"]);
+        assert_eq!(code, Some(0), "{text}");
+    }
+    trees.hook("first", "session-start", "SessionStart");
+    let new = |at: &Path, load: &str, code: i32| {
+        fs::write(at.join(NEW), both(load)).unwrap();
+        let (exit, text) = trees.cli(at, &["status", "--wait", "20000", NEW]);
+        assert_eq!(exit, Some(code), "{text}");
+    };
+    fs::remove_file(here.join(FILE)).unwrap();
+    new(here, "// here\n", 1);
+    new(there, "// there\n", 0);
+    assert_eq!(trees.held(), (there.clone(), false));
+
+    // It fails when the file says so, which it does not yet.
+    let load = format!(
+        "await eval('imp'+'ort(\"./{FILE}\")');
+        if(fs.readFileSync('{FILE}','utf8').includes('2')) throw Error('two');"
+    );
+    new(there, &load, 0);
+    trees.here(&["status", "--wait", "20000", NEW], 1);
+    trees.reads(here, 1);
+    assert_eq!(trees.held(), (here.clone(), true));
+    trees.reads(there, 0);
+
+    for at in [here, there] {
+        assert_eq!(trees.cli(at, &["stop"]).0, Some(0));
+    }
+    for (at, code) in [(there, 0), (here, 1)] {
+        assert_eq!(trees.cli(at, &["start"]).0, Some(0));
+        trees.reads(at, code);
+    }
+    // Now an edit there takes the list, and the reader here stays known.
+    trees.session_there();
+    fs::write(there.join(FILE), "export default 2;").unwrap();
+    trees.reads(there, 1);
+    assert_eq!(trees.held(), (there.clone(), true));
+    let (exit, text) = trees.cli(here, &["status", "--wait", "20000", FILE]);
+    assert_eq!(exit, Some(1), "{text}");
+    assert!(text.contains(NEW) && text.contains("ok.test.mjs"), "{text}");
 }

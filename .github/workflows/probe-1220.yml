@@ -1,0 +1,75 @@
+name: Probe busy tests
+'on':
+  push:
+    branches:
+    - probe/tests-1220-peer
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [head]
+        k: [fmt, a, b]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+    - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - uses: actions/cache@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          rust/target
+
+          '
+        key: tests1220e-live-${{ github.sha }}
+        restore-keys: 'tests1220e-live-
+
+          tests1220d-
+
+          '
+    - run: pnpm install --frozen-lockfile
+    - uses: astral-sh/setup-uv@v10.3.0
+      with:
+        version: 0.12.2
+    - run: uv python install 3.10 3.13
+    - if: matrix.code == 'fault'
+      run: |
+        sed -i 's/    sha256(&\[&text, &row.paths.sum()\])/    sha256(\&[\&text])/' rust/crates/squeal-daemon/src/inventory/own.rs
+        git diff -- rust; test "$(git diff --numstat -- rust | cut -f1)" = 1
+    - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+    - name: Node pair
+      run: 'dev=$(command -v node)
+
+        if [ "dev-first" = floor-first ]; then a=$FLOOR_NODE b=$dev; else a=$dev b=$FLOOR_NODE; fi
+
+        echo "SQUEAL_NODE=$a" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$b" >> "$GITHUB_ENV"
+
+        '
+    - if: matrix.k == 'fmt'
+      run: cd rust && cargo fmt --all --check
+    - if: matrix.k == 'fmt'
+      run: cd rust && cargo clippy --locked -p squeal-cli --test cli -- -D warnings
+    - if: matrix.k != 'fmt'
+      run: |
+        cd rust; bad=0; n=8; [ "${{ matrix.code }}" = head ] || n=3
+        cargo test --locked -p squeal-cli --test cli --no-run
+        for i in $(seq $n); do cargo test --locked -p squeal-cli --test cli -- --include-ignored --test-threads=2 daemon::foreign_reader || bad=$((bad+1)); done
+        echo "BAD $bad of $n"; test $bad = 0
