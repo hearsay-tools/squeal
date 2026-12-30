@@ -506,13 +506,13 @@ impl Hunt {
 fn case_names() {
     for of in [1, 0] {
         let mut h = Hunt::new(102);
-        let mut db = h.repo.fault_db();
-        let tx = db.transaction().unwrap();
-        let project: String = tx.query_row("SELECT project FROM test_file_keys WHERE path='p1.test.mjs' LIMIT 1", [], |r| r.get(0)).unwrap();
+        let project: String = h.repo.fault_db().query_row("SELECT project FROM test_file_keys WHERE path='p1.test.mjs' LIMIT 1", [], |r| r.get(0)).unwrap();
         let paths: Vec<_> = (0..300).map(|i| format!("fix/.tmp/{i:08x}-6a0c-4d53-9c1e-2f3f5a7d8e90/f")).collect();
         let rows = array![object! {"testFile" => object! {"project" => project.as_str(), "path" => "p1.test.mjs"}, "paths" => paths}];
-        Delta::new(Some(&object! {"observed" => rows}), vec![]).unwrap().merge(&tx).unwrap();
-        tx.commit().unwrap();
+        let delta = Delta::new(Some(&object! {"observed" => rows}), vec![]).unwrap();
+        crate::journal::plant(&h.repo.writer, &h.trees[1].id, delta).unwrap();
+        let planted = h.one("SELECT count(*) FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs' AND key IS NULL", &h.trees[0].id);
+        eprintln!("RESULT names of={of} planted, p1 of tree 0 without a key={planted}");
         h.set(0, 2, 4);
         h.judge(0);
         let proof = h.holds(0);

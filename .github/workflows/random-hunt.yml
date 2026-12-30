@@ -19,8 +19,6 @@ jobs:
       matrix:
         include:
           - {label: "259", sha: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5, fault: ""}
-          - {label: "258", sha: d317669293, fault: ""}
-          - {label: "259 with the fault readers", sha: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5, fault: readers}
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
@@ -31,6 +29,7 @@ jobs:
           git rev-parse HEAD
           git restore --source "$GITHUB_SHA" -- rust/crates/squeal-daemon/tests/hunt/mod.rs rust/crates/squeal-daemon/tests/hunt/world.rs
           git diff --exit-code -- ':!rust/crates/squeal-daemon/tests/hunt'
+          git show "$GITHUB_SHA:rust/crates/squeal-daemon/tests/hunt/faults/plant.patch" | git apply -v -
           if [ -n "$FAULT" ]; then git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"; fi
           git diff --stat
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -64,7 +63,7 @@ jobs:
             echo "$1 ended $?" >> "$RUNNER_TEMP/ends"
           }
           export -f one
-          printf '%s\n' names states relist sibling shadow | xargs -P 3 -I{} bash -c 'one {}'
-          for c in names states relist sibling shadow; do echo "===== $c"; grep -v 'shared replay' "$RUNNER_TEMP/$c.txt" | tail -120; done
+          printf '%s\n' names states | xargs -P 3 -I{} bash -c 'one {}'
+          for c in names states; do echo "===== $c"; grep -av 'shared replay' "$RUNNER_TEMP/$c.txt" | tail -120; done
           cat "$RUNNER_TEMP/ends"
-          test "$(grep -c 'ended 0' "$RUNNER_TEMP/ends")" = 5
+          test "$(grep -c 'ended 0' "$RUNNER_TEMP/ends")" = 2

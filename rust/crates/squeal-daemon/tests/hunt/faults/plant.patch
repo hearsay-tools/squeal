@@ -1,0 +1,34 @@
+diff --git a/rust/crates/squeal-daemon/src/journal/shared.rs b/rust/crates/squeal-daemon/src/journal/shared.rs
+index 118316bd1a..9969a96151 100644
+--- a/rust/crates/squeal-daemon/src/journal/shared.rs
++++ b/rust/crates/squeal-daemon/src/journal/shared.rs
+@@ -272,5 +272,16 @@ pub(super) fn forget_made_up(
+     Ok(true)
+ }
+ 
++/// Review probe: names that another machine's run of an older version stored.
++#[cfg(test)]
++pub(crate) fn plant(writer: &Writer, id: &str, delta: Delta) -> io::Result<()> {
++    let job = Job::journal(id, Priority::Ledger, move |tx, _| {
++        let (_, taken, step) = publish(tx, "", &delta, None)?;
++        Ok(((), Effect::Worktree.and_taken(taken, step)))
++    });
++    super::Request::new(job).wait(writer)?;
++    Ok(())
++}
++
+ #[cfg(test)]
+ mod tests;
+diff --git a/rust/crates/squeal-daemon/src/journal/mod.rs b/rust/crates/squeal-daemon/src/journal/mod.rs
+index 5da02f6570..f9c754109f 100644
+--- a/rust/crates/squeal-daemon/src/journal/mod.rs
++++ b/rust/crates/squeal-daemon/src/journal/mod.rs
+@@ -7,6 +7,8 @@ mod owed;
+ use crate::registration::{CoverageStats, coverage::Mapper};
+ pub(crate) mod queue;
+ mod shared;
++#[cfg(test)]
++pub(crate) use shared::plant;
+ pub use queue::fence;
+ 
+ use crate::{
