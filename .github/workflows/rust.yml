@@ -48,12 +48,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {part: lib, node: top}
           - {part: journal, node: top}
           - {part: hooks, node: top}
           - {part: hooks, node: floor}
+          - {part: busy, node: top}
+          - {part: busy, node: floor}
           - {part: reread, node: top}
-          - {part: hosted, node: top}
-          - {part: hosted, node: floor}
+          - {part: reread, node: floor}
+          - {part: other, node: top}
+          - {part: other, node: floor}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
