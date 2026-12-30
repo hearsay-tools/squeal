@@ -112,7 +112,11 @@ pub(super) fn ask(ctx: &Live<'_>, step: &Step<'_>, edited: &mut bool) -> Result<
     let consumer = format!("{}\n{}", id.session_id, id.agent_id);
     let before = engine.edit(&consumer);
     let now_edited = std::mem::replace(edited, *edited || before.is_some());
-    let busy = engine.last().is_ok_and(|o| o.running || o.pending);
+    let observed = engine.last().ok();
+    let busy = observed.as_ref().is_some_and(|o| o.running || o.pending);
+    let progress = observed
+        .as_ref()
+        .map(|o| (engine.incarnation(), o.edit_seq));
     let p = step.prepare();
     let request = hook_read::Request {
         pin: c,
@@ -126,7 +130,13 @@ pub(super) fn ask(ctx: &Live<'_>, step: &Step<'_>, edited: &mut bool) -> Result<
     };
     let handed = step.entry().handed.then_some(c.generation());
     let asked = ctx.presence().ok().and_then(|presence| {
-        let asked = request.quiet(ctx.scratch, ctx.env, presence, (*edited, busy), handed);
+        let asked = request.quiet(
+            ctx.scratch,
+            ctx.env,
+            presence,
+            (*edited, busy, progress),
+            handed,
+        );
         asked.ok()
     });
     let short = |quiet| Short {

@@ -87,6 +87,9 @@ pub(super) fn park(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<()> {
     if let Some(n) = edits["since"].as_i64() {
         item.insert("editsSince", n);
     }
+    if let Some(written) = edits.get("write") {
+        item.insert("write", written.clone());
+    }
     if let Some(reader) = Slot::Reader.get(tx, key)? {
         item.insert("reader", reader);
     }
@@ -180,7 +183,13 @@ pub(super) fn take_up(
         None => new.map(|engine| object! {"engine"=>engine}),
     };
     Slot::Reader.write(tx, key, reader)?;
-    Slot::Edits.write(tx, key, Some(object! {"since"=>since,"said"=>said}))
+    let mut edits = object! {"since"=>since,"said"=>said};
+    if let Some(written) = back.and_then(|v| v.get("write"))
+        && let Value::Object(ref mut row) = edits
+    {
+        row.insert("write", written.clone());
+    }
+    Slot::Edits.write(tx, key, Some(edits))
 }
 
 pub(super) fn prune(tx: &Transaction<'_>, key: &Key) -> Result<()> {

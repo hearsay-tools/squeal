@@ -25,6 +25,7 @@ slots! {
     Edits => "edits:", Late => "edits-late:", Uncovered => "uncovered-told:",
     RegistrationOwed => "registration-owed:", StopWait => "stop-wait:",
     Leaving => "leaving:", Reader => "reader:", TestCommandDenied => "test-command-denied:",
+    EditProgress => "edit-progress:",
 }
 impl Slot {
     pub(super) fn get(self, tx: &Transaction<'_>, key: &Key) -> Result<Option<Value>> {
@@ -228,7 +229,9 @@ pub fn apply(tx: &Transaction<'_>, patches: &[Patch]) -> Result<bool> {
             handoff::write(tx, pin, p.next.clone(), p.prior.stamp, p.end)?;
         } else if p.next != p.prior.value {
             p.prior.slot.write(tx, &pin.key, p.next.clone())?;
-            edits_changed |= p.prior.slot == Slot::Edits;
+            edits_changed |= p.prior.slot == Slot::Edits
+                && p.next.as_ref().map(|v| &v["since"])
+                    != p.prior.value.as_ref().map(|v| &v["since"]);
         }
     }
     if edits_changed {
@@ -247,6 +250,8 @@ pub enum Change {
     Commit(JsString),
     Holds(Vec<Value>),
     Edits { since: i64, said: bool },
+    EditProgress(Value),
+    MayWrite(i64),
     Late(i64),
     EndLate(i64),
     Uncovered(Vec<JsString>),
@@ -276,7 +281,38 @@ impl Pin {
                 Slot::Holds,
                 if v.is_empty() { Value::Null } else { v.into() },
             ),
-            Change::Edits { since, said } => (Slot::Edits, object! {"since"=>since,"said"=>said}),
+            Change::MayWrite(before) => {
+                let mut value = self
+                    .read(tx, Slot::Edits)?
+                    .stored()
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let Value::Object(ref mut row) = value else {
+                    return Err(Error::InvalidQuery);
+                };
+                if row.get("write").is_none() {
+                    row.insert("write", squeal_json::array![before, Value::Null]);
+                } else if let Some(first) = row.get("write").and_then(|v| v[0].as_i64()) {
+                    row.insert("write", squeal_json::array![first, Value::Null]);
+                }
+                (Slot::Edits, value)
+            }
+            Change::Edits { since, said } => {
+                let prior = self.read(tx, Slot::Edits)?;
+                let mut value = object! {"since"=>since,"said"=>said};
+                // The queued line and its late/caught-up closure are one edit
+                // window. Completion consumes it; a later edit needs a tool.
+                if let Some(old) = prior.stored()
+                    && old["since"].as_i64() == Some(since)
+                    && let Some(before) = old["write"][0].as_i64()
+                    && let Value::Object(ref mut row) = value
+                {
+                    let through = super::evidence::revision(tx, &self.key)?;
+                    row.insert("write", squeal_json::array![before, through]);
+                }
+                (Slot::Edits, value)
+            }
+            Change::EditProgress(v) => (Slot::EditProgress, v),
             Change::Late(n) => (Slot::Late, n.into()),
             Change::EndLate(n) => (Slot::Late, object! {"ended"=>n}),
             Change::Uncovered(v) => (Slot::Uncovered, v.into()),

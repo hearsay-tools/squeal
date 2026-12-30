@@ -1,0 +1,153 @@
+{
+  "name": "stress@ts-ace84ed8f3eb",
+  "files": 500,
+  "worktrees": 6,
+  "load": 100,
+  "ageRounds": 0,
+  "ageLists": "none",
+  "ff": null,
+  "churn": false,
+  "cli": "bin/squeal",
+  "phases": {
+    "startMain": {
+      "ms": 1174.7230060000002,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon spawned for /home/user/results-pair-yD4KXI/leg/wt0\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "runAll": {
+      "ms": 600612.987403,
+      "code": 3,
+      "killed": false,
+      "stdout": "Checkpoint 668478ab-71cf-4df0-bdac-9b2775242187 has no verdict: the deadline passed with 100 test files pending at revision 0; the checkpoint goes on in the daemon\nCheckpoint 668478ab-71cf-4df0-bdac-9b2775242187 started at revision 0: 500 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; not current: 100 of 500 test files (100 running)\nAffected checks: 2800 passed (2400 tests, 400 test files loaded), 0 running, 0 queued; 100 test files without checks yet: 100 running, 0 queued\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nRunning: 100 test files: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts, test/m461.test.ts, test/m462.test.ts, test/m463.test.ts, test/m464.test.ts, test/m465.test.ts, test/m466.test.ts, test/m467.test.ts and 90 more\nOutstanding:\n  a checkpoint in progress: `run --all` requested at revision 0, started 9 min ago: 400 of 500 test files done; `squeal run --all --wait` waits for it\n  100 test files in the vitest tier of 100 test files running since 06:49:19, 96 of them ended: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts and 97 more; no command runs them sooner (a running tier is not interrupted)\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    }
+  },
+  "format": "squeal-pair/1",
+  "profile": "default",
+  "backend": "ts",
+  "errors": [
+    "Error: {\"ms\":600612.987403,\"code\":3,\"killed\":false,\"stdout\":\"Checkpoint 668478ab-71cf-4df0-bdac-9b2775242187 has no verdict: the deadline passed with 100 test files pending at revision 0; the checkpoint goes on in the daemon\\nCheckpoint 668478ab-71cf-4df0-bdac-9b2775242187 started at revision 0: 500 test files to run, 0 already current\\n\\nRevision: 0\\nKnown failures: 0; not current: 100 of 500 test files (100 running)\\nAffected checks: 2800 passed (2400 tests, 400 test files loaded), 0 running, 0 queued; 100 test files without checks yet: 100 running, 0 queued\\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\\nRunning: 100 test files: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts, test/m461.test.ts, test/m462.test.ts, test/m463.test.ts, test/m464.test.ts, test/m465.test.ts, test/m466.test.ts, test/m467.test.ts and 90 more\\nOutstanding:\\n  a checkpoint in progress: `run --all` requested at revision 0, started 9 min ago: 400 of 500 test files done; `squeal run --all --wait` waits for it\\n  100 test files in the vitest tier of 100 test files running since 06:49:19, 96 of them ended: test/m459.test.ts, test/m46.test.ts, test/m460.test.ts and 97 more; no command runs them sooner (a running tier is not interrupted)\\nComplexity: 0 functions over 20; squeal code lists them.\\nCoverage: 0 functions over CRAP 30, 0 untested; 222 files wait for test runs, which squeal run --all makes; 1 file unknown (1 because no test Squeal runs loads them); squeal code lists them.\\nMore: `squeal status --full` adds the worktree and daemon and 1 note\\n\",\"stderr\":\"\"}\n    at checkpoint (file:///home/user/bench/paired-start.mjs:125:39)\n    at async startup (file:///home/user/bench/paired-start.mjs:152:5)\n    at async measure (file:///home/user/bench/paired-cell.mjs:154:5)\n    at async pairedCell (file:///home/user/bench/paired-cell.mjs:230:5)\n    at async file:///home/user/bench/run-cell.mjs:156:3"
+  ],
+  "clone": "79e6ed22864ba3aa",
+  "cases": 6,
+  "functions": 0,
+  "startup": [
+    {
+      "spawn": 5012.689965,
+      "lastPoll": 606618.803941,
+      "ready": 6187.718263,
+      "returned": 6187.733993,
+      "publication": [
+        66058.934905,
+        66263.387482
+      ],
+      "firstResult": [
+        270021.177025,
+        270226.963266
+      ]
+    }
+  ],
+  "pollError": "Error: unable to open database file",
+  "preStop": null,
+  "shutdown": [
+    {
+      "ms": 6919.352393000037,
+      "code": 0,
+      "killed": false,
+      "stdout": "Squeal daemon stopped for /home/user/results-pair-yD4KXI/leg/wt0; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 672.1739449999295,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-yD4KXI/leg/wt1; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 667.8633709999267,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-yD4KXI/leg/wt2; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 683.6679369999329,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-yD4KXI/leg/wt3; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 656.3286770000122,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-yD4KXI/leg/wt4; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    {
+      "ms": 645.7116180000594,
+      "code": 0,
+      "killed": false,
+      "stdout": "No daemon running for /home/user/results-pair-yD4KXI/leg/wt5; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  ],
+  "logs": {
+    "store": {
+      "longWrites": 2,
+      "lockFailures": 0,
+      "longWriteHoldsMs": [
+        512,
+        856
+      ]
+    },
+    "storeProcess": {
+      "written": 337,
+      "failed": 0,
+      "queueWaitMaxMs": 4,
+      "busyMs": 2100,
+      "stops": 1,
+      "failedLines": 0,
+      "relay": {
+        "sent": 337,
+        "direct": 1,
+        "failed": 0
+      }
+    },
+    "hookWriteWait": {
+      "seen": false,
+      "taken": 0,
+      "p95MaxMs": null,
+      "maxMs": null,
+      "longWaitsMs": []
+    }
+  },
+  "closed": true,
+  "integrity": {
+    "store": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "code": {
+      "integrity": [
+        "ok"
+      ],
+      "foreignKeys": 0,
+      "ok": true
+    },
+    "lint": {
+      "disabled": true
+    }
+  },
+  "machine": {
+    "sha256Before": 1699.3333333333333,
+    "sha256After": 1517.6666666666667,
+    "stealPct": 20.626488813859208
+  }
+}
