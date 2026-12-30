@@ -1,0 +1,134 @@
+name: Review load judge 00565ee4
+on:
+  push:
+    branches: [cez/00565ee4-probe-allowances]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e1fe9e56ba8e7c42e994876624ddaa629a858e61
+          persist-credentials: false
+      - name: Damage only temporary copies
+        working-directory: bench/beta-check/load
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -B - <<'PY'
+          import os, json, subprocess, tempfile, copy
+          from pathlib import Path
+          stable = json.loads(Path('recorded/stable.json').read_text())
+          cases = ['process-only','process-edge','three-controls','control','recorded-red','drop-break','no-steps','zero-rows','no-break-news','unsettled','both-unsettled','one-unsettled-of-three','half-json','no-candidate','crash','previous-crash','lost-replica','over-three-below-floor','unpaired-medians']
+          bad = []
+          def step(r, name): return next(s for s in r['steps'] if s['name']==name)
+          for case in cases:
+              root = Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+              a = copy.deepcopy(stable)
+              b = dict(copy.deepcopy(stable), label='candidate')
+              runs = [a,b]
+              if case == 'recorded-red': runs[1] = json.loads(Path('recorded/candidate.json').read_text())
+              if case == 'drop-break': b['steps'].remove(step(b,'break'))
+              if case == 'no-steps': a['steps'] = b['steps'] = []
+              if case == 'zero-rows':
+                  for s in b['steps']: s.update(rows=0, tables={}, log_bytes=0)
+              if case == 'no-break-news': step(b,'break')['told'] = {}
+              if case == 'unsettled': step(b,'edit')['settled'] = False
+              if case == 'both-unsettled':
+                  for r in runs: step(r,'edit')['settled'] = False
+              if case in ('one-unsettled-of-three','lost-replica','unpaired-medians'):
+                  runs += copy.deepcopy(runs) + copy.deepcopy(runs)
+                  if case == 'one-unsettled-of-three': step(b,'edit')['settled'] = False
+                  if case == 'lost-replica': runs.pop()
+                  if case == 'unpaired-medians':
+                      for r,n in zip(runs, [858,4000,2000,4000,2100,4000]): step(r,'edit')['rows']=n
+              if case == 'over-three-below-floor': step(b,'repair').update(rows=600, children=30)
+              if case == 'no-candidate': runs.pop()
+              if case == 'crash': b['error'] = 'crashed'
+              if case == 'three-controls': runs += copy.deepcopy(runs) + copy.deepcopy(runs)
+              if case in ('process-only','process-edge'):
+                  extra = 24 if case=='process-only' else 55
+                  s = step(b,'repair')
+                  s['starts']['child']['extra'] = extra
+                  s['children'] += extra
+              number = 3 if len(runs)>2 else 1
+              for _ in range(number): runs.append(dict(copy.deepcopy(stable),label='previous'))
+              if case=='previous-crash': runs[-1].update(error='crashed',steps=[])
+              counters = {}
+              for i,r in enumerate(runs):
+                  label = r['label']
+                  counters[label] = counters.get(label,0)+1
+                  out = root/f'result-{label}-{counters[label]}'
+                  out.mkdir()
+                  text = json.dumps(r)
+                  if case=='half-json' and i==1: text=text[:len(text)//2]
+                  (out/f'{label}.json').write_text(text)
+              p = subprocess.run(['python3','-B','judge.py',str(root),'--runs',str(number)], capture_output=True,text=True)
+              print('PROBE',case,'exit',p.returncode,(p.stdout or p.stderr).splitlines()[0])
+              ok = 0 if case in ('control','three-controls','process-only') else 1 if case in ('unsettled','one-unsettled-of-three','recorded-red','over-three-below-floor','unpaired-medians','process-edge') else 2
+              if p.returncode != ok: bad.append(case)
+          import dispatch, test_load
+          from unittest.mock import patch
+          for result,word,code in [('failure','GREEN',2),('failure','RED',1),('success','GREEN',0)]:
+              root = Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+              (root/'verdict.md').write_text(f'## Load check: {word}\n')
+              with patch.object(dispatch,'gh',return_value=json.dumps(dict(status='completed',conclusion=result))):
+                  got = dispatch.finish(123,root)[0]
+                  print('PROBE dispatch',result,word,got)
+                  assert got==code
+          sql = "BEGIN; DELETE FROM a WHERE id<=2500; INSERT INTO a SELECT CAST(v AS INT)+4000,k FROM b WHERE CAST(v AS INT)<=2500; COMMIT;"
+          want,got = test_load.Rows().counted([*test_load.FILL,sql])
+          print('PROBE mixed',want[-1],got[-1]['a'])
+          assert want[-1] == got[-1]['a'] == 5000
+          print('Unexpected verdicts:',bad)
+          assert not bad
+          PY
+      - name: Replay the measurements with the final judge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for id in 52761634475 52761628092; do
+            gh run download "$id" -p 'result-*' -D "$RUNNER_TEMP/$id"
+            rc=0
+            python3 -B bench/beta-check/load/judge.py "$RUNNER_TEMP/$id" > "$RUNNER_TEMP/$id.out" || rc=$?
+            echo "REPLAY $id $rc"
+            sed '/^|/,$d' "$RUNNER_TEMP/$id.out"
+            test "$rc" = 1
+          done
+      - name: Process-only cases with no change in rows
+        working-directory: bench/beta-check/load
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -B - <<'PY'
+          import os, json, subprocess, tempfile
+          from pathlib import Path
+          for case in ('three-equal','triple','tenfold','plus-one','only-new','real-edit-starts','real-repair-starts'):
+              root=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+              for i in range(1,4):
+                  for label in ('stable','previous','candidate'):
+                      r=json.loads(Path('recorded/stable.json').read_text())
+                      r['label']=label
+                      step='edit' if case=='real-edit-starts' else 'repair'
+                      s=next(x for x in r['steps'] if x['name']==step)
+                      if label=='candidate':
+                          children=s['starts']['child']
+                          if case in ('triple','tenfold','plus-one'):
+                              for key in children: children[key] = 3 if case=='triple' else 10
+                              if case=='plus-one': children['git status'] += 1
+                          if case=='only-new': children['git diff'] = 54
+                          if case.startswith('real-'):
+                              raw=json.loads((Path(os.environ['RUNNER_TEMP'])/'52761628092/result-candidate-1/candidate.json').read_text())
+                              children=s['starts']['child']=next(x for x in raw['steps'] if x['name']==step)['starts']['child']
+                          s['children']=sum(children.values())
+                      out=root/f'result-{label}-{i}'
+                      out.mkdir()
+                      (out/'r.json').write_text(json.dumps(r))
+              p=subprocess.run(['python3','-B','judge.py',str(root),'--runs','3'],capture_output=True,text=True)
+              print('LIMIT',case,step,'rows',s['rows'],'children',s['children'],'exit',p.returncode,p.stdout.splitlines()[0])
+          PY
