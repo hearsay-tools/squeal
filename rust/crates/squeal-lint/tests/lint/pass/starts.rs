@@ -137,7 +137,7 @@ fn a_whole_relint_asks_for_its_files_once_and_starts_few_lints() {
 }
 
 #[test]
-fn with_a_plugin_no_part_grows() {
+fn with_a_plugin_parts_grow_too() {
     let mut t = Tree::new(100, &[]);
     t.write(
         CONFIG,
@@ -146,8 +146,7 @@ fn with_a_plugin_no_part_grows() {
     let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
     assert_eq!((report.linted, report.failed), (100, None));
     let starts = t.starts();
-    let sizes: Vec<_> = lints(&starts).iter().map(|files| files.len()).collect();
-    assert_eq!(sizes, [16, 16, 16, 16, 16, 16, 4]);
+    assert!(lints(&starts).len() < 7, "{starts:?}");
 }
 
 #[test]

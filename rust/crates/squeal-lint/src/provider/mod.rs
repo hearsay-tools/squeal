@@ -114,11 +114,16 @@ pub trait LintProvider {
         Ok(())
     }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff>;
-    /// The time limit of a lint call, if each starts the tool anew and surely runs
-    /// only its own rules. Code of the project can look up any name, which no key
-    /// holds, so nothing of such a call may outlive its revision (032-1209).
-    fn native(&self) -> Option<std::time::Duration> {
+    /// The time limit of a lint call, for a tool that starts anew for each. A warm
+    /// worker gains nothing from larger parts and gives none.
+    fn starts_anew(&self) -> Option<std::time::Duration> {
         None
+    }
+    /// Its calls surely run only the tool's own rules. Code of the project can look
+    /// up any name, which no key holds, so nothing of such a call may outlive its
+    /// revision (032-1209).
+    fn native(&self) -> bool {
+        false
     }
     fn close(&mut self);
 }

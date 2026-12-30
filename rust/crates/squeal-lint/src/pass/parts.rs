@@ -82,7 +82,7 @@ impl Round<'_> {
             }
             let judged = part.len() <= PART_FILES;
             // Only a first or config keying's files: an edit's wait for no more.
-            let anew = p.native().filter(|_| kind == 1);
+            let anew = p.starts_anew().filter(|_| kind == 1);
             let most = anew.map_or(PART_FILES, |_| pace.take(&queue[kind], self.paths));
             part.extend(
                 queue[kind]
@@ -100,7 +100,7 @@ impl Round<'_> {
                 self.unknown_part(&part, why)?;
             } else {
                 keys.key(self, &part);
-                let still = p.native().map(|_| self.still(&part));
+                let still = p.native().then(|| self.still(&part));
                 let mut files = self.files(&part, keys)?;
                 if let Err(e) = self
                     .prove()
