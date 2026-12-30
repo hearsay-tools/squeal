@@ -27,13 +27,34 @@ impl WorktreeEngine {
     /// A native graph probe runs between reading the producer and confirming
     /// it for a denial. Skipping that probe can miss a late install or image change.
     pub fn can_confirm_refresh(&self) -> bool {
+        self.all_listed(|_, _| false)
+    }
+    /// Whether an edit may withdraw its readers alone. A comparison here says
+    /// nothing of a machine, but an edit here does not change one either. What
+    /// its lane listed last stands for the other tests as it did before the
+    /// edit, and the listing that follows asks the machine again (032-1211).
+    /// Not so for a session that connected after that list, a machine that
+    /// sleeps, or Python there, whose install nobody read since. If the machine
+    /// is gone unnoticed, that listing fails and withholds every file.
+    pub(super) fn can_name_readers(&self) -> bool {
+        let awake = (self.remote()).is_some_and(|r| !r.dormant() && r.why().is_none());
+        self.all_listed(|part, r| {
+            awake
+                && r.native.is_none()
+                && r.is_connected()
+                && self.cache.get(&part).is_some_and(|p| p.is_published())
+        })
+    }
+    /// `lane`: whether a lane to a machine counts as well.
+    fn all_listed(&self, lane: impl Fn(usize, &host::Routed) -> bool) -> bool {
         !self.tentative_inventory()
             && self.hosts.len() == self.config.hosts.len()
             // Every live JS part gets a cache entry at publication, even
             // if none of its walks are reusable. Drift revokes that proof.
             && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
-            && self.hosts.iter().all(|h| match h {
+            && self.hosts.iter().enumerate().all(|(part, h)| match h {
                 Host::Js(_) => h.omitted().is_some(),
+                Host::Routed(r) => h.healthy() && h.omitted().is_some() && lane(part, r),
                 Host::Failed => true,
                 _ => false,
             })

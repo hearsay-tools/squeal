@@ -317,6 +317,8 @@ mod capacity;
 mod hosted;
 #[path = "routing/idle.rs"]
 mod idle;
+#[path = "routing/narrow_edits.rs"]
+mod narrow_edits;
 #[path = "routing/passes.rs"]
 mod passes;
 #[path = "routing/provisional.rs"]
