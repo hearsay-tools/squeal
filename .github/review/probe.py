@@ -368,6 +368,58 @@ def memory(variant, cli):
             ok = t.settle(40); d = t.compare(t.root); say('MEMORY', variant, m, 'settled', ok, 'equal' if not d else 'WRONG ' + brief(d), 'calls', t.lints()[calls:])
     except Exception as e: say('MEMORY', variant, 'ERROR', repr(e))
     finally: t.stop()
+# ---------------------------------------------------------------- round two: a config that is written all the time, and what an agent is told
+def ignored(t):
+    (t.root / 'generated').mkdir(); (t.root / 'generated/base.json').write_text(BASECFG()); (t.root / '.oxlintrc.json').write_text(ROOTCFG().replace('./base.json', './generated/base.json'))
+    t.git('add', '-A'); t.git('commit', '-qm', 'two', ok=False)
+def starts(t): return [json.loads(x)['at'] for x in (t.hold / 'log').read_text().splitlines() if json.loads(x).get('kind') == 'lint']
+def grow(variant, cli, kind):
+    where, every = kind.split('@'); every = float(every); t = Tree(f'{variant}-g-{kind}', cli, slow=500); n = [0]; stop = threading.Event()
+    try:
+        ignored(t); c = t.root / ('generated/base.json' if where == 'ignored' else '.oxlintrc.json'); f = t.root / 'src/f01.js'; t.start()
+        if not t.settle(60): say('GROW', variant, kind, 'NOT-SETTLED at the start'); return
+        def writer():
+            while not stop.is_set(): c.write_bytes(c.read_bytes()); n[0] += 1; stop.wait(every)
+        time.sleep(2); w = threading.Thread(target=writer); w.start(); time.sleep(.5); a = time.time(); f.write_text(src('grown')); first = None
+        while time.time() - a < 60:
+            if first is None and any(rows.get('src/f01.js', [None, None])[1] == blob(f) and rows['src/f01.js'][0] == 'fail' for rows in t.states().values()): first = round(time.time() - a, 1)
+            time.sleep(.2)
+        during = [round(x / 1000 - a, 1) for x in starts(t) if x / 1000 > a]; one = [r['src/f01.js'][0:1] + r['src/f01.js'][3:4] for r in t.states().values() if 'src/f01.js' in r]
+        stop.set(); w.join(); b = time.time(); ok = t.settle(75, .5); took = round(time.time() - b, 1); d = t.compare(t.root); time.sleep(3); rest = len(starts(t)); time.sleep(40)
+        say('GROW', variant, kind, 'writes', n[0], 'first answer for the edit after', first, 'state at 60 s', one, 'calls started at', during, '| after the last write', 'settled' if ok else 'NOT-SETTLED', took, 's', 'equal' if not d else brief(d), 'calls in 40 s of rest', len(starts(t)) - rest)
+        for i in range(2):  # the pauses begin at one second again: one write in one call, twice
+            for x in ('started', 'go', 'ran', 'end'): (t.hold / x).unlink(missing_ok=True)
+            (t.hold / 'arm').write_text(''); f.write_text(src(f'one {i}')); wait(t.hold / 'started'); time.sleep(.2); c.write_bytes(c.read_bytes()); (t.hold / 'go').write_text(''); wait(t.hold / 'ran'); (t.hold / 'end').write_text(''); b = time.time(); ok = t.settle(60, .5); d = t.compare(t.root)
+            say('GROW1', variant, kind, i, 'one write in a call:', 'settled' if ok else 'NOT-SETTLED', round(time.time() - b, 1), 's', 'equal' if not d else brief(d)); time.sleep(3)
+    except Exception as e: say('GROW', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally: stop.set(); t.stop()
+NEWS = """export default { meta: { name: 'local' }, rules: { d: { create: (c) => ({ Program(node) { if (c.sourceCode.text.includes('BAD')) c.report({ node, message: 'the bad ' + c.sourceCode.text.split('\\n')[0] }); } }) } } };
+"""
+def news(variant, cli, kind):
+    fine = {f'src/f{i:02}.js': f'export const a = {i};\n' for i in range(6)}
+    t = Tree(f'{variant}-n-{kind}', cli, plugin=NEWS, more={**fine, 'src/sub/x.js': 'export const x = 1;\n', 'src/sub/y5.js': 'export const y = 1;\n'}); f = t.root / 'src/f01.js'
+    def hook(name, event, **extra):
+        p = sp.run([*cli, 'hook', 'claude-code', name], cwd=t.root, env={**t.env, 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(t.root)}, input=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555', transcript_path='/dev/null', cwd=str(t.root), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=30)
+        return p.stdout.strip() + (' ERR ' + p.stderr.strip()[:200] if p.stderr.strip() else '')
+    def tell(what, o):
+        if o: say('TOLD', variant, kind, what, o[:900].replace('\n', ' / '))
+    try:
+        ignored(t); c = t.root / ('generated/base.json' if kind == 'ignored' else '.oxlintrc.json'); t.start(); say('NEWS', variant, kind, 'start', t.settle(60), 'equal' if not t.compare(t.root) else 'differs')
+        tell('session-start', hook('session-start', 'SessionStart', source='startup')); tell('prompt', hook('user-prompt-submit', 'UserPromptSubmit', prompt='go'))
+        for _ in range(4): tell('before', hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Read'}])); time.sleep(.3)
+        for i, text in enumerate(['export const a = 1; // BAD one\n', 'export const a = 2;\n', 'export const a = 3; // BAD two\n']):
+            time.sleep(1.5); last = (t.query('select max(id) from transitions') or [[0]])[0][0] or 0
+            for x in ('started', 'go', 'ran', 'end'): (t.hold / x).unlink(missing_ok=True)
+            hook('pre-tool-use', 'PreToolUse', tool_name='Edit', tool_input={'file_path': str(f)}); (t.hold / 'arm').write_text(''); f.write_text(text); a = now(); wait(t.hold / 'started'); time.sleep(.2)
+            if kind != 'none': c.write_bytes(c.read_bytes())
+            time.sleep(.2); (t.hold / 'go').write_text(''); wait(t.hold / 'ran'); (t.hold / 'end').write_text(''); end = now() + 12
+            while now() < end: tell(f'{i} batch {now() - a:.1f} s', hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])); time.sleep(.3)
+            tell(f'{i} stop', hook('stop', 'Stop', stop_hook_active=False))
+            say('NEWS', variant, kind, i, 'now', 'fail' if 'BAD' in text else 'pass', 'settled', t.settle(40, .5), 'equal' if not t.compare(t.root) else 'differs', 'transitions', t.query('select c.path, t.kind from transitions t join checks c on c.id=t.check_id where t.id>?', last), 'meta', [(k.split(':')[0], v[:200]) for k, v in t.query("select key, value from meta where key like 'lint-keying%' or key like 'lint-failure%'")])
+    except Exception as e: say('NEWS', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally:
+        for x in ('go', 'end'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -375,6 +427,7 @@ if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.env
 if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
 if mode == 'taken': todo = [lambda v=v, c=c, k=k, n=n: taken(v, c, k, n) for k, n in (('hang7', 6), ('hang14', 5), ('throw', 8), ('exit', 8), ('hangkill', 8), ('killflash', 25), ('busyflash', 40)) for v, c in variants]
 if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int, os.environ['SEEDS'].split(',')) for v, c in variants]
+if mode == 'two': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((grow, 'ignored@0.1'), (grow, 'ignored@3'), (grow, 'tracked@3'), (news, 'none'), (news, 'ignored'), (news, 'tracked')) for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
