@@ -159,8 +159,12 @@ impl Launch {
         self.there.is_some()
     }
 
-    /// The run overlapped another that says it wrote `scratch`.
+    /// The run overlapped another that says it wrote `scratch`. What that one
+    /// wrote on another machine's disk takes nothing from this one (032-1220).
     pub fn share(&mut self, scratch: &Scratch) {
+        if scratch.there {
+            return;
+        }
         let own = scratch.files.values().flatten();
         let names = own.filter(|(_, own)| !own.missed);
         self.shared.extend(names.map(|(p, _)| fold(Path::new(p))));

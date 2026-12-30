@@ -544,6 +544,113 @@ fn a_verified_rewrite_needs_a_local_ignored_unclaimed_directory() {
     assert!(check(&launch).is_empty());
 }
 
+/// 032-1220. Of a run on another machine only a random part says who made a name.
+#[test]
+fn only_a_name_that_a_guest_run_made_up_is_its_own() {
+    let t = Tree::new(
+        "guest-random",
+        ".tmp/\n",
+        &["a", "b", "src/f", "fix/.tmp/kept", "fix/x"],
+    );
+    let guest = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    let of = |file: &str, paths: &[&str], rewritten: &[&str], random: &[&str]| {
+        let row = row(file, paths, &["src/.tmp", "fix/.tmp"], rewritten);
+        let mut fields = row.as_object().unwrap().clone();
+        let random = random.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
+        fields.insert("temporary", random);
+        Value::Object(fields)
+    };
+    let dir = "src/.tmp/s-1f2e3d4c";
+    let names = ["src/.tmp/s-1f2e3d4c/none", "src/.tmp/fixed/none"];
+    let a = of(
+        "a",
+        &names,
+        &["src/.tmp/s-1f2e3d4c/out", "src/.tmp/out"],
+        &[dir],
+    );
+    let own = t.scratch(&guest, std::slice::from_ref(&a));
+    let own = &own.files[&TestFileRef::new("", "a")];
+    let mut inputs: Vec<_> = own
+        .iter()
+        .map(|(p, o)| (&**p, o.input.as_deref()))
+        .collect();
+    inputs.sort();
+    // What nothing has above the random part stays an input.
+    let above = Some("src/.tmp");
+    assert_eq!(
+        inputs,
+        [
+            ("src/.tmp/s-1f2e3d4c/none", above),
+            ("src/.tmp/s-1f2e3d4c/out", above)
+        ]
+    );
+    assert!(own.values().all(|o| !o.may_stay && !o.missed && !o.asked));
+
+    // The same names without the word of the recorder: another process or an
+    // earlier run made them.
+    assert!(
+        t.own(&guest, &[of("a", &names, &[names[0]], &[])])
+            .is_empty()
+    );
+    // Another file looked for one of them: that one is an input of both.
+    let b = of("b", &names[..1], &[], &[]);
+    let own = t.own(&guest, &[a.clone(), b]);
+    assert_eq!(own, ["a src/.tmp/s-1f2e3d4c/out"]);
+    assert!(
+        t.own(
+            &guest,
+            &[a, of("b", &names, &["src/.tmp/s-1f2e3d4c/out"], &[dir])]
+        )
+        .is_empty()
+    );
+    // Git does not ignore it.
+    let seen = of("a", &["src/s-1f2e3d4c/none"], &[], &["src/s-1f2e3d4c"]);
+    assert!(t.own(&guest, &[seen]).is_empty());
+}
+
+/// What it wrote is on the other machine's disk. A run here that makes the same
+/// folder beside it keeps the folder as its own.
+#[test]
+fn a_guests_own_name_takes_none_from_a_run_here() {
+    let t = Tree::new("guest-beside", ".tmp/\n", &["a", "b", "src/f"]);
+    let mut here = t.launch();
+    let mut there = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    let made_up = |file: &str, dir: &str| {
+        let name = format!("{dir}/none");
+        let row = row(file, &[&name], &["src/.tmp"], &[]);
+        let mut fields = row.as_object().unwrap().clone();
+        fields.insert("temporary", array![dir]);
+        Value::Object(fields)
+    };
+    let guest = t.scratch(&there, &[made_up("a", "src/.tmp/s-1f2e3d4c")]);
+    assert_eq!(guest.files.len(), 1);
+    here.share(&guest);
+    let b = row("b", &[], &["src/.tmp"], &["src/.tmp", "src/.tmp/out"]);
+    assert_eq!(t.own(&here, &[b]), ["b src/.tmp", "b src/.tmp/out"]);
+    // Nor from another run there, which made up its own.
+    there.share(&guest);
+    let own = t.own(&there, &[made_up("b", "src/.tmp/s-5a6b7c8d")]);
+    assert_eq!(own, ["b src/.tmp/s-5a6b7c8d/none"]);
+}
+
+/// A file of the repository in such a folder is an input, whatever its name.
+#[test]
+fn a_tracked_file_in_an_ignored_folder_is_no_guests_own() {
+    let mut t = Tree::new("guest-tracked", ".tmp/\n", &["a"]);
+    let name = ".tmp/s-1f2e3d4c/data";
+    put(&t.root(), name);
+    git(&t.root(), &["add", "-f", name]);
+    t.pass(400).unwrap();
+    let guest = t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    let row = row("a", &[name, ".tmp/s-1f2e3d4c/other"], &[".tmp"], &[]);
+    let mut fields = row.as_object().unwrap().clone();
+    fields.insert("temporary", array![".tmp/s-1f2e3d4c"]);
+    assert_eq!(
+        t.own(&guest, &[Value::Object(fields)]),
+        ["a .tmp/s-1f2e3d4c/other"]
+    );
+}
+
 #[test]
 fn a_verified_output_may_stay_only_as_an_ignored_regular_file() {
     let t = Tree::new(
