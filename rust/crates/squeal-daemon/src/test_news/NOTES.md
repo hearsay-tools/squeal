@@ -148,11 +148,21 @@ only read once more. So a missed touch is the one danger. Each case:
   all. The default is `Unknown`. `Shared` is one of these with what the job took
   from other worktrees: their files are touched, or their images end. The touch is noted under the observer's lock
   together with the new epoch, so no reader has the commit without the touch.
+- *A first part of a listing* (032-560) names the files that it lists, also those
+  that only got its revision, and leaves every other row alone. After a
+  withdrawal of all it looks at every file and names none: `Verified`. Before,
+  it always said `Verified`. In a project whose listing takes long enough for a
+  first part, each save then ended the image and the decode that ran, so each
+  save read all checks again (032-1235). So a file's revision is the newer one of
+  its own row and of the last whole list. That is safe because each revision is
+  the one before plus one, and the end of a worktree ends its image.
 - *A write of another process* moves `data_version`. The next sample starts a
   new chain with no image. A reader samples before and after it opens its
   snapshot, so it never pairs a snapshot with an epoch of another commit.
 - *A rollback, a failed COMMIT, an unclear completion, an idle shrink* start a
   new chain. Nothing is decided about what they did.
+  The idle shrink comes 30 s after the last commit, not 1 s, while there is an
+  image or a decode that will be one.
 - *A read that a commit overtakes* is kept for its own commit M. Touches are
   noted also while no image exists, so those after M are all there. It is not
   kept if its worktree was ended after M or a newer image exists. A reader
@@ -203,13 +213,28 @@ read. A read without an engine has no mark and keeps the row in its digest. So
 do a start and a Stop: a start compares its digest with that of its record.
 The latest 50 results of a failing check, also those of peers, stay in all.
 
-**Memory.** Images together hold at most 262,144 checks, the limit of one
-worktree. The one read last always stays. The oldest read goes first. An image
-that no hook read for 300 s goes with the next commit, and all go with the idle
-shrink, 30 s after the last commit. More than 32,768 touched files or 64
-revisions end an image. One image of 47,000 checks takes at most 67 MB: the
-growth of the daemon at the first hook of each of two worktrees. The bound is
-then about 370 MB, as it was for one worktree of that size.
+**Memory.** Images together hold at most 100,000 checks, two worktrees of
+46,000. A larger worktree has its image alone. The oldest read goes first.
+Before a whole read its checks are counted (`records::count`), and
+`Images::room` lets go of what cannot stay beside its image, so a decode does
+not come on top of all that may be kept. A decode in the background, ahead of
+the next Stop, runs only where it takes no room from an image that a hook used
+in the last 60 s (`Images::admit`, by the counted checks). When it ends,
+another's Stop may have kept its image. Then the decode is thrown away
+(`Images::keep_ahead`), and this worktree has no other ahead of its Stop for 60
+s. Without these rules the tool calls of five agents that only read decoded all
+checks each time, 0.5 s of work per call. A worktree without an image so pays at
+its Stop: one whole read, and the image used least recently goes. A tool hook
+that has nothing to tell counts as a use. Until 032-1245 the limit was the
+262,144 checks that one worktree may have. Five agents at work in 46,000 checks
+each then held 350 MB more than without images. An image that no hook used for
+60 s goes with the next commit of any job, also of one that changed nothing.
+With the last image goes all else that was read. The trust in the rows stays.
+All go with the idle shrink too, 30 s after the last job. That alone is not
+enough: the daemon's own small jobs can come more often. Before, the limit was
+300 s, and only a commit that named files looked at it. More than 32,768 touched
+files or 64 revisions end an image. One image of 46,000 checks takes 70 to 85
+MB.
 
 **What still costs a tool hook its news (032-571).** Measured beside another
 worktree that edits each 0.7 s, 47,000 checks:

@@ -93,6 +93,10 @@ impl LintProvider for OxlintProvider {
             return Ok(self.report(&ready, BTreeMap::new(), BTreeMap::new()));
         }
         let paths: Vec<_> = files.iter().map(|f| f.path.clone()).collect();
+        // The bytes are compared below, after the call. A text that was there
+        // only while the tool ran shows in the stamp alone (032-1225).
+        let stamp = |p: &String| source::stamp(&self.options.root, p);
+        let stamps: Vec<_> = paths.iter().map(stamp).collect();
         let run = self.run(
             &ready.install,
             &ready.configs,
@@ -101,6 +105,8 @@ impl LintProvider for OxlintProvider {
             &paths,
         )?;
         let mut results = run.results(files);
+        // Of this run alone: `debug_files` below runs no rule.
+        self.asked = run.asked;
         if run.unknown.is_none()
             && let Some(count) = run
                 .report
@@ -125,7 +131,10 @@ impl LintProvider for OxlintProvider {
                 }
             }
         }
-        for f in files {
+        for (f, before) in files.iter().zip(stamps) {
+            if source::stamp(&self.options.root, &f.path) != before {
+                results.insert(f.path.clone(), LintFileResult::Moved);
+            }
             let expected = f
                 .blob
                 .clone()
@@ -149,6 +158,9 @@ impl LintProvider for OxlintProvider {
     }
     fn trial(&mut self, on: bool) {
         self.trial = on;
+    }
+    fn asked(&self) -> std::collections::HashSet<String> {
+        self.asked.clone()
     }
     fn close(&mut self) {
         self.ready = None;

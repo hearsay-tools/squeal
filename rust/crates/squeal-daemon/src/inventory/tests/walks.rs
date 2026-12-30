@@ -231,6 +231,81 @@ fn replay_repairs_peer_rows_even_with_the_same_key_and_timestamp() {
     assert_eq!(tx.total_changes(), changes);
 }
 
+/// One that waits for its key or for a result it does not leave: what settles
+/// it looks for the row's own revision.
+#[test]
+fn the_next_listing_leaves_a_row_that_waits_for_nothing_and_no_other() {
+    let own = "SELECT revision FROM test_file_keys";
+    for (key, pending, revision) in [
+        (Some("same"), None, 42),
+        (Some("same"), Some("queued"), 43),
+        (None, Some("queued"), 43),
+        (None, None, 43),
+    ] {
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        let mut inv = view("a", "same", "dep");
+        let file = inv.files.get_mut(&file()).unwrap();
+        (file.key, file.pending) = (key.map(Into::into), pending);
+        inv.replace(&tx).unwrap();
+        assert_eq!(count(&tx, own), 42);
+        inv.revision = 43;
+        inv.replace(&tx).unwrap();
+        assert_eq!(count(&tx, own), revision, "{key:?} {pending:?}");
+        let listed = "SELECT CAST(value AS INTEGER) FROM meta WHERE key='dev.ledger.a.listed'";
+        assert_eq!(count(&tx, listed), 43);
+    }
+}
+
+/// A save elsewhere listed the queued file again, with the same key. Then the
+/// result came from another worktree: `status --wait` waited until it gave up.
+#[test]
+fn a_result_ends_a_queue_that_a_later_listing_found_unchanged() {
+    use squeal_engine::outcomes::{Check, Known, Outcome, Provenance, State};
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    let run = "INSERT INTO runs VALUES ('run','b',1,'[]',NULL,'logs',1,2,'completed')";
+    tx.execute(run, []).unwrap();
+    let known = Known {
+        key: Some("same".into()),
+        run: Provenance {
+            worktree: "b".into(),
+            run_id: "run".into(),
+            revision: 1,
+            commit: None,
+            dirty: false,
+        },
+        recorded_at: 2,
+        remote: None,
+        states: vec![State {
+            check: Check::File,
+            outcome: Outcome::Pass,
+            duration_ms: None,
+            location: None,
+            summary: None,
+            fingerprint: None,
+        }],
+    };
+    let hits = HashMap::from([(file(), known)]);
+    let mut inv = view("a", "same", "dep");
+    inv.files.get_mut(&file()).unwrap().pending = Some("queued");
+    let queued = "SELECT count(*) FROM test_file_keys WHERE key='same' AND pending='queued'";
+    // First the result is new here, then this worktree has it already.
+    for (listed, taken) in [(43, true), (44, false)] {
+        inv.revision = listed - 1;
+        inv.replace(&tx).unwrap();
+        inv.revision = listed;
+        inv.replace(&tx).unwrap();
+        assert_eq!(count(&tx, queued), 1);
+        let payable = [file()].into();
+        let (kept, _) =
+            crate::results::dormant::adopt_inventory(&tx, "a", &hits, listed, 101, false, &payable)
+                .unwrap();
+        assert_eq!(kept.is_empty(), taken);
+        assert_eq!(count(&tx, queued), 0, "taken: {taken}");
+    }
+}
+
 #[test]
 fn new_graphs_use_level_three_without_changing_the_walk_hash() {
     use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec};

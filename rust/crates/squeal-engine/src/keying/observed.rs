@@ -6,7 +6,10 @@ use crate::{
     revision::Ledger,
 };
 use squeal_json::Value;
-use squeal_keys::js::{compare_utf16, sort_utf16};
+use squeal_keys::{
+    files::{GIT_ENTRY_PATH, GIT_HEAD_PATH},
+    js::{compare_utf16, sort_utf16},
+};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::Closure;
 use std::{
@@ -220,12 +223,18 @@ impl Keying {
             for p in strings(&row["forgotten"], "paths")? {
                 reads.forgotten.insert(ledger.intern(p.as_bytes())?);
             }
-            reads.directories.add(
-                ledger,
-                &strings(row, "directories")?,
-                &strings(row, "recursive")?,
-                |_| {},
-            )?;
+            // No list has the names in `.git`. Who asks for them looks into it.
+            let within = |dir: &String| dir != GIT_ENTRY_PATH;
+            let mut directories = strings(row, "directories")?;
+            if !directories.iter().all(within) {
+                directories.retain(within);
+                reads.paths.insert(ledger.intern(GIT_HEAD_PATH.as_bytes())?);
+            }
+            let mut recursive = strings(row, "recursive")?;
+            recursive.retain(within);
+            reads
+                .directories
+                .add(ledger, &directories, &recursive, |_| {})?;
         }
         Ok(())
     }
@@ -352,6 +361,10 @@ pub(crate) struct Growth {
     pub shared: bool,
     /// Reads of these test files, each an input of that file's key alone.
     pub files: Vec<Id>,
+    /// The new plain names among them, that no run loaded as a module.
+    pub names: super::News,
+    /// There is something else than such names.
+    pub other: bool,
 }
 impl Growth {
     pub fn any(&self) -> bool {
@@ -397,19 +410,24 @@ impl Keying {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
             held.follow(ledger, file.1, &reads);
+            let names: Vec<_> = reads.paths.difference(&held.paths).copied().collect();
             if local {
-                self.news.extend(reads.paths.difference(&held.paths));
+                self.news.extend(&names);
             }
-            let mut grew = grow(&mut held.paths, reads.paths);
-            grew |= grow(&mut held.unnamed, reads.unnamed);
+            held.paths.extend(&names);
+            let mut grew = grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
             let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();
             grew |= !new.is_empty() && led(ledger, &new);
             held.outside.extend(new);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
-            if grew && local {
-                growth.files.push(file);
+            if local && (grew || !names.is_empty()) {
+                growth.files.push(file.clone());
+            }
+            growth.other |= grew && local;
+            if local && !names.is_empty() {
+                growth.names.push((file, names));
             }
         }
         for (id, module) in incoming.observed.globs {

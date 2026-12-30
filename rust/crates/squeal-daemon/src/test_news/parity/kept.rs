@@ -284,3 +284,134 @@ fn other_engine_evidence_ends_the_finished_read() {
     contact();
     assert_eq!(built(&s, &pin).0, 1);
 }
+
+/// Five agents at work, and room for two images: the hooks of a third neither
+/// decode for its next Stop nor end what the others use (032-1245).
+#[cfg(feature = "daemon-allocator")]
+#[test]
+fn a_decode_beside_the_hooks_leaves_the_others_their_room() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let job = Job::journal("w", Priority::Edit, |_, _| Ok(((), Effect::Verified)));
+    let done = (writers.writer(Main).submit(job).unwrap()).wait_until(deadline());
+    assert!(matches!(done, Completion::Committed(())), "{done:?}");
+    writer::snapshot(&s, Main, |tx| {
+        let epoch = writer::epoch(tx).unwrap();
+        let images = &epoch.images;
+        let has = |wt| images.seed(wt, epoch.commit).is_some();
+        let most = cache::Base::sized(tx, &pin, crate::test_news::images::TOGETHER)?;
+        images.keep("peer", epoch.commit, &most.into());
+        assert!(cache::cold(tx, &pin), "nothing is counted yet");
+        cache::decode(tx, pin.key())?;
+        assert!(!has("w") && has("peer"));
+        assert!(!cache::cold(tx, &pin), "at each tool call");
+        // Its Stop needs all results, so there the other image goes.
+        read(tx, &pin, 1, None)?;
+        assert!(has("w") && !has("peer"));
+        // A tool call with nothing to tell keeps it for the next Stop.
+        images.older();
+        assert!(!cache::cold(tx, &pin));
+        assert!(!images.age() && images.warm());
+        images.older();
+        assert!(images.age() && !images.warm());
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The first decode of a worktree was taken for as large as the largest one
+/// here, and put out the image of a smaller one in use (032-1245).
+#[cfg(feature = "daemon-allocator")]
+#[test]
+fn a_decode_beside_the_hooks_counts_first_what_it_will_read() {
+    const PEER: usize = 46_000;
+    let (_tmp, s, writers, db, pin, _) = fixture();
+    // `w` has 54,000 checks, and its consumer was told of one that is gone.
+    db.execute_batch(
+        "BEGIN;
+        WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<=54000)
+        INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+            SELECT i,'test','p','x.js','case '||i,0,1 FROM n;
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+            SELECT 'w',id,'pass','stale' FROM checks WHERE id BETWEEN 2 AND 54000;
+        INSERT INTO consumer_views VALUES ('w','a','main',54001,'pass',NULL,1);
+        COMMIT",
+    )
+    .unwrap();
+    // A save of `w`, then two tool calls: the whole reads that they cost.
+    // `ends`: the save ends all images, and the peer's Stop is over before the
+    // decode that the first tool call began.
+    let save = |ends: bool| {
+        write(
+            &writers,
+            "w",
+            "UPDATE known_states SET validity='stale' WHERE check_id=1",
+            || Effect::Files {
+                dirty: vec![TestFileRef::new("p", "x.js")],
+                inventory: None,
+            },
+        );
+        writer::snapshot(&s, Main, |tx| {
+            let epoch = writer::epoch(tx).unwrap();
+            let (images, commit) = (epoch.images.clone(), epoch.commit);
+            let peer = Arc::new(cache::Base::sized(tx, &pin, PEER)?);
+            if ends {
+                for wt in ["w", "peer"] {
+                    images.end(&wt.into(), commit);
+                }
+                let images = images.clone();
+                let stop = move || images.keep("peer", commit, &peer);
+                cache::DECODING.set(Some(Box::new(stop)));
+            } else if images.seed("peer", commit).is_none() {
+                images.keep("peer", commit, &peer);
+            }
+            cache::FETCHED.take();
+            for _ in 0..2 {
+                if cache::cold(tx, &pin) {
+                    cache::decode(tx, pin.key())?;
+                }
+                assert!(images.seed("peer", commit).is_some(), "it was in use");
+            }
+            cache::DECODING.take();
+            Ok((cache::FETCHED.take(), images.seed("w", commit).is_some()))
+        })
+        .unwrap()
+    };
+    // One check too many for both: it is not even begun.
+    let saves: Vec<_> = (0..20).map(|_| save(false)).collect();
+    assert_eq!(saves, [(0, false); 20]);
+    // Begun beside no other, and thrown away at its end: once in a minute.
+    let saves: Vec<_> = (0..20).map(|_| save(true).0).collect();
+    assert_eq!(saves.iter().sum::<usize>(), 1, "{saves:?}");
+    let older = || {
+        writer::snapshot(&s, Main, |tx| {
+            writer::epoch(tx).unwrap().images.older();
+            Ok(())
+        })
+        .unwrap();
+    };
+    older();
+    assert_eq!(save(true).0, 1);
+    // Without the row that is gone both have room.
+    db.execute_batch("DELETE FROM consumer_views WHERE check_id=54001")
+        .unwrap();
+    assert_eq!(save(false), (1, true));
+    assert_eq!(save(false), (0, true));
+}
+
+/// A Stop always reads, but it puts out no more than it has to.
+#[test]
+fn the_first_read_of_a_small_worktree_leaves_a_large_one_its_image() {
+    let (_tmp, s, _writers, _db, pin, _) = fixture();
+    writer::snapshot(&s, Main, |tx| {
+        let epoch = writer::epoch(tx).unwrap();
+        let most = crate::test_news::images::TOGETHER - 1;
+        let large = cache::Base::sized(tx, &pin, most)?;
+        epoch.images.keep("peer", epoch.commit, &large.into());
+        read(tx, &pin, 1, None)?;
+        for wt in ["w", "peer"] {
+            assert!(epoch.images.seed(wt, epoch.commit).is_some(), "{wt}");
+        }
+        Ok(())
+    })
+    .unwrap();
+}

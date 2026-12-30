@@ -88,6 +88,11 @@ impl WorktreeEngine {
         Some(&self.inventory.index.as_ref()?.unmatched)
     }
 
+    /// What the repository said when the keys were made, if one of them has it.
+    pub fn keyed_git(&self) -> Option<crate::keying::KeyedGit> {
+        self.inventory.index.as_ref()?.keyed_git()
+    }
+
     /// What the runners said for the user since the last call.
     pub fn take_remarks(&mut self) -> Vec<String> {
         std::mem::take(&mut self.remarks)

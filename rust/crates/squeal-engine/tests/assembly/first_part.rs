@@ -36,7 +36,7 @@ impl Log {
                     let files = r.files.iter().map(|f| f.file.path.clone());
                     self.runs.push(files.collect());
                 }
-                Write::Revision(_) => (),
+                Write::Revision(_) | Write::Kept(..) => (),
             }
             e.ack(token).unwrap();
         }

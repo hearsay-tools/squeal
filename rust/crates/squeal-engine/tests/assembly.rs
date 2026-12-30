@@ -305,6 +305,8 @@ mod folder_packages;
 mod gathered;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
+#[path = "assembly/git_look.rs"]
+mod git_look;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]
@@ -382,6 +384,8 @@ mod moving_folder;
 mod nested_repository;
 #[path = "assembly/nice.rs"]
 mod nice;
+#[path = "assembly/nowhere.rs"]
+mod nowhere;
 #[path = "assembly/open_modules.rs"]
 mod open_modules;
 #[path = "assembly/overtaken.rs"]
@@ -394,6 +398,8 @@ mod own_folders;
 mod own_names;
 #[path = "assembly/own_tests.rs"]
 mod own_tests;
+#[path = "assembly/pending_writes.rs"]
+mod pending_writes;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/project_node.rs"]

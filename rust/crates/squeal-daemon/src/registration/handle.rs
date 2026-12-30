@@ -9,7 +9,7 @@ use crate::bell::Bell;
 pub(super) use observation::Counters;
 pub use observation::Observation;
 use projection::Projected;
-use squeal_engine::assembly::Status;
+use squeal_engine::{assembly::Status, keying::KeyedGit};
 use squeal_store::repos::TestFileRef;
 use std::{
     path::Path,
@@ -137,6 +137,8 @@ struct Shared {
     /// A command asked for a status before there was one.
     asked: AtomicBool,
     last: Mutex<Option<Observation>>,
+    /// `WorktreeEngine::keyed_git`.
+    keyed_git: Mutex<Option<KeyedGit>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
     /// The system refuses a watch (032-916): a hook has to ask for a look.
@@ -206,6 +208,7 @@ impl Handle {
             stopped: Default::default(),
             asked: Default::default(),
             last: Default::default(),
+            keyed_git: Default::default(),
             compared: Default::default(),
             after_rest: Default::default(),
             late: Default::default(),
@@ -367,6 +370,14 @@ impl Handle {
         };
         let known = published.head.lock().unwrap().clone();
         if !moved(&known) {
+            // Another branch at the same commit changes no file, but some keys
+            // (032-1021), and so does `git config`. Their results come with a
+            // later hook.
+            let keyed = self.0.shared.keyed_git.lock().unwrap().clone();
+            let root = &self.0.settings.root;
+            if keyed.is_some_and(|keyed| !keyed.stands(root)) {
+                let _ = self.ask(Command::Refresh(false), deadline, false);
+            }
             return;
         }
         // 032-742: a switch changes files, so its report comes after a new

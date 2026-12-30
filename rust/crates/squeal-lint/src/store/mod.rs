@@ -9,7 +9,7 @@ mod views;
 use crate::core::LintCheckId;
 pub(crate) use backend::read;
 pub use backend::{LintBackend, LintQuery};
-pub use batch::LintBatch;
+pub use batch::{LintBatch, LintNeeds};
 pub use results::*;
 use rusqlite::{Connection, Error, OptionalExtension, Result, Transaction, TransactionBehavior};
 use std::{

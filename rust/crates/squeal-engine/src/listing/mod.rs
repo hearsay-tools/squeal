@@ -12,7 +12,7 @@ mod subscription;
 mod top;
 mod trees;
 mod views;
-pub(crate) use scratch::{Launch, Own, Scratch, Unmoved, gone};
+pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;
 pub use top::Stamp;
 
@@ -240,6 +240,13 @@ impl Listing {
             self.registration = Arc::new(());
             self.extras = next;
         }
+    }
+
+    /// More exact inputs, which are nowhere on disk. The ledger and the watch
+    /// know them already, so they need neither a full look nor a new watch.
+    /// Only once `set_extras` was called, and while no pass is under way.
+    pub(crate) fn expect(&mut self, names: &[PathId]) {
+        self.extras.get_or_insert_default().extend(names);
     }
 
     /// Process one drain before the next. `now` is the watch clock; `created_at`

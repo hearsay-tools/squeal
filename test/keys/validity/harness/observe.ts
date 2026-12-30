@@ -18,8 +18,8 @@ import { scratchStore, writeTree } from "./shared.js";
  * directory the script printed stands as `<temporary N>`, so a random name
  * is the same at both trees. What a process the file started loaded
  * (`direct`, 016 D4, row 016-22) orders an edit's work and keys nothing, so
- * it is wording. So are `verifiedScratch`, `temporary`, `unlisted`, `gitKind`, `absent` and
- * `outside` (032-784, 032-787, 032-880, 032-886): the engine reads them only
+ * it is wording. So are `verifiedScratch`, `temporary`, `unlisted`, `gitKind`, `gitLook`, `absent` and
+ * `outside` (032-784, 032-787, 032-880, 032-886, 032-1021): the engine reads them only
  * when it judges a run that just ended, and no stored row is read by them.
  */
 export function observe(input: ObserveInput, scratch: string, runtime: string): CaseOutput {
@@ -53,6 +53,7 @@ export function observe(input: ObserveInput, scratch: string, runtime: string): 
         verifiedScratch: _v,
         temporary: _t,
         gitKind: _g,
+        gitLook: _l,
         unlisted: _u,
         absent: _a,
         outside: _o,
@@ -65,6 +66,7 @@ export function observe(input: ObserveInput, scratch: string, runtime: string): 
       verifiedScratch: observed.map((o) => o.verifiedScratch ?? []),
       temporary: observed.map((o) => o.temporary ?? []),
       gitKind: observed.map((o) => o.gitKind ?? false),
+      gitLook: observed.map((o) => o.gitLook ?? null),
       unlisted: observed.map((o) => o.unlisted ?? []),
       absent: observed.map((o) => o.absent ?? []),
       outside: observed.map((o) => (o.outside ?? []).map((path) => relative(root, path))),

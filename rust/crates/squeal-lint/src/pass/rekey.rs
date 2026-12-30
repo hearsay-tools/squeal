@@ -249,6 +249,6 @@ impl Round<'_> {
             .retain(|id| self.records.quiet.contains(id));
         changes.batch.states(writes);
         self.write_keying(&mut changes.batch, keys, mode)?;
-        self.store.commit(changes.batch)
+        self.commit(changes.batch, &[])
     }
 }

@@ -3,7 +3,7 @@
 
 use super::{FileStat, Source};
 use crate::{install::lockfile, paths::validate};
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, readlinkat, statat};
+use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, open, openat, readlinkat, statat};
 use rustix::io::Errno;
 use squeal_keys::{
     files::{BlobHasher, ObjectFormat, blob_hash},
@@ -15,7 +15,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read},
-    os::{fd::OwnedFd, unix::ffi::OsStrExt},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::ffi::OsStrExt,
+    },
     path::{Component, Path, PathBuf},
 };
 
@@ -318,28 +321,36 @@ impl<C: FnMut() -> i64> Source for Disk<'_, C> {
     }
 
     fn hash(&mut self, path: &[u8]) -> io::Result<Option<String>> {
-        self.at(path, |dir, name| {
-            // A symlink can turn back into a file between openat and readlinkat.
-            for attempt in 0..2 {
-                let fd = match openat(dir, name, READ, Mode::empty()) {
-                    Ok(fd) => fd,
-                    Err(Errno::LOOP) => match readlinkat(dir, name, Vec::new()) {
-                        Ok(target) => return Ok(Some(blob_hash(target.as_bytes(), self.format))),
-                        Err(Errno::INVAL) if attempt == 0 => continue,
-                        Err(e) => return Err(e.into()),
-                    },
-                    Err(e) => return Err(e.into()),
-                };
-                let file = File::from(fd);
-                let stat = file.metadata()?;
-                if !stat.is_file() {
-                    return Ok(None);
-                }
-                return hash_reader(file, stat.len(), self.format).map(Some);
-            }
-            unreachable!("only the first open can retry")
-        })
+        self.at(path, |dir, name| content(dir, Path::new(name), self.format))
     }
+}
+
+fn content(dir: impl AsFd, name: &Path, format: ObjectFormat) -> io::Result<Option<String>> {
+    // A symlink can turn back into a file between openat and readlinkat.
+    for attempt in 0..2 {
+        let fd = match openat(&dir, name, READ, Mode::empty()) {
+            Ok(fd) => fd,
+            Err(Errno::LOOP) => match readlinkat(&dir, name, Vec::new()) {
+                Ok(target) => return Ok(Some(blob_hash(target.as_bytes(), format))),
+                Err(Errno::INVAL) if attempt == 0 => continue,
+                Err(e) => return Err(e.into()),
+            },
+            Err(e) => return Err(e.into()),
+        };
+        let file = File::from(fd);
+        let stat = file.metadata()?;
+        if !stat.is_file() {
+            return Ok(None);
+        }
+        return hash_reader(file, stat.len(), format).map(Some);
+    }
+    unreachable!("only the first open can retry")
+}
+
+/// The same for a name that leads out of the worktree, which no ledger holds.
+/// None also for a file that cannot be read: Node loads no such file either.
+pub(crate) fn hash_outside(root: &Path, name: &str, format: ObjectFormat) -> Option<String> {
+    content(CWD, &root.join(name), format).ok().flatten()
 }
 
 /// Scheduling only. Never feed this read to the ledger. Re-resolve the

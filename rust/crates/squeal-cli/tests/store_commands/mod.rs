@@ -3,11 +3,15 @@ use std::{fs, path::Path, process::Command};
 use tempfile::{TempDir, tempdir};
 
 fn run(root: &Path, args: &[&str], code: i32) -> String {
+    run_in(None, root, args, code)
+}
+fn run_in(session: Option<&str>, root: &Path, args: &[&str], code: i32) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
         .current_dir(root)
         .env_clear()
         .env("HOME", root)
         .env("SQUEAL_TEST_NOW_MS", "5000")
+        .envs(session.map(|id| ("CLAUDE_CODE_SESSION_ID", id)))
         .args(args)
         .output()
         .unwrap();
@@ -186,6 +190,41 @@ fn why_separates_replaced_results_from_the_original_log_and_keeps_old_failures()
     assert_eq!(d["total"], 2);
     assert_eq!(d["replaced"], 1);
     assert_eq!(d["failures"][0]["replacedBy"]["runId"], "pass");
+}
+
+/// All worktrees share one row for each list: another worktree's list says nothing of the imports here.
+#[test]
+fn why_names_changed_imports_only_from_a_list_that_holds_here() {
+    let dir = fixture();
+    let root = dir.path();
+    let db = rusqlite::Connection::open(root.join(".git/squeal/store.sqlite")).unwrap();
+    db.execute_batch(
+        r#"UPDATE revisions SET changes='[{"path":"src/a.ts"}]';
+        INSERT INTO test_files SELECT '','test/a.ts','["src/a.ts"]',1,'graph',1,id FROM worktrees;"#,
+    )
+    .unwrap();
+    let said = || {
+        let text = run_in(Some("demo"), root, &["why", "adds", "--json"], 0);
+        squeal_json::parse(&text).unwrap()["changesInClosure"].clone()
+    };
+    assert_eq!(said()[0], "src/a.ts");
+    db.execute_batch(
+        "UPDATE test_files SET updated_by='other';
+        INSERT INTO test_file_keys VALUES('other','','test/a.ts','key',1,NULL);",
+    )
+    .unwrap();
+    assert_eq!(said()[0], "src/a.ts", "a list of the same key holds");
+    for (here, there) in [
+        ("'key'", "'elsewhere'"),
+        ("'key'", "NULL"),
+        ("NULL", "NULL"),
+    ] {
+        db.execute_batch(&format!(
+            "UPDATE test_file_keys SET key=CASE worktree_id WHEN 'other' THEN {there} ELSE {here} END"
+        ))
+        .unwrap();
+        assert!(said().is_null(), "{here} here, {there} in the other");
+    }
 }
 
 #[test]

@@ -89,3 +89,80 @@ fn nor_is_the_file_of_another_runner() {
     taken(&r, "red");
     assert_eq!(wait(), both);
 }
+
+/// The same with two worktrees. The peer has written the list of `right` at
+/// another key. An edit of `u.test.mjs` leaves other lists there, but not one of
+/// a file with two projects: only its own list tells that `right` does not read
+/// `left.mjs`. A worktree takes all its lists back as long as they are few, so
+/// these two are long.
+#[test]
+#[ignore = "requires pnpm install"]
+fn two_projects_are_told_apart_after_a_peer_wrote_their_lists() {
+    let test = "import {test} from 'vitest';import who from '#who';
+        test('works',()=>{if(who!=='good')throw Error('bad')});";
+    let vitest = PROJECTS.replace("'t.test.mjs'", "name[0]==='l'?'*.test.mjs':'t.test.mjs'");
+    let r = repo(&vitest, test, "");
+    let deep = vec!["d".repeat(240); 6].join("/");
+    fs::create_dir_all(r.root.join("data").join(&deep)).unwrap();
+    for n in 0..1600 {
+        fs::write(r.root.join(format!("data/{deep}/{n}")), "").unwrap();
+    }
+    let inputs =
+        r#"{"inputs":{"t.test.mjs":["signal.txt","data/**"]},"coverage":{"enabled":false}}"#;
+    fs::write(r.root.join("squeal.config.json"), inputs).unwrap();
+    let other = "import {test} from 'vitest';test('works',()=>{});";
+    fs::write(r.root.join("u.test.mjs"), other).unwrap();
+    let git = |args: &[&str]| {
+        let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+        let status = r.cmd("git").args(user).args(args).status().unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    git(&["add", "."]);
+    git(&["commit", "-qm", "two"]);
+    r.run(&["warmup"], 1);
+    let peer = r.home.join("peer");
+    git(&["worktree", "add", "-q", "--detach", "../peer"]);
+    let modules = r.root.join("node_modules");
+    std::os::unix::fs::symlink(modules, peer.join("node_modules")).unwrap();
+    fs::write(peer.join("right.mjs"), "export default 'bad';// peer").unwrap();
+    let there = |args: &[&str], code: i32| {
+        let mut squeal = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = squeal.current_dir(&peer).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
+    };
+    // Who wrote the list of `right`, and when that of `u.test.mjs` was written.
+    let lists = || {
+        let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+        let sql = "SELECT (SELECT root FROM worktrees WHERE id=t.updated_by),
+            length(t.closure_paths),u.updated_at,u.updated_by FROM test_files t, test_files u
+            WHERE t.project='right' AND u.path='u.test.mjs'";
+        db.query_row(sql, [], |row| {
+            let by = row.get::<_, Option<String>>(0)?.unwrap_or_default();
+            let u: (i64, String) = (row.get(2)?, row.get(3)?);
+            Ok((std::path::PathBuf::from(by), row.get::<_, i64>(1)?, u))
+        })
+        .unwrap()
+    };
+    there(&["start"], 0);
+    there(&["status", "--wait=20000", "t.test.mjs"], 1);
+    let (by, length, before) = lists();
+    assert_eq!(by, peer);
+    assert!(length * 2 > 4 << 20, "{length}");
+    fs::write(r.root.join("u.test.mjs"), format!("{other}// new")).unwrap();
+    let wait = |path: &str, code: i32| projects(&r.status(&["--wait=20000", path], code));
+    assert_eq!(wait("u.test.mjs", 0), ["left"]);
+    let (by, _, after) = lists();
+    assert_ne!(before, after, "no listing was stored");
+    let told = |path: &str, code: i32| projects(&r.status(&[path], code));
+    for (path, code, names) in [
+        ("left.mjs", 0, &["left"][..]),
+        ("right.mjs", 1, &["right"]),
+        // Both read these.
+        ("signal.txt", 1, &["left", "right"]),
+        ("t.test.mjs", 1, &["left", "right"]),
+    ] {
+        assert_eq!(wait(path, code), names, "a wait on {path}");
+        assert_eq!(told(path, code), names, "{path}");
+    }
+    assert_eq!(by, r.root);
+}

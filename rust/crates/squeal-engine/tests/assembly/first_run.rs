@@ -334,7 +334,7 @@ fn a_stop_after_the_first_run_owes_it_until_it_is_stored() {
             let there = match write {
                 Write::Inventory(_) => !stored,
                 Write::Results(_) => stored,
-                Write::Revision(_) => false,
+                Write::Revision(_) | Write::Kept(..) => false,
             };
             if !there || stored {
                 b.e.ack(token).unwrap();
