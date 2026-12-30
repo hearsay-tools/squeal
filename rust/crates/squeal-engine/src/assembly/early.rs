@@ -78,6 +78,21 @@ impl WorktreeEngine {
                 let Some(id) = self.inventory.id(&self.ledger, &file) else {
                     continue;
                 };
+                // A background run may have rebuilt its own import. The
+                // writer still checks the reply before any result counts.
+                if self
+                    .generated
+                    .get(&file)
+                    .is_some_and(|paths| paths.contains(&path))
+                    && self.flights.iter().any(|f| {
+                        f.tier.kind == Kind::Backlog
+                            && !f.routed
+                            && f.cuttable()
+                            && f.tier.files.contains(&id)
+                    })
+                {
+                    continue;
+                }
                 let owner = self.inventory.owner(id);
                 if let Some(lane) = self.fast_lane(self.inventory.part(id), owner)
                     && !lanes.contains(&lane)
