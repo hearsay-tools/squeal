@@ -183,6 +183,7 @@ pub(in crate::keying) fn build(
             .map(|p| inputs.id(p))
             .chain(project.optional.iter().map(|&id| Ok(id)))
             .collect::<io::Result<Vec<_>>>()?;
+        index.shared.extend(&shared);
         let mut attempt = next.project(memo, &project, &shared, &inputs, whole)?;
         for mut file in files {
             let mut trees = std::mem::take(&mut file.trees);

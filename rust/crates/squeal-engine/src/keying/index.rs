@@ -221,6 +221,7 @@ use patch::PatchDelta;
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
     pub projects: HashMap<String, ProjectKey>,
+    pub(crate) shared: HashSet<PathId>,
     live: Weak<()>,
     epoch: u64,
     files: Vec<(Id, FileKey)>,
@@ -256,6 +257,7 @@ impl Index {
             git: None,
             beyond: HashSet::new(),
             projects: HashMap::new(),
+            shared: HashSet::new(),
             files: vec![],
             slots: HashMap::new(),
             readers: HashMap::new(),

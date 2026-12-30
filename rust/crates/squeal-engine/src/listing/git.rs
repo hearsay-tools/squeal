@@ -210,6 +210,15 @@ fn invalid() -> io::Error {
 }
 
 impl super::Listing {
+    /// A new manifest, a different HEAD or an index replacement invalidates
+    /// the pass. Identical status still says nothing about an already dirty file.
+    pub(crate) fn same_checkout(&self, pass: &super::Pass) -> io::Result<bool> {
+        let then = &pass.names.members;
+        Ok(then.index.is_some()
+            && self.repo.tree()?.raw_status()? == then.status
+            && index(&self.repo.root) == then.index)
+    }
+
     pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
         let raw = self.repo.tree()?.raw_status()?;
         Ok(records(&raw)?.any(|entry| match entry {

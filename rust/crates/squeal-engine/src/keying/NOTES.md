@@ -382,6 +382,15 @@ Even growth for an unlisted file conservatively requests one reconciliation.
   on the marker rows' search paths (including missing directories). A
   dangling target or uncertain observation refuses the shortcut. This is
   evidence for withdrawal only, never for attributing a moved linked folder.
+- At journal capture, after the install replay, compare the pass's git
+  status (including HEAD and new paths) and index identity again. A dirty
+  `package.json` can redirect imports or exports with no status change.
+  Check shared runner inputs, locks and project manifests against the live
+  ledger, including JSON bases of tsconfigs. Reuse only trusted, non-racy
+  stats. Otherwise compare the blob between two matching stats. Neither
+  saved exact-input pages nor a notes-only write stand for these checks.
+  Any uncertainty vetoes the subset. Like the replay, this is a final
+  observation outside SQL, not a filesystem lock across the transaction.
 - Only the revision transaction may use the subset, and only with verified
   lineage and the same shared-input stamp. Otherwise it withdraws the whole
   worktree. No later inventory needs to repair an unsafe intermediate state.
