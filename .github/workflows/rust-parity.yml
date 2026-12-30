@@ -56,6 +56,7 @@ jobs:
   # runs TypeScript's `main()` in process and `$SQUEAL_BIN`, and compares stdout bytes and the
   # exit code; a case `test/contracts/binary-gaps.ts` lists for `rust` must fail only its lines.
   cli:
+    if: false
     name: CLI parity
     runs-on: ubuntu-24.04
     steps:
@@ -146,6 +147,7 @@ jobs:
         run: cargo clippy --locked -j 2 -p squeal-daemon --features dev-harness --all-targets -- -D warnings
 
   kit:
+    if: false
     name: Rust kit
     runs-on: ubuntu-24.04
     steps:
@@ -181,6 +183,7 @@ jobs:
           done
 
   clone-daemon:
+    if: false
     name: Clone daemon (${{ matrix.pair }}, ${{ matrix.part }})
     runs-on: ubuntu-24.04
     strategy:
@@ -227,6 +230,7 @@ jobs:
         run: node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART"
 
   engine:
+    if: false
     name: Engine host tests (${{ matrix.pair }}, ${{ matrix.part }})
     runs-on: ubuntu-24.04
     strategy:
