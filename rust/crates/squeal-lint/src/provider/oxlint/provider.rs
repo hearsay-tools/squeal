@@ -142,6 +142,10 @@ impl LintProvider for OxlintProvider {
         }
         Ok(self.report(&ready, results, run.held))
     }
+    fn native(&self) -> Option<Duration> {
+        let native = self.ready.as_ref().is_some_and(|r| r.configs.native);
+        native.then_some(self.options.guard)
+    }
     fn close(&mut self) {
         self.ready = None;
         self.cache.store = None;

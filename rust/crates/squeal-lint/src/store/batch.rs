@@ -12,7 +12,8 @@ enum Write {
     Set(String, String),
     Delete(String),
     Use(LintCheckId, String, i64),
-    Put(LintResult, String, i64),
+    /// The last says that its inputs were proven to stand still while it was made.
+    Put(LintResult, String, i64, bool),
     Append(LintTransition, String, String),
     States(Vec<LintKnownState>),
     Remove(String, Vec<LintCheckId>),
@@ -34,10 +35,25 @@ impl LintBatch {
                 Write::Set(k, v) => db.set_meta(k, v)?,
                 Write::Delete(k) => db.delete_meta(k)?,
                 Write::Use(check, key, at) => db.use_result(check, key, *at)?,
-                Write::Put(r, findings, at) => db.put_encoded(r, findings, *at)?,
+                Write::Put(r, findings, at, _) => db.put_encoded(r, findings, *at)?,
                 Write::Append(t, added, removed) => db.append_encoded(t, added, removed)?,
                 Write::States(states) => db.upsert_states(states)?,
                 Write::Remove(id, checks) => db.remove_states(id, checks)?,
+            }
+        }
+        Ok(())
+    }
+    /// Any new results that hold for every revision, also for one that superseded
+    /// the pass: the bytes their keys name are those the tool read (032-1209).
+    pub fn has_results(&self) -> bool {
+        self.0.iter().any(|op| matches!(op, Write::Put(.., true)))
+    }
+    /// As `apply`, for those results alone: no state, transition or record.
+    pub fn apply_results(&self, tx: &Transaction<'_>) -> Result<()> {
+        let db = LintTx::new(tx);
+        for op in &self.0 {
+            if let Write::Put(r, findings, at, true) = op {
+                db.put_encoded(r, findings, *at)?;
             }
         }
         Ok(())
@@ -58,9 +74,9 @@ impl LintBatch {
         self.0
             .push(Write::Use(result.check.clone(), result.key.clone(), at));
     }
-    pub(crate) fn put(&mut self, mut result: LintResult, at: i64) {
+    pub(crate) fn put(&mut self, mut result: LintResult, at: i64, holds: bool) {
         let findings = encode(&std::mem::take(&mut result.findings));
-        self.0.push(Write::Put(result, findings, at));
+        self.0.push(Write::Put(result, findings, at, holds));
     }
     pub(crate) fn append(&mut self, mut t: LintTransition) {
         let added = encode(&std::mem::take(&mut t.change.added));
