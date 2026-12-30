@@ -3,7 +3,7 @@
 //! `.unheard`, one per clone, holds since when it was seen without any work.
 use super::{
     Key, Scratch, Slot,
-    going::{FULL, HUNG, OTHER, write},
+    going::{DIFFERS, FULL, HUNG, OTHER, write},
 };
 use std::{fs, io};
 
@@ -59,6 +59,11 @@ pub fn tell_other(scratch: &Scratch, key: &Key, incarnation: &str) -> io::Result
 /// The capacity notice belongs to the session, not a daemon incarnation.
 pub fn tell_full(scratch: &Scratch, key: &Key) -> io::Result<bool> {
     tell(scratch, key, FULL, (0, 0))
+}
+
+/// A session whose environment keeps it out hears it once (032-1232).
+pub fn tell_differs(scratch: &Scratch, key: &Key) -> io::Result<bool> {
+    tell(scratch, key, DIFFERS, (0, 0))
 }
 
 fn tell(scratch: &Scratch, key: &Key, name: &str, mark: (i64, u64)) -> io::Result<bool> {

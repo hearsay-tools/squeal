@@ -8,6 +8,7 @@ use super::{
         Node::{File, Link},
         Plan,
         Target::{CodexLauncher, Launcher, Write},
+        quote,
     },
     variable,
 };
@@ -185,6 +186,20 @@ impl Paths {
                 .split_once("# Spec 025 D7:")
                 .or_else(|| original.split_once("# Native hook\n"))
                 .map_or("#!/bin/sh\n", |(prefix, _)| prefix);
+            // Antigravity's guard has read the input to find the workspace.
+            // Hand it on, or the hook gets none and stays silent (032-1237).
+            let input = if harness == "antigravity" {
+                let bin = quote(&binary);
+                format!(
+                    r#"if [ -n "${{piped-}}" ] && [ -x {bin} ]; then
+  printf '%s' "$payload" | {bin} "$@"
+  exit
+fi
+"#
+                )
+            } else {
+                String::new()
+            };
             let script = format!(
                 r#"{guard}# Native hook
 [ "$#" -gt 0 ] || exit 0
@@ -193,7 +208,7 @@ case "$arg" in
   *.mjs) event=${{arg##*/}}; set -- hook {harness} "${{event%.mjs}}" ;;
   *) exit 0 ;;
 esac
-{}"#,
+{input}{}"#,
                 self.native_exec()
             );
             plan.insert(run, Write(File(script.into_bytes(), 0o755)));

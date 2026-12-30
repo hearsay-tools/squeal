@@ -328,6 +328,11 @@ impl Relay {
         calls
     }
 
+    /// What went wrong between the client and the daemon, by the relay's fault.
+    pub fn failure(&self) -> Option<&str> {
+        self.log.error.get().map(String::as_str)
+    }
+
     /// Full Refresh can wait behind a running local test until its packet
     /// expires. A timeout still needs a real Stats reply and forwarded Refresh.
     pub fn assert_exercised(&self, why: &str) {

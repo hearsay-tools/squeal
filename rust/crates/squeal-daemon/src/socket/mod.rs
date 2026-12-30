@@ -246,6 +246,9 @@ pub enum Request {
     Stats,
     /// A caller about to use this root, not a clone-wide poll.
     Locate(PathBuf),
+    /// What keeps a caller with these settings out of the root's engine or
+    /// History: its name, never a value. Not a use of either (032-1232).
+    Differs(Settings),
     /// Clone-wide, whoever is registered.
     Shutdown,
     /// 032-592: ends an owner that is still Starting (tag 20). One that serves
