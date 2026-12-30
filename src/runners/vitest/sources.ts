@@ -2,6 +2,7 @@ import { extname } from "node:path";
 import type { Vitest } from "vitest/node";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
+import { blobHash } from "../../core/hash/blob.js";
 import { isRacy, sameStat } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
@@ -14,6 +15,8 @@ interface Stamp {
   readonly file: AbsolutePath;
   readonly stat: FileStat;
   readonly hash: string;
+  /** The source Vite actually transformed, not a second read of the path. */
+  source?: string;
   /** When the bytes were hashed: a stat this close to it may hide a same-size rewrite. */
   readonly hashedAt: EpochMs;
   /** When Vite read the file; a later check keeps it. */
@@ -162,6 +165,15 @@ export class SourceStamps {
         return load(id, ...rest);
       };
       container.load = stamped as typeof container.load;
+      if (!container.transform) continue;
+      const transform = container.transform.bind(container);
+      container.transform = (code, id, ...rest) => {
+        const stamp = reads.stamps.get(id);
+        if (stamp && stamp.file === id && this.paths.isProjectFile(id)) {
+          stamp.source = blobHash(Buffer.from(code), "sha1");
+        }
+        return transform(code, id, ...rest);
+      };
     }
   }
 
@@ -214,7 +226,7 @@ export class SourceStamps {
       for (const [id, file] of cachedModules(environment)) {
         const changedAt = stamps?.get(id)?.stat.ctimeMs ?? this.#ranSince;
         const module = environment.moduleGraph.getModuleById(id);
-        if (module && changedAt >= this.#ranSince && !this.paths.isProjectFile(file))
+        if (module && changedAt >= this.#ranSince && (this.#ranSince > 0 || !this.paths.isProjectFile(file)))
           environment.moduleGraph.invalidateModule(module);
       }
     }
@@ -227,6 +239,10 @@ export class SourceStamps {
    */
   readHash(environment: Environment, id: string): string | undefined {
     return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.hash;
+  }
+
+  source(environment: Environment, id: string): string | undefined {
+    return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.source;
   }
 
   async #stamp(reads: Reads, id: string): Promise<void> {
