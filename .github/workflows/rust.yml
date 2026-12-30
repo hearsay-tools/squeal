@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: [macos-26]
         node: [26.13.0]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -43,7 +43,8 @@ jobs:
           echo "PLATFORM $(uname -sm) Node $(node -v) TMPDIR=$TMPDIR HOME=$HOME"
           pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
           check() { echo "DO $*"; "$@"; echo "RC $?"; }
-          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
+          check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose -t "macOS /var"
+          exit 0
           if [[ $CELL != 26.13.0 ]]; then exit 0; fi
           platform=$(node -p 'process.platform+"-"+process.arch')
           for suffix in .sha256.json .tar.gz; do

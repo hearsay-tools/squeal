@@ -10,6 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { tempDir } from "../store/helpers.js";
@@ -102,24 +103,38 @@ it("covers the Bash tool, PATH, and both CLI targets an older launcher imports",
   }
 });
 
+function expectNativeEntries(run: ReturnType<typeof fixture>["run"]) {
+  for (const entry of entries) {
+    expect
+      .soft(run(entry, ["ps"]), entry)
+      .toEqual({ status: 0, stdout: "native <ps>\n", stderr: "" });
+  }
+  expect(run("hooks/run", ["node", "waiter.mjs"])).toEqual({
+    status: 0,
+    stdout: "native <hook>\nnative <claude-code>\nnative <waiter>\n",
+    stderr: "",
+  });
+}
+
 for (const variable of ["SQUEAL_NATIVE_HOME", "XDG_DATA_HOME"]) {
   it.each(["/", "//", "/./"])(`accepts ${variable} with %s in every entry`, (separator) => {
     const { run, env, home, native } = fixture();
     const base = variable === "SQUEAL_NATIVE_HOME" ? native : join(home, ".local/share");
     env[variable] =
       separator === "/" ? `${base}/` : `${dirname(base)}${separator}${basename(base)}`;
-    for (const entry of entries) {
-      expect
-        .soft(run(entry, ["ps"]), entry)
-        .toEqual({ status: 0, stdout: "native <ps>\n", stderr: "" });
-    }
-    expect(run("hooks/run", ["node", "waiter.mjs"])).toEqual({
-      status: 0,
-      stdout: "native <hook>\nnative <claude-code>\nnative <waiter>\n",
-      stderr: "",
-    });
+    expectNativeEntries(run);
   });
 }
+
+// Rust's install::parents allows the system alias, not arbitrary symlinks.
+it.runIf(process.platform === "darwin" && realpathSync(tmpdir()).startsWith("/private/var/"))(
+  "accepts the macOS /var alias in every entry",
+  () => {
+    const { run, env, native } = fixture();
+    env.SQUEAL_NATIVE_HOME = native.slice("/private".length);
+    expectNativeEntries(run);
+  },
+);
 
 it.each([
   "pending",
