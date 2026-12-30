@@ -328,8 +328,68 @@ def quotes_and_delivery():
                 run(['sudo','chown','-R',str(os.getuid())+':'+str(os.getgid()),str(other.h)])
                 other.close()
     finally:h.close()
+def final_checks():
+    # Compare ordinary stable startup with the pre-change updater, no fault injection.
+    for who in ['base','head']:
+        for trial in range(5):
+            h=Home('immediate-control')
+            try:
+                need(h.call([h.launch,'start']),'immediate stable start')
+                r=h.switch(who=who,method='cli');emit('immediate-start-control',who=who,trial=trial,**r)
+                if r['rc']:emit('immediate-start-retry',who=who,trial=trial,**h.switch(who=who,method='cli'))
+            finally:h.close()
+    # Base has no directory lock: start the unseen clone just after its first census.
+    for who in ['base','head']:
+        h=Home('unseen-control')
+        try:
+            need(h.switch(version='0.2.0-beta.255'),'published beta prep')
+            need(h.call([h.launch,'start']),'published beta start')
+            new=h.h/'unseen';shutil.copytree(h.repo,new,ignore=shutil.ignore_patterns('.git'))
+            need(h.call(['git','init','-q'],cwd=new),'unseen init')
+            need(h.call(['git','add','.'],cwd=new),'unseen add')
+            need(h.call(['git','-c','user.name=Probe','-c','user.email=probe@example.org','commit','-qm','fixture'],cwd=new),'unseen commit')
+            trace=OUT/('unseen-control-'+who+'.json')
+            r=h.switch(who=who,extra={'NODE_OPTIONS':'--require='+str(ROOT/'scripts/review-1161-unseen.cjs'),'REVIEW_CENSUS':'1','REVIEW_UNSEEN':str(new),'REVIEW_TRACE':str(trace)})
+            emit('unseen-control',who=who,old_start=json.loads(trace.read_text()) if trace.exists() else None,**r)
+            if r['rc']:emit('unseen-control-retry',who=who,**h.switch(who=who))
+            h.call([h.launch,'stop'],cwd=new)
+        finally:h.close()
+    for interrupted in [False,True]:
+        h=Home('rollback-advice')
+        try:
+            need(h.switch(),'rollback advice prep')
+            if interrupted:
+                trace=OUT/'rollback-advice-kill.jsonl'
+                r=h.switch(back=True,extra={'NODE_OPTIONS':'--require='+str(ROOT/'scripts/review-1161-kill.cjs'),'REVIEW_STAGE':'before-journal-removal','REVIEW_TRACE':str(trace)})
+                emit('rollback-advice-kill',**r)
+                assert r['rc']==137,r
+            r=h.switch(back=True);emit('rollback-advice',recovered=interrupted,**r)
+            need(r,'rollback advice')
+            assert r['out'].endswith('Restart open harness sessions.\n'),r
+        finally:h.close()
+    # Wait until stable's store is current, then every forward publication kill is real.
+    n=20
+    for step in range(21):
+        h=Home('settled-rust-kill')
+        try:
+            need(h.call([h.launch,'start']),'settled start')
+            need(h.call([h.launch,'status','--json','--wait','20000','a.test.mjs']),'settled store')
+            r=h.switch(method='cli',extra={'SQUEAL_TEST_CRASH_AT':str(step)})
+            journal=h.h/'native/pending.json';record=json.loads(journal.read_text()) if journal.exists() else {}
+            emit('settled-forward-kill',step=step,changes=len(record.get('changes',[])),**r)
+            if r['rc']!=-9:
+                # Refusal preceded publication; retry the same real update after settling.
+                r=h.switch(method='cli',extra={'SQUEAL_TEST_CRASH_AT':str(step)})
+                emit('settled-forward-kill-retry',step=step,**r)
+            emit('settled-kill-hook',step=step,**h.hook(0))
+            emit('settled-kill-repair',step=step,**h.switch(method='cli'))
+            if step==0 and record:n=len({c['path'] for c in record['changes']})
+            if step>=n:break
+        finally:h.close()
+
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
+    if a.mode=='final':final_checks()
     if a.mode=='smoke':smoke()
     if a.mode=='busy':
         smoke()

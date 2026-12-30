@@ -5,7 +5,7 @@ on:
       mode:
         default: smoke
         type: choice
-        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle]
+        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final]
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: b93849d3b5a43a154d6e9bedab182cf99ce151b3
+          ref: 44e2a19a15dcdc94500de724192065480957f402
           path: subject
           fetch-depth: 1
       - uses: actions/checkout@v4
