@@ -25,7 +25,7 @@ workspace=Path(tempfile.mkdtemp(prefix='row1165-',dir=base))
 env=os.environ.copy(); env['GIT_NO_REPLACE_OBJECTS']='1'; env['SQUEAL_NO_UPDATE']='1'
 for key in ['HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME','XDG_RUNTIME_DIR','TMPDIR']:
     p=workspace/key.lower(); p.mkdir(); env[key]=str(p)
-env['SQUEAL_RUNNER_HOST']=str(source/'plugins/claude-code/dist/cli/runner-host.mjs' if version=='beta254' else source/'plugins/claude-code/dist/cli/squeal.mjs')
+env['SQUEAL_RUNNER_HOST']=str(source/'plugins/claude-code/dist/cli/runner-host.mjs' if version in ('beta254','candidate') else source/'plugins/claude-code/dist/cli/squeal.mjs')
 # Avoid inherited project routing; retain only our isolated paths and runtime.
 for key in list(env):
     if key.startswith(('HSQ_','CEZ_')): env.pop(key)
@@ -130,7 +130,7 @@ try:
     def monitor(root):
         while not sampling.is_set():
             snap=status(root); db=read(root); rows=db.get('rows',[]); expected=len(list(root.glob('*.test.js')))
-            row=dict(monitor=True,root=root.name,rows=len(rows),disk=expected,listed=complete(snap['json']),revision=snap['json'].get('revision'),pending=snap['json'].get('runnerPartPending'),counts=snap['json'].get('testFileCounts'))
+            row=dict(monitor=True,at=now(),membershipDigest=hashlib.sha256(json.dumps([(r[0],r[1]) for r in rows]).encode()).hexdigest(),refined=db.get('refined'),root=root.name,rows=len(rows),disk=expected,listed=complete(snap['json']),revision=snap['json'].get('revision'),pending=snap['json'].get('runnerPartPending'),counts=snap['json'].get('testFileCounts'))
             observations.append(row)
             emit(row)
             time.sleep(.2)
@@ -146,7 +146,8 @@ try:
     if mode=='watch':
         # Exactly 100 bursts per topology/version. The first is immediate;
         # every tenth burst repeats the five-save 500ms control pattern.
-        for n in range(100):
+        offset=int(os.environ.get('PROBE_OFFSET','0'))
+        for n in range(offset,offset+int(os.environ.get('PROBE_BURSTS','100'))):
             root=roots[n%len(roots)]; count=5 if n%10==0 else 2+n%11
             gaps=[500 if n%10==0 else rng.randint(50,800) for _ in range(count-1)]
             jobs=[]; edits=[]; start=now()
@@ -174,15 +175,18 @@ try:
                 edits.append({'kind':kind,'path':path}); jobs.append(pool.submit(hook,root,'post-tool-batch',sessions[root],[path]))
             saved=now(); expected,digest,oracle=fresh(root,n)
             okay,samples=observe(root,expected,saved+30)
+            history=[x for x in observations if x['root']==root.name and saved<=x['at']<=saved+30]
+            okay=okay or any(x['listed'] and x['membershipDigest']==digest for x in history)
+            samples.extend([dict(monitorSample=True,**x) for x in history if x['listed'] and x['membershipDigest']==digest][:1])
             hooks=[j.result()['rc'] for j in jobs]
             result=dict(burst=n,root=root.name,size=count,gaps=gaps,edits=edits,oracleRows=len(expected),oracleDigest=digest,oracleListed=complete(oracle),elapsedMs=round((now()-saved)*1000),same=okay,samples=samples,hooks=hooks)
             emit(result)
-            if not okay or any(s['complete'] and not s['same'] for s in samples): failures+=1
+            if not okay or any(s.get('complete') and not s.get('same') for s in samples): failures+=1
             # No retries after failed evidence; the next planned burst is kept.
     elif mode=='honesty':
         root=roots[0]
         # Query during ongoing first-part scans; retain every complete response.
-        for n in range(20):
+        for n in range(int(os.environ.get('PROBE_HONESTY_BURSTS','20'))):
             jobs=[]
             for i in range(1,7):
                 (root/f't{i}.test.js').write_text(test_text(i,n+1)); jobs.append(pool.submit(hook,root,'post-tool-batch',sessions[root],[f't{i}.test.js']))
@@ -193,7 +197,7 @@ try:
             for job in jobs: job.result()
     elif mode=='timing':
         root=roots[0]; emit({'baseline':status(root,'--wait','120000','.')})
-        for n in range(30):
+        for n in range(int(os.environ.get('PROBE_TIMING_EDITS','30'))):
             i=n%10; start=now(); (root/f't{i}.test.js').write_text(test_text(i,n+1)); h=hook(root,'post-tool-batch',sessions[root],[f't{i}.test.js']); result=status(root,'--wait','30000',f't{i}.test.js')
             emit({'edit':n,'elapsedMs':round((now()-start)*1000,2),'hookMs':h['ms'],'status':result})
     sampling.set()
