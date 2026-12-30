@@ -138,3 +138,75 @@ fn own_progress_is_scoped_to_tools_in_each_session_and_subagent() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn review1176_no_op_and_reader_batches_do_not_claim_the_next_edit() {
+    for who in [Harness::ClaudeCode, Harness::Codex] {
+        for tool in ["reader", "editor", "shell", "unknown-tool"] {
+            let c = Case::readers(who, BLOCKS);
+            let tool = match (tool, who) {
+                ("reader", Harness::ClaudeCode) => "Read",
+                ("reader", _) => continue, // Codex has no trusted reader tool names.
+                ("editor", Harness::Codex) => "apply_patch",
+                ("editor", _) => "Edit",
+                ("shell", Harness::Codex) => "exec_command",
+                ("shell", _) => "Bash",
+                (name, _) => name,
+            };
+            c.before("main", tool);
+            c.after("main", false); // The allowed call made no change.
+            c.ran("fixture broke it after the empty batch", true);
+            let failed = c.after("main", false).expect("failure remains news");
+            assert!(failed.contains("PASS -> FAIL"), "{who:?} {tool}: {failed}");
+            assert!(
+                !failed.contains("your edit"),
+                "no-op claimed later edit: {failed}"
+            );
+            assert!(c.after("main", false).is_none(), "failure is once");
+            c.ran("fixture fixed it", false);
+            let fixed = c.after("main", false).expect("recovery remains news");
+            assert!(fixed.contains("FAIL -> PASS"), "{who:?} {tool}: {fixed}");
+            assert!(
+                !fixed.contains("your edit"),
+                "no-op claimed later fix: {fixed}"
+            );
+            assert!(c.after("main", false).is_none(), "recovery is once");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn review1176_denied_writer_does_not_claim_a_fixture_recovery() {
+    for who in [Harness::ClaudeCode, Harness::Codex] {
+        let c = Case::readers(who, r#""interrupt":{"onRegression":true}"#);
+        c.ran("fixture broke it", true);
+        let tool = if who == Harness::Codex {
+            "apply_patch"
+        } else {
+            "Edit"
+        };
+        let denied = c
+            .before("main", tool)
+            .expect("the regression denies the edit");
+        assert!(denied.contains("PASS -> FAIL"), "{who:?}: {denied}");
+        assert!(
+            denied.contains("not applied"),
+            "the tool was denied: {denied}"
+        );
+        assert!(
+            !denied.contains("your edit"),
+            "denied call cannot own the break: {denied}"
+        );
+        c.after("main", false);
+        c.ran("fixture fixed it after the denied call", false);
+        let fixed = c.after("main", false).expect("recovery remains news");
+        assert!(fixed.contains("FAIL -> PASS"), "{who:?}: {fixed}");
+        assert!(
+            !fixed.contains("your edit"),
+            "denied call claimed fix: {fixed}"
+        );
+        assert!(c.after("main", false).is_none(), "recovery is once");
+    }
+}

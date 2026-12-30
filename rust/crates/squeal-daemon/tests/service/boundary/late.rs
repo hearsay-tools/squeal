@@ -281,3 +281,62 @@ fn a_late_contact_brings_no_session_back() {
 
 #[path = "late_bookkeeping.rs"]
 mod bookkeeping;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn review1176_late_note_and_an_accepted_recovery() {
+    let (f, t) = begun();
+    t.edit(&f, B, "broken", "fail");
+    told(t.batch(&f), FAILED, B);
+    t.edit(&f, B, "fixed", "pass");
+    flush(&f, &t);
+    let held = Held::new(&f);
+    let at = Instant::now();
+    before_an_edit(&f, &t);
+    let mut hook = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::PostToolBatch { edited: true },
+    );
+    hook.session = t.session.as_str().into();
+    let reply = t.hook(&f, &hook).unwrap();
+    eprintln!(
+        "SEAM first after {:?}: {}",
+        at.elapsed(),
+        squeal_json::to_string(&reply.encode().unwrap())
+    );
+    let Reply::Answer {
+        report: Some(report),
+        answer: Answer::Context(text),
+        ..
+    } = reply
+    else {
+        panic!("missing recovery")
+    };
+    assert!(text.as_str().unwrap().contains(FIXED));
+    let vote = Hook {
+        action: Action::Verdict {
+            report,
+            accepted: true,
+        },
+        ..hook
+    };
+    let accepted = thread::scope(|s| {
+        let voter = s.spawn(|| t.hook(&f, &vote));
+        thread::sleep(Duration::from_millis(500).saturating_sub(at.elapsed()));
+        held.release(&f, &t);
+        voter.join().unwrap()
+    });
+    let next = t.batch(&f);
+    eprintln!(
+        "SEAM positive vote err {:?}, next {:?}",
+        accepted.as_ref().err(),
+        next
+    );
+    assert!(
+        !next.unwrap().unwrap_or_default().contains(FIXED),
+        "duplicate recovery"
+    );
+    assert!(matches!(accepted.unwrap(), Reply::Verdict { .. }));
+}

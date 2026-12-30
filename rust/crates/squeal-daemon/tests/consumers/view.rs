@@ -178,3 +178,40 @@ fn a_failure_is_told_as_of_its_own_last_step() {
     });
     writers.close().unwrap();
 }
+
+#[test]
+fn review1176_optional_cache_race_preserves_a_delivery_and_the_newer_cache() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let c = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
+        let cache = c.patch(tx, Change::EditProgress(squeal_json::object! {"closed"=>1}))?;
+        let revision = c.patch(tx, Change::Revision(2))?;
+        let newer = squeal_json::object! {"closed"=>2};
+        assert!(apply(
+            tx,
+            &[c.patch(tx, Change::EditProgress(newer.clone()))?]
+        )?);
+        assert!(
+            apply(tx, &[revision, cache])?,
+            "optional cache rejected delivery"
+        );
+        assert_eq!(c.read(tx, Slot::Revision)?.stored(), Some(&2.into()));
+        assert_eq!(c.read(tx, Slot::EditProgress)?.stored(), Some(&newer));
+        // Mandatory cursor and said changes still fence an obsolete receipt.
+        let guard = c.read(tx, Slot::Edits)?.guard();
+        assert!(apply(
+            tx,
+            &[c.patch(
+                tx,
+                Change::Edits {
+                    since: 2,
+                    said: true
+                }
+            )?]
+        )?);
+        assert!(!apply(tx, &[guard])?);
+        Ok(())
+    });
+    writers.close().unwrap();
+}
