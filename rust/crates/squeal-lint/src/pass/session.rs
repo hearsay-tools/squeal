@@ -16,6 +16,8 @@ pub(super) struct Session {
     pub settled: HashMap<Id, Option<String>>,
     /// What the tool only looked up in the last call. No key names it.
     pub asked: HashSet<String>,
+    /// The calls in a row whose input was written meanwhile, and is as before.
+    pub written: u32,
     last_moving: Vec<Moving>,
     due: Option<LintRefresh>,
     off: Option<(i64, String)>,

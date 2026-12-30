@@ -96,6 +96,13 @@ pub(crate) fn unavailable(path: &str) -> super::LintOff {
         off: format!("{INPUT_ERROR}{path} (cannot prove its in-worktree bytes)"),
     }
 }
+/// Its bytes are as before, so no revision needs to follow: Git may ignore the file.
+pub(crate) const WRITTEN: &str = " (written while the tool ran)";
+pub(crate) fn written(path: &str) -> super::LintOff {
+    super::LintOff {
+        off: format!("{INPUT_ERROR}{path}{WRITTEN}"),
+    }
+}
 
 /// The key can stop at the nearest config. The proof covers *every* ancestor,
 /// including the root and folders shared by several paths in a part.

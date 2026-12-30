@@ -88,8 +88,13 @@ impl Round<'_> {
         if self.session.open {
             provider.close();
         }
+        let written = self.session.written;
         *self.session = Session::default();
+        self.session.written = written;
         self.report.failed = Some(why.clone());
+        if why.ends_with(source::WRITTEN) {
+            self.again();
+        }
         self.read_states(true)?;
         let mut ids: Set = self.states.keys().copied().collect();
         let include = rekey::matcher(&self.policy.include)?;

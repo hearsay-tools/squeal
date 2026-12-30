@@ -150,14 +150,18 @@ impl Round<'_> {
                     // It was written while the tool ran, and is as before again.
                     // Nobody knows which text the tool read, so it is asked again.
                     let moved = |r: Option<&_>| matches!(r, Some(LintFileResult::Moved));
-                    let misses = files.misses.iter();
-                    observed
-                        .spoiled
-                        .extend(misses.filter(|&&id| moved(results.get(self.paths.name(id)))));
+                    let mut written = files.misses.clone();
+                    written.retain(|&id| moved(results.get(self.paths.name(id))));
                     grew = observed.closure || observed.program;
                     if !observed.spoiled.is_empty() {
                         self.wake(1000);
                     }
+                    if written.is_empty() {
+                        self.session.written = 0;
+                    } else {
+                        self.again();
+                    }
+                    observed.spoiled.extend(written);
                     let unknown = |r| matches!(r, &LintFileResult::Unknown { .. });
                     let none = results.values().all(unknown);
                     failed = large && none;

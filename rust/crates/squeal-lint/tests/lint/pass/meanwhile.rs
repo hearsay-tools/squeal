@@ -46,11 +46,43 @@ fn a_config_that_was_written_during_the_call_and_is_as_before_leaves_no_answer()
         fs::write(&during, &write).unwrap();
         let report = t.pass.run(&t.revision(1, &[CONFIG]), &every()).unwrap();
         assert!(report.failed.unwrap().contains(CONFIG), "{write}");
+        // No other revision needs to come: Git may ignore a config.
+        assert_eq!(report.wake_at, Some(2000), "{write}");
         let passed = outcomes(&t.db, LintOutcome::Pass);
         assert_eq!(passed, Vec::<String>::new(), "{write}");
         fs::remove_file(during).unwrap();
-        let report = t.pass.run(&t.revision(2, &[CONFIG]), &every()).unwrap();
+        let report = t.pass.run(&t.revision(1, &[]), &every()).unwrap();
         assert_eq!((report.linted, report.failed), (20, None), "{write}");
+        assert_eq!(report.wake_at, None, "{write}");
+    }
+}
+
+/// As a watcher that writes the same bytes all the time. The revision stays.
+#[test]
+fn what_is_written_in_every_call_is_asked_again_ever_more_rarely() {
+    // `f019.js` is in the last call of the pass: a good one ends the row.
+    for name in [CONFIG, "f019.js"] {
+        let mut t = Tree::of(names(), TOOL, |ox| ox);
+        let during = t.dir.path().join("during");
+        let [_, same] = there_and_back(name);
+        fs::write(&during, &same).unwrap();
+        let source = t.revision(1, &[CONFIG]);
+        let mut pause = || {
+            let report = t.pass.run(&source, &every()).unwrap();
+            report.wake_at.map(|at| at - source.now)
+        };
+        let pauses: Vec<_> = (0..8).map_while(|_| pause()).collect();
+        let longer = [1000, 2000, 4000, 8000, 16000, 32000, 32000, 32000];
+        assert_eq!(pauses, longer, "{name}");
+        fs::remove_file(&during).unwrap();
+        assert_eq!(pause(), None, "{name}");
+        assert_eq!(outcomes(&t.db, LintOutcome::Pass).len(), 20, "{name}");
+        // The next time it begins with a short one.
+        let other = t.dir.path().join("repo").join(name);
+        fs::write(other, if name == CONFIG { "{}" } else { "2;" }).unwrap();
+        fs::write(&during, &same).unwrap();
+        let report = t.pass.run(&t.revision(2, &[name]), &every()).unwrap();
+        assert_eq!(report.wake_at, Some(3000), "{name}");
     }
 }
 
