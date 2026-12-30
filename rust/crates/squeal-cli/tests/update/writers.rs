@@ -156,43 +156,64 @@ fn the_installer_leaves_a_folder_whose_original_file_the_update_keeps() {
     if !has_node() {
         return;
     }
-    for harness in HARNESSES {
+    // One of them, then both: the text names each folder that is in the way.
+    for changed in [&HARNESSES[..1], &HARNESSES[1..], &HARNESSES[..]] {
         let tmp = temp();
         let home = tmp.path();
         installed(home);
-        let entry = folder(home, harness).join("entry.mjs");
-        fs::create_dir_all(entry.parent().unwrap()).unwrap();
-        fs::write(&entry, "// mine\n").unwrap();
+        let mine = |harness: &str| {
+            let entry = folder(home, harness).join("entry.mjs");
+            fs::read_to_string(entry).is_ok_and(|text| text == "// mine\n")
+        };
+        for harness in changed {
+            let dir = folder(home, harness);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("entry.mjs"), "// mine\n").unwrap();
+        }
         update_alone(home);
-        assert_ne!(fs::read_to_string(&entry).unwrap(), "// mine\n");
+        assert!(!changed.iter().any(|h| mine(h)));
         let state = || {
-            let native = home.join("native");
+            let history = home.join("native/previous.json");
             (
-                fs::read(native.join("previous.json")).unwrap(),
-                files(home, harness),
+                fs::read(history).unwrap(),
+                HARNESSES.map(|h| files(home, h)),
             )
         };
         let before = state();
         let out = install(home).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(1), "{harness}: {stderr}");
+        assert_eq!(out.status.code(), Some(1), "{changed:?}: {stderr}");
         assert!(stderr.contains("unowned directory"), "{stderr}");
         assert!(stderr.contains("update --rollback"), "{stderr}");
-        assert!(state() == before, "{harness}: something changed");
+        for harness in HARNESSES {
+            let named = stderr.contains(folder(home, harness).to_str().unwrap());
+            assert_eq!(named, changed.contains(&harness), "{harness}: {stderr}");
+        }
+        assert!(state() == before, "{changed:?}: something changed");
         // The way out that the text names, step by step.
         ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
-        let mine = || fs::read_to_string(&entry).unwrap();
-        assert_eq!(mine(), "// mine\n", "{harness}");
+        assert!(changed.iter().all(|h| mine(h)), "{changed:?}");
         // A folder with any file in it is still somebody's.
         let out = install(home).output().unwrap();
-        assert_eq!(out.status.code(), Some(1), "{harness}: {out:?}");
-        assert_eq!(mine(), "// mine\n", "{harness}");
-        fs::rename(&entry, home.join("mine.mjs")).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{changed:?}: {out:?}");
+        assert!(changed.iter().all(|h| mine(h)), "{changed:?}");
+        for harness in changed {
+            let dir = folder(home, harness);
+            // Also without the folder itself, which then holds empty ones.
+            if changed.len() == 1 {
+                fs::create_dir(home.join(harness)).unwrap();
+                fs::rename(dir.join("entry.mjs"), home.join(harness).join("entry.mjs")).unwrap();
+            } else {
+                fs::rename(dir, home.join(harness)).unwrap();
+            }
+        }
         ok(&mut install(home));
         for harness in HARNESSES {
             assert!(files(home, harness).len() > 3, "{harness}");
         }
-        let kept = fs::read_to_string(home.join("mine.mjs")).unwrap();
-        assert_eq!(kept, "// mine\n");
+        for harness in changed {
+            let kept = fs::read_to_string(home.join(harness).join("entry.mjs")).unwrap();
+            assert_eq!(kept, "// mine\n");
+        }
     }
 }

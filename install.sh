@@ -2273,8 +2273,7 @@ function tree(path,bundle,shim) {
       if (listed.has(file)) {
         const before = snapshot(file), {original,value} = records.get(file);
         // Our record of the folder has no place for what stood there before.
-        check(!original, `unowned directory: ${path}: squeal update keeps your earlier ${file} for its rollback. `+
-          '`squeal update --rollback` puts it back; then move it elsewhere and retry.');
+        check(!original, 'unowned directory: '+path);
         check(same(value,before),'modified installed file: '+file);
         replace(file,before,regular(f.data ?? fs.readFileSync(join(dir,f.path)),f.mode));
         records.delete(file);
@@ -2925,6 +2924,12 @@ function integrations(v,bundle) {
   if (v.claude || use('claude-code','claude')) hooks('claude-code',version);
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
+  // Each of them stands in the way after that rollback, so name them together.
+  const kept = [['pi',PI_HOME],['opencode',OPENCODE_HOME]].filter(([name])=>use(name,name))
+    .map(([,base])=>join(base,version)).filter(dir=>stat(dir)?.isDirectory() && !hollow(dir) &&
+      Array.from(records).some(([file,r])=>r.original && file.startsWith(dir+'/')));
+  check(!kept.length, `unowned directory: ${kept.join(', ')}: squeal update keeps your earlier files there for its rollback. `+
+    '`squeal update --rollback` puts them back; then move each directory named here elsewhere and retry.');
   if (use('pi','pi')) {
     children(PI_HOME).forEach(stableTree);
     const path = join(PI_HOME,version);
