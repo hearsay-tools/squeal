@@ -10,6 +10,8 @@ use crate::{
 use squeal_hooks::{Harness, Hook, Origin};
 use squeal_json::{array, object};
 
+mod proof;
+
 fn peers(n: usize, check: impl FnOnce(&Scratch, &writer::Writers, &Path, &mut [Journal])) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().canonicalize().unwrap();
