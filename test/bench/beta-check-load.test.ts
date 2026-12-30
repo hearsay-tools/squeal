@@ -55,7 +55,9 @@ except ValueError: print('error')
 try: compare(lookup, base, [])
 except ValueError: print('error')
 `),
-  ).toBe("pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror\nerror");
+  ).toBe(
+    "pass\nfail\nfail\nfail\nerror\nerror\nfail\nfail\nerror\nerror\nerror\nerror\nerror\nerror",
+  );
 });
 
 it("counts a committed rewrite even when the value is unchanged, but not a rollback", () => {
