@@ -10,7 +10,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 use squeal_json::Value;
-use squeal_remote::summary::{RemoteState, summary_facts};
+use squeal_remote::summary::{FINDING_PREFIX, PREPARING_PREFIX, RemoteState, summary_facts};
 use squeal_store::repos::TestFileRef;
 
 use crate::PsSource;
@@ -319,8 +319,10 @@ fn remote_wait(line: &str) -> Option<&'static str> {
         Some("waiting for lease")
     } else if summary.dormant {
         Some("remote dormant")
-    } else if line.starts_with("stack: finding a free pool of ") {
+    } else if line.starts_with(FINDING_PREFIX) {
         Some("finding pool")
+    } else if line.starts_with(PREPARING_PREFIX) {
+        Some("preparing pool")
     } else {
         match summary.state {
             Some(RemoteState::Connecting) => Some("remote starting"),

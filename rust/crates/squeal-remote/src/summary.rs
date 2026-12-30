@@ -12,6 +12,8 @@ pub const REMOTE_SUMMARY_TOPIC: &str = "remote-lane:summary";
 pub const REMOTE_POOL_TOPIC: &str = "remote-lane:pool";
 pub const DORMANT_TEXT: &str = "dormant: starts on first code edit or squeal run";
 pub const IDLE_RELEASED_PREFIX: &str = "remote machine released after ";
+pub const FINDING_PREFIX: &str = "stack: finding a free pool of ";
+pub const PREPARING_PREFIX: &str = "stack: preparing pool ";
 pub const LEASE_WAIT_TEXT: &str = "waiting for lease";
 const NEXT: &str = "disk measured again at the first run or wait from ";
 const RETRY: &str = "Squeal tries again by itself from ";
@@ -194,6 +196,10 @@ pub fn next_check_of(line: &str) -> Option<NextCheck<'_>> {
 pub enum StackState<'a> {
     Dormant,
     Walking,
+    /// Still part of the walk: a pool that cannot be used passes to the next.
+    Preparing {
+        pool: &'a str,
+    },
     Remote {
         pool: &'a str,
         line: &'a str,
@@ -222,7 +228,10 @@ pub fn stack_summary_line(state: StackState<'_>, pools: &str, passed: &[&str]) -
     };
     match state {
         StackState::Dormant => format!("stack {DORMANT_TEXT} ({pools})"),
-        StackState::Walking => format!("stack: finding a free pool of {pools}"),
+        StackState::Walking => format!("{FINDING_PREFIX}{pools}"),
+        StackState::Preparing { pool } => {
+            format!("{PREPARING_PREFIX}{pool} (copying the repository, checking dependencies)")
+        }
         StackState::Remote { line, .. } if line.starts_with(IDLE_RELEASED_PREFIX) => line.into(),
         StackState::Remote { pool, line } => {
             let lost = matches!(
