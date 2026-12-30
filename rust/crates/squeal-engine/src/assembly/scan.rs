@@ -1,8 +1,10 @@
 //! Poll discovery without waiting on a call behind a run.
+mod arrivals;
 mod cache;
 mod packed;
 mod proof;
 mod window;
+pub(super) use arrivals::{Age, Arrivals};
 pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
 use super::shared_walks::{Stored, Unconfirmed, Walks};
@@ -39,6 +41,8 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     window: window::Window,
     pub cache: Cache,
+    /// How many edits had come when it began (`Arrivals`).
+    at: u64,
     /// Ask for the files again, also beside kept walks.
     relist: bool,
     pub pick: Option<first::Pick>,
@@ -152,7 +156,7 @@ impl Scan {
         let known = self.cache.remove(&part);
         let pick = self.pick.clone().filter(|_| h.native.is_none());
         let first = self.first.clone().map(|lanes| (part, lanes));
-        remote::Discovery::submit(h, changes, known, pick, first, remote, budget)
+        remote::Discovery::submit(h, changes, (known, self.at), pick, first, remote, budget)
     }
 
     /// Each lane has a connection of its own, and over a slow one its answers
@@ -480,7 +484,8 @@ impl Scan {
                     let Some(found) = walks.answered(stored, budget) else {
                         return Ok(progress);
                     };
-                    let kept = self.cache.entry(self.part).or_default();
+                    let new = || Part::read_at(self.at);
+                    let kept = self.cache.entry(self.part).or_insert_with(new);
                     found.into_iter().for_each(|c| kept.keep(c));
                     Call::Closures
                 }
