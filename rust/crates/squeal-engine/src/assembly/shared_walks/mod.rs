@@ -10,10 +10,12 @@
 //!
 //! Only Vitest from version 4 on says what leads its imports
 //! (`src/runners/vitest/shared-walk.ts`); any other runner walks.
+mod aliases;
 mod confirm;
 pub(super) use confirm::Unconfirmed;
 mod print;
 use super::*;
+use aliases::Aliases;
 use print::{Digest, Tree, texts};
 use squeal_keys::packages::Fingerprints;
 use squeal_wire::runner::{Closure, Environment, WalkSettings};
@@ -65,6 +67,7 @@ struct Project {
     said: Digest,
     files: Vec<String>,
     walks: WalkSettings,
+    aliases: Arc<Aliases>,
 }
 
 impl Project {
@@ -88,6 +91,7 @@ impl Project {
             folder: env.root.clone().unwrap_or_default(),
             said: texts(said.into_iter().chain(lists.map(String::as_str))),
             files: r.files.clone(),
+            aliases: Arc::new(Aliases::of(&walks.settings)),
             walks,
         })
     }
@@ -200,12 +204,17 @@ fn keepable(
 fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Digest, i128)> {
     let packages = walk.packages.iter().flat_map(|all| &all.imports);
     let packages = packages.filter_map(|i| Some((&*i.from, i.name.as_str()?)));
+    // It may be a file here that is not there, and no path tells.
+    if packages.clone().any(|(_, name)| p.aliases.take(name)) {
+        return Err(print::Undecided);
+    }
     let paths = walk.paths.iter().map(|p| &**p);
     tree.print(paths, packages, &p.walks.targets)
 }
 
 /// It read something that its lists do not name. An import that led nowhere is
-/// in them: a file with each path that it could be, a package with its name.
+/// in them: a file with each path that it could be, a package with its name. One
+/// by an alias is a name too, which `printed` does not compare.
 fn is_lost(tree: &Tree, walk: &Closure) -> bool {
     let (Some(imports), Some(packages)) = (&walk.imports, &walk.packages) else {
         return true;
