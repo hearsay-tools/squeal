@@ -30,6 +30,61 @@ fn images_of_several_worktrees_are_bounded_by_checks_and_age() {
     assert!(!images.warm());
 }
 
+/// Five agents at work held 350 MB (032-1245).
+#[test]
+fn an_image_that_cannot_stay_goes_before_the_next_whole_read() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let tx = db.transaction().unwrap();
+    let images = Images::default();
+    let keep = |wt: &str, commit, checks| {
+        images.keep(
+            wt,
+            commit,
+            &Arc::new(Base::sized(&tx, &pin, checks).unwrap()),
+        );
+    };
+    let left = || {
+        let lines = images.0.lock().unwrap();
+        let mut left: Vec<_> = (lines.iter().filter(|(_, l)| l.image.is_some()))
+            .map(|(wt, _)| wt.to_string())
+            .collect();
+        left.sort();
+        left.concat()
+    };
+    let size = TOGETHER / 2 - 1;
+    images.room("a");
+    keep("a", 1, size);
+    // The size of a first one is not known: as large as the largest here.
+    images.room("b");
+    assert_eq!(left(), "a");
+    keep("b", 1, size);
+    assert!(images.seed("a", 1).is_some());
+    images.room("c");
+    assert_eq!(left(), "a", "the oldest read goes, and before the decode");
+    keep("c", 1, size);
+    assert_eq!(left(), "ac");
+    // An older read of one that has a newer image.
+    images.room("c");
+    assert_eq!(left(), "ac");
+    // One that a commit ended is still known by its size, and a small one fits.
+    images.end(&"a".into(), 2);
+    images.room("a");
+    assert_eq!(left(), "c");
+    keep("a", 2, size);
+    keep("s", 1, 1);
+    assert_eq!(left(), "acs");
+    images.end(&"s".into(), 2);
+    images.room("s");
+    assert_eq!(left(), "ac");
+    // A larger one has its image, and alone.
+    keep("d", 1, TOGETHER + 1);
+    assert_eq!(left(), "d");
+    images.end(&"d".into(), 2);
+    keep("a", 3, size);
+    images.room("d");
+    assert_eq!(left(), "");
+}
+
 #[test]
 fn an_image_that_does_not_fit_twice_in_a_row_is_dropped() {
     let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
