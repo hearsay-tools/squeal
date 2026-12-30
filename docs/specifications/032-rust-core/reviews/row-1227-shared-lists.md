@@ -41,3 +41,104 @@ Both took the first list. The lookup checks `opt`, not the linked package it den
 ## Not tested
 
 The stop rule left the three random seeds, planted fault and repository-wide sharing counts unrun. No CLI false-pass reproduction, separate assembly integration run, stable comparison, full CI, lint, typecheck, bundle build, benchmark or non-Linux run. Local affected results at the prepared checkout cannot verify this SHA.
+
+---
+
+# Second round
+
+**PASS dbd116241612a6dc224a0430d257f50e7f13c66f** against base `d317669293c3e0690809a51297fe9cada6caa08b`. No blockers. One proven note: four import forms still give a wrong list, and the base gives the same one. Two cost notes. Reviewer: Claude Opus, as is the author.
+
+**What must stay true**, written before the author's tests were read: a list is taken only if a fresh walk here gives the same paths, packages and imports. A name that led nowhere proves nothing if an alias can take it. An alias to a linked package is an alias to project files. A new better match, a deletion or an edit refuses the list. An alias that finds its file is no reason to refuse. The settled answer and key are those of a worktree that shares nothing.
+
+By reading the diff, the head takes no list that the base refuses. It adds one reason to refuse (`mod.rs:207-210`), and the new `stem` (`print.rs:89-101`) brings together every pair of names that the old one did, and more.
+
+## Runs
+
+Run 52814910634, probe commit `d41d5f31db` on `probe/review-1227-lists2`, Linux, all eight jobs green. `git rev-parse HEAD` was printed for each build. The base judge and that of `f1720ce842` are the first round's binaries (run 52809622956). The head judge was built here, and its `shared_walks` tests gave `15 passed; 0 failed; 1 ignored`. The probe compares the two walks itself, apart from the engine's `same`. The two never disagreed.
+
+`T` taken and right, `W` taken and wrong, `N` not stored, `R` refused. The plant is the head with an empty alias list.
+
+### 1. The linked package behind an alias
+
+| Import | Base | `f1720ce842` | Head | Plant |
+| --- | --- | --- | --- | --- |
+| `opt/gone`, `opt` to `node_modules/viaworkspace` | W | W | N | W |
+| `viaworkspace/gone`, the direct control | N | N | N | N |
+| `opt/here`, a file in both trees | T | T | T | T |
+| `opt/gone`, `opt` to the name `viaworkspace` | W | N | N | W |
+| `opt-gone`, a regexp to `node_modules/viaworkspace/$1` | W | W | N | W |
+| `@/gone`, `@/gone?raw`, `$lib/gone` | W | N | N | W |
+| `#/gone`, `#` to `src` | N | N | N | N |
+
+### 2. Random series
+
+Each seed: 16 projects of 90 test files, 1,440 pairs. Four alias sets (object, array of strings and regexps, mixed, regexps without a fixed start), to `src`, to a linked workspace package and to an installed one. `.js` names answered by `.ts`; files new, deleted, edited, shadowed, in one tree only, or in another case; 40% through a module between.
+
+| Seed | Pairs that differ | Head T / W / N / R | Base W | Plant W |
+| --- | --- | --- | --- | --- |
+| 7120391 | 656 | 262 / **0** / 797 / 381 | 226 | 222 |
+| 55180274 | 682 | 285 / **0** / 777 / 378 | 247 | 242 |
+| 930446617 | 663 | 263 / **0** / 803 / 374 | 243 | 239 |
+
+The head took 810 lists, all right. The base took 716 wrong ones on the same pairs, and the plant 703. All 810 were of imports that are the same in both trees (648) or lead nowhere in both (162).
+
+### 3. How many lists are still shared
+
+| Project | Lists | Base | Head |
+| --- | --- | --- | --- |
+| Squeal's own repository at the head | 3,011 | 3,002 | 3,002 |
+| Made up: `@` to `src`, 300 tests that find their files, 5 of `@/laterN` | 305 | 305 | 300 |
+| The same, with an alias to the installed package `inst` by its path | 305 | 305 | **67** |
+
+The nine of Squeal's own that are not shared are walks that the runner marks as its own, on both sides. The author counted 2,965 lists where this run listed 3,011. The reason was not looked for; nine are left out in both counts. The usual `@` costs nothing but the lists that the rule is about.
+
+### 4. The real program
+
+Debug build of each side, npm workspace, Vitest 5.0.3. Worktree B has three files that A lacks, and each makes one test fail. `solo` is another clone with B's files and an empty store. Plain Vitest: `alias`, `ending`, `linked` fail, `control` passes.
+
+| | Taken over | First answer of `status --wait 60000` in B | Settled |
+| --- | --- | --- | --- |
+| Base | 44 of 44 | exit 0, "no known failures; 4 test files, each with a current result" | 3 failures, after about 0.4 s |
+| Head | 41, 1 refused, 2 never stored | exit 1, the 3 failures | the same |
+
+On the head the keys of all four files were the same at the first answer, when settled and in `solo` (`a731a9f705`, `9d9799e52b`, `b6dd53f90b`, `ea2ae5ec53`). On the base the three failing files first had other keys (`9fec4e73cd`, `56853bd05d`, `9a041142fa`) with a pass from A. So the fault was a pass told for a failing test, and the head ends it for these three.
+
+## Proven note: four forms still take a wrong list, on the base too
+
+Only the second tree has the file. Base, `f1720ce842` and head all took the first tree's list (`W`):
+
+| Alias | Import | What the first walk says of it |
+| --- | --- | --- |
+| `{util: src/util}` | `util/gone` | the built-in `util`; `printed` reads `imports`, not `builtins` |
+| `/^app:(.*)$/` to `src/$1` | `app:gone` | nothing: `packageName` gives null for a name with `:` (`graph.ts`, `add`) |
+| `/^\.\/virt-(.*)$/` to `src/$1` | `./virt-gone` | the paths beside the importer, not those of the alias |
+| `/^\/app\/(.*)$/` to `src/$1` | `/app/gone` | the paths below the root, not those of the alias |
+
+```text
+builtin-folder case.test.ts base=W first=W head=W
+{"paths":["case.test.ts"],"names":["vitest"],"builtins":["util"]}
+-> {"paths":["case.test.ts","src/util/gone.ts"],"names":["vitest"],"builtins":[]}
+```
+
+Not a blocker: the base has all four, and they are rare. Stable 0.1.812 does not have this code. The effect should be that of the base in part 4, a wrong pass until the background check; that was not run for these four. The comment at the top of `aliases.rs` promises more than the code does until then.
+
+Bounded fix, one worker:
+- ask `Aliases::take` about `packages.builtins` too;
+- let the runner say `ownWalk` where `add` in `graph.ts` drops a name;
+- refuse a walk with a missing path if an alias can begin with `.` or `/`.
+
+Add the four rows above as cases.
+
+## Notes on cost, no fault
+
+- **An alias to an installed package by its path**, as `react` to `node_modules/react`: every test that reaches the package walks for itself. 238 of 305 lists in the made-up project, among them the 5 of `@/laterN`. An exception for a target that is an installed folder and no link, in both trees, would give them back (`Tree::package` can tell).
+- **A regexp without a fixed start**, `/zz\/(.*)$/` or `/^(?:kit|set)\+/`: nothing of the project is shared. None of the 614 lists behind these two was taken, as `None` stands for any name and each test imports `vitest`.
+
+## Not tested
+
+- The four forms above through the real program.
+- Aliases that a plugin adds, `vi.mock` of an alias, several Vitest projects in one repository, pnpm or Yarn workspaces in the real program.
+- Vite 6 and 7, Vitest 4, macOS, file systems that do not tell case.
+- An edit while a list is taken over; the author's integration test `a_file_that_only_this_worktree_has_is_not_left_out` (read, not run).
+- Sharing counts of a real project other than Squeal; time won or lost.
+- Lint, typecheck, full CI and the benchmark at this SHA.
