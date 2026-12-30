@@ -1,5 +1,5 @@
 import { symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { openFixture, ref, SLOW } from "./helpers.js";
@@ -85,8 +85,10 @@ describe("vitest adapter: observed runtime inputs", SLOW, () => {
       if (saved === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = saved;
     });
-    process.env.TMPDIR = dirname(fx.root);
-    const inside = await openFixture("observed", {}, observing);
+    // Vitest puts folders with made-up names there. Only below the made-up name of `fx` does
+    // Squeal know them as such, so beside it a run on another machine never gave a result.
+    process.env.TMPDIR = fx.root;
+    const inside = await openFixture("observed", {}, observing, fx.root);
     const report = await inside.adapter.run(
       [ref("test/runtime.test.ts", "forks")],
       inside.runOptions(),

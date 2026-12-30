@@ -46,14 +46,16 @@ afterEach(async () => {
 /**
  * Copies `test/fixtures/vitest/<name>`, writes `files` into the copy, and
  * opens an adapter on it, through `create` when given. Closed after each test.
+ * The copy is made in `parent`.
  */
 export async function openFixture(
   name = "basic",
   files: Readonly<Record<string, string>> = {},
   create: (root: string) => Promise<RunnerAdapter> = (root) => createVitestAdapter({ root }),
+  parent = scratchDir,
 ): Promise<FixtureProject> {
-  const root = join(scratchDir, `${name}-${randomUUID()}`);
-  mkdirSync(scratchDir, { recursive: true });
+  const root = join(parent, `${name}-${randomUUID()}`);
+  mkdirSync(parent, { recursive: true });
   cpSync(join(fixturesDir, name), root, { recursive: true });
   const at = (path: string) => join(root, path);
   for (const [path, content] of Object.entries(files)) {
