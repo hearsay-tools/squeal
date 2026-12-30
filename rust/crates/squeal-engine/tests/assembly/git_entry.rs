@@ -101,6 +101,12 @@ fn also_with_jest() {
     link(&t);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     saves(&mut e);
+    // 032-1021: it read the text, so the pass holds for the branch.
+    let key = e.status().files[0].key.clone();
+    git(&t, &["symbolic-ref", "HEAD", "refs/heads/another"]);
+    e.reconcile();
+    saves(&mut e);
+    assert_ne!(e.status().files[0].key, key);
     e.shutdown().unwrap();
 }
 

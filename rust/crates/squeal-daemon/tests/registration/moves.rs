@@ -209,16 +209,18 @@ fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
     let h = pool.start(settings(&repo.root)).unwrap();
     let rests = || h.last().is_ok_and(|o| o.ready && !o.running);
     wait(|| rests() && saved("looks.test.mjs") == 1 && saved("other.test.mjs") == 1);
-    git(&repo.root, &["commit", "-q", "--allow-empty", "-m", "same branch"]);
+    git(
+        &repo.root,
+        &["commit", "-q", "--allow-empty", "-m", "same branch"],
+    );
     h.sync_on_head_move(end());
     git(&repo.root, &["checkout", "-qb", "another"]);
     h.sync_on_head_move(end());
     wait(|| rests() && saved("looks.test.mjs") == 2);
     assert_eq!(saved("other.test.mjs"), 1);
     // Back again: the first pass holds, and nothing runs.
-    let runs = || -> i64 {
-        repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)))
-    };
+    let runs =
+        || -> i64 { repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0))) };
     let before = runs();
     git(&repo.root, &["checkout", "-q", "-"]);
     h.sync_on_head_move(end());
