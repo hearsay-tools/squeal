@@ -63,8 +63,8 @@ struct Seen {
 }
 impl Seen {
     fn list(&mut self, e: &WorktreeEngine, index: &Index) {
-        let file = &e.status().files[0].file;
-        let key = index.get(e.ledger(), file).unwrap();
+        let file = e.inventory_files().next().unwrap();
+        let key = index.get(e.ledger(), &file).unwrap();
         let name = |&id| String::from_utf8(e.ledger().paths().require(id).unwrap().into());
         self.inputs = key.inputs.iter().map(|id| name(id).unwrap()).collect();
     }
