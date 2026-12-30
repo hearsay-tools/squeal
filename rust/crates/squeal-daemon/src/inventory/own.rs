@@ -102,15 +102,26 @@ pub(super) fn clear() {
 }
 
 impl Published {
-    pub fn new(tx: &Transaction<'_>, inv: &Inventory) -> Result<Self> {
+    pub fn of(tx: &Transaction<'_>, inv: &Inventory) -> Result<Self> {
+        let of = (inv.worktree.as_str(), inv.revision, inv.at);
+        Self::new(tx, of, inv.files.keys(), all_read(inv))
+    }
+
+    /// `all`: take the lists of peers in any case.
+    pub fn new<'a>(
+        tx: &Transaction<'_>,
+        (by, revision, now): (&str, i64, i64),
+        files: impl Iterator<Item = &'a TestFileRef>,
+        all: bool,
+    ) -> Result<Self> {
         let work = tx.query_row(
             "SELECT coalesce((SELECT max(max(last_seen_at,coalesce(last_delivered_at,0)))
                  FROM consumers WHERE worktree_id=?1),0),
                  (SELECT value FROM meta WHERE key='head-move.'||?1)",
-            [&inv.worktree],
-            |r| Ok(Work(inv.revision, r.get(0)?, r.get(1)?)),
+            [by],
+            |r| Ok(Work(revision, r.get(0)?, r.get(1)?)),
         )?;
-        let own = OWN.with_borrow_mut(|all| all.entry(inv.worktree.clone()).or_default().clone());
+        let own = OWN.with_borrow_mut(|all| all.entry(by.to_owned()).or_default().clone());
         UNBOUND.with_borrow_mut(|unbound| {
             let fresh = std::mem::take(&mut unbound.fresh);
             unbound.files.extend(fresh);
@@ -122,18 +133,17 @@ impl Published {
             if let Some(all) = own.fresh_all.take() {
                 own.all = Some(all);
             }
-            all_read(inv)
-                || own.all.as_ref().is_none_or(|(at, before)| {
-                    // A clock that was set back must not hold this up.
-                    *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
-                })
+            all || own.all.as_ref().is_none_or(|(at, before)| {
+                // A clock that was set back must not hold this up.
+                *before != work && !(*at..at + AGAIN_MS).contains(&now)
+            })
         };
-        let several = several(own.borrow().files.keys().chain(inv.files.keys()));
+        let several = several(own.borrow().files.keys().chain(files));
         Ok(Self {
-            by: inv.worktree.as_str().into(),
+            by: by.into(),
             several,
             own,
-            at: inv.at,
+            at: now,
             work,
             all,
         })

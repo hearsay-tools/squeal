@@ -78,6 +78,8 @@ impl Root {
                     assert_eq!(stage.changes().len(), 1, "{stage:?}");
                 }
             }
+            // No neighbour tells anything here.
+            Write::Kept(..) => panic!("no news"),
             Write::Inventory(index) => {
                 assert!(!s.ready);
                 for f in e.inventory_files() {

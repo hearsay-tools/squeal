@@ -180,6 +180,7 @@ pub(in crate::keying) fn build(
             replay,
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
+            observed_loads: host.observed_loads,
             optional: optional.into(),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),

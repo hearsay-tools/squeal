@@ -4,6 +4,7 @@
 use super::{Packed, TestFileRef, capture::pack};
 use squeal_engine::{
     keying::{ClosureList, Imports},
+    paths::PathId,
     revision::Ledger,
 };
 use squeal_json::quote;
@@ -81,7 +82,23 @@ impl Made {
         Ok(())
     }
 
-    /// Of a file that this capture did `learn`, once all are.
+    /// Its list has these files too now, and its key is the same.
+    pub(super) fn grow(
+        &mut self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        names: &[PathId],
+    ) -> io::Result<()> {
+        let old = self.lists.get(file);
+        let (old, _) = old.ok_or_else(|| io::Error::other(format!("missing list for {file:?}")))?;
+        if names.is_empty() {
+            return Ok(());
+        }
+        let list = old.with(ledger, names)?;
+        self.learn(ledger, file, list)
+    }
+
+    /// Of a file that this capture did `learn` or `grow`, once all are.
     pub(super) fn paths(&self, file: &TestFileRef) -> Paths {
         let (list, text) = &self.lists[file];
         Paths::List(list.clone(), self.names.clone(), *text)

@@ -163,6 +163,20 @@ row that the mirror does not prove, and installs keys, pointers and states toget
 whole chain publishes one captured inventory. An edit in between waits in the
 engine and is published next, as one that came during a single transaction.
 
+## Lists of keys that stand (`kept.rs`, 032-1220)
+
+A key that stands after news still has a longer list: each new name, though no
+file has it. By the lists a question about a file finds its tests, so
+`Write::Kept` gives the names of each file, and each copy takes them:
+
+- `Kept::write` puts the list and the binding of its walk in the store as a
+  whole inventory does (`Rows::last`), also for a file without a key.
+- `registration/analysis/walks.rs` has the lists for the live questions. They
+  count from the acknowledgement on, like those of an inventory.
+
+A further copy of the lists has to do the same. The tests compare them with
+those of a start.
+
 ## What a publication leaves out (`mirror.rs`, `rows.rs`, 032-554)
 
 The writer thread remembers, for each file, the digest of the stored list, its
