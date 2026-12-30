@@ -33,8 +33,9 @@ impl WorktreeEngine {
     /// nothing of a machine, but an edit here does not change one either. What
     /// its lane listed last stands for the other tests as it did before the
     /// edit, and the listing that follows asks the machine again (032-1211).
-    /// Only the session that gave that list can say so: not one that connected
-    /// later, a machine that sleeps, or Python there, whose install nobody read.
+    /// Not so for a session that connected after that list, a machine that
+    /// sleeps, or Python there, whose install nobody read since. If the machine
+    /// is gone unnoticed, that listing fails and withholds every file.
     pub(super) fn can_name_readers(&self) -> bool {
         let awake = (self.remote()).is_some_and(|r| !r.dormant() && r.why().is_none());
         self.all_listed(|part, r| {
