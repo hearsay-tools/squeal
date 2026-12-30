@@ -195,3 +195,21 @@ fn admission_racing_the_ready_flip_strands_nothing() {
         }
     }
 }
+
+#[test]
+fn a_cold_store_does_not_spend_the_validation_handoff_budget() {
+    let i = intake();
+    let before = Instant::now() - Duration::from_secs(73);
+    i.admit(settings("/a", 1), hook(), before).unwrap();
+    i.admit(settings("/b", 1), hook(), before).unwrap();
+    let duplicate = i.admit(settings("/b", 1), hook(), Instant::now());
+    let ready = Instant::now();
+    let taken = i.ready();
+    assert_eq!(taken.len(), 2);
+    assert!(!taken[0].expired(ready));
+    assert_eq!(word(&duplicate), Some("accepted"));
+    for intent in taken {
+        assert!(!intent.conflicted());
+        assert!(intent.expired(Instant::now() + LIFETIME));
+    }
+}

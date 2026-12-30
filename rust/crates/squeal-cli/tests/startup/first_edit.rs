@@ -561,3 +561,33 @@ fn an_already_held_stop_starts_nothing_through_the_handoff() {
         "{stats:?}"
     );
 }
+
+/// The daemon has the wish but is still opening the store. A session that
+/// ended in that interval no longer wants a watcher (032-1188).
+#[test]
+fn a_cold_start_drops_the_ended_session_before_ready() {
+    let held = Held::new();
+    let root = &held.root;
+    session_start(&held, root, Form::Interactive, held.squeal(root)).unwrap();
+    let end = held.hook(
+        root,
+        Form::Interactive,
+        "session-end",
+        "SessionEnd",
+        object! {},
+    );
+    assert!(end.status.success(), "{end:?}");
+    held.release();
+    let by = Instant::now() + Duration::from_secs(8);
+    while held.lifecycle() != Some(Lifecycle::Ready) {
+        assert!(Instant::now() < by);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let scratch = held.scratch();
+    let owner = socket::ping(&scratch, by).unwrap();
+    let stats = socket::call(&scratch, &owner, &Request::Stats, by)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stats["intents"].as_array().unwrap().len(), 0);
+    assert_eq!(stats["roots"].as_array().unwrap().len(), 0);
+}
