@@ -511,7 +511,7 @@ impl WorktreeEngine {
                             if !self.scanned_first() {
                                 return Ok(now);
                             }
-                            self.invalidations.clear();
+                            self.told_all();
                             self.state = State::Fence;
                         }
                     }
@@ -577,6 +577,13 @@ impl WorktreeEngine {
             }
         }
         Ok(now)
+    }
+    /// No runner has to hear an edit from before this again.
+    fn told_all(&mut self) {
+        self.invalidations.clear();
+        if !self.first.owes_edits() {
+            self.arrivals.clear();
+        }
     }
     /// A call that replaces a session's instance waits for the runs on it
     /// (`Gate.exclusive`), so it may take as long as they may.
@@ -657,7 +664,7 @@ impl WorktreeEngine {
             self.first.again();
             self.close_first();
             self.retire_hosts()?;
-            self.invalidations.clear();
+            self.told_all();
             self.restart = false;
         }
         if self.hosts.is_empty() {

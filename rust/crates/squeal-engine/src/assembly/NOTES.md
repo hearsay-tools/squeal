@@ -524,6 +524,66 @@ time made each small edit a wide one, with a second listing. Differences to the 
   where the key did not move: an import or another worktree's pass that came
   during the first part counts. Not for a forced run (`--force`, a retry).
 
+**What an ended listing leaves (032-1227).** Edits that come faster than a long
+listing ends must not begin it anew, or it has no end. An edit that names more
+tests than a tier has room for gets no first part, and waited for that end: in
+a project with 1,000 test files every fifth edit, some 10 seconds.
+
+- Every edit since the last complete listing has a number (`Arrivals`), and the
+  walks of a part know how many had come when they were read (`Age`). A listing
+  tells the runners all of these edits first, so its walks are as true as those
+  of a listing that goes on to its end. Only an edit that came later ends them.
+- A file that goes, or a setting, ends all walks of before it, as always. It
+  does so once, not again at each edit after it. For one that comes, see below.
+- On doubt a walk counts as older: an edit without a number (the kit's), walks
+  of two ages in one part, and a listing that begins while the edits of a first
+  part wait to be told again (`First::owes_edits`).
+- An edit that ends a first part and gets none itself goes on from the walks
+  that were put aside (`begin_first`).
+- Not covered: a setting that makes the runner start its project anew: it does so
+  whenever it is told, and a new project is listed from the start.
+
+**What a new file ends (032-1227).** A new file ended every walk, so a project
+with thousands of tests was read again for one component. Now it ends those that
+it can lead elsewhere, by the rules of "Walks that worktrees share", asked the
+other way round (`shared_walks/came.rs`, `Came`).
+
+- **When it asks.** Every edit since the walks were read is a change of bytes or a
+  new regular file. One other edit ends all walks: a file that went or moved, a
+  link, a manifest or any other `.json`, a setting, a new name beside a folder or
+  a link of nearly that name.
+- **Which walks go.** Those that name a path that the file, or a folder it stands
+  in, has nearly the name of: a walk names also what it looked for in vain. Those
+  below a manifest that names the file, or below a link. Those that import a
+  package of the project itself by its name. Those with a module in the folder of a
+  new index file, or in one of its folders: the runner does not tell of an
+  `import ".."` that led nowhere. All of a project where an alias
+  names the file, or that has it in its public folder.
+- **What is never kept.** A walk whose lists do not say all: with a folder listing
+  (`import.meta.glob`, an import with a variable), or with a file from outside.
+  And each walk of a project without `Environment::walks`: a plugin that nobody
+  read, Vitest before 4, another runner.
+- An alias to a folder (`@` for `src`) names nothing by itself. It ends the
+  project's walks only when the folder is new, or has a new index.
+- The test files are listed again all the same (`Part::unlisted`), also when an
+  edit ends that listing: the new file can be a test.
+- An edited test beside the new file does not wait for that listing. It is planned
+  and published first, also when nearly all walks are kept (`walks_again`).
+- The runner is told of the file as before, so a walk that is read again is read
+  with it.
+- **What nobody announced.** Git ignores a compiler's output, so no listing tells
+  that such a file came or went. The runner finds it all the same when it looks
+  anew for a new file. So the disk is asked before a list is used again: a name
+  that comes, goes or moves gives its folder a new time, and only in a folder that
+  is newer than the lists are the names read. One that is newer itself, and that no
+  edit explains, counts like an announced one. A module that a walk read and that
+  is gone, or has a new time without an edit, ends that walk.
+- The same is asked when an edit ends the listing after a new file, before the next
+  one goes on with the lists read so far. If nothing came at all in the worktree,
+  the walks that nobody can judge are kept too.
+- Only a listing that has more to tell than new bytes in files asks this. After an
+  edit alone the runner does not look anew either.
+
 ## An edited tsconfig (032-614)
 
 Vite reads a `tsconfig.json` once and keeps it, and each import that its `paths` led.

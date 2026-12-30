@@ -35,10 +35,16 @@ impl WorktreeEngine {
     /// The scan that begins has to walk a long listing, though one is
     /// published. Its kept walks are not told of the edit yet, so those that it
     /// ends are counted here: for a widely imported file most of them (032-1076).
+    ///
+    /// Nor beside a file that came: the runner looks anew and lists its test
+    /// files again, and the edit does not wait for that either (032-1227).
     fn walks_again(&self) -> bool {
         self.inventory.sizes().into_iter().any(|(part, listed)| {
             let cache = self.scan.cache.get(&part);
-            let holds = cache.map_or(0, |c| c.holds(&self.invalidations));
+            let holds = cache.map_or(0, |c| match c.unlisted {
+                true => 0,
+                false => c.holds(&self.invalidations),
+            });
             listed.saturating_sub(holds) > self.reg.whole_listing
         })
     }
