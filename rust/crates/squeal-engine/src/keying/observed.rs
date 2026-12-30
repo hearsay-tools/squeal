@@ -6,7 +6,10 @@ use crate::{
     revision::Ledger,
 };
 use squeal_json::Value;
-use squeal_keys::js::{compare_utf16, sort_utf16};
+use squeal_keys::{
+    files::{GIT_ENTRY_PATH, GIT_HEAD_PATH},
+    js::{compare_utf16, sort_utf16},
+};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::Closure;
 use std::{
@@ -220,10 +223,19 @@ impl Keying {
             for p in strings(&row["forgotten"], "paths")? {
                 reads.forgotten.insert(ledger.intern(p.as_bytes())?);
             }
+            // No list has the names in `.git`. Who asks for them looks into it.
+            let within = |dir: &String| dir != GIT_ENTRY_PATH;
+            let mut directories = strings(row, "directories")?;
+            if !directories.iter().all(within) {
+                directories.retain(within);
+                reads.paths.insert(ledger.intern(GIT_HEAD_PATH.as_bytes())?);
+            }
+            let mut recursive = strings(row, "recursive")?;
+            recursive.retain(within);
             reads.directories.add(
                 ledger,
-                &strings(row, "directories")?,
-                &strings(row, "recursive")?,
+                &directories,
+                &recursive,
                 |_| {},
             )?;
         }

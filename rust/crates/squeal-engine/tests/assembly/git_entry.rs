@@ -2,7 +2,7 @@
 //! kind it is. A test that asked for no more has a result.
 use super::later_names::follows_to;
 use super::linked_modules::node_test;
-use super::scratch::{git, gives_up, paused, project, saves, spec, start};
+use super::scratch::{git, paused, project, saves, spec, start};
 use super::*;
 use std::path::Path;
 
@@ -11,13 +11,13 @@ const READ: &str = "const read=(p,want)=>{const got=fs.readFileSync(p,'utf8');if
 const READS: &str = "read('.git','gitdir: ../metadata\\n');";
 
 /// Makes it a linked worktree.
-fn link(t: &Scratch) {
+pub(super) fn link(t: &Scratch) {
     fs::rename(t.0.join("repo/.git"), t.0.join("metadata")).unwrap();
     t.write(".git", POINTER);
 }
 
 /// `.git` as it is in the main checkout, or in a linked worktree.
-fn with_git(name: &str, linked: bool, body: &str) -> (Scratch, WorktreeEngine) {
+pub(super) fn with_git(name: &str, linked: bool, body: &str) -> (Scratch, WorktreeEngine) {
     let t = Scratch::new(name);
     project(&t, "", &[], &[], body);
     if linked {
@@ -41,27 +41,6 @@ fn a_question_for_the_kind_of_git_is_an_input_like_any_other() {
             saves(&mut e);
             e.shutdown().unwrap();
         }
-    }
-}
-
-/// The key says of `.git` what kind it is, and nothing of what is in it.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_test_that_looks_into_git_is_not_saved() {
-    for body in [
-        "fs.existsSync('.git');fs.readdirSync('.git');",
-        "fs.existsSync('.git');fs.readFileSync('.git/HEAD','utf8');",
-        "fs.existsSync('.git');fs.statSync('.git/HEAD');",
-        "fs.realpathSync('.git');",
-        "try{fs.readFileSync('.git','utf8')}catch{}",
-    ] {
-        println!("{body}");
-        let (_t, mut e) = with_git("harmful-git", false, body);
-        gives_up(
-            &mut e,
-            "3 runs in a row read paths no earlier run had read (.git",
-        );
-        e.shutdown().unwrap();
     }
 }
 
@@ -125,8 +104,7 @@ fn also_with_jest() {
     e.shutdown().unwrap();
 }
 
-/// Its text is no part of the key, so it must be the same from the start of the
-/// run to the end. Also a change that is taken back counts.
+/// It must say the same from the start of the run to the end. Also a change that is taken back counts.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_git_file_that_changes_during_the_run_refuses_it() {

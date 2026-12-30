@@ -124,6 +124,54 @@ fn attached_rechecks_index_refs_and_tags_without_writing_working_files() {
     same();
     job.join().unwrap();
 }
+/// 032-1021. A test that looks into `.git` on the machine has to find what `HEAD`
+/// says here, and that is not only the commit: a pass holds for one branch.
+#[test]
+fn the_machine_has_the_branch_of_a_linked_worktree_also_after_each_checkout() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let main = repo(root);
+    let linked = root.join("linked");
+    let add = ["worktree", "add", "-q", "-b", "side"];
+    git(&main, &[&add[..], &[linked.to_str().unwrap()]].concat());
+    let e = WorktreeEnv::new(
+        linked.clone(),
+        root.into(),
+        root.into(),
+        "/usr/bin/git".into(),
+        None,
+        main.vars().clone(),
+    )
+    .unwrap();
+    let (url, job) = api(vec![(201, UP), (200, UP), (200, UP)]);
+    let mut c = config(&url);
+    c.insert("bootstrap", "git-bundle");
+    let mut m = Agent37Provider.acquire(&request(&e), &c).unwrap();
+    let ssh = m.ssh().clone();
+    let there = root
+        .join("instance")
+        .join(m.places().tree.as_ref().unwrap())
+        .join("root/.git/HEAD");
+    let here = root.join(".git/worktrees/linked/HEAD");
+    let same = |head: &str| {
+        let text = fs::read_to_string(&here).unwrap();
+        assert!(text.starts_with(head), "{text}");
+        assert_eq!(fs::read_to_string(&there).unwrap(), text);
+    };
+    same("ref: refs/heads/side\n");
+    for (args, head) in [
+        // At the same commit, with the same files.
+        (&["checkout", "-qb", "next"][..], "ref: refs/heads/next\n"),
+        (&["checkout", "-q", "--detach"], ""),
+        (&["checkout", "-q", "side"], "ref: refs/heads/side\n"),
+    ] {
+        git(&e, args);
+        assert_eq!(m.sync_git(Some(&ssh), None), Some(true));
+        same(head);
+    }
+    drop(m);
+    drop(job);
+}
 #[test]
 fn cache_shared_across_branches_never_publishes_changed_head_under_old_key() {
     let dir = tempfile::tempdir().unwrap();

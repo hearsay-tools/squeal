@@ -41,6 +41,8 @@ describe("squeal code keeps no file whose run replaced a tracked file it read wi
           direct: new Set(),
           modules: new Set(),
           used: new Set(),
+          looks: new Set(),
+          heads: new Set(),
           temporary: new Set(),
           missed: new Set(),
           outside: new Set(),

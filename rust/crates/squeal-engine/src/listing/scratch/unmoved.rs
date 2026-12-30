@@ -26,20 +26,6 @@ impl Stamp {
         ])
     }
 
-    /// Of the worktree's `.git`, if that is a file: in a linked worktree it is a
-    /// line that names the folder (032-1021).
-    fn pointer(root: &Root) -> Option<Self> {
-        let s = fs::statat(&root.fd, ".git", fs::AtFlags::SYMLINK_NOFOLLOW).ok()?;
-        let file = fs::FileType::from_raw_mode(s.st_mode).is_file();
-        file.then(|| Self::new(&s))
-    }
-
-    /// The same at launch, as `settled`.
-    pub(super) fn settled_pointer(root: &Root) -> Option<Self> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        Self::pointer(root)?.proof(now)
-    }
-
     /// Taken at launch, before the entries are read. None if they changed just
     /// now: the disk counts time in steps, so the next change can look the same.
     /// Nor where it counts whole seconds: the change time, which nobody can set,
@@ -58,6 +44,47 @@ impl Stamp {
     }
 }
 
+/// Why a `HEAD` that says what the key says did so all the time (032-1021).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Git {
+    /// The run is on a machine. Squeal writes no repository there meanwhile
+    /// (`GitLease`), and the run tells what it found.
+    There,
+    /// The file `.git` of a linked worktree, and the file `HEAD`, each if there
+    /// is one.
+    Here([Option<Stamp>; 2]),
+}
+
+impl Git {
+    fn look(root: &Path) -> io::Result<Self> {
+        let of = |path: &Path| match fs::lstat(path) {
+            Ok(s) => Ok(Some(s)),
+            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(e) => Err(e),
+        };
+        let file = |s: &fs::Stat| fs::FileType::from_raw_mode(s.st_mode).is_file();
+        let pointer = of(&root.join(".git"))?.filter(file);
+        let head = match squeal_store::layout::git_dir_of(root)? {
+            Some(dir) => of(&dir.join("HEAD"))?,
+            None => None,
+        };
+        Ok(Self::Here([pointer, head].map(|s| s.map(|s| Stamp::new(&s)))))
+    }
+
+    /// At launch, as `Stamp::settled`.
+    pub(super) fn settled(root: &Path) -> Option<Self> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let git = Self::look(root).ok()?;
+        let Self::Here(stamps) = git else { return None };
+        let mut stamps = stamps.into_iter().flatten();
+        stamps.all(|s| s.proof(now).is_some()).then_some(git)
+    }
+
+    fn stands(&self, root: &Path) -> bool {
+        *self == Self::There || Self::look(root).is_ok_and(|now| now == *self)
+    }
+}
+
 /// Reads of one test file that say nothing new.
 #[derive(Default)]
 pub(crate) struct Unmoved {
@@ -67,25 +94,26 @@ pub(crate) struct Unmoved {
     /// Names that nothing had at launch, each with the folder that lacks its
     /// topmost part. As long as that one does not change, nothing has it.
     pub absent: HashMap<String, (PathBuf, Stamp)>,
-    /// The file `.git`. As long as it does not change, its text is what it was.
-    pub git: Option<Stamp>,
+    /// None: nobody can tell if `HEAD` moved.
+    pub git: Option<Git>,
 }
 
 impl Unmoved {
     /// When the run is judged. An error is no proof.
     pub fn settle(&mut self, root: &Path) {
-        if self.folders.is_empty() && self.absent.is_empty() && self.git.is_none() {
+        self.git = self.git.filter(|git| git.stands(root));
+        if self.folders.is_empty() && self.absent.is_empty() {
             return;
         }
         let Ok(root) = Root::open(root) else {
-            *self = Self::default();
+            self.folders.clear();
+            self.absent.clear();
             return;
         };
         let folder = |rel: &Path| match root.inspect(rel) {
             Ok(Entry::Directory(fd)) => Some(fd),
             _ => None,
         };
-        self.git = self.git.filter(|was| Stamp::pointer(&root) == Some(*was));
         self.folders.retain(|p| folder(Path::new(p)).is_some());
         self.absent.retain(|_, (dir, stamp)| {
             folder(dir).is_some_and(|fd| Stamp::of(&fd).is_ok_and(|now| now == *stamp))

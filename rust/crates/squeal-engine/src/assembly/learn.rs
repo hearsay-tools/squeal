@@ -1,6 +1,7 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
 use crate::listing::Scratch;
+use squeal_keys::files::{GIT_ENTRY_PATH, GIT_HEAD_PATH};
 use std::collections::BTreeSet;
 
 /// The row as evidence of inputs: without the paths that are the run's own,
@@ -29,6 +30,23 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
         (name, v)
     });
     Value::Object(fields.collect())
+}
+
+/// Whoever looked into `.git` has what `HEAD` says as an input. No list has the
+/// names in there.
+fn with_head(row: &mut Value) {
+    let Some(mut fields) = row.as_object().filter(|_| row.get("gitLook").is_some()).cloned() else {
+        return;
+    };
+    let mut set = |field, change: &dyn Fn(&mut Vec<Value>)| {
+        if let Some(mut paths) = row[field].as_array().cloned() {
+            change(&mut paths);
+            fields.insert(field, paths);
+        }
+    };
+    set("paths", &|paths| paths.push(GIT_HEAD_PATH.into()));
+    set("directories", &|dirs| dirs.retain(|dir| *dir != GIT_ENTRY_PATH));
+    *row = Value::Object(fields);
 }
 
 /// The files that the run of this one read, and if it loaded them. Nothing else:
@@ -379,6 +397,7 @@ impl WorktreeEngine {
                     }
                     let mut row = without(row, &scratch);
                     if field == "observed" {
+                        with_head(&mut row);
                         let inputs = self.outcomes.inputs(f.sequence, &row["testFile"]);
                         let ledger = &mut self.ledger;
                         self.keying.bound(ledger, &mut row, &f.run, inputs)?;

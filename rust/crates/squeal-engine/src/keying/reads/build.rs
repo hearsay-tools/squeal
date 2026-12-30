@@ -18,7 +18,7 @@ pub(in crate::keying) fn build(
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
-    let git = index.observe_git(listing.root());
+    let (git, head) = index.observe_git(listing.root());
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
     let (mut beyond, mut boundaries) = (HashSet::new(), BTreeMap::new());
@@ -29,6 +29,7 @@ pub(in crate::keying) fn build(
             names,
             facts: names.each(),
             git,
+            head: head.clone(),
             sums: &sums,
             beyond: std::mem::take(&mut beyond),
         };
@@ -38,7 +39,7 @@ pub(in crate::keying) fn build(
         let mut holds = source.absence_checks();
         for name in project_plan.inputs(names) {
             let p = names.text(name);
-            if p == ".git" {
+            if of_git(p) {
                 continue;
             }
             let known = if names.is_top(name) {
@@ -181,7 +182,7 @@ pub(in crate::keying) fn build(
             .files
             .iter()
             .chain(&locks)
-            .filter(|p| p.as_str() != ".git" && !p.ends_with('/'))
+            .filter(|p| !of_git(p) && !p.ends_with('/'))
             .map(|p| inputs.id(p))
             .chain(project.optional.iter().map(|&id| Ok(id)))
             .collect::<io::Result<Vec<_>>>()?;

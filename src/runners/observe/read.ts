@@ -17,6 +17,10 @@ export interface RecordedFile {
   readonly modules: Set<AbsolutePath>;
   /** The worktree's `.git`, when more than its presence or kind was asked for (032-787). */
   readonly used: Set<AbsolutePath>;
+  /** The first of those looks, a function and a path below the worktree (032-1021). */
+  readonly looks: Set<string>;
+  /** What `HEAD` said at each of `looks`, `none` without one. */
+  readonly heads: Set<string>;
   /** Of `written`, what `mkdtemp` made: no later run finds these names (032-784). */
   readonly temporary: Set<AbsolutePath>;
   /**
@@ -86,6 +90,8 @@ export function recordedFile(
       direct: new Set(),
       modules: new Set(),
       used: new Set(),
+      looks: new Set(),
+      heads: new Set(),
       temporary: new Set(),
       missed: new Set(),
       outside: new Set(),
@@ -109,6 +115,8 @@ function addLine(
     d?: unknown;
     m?: unknown;
     g?: unknown;
+    k?: unknown;
+    h?: unknown;
     n?: unknown;
     a?: unknown;
     o?: unknown;
@@ -138,6 +146,8 @@ function addLine(
   addAll(entry.direct, value.d);
   addAll(entry.modules, value.m);
   addAll(entry.used, value.g);
+  addAll(entry.looks, value.k);
+  addAll(entry.heads, value.h);
   addAll(entry.temporary, value.n);
   addAll(entry.missed, value.a);
   addAll(entry.outside, value.o);

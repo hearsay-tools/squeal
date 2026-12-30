@@ -194,7 +194,7 @@ function testFiles(run: RawRun, context: RunContext, table: PartRecordTable | nu
           context.recorded,
           files.map((f) => f.ref),
           paths,
-        ).map(({ testFile, ...reads }) => [refKey(testFile), reads] as const),
+        ).map(({ testFile, gitLook: _, ...reads }) => [refKey(testFile), reads] as const),
   );
   return files.map(({ ref, file }) => {
     const reads = observed.get(refKey(ref));

@@ -187,6 +187,12 @@ impl Mailbox {
     pub fn looked(&self) {
         self.shared.after_rest.store(false, Ordering::Release);
     }
+    pub fn keyed_head(&self, head: Option<&Arc<str>>) {
+        let mut last = self.shared.keyed_head.lock().unwrap();
+        if last.as_ref() != head {
+            *last = head.cloned();
+        }
+    }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
     }

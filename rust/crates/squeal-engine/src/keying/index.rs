@@ -6,7 +6,11 @@ use crate::{
     revision::{Ledger, Staged},
 };
 use squeal_json::JsString;
-use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
+use squeal_keys::{
+    environment::EnvironmentRecord,
+    files::{GIT_ENTRY_PATH, GIT_HEAD_PATH},
+    js::compare_utf16,
+};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
@@ -77,6 +81,8 @@ pub(super) enum ClosurePath {
     /// The worktree itself, as a test lists it.
     Top,
     Git,
+    /// What `HEAD` says, for a test that looks into `.git`.
+    Head,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -104,6 +110,8 @@ pub struct FileKey {
     /// It says what kind of entry the worktree's `.git` is. No path id stands
     /// for that one.
     pub(crate) git: bool,
+    /// What `HEAD` says, if it is an input (032-1021). Nor for this one.
+    pub(crate) head: Option<Arc<str>>,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub created: Vec<PathId>,
@@ -119,8 +127,9 @@ impl ClosureList {
         self.0.iter().map(|p| match *p {
             ClosurePath::Git => 0,
             ClosurePath::Listing(None) | ClosurePath::Top => 1,
-            ClosurePath::File(id) => 2 + 2 * id.slot() as usize,
-            ClosurePath::Listing(Some(id)) => 3 + 2 * id.slot() as usize,
+            ClosurePath::Head => 2,
+            ClosurePath::File(id) => 3 + 2 * id.slot() as usize,
+            ClosurePath::Listing(Some(id)) => 4 + 2 * id.slot() as usize,
         })
     }
     /// The name of the entry at this position.
@@ -202,7 +211,8 @@ fn name(ledger: &Ledger, entry: &ClosurePath) -> io::Result<String> {
         ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
         ClosurePath::Listing(dir) => super::marker(ledger, dir),
         ClosurePath::Top => super::marker(ledger, None),
-        ClosurePath::Git => Ok(".git".into()),
+        ClosurePath::Git => Ok(GIT_ENTRY_PATH.into()),
+        ClosurePath::Head => Ok(GIT_HEAD_PATH.into()),
     }
 }
 
@@ -218,6 +228,7 @@ mod first;
 mod patch;
 mod stands;
 use patch::PatchDelta;
+pub(crate) use stands::{Head, NO_HEAD};
 
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
@@ -237,6 +248,9 @@ pub struct Index {
     pub(crate) unmatched: Vec<String>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
+    head: Head,
+    /// The files whose key has what `HEAD` says.
+    heads: Vec<u32>,
     /// Inputs that are known to be there, though the ledger has them absent.
     pub(super) beyond: HashSet<PathId>,
 }
@@ -258,6 +272,8 @@ impl Index {
             declared,
             unmatched: vec![],
             git: None,
+            head: Head::default(),
+            heads: vec![],
             beyond: HashSet::new(),
             projects: HashMap::new(),
             runtime_notes: vec![],
@@ -284,8 +300,19 @@ impl Index {
         if entry.top.is_some() {
             self.tops.push(slot);
         }
+        if entry.head.is_some() {
+            self.heads.push(slot);
+        }
         self.files.push((id, entry));
         Ok(())
+    }
+    /// What `HEAD` said when these keys were made, if one of them has it.
+    pub(crate) fn head(&self) -> Option<&Arc<str>> {
+        (!self.heads.is_empty()).then_some(&self.head.text)
+    }
+    /// The files whose key has it.
+    pub(crate) fn head_readers(&self, ledger: &Ledger) -> io::Result<Vec<TestFileRef>> {
+        self.refs(ledger, self.heads.iter().copied().collect())
     }
     /// Snapshot lookup, including old keys for diffing. Not a currentness claim.
     pub fn get(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&FileKey> {
@@ -531,6 +558,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         view: None,
         unproven_globs: false,
         git: false,
+        head: None,
         unmade: vec![],
         declared: vec![],
         created: vec![],

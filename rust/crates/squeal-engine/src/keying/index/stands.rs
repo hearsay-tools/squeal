@@ -8,18 +8,54 @@ use crate::{
     revision::Content,
 };
 use squeal_keys::packages::{InstallSource, installed_dependencies};
+use squeal_store::layout::git_dir_of;
 use std::path::Path;
+
+/// What a run says where it found no `HEAD`.
+pub(crate) const NO_HEAD: &str = "none";
 
 fn git_kind(root: &Path) -> Option<bool> {
     let meta = root.join(".git").symlink_metadata();
     meta.ok().map(|m| m.is_dir())
 }
 
+/// What the worktree's `HEAD` says, and the text of a `.git` that is a file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Head {
+    pub text: Arc<str>,
+    pub pointer: String,
+}
+impl Default for Head {
+    fn default() -> Self {
+        Self {
+            text: NO_HEAD.into(),
+            pointer: String::new(),
+        }
+    }
+}
+impl Head {
+    /// One that cannot be read is none, as the recorder of a run says it.
+    pub fn read(root: &Path) -> Self {
+        let text = || std::fs::read_to_string(git_dir_of(root).ok()??.join("HEAD")).ok();
+        Self {
+            pointer: std::fs::read_to_string(root.join(".git")).unwrap_or_default(),
+            text: text().as_deref().map_or(NO_HEAD, str::trim).into(),
+        }
+    }
+}
+
 impl Index {
-    /// Once for each `build`, whose keys all take this answer.
-    pub(in crate::keying) fn observe_git(&mut self, root: &Path) -> Option<bool> {
+    /// Once for each `build`, whose keys all take these answers.
+    pub(in crate::keying) fn observe_git(&mut self, root: &Path) -> (Option<bool>, Head) {
         self.git = git_kind(root);
-        self.git
+        self.head = Head::read(root);
+        (self.git, self.head.clone())
+    }
+
+    /// What `HEAD` says now, if a key here says something else.
+    pub(crate) fn switched(&self, root: &Path) -> Option<Head> {
+        let now = (!self.heads.is_empty()).then(|| Head::read(root));
+        now.filter(|now| *now != self.head)
     }
 
     /// `read` is what made this index, and the caller has just compared the
@@ -35,7 +71,7 @@ impl Index {
         read: &Observation<'_>,
     ) -> io::Result<bool> {
         let root = listing.root();
-        if !self.fresh(ledger) || self.git != git_kind(root) {
+        if !self.fresh(ledger) || self.git != git_kind(root) || self.switched(root).is_some() {
             return Ok(false);
         }
         let source = DiskInstall::new(root)?;

@@ -53,6 +53,7 @@ describe("observedInputs: `.git` (032-787)", { timeout: 60_000 }, () => {
     const row = rowOf(body, git);
     expect(row?.paths).toContain(".git");
     expect(row).not.toHaveProperty("gitKind");
+    expect(row?.gitLook?.heads).toEqual([git === "file" ? "none" : HEAD.trim()]);
   });
 
   it("a link to it does not, whichever call comes first", () => {
@@ -63,7 +64,39 @@ describe("observedInputs: `.git` (032-787)", { timeout: 60_000 }, () => {
 
   it("a run that names only something below it reports nothing of it", () => {
     const row = rowOf('fs.readFileSync(".git/HEAD");', "folder");
-    expect(row?.paths ?? []).not.toContain(".git");
-    expect(row ?? {}).not.toHaveProperty("gitKind");
+    expect(row?.paths).not.toContain(".git");
+    expect(row).not.toHaveProperty("gitKind");
+    expect(row?.gitLook).toEqual({ looks: ["readFileSync .git/HEAD"], heads: [HEAD.trim()] });
+  });
+
+  it("names the first three looks, and each HEAD that stood there", () => {
+    const row = rowOf(
+      [
+        'fs.readFileSync(".git/HEAD");',
+        'fs.writeFileSync(".git/HEAD", "ref: refs/heads/next");',
+        'fs.readdirSync(".git"); fs.realpathSync(".git"); fs.existsSync(".git/index");',
+      ].join("\n"),
+      "folder",
+    );
+    expect(row?.gitLook).toEqual({
+      looks: ["readFileSync .git/HEAD", "writeFileSync .git/HEAD", "readdirSync .git"],
+      heads: [HEAD.trim(), "ref: refs/heads/next"],
+    });
+  });
+
+  it("reads the HEAD that a linked worktree's pointer names", () => {
+    const seen = observe({
+      "main.mjs": 'import fs from "node:fs"; fs.readFileSync(".git", "utf8");',
+      ".git": "gitdir: admin/worktrees/x\n",
+      "admin/worktrees/x/HEAD": "ref: refs/heads/side\n",
+    });
+    expect(seen.inputs[0]?.gitLook).toEqual({
+      looks: ["readFileSync .git"],
+      heads: ["ref: refs/heads/side"],
+    });
+  });
+
+  it("a question for its kind has no look", () => {
+    expect(rowOf('fs.existsSync(".git");', "folder")).not.toHaveProperty("gitLook");
   });
 });

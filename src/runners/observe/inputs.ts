@@ -1,6 +1,7 @@
-import { statSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { compare } from "../../core/fs/compare.js";
+import { gitDirOf } from "../../core/fs/git-layout.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { testFileId } from "../../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
@@ -30,7 +31,8 @@ import type { RecordedFile } from "./read.js";
  * `absent` names the kept paths that were not there when a load looked for them, and that
  * nothing else asked for (032-886).
  * `outside` names the modules loaded from outside the worktree (032-880).
- * `gitKind` says that `.git` was asked for its presence or kind alone (032-787).
+ * `gitKind` says that `.git` was asked for its presence or kind alone (032-787),
+ * `gitLook` what else was asked of it, and the `HEAD` that stood there (032-1021).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
  */
@@ -41,6 +43,7 @@ export function observedInputs(
 ): ObservedInputs[] {
   const out: ObservedInputs[] = [];
   const git = paths.toAbsolute(".git");
+  let head: string | undefined;
   const directories = new Map<AbsolutePath, boolean>();
   const isDirectory = (abs: AbsolutePath) => {
     let known = directories.get(abs);
@@ -76,7 +79,9 @@ export function observedInputs(
     const recursive = relative(entry.recursive, () => true);
     const rewritten = rewrittenOf(asked, entry.written, paths);
     const outside = outsideOf(entry.outside, paths);
-    if (read.length + listed.length + rewritten.length + outside.length > 0) {
+    const looked = entry.used.has(git);
+    if (looked) head ??= headOf(paths.root);
+    if (looked || read.length + listed.length + rewritten.length + outside.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
       // Also of a name that the run only wrote and read back (032-1220).
       const named = [...read, ...listed, ...rewritten];
@@ -124,12 +129,25 @@ export function observedInputs(
         ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
-        ...(read.includes(".git") && !entry.used.has(git) ? { gitKind: true } : {}),
+        ...(read.includes(".git") && !looked ? { gitKind: true } : {}),
+        ...(head !== undefined && looked
+          ? { gitLook: { looks: [...entry.looks], heads: [...new Set([...entry.heads, head])] } }
+          : {}),
         ...(outside.length > 0 ? { outside } : {}),
       });
     }
   }
   return out;
+}
+
+/** What the worktree's `HEAD` says, as `recorder.cjs` reads it: `none` where there is none. */
+function headOf(root: AbsolutePath): string {
+  try {
+    const dir = gitDirOf(root);
+    return dir === null ? "none" : readFileSync(join(dir, "HEAD"), "utf8").trim();
+  } catch {
+    return "none";
+  }
 }
 
 /**

@@ -341,7 +341,7 @@ use launch::{Stood, fold};
 mod never;
 mod unmoved;
 use unmoved::unseen;
-pub(crate) use unmoved::{Stamp, Unmoved};
+pub(crate) use unmoved::{Git, Stamp, Unmoved};
 
 #[cfg(test)]
 mod tests;

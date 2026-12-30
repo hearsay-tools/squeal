@@ -269,6 +269,7 @@ impl Owner {
             {
                 self.mail.looked();
             }
+            self.mail.keyed_head(j.engine().keyed_head());
             self.mail.publish(observed);
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::Published, j);
