@@ -11,18 +11,42 @@ def whole(selection, expected):
     check(n == expected, f'complete status with {n} files, expected {expected}')
     return True
 
+def count():
+    return sum(listing(A).values())
+
+def status():
+    return json.loads(sq(A, 'status', '--json', '.', expect=(0, 1, 3)))['selection']
+
+def observe_burst(i, gaps, p, suffix, title, expected, note, failed):
+    start = now(); told = None; first = True
+    while now() - start < 45:
+        text = event(A, 'PostToolBatch', 'Edit' if first else 'Read', new=suffix, path=p); first = False
+        if told is None and any('FAIL  ' in line and title in line and p in line for line in text.splitlines()):
+            told = round(now() - start, 3)
+        s = status(); n = count()
+        try:
+            whole(s, expected)
+        except Product as e:
+            if not failed or failed[-1][0] != i:
+                failed.append((i, str(e)))
+        if n == expected and told is not None and any(
+                f['path'] == p and f.get('verdict') == 'fail' and f['state'] == 'current' for f in s['testFiles']):
+            break
+        sleep(.4)
+    note.append(f'{gaps} rows {n}, told {told}s, checked {now() - start:.1f}s')
+    if now() - start >= 45:
+        failed.append((i, 'no intact list and reported current failure within 45s'))
+
 def quick():
     """Rotate the last file. The next burst fixes the previous failure, so each FAIL is new."""
     names = ('report-title', 'live-refetch', 'is-newer-version', 'format-relative', 'short-path')
     paths = [f'packages/web/src/lib/{name}.test.ts' for name in names]
     originals = {p: (A / p).read_text() for p in paths}
-    count = lambda: sum(listing(A).values())
-    status = lambda: json.loads(sq(A, 'status', '--json', '.', expect=(0, 1, 3)))['selection']
     with step('Quick saves') as note:
         expected = count()
         check(expected >= 2400, f'need the pinned fixture list, got {expected}')
         whole(status(), expected)
-        note.append(f'{expected} files')
+        note.append(f'{expected} files'); failed = []
         try:
             for i, gaps in enumerate(BURSTS):
                 paths.append(paths.pop(0)); title = f'quick save {i}'
@@ -33,17 +57,8 @@ def quick():
                     if p == paths[-1]:
                         suffix += f"it('{title}', () => {{ throw Error('{title}') }});\n"
                     (A / p).write_text(originals[p] + suffix)
-                end = now() + 45; told = False; first = True
-                while now() < end:
-                    text = event(A, 'PostToolBatch', 'Edit' if first else 'Read', new=suffix, path=p); first = False
-                    told |= any('FAIL  ' in line and title in line and p in line for line in text.splitlines())
-                    s = status(); n = count(); whole(s, expected)
-                    if n == expected and told and any(
-                            f['path'] == p and f.get('verdict') == 'fail' and f['state'] == 'current' for f in s['testFiles']):
-                        break
-                    sleep(.4)
-                note.append(f'{gaps} rows {n}, told {told}, {now() - end + 45:.1f}s')
-                check(now() < end, 'no intact list and reported current failure within 45s')
+                observe_burst(i, gaps, p, suffix, title, expected, note, failed)
+            check(not failed, f'bursts (zero-based): {failed}')
         finally:
             for p, text in originals.items():
                 (A / p).write_text(text)
