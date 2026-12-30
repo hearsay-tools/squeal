@@ -20,3 +20,6 @@ else:
 add(journal.parent/'writer/transaction.rs','let (whole, rows) = (committed - start, db.total_changes() - before);','"rows {}",db.total_changes()-before')
 add(journal.parent/'service/hooks/drive/trace.rs','let Some(line) = self.line(reply) else {','"hook {}",self.head.as_millis()')
 file=assembly/'mod.rs'; file.write_text(file.read_text().replace('enum State {','#[derive(Debug)]\nenum State {'))
+
+add(assembly/'quiet.rs','self.state = State::Quiet;', '"sleep {}",self.worktree')
+add(assembly/'later.rs','self.reconcile();\n        }\n        look', '"wake {}",self.worktree')

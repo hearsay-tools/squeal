@@ -29,6 +29,8 @@ if mode=='fixture':
 else:
     run(root,'cp','-a',str(top/'source')+'/.','.')
     test='test/runners/vitest/filters-from.test.ts'
+config=root/'squeal.config.json'
+policy=json.loads(config.read_text()); policy.setdefault('runner',{})['hostIdleMinutes']=1; config.write_text(json.dumps(policy))
 git(root,'add','-f','.'); git(root,'commit','-qm','first')
 for r in roots[1:]:git(root,'worktree','add','--detach',str(r))
 for r in roots:
@@ -76,9 +78,9 @@ def report():
         if k[0]=='refused_absent':counts[('absent',*k[2:])]+=1
     print('full',counts.most_common(9))
 
-def hook(name,event):
-    payload=json.dumps(dict(cwd=str(root),session_id='probe',hook_event_name=event,source='startup',edited=True))
-    start=time.monotonic(); run(root,sq,'hook','claude-code',name,input=payload)
+def hook(name,event,tree=root):
+    payload=json.dumps(dict(cwd=str(tree),session_id='probe',hook_event_name=event,source='startup',edited=True))
+    start=time.monotonic(); run(tree,sq,'hook','claude-code',name,input=payload)
     return round(1000*(time.monotonic()-start))
 try:
     for r in roots:run(r,sq,'start')
@@ -94,16 +96,23 @@ try:
         print(run(root,sq,'status','--full',ok=False)[:500]);sys.exit(1)
     pids=[P('/proc')/l.split()[0] for l in sp.check_output(['ps','-eo','pid,args'],text=True).splitlines() if str(base) in l and (' daemon ' in l or ' store ' in l or '--serve-live' in l)]
     print('daemons',len(pids),'ticks per second',os.sysconf('SC_CLK_TCK'))
-    time.sleep(2); start=totals(); first=engines(); trace.write_text(''); t=time.monotonic(); peak={}; edit=False
+    env.update(CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='50',SQUEAL_HOOK_DEBUG='1')
+    hook('session-start','SessionStart',roots[1]); time.sleep(66)
+    print('resting', [trees[l[6:12]] for l in trace.read_text().splitlines() if l.startswith('sleep ')])
+    start=totals(); first=engines(); trace.write_text(''); t=time.monotonic(); peak={}; edit=False
     with (root/test).open('a') as f:f.write('\n//edit\n')
+    woke=False
     samples=[x for x in [6,40] if x<seconds]
     while time.monotonic()-t<seconds:
         if mode=='fixture' and not edit and time.monotonic()-t>.44:
             (roots[2]/'f2.test.mjs').write_text(light+'//edit'); edit=True
+        if not woke and time.monotonic()-t>3:
+            print('passive-use-ms',hook('post-tool-batch','PostToolBatch',roots[1])); woke=True
         for w,n,k in show():peak[trees[w]]=max(k,peak.get(trees[w],0))
         if samples and time.monotonic()-t>=samples[0]:samples.pop(0);report()
         time.sleep(.02 if mode=='fixture' else .2)
     report()
+    print('wakes', [trees[l[5:11]] for l in trace.read_text().splitlines() if l.startswith('wake ')])
     print('final',[(trees[w],n,k) for w,n,k in show()])
     if label.startswith('after'):
         env.update(CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='50',SQUEAL_HOOK_DEBUG='1')

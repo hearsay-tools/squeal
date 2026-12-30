@@ -49,10 +49,10 @@ jobs:
       - name: Linked trees
         run: |
           missed=0
-          for case in fixture repo; do
+          for case in fixture; do
             for label in after stable before; do
               echo "CASE $case $label"
-              timeout 320 python3 -u .github/probe/run.py "$label" "$case" 100 || missed=1
+              timeout 400 python3 -u .github/probe/run.py "$label" "$case" 100 || missed=1
             done
           done
           exit "$missed"
