@@ -180,8 +180,17 @@ if os.environ.get('PART','').startswith('cost'):
       for v in data:
        if len(v)==4 and int(v[0]) in ids:n+=sum(float(x)*60**i for i,x in enumerate(reversed(v[2].split(':'))))
       return n
-     before=total();time.sleep(60);used=total()-before
-     sample={'pair':pair,'editMs':elapsed*1000,'idleCpuSeconds':used,'statusExit':p.returncode};samples[label].append(sample);record({'cost':rules,'label':label,**sample})
+     def cpu_map():
+      data=[l.split(None,3) for l in sh(['ps','-eo','pid,ppid,time,args'],f.cwd,f.env).stdout.splitlines()[1:]];ids=set(roots)
+      for _ in range(5):ids.update(int(v[0]) for v in data if len(v)==4 and int(v[1]) in ids)
+      result={}
+      for pid in ids:
+       try:
+        fields=P(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split();result[pid]=(int(fields[11])+int(fields[12]))/os.sysconf('SC_CLK_TCK')
+       except FileNotFoundError:pass
+      return result
+     before=cpu_map();time.sleep(60);after=cpu_map();used=sum(after[pid]-v for pid,v in before.items() if pid in after)
+     sample={'pair':pair,'editMs':elapsed*1000,'idleCpuSeconds':used,'cpuResolutionSeconds':1/os.sysconf('SC_CLK_TCK'),'lostPids':sorted(set(before)-set(after)),'statusExit':p.returncode};samples[label].append(sample);record({'cost':rules,'label':label,**sample})
     finally:f.close()
   record({'costSummary':rules,'samples':samples})
 else:
