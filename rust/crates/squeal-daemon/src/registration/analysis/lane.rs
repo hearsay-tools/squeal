@@ -6,6 +6,7 @@ use crate::{
     journal::queue::Request,
     writer::{Job, Priority, Writer},
 };
+use squeal_lint::store::LintNeeds;
 use std::{
     sync::{
         Condvar,
@@ -26,14 +27,36 @@ struct Slot {
     /// It became quiet and the worker does not know yet.
     rest: bool,
 }
+/// What moved since the passes began that can still store something.
+#[derive(Default)]
+struct Moved {
+    /// The last generation that came of anything else than known writes.
+    other: u64,
+    /// The files that were written, each with the last generation that has it.
+    writes: HashMap<String, u64>,
+}
 #[derive(Default)]
 struct Shared {
     slot: Mutex<Slot>,
+    /// It only grows, under the lock of `moved`.
     generation: AtomicU64,
+    moved: Mutex<Moved>,
     wake: Condvar,
     busy: AtomicBool,
     /// Set just before the worker's thread is over, also by a panic.
     over: AtomicBool,
+}
+impl Shared {
+    /// Whether the pass of generation `active` may store what depends on `needs`.
+    /// Without them only while it is the current one.
+    fn stands(&self, active: u64, needs: Option<&LintNeeds>) -> bool {
+        let moved = self.moved.lock().unwrap();
+        self.generation.load(Ordering::Acquire) == active
+            || needs.is_some_and(|n| {
+                let mut writes = moved.writes.iter();
+                moved.other <= active && !writes.any(|(p, &at)| at > active && n.reach(p))
+            })
+    }
 }
 /// The owner may sleep when the worker ends.
 struct Over(Arc<Shared>, Arc<Bell>);
@@ -93,7 +116,10 @@ impl Lane {
     /// Publishes the next generation. With permits, under their ask lock:
     /// no older pass asks the host after this, and its demand ends.
     fn supersede(&self) {
-        let bump = || self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let bump = || {
+            let _moved = self.shared.moved.lock().unwrap();
+            self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1
+        };
         match &self.permits {
             Some(p) => p.invalidate(bump),
             None => {
@@ -102,6 +128,24 @@ impl Lane {
         }
     }
     pub fn replace(&self, next: Option<Arc<Input>>) {
+        self.moved(None);
+        self.follow(next);
+    }
+    /// The files that were written, before the generation that has them. None:
+    /// something else happened, or nobody knows. Then no older pass stores more.
+    pub fn moved(&self, writes: Option<Vec<&str>>) {
+        let mut moved = self.shared.moved.lock().unwrap();
+        let next = self.shared.generation.load(Ordering::Acquire) + 1;
+        let Some(writes) = writes else {
+            moved.other = next;
+            return;
+        };
+        for path in writes {
+            moved.writes.insert(path.to_owned(), next);
+        }
+    }
+    /// As `replace`, when `moved` was told of all that happened.
+    pub fn follow(&self, next: Option<Arc<Input>>) {
         let mut slot = self.shared.slot.lock().unwrap();
         self.supersede();
         slot.next = next;
@@ -149,6 +193,7 @@ impl Lane {
         Ok(self.shared.slot.lock().unwrap().status)
     }
     pub fn stop(&self) {
+        self.moved(None);
         let mut slot = self.shared.slot.lock().unwrap();
         self.supersede();
         slot.stopped = true;
@@ -216,10 +261,10 @@ impl Backend {
                 }
                 if let Some(next) = slot.next.take() {
                     current = Some(next);
-                    self.active.store(
-                        self.shared.generation.load(Ordering::Acquire),
-                        Ordering::Release,
-                    );
+                    let active = self.shared.generation.load(Ordering::Acquire);
+                    self.active.store(active, Ordering::Release);
+                    let mut moved = self.shared.moved.lock().unwrap();
+                    moved.writes.retain(|_, at| *at > active);
                     break;
                 }
                 let generation = self.generation();
@@ -316,6 +361,13 @@ impl Backend {
     pub fn stale(&self) -> bool {
         self.shared.generation.load(Ordering::Acquire) != self.active.load(Ordering::Acquire)
     }
+    /// The files that were written since the pass began, as far as it is known.
+    pub fn written(&self) -> HashSet<String> {
+        let active = self.active.load(Ordering::Acquire);
+        let moved = self.shared.moved.lock().unwrap();
+        let since = moved.writes.iter().filter(|(_, at)| **at > active);
+        since.map(|(path, _)| path.clone()).collect()
+    }
     pub fn read<T>(
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
@@ -326,11 +378,19 @@ impl Backend {
         &self,
         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
     ) -> io::Result<()> {
-        if self.stale() || self.broken.load(Ordering::Acquire) {
+        self.write_with(None, apply)
+    }
+    /// A superseded pass still stores what depends on nothing that moved.
+    pub fn write_with(
+        &self,
+        needs: Option<Arc<LintNeeds>>,
+        apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) -> io::Result<()> {
+        let active = self.active.load(Ordering::Acquire);
+        if !self.shared.stands(active, needs.as_deref()) || self.broken.load(Ordering::Acquire) {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let shared = self.shared.clone();
-        let active = self.active.load(Ordering::Acquire);
         let priority = if self.kind == StoreKind::Lint {
             Priority::Edit
         } else {
@@ -339,11 +399,11 @@ impl Backend {
         // An accepted ticket can wait behind a different root. Check inside
         // the writer, not only when submitting. No lock or external work here.
         let job = Job::conditional(self.id.clone(), priority, move |tx| {
-            if shared.generation.load(Ordering::Acquire) != active {
+            if !shared.stands(active, needs.as_deref()) {
                 return Ok(None);
             }
             apply(tx)?;
-            Ok((shared.generation.load(Ordering::Acquire) == active).then_some(()))
+            Ok(shared.stands(active, needs.as_deref()).then_some(()))
         });
         match Request::new(job).wait(&self.writer) {
             Ok(()) => Ok(()),

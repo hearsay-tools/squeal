@@ -13,6 +13,10 @@ pub type LintQuery<'a> = Box<dyn FnOnce(&Transaction<'_>) -> Result<()> + 'a>;
 pub trait LintBackend: Send + Sync {
     fn snapshot(&self, read: LintQuery<'_>) -> Result<()>;
     fn commit(&self, batch: LintBatch) -> Result<()>;
+    /// The files that a newer revision than that of the pass has with other bytes.
+    fn written(&self) -> std::collections::HashSet<String> {
+        Default::default()
+    }
 
     /// Optional provider cache. A busy backend may skip either operation.
     /// A failed snapshot is a cache miss, not a provider failure.

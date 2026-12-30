@@ -131,7 +131,7 @@ impl Round<'_> {
             batch.delete(&self.records.key("committed"));
         }
         if at.is_none() {
-            return self.store.commit(batch);
+            return self.commit(batch, &[]);
         }
         let key = self.records.key("release");
         let previous = self.store.read(|db| db.meta(&key))?;

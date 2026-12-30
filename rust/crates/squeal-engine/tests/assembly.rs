@@ -394,6 +394,8 @@ mod own_folders;
 mod own_names;
 #[path = "assembly/own_tests.rs"]
 mod own_tests;
+#[path = "assembly/pending_writes.rs"]
+mod pending_writes;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/project_node.rs"]

@@ -66,6 +66,8 @@ pub struct OxlintProvider {
     off: Option<LintOff>,
     failures: Vec<Instant>,
     trial: bool,
+    /// What the JS side of the last call looked up without a read.
+    asked: std::collections::HashSet<String>,
 }
 fn strings(value: &Value) -> impl Iterator<Item = &str> {
     value
@@ -99,6 +101,7 @@ impl OxlintProvider {
             off: None,
             failures: vec![],
             trial: false,
+            asked: Default::default(),
         }
     }
     fn format_name(&self) -> &'static str {
