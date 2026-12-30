@@ -1,0 +1,60 @@
+name: Probe shared rows linked
+on:
+  push:
+    branches: ["probe/rows-linked-1221*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+jobs:
+  part:
+    name: ${{ matrix.part }} ${{ matrix.rows }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [at]
+        rows: [real, leaves]
+    env: { PART: "${{ matrix.part }}", ROWS: "${{ matrix.rows }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.rows == 'base'
+        run: git checkout -q a73e6a7791
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: rows-ignored-impact-why-${{ matrix.rows }}-${{ github.sha }}
+          restore-keys: |
+            rows-ignored-impact-why-
+            rows-ignored-
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - shell: bash
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE=$(command -v node)
+          cd rust && rustup toolchain install
+          if [ $ROWS = leaves ]; then sed -i 's/^    let limits = HOOKS_READ;/    let limits = (0usize, 0usize);/' crates/squeal-daemon/src/inventory/own.rs; ! git diff --quiet; fi
+          cargo build --locked -p squeal-cli
+          case $PART in
+            at)
+              if [ $ROWS = leaves ]; then sed -i '/^fn publish(/,/^}/{/let mut db/,/tx.rollback/{/let mut db/!d}; /removed, prior/d}' crates/squeal-daemon/tests/inventory/mod.rs; fi
+              cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- inventory:: --ignored --test-threads=1 ;;
+            flake)
+              for n in $(seq 6); do cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine stop_facts:: 2>&1 | grep -E "test result|FAILED|panicked"; done ;;
+            cli) cargo test --locked --no-fail-fast -p squeal-cli --test cli -- status_wait::readers:: status_wait::pruned:: status_wait::imported:: run::rests:: --ignored --test-threads=1 ;;
+            impact-why) cargo test --locked --no-fail-fast -p squeal-cli --test cli -- impact status_at run::second_worktree run::runs_again daemon::remote_walk ;;
+            *) node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART" ;;
+          esac
