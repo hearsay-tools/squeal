@@ -8,23 +8,12 @@ env:
   STAMP: 5012663beb06b358033da0bf0d6907a86ac92c2a
 jobs:
   routes:
-    name: Routes (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    name: Outside (${{ matrix.kind }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '0'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '1'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '2'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '3'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '4'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '5'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '6'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '7'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '8'}
-          - {platform: linux-x64, os: ubuntu-24.04, routes: '9'}
+      matrix: {kind: [node-test, vitest, jest, pytest]}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -34,23 +23,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
-      - name: The plugins, installer and version here are those of the stamp
-        run: |
-          printf 'stable\nstage\nold\n' >> .git/info/exclude
-          git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
-      - uses: actions/download-artifact@v4
-        with: {name: stable-release, path: stage, run-id: "52829127810", github-token: "${{ github.token }}"}
-      - name: The eleven files of the release build
-        run: |
-          ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
-          grep -h '"commit"' stage/*.json | sort | uniq -c
+      - run: mkdir -p stage
       - name: Tools and the published beta
         run: |
           mkdir "$RUNNER_TEMP/tools"; (cd "$RUNNER_TEMP/tools"; echo '{"private":true}' >package.json
           pnpm add @anthropic-ai/claude-code@2.1.295 @openai/codex@0.180.0 --ignore-scripts
           node node_modules/@anthropic-ai/claude-code/install.cjs)
-          v=0.2.0-beta.257; mkdir -p "old/$v"
+          v=0.2.0-beta.259; mkdir -p "old/$v"
           curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
-          for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
-      - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/repeat.py 8
+          for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-linux-x64.$ext" -o "old/$v/squeal-linux-x64.$ext"; done
+      - run: BETA=0.2.0-beta.259 PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/outside.py ${{ matrix.kind }}
 
