@@ -1,91 +1,36 @@
 name: Random hunt
-
-# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      machine:
-        description: Run the tests on "another machine", a stand-in for ssh
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
-
-run-name: Random hunt on ${{ github.ref_name }}
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 env:
-  GIT_NO_REPLACE_OBJECTS: "1"
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
-  MACHINE: ${{ inputs.machine }}
-
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
 jobs:
-  plan:
-    name: Plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      builds: ${{ steps.plan.outputs.builds }}
-      hunts: ${{ steps.plan.outputs.hunts }}
-    steps:
-      - id: plan
-        env:
-          # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name machine' || '' }}
-        run: |
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import json, os
-          seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
-          assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
-          # A fault can need more than one seed.
-          hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
-          print("builds=" + json.dumps(["clean", *faults]))
-          print("hunts=" + json.dumps(hunts))
-          PY
-
-  build:
-    name: Build ${{ matrix.build }}
-    needs: plan
+  two:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
-        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+        include:
+          - {name: head-vitest, rev: 6b5e1247ef89383cb3784dd25465309de6e80435, runners: vitest, part: pair same}
+          - {name: head-mixed, rev: 6b5e1247ef89383cb3784dd25465309de6e80435, runners: mixed, part: pair same}
+          - {name: published-vitest, rev: d317669293c3e0690809a51297fe9cada6caa08b, runners: vitest, part: same}
+          - {name: published-mixed, rev: d317669293c3e0690809a51297fe9cada6caa08b, runners: mixed, part: same}
+          - {name: stable, rev: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, runners: vitest mixed, part: pair same}
+          - {name: head-groups, rev: 6b5e1247ef89383cb3784dd25465309de6e80435, runners: '', part: groups}
     steps:
       - uses: actions/checkout@v4
-      - name: Put the known fault in
-        if: matrix.build != 'clean'
-        env:
-          FAULT: ${{ matrix.build }}
-        run: git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"
+        with:
+          path: probe
+      - run: cp probe/review-probe/*.py "$RUNNER_TEMP/"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev }}
       - uses: actions/cache/restore@v4
+        if: matrix.name != 'stable'
         with:
           path: |
             ~/.cargo/registry/index
@@ -94,62 +39,47 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build the test program
-        working-directory: rust
-        run: |
-          rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
-          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
-          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-          retention-days: 3
-
-  hunt:
-    name: ${{ matrix.build }} ${{ matrix.seed }}
-    needs: [plan, build]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.hunts) }}
-    env:
-      BUILD: ${{ matrix.build }}
-      SEED: ${{ matrix.seed }}
-    steps:
-      - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        if: matrix.part == 'groups'
+        with:
+          node-version: 22.19.0
+      - if: matrix.part == 'groups'
+        run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile && pnpm run build
-      - uses: actions/download-artifact@v4
-        with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-      - name: Hunt
-        working-directory: rust/crates/squeal-daemon
-        shell: bash
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git diff --stat
+      - name: Build CLI
+        if: matrix.name != 'stable'
+        working-directory: rust
+        run: rustup toolchain install && cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+      - name: Ignored status_wait groups
+        if: matrix.part == 'groups'
+        working-directory: rust
         run: |
-          set +e # Its red runs are what a fault is for.
-          export SQUEAL_NODE=$(command -v node)
-          chmod +x "$RUNNER_TEMP/hunt/hunt"
-          if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
-          if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
-          for seed in $SEED; do
-            HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
-            result=${PIPESTATUS[0]}
-            if [ "$BUILD" = clean ]; then
-              # Also when no test has that name.
-              grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || exit 1
-              exit "$result"
-            fi
-            grep -q 'HUNT FOUND' "$RUNNER_TEMP/said" && { echo "The hunt found the fault '$BUILD'."; exit 0; }
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          "$SQUEAL_NODE" --version; "$SQUEAL_PEER_NODE" --version
+          cargo test --locked --no-fail-fast -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait:: --ignored --test-threads=1
+      - name: Probes
+        if: matrix.part != 'groups'
+        env:
+          REV: ${{ matrix.rev }}
+          RUNNERS: ${{ matrix.runners }}
+          PARTS: ${{ matrix.part }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          result=0
+          for TYPE in $RUNNERS; do
+            export TYPE
+            for part in $PARTS; do
+              modes='name edit stored same-edit race'
+              [ "$part" = pair ] && modes='live peer-stopped retired quiet'
+              for mode in $modes; do
+                echo "CASE $TYPE $part $mode"
+                python3 -u "$TMPDIR/$part.py" "$mode" || { echo "CASE-EXIT $TYPE $part $mode nonzero"; result=1; }
+              done
+            done
           done
-          echo "::error::The hunt did not find the fault '$BUILD'."
-          exit 1
+          exit "$result"
