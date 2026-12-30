@@ -147,6 +147,12 @@ impl Listing {
             let verified: HashSet<_> = strings(row, "verifiedScratch").collect();
             let unlisted: HashSet<_> = strings(row, "unlisted").collect();
             for p in strings(row, "rewritten") {
+                // A generated module left in place must enter the very next
+                // key. A scratch claim would hide the first observation.
+                if local && row["moduleSources"].get(p).is_some() {
+                    seen.insert(p);
+                    continue;
+                }
                 if seen.insert(p) {
                     let kind = Kind::Rewritten {
                         unlisted: unlisted.contains(p),
