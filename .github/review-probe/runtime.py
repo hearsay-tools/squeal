@@ -123,10 +123,11 @@ def random_series(label,seed,steps=100):
     out,err=p.communicate(timeout=30);code=p.returncode
    else:
     p=f.run(path);code=p.returncode;out=p.stdout;err=p.stderr;changed=None
+   oracle=f.oracle(path)
    if code==0:
-    oracle=f.oracle(path);passes+=1
+    passes+=1
     if oracle:bad.append({'step':step,'action':action,'path':path,'output':out,'oracle':oracle})
-   events.append({'step':step,'action':action,'path':path,'code':code,'changedDuring':changed})
+   events.append({'step':step,'action':action,'path':path,'code':code,'changedDuring':changed,'oracle':oracle,'output':out,'error':err,'policy':json.loads((f.cwd/'squeal.config.json').read_text())['runtimeFiles'],'strict':(f.cwd/'strict.txt').read_text(),'shared':((f.cwd/'shared.txt').read_text() if (f.cwd/'shared.txt').exists() else None)})
    if step%20==0:print(json.dumps({'progress':label,'seed':seed,'step':step,'passes':passes}),flush=True)
    if code not in [0,1,3]:print(json.dumps({'refusal':label,'step':step,'code':code,'stdout':out,'stderr':err}),flush=True)
   record({'random':label,'seed':seed,'steps':steps,'passesCompared':passes,'wrongPasses':bad,'events':events})
