@@ -1,0 +1,53 @@
+name: Review260
+on:
+  push:
+    branches: ['probe/review-260-rows']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  PRODUCT: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - run: |
+          cp -r review "$RUNNER_TEMP/"
+          git checkout --detach "$PRODUCT"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked -p squeal-cli
+          strip -o "$TMPDIR/squeal" target/debug/squeal
+          sha256sum "$TMPDIR/squeal"
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with: { name: cli260, path: '${{ runner.temp }}/squeal', retention-days: 2 }
+      - run: pnpm run lint && pnpm run typecheck && pnpm run build && git diff --exit-code
+        continue-on-error: true
+      - run: |
+          chmod +x "$TMPDIR/squeal"
+          sha256sum "$TMPDIR/squeal"
+          python3 -uB "$TMPDIR/review/case.py"
