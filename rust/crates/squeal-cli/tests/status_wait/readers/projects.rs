@@ -105,7 +105,8 @@ fn a_project_whose_list_stays_with_a_peer_is_not_left_out() {
     for n in 0..1600 {
         fs::write(r.root.join(format!("data/{deep}/{n}")), "").unwrap();
     }
-    let inputs = r#"{"inputs":{"t.test.mjs":["signal.txt","data/**"]},"coverage":{"enabled":false}}"#;
+    let inputs =
+        r#"{"inputs":{"t.test.mjs":["signal.txt","data/**"]},"coverage":{"enabled":false}}"#;
     fs::write(r.root.join("squeal.config.json"), inputs).unwrap();
     let other = "import {test} from 'vitest';test('works',()=>{});";
     fs::write(r.root.join("u.test.mjs"), other).unwrap();
@@ -136,7 +137,7 @@ fn a_project_whose_list_stays_with_a_peer_is_not_left_out() {
         db.query_row(sql, [], |row| {
             let by = row.get::<_, Option<String>>(0)?.unwrap_or_default();
             let u: (i64, String) = (row.get(2)?, row.get(3)?);
-            Ok((std::path::PathBuf::from(by), row.get::<_, usize>(1)?, u))
+            Ok((std::path::PathBuf::from(by), row.get::<_, i64>(1)?, u))
         })
         .unwrap()
     };
