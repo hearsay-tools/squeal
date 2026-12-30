@@ -10,6 +10,7 @@ from project import CHECKS, FILES, TITLE, Project
 LIMIT = 640                                     # seconds for all steps, so that a job ends within 12 minutes
 QUIET = 4                                       # seconds with next to no commits: the daemon has caught up
 STIR = 24                                       # pages in that time. Stable's three heartbeats write about 8, one edit of a beta over 600
+NOTES = 60                                      # files the agent writes while the linter works, two a second
 now, sleep = time.monotonic, time.sleep
 HEAD = re.compile(r'^\s*(FAIL|PASS)\s\s+(\S.*)$', re.M)
 
@@ -166,8 +167,13 @@ class Check:
             return bool(was) and sum(k in fresh and fresh[k] != v for k, v in was.items() if k.startswith(self.mine)) >= sum(k.startswith(self.mine) for k in was)
         self.mine = (self.sql('store', 'select id from worktrees where root=?', str(one)) or [('?',)])[0][0]
         # The agent goes on writing files that no check reads: that is when a linter's backlog gets cut into pieces.
-        note = lambda n: (one / f'note{n % 5}.txt').write_text(str(n))
-        self.step('lint', lambda: self.edit(one, 'shared/s10.mjs', 's10 = 10', 's10 = 11'), 10, 150, judged, meanwhile=note)
+        # The same number for each version: a slow machine must not get more of them.
+        notes = []
+        def note(n):
+            if len(notes) < NOTES:
+                notes.append(n)
+                (one / f'note{n % 5}.txt').write_text(str(n))
+        self.step('lint', lambda: self.edit(one, 'shared/s10.mjs', 's10 = 10', 's10 = 11'), 10, 150, lambda: len(notes) == NOTES and judged(), meanwhile=note)
         self.step('commit', lambda: (p.git(one, 'add', 'src', 'shared'), p.git(one, 'commit', '-qm', 'own work')), 15, 60, self.listed)
         self.step('import', p.merge_from_main, 20, 60, lambda: self.listed() and len(self.sql('store', 'select id from imports')) > 1)
         self.step('rest after', None, 60, 60)
