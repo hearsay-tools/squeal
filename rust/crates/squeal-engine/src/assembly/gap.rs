@@ -190,6 +190,17 @@ impl WorktreeEngine {
         }
     }
 
+    /// What ended two tries in a row will likely end the next one too. No try
+    /// after it lists anything, so status and a session start name it (032-1248).
+    pub(super) fn note_repeated(&mut self, message: &str) {
+        let named = self.unlisted.is_some() || !self.gaps.is_empty();
+        if !named && self.failures > 0 && self.problem.as_deref() == Some(message) {
+            for part in 0..self.config.hosts.len() {
+                self.record_gap(part, message);
+            }
+        }
+    }
+
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
         if let Some(remote) = self.remote() {

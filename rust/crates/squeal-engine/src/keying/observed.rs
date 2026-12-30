@@ -17,6 +17,8 @@ use std::{
 #[derive(Default)]
 pub(super) struct Observed {
     pub startup: HashMap<String, BTreeSet<PathId>>,
+    /// The startup files that the ledger has no name for.
+    pub startup_outside: HashMap<String, BTreeSet<String>>,
     pub files: HashMap<Id, Reads>,
     pub globs: HashMap<Id, Module>,
     pub expansions: HashMap<Id, Vec<Directory>>,
@@ -189,7 +191,12 @@ impl Keying {
                 .ok_or_else(|| invalid("missing startup project"))?;
             let set = self.observed.startup.entry(project.into()).or_default();
             for path in strings(row, "paths")? {
-                set.insert(ledger.intern(path.as_bytes())?);
+                if validate(path.as_bytes()).is_ok() {
+                    set.insert(ledger.intern(path.as_bytes())?);
+                } else {
+                    let outside = &mut self.observed.startup_outside;
+                    outside.entry(project.into()).or_default().insert(path);
+                }
             }
         }
         for row in rows(report, "observed")? {
@@ -218,14 +225,16 @@ impl Keying {
                 }
             }
             for p in strings(&row["forgotten"], "paths")? {
-                reads.forgotten.insert(ledger.intern(p.as_bytes())?);
+                if validate(p.as_bytes()).is_ok() {
+                    reads.forgotten.insert(ledger.intern(p.as_bytes())?);
+                }
             }
-            reads.directories.add(
-                ledger,
-                &strings(row, "directories")?,
-                &strings(row, "recursive")?,
-                |_| {},
-            )?;
+            let (mut dirs, mut recursive) =
+                (strings(row, "directories")?, strings(row, "recursive")?);
+            let named = |d: &String| d.is_empty() || validate(d.as_bytes()).is_ok();
+            reads.unnamed.extend(dirs.extract_if(.., |d| !named(d)));
+            recursive.retain(named);
+            reads.directories.add(ledger, &dirs, &recursive, |_| {})?;
         }
         Ok(())
     }
@@ -391,6 +400,11 @@ impl Keying {
         for (project, paths) in incoming.observed.startup {
             let local = selected(&project);
             let held = self.observed.startup.entry(project).or_default();
+            growth.shared |= grow(held, paths) && local;
+        }
+        for (project, paths) in incoming.observed.startup_outside {
+            let local = selected(&project);
+            let held = self.observed.startup_outside.entry(project).or_default();
             growth.shared |= grow(held, paths) && local;
         }
         for (file, reads) in incoming.observed.files {

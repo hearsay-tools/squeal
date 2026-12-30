@@ -62,7 +62,10 @@ pub fn validate(name: &[u8]) -> io::Result<()> {
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "expected a relative git name",
+            format!(
+                "{:?} is not the name of a file in a worktree",
+                String::from_utf8_lossy(name)
+            ),
         ));
     }
     Ok(())
