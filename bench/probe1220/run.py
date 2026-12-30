@@ -115,7 +115,17 @@ def io(): return {p: {k: int(v) for k, v in (l.split(': ') for l in Path(f'/proc
 
 stat = lambda: [int(x) for x in open('/proc/stat').readline().split()[1:9]]
 probe = Path('/home/runner/probe.log')
+def bare_keys(stop, got):                         # how long files stand without a key: [time, {worktree: files}]
+    with contextlib.closing(sqlite3.connect(f'file:{state}/store.sqlite?mode=ro', uri=True, timeout=1)) as db:
+        last = None
+        while not stop.is_set():
+            with contextlib.suppress(sqlite3.OperationalError):
+                now = dict(db.execute('select w.root,count(*) from test_file_keys k join worktrees w on w.id=k.worktree_id where k.key is null group by 1').fetchall())
+                if now != last: got.append((round(time.time(), 2), now)); last = now
+            stop.wait(.25)
 def measure(name, secs, perf=False):
+    import threading
+    stop, bare = threading.Event(), []; watch = threading.Thread(target=bare_keys, args=(stop, bare), daemon=True); watch.start()
     a = {p: threads(p) for p in pids if Path(f'/proc/{p}').exists()}; s0 = stat(); t0 = time.time(); ms = int(t0 * 1000)
     l0, e0 = learned(); i0 = io()
     mark = probe.stat().st_size if probe.exists() else 0
@@ -134,6 +144,7 @@ def measure(name, secs, perf=False):
                 with contextlib.suppress(sp.TimeoutExpired):
                     HOOK(t, 'post-tool-batch', tool_calls=[dict(tool_name='Read', tool_use_id='x%d' % len(series), tool_input=dict(file_path=str(t / 'package.json')))])
     if rec: rec.wait()
+    stop.set(); watch.join(5)
     s1 = stat(); d = [y - x for x, y in zip(s0, s1)]; total = collections.Counter()
     for _, c in series: total.update(c)
     wall = time.time() - t0
@@ -144,8 +155,8 @@ def measure(name, secs, perf=False):
     res = dict(label=label, names=e1, names_more=e1 - e0, made_up_more=sum(more.values()), made_up_top=more.most_common(12), file_runs=sum(ran.values()), distinct=len(ran), most_repeated=ran.most_common(5),
                read_mb=round(sum(i1[p]['rchar'] - i0[p]['rchar'] for p in i1 if p in i0) / 1e6), write_mb=round(sum(i1[p]['wchar'] - i0[p]['wchar'] for p in i1 if p in i0) / 1e6), name=name, seconds=round(wall), cpu={n: round(v, 1) for n, v in total.most_common(14)}, engines=round(sum(v for n, v in total.items() if n.startswith('engine-')), 1),
                daemon=round(sum(total.values()), 1), busy=round(100 - 100 * (d[3] + d[4]) / sum(d), 1), steal=round(100 * d[7] / sum(d), 1),
-               all_runs=all_runs, per_minute=[[sum(len(fs) for _, at, fs in all_runs if at // 60000 == m), round(sum(v for at, c in series for n, v in c.items() if int((at - t0) // 60) == m), 1)] for m in range(int(secs // 60))], groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
-    say(json.dumps({k: v for k, v in res.items() if k not in ('series', 'all_runs')}))
+               all_runs=all_runs, per_minute=[[sum(len(fs) for _, at, fs in all_runs if at // 60000 == m), round(sum(v for at, c in series for n, v in c.items() if int((at - t0) // 60) == m), 1)] for m in range(int(secs // 60))], bare=bare, groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
+    say(json.dumps({k: v for k, v in res.items() if k not in ('series', 'all_runs', 'bare', 'runs')}))
     (out / f'{name}.json').write_text(json.dumps(res))
     if probe.exists():
         with open(probe) as f: f.seek(mark); (out / f'{name}.probe').write_text(f.read())
