@@ -4,6 +4,7 @@ mod held;
 mod judge;
 mod keys;
 mod moment;
+pub(crate) mod pace;
 mod parts;
 mod proof;
 mod records;
@@ -75,6 +76,7 @@ pub struct LintPass<P: LintProvider> {
     provider: P,
     paths: Paths,
     session: Session,
+    pace: pace::Pace,
     retired: bool,
 }
 // Keep the original provider hook for standalone callers. Both routes use
@@ -130,6 +132,7 @@ impl<P: LintProvider> LintPass<P> {
             provider,
             paths: Paths::default(),
             session: Session::default(),
+            pace: Default::default(),
             retired: false,
         }
     }
@@ -216,7 +219,13 @@ impl<P: LintProvider> LintPass<P> {
                 return Ok(round.report);
             }
             round.moment()?;
-            let grew = round.parts(&mut self.provider, &mut keys, interrupted, admit)?;
+            let grew = round.parts(
+                &mut self.provider,
+                &mut keys,
+                &mut self.pace,
+                interrupted,
+                admit,
+            )?;
             round.report.grew |= grew;
             if !grew || round.report.interrupted {
                 return Ok(round.report);
