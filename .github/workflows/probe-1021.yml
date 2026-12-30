@@ -1,0 +1,105 @@
+{
+ "name": "probe-1021",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1021-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "CARGO_INCREMENTAL": "0",
+  "CARGO_TERM_COLOR": "never"
+ },
+ "jobs": {
+  "registration": {
+   "name": "registration",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 60,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2",
+      "enable-cache": true
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "name": "cli",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "cargo build --locked -p squeal-cli",
+     "working-directory": "rust"
+    },
+    {
+     "name": "rest",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "for i in 1 2 3; do cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --test-threads=2 rests::a_test_that_asks || exit 1; done",
+     "working-directory": "rust"
+    },
+    {
+     "name": "mutant: timed rests",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "python3 - <<'P'\np='crates/squeal-engine/src/assembly/run.rs'\ns=open(p).read()\na='        !f.bar_all && !f.barred.contains(&id) && f.looked_in_vain(file) && still()'\nassert s.count(a)==1\nopen(p,'w').write(s.replace(a,'        false && '+a.strip()))\nP\nif cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --test-threads=2 rests::a_test_that_asks > m.log 2>&1; then echo MUTANT-GREEN; tail -40 m.log; exit 1; fi\ngrep -E \"panicked|assertion|left|right|test result|^error\" m.log; git checkout -q -- crates",
+     "working-directory": "rust"
+    },
+    {
+     "name": "registration",
+     "if": "${{ !cancelled() }}",
+     "shell": "bash",
+     "run": "node ../scripts/check-rust-shards.mjs clone-daemon --run registration",
+     "working-directory": "rust"
+    }
+   ]
+  }
+ }
+}
