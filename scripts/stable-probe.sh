@@ -202,3 +202,23 @@ if [[ $ROUTE = fresh ]]; then
   export GITHUB_ENV=$w/github-env; sh "$src/ci/setup.sh"; source "$GITHUB_ENV"; export SQUEAL_CI_NATIVE; test "$("$src/ci/bin/squeal" --version)" = 0.2.0
   test -x "$SQUEAL_CI_NATIVE"; test -f "$SQUEAL_NODE_TEST_REPORTER"; export SQUEAL_NODE_TEST_REPORTER SQUEAL_TEST_SETTLED_MS=-Infinity; "$src/ci/bin/squeal" ci record --shard=1/1 --out "$w/parts" -- sh -c 'exec node --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr a.test.mjs'; "$src/ci/bin/squeal" ci export --parts "$w/parts" --out "$w/results.gz"; test -s "$w/results.gz"
 fi
+if [[ $ROUTE = update || $ROUTE = refresh ]]; then
+  export SQUEAL_RELEASE_SOURCE="$w/gone" HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
+  squeal update --rollback |tee "$w/back"
+  grep 'Activated .*0.1.812' "$w/back"
+  check_version 0.1.812
+  for h in $users; do hook "$h" SessionStart "returned-$h"; done
+  squeal status --wait 15000 a.test.mjs
+  owner 0.1.812
+  test "$first" = "$(history)"
+  claude plugin marketplace update hearsay; claude plugin update squeal@hearsay; codex plugin marketplace upgrade hearsay
+  for h in $users; do hook "$h" SessionStart "refreshed-$h"; done
+  check_version 0.1.812
+  owner 0.1.812
+  unset HTTPS_PROXY https_proxy
+  export SQUEAL_RELEASE_SOURCE=http://127.0.0.1:8766
+  squeal update
+  check_version 0.2.0
+  hook claude SessionStart again
+  sleep 2; owner 0.2.0
+fi
