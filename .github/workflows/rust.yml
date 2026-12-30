@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - {version: base, sha: d7d1f7a3e02e1bff71454b59ae15c955233e5c57}
-          - {version: head, sha: 5f810a0ad092c22fbfb417b1173eb7bb5c24f73c}
+          - {version: head, sha: 17c1fbb357c83ef26ac3fcc551fa0677690b0f90}
     env:
       CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
       PROBE: /home/runner/work/_temp/out/rpc.log
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: src
-          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && 'd7d1f7a3e02e1bff71454b59ae15c955233e5c57' || '5f810a0ad092c22fbfb417b1173eb7bb5c24f73c' }}
+          ref: ${{ matrix.version == 'stable' && 'squeal--v0.1.812' || matrix.version == 'base' && 'd7d1f7a3e02e1bff71454b59ae15c955233e5c57' || '17c1fbb357c83ef26ac3fcc551fa0677690b0f90' }}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: src/package.json}
       - uses: actions/setup-node@v4
