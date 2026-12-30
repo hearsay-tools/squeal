@@ -1,0 +1,104 @@
+name: Review1236
+on:
+  push:
+    branches: ['probe/review-1236-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, os: ubuntu-24.04, sha: b08fc322e8db8d7fb5d22a34a2b4bc8f6724c8ce}
+          - {which: head, os: ubuntu-24.04, sha: 612c17f27c5780788284d5327d258b3d86366e06}
+          - {which: gate, os: ubuntu-24.04, sha: 612c17f27c5780788284d5327d258b3d86366e06}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      WH: ${{ matrix.which }}
+      REV: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - run: |
+          cp .github/review.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          test "$(git rev-parse HEAD)" = "$REV"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: startsWith(matrix.which, 'gate')
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+      - if: matrix.which == 'base' || matrix.which == 'head'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: matrix.which == 'base' || matrix.which == 'head'
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli --quiet
+          target/debug/squeal --version
+      - if: ${{ !startsWith(matrix.which, 'gate') }}
+        run: |
+          target=x86_64-unknown-linux-musl
+          bin=$PWD/rust/target/debug/squeal
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$bin" --out "$TMPDIR/assets" --version 0.1.812
+          if [ "$WH" = head ]; then
+            printf '#!/bin/sh\necho 0.1.811\n' > "$TMPDIR/old-bin"
+            chmod 755 "$TMPDIR/old-bin"
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$TMPDIR/old-bin" --out "$TMPDIR/old-assets" --version 0.1.811
+          fi
+          test -z "$(git status --porcelain)"
+          python3 -u "$TMPDIR/review.py"
+      - if: always() && matrix.which != 'base'
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$REV"
+          test -z "$(git status --porcelain)"
+          node --version
+          mkdir -m 700 "$TMPDIR/fixtures"
+          if [ "$WH" = gate ]; then
+            files=()
+            for f in test/cli/install-sh*.test.ts; do
+              [[ "$f" == *containers* ]] || files+=("$f")
+            done
+            set -- pnpm exec vitest run --maxWorkers=3 "${files[@]}"
+          else
+            cd rust
+            set -- cargo test --locked -p squeal-cli --test cli -- update:: --skip update::loaded::containers --test-threads=3
+          fi
+          # A handful of stock tests hardcode the system temp path. Their private
+          # mount namespace backs that path exclusively with our TMPDIR/fixtures.
+          sudo unshare --mount --propagation private bash -ec '
+            mount --bind "$1/fixtures" /tmp
+            test "$1/fixtures" -ef /tmp
+            tmp=$1; user=$2; paths=$3; shift 3
+            exec runuser -u "$user" -- env PATH="$paths" TMPDIR="$tmp" GIT_NO_REPLACE_OBJECTS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CI=true "$@"
+          ' _ "$TMPDIR" "$(id -un)" "$PATH" "$@"
+          git status --short
+          test -z "$(git status --porcelain)"
