@@ -353,8 +353,10 @@ over all files, within 30 s.
   for these files (`Explicit::Stored`), and only what it cannot take is
   asked here. A request that ended bars the next one only if no result was
   saved at the key since: a file that never gets one is run once, not by
-  each wait. A run queued elsewhere without a request does not hold the
-  wait. The private retry writer's retention rules are mirrored in
+  each wait. Waits that start together all look before one of them writes.
+  The transaction returns the files that another wait was faster at, and
+  this one holds for them as above. A run queued elsewhere without a request
+  does not hold the wait. The private retry writer's retention rules are mirrored in
   `records.rs`; change both together. Only committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait
   deadline bounds RPCs and the ask transaction (also capped at 10 s).

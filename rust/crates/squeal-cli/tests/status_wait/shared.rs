@@ -5,60 +5,63 @@ use super::{Repo, guard::configure_lookup, readers::readers_with};
 use squeal_json::{Value, parse};
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
-struct Two {
+struct Trees {
     r: Repo,
-    b: PathBuf,
+    roots: Vec<PathBuf>,
 }
 
-impl Two {
-    /// Both are open and have listed the test, and it has run in neither.
-    fn new(body: &str) -> Self {
+impl Trees {
+    /// All are open and have listed the test, and it has run in none.
+    fn new(body: &str, names: &[&str]) -> Self {
         let r = configure_lookup();
         fs::write(r.root.join("x.test.mjs"), body).unwrap();
-        for args in [
-            &["add", "x.test.mjs", "squeal.config.json"][..],
-            &[
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@example.org",
-                "commit",
-                "-qm",
-                "one",
-            ],
-            &["worktree", "add", "-q", "--detach", "../b"],
-        ] {
-            assert!(r.cmd("git").args(args).status().unwrap().success());
+        let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
+        git(&["add", "x.test.mjs", "squeal.config.json"]);
+        let (name, email) = ("user.name=T", "user.email=t@example.org");
+        git(&["-c", name, "-c", email, "commit", "-qm", "one"]);
+        let mut roots = vec![r.root.clone()];
+        for name in names {
+            git(&["worktree", "add", "-q", "--detach", &format!("../{name}")]);
+            let root = r.home.join(name);
+            fs::create_dir(root.join("node_modules")).unwrap();
+            roots.push(root);
         }
-        let b = r.home.join("b");
-        fs::create_dir(b.join("node_modules")).unwrap();
-        let two = Self { r, b };
-        two.r.run(&["start"], 0);
-        assert!(two.in_b(&["start"]).status().unwrap().success());
-        two.until("SELECT count(key) FROM test_file_keys", 2);
-        assert_eq!(
-            two.count("SELECT count(DISTINCT key) FROM test_file_keys"),
-            1
-        );
-        assert_eq!(two.runs(), 0);
-        two
+        let trees = Self { r, roots };
+        for root in &trees.roots {
+            assert!(trees.at(root, &["start"]).status().unwrap().success());
+        }
+        let n = trees.roots.len() as i64;
+        trees.until("SELECT count(key) FROM test_file_keys", n);
+        let keys = "SELECT count(DISTINCT key) FROM test_file_keys";
+        assert_eq!(trees.count(keys), 1);
+        assert_eq!(trees.runs(), 0);
+        trees
     }
-    fn in_b(&self, args: &[&str]) -> Command {
+    fn two(body: &str) -> Self {
+        Self::new(body, &["b"])
+    }
+    fn at(&self, root: &Path, args: &[&str]) -> Command {
         let mut cmd = self.r.cmd(env!("CARGO_BIN_EXE_squeal"));
-        cmd.current_dir(&self.b).args(args);
+        cmd.current_dir(root).args(args);
         cmd
     }
-    fn ask_b(&self, wait: &str) -> Child {
-        self.in_b(&["status", "--json", wait, "x.test.mjs"])
+    fn in_b(&self, args: &[&str]) -> Command {
+        self.at(&self.roots[1], args)
+    }
+    fn ask(&self, root: &Path, wait: &str) -> Child {
+        self.at(root, &["status", "--json", wait, "x.test.mjs"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap()
+    }
+    fn ask_b(&self, wait: &str) -> Child {
+        self.ask(&self.roots[1], wait)
     }
     fn count(&self, sql: &str) -> i64 {
         let path = self.r.root.join(".git/squeal/store.sqlite");
@@ -96,7 +99,7 @@ const GATE: &str = r#"import test from 'node:test'; import fs from 'node:fs'; im
 
 #[test]
 fn the_second_worktree_takes_what_the_first_was_just_told() {
-    let two = Two::new("import test from 'node:test'; test('x',()=>{});");
+    let two = Trees::two("import test from 'node:test'; test('x',()=>{});");
     two.r.status(&["--wait=20000", "x.test.mjs"], 0);
     let b = ended(two.ask_b("--wait=20000"), 0);
     assert_eq!(b["selection"]["testFiles"][0]["state"], "current", "{b}");
@@ -106,13 +109,8 @@ fn the_second_worktree_takes_what_the_first_was_just_told() {
 
 #[test]
 fn the_second_worktree_waits_for_the_run_of_the_first() {
-    let two = Two::new(GATE);
-    let a = (two.r.cmd(env!("CARGO_BIN_EXE_squeal")))
-        .args(["status", "--json", "--wait=30000", "x.test.mjs"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let two = Trees::two(GATE);
+    let a = two.ask(&two.r.root, "--wait=30000");
     two.until(
         "SELECT count(*) FROM test_file_keys WHERE pending='running'",
         1,
@@ -134,7 +132,7 @@ fn the_second_worktree_waits_for_the_run_of_the_first() {
 /// request of the first one stood in the way of that run for ever.
 #[test]
 fn the_second_worktree_runs_what_failed_in_the_first() {
-    let two = Two::new("import test from 'node:test'; test('x',()=>{throw Error('ouch')});");
+    let two = Trees::two("import test from 'node:test'; test('x',()=>{throw Error('ouch')});");
     let ran = "SELECT count(DISTINCT worktree_id) FROM runs";
     two.r.status(&["--wait=20000", "x.test.mjs"], 1);
     assert_eq!(two.count(ran), 1);
@@ -175,11 +173,54 @@ fn a_file_that_never_gets_a_result_is_not_run_by_each_wait() {
     assert_eq!(seen[1], seen[3], "{seen:?}");
 }
 
+/// Every wait looks before any of them can write. One asks, and the others
+/// lose the race at the lock, each with a verdict all the same.
+#[test]
+fn waits_that_start_together_all_get_a_verdict() {
+    for (names, held) in [(1, false), (2, false), (1, true), (2, true)] {
+        for (body, code) in [
+            ("import test from 'node:test'; test('x',()=>{});", 0),
+            (
+                "import test from 'node:test'; test('x',()=>{throw Error('ouch')});",
+                1,
+            ),
+        ] {
+            let trees = Trees::new(body, &["b", "c"][..names]);
+            let store = trees.r.root.join(".git/squeal/store.sqlite");
+            let db = rusqlite::Connection::open(store).unwrap();
+            db.busy_timeout(Duration::from_secs(5)).unwrap();
+            if held {
+                db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            }
+            let waits: Vec<_> = (trees.roots.iter())
+                .map(|root| trees.ask(root, "--wait=30000"))
+                .collect();
+            if held {
+                std::thread::sleep(Duration::from_millis(1500));
+                db.execute_batch("COMMIT").unwrap();
+            }
+            let codes = waits.into_iter().map(|w| {
+                let out = w.wait_with_output().unwrap();
+                out.status.code()
+            });
+            let codes: Vec<_> = codes.collect();
+            let why = format!("{names} more, held {held}");
+            assert_eq!(codes, vec![Some(code); names + 1], "{why}");
+            // A pass serves them all. A failure counts only where it ran.
+            let ran = trees.count("SELECT count(DISTINCT worktree_id) FROM runs");
+            assert_eq!(ran, if code == 0 { 1 } else { names as i64 + 1 }, "{why}");
+            if code == 0 {
+                assert_eq!(trees.runs(), 1, "{why}");
+            }
+        }
+    }
+}
+
 /// The stable release writes the states anew and leaves their proof as it was.
 /// After the way back the stored result counts again, without a run.
 #[test]
 fn states_that_another_version_wrote_do_not_hide_the_stored_result() {
-    let two = Two::new("import test from 'node:test'; test('x',()=>{});");
+    let two = Trees::two("import test from 'node:test'; test('x',()=>{});");
     let current = "SELECT count(DISTINCT worktree_id) FROM known_states WHERE validity='current'";
     two.r.status(&["--wait=20000", "x.test.mjs"], 0);
     ended(two.ask_b("--wait=20000"), 0);

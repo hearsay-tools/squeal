@@ -134,6 +134,8 @@ impl Wait {
     ) -> bool {
         let candidates = named(selected)
             .filter(|f| !queued(f) && matches!(f.state, Validity::Stale | Validity::Unknown))
+            // One request of each wait at a key, also while it holds for others.
+            .filter(|f| !self.asked(f))
             .collect::<Vec<_>>();
         if candidates.is_empty() {
             // One that is queued or runs by now can still end without a result.
@@ -151,6 +153,11 @@ impl Wait {
         }
     }
 
+    fn asked(&self, f: &selection::File) -> bool {
+        let mut asks = self.committed.iter();
+        asks.any(|a| a.file == f.row.test_file && Some(&a.key) == f.row.key.as_ref())
+    }
+
     fn ask(
         &mut self,
         live: &Live,
@@ -159,7 +166,7 @@ impl Wait {
         end: Instant,
         io: &mut Io<'_>,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let turns = one_run::turns(live, store, candidates, end)?;
+        let (turns, seen) = one_run::turns(live, store, candidates, end)?;
         let (joined, free): (Vec<_>, Vec<_>) = (candidates.iter().copied().zip(turns))
             .partition(|(_, turn)| matches!(turn, Turn::Elsewhere));
         let at = |f: &selection::File| Some((f.row.test_file.clone(), f.row.key.clone()?));
@@ -193,7 +200,10 @@ impl Wait {
             .session
             .or_else(|| (io.env)("PI_SESSION_ID"))
             .unwrap_or_default();
-        let asks = one_run::record(live, store, &free, &session, end)?;
+        let one_run::Recorded { asks, raced } =
+            one_run::record(live, store, &free, seen, &session, end)?;
+        self.settled &= raced.is_empty();
+        self.joined.extend(raced);
         let asked = !asks.is_empty();
         self.committed.extend(asks);
         if asked && let Err(e) = live.explicit(Explicit::Retries, end) {

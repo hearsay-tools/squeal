@@ -63,39 +63,46 @@ impl Kept {
     }
 }
 
-/// Each file's turn, from one read of the store that holds up no writer.
+/// Each file's turn, from one read of the store that holds up no writer, and
+/// when that was.
 pub(super) fn turns(
     live: &Live,
     store: &Store,
     candidates: &[&selection::File],
     end: Instant,
-) -> Result<Vec<Turn>, Box<dyn std::error::Error>> {
+) -> Result<(Vec<Turn>, i64), Box<dyn std::error::Error>> {
     let stats = live.registrations(&store.id, end)?;
     let options = ReadOptions {
         retry: budget(end)?,
         ..ReadOptions::default()
     };
     let now = crate::status::wall_ms() as i64;
-    Ok(squeal_store::read_with(
-        &live.database()?,
-        StoreKind::Main,
-        options,
-        |db| {
-            let kept = Kept::read(db)?;
-            let turn = |f: &&selection::File| turn(db, &store.id, f, &kept, now, &stats);
-            candidates.iter().map(turn).collect()
-        },
-    )?)
+    let turns = squeal_store::read_with(&live.database()?, StoreKind::Main, options, |db| {
+        let kept = Kept::read(db)?;
+        let turn = |f: &&selection::File| turn(db, &store.id, f, &kept, now, &stats);
+        candidates.iter().map(turn).collect()
+    })?;
+    Ok((turns, now))
 }
 
-/// Stores the requests of the files that still may have one.
+/// What one transaction made of the files that were free at the look.
+#[derive(Default)]
+pub(super) struct Recorded {
+    pub asks: Vec<Ask>,
+    /// Another wait was faster at these keys. That says nothing about a
+    /// verdict here, so they need another look.
+    pub raced: Vec<(TestFileRef, String)>,
+}
+
+/// Stores the requests of the files that still may have one, `seen` at the look.
 pub(super) fn record(
     live: &Live,
     store: &Store,
     candidates: &[&selection::File],
+    seen: i64,
     session: &str,
     end: Instant,
-) -> Result<Vec<Ask>, Box<dyn std::error::Error>> {
+) -> Result<Recorded, Box<dyn std::error::Error>> {
     let end = end.min(Instant::now() + Duration::from_secs(10));
     // Native registrations have no v1 heartbeat. Check their running keys
     // under the same lock as the legacy heartbeat-backed claims.
@@ -114,7 +121,7 @@ pub(super) fn record(
     let snapshot = Snapshot::borrowed(&tx, StoreKind::Main);
     let now = crate::status::wall_ms() as i64;
     let mut kept = Kept::read(&snapshot)?;
-    let mut asks = vec![];
+    let mut done = Recorded::default();
     let mut backfill = false;
     for &candidate in candidates {
         budget(end)?;
@@ -122,13 +129,20 @@ pub(super) fn record(
         let Some(key) = candidate.row.key.as_ref() else {
             continue;
         };
-        let state = match turn(&snapshot, &store.id, candidate, &kept, now, &stats)? {
+        let turn = turn(&snapshot, &store.id, candidate, &kept, now, &stats)?;
+        // One that was asked since the look can have ended by now, too.
+        let since = kept.asked(file, key).is_some_and(|asked| asked >= seen);
+        let state = match turn {
+            Turn::Moved => continue,
+            turn if since || matches!(turn, Turn::Elsewhere) => {
+                done.raced.push((file.clone(), key.clone()));
+                continue;
+            }
             Turn::Ask(state) => state,
-            Turn::Barred => {
+            _ => {
                 backfill |= kept.at(file, key).next().is_some();
                 continue;
             }
-            Turn::Moved | Turn::Elsewhere => continue,
         };
         let id = squeal_ci::parts::uuid()?;
         kept.rows.push(object! {
@@ -136,7 +150,7 @@ pub(super) fn record(
             "reason"=>"environment","askedAt"=>now,"askedIn"=>&store.id,
             "claim"=>Value::Null,"end"=>Value::Null,"noResult"=>true
         });
-        asks.push(Ask {
+        done.asks.push(Ask {
             file: file.clone(),
             state: state.as_str(),
             key: key.clone(),
@@ -144,12 +158,12 @@ pub(super) fn record(
             outcome: None,
         });
     }
-    if backfill || !asks.is_empty() {
+    if backfill || !done.asks.is_empty() {
         records::write(&tx, kept.rows, kept.facts, now)?;
     }
     tx.busy_timeout(budget(end)?)?;
     tx.commit()?;
-    Ok(asks)
+    Ok(done)
 }
 
 // Only re-read the named rows while holding the writer, not the entire inventory.
