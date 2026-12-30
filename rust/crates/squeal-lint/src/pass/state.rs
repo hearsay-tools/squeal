@@ -65,6 +65,14 @@ pub(super) fn config(tool: LintTool, path: &str) -> bool {
         Some("js" | "cjs" | "mjs" | "ts" | "cts" | "mts")
     )
 }
+/// The config of a tool, an installed package or what git records of an install.
+pub(crate) fn settings(path: &str) -> bool {
+    under_modules(path)
+        || install(path)
+        || [LintTool::Oxlint, LintTool::Eslint]
+            .iter()
+            .any(|&t| config(t, path))
+}
 pub(super) fn install(path: &str) -> bool {
     [
         "pnpm-lock.yaml",

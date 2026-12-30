@@ -21,7 +21,8 @@ impl LintBackend for Backend {
         self.read(read).map_err(sql)
     }
     fn commit(&self, batch: LintBatch) -> rusqlite::Result<()> {
-        self.write(move |tx| batch.apply(tx)).map_err(sql)
+        self.write_with(batch.needs(), move |tx| batch.apply(tx))
+            .map_err(sql)
     }
 }
 

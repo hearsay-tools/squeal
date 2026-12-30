@@ -38,6 +38,10 @@ impl PendingPass {
             || self.revealed
     }
 
+    /// No listing, no lost event and nothing that only a new look explains.
+    pub(super) fn only_files(&self) -> bool {
+        self.pass.moved().is_empty() && !self.lost && !self.revealed && !self.force_withdrawal
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()

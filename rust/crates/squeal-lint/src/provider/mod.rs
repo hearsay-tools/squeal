@@ -81,6 +81,8 @@ pub enum LintFileResult {
         unknown: String,
         timed_out: bool,
     },
+    /// Its text is as before the call, but it was written during the call.
+    Moved,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LintRunReport {
@@ -122,6 +124,10 @@ pub trait LintProvider {
     /// While on, the pass asks for the files of a failed call again in small
     /// parts, and those count: a failure now does not help to switch the tool off.
     fn trial(&mut self, _on: bool) {}
+    /// The paths of the worktree that the last call looked up without a read.
+    fn asked(&self) -> std::collections::HashSet<String> {
+        Default::default()
+    }
     fn close(&mut self);
 }
 
