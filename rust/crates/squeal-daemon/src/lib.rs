@@ -73,7 +73,7 @@ mod random;
 #[path = "../tests/hunt/mod.rs"]
 mod hunt;
 #[cfg(all(test, feature = "dev-harness"))]
-#[allow(dead_code)] // The hunt drives journals only.
+#[allow(dead_code, clippy::duplicate_mod)] // The hunt drives journals only.
 #[path = "../tests/common/engine/mod.rs"]
 mod hunt_engine;
 

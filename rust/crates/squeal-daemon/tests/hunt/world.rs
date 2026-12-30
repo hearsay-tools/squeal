@@ -106,7 +106,10 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
             continue;
         };
         let pass = match test {
-            "list" => fs::read_dir(root.join(LISTED)).unwrap().count() % 2 == 0,
+            "list" => fs::read_dir(root.join(LISTED))
+                .unwrap()
+                .count()
+                .is_multiple_of(2),
             "name" => {
                 let first = text(&format!("{LISTED}/vx.mjs"));
                 even(first.or_else(|| text(&format!("{LISTED}/vx.js"))))
