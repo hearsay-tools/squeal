@@ -1,7 +1,7 @@
-"""One version of Squeal on the generated project: run.py <label> <package folder> <tools> <new work folder> <result.json>
+"""One version of Squeal on the generated project: run.py <label> <package folder> <new work folder> <result.json>
 
-<package folder> is an unpacked Linux package, or `plugins/claude-code` of a stable tag. <tools> has the node_modules
-with Vitest and oxlint. Prints what each step cost and writes it as JSON. It judges nothing: judge.py does."""
+<package folder> is an unpacked Linux package, or `plugins/claude-code` of a stable tag. Prints what each step
+cost and writes it as JSON. It judges nothing: judge.py does."""
 import collections, contextlib, json, os, re, shutil, sqlite3, subprocess as sp, sys, time, traceback, uuid
 from pathlib import Path
 import processes, recorder, rows
@@ -14,11 +14,11 @@ HEAD = re.compile(r'^\s*(FAIL|PASS)\s\s+(\S.*)$', re.M)
 
 
 class Check:
-    def __init__(self, label, package, tools, work):
+    def __init__(self, label, package, work):
         self.label, self.work, self.out = label, work, work / 'out'
         self.out.mkdir(parents=True)
         self.package, self.native = package, (package / 'bundle.json').exists()
-        self.p = Project(work / 'p', tools, [package / 'bin/squeal'], os.path.dirname(shutil.which('node')))
+        self.p = Project(work / 'p', [package / 'bin/squeal'], os.path.dirname(shutil.which('node')))
         self.state = self.p.trees[0] / '.git/squeal'
         self.sessions = {t: str(uuid.uuid4()) for t in self.p.trees}
         self.heard, self.steps, self.began, self.hooks = [], [], now(), collections.Counter()
@@ -220,8 +220,8 @@ def cpu_model():
 
 
 if __name__ == '__main__':
-    label, package, tools, work, result = sys.argv[1], *(Path(x).resolve() for x in sys.argv[2:6])
-    got = Check(label, package, tools, work).main()
+    label, package, work, result = sys.argv[1], *(Path(x).resolve() for x in sys.argv[2:5])
+    got = Check(label, package, work).main()
     result.write_text(json.dumps(got, indent=1) + '\n')
     print(json.dumps(got, indent=1))
     sys.exit(2 if got['error'] else 0)

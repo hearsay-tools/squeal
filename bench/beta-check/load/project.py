@@ -25,8 +25,8 @@ export default { meta: { name: 'local' }, rules: { 'no-marker': { create: (c) =>
 
 
 class Project:
-    def __init__(self, base, tools, squeal, node):
-        self.base, self.tools, self.squeal = base, tools, [str(x) for x in squeal]
+    def __init__(self, base, squeal, node):
+        self.base, self.squeal = base, [str(x) for x in squeal]
         self.home, self.donor, self.remote = base / 'home', base / 'ci', base / 'remote.git'
         self.trees = [base / 'w1', base / 'w2', base / 'w3']
         for d in (self.home / '.config/squeal', self.home / 'there', base / 'tmp', base / 'run'):
@@ -52,9 +52,8 @@ class Project:
         return self.run(cwd, *self.squeal, *args, **more)
 
     def packages(self, tree):
-        (tree / 'node_modules').mkdir(parents=True)
-        for name in ('vitest', 'vite', 'oxlint'):
-            (tree / 'node_modules' / name).symlink_to((self.tools / 'node_modules' / name).resolve())
+        """The donor's install: hard links, as pnpm makes them."""
+        self.run(self.base, 'cp', '-al', self.donor / 'node_modules', tree / 'node_modules')
 
     def write(self):
         root = self.donor
@@ -109,7 +108,7 @@ class Project:
     def make(self):
         d, g = self.donor, self.git
         self.write()
-        self.packages(d)
+        self.run(d, 'npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
         self.packages(self.home / 'there')
         g(d, 'init', '-q', '-b', 'main')
         g(d, 'add', '.')
