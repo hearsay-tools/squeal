@@ -61,7 +61,8 @@ fn a_start_after_an_edit_writes_only_the_edited_file() {
     assert_eq!(written(&repo, again), (1, 1));
     assert!(!h.retire(end()).unwrap().failed);
     drop(pool);
-    // Another daemon.
+    // Another daemon, with the temporary folder of the first gone.
+    fs::remove_dir_all(repo.root.with_file_name("owners")).unwrap();
     edit(2);
     let (pool, _) = single_slot(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
