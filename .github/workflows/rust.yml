@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [glob2, roots, speed]
+        part: [updates, compare, atmode, killproof]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -223,6 +223,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
           gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.sha256.json -D "$RUNNER_TEMP/s5-out" || :
+          ln "$RUNNER_TEMP/s5-beta.tar.gz" "$RUNNER_TEMP/s5-out/squeal-linux-x64.tar.gz"
           echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
       - name: Paired CLI observations
@@ -352,7 +354,7 @@ jobs:
            t=x.get('agent_id',x['session_id']);x['transcript_path']=str(d/('rollout-2026-10-10T09-00-00-'+t+'.jsonl'));x.pop('prompt',None)
            if not c and event.startswith('subagent-'):event='stop' if event=='subagent-stop' else 'session-start'
            dist=plugins/('codex-runtime' if c else h)/'dist';entry=['node',str(dist/(event+'.mjs'))] if side=='s' else cmd+['hook',h,event]
-           z=sp.run(entry,cwd=r,env=env,input=json.dumps(x),capture_output=True,timeout=18,text=True);log('HOOK',h,event,z.returncode,z.stdout[:2000],z.stderr[:300]);return z
+           z=sp.run(entry,cwd=r,env=env,input=json.dumps(x,separators=(',',':')),capture_output=True,timeout=18,text=True);log('HOOK',h,event,z.returncode,z.stdout[:2000],z.stderr[:300]);return z
           def consumers(top):
            q='import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True,timeout=.1); print([(a.split("/")[-1],"main" if len(b)<10 else "child",c) for a,b,c in db.execute("select root,agent_id,last_seen_at from consumers c join worktrees w on c.worktree_id=w.id order by root")]);db.close()'
            z=sp.run(['python3','-c',q,str(top/'.git/squeal/store.sqlite')],env=env,cwd=top,capture_output=True,timeout=2,text=True);log('CONSUMERS',z.returncode,z.stdout,z.stderr[:130])
@@ -366,7 +368,7 @@ jobs:
           def speed():
            init('speed');(r/'squeal.config.json').unlink();git('add','-u');git('commit','-qm','no config');git('worktree','add','-qb','other',str(d/'other'));a=['sh',str(plugins/'antigravity/hooks/run'),'--if-squeal','cat'] if side=='s' else cmd+['hook','antigravity','pre-tool-use'];results=[];errors=0
            for i in range(40):
-            data=json.dumps(dict(conversationId='x',cwd=str(r if i%2 else d/'other'),hookEventName='PreToolUse'));t=time.monotonic();z=sp.run(a,env=env,cwd=d,capture_output=True,input=data,text=True,timeout=3);results.append(round((time.monotonic()-t)*1000,2));errors+=int(bool(z.stdout or z.stderr or z.returncode))
+            data=json.dumps(dict(conversationId='x',cwd=str(r if i%2 else d/'other'),hookEventName='PreToolUse'),separators=(',',':'));t=time.monotonic();z=sp.run(a,env=env,cwd=d,capture_output=True,input=data,text=True,timeout=3);results.append(round((time.monotonic()-t)*1000,2));errors+=int(bool(z.stdout or z.stderr or z.returncode))
            log('SPEED',sorted(results)[20],sorted(results)[37],errors,os.getloadavg()[0]);(r/'.git/squeal').mkdir(exist_ok=True)
            if side=='b':run('hook','bind','opencode',str(r))
            else:log('STABLE MARKER',sp.run(a,env=env,cwd=d,capture_output=True,input=json.dumps({'cwd':str(r)}),text=True).stdout)
@@ -395,6 +397,45 @@ jobs:
             run('import','../e.gz')
             try:
              run('start');time.sleep(3);status('test/registry.test.ts');run('run','--all','--force','--wait','15000')
+            finally:run('stop')
+          def stub(tool,body):
+           p=d/tool;p.write_text('#!/bin/sh\nset -eu\n'+body+'\n');p.chmod(0o700)
+          def updates():
+           for name in ['off','moved']:
+            init(name);h=d/'h';store=h/'.local/share/squeal/opencode';old=store/'0.1.812';old.mkdir(parents=True);link=store/'current';link.symlink_to(old.name);put(old/'package.json',{'name':'squeal-opencode','version':old.name});conf=h/'.config/opencode/opencode.json';put(conf,{'plugin':[]});env['PATH']=str(d)+':'+env['PATH'];stub('opencode',':');stub('curl','exit 33');stub('gh','exit 33');stub('codex','exit 0');put(h/'.local/bin/squeal','# squeal-launcher format 10\n');env['SQUEAL_INSTALL_SH']='file://'+str(d/'install.sh')
+            if name=='moved':put(str(conf)+'c','// moved\n'+json.dumps({'plugin':[str(link)]}))
+            args=[] if side=='s' else ['--yes','--version','0.2.0-beta.255','--source',str(w.parent/'s5-out')]
+            for n in range(2 if side=='b' else 1):
+             z=run('update',*args);log('UPDATE',name,n,link.readlink(),conf.read_text(),Path(str(conf)+'c').read_text() if name=='moved' else '')
+          def proofcase(name,install=':',before='',check='v'):
+           init(name);env['PATH']=str(d)+':'+env['PATH'];stub('npm',install);stub('pnpm',install);put('package-lock.json','{}');put('dir/foo','one');put('a.test.cjs',"require('node:test')('one',async()=>{const v=require('./x.cjs')();const fs=require('fs');"+before+";require('node:assert').equal("+check+",2)})\n");save();put('x.cjs','module.exports=()=>2\n');save();log('PROOFCASE',name)
+          proofargs=['proof','a.test.cjs','--base','HEAD^','--case','source','--repeat','1','--json']
+          def compare():
+           for name,install,before in [('control',':',''),('installed',"echo '// installed' >> x.cjs",''),('mutate',':',"if(v===1)fs.appendFileSync('x.cjs','// changed')"),('folder',':',"fs.readdirSync('dir')")]:
+            proofcase(name,install,before)
+            try:
+             run('start');time.sleep(1);run(*proofargs,timeout=40)
+             if name=='folder':run('status','--at','HEAD^','--run','--wait','12000','--json','a.test.cjs');run(*proofargs,timeout=40)
+            finally:run('stop')
+          def atmode():
+           for name,install in [('control',':'),('mode','chmod +x x.cjs; git update-index --assume-unchanged x.cjs'),('changed',"echo 'module.exports=()=>2' > x.cjs; git update-index --assume-unchanged x.cjs"),('folder',':')]:
+            proofcase(name,install,check='v+fs.readdirSync("dir").length-1' if name=='folder' else 'v+(fs.statSync("x.cjs").mode&1)')
+            try:
+             run('start');time.sleep(.8);run('status','--wait','5000','a.test.cjs');run('status','--at','HEAD^','--run','--wait','16000','--json','a.test.cjs');run('status','--at','HEAD^','a.test.cjs')
+            finally:run('stop')
+          def killproof():
+           for name in ['plain','ownhome']:
+            proofcase(name,before="if(v===1&&process.env.HOLD_OUT){fs.writeFileSync(process.env.HOLD_OUT,JSON.stringify([process.cwd(),process.env.HOME]));for(let i=0;i<220;i++){fs.appendFileSync(process.env.HOLD_OUT+'ticks','x');await new Promise(r=>setTimeout(r,100))}}")
+            mark=d/'hold';tick=d/'holdticks';put(d/'h/.proofrc','test');args=proofargs+(['--without',str(d/'h/.proofrc'),'--env','FOO=1'] if name=='ownhome' else [])
+            try:
+             run('start');time.sleep(1);p=sp.Popen(cmd+args,cwd=r,env=env|dict(HOLD_OUT=str(mark)),stdout=sp.PIPE,stderr=sp.PIPE,text=True)
+             for _ in range(250):
+              if tick.exists() or p.poll()!=None:break
+              time.sleep(.08)
+             if p.poll()==None:p.kill()
+             out,err=p.communicate(timeout=10);log('KILL',name,p.returncode,out[:300],err[:300]);
+             if tick.exists():
+              first=tick.stat().st_size;paths=[Path(x) for x in json.loads(mark.read_text())];time.sleep(15.1);log('TICKS',first,tick.stat().st_size,'PATHS',*[str(x) for x in paths],*[x.exists() for x in paths]);run(*args,timeout=35);log('SWEEP',*[x.exists() for x in paths])
             finally:run('stop')
           for side in ('s','b'):
            try:
