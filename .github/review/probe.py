@@ -18,6 +18,7 @@ const names = a.includes("--") ? a.slice(a.indexOf("--") + 1) : [];
 const say = (v) => appendFileSync(HOLD + "/log", JSON.stringify(v) + "\\n");
 const nap = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
 say({ pid: process.pid, at: Date.now(), kind: process.env.FRESH ? "fresh" : kind, names });
+if (kind === "config" && existsSync(HOLD + "/armc")) { rmSync(HOLD + "/armc"); writeFileSync(HOLD + "/startedc", ""); while (!existsSync(HOLD + "/goc")) nap(); }
 const armed = kind === "lint" && !process.env.FRESH && existsSync(HOLD + "/arm");
 if (armed) { rmSync(HOLD + "/arm"); writeFileSync(HOLD + "/started", ""); while (!existsSync(HOLD + "/go")) nap(); }
 process.on("exit", (code) => {
@@ -518,6 +519,56 @@ def backlog(variant, cli, kind):
     finally:
         for x in ('go', 'end'): (t.hold / x).write_text('')
         t.stop()
+# ---------------------------------------------------------------- round three, repeated: an answer for an old text or config while no pass can key. Every write is a rename.
+def unkeyed(variant, cli, kind):
+    what, every = kind.split('@'); fine = {f'src/f{i:02}.js': f'export const a = {i};\n' for i in range(6)}
+    t = Tree(f'{variant}-u-{kind}', cli, plugin=NEWS, more={**fine, 'src/sub/x.js': 'export const x = 1;\n', 'src/sub/y5.js': 'export const y = 1;\n', 'src/f02.js': 'export const a = 1; if (a) {}\n'}); stop = threading.Event(); hold = threading.Lock(); w = None
+    def hook(name, event, **extra):
+        q = sp.run([*cli, 'hook', 'claude-code', name], cwd=t.root, env={**t.env, 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(t.root)}, input=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555', transcript_path='/dev/null', cwd=str(t.root), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=30); return q.stdout.strip()
+    def look(at):
+        rows = {p[4:]: v[0] for r in t.states().values() for p, v in r.items() if p in ('src/f01.js', 'src/f02.js', 'src/f03.js')}; want = {f[4:]: 'fail' if m else 'pass' for f, m in t.fresh(t.root).items() if f in ('src/f01.js', 'src/f02.js', 'src/f03.js')}
+        say('UNKEYED', variant, kind, at, 'rows', json.dumps(rows), 'fresh run', json.dumps(want), '| squeal lint:', run(t.root, t.env, *cli, 'lint', ok=False)[:420].replace('\n', ' / '))
+        say('UNKEYED', variant, kind, at, 'status:', run(t.root, t.env, *cli, 'status', ok=False)[:600].replace('\n', ' / '), '| wait:', run(t.root, t.env, *cli, 'status', '--wait', '300', 'src/f01.js', 'src/f03.js', ok=False)[:500].replace('\n', ' / '))
+    try:
+        own_config(t); c = t.root / 'generated/base.json'; t.start(); say('UNKEYED', variant, kind, 'start', t.settle(60), 'equal' if not t.compare(t.root) else 'differs')
+        hook('session-start', 'SessionStart', source='startup'); hook('user-prompt-submit', 'UserPromptSubmit', prompt='go'); time.sleep(1)
+        if every == 'once':
+            (t.hold / 'armc').write_text(''); swap(c, OTHERCFG); (t.root / 'src/f01.js').write_text('export const a = 1; // BAD one\n'); a = now()
+            wait(t.hold / 'startedc', 15); time.sleep(.05); swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); time.sleep(.35); look('0.4 s'); b = now(); ok = t.settle(60, .5); say('UNKEYED', variant, kind, 'settled', ok, round(now() - b, 1), 's', 'equal' if not t.compare(t.root) else 'differs'); return
+        def writer():
+            while not stop.is_set():
+                with hold: swap(c, c.read_bytes())
+                stop.wait(float(every))
+        w = threading.Thread(target=writer); w.start(); time.sleep(.3)
+        if what == 'other':
+            with hold: swap(c, OTHERCFG)
+        (t.root / 'src/f01.js').write_text('export const a = 1; // BAD one\n'); a = now(); told = []
+        for at in (6, 14, 22):
+            while now() - a < at:
+                o = hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
+                if o: told.append(f'{now() - a:.1f} s ' + json.loads(o)['hookSpecificOutput']['additionalContext'][:260].replace('\n', ' / '))
+                time.sleep(.5)
+            if at == 6: (t.root / 'src/f03.js').write_text('export const a = 3; // BAD three\n')
+            else: look(f'{at} s')
+        say('UNKEYED', variant, kind, 'told', told, 'stop', hook('stop', 'Stop', stop_hook_active=False)[:500]); stop.set(); w.join(); b = now(); time.sleep(3); look('3 s after the last write'); ok = t.settle(75, .5); say('UNKEYED', variant, kind, 'after the last write', ok, round(now() - b, 1), 's', 'equal' if not t.compare(t.root) else brief(t.compare(t.root)))
+    except Exception as e: say('UNKEYED', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally:
+        stop.set(); (t.hold / 'goc').write_text(''); t.stop()
+def paused(variant, cli, seed):
+    """Other bytes in the pause, by a rename. At rest: right, or unknown, never an old answer."""
+    g = random.Random(int(seed)); t = Tree(f'{variant}-p{seed}', cli, files=6); n = 0; tally = {}; end = now() + 200
+    try:
+        own_config(t); t.start(); t.settle(60); c = t.root / 'generated/base.json'
+        while now() < end:
+            n += 1; time.sleep(.5); f = t.root / f'src/f{g.randrange(6):02}.js'; refuse(t, lambda: f.write_text(src(f'{seed}.{n}'))); z = g.uniform(0, 1.6); time.sleep(z); swap(c, BASECFG() if json.loads(c.read_text()) == json.loads(OTHERCFG) else OTHERCFG); ok = t.settle(12, 2.5); d = t.compare(t.root)
+            r = 'equal' if ok and not d else 'other'
+            if r == 'other': o = sorted({v[0] for x in t.states().values() for v in x.values()}); r = 'unknown' if o == ['unknown'] else 'OLD ' + ','.join(o); say('PAUSED', variant, seed, n, f'other bytes {z * 1000:.0f} ms after the call', r, brief(d)[:260] if d else ''); (t.root / 'note.txt').write_text(str(n)); t.settle(30); say('PAUSED', variant, seed, n, 'after a write', 'equal' if not t.compare(t.root) else 'differs')
+            tally[r] = tally.get(r, 0) + 1
+        say('PAUSES', variant, seed, n, json.dumps(tally))
+    except Exception as e: say('PAUSES', variant, seed, 'ERROR', repr(e), traceback.format_exc()[-300:])
+    finally:
+        for x in ('go', 'end'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -528,6 +579,8 @@ if mode == 'lost': todo = [lambda v=v, c=c, s=s: lost(v, c, s) for s in map(int,
 if mode == 'two': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((grow, 'ignored@0.1'), (grow, 'ignored@3'), (grow, 'tracked@3'), (grow, 'tracked@0.1'), (grow, 'ignored@1'), (grow, 'ignored@0.5'), (news, 'none'), (news, 'ignored'), (news, 'tracked')) if not os.environ.get('KINDS') or k in os.environ['KINDS'].split(',') for v, c in variants]
 if mode == 'storm': todo = [lambda v=v, c=c, s=s: storm(v, c, s) for s in os.environ['SEEDS'].split(',') for v, c in variants]
 if mode == 'three': todo = [lambda v=v, c=c, g=g, k=k: g(v, c, k) for g, k in ((shown, 'edit'), (shown, 'edit-fast'), (shown, 'other'), (shown, 'other-fast'), (shown, 'root-fast'), (backlog, 'refused'), (backlog, 'plain')) for v, c in variants] + [lambda k=k: news(*variants[0], k) for k in ('none', 'ignored', 'tracked')]
+if mode == 'unkeyed': todo = [lambda v=v, c=c, k=k: unkeyed(v, c, k) for k in ('other@once', 'other@0.02', 'other@0.020', 'same@0.02', 'other@0.1', 'other@0.5') for v, c in variants]
+if mode == 'paused': todo = [lambda v=v, c=c, s=s: paused(v, c, s) for s in ('1', '2') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
