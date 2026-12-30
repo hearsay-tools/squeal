@@ -297,7 +297,7 @@ fn stable_switch(installer: bool) {
     let out = if installer {
         let mut cmd = isolated(home, "sh");
         cmd.arg(root().join("install.sh"))
-            .args(["--prerelease", "--yes"])
+            .args(["--prerelease", "--yes", "--claude-code"])
             .output()
     } else {
         isolated(home, BIN).args(["update", "--yes"]).output()
