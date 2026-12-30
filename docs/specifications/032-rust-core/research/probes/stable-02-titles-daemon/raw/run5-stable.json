@@ -1,0 +1,4 @@
+{
+  "side": "stable",
+  "error": "Error: prepare did not start: squeal code: squeal.config.json at edcd37ce: \"nodeTest[0].prepare\" must be { command: [executable, ...arguments], timeoutSeconds?: seconds }, got [\"/opt/hostedtoolcache/node/26.13.0/x64/bin/node\",\"prepare.cjs\"]; project \"node\" is skipped\nsqueal code: squeal.config.json: \"nodeTest[0].prepare\" must be { command: [executable, ...arguments], timeoutSeconds?: seconds }, got [\"/opt/hostedtoolcache/node/26.13.0/x64/bin/node\",\"prepare.cjs\"]; project \"node\" is skipped\nsqueal code: vitest/node does not resolve from $FIXTURE/cancel (Cannot find module 'vitest/node'); Squeal runs only the project's own Vitest\n"
+}

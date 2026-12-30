@@ -1,0 +1,86 @@
+[
+  {
+    "run": 52681122648,
+    "side": "stable",
+    "file": "run1-stable.json",
+    "sha256": "5ffc50c51d44ed62b1337d0f70033116958828d4bb47fe6fc5c6b2846476371f",
+    "valid": false
+  },
+  {
+    "run": 52681122648,
+    "side": "beta",
+    "file": "run1-beta.json",
+    "sha256": "41c349523f9b2c332974815e9259d294c18754394cdbd42952b0efba555e669b",
+    "valid": false
+  },
+  {
+    "run": 52681541197,
+    "side": "stable",
+    "file": "run2-stable.json",
+    "sha256": "ec80ca797f92407599e8b27f59b86c9be7501d9e7f67769b1d41fd391e2f6d67",
+    "valid": true
+  },
+  {
+    "run": 52681541197,
+    "side": "beta",
+    "file": "run2-beta.json",
+    "sha256": "dd5c32d6414b8eca4f4b61359868d0ab0f4791b2b46718202d4c68f827247f27",
+    "valid": true
+  },
+  {
+    "run": 52682654357,
+    "side": "stable",
+    "file": "run3-stable.json",
+    "sha256": "f27a7a4073e66089d5ad4fc6aa7c23743ebc015e44b1b4b11b077a742187b518",
+    "valid": true
+  },
+  {
+    "run": 52682654357,
+    "side": "beta",
+    "file": "run3-beta.json",
+    "sha256": "0a892dd24eed1ee47c892b7383e2615718ecaaf857ad922bf17bbbdc3cf9eb35",
+    "valid": true
+  },
+  {
+    "run": 52684686776,
+    "side": "stable",
+    "file": "run4-stable.json",
+    "sha256": "ffae96ee450100f78c66d8bfef0a103677707d0e3b69f6621dae2af69bf00400",
+    "valid": true
+  },
+  {
+    "run": 52684686776,
+    "side": "beta",
+    "file": "run4-beta.json",
+    "sha256": "050e69fd929d3be72c7e1687df871623f97cd561d44bb56f3eaeeb89978c91e7",
+    "valid": true
+  },
+  {
+    "run": 52685282089,
+    "side": "stable",
+    "file": "run5-stable.json",
+    "sha256": "28634aeb0074ba3197ee8656a68dd593a5cb8eef6a8159fa80127ef602d96f82",
+    "valid": false
+  },
+  {
+    "run": 52685282089,
+    "side": "beta",
+    "file": "run5-beta.json",
+    "sha256": "31d711aa7c868f44075bd11adb1ae836e625620b75d4255e3af2804773739a6d",
+    "valid": false
+  },
+  {
+    "run": 52686047601,
+    "side": "stable",
+    "file": "run6-stable.json",
+    "sha256": "e11cd77e0f5acf1c1262f451bb5edd0ba3723cdb712c02b35a997bc1c77cb7a2",
+    "valid": true
+  },
+  {
+    "run": 52686047601,
+    "side": "beta",
+    "file": "run6-beta.json",
+    "sha256": "b0a915e57112ac7d3572716e4b838e55ca89f07d581529ccd799ded0fa354c6c",
+    "valid": true
+  }
+]

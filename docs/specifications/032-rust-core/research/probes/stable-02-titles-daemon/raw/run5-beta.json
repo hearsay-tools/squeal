@@ -1,0 +1,4 @@
+{
+  "side": "beta",
+  "error": "Error: prepare did not start: squeal code: \"nodeTest[0].prepare\" must be { command: [executable, ...arguments], timeoutSeconds?: seconds }, got [\"/opt/hostedtoolcache/node/26.13.0/x64/bin/node\",\"prepare.cjs\"]; project \"node\" is skipped\nsqueal code: --test test/a.test.mjs: no Vitest or node:test project lists it as a test file\n\nUsage: squeal code --base <ref> [<path>...] [--test <file>...] [--group <name>...] [--parts <dir|file>...] [--timeout <seconds>] [--exceptions <file>] [--narrow] [--rerun-stored-failures] [--json]\n"
+}
