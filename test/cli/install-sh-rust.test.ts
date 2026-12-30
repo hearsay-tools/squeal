@@ -1978,7 +1978,9 @@ it("installs only verified tag assets across all five harnesses, then removes on
       assert.equal(plugin.id, "squeal");
       assert.equal(plugin.server.constructor.name, "AsyncFunction");
       const directory = process.cwd();
-      assert.deepEqual(await plugin.server({directory, worktree:directory, client:{}}), {});
+      // The packed program gives no binding: the next call of a handler asks again.
+      const handlers = await plugin.server({directory, worktree:directory, client:{}});
+      assert.equal(typeof handlers["tool.execute.after"], "function");
       console.log(JSON.stringify(events));
     `,
         join(pi, "entry.mjs"),
