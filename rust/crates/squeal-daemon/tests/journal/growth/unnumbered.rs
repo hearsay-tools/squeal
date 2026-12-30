@@ -1,5 +1,6 @@
 //! 032-1199: a refresh can change a key even without a numbered revision.
 use super::*;
+use crate::common::git;
 
 fn builds() -> Repo {
     let repo = repo();
@@ -110,5 +111,57 @@ fn rebuilds_keep_only_keys_a_new_engine_confirms() {
             assert_eq!(key, cold[&file], "step {i}: {file}");
         }
     }
+    own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn commits_preserve_unchanged_inputs() {
+    let repo = builds();
+    let mut own = start(&repo);
+    let mut random = Random::seeded(1200);
+    for i in 0..6 {
+        if i % 2 == 1 {
+            let name = format!("{}.test.mjs", 3 + random.below(FILES - 3));
+            own.edit(&name, &format!("{PASS}\n// {i}"));
+            own.current();
+        }
+        let before = keys(&own);
+        let previous = own.j.engine().ledger().head().unwrap().head.clone();
+        git(&repo.root, &["commit", "--allow-empty", "-qam", "next"]);
+        assert_eq!(observe(&mut own), Vec::<String>::new());
+        assert_ne!(own.j.engine().ledger().head().unwrap().head, previous);
+        own.proven();
+        own.current();
+        assert_eq!(before, keys(&own));
+        own.j.retire().unwrap();
+        own.j = repo.start(&format!("cold{i}"));
+        own.current();
+        own.proven();
+        assert_eq!(before, keys(&own));
+    }
+    own.j.retire().unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn switched_branch_new_membership_and_late_commit_stay_broad() {
+    let repo = builds();
+    let mut own = start(&repo);
+    git(&repo.root, &["checkout", "-qb", "side"]);
+    git(&repo.root, &["commit", "--allow-empty", "-qm", "next"]);
+    assert_eq!(observe(&mut own).len(), FILES);
+    own.current();
+    git(&repo.root, &["add", "-f", ".build/output.js"]);
+    git(&repo.root, &["commit", "-qm", "tracked"]);
+    assert_eq!(observe(&mut own).len(), FILES);
+    own.current();
+    git(&repo.root, &["commit", "--allow-empty", "-qm", "next"]);
+    own.j.engine_mut().reconcile();
+    own.j.engine_mut().step(1, 1000).unwrap();
+    assert!(own.j.engine().pending_withdrawal().is_some());
+    git(&repo.root, &["commit", "--allow-empty", "-qm", "late"]);
+    assert!(commit(&mut own.j).is_empty());
+    assert_eq!(own.without_key().len(), FILES);
     own.j.retire().unwrap();
 }

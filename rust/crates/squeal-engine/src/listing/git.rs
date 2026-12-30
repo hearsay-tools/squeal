@@ -229,7 +229,27 @@ impl super::Listing {
         };
         self.rules == pass.rules
             && self.rules.held.is_empty()
-            && (Arc::ptr_eq(old, new) || (old.ids == new.ids && old.status == new.status))
+            && (Arc::ptr_eq(old, new)
+                || (old.ids == new.ids
+                    && (old.status == new.status || self.committed(old, new).unwrap_or(false))))
+    }
+
+    // A changed HEAD forces a full disk observation. Only the commit id
+    // and ordinary dirty records may differ: the ledger proves the bytes,
+    // not git. No branch switch, conflict, ignore or membership change.
+    fn committed(&self, old: &Membership, new: &Membership) -> io::Result<bool> {
+        let before = Status::parse(&old.status)?;
+        let after = Status::parse(&new.status)?;
+        let scope = |r: &&[u8]| !r.starts_with(b"# branch.oid ") && !r.starts_with(b"1 ");
+        Ok(before.head.is_some()
+            && after.head.is_some()
+            && before.head != after.head
+            && old.tops == new.tops
+            && before.unmerged.is_empty()
+            && records(&old.status)?
+                .filter(scope)
+                .eq(records(&new.status)?.filter(scope))
+            && branch(&self.repo.tree()?.branch_status()?)? == branch(&new.status)?)
     }
 
     /// A checkout or index replacement vetoes a subset. An ordinary save
