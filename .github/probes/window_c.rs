@@ -1,4 +1,5 @@
 // Independent 1188 C probes. Appended only to the disposable test checkout.
+#[allow(unsafe_code)] // Private serialized test process only; no product source changes.
 mod review_c {
     use super::*;
 
