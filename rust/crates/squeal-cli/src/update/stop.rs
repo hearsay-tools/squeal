@@ -1,15 +1,17 @@
 //! Drain TS worktrees before their shared store. Pin each endpoint through
 //! the stop request and verify process exit separately from socket closure.
 mod groups;
+mod pin;
 use super::{
     Result,
     active::{Active, Host, Kind, absent},
 };
+use pin::Pin;
 use rusqlite::{Connection, OpenFlags};
 use squeal_daemon::socket::{self, Request};
 use squeal_json::object;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     path::Path,
@@ -60,6 +62,13 @@ impl Host {
                 }
             }
         }
+        // Before the census, so that what it names is what these hold.
+        let mut pins = BTreeMap::new();
+        for p in kept(listed) {
+            if !pins.contains_key(&p.common) {
+                pins.insert(&p.common, Pin::new(&p.common)?);
+            }
+        }
         if super::release::stable() {
             self.finish_groups(listed)?;
         }
@@ -74,14 +83,28 @@ impl Host {
             }
             return Err(InventoryChanged.into());
         }
+        // Only a clone that this census proved deleted is left out. One that
+        // goes, moves or is replaced from here on refuses the switch.
+        let there = |p: &Active| match pins.get(&p.common) {
+            Some(Some(pin)) if !p.deleted => pin.check(),
+            _ => Ok(()),
+        };
+        for p in kept(&fresh) {
+            if let Some(Some(pin)) = pins.get(&p.common)
+                && let Some(dir) = self.store_dir(p)
+                && !pin.is(&dir)?
+            {
+                return Err(p.because(format!(
+                    "its repository is now at {}. Nothing changed. Retry in a few seconds.",
+                    dir.parent().unwrap_or(&dir).display()
+                )));
+            }
+        }
         let end = Instant::now() + Duration::from_secs(60);
         // A daemon ends by itself once its clone or worktree is gone.
         let leaves = Instant::now() + Duration::from_secs(15);
-        let mut clones = BTreeSet::new();
         for p in &fresh {
-            if !p.deleted {
-                clones.insert(&p.common);
-            }
+            there(p)?;
             if !self.alive(p)? {
                 continue;
             }
@@ -90,14 +113,15 @@ impl Host {
                 Kind::Native => native(p, end),
                 _ => legacy(p),
             };
-            let gone = p.deleted || vanished(p);
-            let mut until = if gone { leaves } else { end };
+            let mut until = if p.deleted { leaves } else { end };
             // A TS store can retire itself when the last worktree leaves.
             if let Err(e) = sent
-                && !gone
+                && !p.deleted
                 && (p.kind != Kind::Store || p.endpoint.exists())
             {
-                if !absent(&p.root) {
+                there(p)?;
+                // Only a linked worktree can go while its store stays.
+                if p.kind != Kind::Ts || !absent(&p.root) {
                     return Err(p.because(e));
                 }
                 until = leaves;
@@ -105,7 +129,7 @@ impl Host {
             while self.alive(p)? {
                 if Instant::now() < until {
                     thread::sleep(Duration::from_millis(40));
-                } else if gone {
+                } else if p.deleted {
                     // It has no store to harm. A new clone has its own lock.
                     writeln!(
                         io.stdout,
@@ -114,21 +138,28 @@ impl Host {
                     )?;
                     break;
                 } else {
+                    there(p)?;
                     return Err(p.because("did not stop"));
                 }
             }
         }
-        for common in clones {
+        for (common, pin) in &pins {
             let dir = common.join("squeal");
-            if absent(&dir) {
-                continue;
+            match pin {
+                Some(pin) => pin.check()?,
+                None if absent(&dir) => continue,
+                None => return Err("a daemon started during cutover; retry".into()),
             }
             guards
-                .flush(&dir, launches.contains(common))
+                .flush(&dir, launches.contains(*common))
                 .map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         if kept(&self.discover()?).next().is_some() {
             return Err("a daemon started during cutover; retry".into());
+        }
+        // What was flushed by path is what the census found.
+        for pin in pins.values().flatten() {
+            pin.check()?;
         }
         Ok(guards)
     }
