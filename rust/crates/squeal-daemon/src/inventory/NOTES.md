@@ -122,8 +122,22 @@ all worktrees lose their keys of it. So each such file runs again once.
   per file and 8 MiB of payload total). A miss or oversized file uses the
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
-- Keep changed revision, walk and validity writes even for
-  identical paths. They are observable. A list and its binding that the
+- A whole listing writes a key row only if its key or its demand changed, or if
+  it waits for a key or a result. So a row that waits always has the revision of
+  the last list itself, and an `UPDATE` that settles it may compare that one
+  (`results::apply_with_looks`, `dormant::adopt_inventory`). While that rule left
+  out the demand, a queue that a save listed again never ended. Of the rest only
+  the revision would be new. One row,
+  `dev.ledger.<worktree>.listed`, says it for all of them, and each reader takes
+  the newer one of the two (`squeal_store::repos::KEY_REVISION`, 032-1233).
+  Before, a save in a project of 2,450 test files wrote all their rows, three
+  each with the markers of the triggers. `refined` cannot say it: a stable
+  daemon also raises it after a listing that failed. A reader that does not know
+  the row, stable or an older beta, finds an older revision. It may wait for a
+  listing, which its own daemon does at the start. It never takes a file for
+  listed that is not.
+- Keep changed walk and validity writes even for identical paths. They are
+  observable. A list and its binding that the
   mirror proves are in place keep the time of their own write (032-554). The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
 
@@ -148,6 +162,20 @@ The last transaction does not rely on the parts. It checks or writes every
 row that the mirror does not prove, and installs keys, pointers and states together or not at all. The
 whole chain publishes one captured inventory. An edit in between waits in the
 engine and is published next, as one that came during a single transaction.
+
+## Lists of keys that stand (`kept.rs`, 032-1220)
+
+A key that stands after news still has a longer list: each new name, though no
+file has it. By the lists a question about a file finds its tests, so
+`Write::Kept` gives the names of each file, and each copy takes them:
+
+- `Kept::write` puts the list and the binding of its walk in the store as a
+  whole inventory does (`Rows::last`), also for a file without a key.
+- `registration/analysis/walks.rs` has the lists for the live questions. They
+  count from the acknowledgement on, like those of an inventory.
+
+A further copy of the lists has to do the same. The tests compare them with
+those of a start.
 
 ## What a publication leaves out (`mirror.rs`, `rows.rs`, 032-554)
 
@@ -182,6 +210,31 @@ loses it, and the next publication looks at every row.
   edit hint until the next publication for that file. There is no time bound.
   A hook without an engine can hold a pass for proof. Neither the list nor its
   producer proves a result or carries a running claim.
+- A worktree leaves a list to another one at another key too, when it says
+  nothing new of the file (`own.rs`, 032-1221): the same key, environment, walk
+  and list digest as when the stored list last counted for it. The stored list
+  must be the exact bound write of a peer that holds the key in this
+  transaction. A list that no binding tells of has to be the very write that
+  this process remembers, of a writer that has the same key as then, or none as
+  then. Where the first graph at a key is another worktree's, a quarter of the
+  lists of a large project had no binding. A row without a writer and a row of
+  its own are written as before. Without this, worktrees at different commits took all lists
+  from each other at each listing.
+- That costs proof, never a wrong one: no reader trusts a list whose writer has
+  another key. `own_proof.rs`, `status --wait`, `why` and `impact` then have no
+  list for this file and say less. A file with a new key, walk or list is taken
+  at once, so an edit has its list as fast as before. A worktree in use (a
+  revision, a hook of a session or a move of HEAD since) takes all of its lists
+  back once in ten minutes at most, when it lists.
+- A test file of several projects is never left. The engine names the readers of
+  a source by path, and `status` tells by the lists which of the projects is
+  meant. Without the list of one of them it names that one too.
+- The hint that no test reads an edit, and the answer that a command is not
+  needed, need the lists of all files. They read no more than `HOOKS_READ` of
+  them. A worktree whose lists fit in that takes all at each listing, as before.
+- `own.rs` keeps this in the memory of the writer thread, for each worktree. A
+  restart and stable lose it, and each worktree takes all lists once more. What
+  the last transaction said counts after the next one on the same connection.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

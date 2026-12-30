@@ -26,6 +26,7 @@ mod remote_retirement;
 #[path = "settlement.rs"]
 mod settlement;
 use fixture::*;
+use squeal_engine::assembly::Write;
 use std::{
     fs,
     sync::{
@@ -316,11 +317,22 @@ type Observed<K> = (String, bool, Option<K>, Option<u64>);
 fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     observe: fn(&Handle, bool) -> Observed<K>,
 ) {
-    let repo = Repo::live(
-        r#"import test from 'node:test';import path from 'node:path';
-    test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#,
-        false,
-    );
+    let there = r#"import test from 'node:test';import path from 'node:path';
+    test('loads',async()=>{const name=path.basename(process.cwd()); await import('./'+name+'.mjs');});"#;
+    grown_by_peer(observe, there, true);
+    // A name that is nowhere here gives no other key (032-1220).
+    let nowhere = r#"import test from 'node:test';import path from 'node:path';
+    test('loads',async()=>{const name=path.basename(process.cwd());
+    await import('./'+(name==='repo' ? name : 'none/file')+'.mjs').catch(()=>{});});"#;
+    grown_by_peer(observe, nowhere, false);
+}
+
+fn grown_by_peer<K: Send + PartialEq + std::fmt::Debug + 'static>(
+    observe: fn(&Handle, bool) -> Observed<K>,
+    test: &str,
+    other: bool,
+) {
+    let repo = Repo::live(test, false);
     let peer = repo.linked();
     let (mut pool, _) = single_slot(&repo);
     let (pause, resume) = gate();
@@ -328,7 +340,13 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let trigger = armed.clone();
     let id = layout::worktree_id_for(&repo.root).unwrap();
+    let kept = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = kept.clone();
     install(&mut pool, move |cut, j| {
+        if matches!(j.engine().pending(), Some((_, Write::Kept(..)))) && j.engine().worktree() == id
+        {
+            seen.store(true, Ordering::SeqCst);
+        }
         if matches!(cut, Cut::Fresh)
             && j.engine().worktree() == id
             && trigger.swap(false, Ordering::SeqCst)
@@ -351,6 +369,7 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     settle(&a);
     let (key, current, history, growth) = observe(&a, false);
     assert!(current && history.is_some());
+    let stamp = repo.read(crate::inventory::stamp);
     armed.store(true, Ordering::SeqCst);
     let waiter = a.clone();
     let reply = thread::spawn(move || observe(&waiter, true));
@@ -361,6 +380,7 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
     let compact = a.status(false, end()).unwrap();
     assert!(compact.detail.is_none());
     assert!(a.projected_status(false, end()).unwrap().detail.is_none());
+    assert!(repo.read(crate::inventory::stamp) > stamp);
     resume.send(()).unwrap();
     let (new_key, current, new_history, new_growth) = reply.join().unwrap();
     if let Some(before) = growth {
@@ -368,8 +388,9 @@ fn peer_growth<K: Send + PartialEq + std::fmt::Debug + 'static>(
         assert!(stamp > before);
         assert_eq!(new_growth, Some(stamp));
     }
-    assert_ne!(key, new_key);
-    assert!(!current);
+    assert_eq!(key != new_key, other);
+    assert_eq!(current, !other);
+    assert_eq!(kept.load(Ordering::SeqCst), !other);
     assert_eq!(history, new_history);
     a.retire(end()).unwrap();
     b.retire(end()).unwrap();

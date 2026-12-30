@@ -395,19 +395,23 @@ impl Fence {
     ) -> rusqlite::Result<()> {
         let mut state = self.observer.lock().unwrap();
         db.execute_batch("COMMIT")?;
-        if prior.is_some() && matches!(effect, Effect::Unchanged) {
-            return Ok(());
-        }
         let (observer, last, epoch) = &mut *state;
-        *last = data_version(observer);
-        if last.is_none()
-            || version.is_none()
-            || data_version(db) != version
-            || !prior.as_ref().is_some_and(|p| Arc::ptr_eq(p, epoch))
-        {
-            *epoch = Arc::default();
-        } else {
-            *epoch = Arc::new(epoch.successor(root, effect));
+        if prior.is_none() || !matches!(effect, Effect::Unchanged) {
+            *last = data_version(observer);
+            if last.is_none()
+                || version.is_none()
+                || data_version(db) != version
+                || !prior.as_ref().is_some_and(|p| Arc::ptr_eq(p, epoch))
+            {
+                *epoch = Arc::default();
+            } else {
+                *epoch = Arc::new(epoch.successor(root, effect));
+            }
+        }
+        // Not only the writer's clean-up: the daemon's own small jobs can come
+        // more often than that waits (032-1245).
+        if epoch.unread() {
+            *epoch = Arc::new(epoch.rested());
         }
         Ok(())
     }

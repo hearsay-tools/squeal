@@ -21,6 +21,8 @@ const jobs = {
       ...["-p", "squeal-daemon", "--features", "dev-harness", "--lib"],
       ...["--test", "store_and_engine", "--test", "hooks_and_settlement"],
       ...["--test", "daemon_service", "--test", "hook_protocol"],
+      // Worktrees that share results, on a real runner host (032-1130, 032-1230).
+      ...["--test", "registration_hosted"],
       ...["--", "--ignored", "--test-threads=1"],
       ...["--skip", "launch::process::real_scope_"],
       ...["--skip", "dev_hook::pair::respond"],

@@ -12,8 +12,8 @@ pub(crate) struct Epoch {
     pub(crate) shared: Arc<crate::inventory::replay::History>,
     pub(crate) verified: HashSet<Arc<str>>,
     /// Which commit of `images` this is.
-    commit: u64,
-    images: Arc<Images>,
+    pub(super) commit: u64,
+    pub(super) images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Arc<Cached>>,
     /// The finished read of an epoch before this one, with only writes to
@@ -190,13 +190,14 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     let Some(_until_kept) = epoch.images.begin(wt, epoch.commit) else {
         return Ok(());
     };
+    let images = &epoch.images;
+    let ahead = kept.is_none() && images.fits(wt) && images.admit(wt, records::count(tx, key)?);
     #[cfg(test)]
     if let Some(run) = DECODING.take() {
         run();
     }
-    if kept.is_none() {
-        let base = Arc::new(Base::load(tx, key, None)?);
-        epoch.images.keep(wt, epoch.commit, &base);
+    if ahead {
+        images.keep_ahead(wt, epoch.commit, &Base::load(tx, key, None)?.into());
     }
     if epoch.context.get().is_none() {
         let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
@@ -206,11 +207,15 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     Ok(())
 }
 
-/// Whether the next Stop would have to decode or to count every result.
+/// Whether the next Stop would have to decode or to count every result, and
+/// that can be done now. For a hook of an agent at work.
 #[cfg(feature = "daemon-allocator")]
 pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
     let wt = &pin.key().identity().worktree_id;
-    crate::writer::epoch(tx).is_some_and(|e| e.images.missing(wt, e.context.get().is_none()))
+    crate::writer::epoch(tx).is_some_and(|e| {
+        e.images.used(wt);
+        e.images.missing(wt, e.context.get().is_none())
+    })
 }
 
 /// The recorded results of these files alone, for the planner. No other read
@@ -413,6 +418,11 @@ impl Registering {
 }
 
 impl Epoch {
+    /// Whether all that it keeps for the next hook is without use by now.
+    pub(crate) fn unread(&self) -> bool {
+        self.images.age()
+    }
+
     /// Without all that was read. The rows are as they were.
     pub(crate) fn rested(&self) -> Self {
         Self {
@@ -542,11 +552,11 @@ impl Epoch {
             return Ok(base.clone());
         }
         let wt = &key.identity().worktree_id;
-        let base = Arc::new(Base::load(
-            tx,
-            key,
-            self.images.seed(wt, self.commit).as_ref(),
-        )?);
+        let seed = self.images.seed(wt, self.commit);
+        if seed.is_none() {
+            self.images.room(wt, records::count(tx, key)?);
+        }
+        let base = Arc::new(Base::load(tx, key, seed.as_ref())?);
         // Its rows are what this snapshot holds, also when the proof of the
         // read then finds that the engine has published since.
         self.images.keep(wt, self.commit, &base);
@@ -593,7 +603,7 @@ impl Epoch {
         Ok((states, keys))
     }
 
-    /// Holds a worktree's decoded checks.
+    /// Holds a worktree's decoded checks, or decodes them.
     pub(crate) fn warm(&self) -> bool {
         self.images.warm()
     }
@@ -693,9 +703,14 @@ impl Base {
         Self::load(tx, pin.key(), Some(&seed))
     }
 
-    fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
+    pub fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
         let wt = &key.identity().worktree_id;
         let records = records::load(tx, key, seed)?;
+        #[cfg(test)]
+        if seed.is_none() {
+            let counted = steps::without(|| records::count(tx, key))?;
+            assert_eq!(records.len(), counted, "what `Images` is told");
+        }
         let mut witnesses = vec![];
         let mut limit = crate::sql_budget::SqlBudget::guard(FILES);
         let revision = seed.and_then(|s| s.revision);

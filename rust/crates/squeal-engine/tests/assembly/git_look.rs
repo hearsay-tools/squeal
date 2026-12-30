@@ -19,7 +19,7 @@ fs.statSync('.git');text('config');for(const p of ['commondir','config.worktree'
 const head=text('HEAD');if(head.startsWith('ref: '))text(head.slice(5));";
 const READ_HEAD: &str = "fs.existsSync('.git');try{fs.readFileSync('.git/HEAD')}catch{}";
 
-fn switch(t: &Scratch, branch: &str) {
+pub(super) fn switch(t: &Scratch, branch: &str) {
     git(
         t,
         &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
@@ -84,7 +84,7 @@ fn a_pass_holds_for_the_branch_that_was_checked_out() {
     }
 }
 
-fn commit(t: &Scratch, what: &str) {
+pub(super) fn commit(t: &Scratch, what: &str) {
     let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
     let commit = ["commit", "-q", "--allow-empty", "-m", what];
     git(t, &[&user[..], &commit].concat());

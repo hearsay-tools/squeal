@@ -57,7 +57,7 @@ pub(super) fn many(changes: &HashSet<PathId>, index: &Index) -> bool {
         return false;
     }
     let mut keyed = HashSet::new();
-    let mut inputs = index.rows().iter().flat_map(|(_, key)| &key.inputs);
+    let mut inputs = index.rows().iter().flat_map(|(_, key)| key.inputs.iter());
     inputs.any(|p| changes.contains(p) && keyed.insert(*p) && keyed.len() == CATCH_UP_PATHS)
 }
 

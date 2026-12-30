@@ -280,6 +280,12 @@ impl ConfigSet {
         to_string(&object! {"chain"=>chain})
     }
 
+    /// `verify` cannot tell of a config that was another one only meanwhile.
+    pub fn stamps(&self, root: &Path) -> Vec<source::Stamp> {
+        let paths = self.hashes.keys();
+        paths.map(|p| source::stamp(root, p)).collect()
+    }
+
     pub fn verify(&self, root: &Path, format: ObjectFormat, paths: &[&str]) -> Result<(), LintOff> {
         for (path, hash) in &self.hashes {
             if disk(root, path, format)? != *hash {

@@ -33,6 +33,7 @@ thread_local! {
 /// For each new writer connection.
 pub(crate) fn forget() {
     MIRROR.take();
+    super::own::forget();
 }
 
 #[derive(Default)]

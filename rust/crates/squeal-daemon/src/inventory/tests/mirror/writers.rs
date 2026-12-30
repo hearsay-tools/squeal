@@ -40,7 +40,7 @@ fn alternating_writers_change_only_one_file() {
 }
 
 // The hook's list rule: own write, or the producer still holds our non-null key.
-fn trusted(store: &Store, id: &str) -> i64 {
+pub(super) fn trusted(store: &Store, id: &str) -> i64 {
     store.count(&format!("SELECT count(*) FROM test_file_keys k JOIN test_files t USING(project,path)
         LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
         WHERE k.worktree_id='{id}' AND k.key IS NOT NULL AND (t.updated_by='{id}' OR p.key=k.key)"))
@@ -82,7 +82,7 @@ fn a_peer_repairs_only_lists_whose_producer_lost_its_key() {
     }
 }
 
-fn prepare(store: &mut Store, inv: &Inventory) {
+pub(super) fn prepare(store: &mut Store, inv: &Inventory) {
     let tx = store.db.transaction().unwrap();
     inv.prepare(&tx, 0, parts::far()).unwrap();
     tx.commit().unwrap();

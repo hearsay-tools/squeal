@@ -10,7 +10,10 @@ mod groups;
 #[path = "joined.rs"]
 mod joined;
 mod share;
+mod share_edit;
 mod share_owed;
+mod share_saved;
+mod share_trees;
 #[path = "startup.rs"]
 mod startup;
 #[path = "tail.rs"]
@@ -141,7 +144,7 @@ impl Hosted {
             repo.writer.clone(),
             Host {
                 runtime: runtime.clone(),
-                resolve: resolver(gate.clone(), 8),
+                resolve: resolver(gate.clone(), limit.max(8)),
                 private: None,
             },
             repo.temp(),

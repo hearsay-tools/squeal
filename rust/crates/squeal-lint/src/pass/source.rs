@@ -49,6 +49,15 @@ pub(crate) fn regular(root: &Path, path: &str) -> io::Result<File> {
     Ok(file)
 }
 
+/// Moves with each write, also one that puts the same bytes back. None: there
+/// is no such file.
+pub(crate) type Stamp = Option<(i64, i64, u64, u64, u64)>;
+pub(crate) fn stamp(root: &Path, path: &str) -> Stamp {
+    use std::os::unix::fs::MetadataExt;
+    let m = regular(root, path).ok()?.metadata().ok()?;
+    Some((m.ctime(), m.ctime_nsec(), m.dev(), m.ino(), m.size()))
+}
+
 pub(crate) fn read(root: &Path, path: &str) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
     regular(root, path)?.read_to_end(&mut bytes)?;
@@ -85,6 +94,13 @@ pub(crate) const INPUT_ERROR: &str = "lint input unavailable: ";
 pub(crate) fn unavailable(path: &str) -> super::LintOff {
     super::LintOff {
         off: format!("{INPUT_ERROR}{path} (cannot prove its in-worktree bytes)"),
+    }
+}
+/// Its bytes are as before, so no revision needs to follow: Git may ignore the file.
+pub(crate) const WRITTEN: &str = " (written while the tool ran)";
+pub(crate) fn written(path: &str) -> super::LintOff {
+    super::LintOff {
+        off: format!("{INPUT_ERROR}{path}{WRITTEN}"),
     }
 }
 

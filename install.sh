@@ -1373,11 +1373,17 @@ async function probe(pid, args) {
   if (relative && node && role === 'daemon') check(held, unverified);
   if (!held) return;
   const common = held.slice(0,-lock.length);
+  // Its clone was deleted: it ends by itself and has no store to flush
+  // (032-1224). Linux marks the name, so nothing is held there; lsof does not.
+  if (!linux && !stat(common+'/squeal')) return;
   if (!relative && rust && role === 'daemon') {
     try { root = fs.realpathSync.native(rawRoot); }
     catch { throw Error('cannot resolve daemon root for PID '+pid); }
   }
-  if (role !== 'daemon' && root !== common) return;
+  // One whose clone was renamed still serves its store (032-1236). As in
+  // update/active/place.rs it refuses, but only once it is known to be ours.
+  const moved = role !== 'daemon' && root !== common;
+  if (moved && stat(root) && fs.realpathSync.native(root) === common) return;
   let exeForHome = rust?.[1];
   // Detached Rust clears HOME. Match its installed executable or an
   // isolated runtime namespace, never the uid alone.
@@ -1418,6 +1424,8 @@ async function probe(pid, args) {
       throw e;
     }
   } else if (!inNamespace()) return;
+  check(!moved, `PID ${pid}: ${kind} ${root}: its repository is now at ${dirname(common)}. `+
+    'The daemon of a moved repository ends within seconds: retry then.');
   const claimed = role === 'daemon' ? root : dirname(common);
   const record = {pid,kind,roots:[claimed],common,args,exe:exeForHome,incarnation:null,box};
   if (!rust) return record;
@@ -1602,7 +1610,36 @@ function claim(path,wait) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
   }
 }
+// Keeps the clone that the list names open. One that moves, goes or is
+// replaced after the last look has a store that nobody flushed: it refuses the
+// switch (032-1224). Mirrors update/stop/pin.rs.
+function pin(common) {
+  const dir = join(common,'squeal');
+  let fd;
+  try { fd = fs.openSync(dir,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW); }
+  catch (e) { throw e.code==='ENOENT' ? changed : e; }
+  release.push(()=>fs.closeSync(fd));
+  const own = fs.fstatSync(fd);
+  const is = path => { const s = path && stat(path); return s?.dev===own.dev && s.ino===own.ino; };
+  const opened = () => {
+    try {
+      return linux ? fs.readlinkSync('/proc/self/fd/'+fd) :
+        command('/usr/sbin/lsof','-nP','-a','-p',String(process.pid),'-d',String(fd),'-Fn')
+          .split('\n').find(line=>line.startsWith('n/'))?.slice(1);
+    } catch {} // Only the refusal's text needs it.
+  };
+  const here = () => is(dir);
+  return {here,check() {
+    if (here()) return;
+    const now = opened();
+    throw Error(common+': this repository was '+(is(now) ? 'moved during the switch. It is now at '+dirname(now)+'.' :
+      'deleted or moved during the switch.')+' Nothing was switched. Retry in a few seconds.');
+  }};
+}
 async function stop(processes,scan=discover) {
+  const pins = new Map();
+  for (const {common} of processes) if (!pins.has(common)) pins.set(common,pin(common));
+  const there = () => { for (const p of pins.values()) p.check(); };
   // Already published native versions take this lock before every launch.
   const by = Date.now()+20000;
   for (const p of processes) if (p.kind==='Rust clone daemon') {
@@ -1610,15 +1647,29 @@ async function stop(processes,scan=discover) {
     if (stat(path)?.isFile()) claim(path,by-Date.now());
   }
   const fresh = await scan();
-  // A live writer that disappeared from view makes the census unsafe.
-  for (const p of processes) check(fresh.some(item=>item.pid===p.pid) || !alive(p.pid), changed.message);
-  if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item)))) throw changed;
+  // A live writer that disappeared from view makes the census unsafe. One that
+  // is ending has let go of its lock already, as the daemon of a deleted
+  // worktree does: wait for it, then list again (032-1236).
+  const unseen = processes.filter(p=>!fresh.some(item=>item.pid===p.pid) && alive(p.pid));
+  if (unseen.length) {
+    const end = Date.now()+5000;
+    while (unseen.some(p=>alive(p.pid))) {
+      check(Date.now()<end,changed.message);
+      await new Promise(done=>setTimeout(done,50));
+    }
+    // Another clone of the list can have moved meanwhile, with its daemon.
+    there();
+    throw changed;
+  }
+  if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item))) ||
+    [...pins.values()].some(p=>!p.here())) throw changed;
   // The checked shutdown and all replacements share one minute. Like
   // update/stop.rs, allow no changes in the first confirmed census.
   const deadline = Date.now()+60000;
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
-    await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline);
+    try { await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline); }
+    catch (e) { there(); throw e; }
   }
   // Keep the final scan too: never stop an unconfirmed replacement.
   const native = processes.filter(p=>p.kind==='Rust clone daemon');
@@ -1643,7 +1694,8 @@ async function stop(processes,scan=discover) {
     }
   }
   await recheck(false);
-  for (const common of new Set(processes.map(p=>p.common))) {
+  for (const [common,held] of pins) {
+    held.check();
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
       if (!stat(file)) continue;
@@ -1656,6 +1708,8 @@ async function stop(processes,scan=discover) {
       } finally { db.close(); }
     }
   }
+  // What was flushed by path is what the last look found.
+  there();
   if (previous || native.length) return ()=>recheck(true);
 }
 async function stopGroup(group,deadline) {
@@ -1792,6 +1846,19 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
+// A 0.1 daemon or store process whose clone was deleted ends by itself within
+// seconds. It has nothing left to write (032-1224): the whole store folder is
+// gone, and no file that it holds from there, or any SQLite file, still has a
+// name anywhere. macOS does not mark an unlinked file.
+function bereft(pid) {
+  if (!linux) return false;
+  try {
+    const open = fs.readdirSync(`/proc/${pid}/fd`).map(fd=>`/proc/${pid}/fd/${fd}`).map(at=>[at,fs.readlinkSync(at)]);
+    const dir = open.map(([,path])=>path.match(/^(\/.*\/squeal)\/locks\/(?:[0-9a-f]{16}|store-code)\.sqlite \(deleted\)$/)?.[1]).find(Boolean);
+    return !!dir && !stat(dir) && open.every(([at,path])=>
+      !path.startsWith(dir+'/') && !/\.sqlite(?:-\w+)?(?: \(deleted\))?$/.test(path) || fs.statSync(at).nlink===0);
+  } catch { return false; } // Not proven: it counts like any other process.
+}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code. A daemon holds
 // its container's runner host by a `docker exec` child that names the
@@ -1839,7 +1906,7 @@ function loaded(census=[]) {
         else if (entry && foreign(pid,entry)) continue;
       }
     } catch {}
-    if (!entry || settled.has(entry)) continue;
+    if (!entry || settled.has(entry) || (box===undefined && bereft(pid))) continue;
     let where = box === undefined ? '' : ' '+inContainer(box);
     if (linux && !where) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
     const name = entry.split('/').at(-1);

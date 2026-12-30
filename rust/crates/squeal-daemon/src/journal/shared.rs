@@ -145,7 +145,42 @@ fn missed(
     (!files.is_empty()).then(|| files.into_iter().collect())
 }
 
-/// Only an inventory can put back a key. Check its applied stamp after
+/// Those of `files` whose keys a step after `applied` took. All of a project of
+/// which nobody can say that.
+pub(super) fn newer_of<'a>(
+    tx: &Transaction<'_>,
+    files: impl Iterator<Item = &'a TestFileRef>,
+    applied: u64,
+    history: Option<&History>,
+) -> Result<Vec<TestFileRef>> {
+    let now = crate::inventory::stamp(tx)?;
+    if now == applied {
+        return Ok(vec![]);
+    }
+    let reports = history.and_then(|h| h.since(applied, now).ok());
+    let mut query = tx.prepare(GET)?;
+    // None: any of its files.
+    let mut projects = std::collections::HashMap::new();
+    let mut found = vec![];
+    for file in files {
+        if !projects.contains_key(&file.project) {
+            let key = format!("dev.inventory.project.{}", file.project);
+            let taken = match newer(&mut query, key, applied)? {
+                true => reports.as_ref().and_then(|r| missed(r, &file.project)),
+                false => Some(vec![]),
+            };
+            projects.insert(&file.project, taken);
+        }
+        let taken = &projects[&file.project];
+        if taken.as_ref().is_none_or(|t| t.contains(file)) {
+            found.push(file.clone());
+        }
+    }
+    Ok(found)
+}
+
+/// Only an inventory, or a file's key that stands (`kept.rs`), can put back
+/// a key. Check its applied stamp after
 /// replacing membership (including newly listed projects), but before
 /// advancing project stamps for any additions of its own.
 /// Also tells what it took from other worktrees.

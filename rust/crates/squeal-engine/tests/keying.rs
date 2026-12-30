@@ -149,6 +149,8 @@ mod linked_packages;
 mod moved_links;
 #[path = "keying/odd_reads.rs"]
 mod odd_reads;
+#[path = "keying/outside_files.rs"]
+mod outside_files;
 #[path = "keying/patches.rs"]
 mod patches;
 

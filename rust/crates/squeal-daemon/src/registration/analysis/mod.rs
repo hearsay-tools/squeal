@@ -71,6 +71,8 @@ pub(super) struct Analysis {
     coverage: code::Coverage,
     lint: Lane,
     token: Option<u64>,
+    /// The last revision that the lint lane was told of.
+    noted: i64,
     walks: walks::Walks,
     last: Option<Arc<Input>>,
     dirty: bool,
@@ -116,6 +118,7 @@ impl Analysis {
             coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
             lint,
             token: None,
+            noted: 0,
             walks: Default::default(),
             last: None,
             dirty: true,
@@ -129,7 +132,7 @@ impl Analysis {
     fn withdraw(&mut self) {
         if !self.dirty {
             self.code.replace(None);
-            self.lint.replace(None);
+            self.lint.follow(None);
             self.dirty = true;
         }
     }
@@ -153,6 +156,7 @@ impl Analysis {
                 .as_ref()
                 .is_some_and(|snapshot| !Arc::ptr_eq(&snapshot.policy, &e.status_view().policy()))
         {
+            self.lint.moved(None);
             self.withdraw();
         }
         self.held = held;
@@ -170,7 +174,11 @@ impl Analysis {
                     let (env, _) = e.analysis_environment();
                     self.reports.stage(env.root(), r.head().head.as_deref());
                 }
+                let next = r.number().is_none_or(|n| n == self.noted + 1);
+                self.noted = r.number().unwrap_or(self.noted);
                 if e.pending_pass_changed() || e.ledger().head() != Some(r.head()) {
+                    // A finished lint call survives some edits (032-1225).
+                    self.lint.moved(e.pending_writes().filter(|_| next));
                     self.withdraw();
                 }
             }
@@ -186,6 +194,7 @@ impl Analysis {
                     self.rejudge = true;
                 }
             }
+            Write::Kept(_, files) => self.walks.grow(e.ledger(), files)?,
             Write::Results(_) => self.pace.result(e.pending_hurries()),
         }
         Ok(())
@@ -196,7 +205,24 @@ impl Analysis {
     pub fn committed(&mut self) {
         self.reports.acknowledge();
         self.token = None;
-        self.walks.acknowledge();
+        let grown = self.walks.acknowledge();
+        if !grown.is_empty()
+            && let Some(last) = &mut self.last
+        {
+            // A name without a file is no code: no new pass for it alone. An
+            // edit that makes the file is a pass with these lists.
+            let last = Arc::make_mut(last);
+            last.names = self.walks.names();
+            for test in &mut last.tests {
+                let row = (test.project.as_str(), test.path.as_str());
+                let grown = grown
+                    .iter()
+                    .find(|(f, _)| (f.project.as_str(), f.path.as_str()) == row);
+                if let (Some(old), Some((_, new))) = (&mut test.imports, grown) {
+                    *old = new.clone();
+                }
+            }
+        }
         self.refresh = true;
     }
     /// Acknowledged paths of this exact key, for a kept narrow request.
@@ -388,7 +414,19 @@ impl Analysis {
                 self.code.replace(Some(input.clone()));
                 if changed {
                     self.releases.lock().unwrap().revalidate(&input)?;
-                    self.lint.replace(Some(input.clone()));
+                    // What no revision told of can reach any answer.
+                    let told = self.noted == revision
+                        && old.is_some_and(|o| {
+                            o.head == input.head
+                                && o.format == format
+                                && Arc::ptr_eq(&o.env, &input.env)
+                                && Arc::ptr_eq(&o.policy, &input.policy)
+                        });
+                    if !told {
+                        self.lint.moved(None);
+                    }
+                    self.noted = revision;
+                    self.lint.follow(Some(input.clone()));
                 }
                 self.last = Some(input);
             }

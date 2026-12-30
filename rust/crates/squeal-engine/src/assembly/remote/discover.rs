@@ -41,6 +41,8 @@ struct Walks {
     closures: Vec<Option<Closure>>,
     /// Kept walks that were not needed yet.
     known: Option<scan::Part>,
+    /// `files` are only those that an edit names.
+    left_out: bool,
 }
 
 impl Walks {
@@ -296,6 +298,7 @@ impl Discovery {
                     projects,
                     closures,
                     known,
+                    left_out: pick.is_some(),
                 };
                 asked
             };
@@ -333,10 +336,11 @@ impl Discovery {
                 reached = affected(r, &paths).ok();
             }
             advance(None)?;
-            let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
+            // An edit can come before the owner takes this answer. So the walks
+            // stay where that finds them (`walks`), until `try_take`.
             Ok(Discovered {
-                projects: walks.projects,
-                closures: walks.closures.into_iter().flatten().collect(),
+                projects: vec![],
+                closures: vec![],
                 native,
                 peer,
                 reached,
@@ -353,9 +357,13 @@ impl Discovery {
     /// The walks this call has answered or kept. Not for a native runner: its
     /// own proof goes with the whole answer.
     pub(in crate::assembly) fn walks(&self) -> Option<scan::Part> {
-        let walks = std::mem::take(&mut self.progress.lock().unwrap().walks);
+        let mut walks = std::mem::take(&mut self.progress.lock().unwrap().walks);
         if walks.projects.is_empty() {
             return walks.known;
+        }
+        // Its tests are not all that an edit can reach (`Part::is_walked`).
+        if walks.left_out {
+            walks.files.clear();
         }
         Some(scan::Part::new(
             walks.files,
@@ -372,9 +380,14 @@ impl Discovery {
     // Only the owner of the current scan can publish a listing failure. A
     // late worker reply cannot replace a timeout or a newer revision's note.
     pub(in crate::assembly) fn try_take(&self) -> Option<Result<Discovered, Failure>> {
-        let progress = self.progress.lock().unwrap();
+        let mut progress = self.progress.lock().unwrap();
         let (error, reason) = match self.rx.try_recv() {
-            Ok(Ok(reply)) => return Some(Ok(reply)),
+            Ok(Ok(mut reply)) => {
+                let walks = std::mem::take(&mut progress.walks);
+                reply.projects = walks.projects;
+                reply.closures = walks.closures.into_iter().flatten().collect();
+                return Some(Ok(reply));
+            }
             Ok(Err(e)) if e.kind() == io::ErrorKind::TimedOut => {
                 (progress.timeout(self.budget), None)
             }
@@ -474,14 +487,62 @@ impl Discovered {
 mod tests {
     use super::*;
 
+    fn walk(path: &str) -> Closure {
+        let file = TestFileRef::new("app", path);
+        let reply = squeal_json::object! {"testFile" => file.json(), "paths" => squeal_json::array![path], "imports" => squeal_json::array![]};
+        runner::closure(reply, file, &Shared::default()).unwrap()
+    }
+
+    /// All that it was asked for is answered, but it was not asked for all.
+    #[test]
+    fn a_first_part_does_not_say_what_an_edit_reaches() {
+        for left_out in [false, true] {
+            let runner = squeal_keys::environment::RunnerEnvironment {
+                project: "app".into(),
+                runner_name: "vitest".into(),
+                runner_version: "1".into(),
+                adapter_version: "1".into(),
+                resolved_config: "{}".into(),
+                files: vec![],
+            };
+            let project = Environment {
+                runner,
+                root: None,
+                observed_loads: true,
+                packages: None,
+                imports: None,
+                roots: None,
+                filters_from: None,
+                optional_files: vec![],
+                elsewhere: true,
+                walks: None,
+            };
+            let (_tx, rx) = mpsc::channel();
+            let call = Discovery {
+                rx,
+                progress: Arc::new(Mutex::new(Progress {
+                    method: Method::Closure,
+                    since: Instant::now(),
+                    moved: false,
+                    walks: Walks {
+                        files: vec![TestFileRef::new("app", "a")],
+                        projects: vec![(project, Identity::native())],
+                        closures: vec![Some(walk("a"))],
+                        known: None,
+                        left_out,
+                    },
+                })),
+                budget: Duration::from_secs(1),
+            };
+            let kept = call.walks().unwrap();
+            assert_eq!(kept.size(), 1);
+            assert_eq!(kept.is_walked(), !left_out);
+        }
+    }
+
     /// A worker holds its strong reference when the edit takes the walks.
     #[test]
     fn an_answer_after_the_walks_were_taken_is_an_interruption() {
-        let walk = |path: &str| {
-            let file = TestFileRef::new("app", path);
-            let reply = squeal_json::object! {"testFile" => file.json(), "paths" => squeal_json::array![path], "imports" => squeal_json::array![]};
-            runner::closure(reply, file, &Shared::default()).unwrap()
-        };
         let progress = Arc::new(Mutex::new(Progress {
             method: Method::Closure,
             since: Instant::now(),

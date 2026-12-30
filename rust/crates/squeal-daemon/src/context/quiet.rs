@@ -185,7 +185,7 @@ impl External {
              WHERE k.worktree_id=?1",
         )?;
         let mut rows = q.query([&self.id])?;
-        let (mut listed, mut bytes, mut count) = (false, 4usize << 20, 65536usize);
+        let (mut listed, (mut bytes, mut count)) = (false, crate::sql_budget::HOOKS_READ);
         while let Some(row) = rows.next()? {
             listed = true;
             left.remove(named(row.get_ref(0)?.as_str()?).as_str());

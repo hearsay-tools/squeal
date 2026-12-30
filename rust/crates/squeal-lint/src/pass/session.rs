@@ -14,6 +14,10 @@ pub(super) struct Session {
     pub read_by_lint: Set,
     pub stuck: Set,
     pub settled: HashMap<Id, Option<String>>,
+    /// What the tool only looked up in the last call. No key names it.
+    pub asked: HashSet<String>,
+    /// The calls in a row whose input was written meanwhile, and is as before.
+    pub written: u32,
     last_moving: Vec<Moving>,
     due: Option<LintRefresh>,
     off: Option<(i64, String)>,
@@ -64,7 +68,7 @@ impl Round<'_> {
             Ok(ready) => {
                 let mut batch = LintBatch::default();
                 self.records.off(&mut batch, self.o.tool, None);
-                self.store.commit(batch)?;
+                self.commit(batch, &[])?;
                 self.session.timeouts = 0;
                 Ok(ready)
             }

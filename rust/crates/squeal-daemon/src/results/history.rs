@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::{JsString, object, parse};
 use squeal_keys::failure::SourceLocation;
+use squeal_store::repos::KEY_REVISION;
 
 pub(super) fn name(wt: &str, file: &TestFileRef) -> String {
     squeal_states::last_run_key(wt, file)
@@ -388,7 +389,10 @@ impl crate::test_news::Budget {
     ) -> Result<()> {
         let mut evidence = Evidence::new(tx)?;
         if let Some(files) = dirty {
-            let mut inventory=tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
+            let mut inventory = tx.prepare(&format!(
+                "SELECT project,path,key,pending,{KEY_REVISION} FROM test_file_keys k
+                 WHERE worktree_id=?1 AND project=?2 AND path=?3"
+            ))?;
             let mut meta = tx.prepare("SELECT key,value FROM meta WHERE key=?")?;
             for f in files {
                 let key = name(wt, f);
@@ -420,7 +424,10 @@ impl crate::test_news::Budget {
             pending.insert(row.get(0)?, row.get(1)?);
             Ok(())
         })?;
-        let mut stmt = tx.prepare("SELECT project,path,key,pending,revision FROM test_file_keys WHERE worktree_id=? ORDER BY project,path")?;
+        let mut stmt = tx.prepare(&format!(
+            "SELECT project,path,key,pending,{KEY_REVISION} FROM test_file_keys k
+             WHERE worktree_id=?1 ORDER BY project,path"
+        ))?;
         let mut files = stmt.query([wt])?;
         for _ in 0..crate::test_news::FILES {
             let Some(row) = files.next()? else { break };

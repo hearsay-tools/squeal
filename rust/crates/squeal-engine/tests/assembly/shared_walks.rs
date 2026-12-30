@@ -314,6 +314,93 @@ fn an_edit_during_the_take_over_counts() {
     }
 }
 
+/// Three files that only the second worktree has, and that no path of the walks
+/// in the first one names: two behind an alias, where the runner told of a package
+/// `~` or `opt`, and the source of a script that `twin.js.jsx` had answered for.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_that_only_this_worktree_has_is_not_left_out() {
+    let gaps = |name: &str| {
+        let t = worktree(name);
+        let test = |code: &str| format!("import {{it}} from 'vitest';{code};it('works',()=>{{}});");
+        t.write("t0.test.mjs", &test("import('~/later').catch(()=>0)"));
+        t.write("t1.test.mjs", &test("import '~/user'"));
+        t.write("t2.test.mjs", &test("import('opt/gone').catch(()=>0)"));
+        // A package of the workspace, where the package manager links it.
+        t.write(
+            "vitest.config.mjs",
+            "export default {resolve:{alias:{'~':import.meta.dirname+'/src',
+              opt:import.meta.dirname+'/node_modules/own'}},
+              test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};",
+        );
+        let own = t.0.join("repo/packages/own");
+        fs::create_dir_all(&own).unwrap();
+        t.write("packages/own/package.json", r#"{"name":"own"}"#);
+        let link = t.0.join("repo/node_modules/own");
+        std::os::unix::fs::symlink("../packages/own", link).unwrap();
+        t.write("src/user.ts", "import './twin.js';");
+        t.write("src/twin.js.jsx", "export default 1;");
+        t
+    };
+    let (a, store) = (gaps("lacks"), Arc::new(Store::default()));
+    let (mut e, said) = start(&a, Some(&store));
+    settled(&mut e);
+    until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+    e.shutdown().unwrap();
+    let b = gaps("has");
+    b.write("src/later.mjs", "export default 1;");
+    b.write("src/twin.ts", "export default 1;");
+    b.write("packages/own/gone.mjs", "export default 1;");
+    let (mut e, said) = start(&b, Some(&store));
+    let keys = settled(&mut e);
+    e.shutdown().unwrap();
+    assert_eq!(keys, alone(&b));
+    said.has("walks of test files: 3 taken over from other worktrees");
+}
+
+/// The runner names the package `ui` of `ui?local/later`, and `kit` of
+/// `kit?later`. What the alias itself leads to tells of no file here.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_alias_with_a_query_is_not_left_out() {
+    for (n, find, to, from) in [
+        (0, "'ui?local'", "/src", "ui?local/later"),
+        (1, r"/^kit\?(.+)$/", "/src/$1.mjs", "kit?later"),
+    ] {
+        let gaps = |name: &str| {
+            let t = worktree(&format!("{name}{n}"));
+            let test = format!(
+                "import {{it}} from 'vitest';import('{from}').catch(()=>0);it('works',()=>{{}});"
+            );
+            t.write("t0.test.mjs", &test);
+            let config = format!(
+                "export default {{resolve:{{alias:[{{find:{find},replacement:import.meta.dirname+'{to}'}}]}},
+                  test:{{cache:false,include:['*.test.mjs'],maxWorkers:2}}}};"
+            );
+            t.write("vitest.config.mjs", &config);
+            t
+        };
+        let (a, store) = (gaps("query-lacks"), Arc::new(Store::default()));
+        let (mut e, said) = start(&a, Some(&store));
+        settled(&mut e);
+        until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+        e.shutdown().unwrap();
+        let b = gaps("query-has");
+        b.write("src/later.mjs", "export default 1;");
+        let (mut e, said) = start(&b, Some(&store));
+        let keys = settled(&mut e);
+        e.shutdown().unwrap();
+        assert_eq!(keys, alone(&b), "{find}: {:?}", said.all());
+        // Not even until the confirmation finds that it is another one.
+        let corrected = |line: &String| line.contains("is another here");
+        assert!(
+            !said.all().iter().any(corrected),
+            "{find}: {:?}",
+            said.all()
+        );
+    }
+}
+
 /// Vite writes the imports of these from the files that are there. No path of
 /// the walk names a file that only the other worktree has.
 #[test]

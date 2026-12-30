@@ -44,7 +44,7 @@ impl Keying {
             return false;
         };
         let setting = |p| self.is_setting(ledger, file, index, p);
-        let before = old.into_iter().flat_map(|k| &k.inputs);
+        let before = old.into_iter().flat_map(|k| k.inputs.iter());
         let mut named = key
             .inputs
             .iter()

@@ -16,6 +16,10 @@ pub(crate) const BYTES: usize = 128 << 20;
 // for 2,460 files. Only for hashing borrowed cells, never for decoding.
 pub(crate) const WALK_HASH_BYTES: usize = 512 << 20;
 
+/// Bytes and names of the lists that a hook decodes, all of a worktree
+/// together. `inventory::own` keeps the proof of all files up to this size.
+pub(crate) const HOOKS_READ: (usize, usize) = (4 << 20, 65536);
+
 pub(crate) fn hash_text(hash: &mut Sha256, left: &mut usize, text: Option<&str>) -> Result<()> {
     if let Some(text) = text {
         *left = left.checked_sub(text.len()).ok_or(Error::InvalidQuery)?;

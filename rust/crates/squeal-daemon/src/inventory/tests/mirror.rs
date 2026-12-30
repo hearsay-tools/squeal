@@ -1,13 +1,14 @@
 //! 032-554. What a publication leaves out is what a full one would have left
 //! as it was.
 use super::{
-    super::mirror,
     super::{made::TEXTS, sweep::LOOKED},
+    super::{mirror, own},
     *,
 };
-use crate::results;
+use crate::{results, sql_budget::HOOKS_READ};
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
+mod peers;
 mod sequence;
 mod sweeps;
 mod writers;
@@ -32,6 +33,8 @@ impl Store {
         db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())
             .unwrap();
         forget();
+        own::clear();
+        own::LIMITS.set(HOOKS_READ);
         mirror::age();
         Self {
             db,

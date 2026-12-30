@@ -361,6 +361,10 @@ pub(crate) struct Growth {
     pub shared: bool,
     /// Reads of these test files, each an input of that file's key alone.
     pub files: Vec<Id>,
+    /// The new plain names among them, that no run loaded as a module.
+    pub names: super::News,
+    /// There is something else than such names.
+    pub other: bool,
 }
 impl Growth {
     pub fn any(&self) -> bool {
@@ -406,16 +410,24 @@ impl Keying {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
             held.follow(ledger, file.1, &reads);
-            let mut grew = grow(&mut held.paths, reads.paths);
-            grew |= grow(&mut held.unnamed, reads.unnamed);
+            let names: Vec<_> = reads.paths.difference(&held.paths).copied().collect();
+            if local {
+                self.news.extend(&names);
+            }
+            held.paths.extend(&names);
+            let mut grew = grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
             let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();
             grew |= !new.is_empty() && led(ledger, &new);
             held.outside.extend(new);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
-            if grew && local {
-                growth.files.push(file);
+            if local && (grew || !names.is_empty()) {
+                growth.files.push(file.clone());
+            }
+            growth.other |= grew && local;
+            if local && !names.is_empty() {
+                growth.names.push((file, names));
             }
         }
         for (id, module) in incoming.observed.globs {

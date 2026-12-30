@@ -1,4 +1,5 @@
 use super::*;
+use crate::revision::hash_outside;
 use squeal_keys::files::blob_hash;
 pub(in crate::keying) fn build(
     ledger: &mut Ledger,
@@ -75,6 +76,7 @@ pub(in crate::keying) fn build(
             source: host,
             producer,
             mut runner,
+            outside,
             files,
             locks,
             imports,
@@ -122,18 +124,34 @@ pub(in crate::keying) fn build(
         };
         // The key of a worktree that has the same environment in a folder.
         let linked = producer.identity.linked.as_ref().map(|(name, text)| {
-            let mut runner = runner.clone();
-            runner.files.push(name.clone());
             let hash = text
                 .as_ref()
                 .map(|text| blob_hash(text.as_bytes(), listing.format()));
-            (runner, name.as_str(), hash)
+            (name.as_str(), hash)
         });
+        let outside: Vec<_> = (outside.into_iter())
+            .map(|name| {
+                let hash = hash_outside(listing.root(), &name, listing.format());
+                (name, hash)
+            })
+            .collect();
+        // The key has them as 0.1.812 has it: the name with the bytes.
+        let hash_of = |p: &str| match outside.iter().find(|(name, _)| name == p) {
+            Some((_, hash)) => Some(hash.clone()),
+            None => hash_of(p),
+        };
+        let mut named = runner.clone();
+        named
+            .files
+            .extend(outside.iter().map(|(name, _)| name.clone()));
+        let mut own = named.clone();
+        own.files
+            .extend(linked.iter().map(|(name, _)| (*name).into()));
         let environment = environment_record(
             &core,
-            linked.as_ref().map_or(&runner, |(runner, ..)| runner),
+            &own,
             |p| match &linked {
-                Some((_, name, hash)) if *name == p => Some(hash.clone()),
+                Some((name, hash)) if *name == p => Some(hash.clone()),
                 _ => hash_of(p),
             },
             producer.ci(),
@@ -163,6 +181,7 @@ pub(in crate::keying) fn build(
             replay,
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
+            observed_loads: host.observed_loads,
             optional: optional.into(),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),
@@ -178,6 +197,7 @@ pub(in crate::keying) fn build(
                 None
             },
             installed,
+            outside: outside.clone(),
             folders: Default::default(),
             note,
             patches,
@@ -236,7 +256,7 @@ pub(in crate::keying) fn build(
                 }
                 let env = environment_record(
                     &squeal_remote::remote_key::on_machine(&core, &other.actual),
-                    &runner,
+                    &named,
                     hash_of,
                     producer.ci(),
                     KEY_FORMAT_VERSION,

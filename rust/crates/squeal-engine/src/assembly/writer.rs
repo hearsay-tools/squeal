@@ -41,6 +41,10 @@ impl PendingPass {
             || self.switched.is_some()
     }
 
+    /// No listing, no lost event and nothing that only a new look explains.
+    pub(super) fn only_files(&self) -> bool {
+        self.pass.moved().is_empty() && !self.lost && !self.revealed && !self.force_withdrawal
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
@@ -60,6 +64,8 @@ impl WorktreeEngine {
             Write::Revision(batch.pass.revision())
         } else if let Some(next) = &self.publishing {
             Write::Inventory(next.index.as_ref().unwrap())
+        } else if let Some(kept) = &self.kept {
+            Write::Kept(self.inventory.index.as_ref().unwrap(), &kept.files)
         } else {
             Write::Results(self.outcomes.pending()?)
         };
@@ -225,8 +231,9 @@ impl WorktreeEngine {
 
     /// Copy alongside the pending inventory. Only use after committing that
     /// inventory, with the corresponding complete set of file_hashes rows.
+    /// Kept keys rest on more names than the last inventory did.
     pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {
-        if self.publishing.is_none() {
+        if self.publishing.is_none() && self.kept.is_none() {
             return Err(io::Error::other("no pending inventory"));
         }
         let names = self
@@ -323,6 +330,9 @@ impl WorktreeEngine {
                 self.problem = None;
                 self.failures = 0;
             }
+            return Ok(());
+        }
+        if self.kept.take().is_some() {
             return Ok(());
         }
         // Completion rechecks can install a fresh index without another publication.
@@ -524,7 +534,9 @@ impl WorktreeEngine {
             impact = None;
         }
         // The list and the walks of this scan hold: it goes on to its keys.
-        let first = self.state == State::Key
+        // So does the look that closes it, for names that it foresaw.
+        let closes = self.state == State::Fence && pass.moved().is_empty();
+        let first = (self.state == State::Key || closes)
             && pass.first_seen()
             && self.keying.awaits_own_look(&self.ledger)
             && impact

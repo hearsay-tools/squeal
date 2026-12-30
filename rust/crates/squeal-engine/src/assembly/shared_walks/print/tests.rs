@@ -11,9 +11,10 @@ impl Drop for Repo {
     }
 }
 
-pub(in crate::assembly::shared_walks) const PATHS: [&str; 4] = [
+pub(in crate::assembly::shared_walks) const PATHS: [&str; 5] = [
     "a.test.ts",
     "src/a.ts",
+    "src/late.js.jsx",
     "packages/p/main.js",
     "packages/p/lib/x.js",
 ];
@@ -29,6 +30,7 @@ impl Repo {
             ("a.test.ts", "import './src/a';"),
             ("src/a.ts", "import 'p';"),
             ("src/index.ts", ""),
+            ("src/late.js.jsx", ""),
             ("packages/p/main.js", ""),
             ("packages/p/lib/x.js", ""),
             (
@@ -109,6 +111,11 @@ const CHANGES: &[Change] = &[
         "another ending for the same name",
         |r| r.write("src/a.js", ""),
         &["Near(\"src/a.ts\")", "print"],
+    ),
+    (
+        "the source of a script that another ending had answered for",
+        |r| r.write("src/late.ts", ""),
+        &["Near(\"src/late.js.jsx\")", "print"],
     ),
     (
         "a folder with the name of a file",
@@ -369,4 +376,43 @@ fn a_package_is_one_that_is_installed() {
     // A folder of the worktree through a link, and none at all.
     assert!(!is("", "p"));
     assert!(!is("", "none"));
+}
+
+/// Whatever one import can mean is near all else that it can mean.
+#[test]
+fn the_names_that_an_import_can_mean_are_near_each_other() {
+    const ENDINGS: [&str; 9] = [
+        "", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".json", ".css",
+    ];
+    let of = |import: &str| -> BTreeSet<String> {
+        let mut all: BTreeSet<_> = ENDINGS.iter().map(|e| format!("{import}{e}")).collect();
+        for script in [".js", ".mjs", ".cjs", ".jsx"] {
+            if let Some(own) = import.strip_suffix(script) {
+                all.extend([".ts", ".tsx", ".mts", ".cts"].map(|e| format!("{own}{e}")));
+            }
+        }
+        all
+    };
+    let twice = ENDINGS
+        .iter()
+        .flat_map(|a| ENDINGS.iter().map(move |b| format!("d{a}{b}")));
+    let imports: BTreeSet<_> = twice.collect();
+    let repo = Repo::new("names");
+    fs::create_dir(repo.0.join("names")).unwrap();
+    for name in imports.iter().flat_map(|i| of(i)) {
+        repo.write(&format!("names/{name}"), "");
+    }
+    let names = Names::read(&repo.0.join("names")).unwrap();
+    for import in &imports {
+        let all = of(import);
+        for one in &all {
+            let near = names
+                .near(one)
+                .into_iter()
+                .map(|at| names.all[at].name.clone());
+            let near: BTreeSet<_> = near.collect();
+            let far: Vec<_> = all.difference(&near).collect();
+            assert!(far.is_empty(), "{import}: {far:?} not near {one}");
+        }
+    }
 }

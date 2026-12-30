@@ -204,4 +204,5 @@ fn linked_first_lint_waits_for_the_shared_slot_then_retries() {
 }
 
 mod hosted;
+mod meanwhile;
 mod restart;
