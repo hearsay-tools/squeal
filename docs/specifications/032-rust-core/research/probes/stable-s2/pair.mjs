@@ -29,6 +29,7 @@ async function fixture(name,opts={}){
  write(path.join(repo,'setup.sh'),setup);fs.chmodSync(path.join(repo,'setup.sh'),0o755);
  const policy={baseline:{onStart:'lookup-only'},coverage:{enabled:false},runner:{hostIdleMinutes:1},remote:{setup:'setup.sh',alwaysLocal:['a.test.mjs']}};
  write(path.join(repo,'squeal.config.json'),JSON.stringify(policy));
+ write(path.join(repo,'unused.js'),'export const x=0');
  write(path.join(repo,'vitest.config.mjs'),`export default {test:{include:['*.test.mjs'],fileParallelism:false,maxWorkers:1}};`);
  const mark=path.join(dir,'events');
  const body=(name,after='')=>`import {it} from 'vitest';import fs from 'node:fs';it('where',()=>{fs.appendFileSync(${JSON.stringify(mark)},JSON.stringify(['${name}',process.cwd(),process.pid,process.ppid])+'\\n');${after}});`;
@@ -56,26 +57,6 @@ async function fixture(name,opts={}){
  return {repo,dir,env,events,body,cache,call,snapshot,cleanup};
 }
 try{
- const f=await fixture('route');
- try{
- const r=await f.call('run','tests','--wait','30000');emit('ran',r.code,r.stdout.slice(0,1200),r.stderr.slice(0,800));
- const st=await f.snapshot('proof');
- if(!f.events().some(([n,p])=>n==='a'&&p===f.repo)||!f.events().some(([n,p])=>n==='b'&&p.startsWith(f.cache))||!st.testFileCounts?.current)throw Error('route not proven');
- if(group==='compare'){
- for(let i=1;i<=5;i++){await pause(14000);fs.appendFileSync(path.join(f.repo,'b.test.mjs'),'\n// edit '+i+'\n');const wait=await f.call('status','--wait','10000','b.test.mjs');emit('wait',i,wait.code);}
- await f.snapshot('idle');
- }
- }finally{await f.cleanup()}
- if(group==='compare'){
- const cpu=await fixture('cpu');
- try{
- const gate=path.join(cpu.dir,'gate');fs.mkdirSync(gate);execFileSync('git',['init','-q'],{cwd:gate});
- const hold=command([...cli,'hold','--','sh','-c','touch got; sleep 13'],gate,cpu.env);
- await pause(1200);emit('gate',fs.existsSync(path.join(gate,'got')));
- const asked=cpu.call('run','--all','--force','--wait','30000');await pause(6000);
- const text=await cpu.call('status','--full');emit('cpu',text.stdout.slice(0,2000),cpu.events());
- emit('hold',await hold);const r=await asked;emit('fallback',r.code,r.stdout.slice(0,500));await cpu.snapshot('returned');
- }finally{await cpu.cleanup()}
  for(const full of ['wait','not-run']){
  const x=await fixture(full,{full}); const other=path.join(x.dir,'other');
  const b=(...a)=>command([...cli,...a],other,x.env);
@@ -83,14 +64,18 @@ try{
  execFileSync('git',['worktree','add','--detach',other],{cwd:x.repo});
  fs.cpSync(path.join(x.repo,'node_modules'),path.join(other,'node_modules'),{recursive:true,verbatimSymlinks:true});
  const first=await x.call('run','tests','--wait','20000');emit(full,'first',first.code);await x.snapshot('holder');
- emit('startB',(await b('start')).code);await pause(2300);
+ emit('startB',(await b('start')).code);await pause(3500);
+ await state('initial');
+ fs.appendFileSync(path.join(other,'unused.js'),'\n// unrelated edit\n');await pause(2000);await state('unrelated');
  fs.appendFileSync(path.join(other,'b.test.mjs'),'\n// changed on B\n');await pause(1500);
- for(const req of [['status','--wait','7000','b.test.mjs'],['run','--all','--wait','7000']]){
+ for(const req of (full==='wait'?[]:[['run','--all','--wait','7000']])){
  const then=Date.now();const r=await b(...req);emit(full,req[0],r.code,Date.now()-then,r.stdout.slice(0,1050),r.stderr.slice(0,500));}
- async function state(label){const s=JSON.parse((await b('status','--json')).stdout);emit(full,label,s.remote??null,s.testFileCounts??null,s.fullSuite??null,x.events())}
+ async function state(label){const s=JSON.parse((await b('status','--json')).stdout);emit(full,label,s.testFilesListed??null,s.remote??null,s.testFileCounts??null,s.fullSuite??null,x.events())}
  await state('blocked');emit('stopA',(await x.call('stop','--until-start')).code);
  await pause(12500);await state('after');
- }finally{await b('stop','--until-start');await x.cleanup()}
+ if(full==='not-run'){
+ fs.appendFileSync(path.join(other,'b.test.mjs'),'\n// another change on B\n');await pause(8000);await state('later edit');
  }
+ }finally{await b('stop','--until-start');await x.cleanup()}
  }
 }finally{sshd.stop();removeScratch(base,before)}
