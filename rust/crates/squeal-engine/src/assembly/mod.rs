@@ -209,7 +209,7 @@ pub enum Write<'a> {
     Results(&'a ResultBatch),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Dirty,
     Discover,
@@ -516,7 +516,9 @@ impl WorktreeEngine {
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
     }
+    #[track_caller]
     pub fn reconcile(&mut self) {
+        crate::probe::say(&format!("reconcile state {} by {}", self.state as u8, std::panic::Location::caller()));
         self.stop_probe();
         // A refresh cannot use discovery begun before this request. A pending
         // publication remains fenced by reconciling or its deferred full pass.

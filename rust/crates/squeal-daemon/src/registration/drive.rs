@@ -150,7 +150,7 @@ impl Owner {
                 j.engine_mut().pool_answered();
             }
             if j.engine().pending().is_none() {
-                j.sync_shared()?;
+                squeal_engine::probe::timed("sync_shared", || j.sync_shared())?;
             }
             if let Some(call) = input
                 && !self.mail.stopped()
@@ -180,7 +180,7 @@ impl Owner {
                 driver.active(j.engine_mut());
             }
             driver.turns.expire(j.engine_mut(), self.pool.now());
-            let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            let mut wake = squeal_engine::probe::timed("step", || driver.step(j.engine_mut(), &self.pool, admission))?;
             if driver.turns.answer(self, j.engine_mut()) {
                 wake = self.pool.now();
             }
@@ -197,12 +197,13 @@ impl Owner {
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::BeforePoll, j);
             // Checkpoint selection still needs the acknowledged closure walks.
-            analysis.before_poll(j.engine())?;
+            squeal_engine::probe::timed("before_poll", || analysis.before_poll(j.engine()))?;
             let inventory = matches!(
                 j.engine().pending(),
                 Some((_, squeal_engine::assembly::Write::Inventory(_)))
             );
-            match j.poll_attributed(epoch()?, |e| driver.checkpoint.capture(e))? {
+            let at = epoch()?;
+            match squeal_engine::probe::timed("journal poll", || j.poll_attributed(at, |e| driver.checkpoint.capture(e)))? {
                 Progress::Idle => (),
                 Progress::Pending => {
                     #[cfg(test)]
@@ -237,13 +238,13 @@ impl Owner {
             driver.counters.coverage = j.coverage_stats();
             if !commit {
                 driver.counters.analysis =
-                    analysis.publish(j.engine(), driver.counters.coverage)?;
+                    squeal_engine::probe::timed("analysis.publish", || analysis.publish(j.engine(), driver.counters.coverage))?;
                 driver.counters.coverage.passes = analysis.passes();
                 analysis.report(&self.pool, j.engine_mut(), false)?;
             }
             self.mail.trace.observe(j.engine(), changed);
             changed = !j.engine().control().ready;
-            if driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis)? {
+            if squeal_engine::probe::timed("finish_refresh", || driver.finish_refresh(j, &self.pool, &self.mail, &mut analysis))? {
                 wake = self.pool.now();
             }
             let waking = self.mail.after_rest() && !j.engine().control().quiet;

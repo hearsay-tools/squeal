@@ -196,7 +196,7 @@ impl WorktreeEngine {
                     self.installs.note(&key.environment.hash, install);
                 }
                 let cold = self.no_whole_inventory();
-                let (inherited, held) = self.peer_results(&index)?;
+                let (inherited, held) = crate::probe::timed("peer_results", || self.peer_results(&index))?;
                 self.remote.lookup.inherited = inherited;
                 self.look.clear();
                 if !self.scan.left_out {
@@ -209,13 +209,13 @@ impl WorktreeEngine {
                 }
                 self.owe(held);
             }
-            let mut next = self.inventory.replace(
+            let mut next = crate::probe::timed("replace", || self.inventory.replace(
                 self.first.before.as_ref(),
                 &self.scan,
                 index,
                 &mut self.ledger,
                 &self.config,
-            )?;
+            ))?;
             if !self.tentative_inventory() {
                 self.linked.users.clear();
             }
@@ -236,7 +236,7 @@ impl WorktreeEngine {
                 }
             }
             self.state = State::Publish;
-            self.submit()?;
+            crate::probe::timed("submit", || self.submit())?;
         } else {
             self.listing.watch_extras(&self.ledger, &mut self.watch)?;
             self.watch.request_reconcile();

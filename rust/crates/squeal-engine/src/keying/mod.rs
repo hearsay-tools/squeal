@@ -191,6 +191,7 @@ impl Keying {
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
             return Ok(None);
         }
+        let began = crate::probe::cpu();
         let plan = Plan::new(
             ledger,
             listing,
@@ -200,6 +201,7 @@ impl Keying {
             &mut self.selection,
             &mut self.modules,
         )?;
+        crate::probe::say(&format!("plan {} ms, {} tests", (crate::probe::cpu() - began) / 1_000_000, read.closures.len()));
         let mut extras = BTreeSet::new();
         let mut unobserved = listing.declare(&self.selection.reach);
         let mut answered = false;
@@ -231,6 +233,7 @@ impl Keying {
             self.extras = extras;
             self.waiting = Some(ledger.epoch());
             self.answered = answered;
+            crate::probe::say("key step None: new inputs to look at");
             return Ok(None);
         }
         self.waiting = None;
@@ -242,7 +245,7 @@ impl Keying {
         }
         let unmatched = plan.policy.unmatched(read);
         let runtime_notes = plan.policy.runtime_notes();
-        let mut index = reads::build(
+        let mut index = crate::probe::timed("reads::build", || reads::build(
             ledger,
             listing,
             plan,
@@ -250,7 +253,7 @@ impl Keying {
             others,
             &self.names,
             (&mut self.memo, whole),
-        )?;
+        ))?;
         index.unmatched = unmatched;
         index.runtime_notes = runtime_notes;
         Ok(Some(index))

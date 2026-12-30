@@ -7,4 +7,5 @@ pub mod keying;
 pub mod listing;
 pub mod outcomes;
 pub mod paths;
+pub mod probe;
 pub mod revision;

@@ -140,6 +140,7 @@ impl WorktreeEngine {
             observed,
             globs,
         )?;
+        crate::probe::say(&format!("merge_shared shared {} files {}", growth.shared, growth.files.len()));
         if !growth.any() {
             return Ok(false);
         }
@@ -417,6 +418,7 @@ impl WorktreeEngine {
         let oldest = marks.min().unwrap_or(self.watch.mark());
         self.watch.forget(oldest);
         self.outcomes.own_scratch(sequence, scratch, launch);
+        crate::probe::say(&format!("own run growth {growth} shared {shared}"));
         if growth && self.state == State::Ready {
             self.regrow();
         }

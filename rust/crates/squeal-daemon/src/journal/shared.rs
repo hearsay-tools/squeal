@@ -98,6 +98,7 @@ fn withdraw(
     grown: &Grown<'_>,
     stamp: u64,
 ) -> Result<()> {
+    squeal_engine::probe::say(&match grown { Grown::All => format!("withdraw {id} {project} ALL"), Grown::Files(f) => format!("withdraw {id} {project} {} files", f.len()) });
     let withdrawn = match grown {
         Grown::All => invalidate.project(id, project)?,
         Grown::Files(paths) => invalidate.files(id, project, paths)?,
