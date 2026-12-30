@@ -1,0 +1,56 @@
+name: Review process comparisons
+on:
+  push:
+    branches: [cez/00565ee4-probe-third]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e13892b124073d5cf1a9a47b1ec6f251d673cd1
+          persist-credentials: false
+      - name: Replay process-only comparisons with unchanged rows
+        working-directory: bench/beta-check/load
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -B - <<'PY'
+          import copy, json, os, re, subprocess, tempfile
+          from pathlib import Path
+          stable=json.loads(Path('recorded/stable.json').read_text())
+          beta=json.loads(Path('recorded/candidate.json').read_text())
+          def step(r,name): return next(s for s in r['steps'] if s['name']==name)
+          cases=[('repair',[60]*3,1),('repair',[24]*3,1),('edit',[50]*3,1),('repair',[60,6,60],2),('repair',[18]*3,0),('repair',[60],2)]
+          for name,counts,want in cases:
+              root=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+              old=step(stable,name)
+              assert old['children']==(8 if name=='edit' else 6)
+              for i,n in enumerate(counts,1):
+                  for label in ('stable','previous','candidate'):
+                      r=dict(copy.deepcopy(stable),label=label)
+                      s=step(r,name)
+                      if label=='candidate':
+                          if n in (24,50):
+                              s['starts']['child']=step(beta,name)['starts']['child']
+                          else:
+                              c=s['starts']['child']
+                              assert len(c)==6 and set(c.values())=={1}
+                              s['starts']['child']={k:n//6 for k in c}
+                          s['children']=sum(s['starts']['child'].values())
+                          assert s['children']==n and s['rows']==old['rows']
+                      out=root/f'result-{label}-{i}'
+                      out.mkdir()
+                      (out/f'{label}.json').write_text(json.dumps(r))
+              p=subprocess.run(['python3','-B','judge.py',str(root),'--runs',str(len(counts))],capture_output=True,text=True)
+              header=p.stdout.partition('|')[0].strip()
+              print('PROBE',name,old['children'],counts,old['rows'],'rows','exit',p.returncode,header.replace('\n',' / '))
+              assert p.returncode==want and header.startswith('## Load check: '+['GREEN','RED','NO VERDICT'][want])
+              shown=re.findall(r'run (\d+): (\d+) child processes, stable (\d+)',header)
+              assert shown==[(str(i),str(n),str(old['children'])) for i,n in enumerate(counts,1) if n>3*old['children']],shown
+              assert header.count('uneven, look:')==(len(shown) if want==2 else 0)
+          PY
