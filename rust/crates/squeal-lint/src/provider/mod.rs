@@ -119,6 +119,10 @@ pub trait LintProvider {
     fn starts_anew(&self) -> Option<std::time::Duration> {
         None
     }
+    /// Its calls run code of the project, which can look up any name.
+    fn runs_javascript(&self) -> bool {
+        true
+    }
     fn close(&mut self);
 }
 

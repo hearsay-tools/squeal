@@ -145,6 +145,9 @@ impl LintProvider for OxlintProvider {
     fn starts_anew(&self) -> Option<Duration> {
         Some(self.options.guard)
     }
+    fn runs_javascript(&self) -> bool {
+        self.ready.as_ref().is_none_or(|r| r.configs.javascript)
+    }
     fn close(&mut self) {
         self.ready = None;
         self.cache.store = None;

@@ -74,6 +74,7 @@ impl Tree {
             ("a.js", "1;"),
             ("b.js", "1;"),
             ("c.js", "1;"),
+            ("note.txt", ""),
             ("../node", TOOL),
         ] {
             fs::write(root.join(name), text).unwrap();
@@ -206,11 +207,10 @@ fn a_superseded_lint_call_is_not_started_again() {
     let t = Tree::new();
     let mut pass = t.pass();
     let unrelated = |root: &Path| {
-        // An editor's save, and what a test runner writes beside its config.
+        // An editor's save, and a write in place.
         fs::write(root.join("note.tmp"), "").unwrap();
         fs::rename(root.join("note.tmp"), root.join("note.txt")).unwrap();
-        fs::write(root.join("made.mjs"), "").unwrap();
-        fs::remove_file(root.join("made.mjs")).unwrap();
+        fs::write(root.join("note.txt"), "news").unwrap();
     };
     t.superseded(&mut pass, unrelated, unrelated);
     // Only the kernel's names tell those from an input that came and went.
@@ -261,6 +261,9 @@ fn bytes_that_went_and_came_during_a_superseded_call_leave_no_result() {
         ("../.oxlintrc.json", Some(off), &[][..]),
         ("plugin.js", Some("0;"), &[][..]),
         ("dep.js", None, &[][..]),
+        // The tool runs a plugin, which can look for any name.
+        ("tsconfig.json", Some("{}"), &[][..]),
+        ("package.json", Some(r#"{"type":"module"}"#), &[][..]),
     ] {
         let (t, kept) = (Tree::new(), self::kept(kept));
         fs::write(t.root.join("b.js"), "debugger;").unwrap();
