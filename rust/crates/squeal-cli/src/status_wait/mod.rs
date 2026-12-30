@@ -29,6 +29,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 mod ask;
 mod decision;
 mod details;
+mod disk;
 mod edit;
 mod focus;
 mod kept;
@@ -173,8 +174,12 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let mut unanswered = None;
     // The last cut proved in sync, for a last look that proves nothing.
     let mut kept: Option<kept::Kept> = None;
+    // Lint that took as long to read as a pause, and its revision. The look
+    // that proves the verdict anew takes it, and does not read it again.
+    let mut slow_lint: Option<(i64, Option<lint::Report>)> = None;
     loop {
         let pass = Instant::now();
+        let disk = store.stamps();
         if opts.paths.is_empty()
             && window.is_none()
             && let Some(l) = &live
@@ -285,6 +290,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             Ok(v) => v,
             Err(e) => return unreadable(&e, &store, opts, io),
         };
+        selected.disk = disk;
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
@@ -490,12 +496,16 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             std::thread::sleep(rest);
 
             // No look follows the last pause. What it would tell of an edit or
-            // a hold, the disk and the store tell too.
+            // a hold, the disk and the store tell too, but not of a folder:
+            // that is as good as the look only while the look is fresh.
             let cut = kept.as_ref().map(kept::Kept::cut);
-            let cut = cut.or(synced.then_some(&selected));
+            let cut = cut.or(synced.then(|| (&selected, looked.duration_since(start))));
             let gone = named_wait
                 && outcome.is_none()
-                && cut.is_some_and(|cut| store.moved_on(cut, &status));
+                && cut.is_some_and(|(cut, at)| {
+                    let old = start.elapsed().saturating_sub(at) >= pace::TAIL * 2;
+                    store.moved_on(cut, &status).unwrap_or(old)
+                });
             if gone {
                 kept = None;
                 synced = false;
@@ -533,23 +543,28 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             // Decide tests first: even a busy lint store cannot invalidate a
             // timely verdict. If we wait for lint, re-prove the whole cut.
             let decided = report::decide(&answer, opts, Instant::now);
+            let revision = n(&answer.status["revision"]);
             let asked_lint = Instant::now();
-            let lint = if named_wait {
-                lint::read(&store, &io.cwd, n(&answer.status["revision"]), end)
-            } else {
-                None
+            let lint = match slow_lint.take() {
+                Some((at, lint)) if at == revision => lint,
+                _ if named_wait => lint::read(&store, &io.cwd, revision, end),
+                _ => None,
             };
-            // A locked lint store can hold that read as long as a pause.
+            // A locked lint store can hold that read as long as a pause. Then
+            // it is one: a verdict needs a look that comes after it.
             let verdict =
                 matches!(&decided.0, Some(d) if !matches!(d.verdict, decision::Verdict::None(_)));
-            let mut late = verdict
-                && asked_lint.elapsed() >= pace::TAIL
-                && store.moved_on(&answer.selected, &answer.status);
-            if (late
-                || opts.checks.is_empty()
-                    && matches!(outcome, Some("settled" | "unmatched"))
-                    && answer.status["daemon"]["state"] == "alive"
-                    && lint.as_ref().is_some_and(lint::Report::waits))
+            let mut late = verdict && asked_lint.elapsed() >= pace::TAIL;
+            if late && pace.may_start(end.saturating_duration_since(Instant::now())) {
+                asks.committed = answer.asked;
+                slow_lint = Some((revision, lint));
+                continue;
+            }
+            if !late
+                && opts.checks.is_empty()
+                && matches!(outcome, Some("settled" | "unmatched"))
+                && answer.status["daemon"]["state"] == "alive"
+                && lint.as_ref().is_some_and(lint::Report::waits)
                 && let pace::Next::Pass(pause) =
                     pace.next(end.saturating_duration_since(Instant::now()), base, spent)
                 && end.saturating_duration_since(Instant::now())
@@ -593,6 +608,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if named_wait && synced {
             kept = kept::Kept::of(status, selected, proof.as_ref(), start, looked);
         }
+        slow_lint = None;
     }
 }
 

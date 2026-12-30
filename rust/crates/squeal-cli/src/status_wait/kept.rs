@@ -39,8 +39,9 @@ impl Kept {
         })
     }
 
-    pub fn cut(&self) -> &Selection {
-        &self.answer.selected
+    /// The cut and how long into the wait it was proved.
+    pub fn cut(&self) -> (&Selection, Duration) {
+        (&self.answer.selected, self.answer.as_of.unwrap_or_default())
     }
 
     /// Whether a later look, which proved nothing, knows nothing against it:

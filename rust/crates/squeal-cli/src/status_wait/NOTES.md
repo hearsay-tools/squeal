@@ -243,7 +243,8 @@ over all files, within 30 s.
 - 032-1207: a named wait does not start a look that cannot finish. The
   measure is the fastest whole look of this call with a plain `Status`: the
   daemon answered its readers, its phase pages and its proof. A look without
-  one of them is cheap and does not lower it. The last look is planned with that time plus `TAIL`, and
+  one of them is cheap and does not lower it. The first look, with its refresh,
+  can lower it but never sets it alone. The last look is planned with that time plus `TAIL`, and
   checked again at the wake. The recheck of a moved cut keeps its own rules,
   and so does a wait without paths. A look with no phase page to read can cost
   less than the measure; then a result of the last moments is left out. The
@@ -261,17 +262,22 @@ over all files, within 30 s.
   next proof, and the answer is `unsynced` beside the rows of the last look,
   as it is when nothing was ever proved. Stable 0.1.812 instead reads the
   store again at the deadline and keeps only the state of its sync.
-- 032-1207: a verdict is printed only from a look that no pause follows. After
-  a pause for lint, or a lint read that a locked store held while something
-  changed, the wait looks again. Without time for that look it ends at the
-  deadline without a verdict: `unsynced`, beside the store and disk as they
-  are then.
+- 032-1207: a verdict is printed only from a look that no pause follows. A
+  pause for lint is one, and so is a lint read of `TAIL` or more, as behind a
+  locked store. After it the wait looks again. The new look takes over the
+  slow lint report of its revision, or a slow lint store would never let a
+  verdict through. Without time for the look the wait ends at the deadline
+  without a verdict: `unsynced`, beside the store and disk as they are then.
+  The marker read behind a proof does not wait for a locked store either: then
+  the look proved nothing.
 - 032-1207: before an incomplete answer that rests on a proved cut, the wait
-  compares it once more with the disk and the store (`moved_on`): the named
-  files, the revision and the holds. No look follows the last pause, so
-  nothing else would tell of an edit there. If one differs, the answer is
-  `unsynced` beside the store as it is then. A result or a failure that lands
-  after the last look is not looked for: the answer says when it was proved.
+  compares it once more with the disk and the store (`moved_on`): the revision,
+  the holds, and the named files with their stamps from before that look
+  (`disk.rs`). If one differs, the answer is `unsynced` beside the store as it
+  is then. A folder, a link or a pattern cannot be compared: from a look that
+  ended 60 ms or more before, that is `unsynced` too. A result or a failure
+  that lands after the last look is not looked for: the answer says when it
+  was proved.
 - For a named wait, `decision.rs` classifies the final selection after
   the proof and local marker check. This includes matching current
   failures and stored focus results. Sample `waitedMs` once at that
