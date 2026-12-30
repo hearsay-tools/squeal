@@ -1,5 +1,5 @@
 use super::*;
-use crate::listings::{Edit, UNNAMED, project, refuses, saves};
+use crate::listings::{Edit, UNNAMED, during, held, project, refuses, refuses_this, saves};
 
 fn listing(t: &Scratch, recursive: Value) -> WorktreeEngine {
     project(t);
@@ -43,6 +43,42 @@ fn a_change_in_an_unnamed_directory_during_a_routed_run_is_refused() {
     for (dir, edit) in UNNAMED {
         let t = Scratch::new("unnamed");
         refuses(&t, listing(&t, array!["data"]), dir, edit);
+    }
+}
+
+// 032-1220.
+fn first_walk(t: &Scratch) -> WorktreeEngine {
+    project(t);
+    let config = t.0.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    let pools = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>lane("box", "not-run")}};
+    fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+    let peer = object! {"files"=>array!["a.test.mjs"],"list"=>object!{"directories"=>array!["data"],"recursive"=>array!["data"]}};
+    let e = seeded_peer(t, peer, None, t.reg(), held(), |_| {});
+    e.wake_remote(true).unwrap();
+    e
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_first_walk_of_held_folders_on_a_machine_is_saved_at_once() {
+    let t = Scratch::new("first-walk");
+    let mut e = first_walk(&t);
+    let batch = result(&mut e, 0);
+    assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+    let status = e.status();
+    let known = status.files[0].known.as_ref().unwrap();
+    assert_eq!(known.remote.as_deref(), Some("box"));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_change_here_during_a_first_walk_on_a_machine_is_refused() {
+    for (dir, edit) in during() {
+        let t = Scratch::new("first-walk-moved");
+        fs::write(t.0.join("gate"), "").unwrap();
+        refuses_this(&t, first_walk(&t), dir, edit);
     }
 }
 

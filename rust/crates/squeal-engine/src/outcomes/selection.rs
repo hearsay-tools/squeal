@@ -20,6 +20,7 @@ pub(super) struct Listings {
     unmoved: bool,
     reads: Vec<ListingRead>,
     trees: Vec<Option<PathId>>,
+    linked: Vec<Option<PathId>>,
     /// The names in the worktree itself, whether or not the key has them.
     pub top: Stamp,
     topped: bool,
@@ -32,6 +33,7 @@ impl Listings {
             unmoved: false,
             reads: key.listings.clone(),
             trees: key.trees.clone(),
+            linked: key.linked.clone(),
             top: Stamp::default(),
             topped: key.top.is_some(),
         }
@@ -61,11 +63,14 @@ impl Listings {
     }
 
     /// `covers`, for a recursive read: each directory it can reach was
-    /// listed at both ends, and all of them the same (032-530).
+    /// listed at both ends, and all of them the same (032-530). Its first run
+    /// tells that it is one. `now` has the whole tree then, and with the same
+    /// listings the selected key had it too (032-1220). Only a link can have led
+    /// to another directory at launch, and no listing says so.
     pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
         self.covers(now, ledger, start, dir) && self.reads == now.reads && {
             let dir = ledger.paths().lookup(dir.as_bytes());
-            self.trees.contains(&dir) && now.trees.contains(&dir)
+            now.trees.contains(&dir) && (self.trees.contains(&dir) || !now.linked.contains(&dir))
         }
     }
 
@@ -305,7 +310,9 @@ impl Selection {
             epoch: self.listings.epoch,
             unmoved: self.listings.unmoved,
             reads: now.listings.reads.clone(),
-            trees: now.listings.trees.clone(),
+            // As at launch: `covers_tree` asks.
+            trees: self.listings.trees.clone(),
+            linked: self.listings.linked.clone(),
             top: self.listings.top.clone(),
             topped: now.listings.topped,
         };

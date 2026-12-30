@@ -23,6 +23,31 @@ pub(super) fn project(t: &Scratch) {
 }
 
 fn local(t: &Scratch, recursive: bool) -> WorktreeEngine {
+    seeded(t, recursive, Seed::default())
+}
+
+/// Each folder of `project`, listed one by one: the first run that lists them
+/// all at once finds them in its key (032-1220).
+pub(super) fn held() -> Seed {
+    let dirs = array![
+        "data",
+        "data/cache",
+        "data/cache/deep",
+        "data/empty",
+        "data/nest",
+        "data/nest/in",
+        "data/sub",
+        "data/sub/deep"
+    ];
+    Seed {
+        observed: Some(
+            object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>dirs}]},
+        ),
+        ..Seed::default()
+    }
+}
+
+fn seeded(t: &Scratch, recursive: bool, seed: Seed) -> WorktreeEngine {
     project(t);
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
@@ -40,7 +65,7 @@ fn local(t: &Scratch, recursive: bool) -> WorktreeEngine {
         "a.test.mjs",
         &LISTS.replace("RECURSIVE", &recursive.to_string()),
     );
-    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+    WorktreeEngine::start(t.reg(), seed, 0).unwrap()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +75,8 @@ pub(super) enum Edit {
     Directory,
     Ignored,
     Link,
+    /// The folder goes and comes again, with the same names.
+    Remade,
 }
 impl Edit {
     fn make(self, dir: &std::path::Path) {
@@ -58,6 +85,16 @@ impl Edit {
             Self::Directory => fs::create_dir(dir.join("new")).unwrap(),
             Self::Ignored => fs::write(dir.join("new.out"), "x").unwrap(),
             Self::Link => std::os::unix::fs::symlink("nowhere", dir.join("new")).unwrap(),
+            Self::Remade => {
+                let away = dir.with_extension("away");
+                fs::rename(dir, &away).unwrap();
+                fs::create_dir(dir).unwrap();
+                for entry in fs::read_dir(&away).unwrap() {
+                    let name = entry.unwrap().file_name();
+                    fs::rename(away.join(&name), dir.join(&name)).unwrap();
+                }
+                fs::remove_dir(away).unwrap();
+            }
         }
         if matches!(self, Self::Reverted) {
             fs::remove_file(dir.join("new.txt")).unwrap();
@@ -82,6 +119,11 @@ pub(super) fn refuses(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit)
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Stale);
     let _ = fs::remove_file(t.0.join("entered"));
     fs::write(t.0.join("gate"), "").unwrap();
+    refuses_this(t, e, dir, edit);
+}
+
+/// As `refuses`, for the run that starts next. The file `gate` is there.
+pub(super) fn refuses_this(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit) {
     until(|| {
         assert!(pump(&mut e, 0).is_none());
         t.0.join("entered").exists()
@@ -96,7 +138,7 @@ pub(super) fn refuses(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit)
     assert!(batch.files[0].states.is_empty());
     let status = e.status();
     assert!(!status.files[0].current && status.files[0].known.is_none());
-    let reverted = matches!(edit, Edit::Reverted);
+    let reverted = matches!(edit, Edit::Reverted | Edit::Remade);
     assert_eq!(status.files[0].key == key, reverted);
     // Neither an empty directory nor an ignored file is a revision.
     let numbered = matches!(edit, Edit::Added | Edit::Link);
@@ -145,6 +187,33 @@ fn local_flat_listing_is_saved() {
 fn local_recursive_listing_is_saved() {
     let t = Scratch::new("recursive");
     saves(local(&t, true), None);
+}
+
+/// Changes during a first recursive run that `refuses_this` has to refuse.
+pub(super) fn during() -> impl Iterator<Item = (&'static str, Edit)> {
+    let remade = ["data", "data/empty", "data/nest", "data/sub/deep"];
+    let moved = [Edit::Added, Edit::Reverted].map(|edit| ("data", edit));
+    let remade = remade.map(|dir| (dir, Edit::Remade));
+    UNNAMED.into_iter().chain(moved).chain(remade)
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_local_first_walk_of_held_folders_is_saved_at_once() {
+    let t = Scratch::new("first-walk");
+    let mut e = seeded(&t, true, held());
+    assert_eq!(decisions(&mut e), [Decision::Accepted]);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_change_during_a_local_first_walk_is_refused() {
+    for (dir, edit) in during() {
+        let t = Scratch::new("first-walk-moved");
+        fs::write(t.0.join("gate"), "").unwrap();
+        refuses_this(&t, seeded(&t, true, held()), dir, edit);
+    }
 }
 
 #[test]
