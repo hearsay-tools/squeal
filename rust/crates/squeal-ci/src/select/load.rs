@@ -249,7 +249,16 @@ impl Context<'_> {
         let mut summary = summary(source, &bundle, distance);
         for env in items(&bundle["environments"]) {
             let d = &env["descriptor"];
-            if !versions::current(d) {
+            if versions::missing_listings(&bundle, d) {
+                say(
+                    self.err,
+                    &format!(
+                        "{source}: Squeal {} did not record which folders import.meta.glob reads; this export cannot skip tests in Vitest project {}",
+                        text(&bundle["header"]["squealVersion"]),
+                        quote(text(&env["project"])),
+                    ),
+                );
+            } else if !versions::current(d) {
                 say(
                     self.err,
                     &format!(
