@@ -200,7 +200,7 @@ class Run:
         some = sorted(p for p, k in n.items() if 1 <= k <= 4 and p.startswith('src/') and p.endswith('.ts') and (self.trees[0] / p).exists())
         return random.Random(1).sample(some, 5) if len(some) >= 5 else ['src/core/fs/json.ts']
 
-    def measure(self, mode, out):
+    def measure(self, mode, out, debug=None):
         self.mode, self.out, self.marks = mode, Path(out), []
         self.out.mkdir(parents=True)
         shutil.rmtree(ASK, ignore_errors=True)
@@ -252,7 +252,7 @@ class Run:
             for p in ASK.iterdir():
                 shutil.copy(p, self.out)
         if mode == 'track':
-            symbols(self.bin, self.out)
+            symbols(debug, self.out)
 
 
 def symbols(binary, out):
@@ -282,4 +282,4 @@ if __name__ == '__main__':
     if what == 'setup':
         r.setup()
     else:
-        r.measure(*sys.argv[4:6])
+        r.measure(*sys.argv[4:7])

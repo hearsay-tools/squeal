@@ -41,33 +41,15 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
           pnpm install --frozen-lockfile
           (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
+          mkdir bundles; cp "rust/target/$TARGET/release/squeal" bundles/squeal.debug
+          strip "rust/target/$TARGET/release/squeal"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles/out \
             --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-          ls -l bundles
+          ls -l bundles bundles/out; mv bundles/out/squeal-linux-x64.tar.gz bundles/; zstd -q --rm bundles/squeal.debug
       - uses: actions/upload-artifact@v4
-        with: { name: probe, path: bundles/squeal-linux-x64.tar.gz, retention-days: 7 }
-  made:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - name: Project with real results of beta.259
-        run: |
-          set -euo pipefail
-          gh release download squeal--v0.2.0-beta.259 -p squeal-linux-x64.tar.gz -D "$RUNNER_TEMP/in"
-          mkdir "$RUNNER_TEMP/pkg" && tar xzf "$RUNNER_TEMP/in/squeal-linux-x64.tar.gz" -C "$RUNNER_TEMP/pkg"
-          python3 -uB .github/memory1245/run.py setup made "$RUNNER_TEMP/pkg"
-          tar cf - -C /home/runner p | zstd -3 -T0 -o "$RUNNER_TEMP/made.tar.zst"
-          ls -l "$RUNNER_TEMP/made.tar.zst"
-      - uses: actions/upload-artifact@v4
-        with: { name: made, path: "${{ runner.temp }}/made.tar.zst", retention-days: 7, compression-level: 0 }
+        with: { name: probe, path: "bundles/squeal*", retention-days: 7 }
   measure:
-    needs: [build, made]
-    if: always() && needs.build.result == 'success'
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -86,7 +68,7 @@ jobs:
         with: { name: probe, path: in }
       - uses: actions/download-artifact@v4
         if: matrix.kind == 'made'
-        with: { name: made, path: in }
+        with: { name: made, path: in, run-id: "52820463356", github-token: "${{ github.token }}" }
       - name: Measure
         env: { KIND: "${{ matrix.kind }}", MODE: "${{ matrix.mode }}" }
         run: |
@@ -96,8 +78,8 @@ jobs:
           git fetch -q origin "+$C:refs/probe/base" "+refs/squeal/$C:refs/squeal/$C"
           if [ "$KIND" = made ]; then zstd -dc in/made.tar.zst | tar xf - -C /home/runner
           else python3 -uB .github/memory1245/run.py setup real "$RUNNER_TEMP/pkg"; fi
-          free -m; nproc
-          python3 -uB .github/memory1245/run.py measure "$KIND" "$RUNNER_TEMP/pkg" "$MODE" "$RUNNER_TEMP/out"
+          zstd -q -d in/squeal.debug.zst; free -m; nproc
+          python3 -uB .github/memory1245/run.py measure "$KIND" "$RUNNER_TEMP/pkg" "$MODE" "$RUNNER_TEMP/out" in/squeal.debug
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ matrix.kind }}-${{ matrix.mode }}", path: "${{ runner.temp }}/out", retention-days: 14 }
