@@ -133,3 +133,6 @@ fn an_interrupted_import_rechecks_the_newest_five_and_live_references() {
         Ok(1)
     );
 }
+
+#[path = "imports/replay.rs"]
+mod replay;

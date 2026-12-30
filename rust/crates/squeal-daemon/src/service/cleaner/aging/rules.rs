@@ -242,25 +242,29 @@ impl Rule {
         let mut delete = (self.delete.iter())
             .map(|sql| tx.prepare(sql))
             .collect::<Result<Vec<_>>>()?;
-        let mut merge = start.map(|_| tx.prepare(imports::PROMOTE)).transpose()?;
         let end = start.unwrap_or_else(Instant::now) + HOLD;
         let mut rows = 0;
         for (i, key) in keys.iter().enumerate() {
             if i > 0 && (rows >= most || Instant::now() >= end) {
                 return Ok((i, logs));
             }
+            if self.table == IMPORTS.table && binds[1] == Cell::Null {
+                binds[1] = imports::newest(tx)?;
+            }
             if !ask.query_row(params_from_iter(binds.iter().chain(key)), |r| r.get(0))? {
                 continue;
             }
             for (sql, delete) in self.delete.iter().zip(&mut delete) {
-                if let Some(merge) = &mut merge
-                    && *sql == imports::UNLINK
-                {
-                    imports::promote(merge, &mut binds[1], &key[0])?;
-                }
                 let all = binds.iter().chain(key).take(delete.parameter_count());
                 let n = delete.execute(params_from_iter(all))?;
                 rows += n;
+                // A due primary cannot be in the five. An identity is not
+                // ranked at all. Only unlinking identities can change the
+                // five, so invalidate then and rank afresh before another
+                // key, after the budget check. NULL itself admits no key.
+                if n != 0 && *sql == imports::UNLINK {
+                    binds[1] = Cell::Null;
+                }
                 if n != 0
                     && self.table == RUNS.table
                     && let Cell::Text(id) = &key[0]
