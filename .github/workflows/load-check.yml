@@ -71,7 +71,10 @@ jobs:
           fi
           echo "candidate $COMMIT, previous $PREVIOUS, stable $STABLE" | tee -a "$GITHUB_STEP_SUMMARY"
           "$p" "$STABLE" "$RUNNER_TEMP/packages/stable"
-          "$p" "$PREVIOUS" "$RUNNER_TEMP/packages/previous"
+          "$p" "$PREVIOUS" "$RUNNER_TEMP/packages/previous" || {
+            echo "::error::No package of the previous version $PREVIOUS. Only the candidate is built here: name a released beta, or a commit that rust-release.yml built."
+            exit 1
+          }
           rc=0
           "$p" "$COMMIT" "$RUNNER_TEMP/packages/candidate" || rc=$?
           if [ "$rc" = 9 ]; then
@@ -170,6 +173,7 @@ jobs:
     timeout-minutes: 5
     env:
       EXPECT: ${{ inputs.expect }}
+      RUNS: ${{ inputs.runs }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -181,7 +185,7 @@ jobs:
       - name: Compare with stable
         run: |
           rc=0
-          python3 -B bench/beta-check/load/judge.py results --expect "$EXPECT" > verdict.md || rc=$?
+          python3 -B bench/beta-check/load/judge.py results --runs "$RUNS" --expect "$EXPECT" > verdict.md || rc=$?
           tee -a "$GITHUB_STEP_SUMMARY" < verdict.md
           exit "$rc"
       - uses: actions/upload-artifact@v4

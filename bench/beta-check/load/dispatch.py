@@ -36,14 +36,17 @@ def start(commit):
 def finish(run, out):
     end = time.monotonic() + LIMIT
     while time.monotonic() < end:
-        if json.loads(gh('run', 'view', run, '--json', 'status'))['status'] == 'completed':
+        ended = json.loads(gh('run', 'view', run, '--json', 'status,conclusion'))
+        if ended['status'] == 'completed':
             break
         time.sleep(60)
     else:
         raise RuntimeError(f'run {run} did not end within {LIMIT // 60} minutes')
     gh('run', 'download', run, '-n', 'verdict', '-D', out)
     text = (Path(out) / 'verdict.md').read_text()
-    word = text.splitlines()[0].removeprefix('## Load check: ')
+    word = text.partition('\n')[0].removeprefix('## Load check: ')
+    if word == 'GREEN' and ended['conclusion'] != 'success':
+        return 2, f"NO VERDICT: green, but the workflow ended with {ended['conclusion']}\n\n{text}"
     return {'GREEN': 0, 'RED': 1}.get(word, 2), text
 
 

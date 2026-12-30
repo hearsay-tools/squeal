@@ -1,7 +1,8 @@
 """python3 -B bench/beta-check/load/test_load.py: the counting and the verdict, without Squeal."""
-import copy, json, sqlite3, tempfile, unittest
+import contextlib, copy, io, json, sqlite3, tempfile, unittest
 from pathlib import Path
-import judge, processes, recorder, rows
+from unittest import mock
+import dispatch, judge, processes, recorder, rows
 
 
 class Rows(unittest.TestCase):
@@ -51,6 +52,7 @@ class Verdict(unittest.TestCase):
     """The recorded runs of beta.256 and stable 0.1.812 (recorded/). The check was made for these two faults."""
     def setUp(self):
         self.results = judge.load(Path(__file__).with_name('recorded'))
+        self.results['previous'] = copy.deepcopy(self.results['candidate'])
 
     def test_beta_256_is_red_for_the_edit_and_the_linter(self):
         word, why, red = judge.verdict(self.results)
@@ -81,10 +83,75 @@ class Verdict(unittest.TestCase):
 
     def test_more_saved_files_on_a_slow_machine_are_not_a_fault(self):
         git = lambda saves, n, linter=24: self.lint(saves=saves, rows=1600, children=n + linter, starts=dict(child={'git status': n, 'node oxlint': linter}))
-        judged = lambda run: judge.verdict(dict(stable=[git(60, 61)], previous=[], candidate=[run]))[2]
+        judged = lambda run: judge.verdict(dict(self.results, stable=[git(60, 61)], candidate=[run]))[2]
         self.assertEqual(judged(git(104, 215)), {})
         self.assertEqual(list(judged(git(60, 215))), ['lint'])
         self.assertEqual(list(judged(git(300, 305, linter=83))), ['lint'])          # the backlog starts again at each save
+
+    def damaged(self, change):
+        """The verdict on a green candidate after `change`."""
+        run = copy.deepcopy(self.results['stable'][0])
+        change(run)
+        return judge.verdict(dict(self.results, candidate=[run]))[0]
+
+    def test_a_candidate_that_measured_nothing_has_no_verdict(self):
+        step = lambda run, name: next(s for s in run['steps'] if s['name'] == name)
+        def zero(run):
+            for s in run['steps']:
+                s['rows'] = 0
+        damages = dict(
+            nothing=lambda run: None,
+            dropped=lambda run: run['steps'].remove(step(run, 'break')),
+            twice=lambda run: run['steps'].append(copy.deepcopy(step(run, 'break'))),
+            empty=lambda run: run['steps'].clear(),
+            no_rows=zero,
+            no_daemon=lambda run: step(run, 'start')['cpu'].pop('daemon'),
+            no_linter=lambda run: step(run, 'lint')['starts'].clear(),
+            no_tests=lambda run: step(run, 'edit')['cpu'].pop('remote'),
+            no_ear=lambda run: step(run, 'break').update(told={}),
+            no_count=lambda run: step(run, 'commit').pop('rows'),
+            skipped=lambda run: step(run, 'import').update(skipped=True))
+        self.assertEqual({k: self.damaged(v) for k, v in damages.items()}, {k: 'GREEN' if k == 'nothing' else 'NO VERDICT' for k in damages})
+        both = [dict(self.results['stable'][0], steps=[])]
+        self.assertEqual(judge.verdict(dict(stable=both, previous=both, candidate=both))[0], 'NO VERDICT')
+
+    def test_green_needs_every_run_and_red_stays_red(self):
+        green = {x: copy.deepcopy(self.results['stable']) * 3 for x in judge.LABELS}
+        self.assertEqual(judge.verdict(green, 3)[0], 'GREEN')
+        for label in judge.LABELS:
+            self.assertEqual(judge.verdict(dict(green, **{label: green[label][:2]}), 3)[0], 'NO VERDICT')
+        red = dict(green, candidate=self.results['candidate'] * 2, previous=[])
+        word, why, _ = judge.verdict(red, 3)
+        self.assertEqual(word, 'RED')
+        self.assertIn('INCOMPLETE previous: 0 results, not 3', why)
+
+    def test_the_exit_codes(self):
+        def code(results, *more):
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+                for label, runs in results.items():
+                    for i, r in enumerate(runs):
+                        (Path(tmp) / f'{label}-{i}.json').write_text(r if isinstance(r, str) else json.dumps(dict(r, label=label)))
+                return judge.main([tmp, *more])
+        same = dict(self.results, candidate=self.results['stable'])
+        self.assertEqual(code(same), 0)
+        self.assertEqual(code(self.results), 1)
+        self.assertEqual(code(self.results, '--expect', 'edit,break,repair,lint,commit,import'), 0)
+        self.assertEqual(code(self.results, '--expect', 'edit'), 1)
+        self.assertEqual(code(dict(self.results, previous=[]), '--expect', 'edit,break,repair,lint,commit,import'), 2)
+        self.assertEqual([code(x) for x in (dict(same, previous=[]), dict(same, candidate=['{']), dict(same, candidate=['[]']), {})], [2] * 4)
+
+    def test_a_failed_workflow_gives_no_green(self):
+        def finish(word, conclusion):
+            def gh(*args):
+                if args[1] == 'download':
+                    Path(args[-1], 'verdict.md').write_text(word and f'## Load check: {word}\n')
+                return json.dumps(dict(status='completed', conclusion=conclusion))
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(dispatch, 'gh', gh):
+                return dispatch.finish(1, tmp)[0]
+        self.assertEqual(finish('GREEN', 'success'), 0)
+        self.assertEqual([finish('GREEN', x) for x in ('failure', 'cancelled', 'timed_out')], [2] * 3)
+        self.assertEqual(finish('RED', 'failure'), 1)
+        self.assertEqual([finish('NO VERDICT', 'failure'), finish('', 'failure')], [2, 2])
 
     def test_a_step_that_never_comes_to_rest_is_red(self):
         self.assertIn('not done', str(judge.verdict(dict(self.results, candidate=[self.lint(settled=False)]))[2]['lint']))
@@ -94,9 +161,9 @@ class Verdict(unittest.TestCase):
         for s in slow['steps']:
             s['cpu']['daemon'] = 1000
         one = dict(self.results, candidate=[slow])
-        three = dict(stable=self.results['stable'][:1] * 3, previous=[], candidate=[slow] * 3)
+        three = dict(stable=self.results['stable'] * 3, previous=self.results['previous'] * 3, candidate=[slow] * 3)
         self.assertEqual(judge.verdict(one)[0], 'GREEN')
-        self.assertEqual(judge.verdict(three)[0], 'RED')
+        self.assertEqual(judge.verdict(three, 3)[0], 'RED')
 
 
 if __name__ == '__main__':

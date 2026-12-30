@@ -2,7 +2,8 @@
 
 Compares the candidate with stable, step by step, and prints the beta before it beside them. A result file is what
 run.py writes, with the label `candidate`, `previous` or `stable`; there may be several of each.
-Exit 0 green, 1 red, 2 no verdict. With --expect, 0 when exactly these steps are red: the proof that the check works."""
+Exit 0 green, 1 red, 2 no verdict: a run is missing, damaged or measured nothing. A fault that the good runs show stays red.
+With --expect, 0 when exactly these steps are red: the proof that the check works."""
 import argparse, collections, json, statistics, sys
 from pathlib import Path
 
@@ -13,6 +14,9 @@ CPU_RUNS = 3          # Processor time varies with the runner's machine. It is j
 CPU_FLOOR = 5         # seconds in a step
 LINTER = 'node oxlint' # Its starts depend on the files to lint, not on how often the agent saves meanwhile.
 LABELS = ('stable', 'previous', 'candidate')
+STEPS = ('start', 'rest', 'edit', 'break', 'repair', 'lint', 'commit', 'import', 'rest after')     # as run.py takes them
+STORED = ('start', 'edit', 'break', 'repair', 'lint', 'import')                                 # no version can do these without a write
+FIELDS = ('seconds', 'settled', 'told', 'missing', 'wrong', 'daemon_wrote', 'steal', 'rows', 'log_bytes', 'unseen', 'cpu', 'starts', 'children', 'longest_lock')
 
 
 def middle(results, name, read):
@@ -28,16 +32,46 @@ def processor(step):
     return step['cpu'].get('daemon', 0) + step['cpu'].get('child', 0)
 
 
-def broken(results):
-    """Why there is no verdict, or an empty list."""
-    out = [f'no result of {x}' for x in ('stable', 'candidate') if not results[x]]
-    for label in ('stable', 'candidate'):
-        for r in results[label]:
-            if r['error']:
-                out.append(f"{label}: {r['error'].strip().splitlines()[-1]}")
-            out += [f"{label}: {s['name']} did not run" for s in r['steps'] if s.get('skipped')]
-            out += [f"{label}: {s['name']}: {s['unseen']} parts of a log were not read" for s in r['steps'] if s.get('unseen')]
+def damage(r):
+    """Why a result cannot be judged, or an empty list. A run that measured nothing must not look like a cheap one."""
+    if r.get('error'):
+        return [r['error'].strip().splitlines()[-1]]
+    names = [s.get('name') for s in r.get('steps', [])]
+    if names != list(STEPS):
+        return [f"steps {names} instead of {list(STEPS)}"]
+    out = []
+    for s in r['steps']:
+        lost = [k for k in FIELDS if k not in s]
+        if s.get('skipped') or lost:
+            out.append(f"{s['name']}: did not run" if s.get('skipped') else f"{s['name']}: no {', '.join(lost)}")
+            continue
+        if s['unseen']:
+            out.append(f"{s['name']}: {s['unseen']} parts of a log were not read")
+        if s['name'] in STORED and not (s['rows'] and s['log_bytes'] and s['daemon_wrote']):
+            out.append(f"{s['name']}: nothing was written to the stores")
+        if s['name'] in ('start', 'lint') and not commands(s)[LINTER]:
+            out.append(f"{s['name']}: the linter never started")
+        if s['name'] == 'start' and not s['cpu'].get('daemon'):
+            out.append('start: no daemon was seen')
+        if s['name'] in ('start', 'edit', 'break') and not s['cpu'].get('remote'):
+            out.append(f"{s['name']}: no test ran on the other machine")
+        if s['name'] in ('break', 'repair') and not (s['told'] or s['missing']):
+            out.append(f"{s['name']}: nobody listened for the message")
     return out
+
+
+def sound(results, runs):
+    """The results that can be judged, and what is wrong with the others or missing."""
+    good, why = {x: [] for x in LABELS}, []
+    for label in LABELS:
+        if len(results[label]) != runs:
+            why.append(f'{label}: {len(results[label])} results, not {runs}')
+        for r in results[label]:
+            bad = damage(r)
+            why += [f'{label}: {x}' for x in bad]
+            if not bad:
+                good[label].append(r)
+    return good, why
 
 
 def faults(results):
@@ -90,12 +124,13 @@ def table(results):
     return '\n'.join(lines)
 
 
-def verdict(results):
-    why = broken(results)
-    if why:
-        return 'NO VERDICT', why, {}
-    red = faults(results)
-    return ('RED' if red else 'GREEN'), [f'{k}: {x}' for k, v in red.items() for x in v], red
+def verdict(results, runs=1):
+    """Red needs one good run of the candidate and of stable, green needs all runs of all versions."""
+    good, why = sound(results, runs)
+    red = faults(good) if good['stable'] and good['candidate'] else {}
+    if red:
+        return 'RED', [f'{k}: {x}' for k, v in red.items() for x in v] + [f'INCOMPLETE {x}' for x in why], red
+    return ('NO VERDICT' if why else 'GREEN'), why, {}
 
 
 def load(folder):
@@ -106,18 +141,28 @@ def load(folder):
     return results
 
 
-if __name__ == '__main__':
+def main(argv):
     a = argparse.ArgumentParser()
     a.add_argument('folder')
     a.add_argument('--expect', default='')
-    opt = a.parse_args()
-    got = load(opt.folder)
-    word, why, red = verdict(got)
-    print(f'## Load check: {word}\n', *[f'- {x}' for x in why], '', table(got), sep='\n')
+    a.add_argument('--runs', type=int, default=1, help='results that each version must have')
+    opt = a.parse_args(argv)
+    try:
+        got = load(opt.folder)
+        word, why, red = verdict(got, opt.runs)
+        text = table(sound(got, opt.runs)[0])
+    except Exception as e:                      # Python's own exit code for this would say red
+        print(f'## Load check: NO VERDICT\n\n- the results cannot be read: {type(e).__name__}: {e}')
+        return 2
+    print(f'## Load check: {word}\n', *[f'- {x}' for x in why], '', text, sep='\n')
     if word == 'NO VERDICT':
-        sys.exit(2)
+        return 2
     if opt.expect:
         want = set(opt.expect.split(','))
         print(f'\nExpected red: {sorted(want)}, red: {sorted(red)}')
-        sys.exit(set(red) != want)
-    sys.exit(word == 'RED')
+        return 2 if any(x.startswith('INCOMPLETE') for x in why) else int(set(red) != want)
+    return int(word == 'RED')
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
