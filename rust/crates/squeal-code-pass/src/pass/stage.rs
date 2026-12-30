@@ -95,6 +95,25 @@ impl Batch {
     fn staged(&self) -> bool {
         self.report.mode != "edit" || self.report.files > self.limit
     }
+    // A first fill has the file rows in memory already. Write them once
+    // with the cursor, not also under the recount key (032-1156).
+    fn staged_files(&self) -> &[CodeFile] {
+        if self.report.mode == "first" {
+            &[]
+        } else {
+            &self.files
+        }
+    }
+    // The limit counts files, but a file can have many function states.
+    // On first fill, group these like counts instead of committing every
+    // 32 states and rewriting the same check and blob index pages.
+    fn state_limit(&self) -> usize {
+        if self.report.mode == "first" {
+            COUNT_LIMIT
+        } else {
+            self.limit
+        }
+    }
     // Also cover a replay from stage zero after the last job rolled back.
     // Files and states upsert, but repeating an append would duplicate history.
     fn resets(&self) -> usize {
@@ -110,8 +129,8 @@ impl Batch {
         }
         counts
             + self.resets()
-            + self.files.len().div_ceil(self.limit)
-            + self.states.len().div_ceil(self.limit)
+            + self.staged_files().len().div_ceil(self.limit)
+            + self.states.len().div_ceil(self.state_limit())
             + self.report.edited.len().div_ceil(self.limit)
             + self.transitions.len().div_ceil(self.limit)
     }
@@ -135,20 +154,20 @@ impl Batch {
             return self.recount.clear(tx);
         }
         i -= self.resets();
-        if let Some(files) = self.files.chunks(self.limit).nth(i) {
+        if let Some(files) = self.staged_files().chunks(self.limit).nth(i) {
             for f in files {
                 db.put_file(key, f)?;
             }
             return Ok(());
         }
-        i -= self.files.len().div_ceil(self.limit);
-        if let Some(states) = self.states.chunks(self.limit).nth(i) {
+        i -= self.staged_files().len().div_ceil(self.limit);
+        if let Some(states) = self.states.chunks(self.state_limit()).nth(i) {
             for state in states {
                 db.put_state(key, state)?;
             }
             return Ok(());
         }
-        i -= self.states.len().div_ceil(self.limit);
+        i -= self.states.len().div_ceil(self.state_limit());
         if let Some(edits) = self.report.edited.chunks(self.limit).nth(i) {
             for c in edits {
                 db.mark_edit(key, c, Measure::Complexity, self.report.revision, self.at)?;
@@ -166,7 +185,7 @@ impl Batch {
         let db = StoreTx::new(tx);
         let w = &self.worktree;
         let key = &self.recount.key;
-        if self.staged() {
+        if self.staged() && self.report.mode != "first" {
             self.recount
                 .check("files", db.adopt_files(w, key)?, self.files.len())?;
         } else {
@@ -223,7 +242,7 @@ impl Batch {
             return 0;
         }
         Recount::chunks(
-            self.files
+            self.staged_files()
                 .len()
                 .max(self.states.len())
                 .max(self.transitions.len()),

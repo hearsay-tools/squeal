@@ -6,7 +6,7 @@ def patch(p,a,b):
 # Observe SQLite's statement profile against this single code writer, unexpanded SQL only.
 r='rust/crates/squeal-daemon/'
 patch(r+'Cargo.toml','"bundled", "hooks"','"bundled", "hooks", "trace"')
-patch(r+'src/writer/database.rs','        Ok(db)\n    }\n\n    pub fn validate',r'''        if self.kind==StoreKind::Code {
+patch(r+'src/writer/database.rs','        Ok(db)\n    }\n\n    pub fn validate',r'''        if self.kind==StoreKind::Code && std::path::Path::new("@LOG@-enabled").exists() {
             use rusqlite::trace::{TraceEvent,TraceEventCodes};
             use std::{collections::BTreeMap,io::Write,time::SystemTime};
             let mut rows = BTreeMap::<String,(i64,i64)>::new();
@@ -65,3 +65,6 @@ ProbeStmt.prototype.run=function(...params){
   return r;
 };
 '''.replace('@LOG@',log);at=s.find('\n')+1 if s.startswith('#!') else 0;p.write_text(s[:at]+prefix+s[at:])
+p='stable/plugins/claude-code/dist/cli/squeal.mjs'
+patch(p,'    upsertMany(worktreeId, files7) {', '''    upsertMany(worktreeId, files7) {
+      probeAppend('@LOG@-files','entries '+files7.length+' '+process.pid+'\\n');''')

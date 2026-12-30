@@ -28,9 +28,9 @@ def snap(g):
 
 def one(seq,kind,n,trace=True):
     print('ROUND',seq,kind,n,trace,flush=True)
-    base=temp/f'p{seq}';base.mkdir();root=base/'r';fixture(root,n);g=root/'.git/squeal'
+    base=temp/f'p{seq}{int(trace)}';base.mkdir();root=base/'r';fixture(root,n);g=root/'.git/squeal'
     (temp/'tx-files').write_text(''); (temp/'tx').write_text(''); log=base/'sys';output=base/'stdout'
-    exe=['node','--disable-warning=ExperimentalWarning',str(src/'stable/plugins/claude-code/dist/cli/squeal.mjs')] if kind=='s' else [str(src/'rust/target/release/squeal')]
+    exe=['node','--disable-warning=ExperimentalWarning',str(src/'stable/plugins/claude-code/dist/cli/squeal.mjs' if trace else temp/'plain/cli/squeal.mjs')] if kind=='s' else [str(src/'rust/target/release'/('base' if kind=='n' else 'squeal'))]
     env=dict(PATH=os.environ['PATH'],HOME=str(base),TMPDIR=str(base),XDG_RUNTIME_DIR=str(base),GIT_NO_REPLACE_OBJECTS='1');base.chmod(0o700)
     def run(*args):return sp.run([*exe,*args],cwd=root,env=env,capture_output=True,text=True,timeout=45)
     print('version',run('--version').stdout.strip())
@@ -68,7 +68,6 @@ print('COUNT_WIDTH',c.execute('select sum(length(functions)),sum(length(errors))
         stop=run('stop','--until-start');print('stop',stop.returncode,stop.stderr[:200]);handle.close();time.sleep(.4)
         if trace and cmd.poll() is None:cmd.send_signal(signal.SIGINT)
         cmd.wait(timeout=12)
-    print('stable direct file writes',sum(int(line.split()[0]) for line in (temp/'tx-files').read_text().splitlines()))
     if trace:
         with log.open('w') as stream:sp.run(['strace-log-merge',str(log)],stdout=stream,check=True)
         report(temp,cut,log)
