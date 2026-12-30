@@ -1,4 +1,4 @@
-use super::observed::{declared, grow};
+use super::observed::{declared, glob_listings, grow};
 use super::*;
 use crate::endpoints::here;
 use squeal_keys::{
@@ -93,6 +93,7 @@ impl Job<'_> {
     ) -> Result<(), String> {
         let (project, path) = id(f);
         let mut paths = c.own_paths();
+        glob_listings(self.root, &c, &mut paths)?;
         paths.push(path.into());
         paths.extend(declared(self.root, &self.policy["inputs"], path)?);
         paths.retain(|p| !p.starts_with("node_modules/") && !p.contains("/node_modules/"));
