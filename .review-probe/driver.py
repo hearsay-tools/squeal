@@ -34,7 +34,7 @@ def git(root, *argv):
 def fixture(root):
     put(root, '.gitignore', 'node_modules/\n.hidden/\n__pycache__/\n.pytest_cache/\n')
     put(root, 'package.json', '{"type":"module","private":true}')
-    put(root, 'squeal.config.json', json.dumps({'coverage': {'enabled': False}, 'baseline': {'onStart': 'lookup-then-run-missing'}, 'nodeTest': [{'name': 'nt', 'include': ['n/*.test.mjs']}], 'pytest': [{'name': 'py', 'python': os.environ['REVIEW_PYTHON'], 'include': ['py/test_*.py']}]}))
+    put(root, 'squeal.config.json', json.dumps({'coverage': {'enabled': False}, 'inputs': {'n/read.test.mjs': ['.hidden/data', '.hidden/absent', '.hidden/switch'], 'py/test_read.py': ['.hidden/data', '.hidden/absent'], 'py/test_list.py': ['listed/**/*.val']}, 'baseline': {'onStart': 'lookup-then-run-missing'}, 'nodeTest': [{'name': 'nt', 'include': ['n/*.test.mjs']}], 'pytest': [{'name': 'py', 'python': os.environ['REVIEW_PYTHON'], 'include': ['py/test_*.py']}]}))
     put(root, 'vitest.config.mjs', "export default {test:{include:['v/*.test.mjs'],cache:false,maxWorkers:1}};")
     put(root, 'pyproject.toml', '[project]\nname="review"\nversion="0.0.0"\n[tool.pytest.ini_options]\ntestpaths=["py"]\n')
     put(root, 'v/parts/a.mjs', 'export default 1;')
