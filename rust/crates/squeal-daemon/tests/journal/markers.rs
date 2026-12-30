@@ -9,6 +9,16 @@ const N: u32 = 24;
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
 fn one_edit_beside_module_is_one_withdrawal() {
+    one_edit(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn unrelated_save_after_confirmation_does_not_veto_the_subset() {
+    one_edit(true);
+}
+
+fn one_edit(save: bool) {
     let repo = Repo::live(PASS, true);
     for i in 1..N {
         let name = repo.root.join(format!("{i}.test.mjs"));
@@ -31,6 +41,9 @@ fn one_edit_beside_module_is_one_withdrawal() {
     assert_eq!(count(), (N, N));
     fs::write(repo.root.join("x.test.mjs"), format!("{PASS}// edit")).unwrap();
     assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    if save {
+        fs::write(repo.root.join("peer.mjs"), "export default 2;").unwrap();
+    }
     let before = repo.writer.stats().committed_changes;
     commit(&mut j);
     let changed = repo.writer.stats().committed_changes - before;
@@ -188,6 +201,9 @@ enum Late {
     Tsconfig,
     Head,
     NearerManifest,
+    NearerTsconfig,
+    NearerLock,
+    Index,
 }
 
 fn late(change: Late) {
@@ -257,6 +273,11 @@ fn late(change: Late) {
                 ],
             );
         }
+        Late::Index => {
+            crate::common::git(root, &["add", "x.test.mjs"]);
+        }
+        Late::NearerTsconfig => write("sub/tsconfig.json", "{}"),
+        Late::NearerLock => write("sub/pnpm-lock.yaml", "lockfileVersion: '9.0'"),
         Late::NearerManifest => write("sub/package.json", r##"{"imports":{"#v":"./bad.cjs"}}"##),
     }
     commit(&mut j);
@@ -293,6 +314,9 @@ fn shared_inputs_after_confirmation_must_not_keep_old_keys() {
         Late::Tsconfig,
         Late::Head,
         Late::NearerManifest,
+        Late::NearerTsconfig,
+        Late::NearerLock,
+        Late::Index,
     ] {
         late(change);
     }
