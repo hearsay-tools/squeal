@@ -19,6 +19,35 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "usage: squeal update [--yes] [--version <tag>] [--prerelease] [--check] [--rollback] [--source <url-or-dir>]";
 
+pub(super) fn switching() -> bool {
+    squeal_presence::host::program().is_ok_and(|bin| squeal_daemon::launch::switching(&bin))
+}
+
+pub(super) fn paused(command: &str, args: &[String], io: &mut Io<'_>) -> u8 {
+    const NOTICE: &str =
+        "Squeal is switching versions. Validation is paused until the next hook after the switch.";
+    if command != "hook" {
+        let _ = writeln!(io.stderr, "{NOTICE}");
+        return 3;
+    }
+    if args.first().is_some_and(|s| s == "bind") {
+        // Phased binds retry an unavailable host. `null` opts out permanently.
+        if args.get(2).is_some_and(|s| s == "--phase") {
+            return 1;
+        }
+        let _ = writeln!(io.stdout, "null");
+    } else if args.get(1).is_some_and(|s| s == "session-start") {
+        use squeal_json::{object, to_string};
+        let output = if args[0] == "antigravity" {
+            object! {"injectSteps" => vec![object! {"systemMessage" => object! {"systemMessage" => NOTICE}}]}
+        } else {
+            object! {"hookSpecificOutput" => object! {"hookEventName" => "SessionStart", "additionalContext" => NOTICE}}
+        };
+        let _ = writeln!(io.stdout, "{}", to_string(&output));
+    }
+    0
+}
+
 pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let Some(options) = Options::parse(args) else {
         let _ = writeln!(io.stderr, "{USAGE}");
@@ -117,6 +146,8 @@ impl Paths {
     }
 }
 
+const ROLLED_BACK: &str = "TypeScript. Restart open harness sessions.";
+
 fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let paths = Paths::new(io)?;
     let current = paths.native.join("current");
@@ -126,7 +157,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
             "Repaired an installation of Squeal that was interrupted."
         )?;
         if options.rollback && !current.is_symlink() {
-            writeln!(io.stdout, "Activated TypeScript")?;
+            writeln!(io.stdout, "Activated {ROLLED_BACK}")?;
             return Ok(());
         }
     }
@@ -193,7 +224,8 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
         }
         return Ok(());
     }
-    if let Some(stable) = &stable {
+    let legacy = list.iter().any(|p| p.kind == active::Kind::Ts);
+    if !legacy && let Some(stable) = &stable {
         host.drain(stable, &list, true)?;
     }
     active::none_in_a_container(&list)?;
@@ -223,7 +255,12 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let approve = paths.switch(
         bundle.as_ref(),
         plan,
-        || host.stop(&list, io),
+        || {
+            if legacy && let Some(stable) = &stable {
+                host.drain(stable, &list, true)?;
+            }
+            host.stop(&list, io)
+        },
         || {
             stable
                 .as_ref()
@@ -233,7 +270,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     writeln!(
         io.stdout,
         "Activated {}",
-        bundle.as_ref().map_or("TypeScript", |b| b.version.as_str())
+        bundle.as_ref().map_or(ROLLED_BACK, |b| b.version.as_str())
     )?;
     if approve {
         writeln!(io.stdout, "{}", codex::APPROVE)?;

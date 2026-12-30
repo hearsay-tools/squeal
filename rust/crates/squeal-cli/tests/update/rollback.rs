@@ -28,7 +28,11 @@ fn records(home: &Path) -> Vec<Value> {
         .collect()
 }
 fn rollback(home: &Path) {
-    ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
+    let report = ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
+    assert!(
+        report.ends_with("Restart open harness sessions.\n"),
+        "{report}"
+    );
     let path = home.join("bin/squeal");
     assert_eq!(fs::read_to_string(&path).unwrap(), TS);
     assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o751);
@@ -123,9 +127,50 @@ fn shell_can_roll_back_a_rust_upgrade() {
     install(home, true);
     fixture::release(home, "0.2.0");
     ok(isolated(home, BIN).args(["update", "--yes"]));
-    ok(isolated(home, "sh")
+    let report = ok(isolated(home, "sh")
         .arg(root().join("install.sh"))
         .args(["--rollback", "--yes"]));
+    assert!(
+        report.ends_with("Restart open harness sessions.\n"),
+        "{report}"
+    );
     assert_eq!(fs::read_to_string(home.join("bin/squeal")).unwrap(), TS);
     assert!(!home.join("native/current").is_symlink());
+}
+
+#[test]
+fn shell_repair_also_ends_with_the_restart_notice() {
+    let tmp = temp();
+    let home = tmp.path();
+    install(home, true);
+    let hook = home.join("interrupt.cjs");
+    fs::write(
+        &hook,
+        r#"
+const fs = require('node:fs'), unlink = fs.unlinkSync;
+fs.unlinkSync = path => {
+  if (path.endsWith('/native/pending.json')) process.exit(75);
+  return unlink(path);
+};
+"#,
+    )
+    .unwrap();
+    let rollback = || {
+        let mut cmd = isolated(home, "sh");
+        cmd.arg(root().join("install.sh"))
+            .args(["--rollback", "--yes"]);
+        cmd
+    };
+    let interrupted = rollback()
+        .env("NODE_OPTIONS", format!("--require={}", hook.display()))
+        .output()
+        .unwrap();
+    assert_eq!(interrupted.status.code(), Some(75), "{interrupted:?}");
+    assert!(!home.join("native/current").is_symlink());
+    let report = ok(&mut rollback());
+    assert!(report.contains("Repaired"), "{report}");
+    assert!(
+        report.ends_with("Restart open harness sessions.\n"),
+        "{report}"
+    );
 }

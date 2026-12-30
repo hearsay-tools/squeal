@@ -120,6 +120,18 @@ fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         // The retired development hook has a fixed refusal, even for non-UTF-8 paths.
         "hook" if rest.first().is_some_and(|s| s == "--scratch") => unsupported(io.stderr),
         _ if help => help::command(first, io),
+        "hook"
+        | "start"
+        | "daemon"
+        | "--serve-live"
+        | "--serve-live-inherited"
+        | "run"
+        | "warmup"
+        | "retry"
+            if update::switching() =>
+        {
+            update::paused(first, rest, io)
+        }
         "hook" if !rest.is_empty() => hook::run(rest, io),
         "daemon" => daemon::run(rest, io),
         "start" | "stop" | "remove" => lifecycle::run(first, rest, io),
