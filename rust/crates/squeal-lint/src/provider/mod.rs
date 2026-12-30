@@ -114,6 +114,11 @@ pub trait LintProvider {
         Ok(())
     }
     fn lint(&mut self, files: &[LintFile]) -> Result<LintRunReport, LintOff>;
+    /// For a tool that starts anew for each lint call, the time limit of one.
+    /// A warm worker gains nothing from larger parts and gives none.
+    fn starts_anew(&self) -> Option<std::time::Duration> {
+        None
+    }
     fn close(&mut self);
 }
 

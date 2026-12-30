@@ -110,6 +110,7 @@ impl OxlintProvider {
         configs: &mut ConfigSet,
     ) -> Result<BTreeMap<String, LintHeld>, LintOff> {
         if configs.above.is_some() {
+            configs.native = false;
             return Ok(BTreeMap::new());
         }
         let blobs: Vec<_> = sorted_unique(configs.hashes.keys())
@@ -188,6 +189,12 @@ impl OxlintProvider {
             configs.import_plugin |= p["importPlugin"].as_bool() == Some(true);
             configs.javascript |= p["javascript"].as_bool() == Some(true);
         }
+        // With a config at the root, oxlint itself has to say it too.
+        let printed = entry
+            .as_ref()
+            .map(|e| &e["config"]["printed"]["javascript"]);
+        configs.native &= held.is_empty()
+            && (!configs.has_root || printed.and_then(Value::as_bool) == Some(false));
         for p in held.keys() {
             if !configs.files.contains(p) {
                 configs
