@@ -11,9 +11,10 @@ impl Drop for Repo {
     }
 }
 
-pub(in crate::assembly::shared_walks) const PATHS: [&str; 4] = [
+pub(in crate::assembly::shared_walks) const PATHS: [&str; 5] = [
     "a.test.ts",
     "src/a.ts",
+    "src/late.js.jsx",
     "packages/p/main.js",
     "packages/p/lib/x.js",
 ];
@@ -29,6 +30,7 @@ impl Repo {
             ("a.test.ts", "import './src/a';"),
             ("src/a.ts", "import 'p';"),
             ("src/index.ts", ""),
+            ("src/late.js.jsx", ""),
             ("packages/p/main.js", ""),
             ("packages/p/lib/x.js", ""),
             (
@@ -109,6 +111,11 @@ const CHANGES: &[Change] = &[
         "another ending for the same name",
         |r| r.write("src/a.js", ""),
         &["Near(\"src/a.ts\")", "print"],
+    ),
+    (
+        "the source of a script that another ending had answered for",
+        |r| r.write("src/late.ts", ""),
+        &["Near(\"src/late.js.jsx\")", "print"],
     ),
     (
         "a folder with the name of a file",
