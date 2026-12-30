@@ -18,7 +18,7 @@ with sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True, timeout=5) as db:
 
 fn independent_start(root: &std::path::Path, owner: &str) -> (squeal_daemon::writer::Writers, Journal) {
     use std::{collections::BTreeMap, ffi::OsString, path::PathBuf};
-    let scratch = squeal_daemon::scratch::Scratch::initialize(root).unwrap();
+    let scratch = squeal_daemon::scratch::Scratch::open(root).unwrap();
     let writers = squeal_daemon::writer::Writers::open(&scratch).unwrap();
     let temp = root.parent().unwrap().join(owner);
     fs::create_dir(&temp).unwrap();

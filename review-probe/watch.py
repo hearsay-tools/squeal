@@ -25,7 +25,7 @@ workspace=Path(tempfile.mkdtemp(prefix='row1165-',dir=base))
 env=os.environ.copy(); env['GIT_NO_REPLACE_OBJECTS']='1'; env['SQUEAL_NO_UPDATE']='1'
 for key in ['HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME','XDG_RUNTIME_DIR','TMPDIR']:
     p=workspace/key.lower(); p.mkdir(); env[key]=str(p)
-env['SQUEAL_RUNNER_HOST']=str(source/'plugins/claude-code/dist/cli/runner-host.mjs')
+env['SQUEAL_RUNNER_HOST']=str(source/'plugins/claude-code/dist/cli/runner-host.mjs' if version=='beta254' else source/'plugins/claude-code/dist/cli/squeal.mjs')
 # Avoid inherited project routing; retain only our isolated paths and runtime.
 for key in list(env):
     if key.startswith(('HSQ_','CEZ_')): env.pop(key)
@@ -136,7 +136,9 @@ try:
             time.sleep(.2)
     monitors=[]
     for root in roots:
-        emit({'start':root.name,**call(root,[*cli,'start'],timeout=90)})
+        started=call(root,[*cli,'start'],timeout=90)
+        emit({'start':root.name,**started})
+        assert started['rc']==0, 'probe setup: daemon did not start'
         sessions[root]=str(uuid.uuid4()); emit({'register':root.name,**hook(root,'session-start',sessions[root])})
     for root in roots:
         thread=threading.Thread(target=monitor,args=(root,),daemon=True); thread.start(); monitors.append(thread)
