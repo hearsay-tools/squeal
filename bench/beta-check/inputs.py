@@ -19,6 +19,7 @@ ap.add_argument('--package', help='run: check an unpublished package in this dir
 ap.add_argument('--commit', help='with --package: the commit it was built from')
 ap.add_argument('--archive-sha256', help='with --package: the archive digest from the reviewed package report')
 ap.add_argument('--store', help='run: directory with offline copies of a real store.sqlite, code.sqlite and lint.sqlite to start from')
+ap.add_argument('--trees', type=int, default=3, choices=(3, 4, 6, 10), help='worktrees per arm with --local --store')
 ap.add_argument('--local', action='store_true', help='run: no remote machine, the tests run on this one with the default settings')
 ap.add_argument('--stable', help='version to upgrade from and roll back to (default: the latest stable release)')
 ap.add_argument('--node-bin', default=str(P.home() / f'.nvm/versions/node/v{NODE}/bin'))
