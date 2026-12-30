@@ -41,6 +41,9 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+/// Its end, or a newer start of the same session, came between two tries.
+const GONE: Fault = Fault("the session ended meanwhile");
+const CONFLICT: Fault = Fault("hook unavailable: registration or validation settings conflict");
 /// The longest a hook looks for its daemon, whatever its own deadline.
 pub(super) const CONNECT: Duration = Duration::from_secs(2);
 /// SessionStart's reserve inside its unchanged deadline for one intent to a
@@ -65,6 +68,13 @@ pub(super) struct Client<'a> {
     pub engine: bool,
     /// A Starting daemon confirmed that it is preparing the old store.
     pub preparing: bool,
+    /// This start met another version, a daemon that hangs or one that is
+    /// full, and the session was told once. Or the session ended meanwhile.
+    pub known: bool,
+    /// The name of what keeps this session out as long as the daemon has its
+    /// settings, when this start is the one that says so.
+    pub differs: Option<String>,
+    pub tried: Tried,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -116,6 +126,17 @@ pub(super) fn bind(
         _ => return Err(MISS),
     };
     Ok((session.owner, bound))
+}
+
+/// What the last Open of this call left behind.
+#[derive(Default)]
+pub(super) enum Tried {
+    /// No registration by this call.
+    #[default]
+    Nothing,
+    Opened(Generation),
+    /// Its answer got lost, or a refusal that can come after the write.
+    Unsure,
 }
 
 struct Session {
@@ -176,11 +197,13 @@ impl Session {
         other: &mut Option<String>,
         hung: &mut Option<launch::Hung>,
         preparing: &mut bool,
+        known: &mut bool,
     ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
         let mut refused = |e| {
             *hung = launch::Hung::of(&e).cloned();
+            *known = hung.is_some() || socket::OtherVersion::of(&e).is_some();
             *other = if socket::OtherVersion::of(&e).is_some() {
                 Self::mismatch(&scratch, request, &e)
             } else {
@@ -287,9 +310,7 @@ impl Session {
         self.client(request.by())
             .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
             .map_err(|error| match error {
-                native::Error::Refused(socket::Refusal::Conflict) => {
-                    Fault("hook unavailable: registration or validation settings conflict")
-                }
+                native::Error::Refused(socket::Refusal::Conflict) => CONFLICT,
                 _ => MISS,
             })
     }
@@ -327,6 +348,7 @@ impl Session {
         request: &Admission<'_>,
         origin: Origin,
         prior: OpenPrior,
+        tried: &mut Tried,
     ) -> Result<Option<(Generation, bool)>> {
         let target = self
             .engine
@@ -350,19 +372,32 @@ impl Session {
             lifecycle::open_seeded(&self.scratch, &self.settings, owner, check, hook, by)
                 .map(|(_, reply)| reply)
         });
-        match reply.map_err(|_| MISS)? {
-            Ok(LifecycleReply::Opened(g)) => Ok(Some((g, false))),
-            Ok(LifecycleReply::Kept(g)) => Ok(Some((g, true))),
-            Err(socket::Refusal::Conflict) => Ok(None),
-            _ => Err(Fault("registration unavailable")),
-        }
+        let (g, kept) = match reply {
+            Ok(Ok(LifecycleReply::Opened(g))) => (g, false),
+            Ok(Ok(LifecycleReply::Kept(g))) => (g, true),
+            // Neither of the two wrote anything.
+            Ok(Err(socket::Refusal::Conflict)) => return Ok(None),
+            Ok(Err(socket::Refusal::Busy)) => return Err(Fault("registration unavailable")),
+            other => {
+                *tried = Tried::Unsure;
+                return Err(other.map_or(MISS, |_| Fault("registration unavailable")));
+            }
+        };
+        *tried = Tried::Opened(g.clone());
+        Ok(Some((g, kept)))
     }
 
-    fn prepare(mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+    fn prepare(mut self, request: Admission<'_>, tried: &mut Tried) -> Result<Option<Prepared>> {
         let mut paired = None;
         let (eligible, prior) = match plan::plan(&self.scratch, &self.settings, &request, true)? {
             None => return Ok(None),
             Some(Plan::Open(origin, Some(prior))) => {
+                // To open again would bring a session back that has ended.
+                if let Tried::Opened(mine) = tried
+                    && !matches!(&prior, OpenPrior::Present(now) if now.generation == *mine)
+                {
+                    return Err(GONE);
+                }
                 let (eligible, stamp) = self.preflight(&request)?;
                 let expected = match &prior {
                     OpenPrior::Present(stamp) => Some(stamp),
@@ -378,10 +413,10 @@ impl Session {
                 if self.refused.as_ref() == Some(&prior) {
                     return Err(Fault("registration unavailable"));
                 }
-                paired = self.open(&request, origin, prior.clone())?;
+                paired = self.open(&request, origin, prior.clone(), tried)?;
                 if paired.is_none() {
                     self.refused = Some(prior);
-                    return self.prepare(request);
+                    return self.prepare(request, tried);
                 }
                 (eligible, Prior::Paired)
             }
@@ -439,10 +474,19 @@ impl Client<'_> {
     /// again: on the engine that took over, or it registers one itself. When
     /// neither helps, the last refusal stays.
     fn follow(&mut self, request: Admission<'_>, mut why: Fault) -> Result<Option<Prepared>> {
-        const TRIES: usize = 3;
+        let start = matches!(request.call().event, Event::Start { .. });
+        // A start that fails here still tells the session, inside its deadline.
+        let (tries, request) = match start {
+            true => (1, request.sparing(HANDOFF)),
+            false => (3, request),
+        };
         let at = request.call().at;
         let end = request.by().min(Instant::now() + CONNECT);
-        for _ in 0..TRIES {
+        for _ in 0..tries {
+            // The session may be registered, and may have ended since.
+            if start && matches!(self.tried, Tried::Unsure) {
+                break;
+            }
             thread::sleep(AGAIN);
             let layout = self.roots.borrow_mut().lookup(at).map_err(|_| why)?;
             let Ok(Some(session)) = Session::joined(layout, &at.root, end) else {
@@ -453,14 +497,35 @@ impl Client<'_> {
             let step = match self.slow.clone() {
                 // Only the turn that it waits for.
                 Some(stamp) => handoff::admit(request, session, stamp, None).map(Some),
-                None => session.prepare(request),
+                None => session.prepare(request, &mut self.tried),
             };
             match step {
-                Err(e) if !self.engine && e.0 != FULL => why = e,
+                Err(e) if (!self.engine || start) && ![FULL, GONE.0].contains(&e.0) => why = e,
                 done => return done,
             }
         }
         Err(why)
+    }
+
+    fn start(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
+        let session = Session::start(
+            layout,
+            &request,
+            &mut self.other,
+            &mut self.hung,
+            &mut self.preparing,
+            &mut self.known,
+        )?;
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        // The registration after it needs its time too.
+        let end = request.by() - 2 * HANDOFF;
+        self.other = session.kept_out(&request.call().at.root, end);
+        if self.other.is_some() {
+            return Err(MISS);
+        }
+        session.prepare(request, &mut self.tried)
     }
 
     fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
@@ -483,23 +548,15 @@ impl Client<'_> {
             }
             Event::StopSlow { .. } => Duration::ZERO,
             Event::Start { .. } => {
-                let Some(session) = Session::start(
-                    layout,
-                    &request,
-                    &mut self.other,
-                    &mut self.hung,
-                    &mut self.preparing,
-                )?
-                else {
-                    return Ok(None);
-                };
-                // The registration after it needs its time too.
-                let end = request.by() - 2 * HANDOFF;
-                self.other = session.kept_out(&call.at.root, end);
-                if self.other.is_some() {
-                    return Err(MISS);
-                }
-                return session.prepare(request);
+                let again = request.clone();
+                return self.start(request, layout).or_else(|why| {
+                    if why.0 == FULL || self.other.is_some() || self.known {
+                        return Err(why);
+                    }
+                    // Nothing was printed, so all of it starts again, unless
+                    // that could register the session twice (032-1232).
+                    self.follow(again, why)
+                });
             }
             _ => {
                 let session = if hung::speaks(call.event) {
@@ -513,10 +570,12 @@ impl Client<'_> {
                     return Err(MISS);
                 }
                 let again = (!self.engine).then(|| request.clone());
-                return session.prepare(request).or_else(|why| match again {
-                    Some(request) if why.0 != FULL => self.follow(request, why),
-                    _ => Err(why),
-                });
+                return session
+                    .prepare(request, &mut self.tried)
+                    .or_else(|why| match again {
+                        Some(request) if why.0 != FULL => self.follow(request, why),
+                        _ => Err(why),
+                    });
             }
         };
         let until = request.by().min(Instant::now() + wait);
@@ -554,6 +613,15 @@ impl Client<'_> {
     }
 }
 
+/// None: the refusal had another reason, which the next call can find gone.
+fn differs(layout: &Scratch, root: &str, by: Instant) -> Option<String> {
+    let owner = socket::ping(layout, by).ok()?;
+    let ask = Request::Differs(settings(Path::new(root)).ok()?);
+    let reply = when_free(by, || socket::call(layout, &owner, &ask, by));
+    let name = reply.ok()?.ok()?["differs"].as_str()?.to_owned();
+    Some(name)
+}
+
 impl Provider for Client<'_> {
     fn entry_cwd(&self) -> Option<&Path> {
         Some(self.cwd)
@@ -572,6 +640,19 @@ impl Provider for Client<'_> {
         }
         let Event::Wait { timeout_ms } = call.event else {
             let answer = self.enter(request.clone(), layout.clone());
+            self.known |= answer
+                .as_ref()
+                .is_err_and(|why| [FULL, GONE.0].contains(&why.0));
+            if answer.as_ref().is_err_and(|why| why.0 == CONFLICT.0)
+                && matches!(call.event, Event::Start { .. })
+                && hung::speaks(call.event)
+                && let Some(name) = differs(&layout, &call.at.root, request.by() - HANDOFF)
+            {
+                match waiter_lock::tell_differs(&layout, &plan::key(call)?) {
+                    Ok(false) => self.known = true,
+                    _ => self.differs = Some(name),
+                }
+            }
             if matches!(answer, Err(Fault(FULL)))
                 && hung::speaks(call.event)
                 && waiter_lock::tell_full(&layout, &plan::key(call)?).unwrap_or(false)
@@ -636,7 +717,23 @@ impl Provider for Client<'_> {
         {
             return Some(format!("SQUEAL · not running: {why}").into());
         }
-        hung::news(self, call, answered)
+        let news = hung::news(self, call, answered);
+        let start = matches!(call.event, Event::Start { .. }) && hung::speaks(call.event);
+        if news.is_some() || !start || self.known || self.other.is_some() {
+            return news;
+        }
+        let status = format!("`{} status` shows", call.command);
+        let line = if let Some(name) = self.differs.take() {
+            format!(
+                "SQUEAL · No results in this session: `{name}` differs here from what this worktree's daemon runs with, and test results depend on it. Run your tests yourself; {status} the daemon's results."
+            )
+        } else {
+            // The daemon refused it or did not answer.
+            format!(
+                "SQUEAL · No results at this start: the daemon did not take the call. Your next tool call asks again; {status} the results now."
+            )
+        };
+        Some(line.into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {

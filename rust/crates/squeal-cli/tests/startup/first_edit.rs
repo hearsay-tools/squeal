@@ -300,18 +300,25 @@ fn on_time<T>(mut set_up: impl FnMut() -> Result<T, Duration>) -> T {
     panic!("a session start used up its time in each of {TRIES} fresh clones");
 }
 
-/// One silent SessionStart, or how long it took if that was all its time.
-fn session_start(held: &Held, at: &Path, form: Form, command: Command) -> Result<(), Duration> {
+/// What one SessionStart says, or how long it took if that was all its time.
+fn start_says(held: &Held, at: &Path, form: Form, command: Command) -> Result<String, Duration> {
     let payload = held.payload(at, "SessionStart", object! {});
     let began = Instant::now();
     let out = held.hook_payload(command, form, "session-start", payload);
     let took = began.elapsed();
-    // Silent either way: a missed Ready or an accepted intent.
-    assert!(
-        out.status.success() && out.stdout.is_empty(),
-        "{took:?} {out:?}"
-    );
-    if took < BUDGET { Ok(()) } else { Err(took) }
+    assert!(out.status.success(), "{took:?} {out:?}");
+    if took < BUDGET {
+        Ok(String::from_utf8(out.stdout).unwrap())
+    } else {
+        Err(took)
+    }
+}
+
+/// Its intent is accepted: nothing to say yet.
+fn session_start(held: &Held, at: &Path, form: Form, command: Command) -> Result<(), Duration> {
+    let said = start_says(held, at, form, command)?;
+    assert!(said.is_empty(), "{said}");
+    Ok(())
 }
 
 /// SessionStart in each worktree at once while Starting; Ready at 2.6 s.
@@ -507,7 +514,8 @@ fn conflicting_intents_for_one_root_start_nothing() {
         session_start(&held, &a, Form::Interactive, held.squeal(&a))?;
         let mut other = held.squeal(&a);
         other.env("X356_OTHER", "1");
-        session_start(&held, &a, Form::Interactive, other)?;
+        let said = start_says(&held, &a, Form::Interactive, other)?;
+        assert!(said.contains("No results at this start"), "{said}");
         Ok((held, a, t0))
     });
     at(t0, RELEASE);

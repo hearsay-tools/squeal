@@ -14,6 +14,15 @@ impl Registry {
             .collect()
     }
 
+    /// What a session of this root has to match. Not a use of it.
+    pub(in crate::service) fn settings(&self, root: &Path) -> Option<Settings> {
+        match self.roots.get(root.as_os_str()) {
+            Some(Slot::Active { engine, .. }) => Some(engine.settings.clone()),
+            Some(Slot::History { binding, .. }) => Some(binding.settings.clone()),
+            _ => None,
+        }
+    }
+
     /// The History that this root holds now. Not a use of it.
     pub(in crate::service) fn inactive(&self, root: &Path) -> Option<Arc<Binding>> {
         match self.roots.get(root.as_os_str()) {

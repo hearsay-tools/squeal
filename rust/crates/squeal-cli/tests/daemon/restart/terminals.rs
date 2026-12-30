@@ -86,9 +86,8 @@ impl Terminal<'_> {
     fn hears(self) -> String {
         let by = Instant::now() + Duration::from_secs(20);
         let mut out = self.start();
-        while out.stdout.is_empty() && Instant::now() < by {
-            let why = String::from_utf8_lossy(&out.stderr);
-            assert!(!why.contains("conflict"), "{}: {why}", self.session);
+        while !stopped(&String::from_utf8_lossy(&out.stdout)) && Instant::now() < by {
+            assert!(!differs(&out, ""), "{}: {out:?}", self.session);
             out = self.prompt();
         }
         let said = text(&out);
@@ -99,6 +98,12 @@ impl Terminal<'_> {
 
 fn stopped(said: &str) -> bool {
     said.contains("stopped by request") && said.contains("squeal start")
+}
+
+/// A start that this variable keeps out.
+fn differs(out: &Output, name: &str) -> bool {
+    let said = String::from_utf8_lossy(&out.stdout);
+    said.contains(&format!("SQUEAL · No results in this session: `{name}"))
 }
 
 fn stopped_repo() -> Fixture {
@@ -212,15 +217,24 @@ fn a_variable_that_changes_results_still_counts_while_stopped() {
     };
     at("claude-code", "a", &[(TAB, "1"), ("FLAVOR", "sweet")]).hears();
     for harness in HARNESSES {
-        for env in [
-            &[(TAB, "2"), ("FLAVOR", "sour")][..],
-            &[(TAB, "2")],
-            &[(TAB, "2"), ("FLAVOR", "sweet"), ("CI", "true")],
+        for (session, name, env) in [
+            ("sour", "FLAVOR", &[(TAB, "2"), ("FLAVOR", "sour")][..]),
+            ("none", "FLAVOR", &[(TAB, "2")]),
+            (
+                "ci",
+                "CI",
+                &[(TAB, "2"), ("FLAVOR", "sweet"), ("CI", "true")],
+            ),
         ] {
-            let out = at(harness, harness, env).start();
-            assert!(out.stdout.is_empty(), "{env:?}: {out:?}");
-            let why = String::from_utf8_lossy(&out.stderr);
-            assert!(why.contains("validation settings conflict"), "{out:?}");
+            let session = format!("{harness}-{session}");
+            let sour = Terminal {
+                repo: &repo,
+                harness,
+                session: &session,
+                env,
+            };
+            let out = sour.start();
+            assert!(differs(&out, name), "{env:?}: {out:?}");
         }
         // The refusal leaves nothing behind.
         at(harness, harness, &[(TAB, "2"), ("FLAVOR", "sweet")]).hears();
