@@ -216,3 +216,40 @@ it("a refresh respects an explicit rollback even offline", async () => {
     ]).stdout,
   ).toBe("returned Codex\n");
 });
+
+it("keeps an installed 0.1.812 on unsupported hosts, even after a cache refresh", async () => {
+  const { home, claude, codex, env, run } = await fixture();
+  const override = join(home, "unsupported.cjs");
+  writeFileSync(override, 'Object.defineProperty(process,"arch",{value:"ia32"});');
+  Object.assign(env, { NODE_OPTIONS: `--require=${override}` });
+  const result = spawnSync("sh", [join(claude, "dist/install.sh")], { env, encoding: "utf8" });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toMatch(/no package.*ia32.*0.1.812/);
+  expect(existsSync(join(home, ".local"))).toBe(false);
+  const cli = join(claude, "dist/cli/squeal.mjs");
+  expect(run([cli, "--version"]).status).toBe(1);
+  for (const root of [claude, codex]) {
+    const old = join(dirname(root), "0.1.812");
+    const manifest = join(old, root === claude ? ".claude-plugin/plugin.json" : "runtime.json");
+    mkdirSync(dirname(manifest), { recursive: true });
+    writeFileSync(manifest, JSON.stringify({ version: "0.1.812" }));
+    mkdirSync(join(old, "dist/cli"), { recursive: true });
+    writeFileSync(join(old, "dist/cli/squeal.mjs"), 'console.log("0.1.812")');
+    writeFileSync(join(old, "dist/session-start.mjs"), 'console.log("old Claude")');
+    writeFileSync(
+      join(old, "dist/runtime.mjs"),
+      'export function runRuntimeHook() { console.log("old Codex") }',
+    );
+  }
+  expect(run([cli, "--version"]).stdout).toBe("0.1.812\n");
+  expect(run([cli, "update"]).status).toBe(1);
+  expect(run([join(claude, "dist/session-start.mjs")]).stdout).toBe("old Claude\n");
+  expect(
+    run([
+      "--input-type=module",
+      "-e",
+      `import {runRuntimeHook} from ${JSON.stringify(join(codex, "dist/runtime.mjs"))};await runRuntimeHook('session-start','{}',process.env)`,
+    ]).stdout,
+  ).toBe("old Codex\n");
+  expect(existsSync(join(home, ".local"))).toBe(false);
+});
