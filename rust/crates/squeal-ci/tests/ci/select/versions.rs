@@ -107,15 +107,39 @@ fn a_current_export_beside_an_earlier_one_still_keeps_its_files() {
     assert_eq!(project(&plan, "node").3, 0);
 }
 
+fn produced(mut bundle: Value, version: &str) -> Value {
+    let mut header = bundle["header"].clone();
+    set(&mut header, "squealVersion", version);
+    set(&mut bundle, "header", header);
+    bundle
+}
+
 #[test]
-fn carry_leaves_out_only_the_projects_under_an_earlier_adapter_version() {
+fn a_beta_that_omitted_glob_listings_cannot_keep_vitest_passes() {
+    let r = repo();
+    for version in ["0.2.0-beta.9", "0.2.0-beta.255"] {
+        let old = produced(two(&r, OBSERVED_VITEST, NODE_TEST), version);
+        r.export(&old);
+        let (plan, err) = select(&r, &[]);
+        assert_eq!(project(&plan, "unit").3, 2, "{plan}");
+        assert_eq!(project(&plan, "node").2, array!["c.check.ts"]);
+        assert!(err.contains("import.meta.glob"), "{err}");
+    }
+    let new = produced(two(&r, OBSERVED_VITEST, NODE_TEST), "0.2.0-beta.256");
+    r.write("../new.gz", &new);
+    let (plan, _) = select(&r, &["--export=../new.gz"]);
+    assert_eq!(project(&plan, "unit").3, 0, "{plan}");
+}
+
+#[test]
+fn carry_leaves_out_only_the_projects_with_incompatible_results() {
     let r = repo();
     // The plan of an earlier Squeal, which kept every file.
     fs::write(r.root.join("../plan.json"), r#"{"format":"squeal-select/1","to":{"commit":null},"exports":[],"full":false,"reasons":[],"shards":[],"projects":[
       {"project":"unit","runner":"vitest","full":false,"reasons":[],"selected":[],"kept":["a.test.ts","b.test.ts"],"keptCount":2,"unknownDurations":0},
       {"project":"node","runner":"node-test","full":false,"reasons":[],"selected":[],"kept":["c.check.ts"],"keptCount":1,"unknownDurations":0}]}"#).unwrap();
-    let carried = |vitest: &str, node: &str| {
-        r.export(&two(&r, vitest, node));
+    let carried = |bundle: Value| {
+        r.export(&bundle);
         let argv = [
             "--select=../plan.json",
             "--carry=../export.gz",
@@ -134,17 +158,22 @@ fn carry_leaves_out_only_the_projects_under_an_earlier_adapter_version() {
         };
         (of("testFiles", "path"), of("environments", "project"), err)
     };
-    let (files, envs, err) = carried(OBSERVED_VITEST, NODE_TEST);
+    let (files, envs, err) = carried(two(&r, OBSERVED_VITEST, NODE_TEST));
     assert_eq!(files, ["c.check.ts", "a.test.ts", "b.test.ts"], "{err}");
     assert_eq!(envs, ["node", "unit"]);
-    let (files, envs, err) = carried("3+observe.7", NODE_TEST);
+    let (files, envs, err) = carried(two(&r, "3+observe.7", NODE_TEST));
     assert_eq!(files, ["c.check.ts"], "{err}");
     assert_eq!(envs, ["node"]);
     assert!(
         err.contains("not carried: 2 test files keyed in another environment"),
         "{err}"
     );
-    let (files, envs, _) = carried(VITEST, "12");
+    let (files, envs, _) = carried(two(&r, VITEST, "12"));
     assert_eq!(files, ["a.test.ts", "b.test.ts"]);
     assert_eq!(envs, ["unit"]);
+    let old = produced(two(&r, VITEST, NODE_TEST), "0.2.0-beta.255");
+    let (files, envs, err) = carried(old);
+    assert_eq!(files, ["c.check.ts"], "{err}");
+    assert_eq!(envs, ["node"]);
+    assert!(err.contains("import.meta.glob"), "{err}");
 }

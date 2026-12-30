@@ -108,6 +108,41 @@ pub(super) fn declared(root: &Path, inputs: &Value, path: &str) -> Result<Vec<St
         .map(String::from)
         .collect())
 }
+// 032-1185: a module's glob is part of the static closure, even without
+// runtime observations. Include nested listings for recursive globs, just
+// as the engine does when it expands a walk's ModuleGlobs.
+pub(super) fn glob_listings(
+    root: &Path,
+    closure: &squeal_wire::runner::Closure,
+    paths: &mut Vec<String>,
+) -> Result<(), String> {
+    let Some(globs) = &closure.globs else {
+        return Ok(());
+    };
+    let mut recursive = vec![];
+    for module in globs.iter().filter(|g| closure.names(&g.path)) {
+        paths.extend(module.directories.iter().map(|dir| listing(dir)));
+        recursive.extend_from_slice(&module.recursive);
+    }
+    expand(root, paths, &recursive)
+}
+
+fn listing(dir: &str) -> String {
+    if dir.is_empty() {
+        "./".into()
+    } else {
+        format!("{dir}/")
+    }
+}
+
+fn expand(root: &Path, paths: &mut Vec<String>, recursive: &[String]) -> Result<(), String> {
+    let below = listings_below_here(root, recursive)?;
+    for dir in recursive {
+        paths.extend(below(dir));
+    }
+    Ok(())
+}
+
 pub(super) fn grow(
     root: &Path,
     f: &Value,
@@ -121,18 +156,12 @@ pub(super) fn grow(
             .into_iter()
             .flatten(),
     );
-    for dir in strings(&reads["directories"]) {
-        add.push(if dir.is_empty() {
-            "./".into()
-        } else {
-            format!("{dir}/")
-        });
-    }
-    let recursive = strings(&reads["recursive"]);
-    let below = listings_below_here(root, &recursive)?;
-    for d in recursive {
-        add.extend(below(&d));
-    }
+    add.extend(
+        strings(&reads["directories"])
+            .iter()
+            .map(|dir| listing(dir)),
+    );
+    expand(root, &mut add, &strings(&reads["recursive"]))?;
     let loaded = strings(&f["loaded"])
         .into_iter()
         .filter(|s| !env.runner.files.contains(s))

@@ -13,6 +13,17 @@ pub const PYTEST: &str = "4";
 /// Jest keys the recorder as a config field, not in its adapter version.
 const RECORDER: &str = "10";
 
+/// 032-1185: these exports do not say which Vitest tests use import.meta.glob.
+/// Neither select nor carry can trust those passes, even at the same commit.
+pub(crate) fn missing_listings(bundle: &Value, descriptor: &Value) -> bool {
+    descriptor["runnerName"] == "vitest"
+        && bundle["header"]["squealVersion"]
+            .as_str()
+            .and_then(|v| v.strip_prefix("0.2.0-beta."))
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n <= 255)
+}
+
 /// Whether this Squeal could have keyed a result under `descriptor`. False
 /// for a missing descriptor and a runner it does not know: those files run.
 pub(crate) fn current(descriptor: &Value) -> bool {

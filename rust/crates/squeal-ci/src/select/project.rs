@@ -79,6 +79,7 @@ impl Target {
 
 fn why_not<'a>(
     e: &'a Export,
+    bundle: &Value,
     env: &Value,
     target: &Target,
     patterned: bool,
@@ -96,7 +97,11 @@ fn why_not<'a>(
         return Some(reason);
     }
     // Results saved before a raise of the adapter version are dropped once.
-    if !versions::current(&env["descriptor"]) || target.mismatched(&env["descriptor"]) {
+    let descriptor = &env["descriptor"];
+    if versions::missing_listings(bundle, descriptor)
+        || !versions::current(descriptor)
+        || target.mismatched(descriptor)
+    {
         return Some("environment-mismatch");
     }
     if !patterned && !c.added_paths.is_empty() {
@@ -148,7 +153,7 @@ fn survey<'a>(scope: &'a Scope<'a>, name: &str, runner: &str) -> Survey<'a> {
             let listed: HashSet<_> = files.iter().map(|f| text(&f["path"])).collect();
             universe.extend(scope.paths.iter().filter(|s| listed.contains(s.as_str())));
         }
-        if let Some(why) = why_not(e, env, &scope.target, matcher.is_some(), &files) {
+        if let Some(why) = why_not(e, b, env, &scope.target, matcher.is_some(), &files) {
             add_unique(&mut reasons, why);
         } else if let Some(p) = prover {
             usable.push(p);

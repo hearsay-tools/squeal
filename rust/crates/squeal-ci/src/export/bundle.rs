@@ -38,6 +38,7 @@ impl Job<'_> {
             .collect();
         let mut taken = HashSet::new();
         let (mut changed, mut environment) = (0, 0);
+        let mut missing = 0;
         let mut discovery = None;
         for spec in &a.carry {
             let (b, verified) = match tree.candidates(self.root, cwd, spec) {
@@ -73,6 +74,10 @@ impl Job<'_> {
                     environment += 1;
                     continue;
                 };
+                if crate::versions::missing_listings(&b, &earlier["descriptor"]) {
+                    missing += 1;
+                    continue;
+                }
                 if !verified.contains(&key) {
                     changed += 1;
                     continue;
@@ -97,6 +102,12 @@ impl Job<'_> {
                 taken.insert(key);
                 self.out.rows.push((f.clone(), results));
             }
+        }
+        if missing > 0 {
+            lines.push(format!(
+                "not carried: {} from a beta that omitted the folders import.meta.glob reads",
+                files(missing)
+            ));
         }
         if changed > 0 {
             lines.push(format!(
