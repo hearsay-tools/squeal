@@ -1,0 +1,336 @@
+{
+ "name": "Probe 1021 merge",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1021-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "CARGO_INCREMENTAL": "0",
+  "CARGO_TERM_COLOR": "never"
+ },
+ "jobs": {
+  "gate": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target\n",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo fmt --check"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-watch"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo build --locked -p squeal-cli"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service -- --ignored --test-threads=1 journal::growth:: journal::absence:: journal::visibility:: ledger::"
+    }
+   ]
+  },
+  "engine": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target\n",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2",
+      "enable-cache": true
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-engine --lib --test keying --test listing --test revision"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --ignored --test-threads=2 nowhere:: git_look:: git_entry:: missed_there:: rests::peer:: later_names::"
+    }
+   ]
+  },
+  "registration": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target\n",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2",
+      "enable-cache": true
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "cargo build --locked -p squeal-cli"
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "node ../scripts/check-rust-shards.mjs clone-daemon --run registration"
+    }
+   ],
+   "needs": [
+    "floor"
+   ],
+   "if": "${{ !cancelled() }}"
+  },
+  "red": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "actions/cache/restore@v4",
+     "with": {
+      "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\nrust/target\n",
+      "key": "${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+      "restore-keys": "${{ runner.os }}-${{ runner.arch }}-cargo-"
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile"
+    },
+    {
+     "run": "echo \"SQUEAL_PEER_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "echo \"SQUEAL_NODE=$(command -v node)\" >> \"$GITHUB_ENV\""
+    },
+    {
+     "if": "${{ !cancelled() }}",
+     "working-directory": "rust",
+     "shell": "bash",
+     "run": "\nsrc=crates/squeal-engine/src\ntry() { # name, test, file, python replacement\n  python3 - \"$src/$3\" \"$4\" \"$5\" <<'P'\nimport sys\nf,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1,(f,a,s.count(a)); open(f,'w').write(s.replace(a,b))\nP\n  if cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 nowhere::git > \"$RUNNER_TEMP/out\" 2>&1; then echo \"MUTANT $1: GREEN (want red in $2)\"; else echo \"MUTANT $1: red (want red in $2)\"; fi\n  grep -E \"^test |^error|panicked|left:|right:|test result\" \"$RUNNER_TEMP/out\" | head -40\n  git checkout -q -- crates\n}\ntry \"a1 HEAD is a file to look at\" what_head_says keying/mod.rs 'held && !reads::of_git(text)' 'held && text != \".git\"'\ntry \"a2 HEAD can be nowhere\" what_head_says keying/nowhere.rs 'let gone = held' 'let gone = super::reads::of_git(text) || held'\ntry \"b no question in the write\" a_checkout_before_the_write assembly/learn.rs 'is_some_and(|same| !same())' 'is_some_and(|same| !same() && false)'\ntry \"c no question before the short way\" news_after_a_checkout assembly/learn.rs 'is_some_and(|i| i.switched(self.listing.root()).is_none())' 'is_some_and(|i| i.switched(self.listing.root()).is_none() || true)'\ntry \"d only the branch is asked\" a_checkout_before_the_write keying/index/stands.rs 'Head::read(root, self.wants) == self.head' 'Head::read(root, self.wants).text == self.head.text'\n"
+    }
+   ]
+  },
+  "floor": {
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 50,
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false,
+      "fetch-depth": 0
+     }
+    },
+    {
+     "uses": "pnpm/action-setup@v6.1.0"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version",
+      "cache": "pnpm"
+     }
+    },
+    {
+     "run": "pnpm install --frozen-lockfile && pnpm run build"
+    },
+    {
+     "run": "git diff --exit-code --stat -- plugins"
+    },
+    {
+     "uses": "astral-sh/setup-uv@v10.3.0",
+     "with": {
+      "version": "0.12.2"
+     }
+    },
+    {
+     "run": "uv python install 3.10 3.13"
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version": "22.19.0"
+     }
+    },
+    {
+     "if": "always()",
+     "run": "node --version\npnpm exec vitest run test/runners/observe test/code/gate/keep-rewritten.test.ts test/keys --passWithNoTests\n"
+    }
+   ]
+  }
+ }
+}
