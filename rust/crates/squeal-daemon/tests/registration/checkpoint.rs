@@ -10,6 +10,7 @@ use crate::registration::{
         owners, settings, wait,
     },
 };
+use squeal_json::{Value, array, object, to_string};
 use std::{fs, os::unix::fs::symlink, path::Path, time::Instant};
 
 struct Rig {
@@ -152,32 +153,62 @@ fn a_harmless_revision_before_the_completion_commits_moves_only_its_revision() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_full_run_leaves_the_proof_of_another_worktree() {
-    use crate::writer::{Effect, Job, Priority};
+    use crate::writer::{Job, Priority, proven};
     let mut rig = Rig::completing(Repo::live(PASS, true));
     let writer = rig.repo.writer.clone();
-    let holds = |id: &str| {
-        let read = Job::journal(id, Priority::Ledger, |_, yes| Ok((yes, Effect::Unchanged)));
-        Request::new(read).wait(&writer).unwrap()
-    };
+    let holds = |id: &str| proven::holds(&writer, id);
     let own = rig.owner.id.clone();
     for id in ["other", &own] {
-        let listing = Job::journal(id, Priority::Reconcile, |_, _| Ok(((), Effect::Verified)));
-        Request::new(listing).wait(&writer).unwrap();
+        proven::listed(&writer, id);
     }
-    let Slot::Closing(active, _) = &mut rig.slot else {
+    let Slot::Closing(mut active, _) = std::mem::take(&mut rig.slot) else {
         panic!("not at its end");
     };
     active.id = "second".into();
-    let open = store::open(&rig.owner, active).unwrap();
+    let open = store::open(&rig.owner, &active).unwrap();
     open.wait(&writer).unwrap();
     assert!(holds("other") && holds(&own), "begin");
-    let finish = store::finish(&own, active, "abandoned").unwrap();
+    let finish = store::finish(&own, &active, "abandoned").unwrap();
     assert!(finish.wait(&writer).unwrap());
     assert!(holds("other") && holds(&own), "end");
     let slots = super::super::host_slots::Slots::default().stop(&own);
     Request::new(slots.unwrap()).wait(&writer).unwrap();
     assert!(holds("other") && holds(&own), "slots");
+    // A claim on a file that is gone is taken back.
+    let retry = to_string(&array![object! {
+        "testFile"=>object!{"project"=>"app","path"=>"gone.mjs"},"key"=>"k","askedIn"=>&own,
+        "claim"=>object!{"worktreeId"=>&own},"end"=>Value::Null
+    }]);
+    let ask = Job::new("asker", Priority::Ledger, move |tx| {
+        tx.execute("INSERT OR REPLACE INTO meta VALUES('retries',?)", [&retry])
+    });
+    Request::new(ask).wait(&writer).unwrap();
+    proven::listed(&writer, "other");
+    let mut drain = super::super::retries::Drain::default();
+    let claim = drain.claim(&rig.owner, rig.j.engine_mut()).unwrap();
+    assert_eq!(claim.wait(&writer).unwrap(), 1);
+    assert!(holds("other"), "a retry");
+    // A daemon that ends in a full run saves it, and the next one takes it up.
+    active.id = "third".into();
+    let open = store::open(&rig.owner, &active).unwrap();
+    open.wait(&writer).unwrap();
+    let ending = Tracker {
+        owner: Slot::Running(active),
+        ..Default::default()
+    };
+    ending.stop(&rig.owner).unwrap();
+    assert!(holds("other"), "saved");
+    let mut next = Tracker::default();
+    next.load(&rig.owner).unwrap();
+    next.resume(&rig.owner, rig.j.engine()).unwrap();
+    assert!(next.debt.is_none() && next.owner.opening(), "not taken up");
+    wait(|| {
+        next.owner.tick(&rig.owner, rig.j.engine_mut()).unwrap();
+        !next.owner.opening()
+    });
+    assert!(holds("other"), "taken up");
     // These change files of their own worktree.
+    proven::listed(&writer, &own);
     super::super::claims::clear(&rig.owner.pool, &own).unwrap();
     assert!(holds("other") && !holds(&own), "claims");
     super::super::failed::record_ended(&rig.owner, &io::Error::other("ended")).unwrap();

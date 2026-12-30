@@ -44,6 +44,12 @@ impl Drain {
         let next = self.next.filter(|_| self.write.is_none())?;
         Some(next.saturating_duration_since(now))
     }
+    /// The write that a check asks for, without the live store of a daemon.
+    #[cfg(test)]
+    pub fn claim(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> Option<Request<usize>> {
+        self.check(owner, e).unwrap();
+        self.write.take()
+    }
     #[cfg(test)]
     pub fn read_at(&mut self, at: Instant) {
         self.next = Some(at);

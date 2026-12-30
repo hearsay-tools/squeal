@@ -1,6 +1,8 @@
 //! Bounded, clone-local scratch writers. Rust jobs only, never a socket API.
 mod ahead;
 mod database;
+#[cfg(test)]
+pub(crate) mod proven;
 mod queue;
 pub(crate) mod reader;
 pub mod recovery;
