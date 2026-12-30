@@ -80,7 +80,8 @@ enum Call {
     Begin,
     Native(host::Reply<host::Discovery>),
     Routed(remote::Discovery),
-    Invalidate(Pending<Invalidation>),
+    /// With the numbers of the edits that it tells of.
+    Invalidate(Pending<Invalidation>, HashMap<String, u64>),
     Recheck(Pending<Invalidation>),
     Affected(Pending<Affected>),
     List(Pending<Vec<TestFileRef>>),
@@ -194,11 +195,26 @@ impl Scan {
         self.left_out = true;
     }
 
+    /// The runner knows every edit.
+    fn told(
+        &mut self,
+        host: &mut Session,
+        changes: &[InvalidatedPath],
+        budget: Duration,
+    ) -> Result<Call, ClientError> {
+        let Some(cache) = self.cache.get_mut(&self.part) else {
+            return Ok(Call::List(host.test_files(budget)?));
+        };
+        let known = cache.reached(changes);
+        self.affected.extend(known.map(|reply| (self.part, reply)));
+        Ok(Call::Environment(host.environment(budget)?))
+    }
+
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
         &mut self,
         hosts: &mut [Host],
-        changes: &[InvalidatedPath],
+        (changes, arrivals): (&[InvalidatedPath], &Arrivals),
         mut edit: Option<&mut kit::KitEdit>,
         config: &Config,
         (remote, walks): (&mut remote::Remote, &mut Walks),
@@ -324,7 +340,17 @@ impl Scan {
             self.call = match &mut self.call {
                 Call::Native(_) | Call::Routed(_) => unreachable!(),
                 Call::Begin if !changes.is_empty() => {
-                    Call::Invalidate(host.invalidate(changes, budget)?)
+                    // The kit reads the answer to its edit.
+                    let unheard = match &edit {
+                        Some(_) => changes.to_vec(),
+                        None => arrivals.unheard(changes, &host.heard),
+                    };
+                    if unheard.is_empty() {
+                        self.told(host, changes, budget)?
+                    } else {
+                        let numbers = arrivals.numbers(&unheard);
+                        Call::Invalidate(host.invalidate(&unheard, budget)?, numbers)
+                    }
                 }
                 Call::Begin if edit.as_ref().is_some_and(|e| e.external()) => {
                     match host.recheck(budget)? {
@@ -338,20 +364,20 @@ impl Scan {
                     Call::Environment(host.environment(budget)?)
                 }
                 Call::Begin => Call::List(host.test_files(budget)?),
-                Call::Invalidate(p) => {
+                Call::Invalidate(p, numbers) => {
                     let reply = take!(p);
                     if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
                         self.cache.remove(&self.part);
+                        // Kept walks elsewhere have to go too, when it says so again.
+                        host.heard.clear();
+                    } else {
+                        host.heard.extend(std::mem::take(numbers));
                     }
                     if let Some(edit) = edit.as_deref_mut().filter(|e| !e.external()) {
                         edit.invalidated.entry(self.part).or_insert(reply);
                         Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
-                    } else if let Some(cache) = self.cache.get_mut(&self.part) {
-                        let known = cache.reached(changes);
-                        self.affected.extend(known.map(|reply| (self.part, reply)));
-                        Call::Environment(host.environment(budget)?)
                     } else {
-                        Call::List(host.test_files(budget)?)
+                        self.told(host, changes, budget)?
                     }
                 }
                 // Only the kit asks before the walks.

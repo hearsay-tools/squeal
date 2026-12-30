@@ -1,9 +1,11 @@
 //! Which edits the walks kept from an ended listing know already (032-1227).
 //!
-//! Every listing tells the runners each edit since the last complete one again.
-//! A walk made after that is as true as one of a listing that goes on to its
-//! end: only an edit that came later can end it. Without this, a new file or a
-//! setting made every edit after it begin the long reading from nothing.
+//! Every listing is about each edit since the last complete one. A walk made
+//! after its runner heard of them is as true as one of a listing that goes on
+//! to its end: only an edit that came later can end it. Without this, a new file
+//! or a setting made every edit after it begin the long reading from nothing.
+//! And a runner hears of each edit once: Vitest asks every import again for a
+//! new file, which takes seconds in a large repository.
 use super::*;
 
 /// The edits since the last complete listing, numbered as they came.
@@ -21,6 +23,23 @@ impl Arrivals {
     }
     pub fn last(&self) -> u64 {
         self.last
+    }
+    /// The edits that a runner has not answered to (`Session::heard`). One
+    /// without a number is one.
+    pub fn unheard(
+        &self,
+        changes: &[InvalidatedPath],
+        heard: &HashMap<String, u64>,
+    ) -> Vec<InvalidatedPath> {
+        let new = |c: &&InvalidatedPath| {
+            let number = self.of.get(&c.path);
+            number.is_none() || heard.get(&c.path) != number
+        };
+        changes.iter().filter(new).cloned().collect()
+    }
+    pub fn numbers(&self, changes: &[InvalidatedPath]) -> HashMap<String, u64> {
+        let number = |c: &InvalidatedPath| Some((c.path.clone(), *self.of.get(&c.path)?));
+        changes.iter().filter_map(number).collect()
     }
     /// A complete listing knows them all. The count goes on, for the walks.
     pub fn clear(&mut self) {

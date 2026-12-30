@@ -11,17 +11,22 @@ use std::sync::{Arc, Mutex};
 
 #[path = "listing_edits/kept.rs"]
 mod kept;
+#[path = "listing_edits/told.rs"]
+mod told;
 
 /// Notes every question. Holds back the walk of the file that `../hold` names.
 /// `../busy` is a runner that reads for what an edit reaches and can do nothing
-/// beside it.
+/// beside it. What it is told of an edit has no answer while `../mute` is there,
+/// and with `../relist` the answer is that all has to be listed again.
 const HOST: &str = r#"
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 const parse = JSON.parse;
+const told = new Set();
 JSON.parse = (...a) => {
     const v = parse(...a);
     if (v?.m && 'id' in v) {
         appendFileSync('../questions', v.m + ' ' + JSON.stringify(v.a?.[0]) + '\n');
+        if (v.m === 'invalidate') told.add(v.id);
         if (v.m === 'affected') {
             const cell = new Int32Array(new SharedArrayBuffer(4));
             while (existsSync('../busy')) Atomics.wait(cell, 0, 0, 5);
@@ -34,6 +39,12 @@ process.stdout.write = (chunk, ...rest) => {
     const line = String(chunk);
     if (!line.startsWith(prefix)) return write(chunk, ...rest);
     const reply = parse(line.slice(prefix.length));
+    if (told.has(reply.id)) {
+        if (existsSync('../mute')) return true;
+        if (!existsSync('../relist')) return write(chunk, ...rest);
+        reply.r.relist = true;
+        return write(prefix + JSON.stringify(reply) + '\n', ...rest);
+    }
     const path = reply.r?.testFile?.path;
     const held = () => path && path === readFileSync('../hold', 'utf8');
     if (!held()) {

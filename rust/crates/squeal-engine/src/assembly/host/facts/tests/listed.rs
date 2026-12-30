@@ -96,7 +96,7 @@ fn partial_listing() {
         let (scan, hosts) = (&mut e.scan, &mut e.hosts);
         let polled = scan.poll(
             hosts,
-            &[],
+            (&[], &e.arrivals),
             None,
             &e.config,
             (&mut e.remote, &mut e.walks),

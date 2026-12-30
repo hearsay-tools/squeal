@@ -435,7 +435,7 @@ impl WorktreeEngine {
                     self.scan.first = self.inventory.lanes.clone();
                     let polled = match self.scan.poll(
                         &mut self.hosts,
-                        &self.invalidations,
+                        (&self.invalidations, &self.arrivals),
                         self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
                         (&mut self.remote, &mut self.walks),
@@ -443,7 +443,11 @@ impl WorktreeEngine {
                     ) {
                         Ok(polled) => polled,
                         Err(e) => {
-                            if self.fail_part(self.scan.part(), &e.to_string()) {
+                            let part = self.scan.part();
+                            if let Some(Host::Js(host)) = self.hosts.get_mut(part) {
+                                host.heard.clear();
+                            }
+                            if self.fail_part(part, &e.to_string()) {
                                 return Ok(now);
                             }
                             return Err(io::Error::other(e));
@@ -580,6 +584,11 @@ impl WorktreeEngine {
         self.invalidations.clear();
         if !self.first.owes_edits() {
             self.arrivals.clear();
+            for host in &mut self.hosts {
+                if let Host::Js(host) = host {
+                    host.heard.clear();
+                }
+            }
         }
     }
     /// A call that replaces a session's instance waits for the runs on it

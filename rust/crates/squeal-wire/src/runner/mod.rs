@@ -19,6 +19,7 @@ use crate::{
 };
 use squeal_json::{Value, object};
 use squeal_store::repos::TestFileRef;
+use std::collections::HashMap;
 use std::os::fd::BorrowedFd;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
@@ -27,6 +28,9 @@ pub struct Session {
     client: Client,
     values: HostValues,
     shared: Shared,
+    /// For an owner that numbers its edits: what this host has answered to, by
+    /// path. It goes with the session, as the host's own knowledge does.
+    pub heard: HashMap<String, u64>,
 }
 
 impl From<Client> for Session {
@@ -36,6 +40,7 @@ impl From<Client> for Session {
             client,
             values,
             shared: Shared::default(),
+            heard: HashMap::new(),
         }
     }
 }

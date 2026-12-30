@@ -531,7 +531,7 @@ a project with 1,000 test files every fifth edit, some 10 seconds.
 
 - Every edit since the last complete listing has a number (`Arrivals`), and the
   walks of a part know how many had come when they were read (`Age`). A listing
-  tells the runners all of these edits first, so its walks are as true as those
+  asks for walks when its runner knows all of these, so they are as true as those
   of a listing that goes on to its end. Only an edit that came later ends them.
 - A file that comes or goes, or a setting, ends all walks of before it, as
   always. It does so once, not again at each edit after it.
@@ -543,6 +543,11 @@ a project with 1,000 test files every fifth edit, some 10 seconds.
 - Not covered: a new file with every edit, since each is news to all walks. And
   a setting that makes the runner start its project anew: it does so whenever it
   is told, and a new project is listed from the start.
+- A session hears of each edit once (`Session::heard`). An answer that did not
+  arrive, an error, and an answer that all has to be listed again do not count:
+  then it is told again, and so is a new session. A lane and a worker are told
+  every edit at each listing, as before: the session behind a lane can change
+  without a word to the engine.
 
 ## An edited tsconfig (032-614)
 

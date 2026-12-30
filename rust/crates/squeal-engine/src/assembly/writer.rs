@@ -693,10 +693,10 @@ impl WorktreeEngine {
             }
             self.affected.extend(affected);
             if !impact.invalidations.is_empty() {
-                // The next scan tells the hosts every edit since the last
-                // complete one again, the newest kind of each path last.
-                // Hearing one twice costs a host nothing; starting it again
-                // costs a large repository a minute (032-548).
+                // The next scan is about every edit since the last complete one,
+                // the newest kind of each path last, and tells each host what it
+                // has not answered to. Starting a host again instead costs a
+                // large repository a minute (032-548).
                 self.invalidations.retain(|old| {
                     !impact
                         .invalidations

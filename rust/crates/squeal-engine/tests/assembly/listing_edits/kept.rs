@@ -7,7 +7,7 @@ use super::*;
 
 /// All is listed, and the walk of the tenth test is held back from now on. In a
 /// first listing a new file starts the runner anew, which is another matter.
-fn listed(name: &str, over: usize, more: impl Fn(&Scratch)) -> Open {
+pub(super) fn listed(name: &str, over: usize, more: impl Fn(&Scratch)) -> Open {
     let mut o = open_with(name, over, more);
     o.go_on();
     o.log.rest(&mut o.e);
