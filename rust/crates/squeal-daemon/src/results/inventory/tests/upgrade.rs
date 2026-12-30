@@ -314,3 +314,5 @@ fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
         check(true);
     }
 }
+
+mod scan;

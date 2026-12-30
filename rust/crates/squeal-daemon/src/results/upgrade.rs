@@ -106,15 +106,22 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
     {
         return Ok(());
     }
-    // Results by key, including older sets and the actual-machine key of a
-    // routed run. runs.test_files.sets alone cannot supply any outcome.
-    tx.execute(
-        "DELETE FROM results WHERE substr(run_id,33,1)='-'
-        AND length(run_id)>33 AND substr(run_id,1,32) NOT GLOB '*[^a-f0-9]*'
-        AND substr(run_id,34) NOT GLOB '*[^0-9]*'
-        AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",
-        [],
-    )?;
+    // The covering results_by_run index can rule out the delete, not the
+    // witnesses below. A possible match still needs the full predicate.
+    if tx
+        .prepare("SELECT 1 FROM results WHERE substr(run_id,33,1)='-'")?
+        .exists([])?
+    {
+        // Read older and routed keys in table order instead of seeking back
+        // into the same pages for each check in a long history.
+        tx.execute(
+            "DELETE FROM results NOT INDEXED WHERE substr(run_id,33,1)='-'
+            AND length(run_id)>33 AND substr(run_id,1,32) NOT GLOB '*[^a-f0-9]*'
+            AND substr(run_id,34) NOT GLOB '*[^0-9]*'
+            AND check_id IN (SELECT id FROM checks WHERE kind IN ('file','test'))",
+            [],
+        )?;
+    }
     let names = tx
         .prepare("SELECT key FROM meta WHERE key GLOB 'dev.results.*'")?
         .query_map([], |r| r.get::<_, String>(0))?
