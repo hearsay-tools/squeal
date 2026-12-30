@@ -234,7 +234,10 @@ fn watch_new_inputs_before_the_full_key_pass() {
         let evidence = reads(&e, paths, folders);
         assert!(e.merge_shared(Some(&evidence), &[]).unwrap());
         let looks = looks(&mut e);
-        assert!(looks <= most, "{looks} full passes for {paths:?} {folders:?}");
+        assert!(
+            looks <= most,
+            "{looks} full passes for {paths:?} {folders:?}"
+        );
         let grown = e.status().files[0].key.clone();
         assert_ne!(grown, key, "{paths:?} {folders:?}");
         e.shutdown().unwrap();
