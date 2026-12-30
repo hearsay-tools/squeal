@@ -170,6 +170,7 @@ if os.environ.get('LOOP'):                      # test files that keep their scr
     for l in sorted((state / 'logs').glob('*.log')): say(l.name, l.read_text()[-2500:])
     say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
     for t in trees: run(t, *sq, 'stop', ok=False)
+    if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
     raise SystemExit
 for t, f in zip(trees, ['src/core/fs/json.ts', 'src/core/keys/key-format.ts', 'src/core/status/format.ts']):
     p = t / f
