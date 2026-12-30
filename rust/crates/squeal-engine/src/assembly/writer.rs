@@ -29,14 +29,6 @@ impl PendingPass {
         ledger.head().map(|h| &h.head) != Some(&self.pass.revision().head().head)
     }
 
-    /// A file came, or the names in a folder changed. The tests whose inputs say
-    /// so are in `impact`. That another import now goes there, only the next
-    /// listing can tell.
-    fn names_come(&self) -> bool {
-        let changes = self.pass.revision().changes();
-        !self.pass.moved().is_empty() || changes.iter().any(|c| c.old_hash.is_none())
-    }
-
     fn changed(&self) -> bool {
         let rev = self.pass.revision();
         rev.number().is_some()
@@ -134,26 +126,14 @@ impl WorktreeEngine {
         }))
     }
 
-    /// The projects of which the pending Revision leaves keys that only its
-    /// listing can confirm: those of a machine, and all after a new name.
-    pub fn unconfirmed_projects(&self) -> Vec<&str> {
-        let names = self.pass.as_ref().is_some_and(PendingPass::names_come);
-        let routed = |part| matches!(self.hosts.get(part), Some(Host::Routed(_)));
-        self.inventory.projects_of(|part| names || routed(part))
-    }
-
     /// `impact` includes the readers of each touch. Do not treat a seed,
     /// a directory in place of a file, or a replacement as an in-place write.
     fn same_bytes(&self, batch: &PendingPass, index: &Index) -> bool {
         let pass = &batch.pass;
         let stage = pass.revision();
         self.no_edit()
-            && pass.moved().is_empty()
-            && if batch.head_moved(&self.ledger) {
-                self.listing.same_members(pass)
-            } else {
-                !stage.touched().is_empty() && self.listing.same_scope(pass)
-            }
+            && (batch.head_moved(&self.ledger)
+                || !stage.touched().is_empty() && self.listing.same_scope(pass))
             && stage.touched().iter().all(|id| !index.shared.contains(id))
             && stage.updates().iter().all(|u| {
                 self.ledger
@@ -186,20 +166,25 @@ impl WorktreeEngine {
             || batch.lost
             || batch.force_withdrawal
             || self.withdraw_next
+            || self.ledger.head().is_none()
+            // Then the same files must be there, each as what it was.
+            || batch.head_moved(&self.ledger)
+                && (!self.listing.same_members(&batch.pass)
+                    || stage.changes().iter().any(|c| batch.pass.relinked(c.path)))
             || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
+            || !batch.pass.moved().is_empty()
             || if stage.changes().is_empty() {
                 !self.same_bytes(batch, index)
             } else {
                 !stage.touched().is_empty()
-                    || batch.head_moved(&self.ledger) && !self.listing.same_members(&batch.pass)
             }
-            || stage.changes().iter().any(|c| {
-                c.new_hash.is_none() || c.old_hash.is_some() && batch.pass.relinked(c.path)
-            })
+            || stage
+                .changes()
+                .iter()
+                .any(|c| c.old_hash.is_none() || c.new_hash.is_none())
             || impact.patches
-            || !batch.pass.redeclared().is_empty()
-            // A new file is `Add`. No other name reaches a test that has no input there.
-            || !impact.invalidations.iter().all(|i| scan::bytes_alone(&i.path))
+            || !impact.listing_readers.is_empty()
+            || !impact.invalidations.iter().all(scan::incremental)
         {
             return None;
         }

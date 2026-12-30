@@ -232,25 +232,20 @@ impl super::Listing {
             && (Arc::ptr_eq(old, new) || (old.ids == new.ids && old.status == new.status))
     }
 
-    /// HEAD moved, and git still has the same files, except those that the pass
-    /// reports as new. Which commit has them, and whether the tree is clean, is
-    /// in no key. The pass compares their contents, git's word is not needed.
+    /// HEAD moved, and git still has the same files. Which commit has them, and
+    /// whether the tree is clean, is in no key. The pass compares their
+    /// contents, so git's word is not needed for those.
     pub(crate) fn same_members(&self, pass: &super::Pass) -> bool {
         let (Some(old), Some(new)) = (&self.membership, &pass.membership) else {
             return false;
         };
-        let come = pass.revision().changes().iter();
-        let come: HashSet<_> = (come.filter(|c| c.old_hash.is_none()))
-            .map(|c| c.path)
-            .collect();
         let scope = |raw| {
             let s = Status::parse(raw).ok()?;
             (s.head.is_some() && s.unmerged.is_empty()).then_some((s.excluded, s.ignored))
         };
-        let before = old.ids.iter().copied();
         self.rules == pass.rules
             && self.rules.held.is_empty()
-            && before.eq(new.ids.iter().copied().filter(|id| !come.contains(id)))
+            && old.ids == new.ids
             && scope(&old.status).is_some_and(|before| Some(before) == scope(&new.status))
     }
 

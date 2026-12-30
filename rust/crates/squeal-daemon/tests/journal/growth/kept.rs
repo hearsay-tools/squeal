@@ -1,5 +1,5 @@
-//! 032-1214: a commit, a checkout or a new file withdraws the tests that read
-//! what changed, and a listing writes only the rows that it changes.
+//! 032-1214: a commit or a checkout withdraws the tests that read what changed,
+//! a new name still withdraws all, and a listing writes only what it changes.
 use super::*;
 use crate::common::git;
 
@@ -87,18 +87,6 @@ impl<'a> Work<'a> {
         let keys = self.keys();
         (self, keys)
     }
-
-    /// The projects that only the next listing confirms, while it is not there.
-    fn asked(&self) -> Option<String> {
-        self.own.repo.read(|tx| {
-            let sql = "SELECT (SELECT value FROM meta WHERE key='dev.ledger.'||?1||'.asked')
-                FROM (SELECT max(number) AS last FROM revisions WHERE worktree_id=?1)
-                WHERE last>(SELECT CAST(value AS REAL) FROM meta WHERE key='refined.'||?1)";
-            let mut rows = tx.prepare(sql)?;
-            let mut rows = rows.query([self.own.id()])?;
-            rows.next()?.map_or(Ok(None), |r| r.get(0))
-        })
-    }
 }
 
 #[test]
@@ -156,49 +144,49 @@ fn a_checkout_and_a_merge_withdraw_the_readers_of_what_they_bring() {
     w.own.j.retire().unwrap();
 }
 
+/// Also a name that no test knows can come before what an import finds now, and
+/// readers of the store take a kept row at its word. So no name is excused.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_new_file_that_no_test_reads_withdraws_nothing() {
-    let repo = repo();
-    let mut w = Work::new(&repo);
-    let first = w.keys();
-    for name in ["unread.mjs", "deep/er/unread.mjs"] {
-        w.write(name, "export default 1;");
-        assert!(w.withdrawn().is_empty(), "{name}");
-        // Nobody may still vouch for the rest before the listing.
-        let asked = w.asked().unwrap();
-        assert!(asked.contains(r#""projects":["app"]"#), "{asked}");
-        w.own.proven();
-        w.own.current();
-        assert_eq!(w.asked(), None);
-        assert_eq!(w.keys(), first, "{name}");
-    }
-    let (w, cold) = w.cold();
-    assert_eq!(cold, first);
-    w.own.j.retire().unwrap();
-}
-
-/// Only a listing resolves the import again.
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_new_file_that_shadows_an_import_has_its_reader_run_again() {
+fn a_name_that_was_not_there_withdraws_all() {
     let repo = repo_with_imports();
     let mut w = Work::new(&repo);
-    let before = w.keys();
-    w.write("vx", "module.exports = 2;");
-    let withdrawn = w.withdrawn();
-    // Also a listing for all would do, but nobody may vouch for the old pass.
-    let reader = withdrawn.iter().any(|f| f == "1.test.mjs");
-    assert!(reader || w.asked().is_some(), "{withdrawn:?}");
-    w.own.current();
+    let steps: [(&str, fn(&Work)); 9] = [
+        ("new", |w| w.write("unread.mjs", "1;")),
+        ("new and saved", |w| {
+            w.write("deep/unread.mjs", "1;");
+            w.save("new");
+        }),
+        ("renamed", |w| {
+            git(w.own.root, &["mv", "unread.mjs", "renamed.mjs"]);
+        }),
+        ("gone", |w| {
+            fs::remove_file(w.own.root.join("renamed.mjs")).unwrap();
+        }),
+        ("back", |w| w.write("renamed.mjs", "1;")),
+        // The two shadows of the first review.
+        ("ahead of an import", |w| {
+            w.write("vx", "module.exports = 5;");
+        }),
+        ("a file ahead of a folder", |w| {
+            w.write("vy.js", "module.exports = 5;");
+            w.save("file ahead of the folder");
+        }),
+        ("the folder again", |w| {
+            git(w.own.root, &["mv", "vy.js", "moved.js"]);
+        }),
+        ("a link ahead of the folder", |w| {
+            std::os::unix::fs::symlink("moved.js", w.own.root.join("vy.js")).unwrap();
+        }),
+    ];
+    for (name, step) in steps {
+        step(&w);
+        assert_eq!(w.withdrawn().len(), FILES, "{name}");
+        w.own.current();
+    }
     let warm = w.keys();
-    assert_ne!(before["1.test.mjs"], warm["1.test.mjs"]);
-    let failed: i64 = repo.read(|tx| {
-        let sql = "SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id
-            WHERE c.test_path='1.test.mjs' AND s.outcome='fail'";
-        tx.query_row(sql, [], |r| r.get(0))
-    });
-    assert_eq!(failed, 1);
+    let (w, cold) = w.cold();
+    assert_eq!(warm, cold);
     w.own.j.retire().unwrap();
 }
 
@@ -231,7 +219,7 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
             rows.query_map([last], |r| r.get(0))?.collect()
         })
     };
-    w.write("unread.mjs", "export default 1;");
+    w.save("empty");
     w.withdrawn();
     w.own.current();
     assert_eq!(rows(w.own.j.engine().status().revision), [""; 0]);
@@ -249,8 +237,12 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
     let owed = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
     w.own.j.engine_mut().hold_until(Some(u64::MAX));
     w.own.j.engine_mut().owe([owed]);
-    for (name, text) in [("m0.cjs", "module.exports = 3;"), ("other.mjs", "1;")] {
-        w.write(name, text);
+    for name in ["edit", "commit"] {
+        if name == "edit" {
+            w.write("m0.cjs", "module.exports = 3;");
+        } else {
+            w.save(name);
+        }
         w.withdrawn();
         drive(&mut w.own.j, |j| j.engine().control().ready);
         assert_eq!(
@@ -293,15 +285,15 @@ fn no_order_of_steps_keeps_a_key_that_a_new_engine_does_not_confirm() {
     for i in 0..24 {
         // Several of them can meet in one pass.
         for _ in 0..=r.below(2) {
-            match r.below(7) {
-                0 => w.write(&format!("m{}.cjs", r.below(4)), &format!("{i};")),
-                1 => w.write("2.test.mjs", &format!("{PASS}//{i}")),
-                2 => w.write(&format!("new/{i}.mjs"), "1;"),
-                3 => {
+            match r.below(9) {
+                0 | 1 => w.write(&format!("m{}.cjs", r.below(4)), &format!("{i};")),
+                2 | 3 => w.write("2.test.mjs", &format!("{PASS}//{i}")),
+                4 => w.write(&format!("new/{i}.mjs"), "1;"),
+                5 => {
                     let name = r.of(&["vx", "vy.js", "vx.cjs", "vy/other.js"]);
                     w.write(name, "module.exports = 1;");
                 }
-                4 => w.save("step"),
+                6 | 7 => w.save("step"),
                 _ => {
                     w.save("before");
                     let other = if on == "one" { "two" } else { "one" };
@@ -323,7 +315,6 @@ fn no_order_of_steps_keeps_a_key_that_a_new_engine_does_not_confirm() {
             commit(&mut w.own.j);
         }
         let gone = w.own.without_key();
-        let asked = w.asked().is_some();
         w.own.proven();
         w.own.rested();
         w.own.proven();
@@ -333,8 +324,7 @@ fn no_order_of_steps_keeps_a_key_that_a_new_engine_does_not_confirm() {
         assert_eq!(warm, cold, "step {i}");
         broad += usize::from(gone.len() == before.len());
         for (file, key) in before {
-            // Only a file that the marker names may still get another key.
-            if !gone.contains(&file) && !asked {
+            if !gone.contains(&file) {
                 assert_eq!(warm.get(&file), Some(&key), "step {i}: {file}");
                 kept += 1;
             }
