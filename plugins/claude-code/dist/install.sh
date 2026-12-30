@@ -1642,7 +1642,36 @@ async function finishGroups(processes) {
     } finally { db.close(); }
   }
 }
+// Keeps the clone that the list names open. One that moves, goes or is
+// replaced after the last look has a store that nobody flushed: it refuses the
+// switch (032-1224). Mirrors update/stop/pin.rs.
+function pin(common) {
+  const dir = join(common,'squeal');
+  let fd;
+  try { fd = fs.openSync(dir,fs.constants.O_RDONLY|fs.constants.O_DIRECTORY|fs.constants.O_NOFOLLOW); }
+  catch (e) { throw e.code==='ENOENT' ? changed : e; }
+  release.push(()=>fs.closeSync(fd));
+  const own = fs.fstatSync(fd);
+  const is = path => { const s = path && stat(path); return s?.dev===own.dev && s.ino===own.ino; };
+  const opened = () => {
+    try {
+      return linux ? fs.readlinkSync('/proc/self/fd/'+fd) :
+        command('/usr/sbin/lsof','-nP','-a','-p',String(process.pid),'-d',String(fd),'-Fn')
+          .split('\n').find(line=>line.startsWith('n/'))?.slice(1);
+    } catch {} // Only the refusal's text needs it.
+  };
+  const here = () => is(dir);
+  return {here,check() {
+    if (here()) return;
+    const now = opened();
+    throw Error(common+': this repository was '+(is(now) ? 'moved during the switch. It is now at '+dirname(now)+'.' :
+      'deleted or moved during the switch.')+' Nothing was switched. Retry in a few seconds.');
+  }};
+}
 async function stop(processes,scan=discover) {
+  const pins = new Map();
+  for (const {common} of processes) if (!pins.has(common)) pins.set(common,pin(common));
+  const there = () => { for (const p of pins.values()) p.check(); };
   // Already published native versions take this lock before every launch.
   const by = Date.now()+20000;
   for (const p of processes) if (p.kind==='Rust clone daemon') {
@@ -1652,13 +1681,15 @@ async function stop(processes,scan=discover) {
   const fresh = await scan();
   // A live writer that disappeared from view makes the census unsafe.
   for (const p of processes) check(fresh.some(item=>item.pid===p.pid) || !alive(p.pid), changed.message);
-  if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item)))) throw changed;
+  if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item))) ||
+    [...pins.values()].some(p=>!p.here())) throw changed;
   // The checked shutdown and all replacements share one minute. Like
   // update/stop.rs, allow no changes in the first confirmed census.
   const deadline = Date.now()+60000;
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
-    await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline);
+    try { await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline); }
+    catch (e) { there(); throw e; }
   }
   // Keep the final scan too: never stop an unconfirmed replacement.
   const native = processes.filter(p=>p.kind==='Rust clone daemon');
@@ -1683,7 +1714,8 @@ async function stop(processes,scan=discover) {
     }
   }
   await recheck(false);
-  for (const common of new Set(processes.map(p=>p.common))) {
+  for (const [common,held] of pins) {
+    held.check();
     for (const name of ['store.sqlite','code.sqlite','lint.sqlite']) {
       const file = join(common,'squeal',name);
       if (!stat(file)) continue;
@@ -1696,6 +1728,8 @@ async function stop(processes,scan=discover) {
       } finally { db.close(); }
     }
   }
+  // What was flushed by path is what the last look found.
+  there();
   if (previous || native.length) return ()=>recheck(true);
 }
 async function stopGroup(group,deadline) {
