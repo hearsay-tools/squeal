@@ -1,5 +1,5 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Asked, Instead, Log, Pass, REGISTER, Rule, STATS, STATUS, Told};
+use super::{Asked, Instead, Log, Pass, Rule, STATS, Told};
 use squeal_json::{Value, object, parse};
 use std::{
     io::{self, Read, Write},
@@ -87,29 +87,20 @@ fn unheard(mut frame: Vec<u8>) -> Vec<u8> {
     frame
 }
 
-/// The daemon gets a read in the question's place, which does nothing: a
-/// status, whose two parameters are a worktree question's first, or stats.
+/// The daemon gets a read in the question's place, which does nothing: stats.
+/// It takes no parameters, so it fits in the place of any question. One that
+/// does not fit loses its answer, and the client sees a lost call and no refusal.
 fn only_read(frame: &[u8]) -> io::Result<Vec<u8>> {
-    let invalid = || io::Error::other("not a request of a worktree");
+    let invalid = || io::Error::other("not a request");
     let Value::Array(mut fields) =
         parse(&String::from_utf8_lossy(&frame[5..])).map_err(|_| invalid())?
     else {
         return Err(invalid());
     };
-    let tag = match fields.last_mut() {
-        Some(Value::Array(params)) if ![STATS, REGISTER].contains(&frame[4]) => {
-            params.truncate(2);
-            STATUS
-        }
-        Some(params) => {
-            *params = Value::Null;
-            STATS
-        }
-        None => return Err(invalid()),
-    };
+    *fields.last_mut().ok_or_else(invalid)? = Value::Null;
     let body = Value::Array(fields).to_string();
     let mut out = ((body.len() + 1) as u32).to_be_bytes().to_vec();
-    out.push(tag);
+    out.push(STATS);
     out.extend_from_slice(body.as_bytes());
     Ok(out)
 }

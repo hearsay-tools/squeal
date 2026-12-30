@@ -65,23 +65,9 @@ fn a_session_start_refused_once_still_reports() {
                 });
                 let (text, why) = start(&r, &relay, &at, &session);
                 let calls = relay.calls();
-                let line = format!(
-                    "{session}: {} calls, step {:?}, said {:?}, {why:?}",
-                    calls.len(),
-                    calls.get(step).map(|c| (
-                        c.tag,
-                        c.body
-                            .chars()
-                            .rev()
-                            .take(150)
-                            .collect::<Vec<_>>()
-                            .into_iter()
-                            .rev()
-                            .collect::<String>()
-                    )),
-                    text.chars().skip(70).take(90).collect::<String>()
-                );
-                println!("{line}");
+                assert_eq!(relay.failure(), None, "{session}");
+                let tag = calls.get(step).map(|call| call.tag);
+                let line = format!("{session}, question {tag:?}: {why:?}");
                 if fresh {
                     let mut stop = r.cmd(env!("CARGO_BIN_EXE_squeal"));
                     stop.current_dir(&at).arg("stop").output().unwrap();
@@ -97,7 +83,7 @@ fn a_session_start_refused_once_still_reports() {
     }
     r.stop();
     daemon.wait().unwrap();
-    assert!(silent.is_empty(), "{} silent starts", silent.len());
+    assert!(silent.is_empty(), "silent starts: {silent:#?}");
 }
 
 /// Every try ends the same way.
