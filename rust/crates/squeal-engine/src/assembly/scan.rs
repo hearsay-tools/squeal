@@ -5,7 +5,7 @@ mod packed;
 mod proof;
 mod window;
 pub(super) use arrivals::{Age, Arrivals, Moment};
-pub(super) use cache::{Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
+pub(super) use cache::{trace, Cache, Part, bytes_alone, edited, incremental, reach, same_environment};
 
 use super::shared_walks::{Came, STEP_NS, Stored, Unconfirmed, Walks};
 use super::*;
