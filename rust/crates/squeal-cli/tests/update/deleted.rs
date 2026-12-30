@@ -11,7 +11,6 @@ use super::{
 };
 use std::{
     io::ErrorKind,
-    path::PathBuf,
     process::Output,
     time::{Duration, Instant},
 };
@@ -100,6 +99,35 @@ fn a_deleted_clone_holds_up_no_switch() {
             assert!(!kept.check().contains("PID"));
         }
         assert!(!gone.main.exists(), "{args:?}");
+    }
+}
+
+/// The installer leaves such a daemon alone: it ends by itself.
+#[test]
+fn a_deleted_clone_holds_up_no_installer() {
+    if !has_node() {
+        return;
+    }
+    for flag in ["--prerelease", "--rollback"] {
+        let tmp = temp();
+        let home = tmp.path();
+        // The same version once more would stop nothing.
+        if flag == "--rollback" {
+            installed(home);
+        } else {
+            fixture::release(home, "0.2.0-beta.104");
+        }
+        let gone = started(home, "deleted clone");
+        let old = pid(&gone.check(), &gone.main.join(".git"));
+        delete(&gone.main);
+        let out = isolated(home, "sh")
+            .arg(root().join("install.sh"))
+            .args([flag, "--yes"])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = text(&out);
+        assert!(out.status.success(), "{flag}: {stdout}{stderr}");
+        ends(old);
     }
 }
 
@@ -209,18 +237,19 @@ fn a_renamed_clone_refuses_with_both_paths() {
 /// The way from 0.1: one daemon for each worktree, one store process.
 #[test]
 fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
-    if !has_node() {
-        return;
+    if has_node() {
+        for installer in [false, true] {
+            stable_switch(installer);
+        }
     }
+}
+
+fn stable_switch(installer: bool) {
     let tmp = temp();
     let home = tmp.path();
-    fixture::release(home, "0.2.0");
+    fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
     let kept = Repo::new(home, "kept clone");
-    let start = |root: PathBuf| {
-        let repo = Repo { home, root };
-        ok(repo.ts().arg("start"));
-        repo
-    };
+    let gone = Repo::new(home, "deleted clone");
     let linked = ["deleted tree", "removed tree"].map(|name| {
         let root = home.join(name);
         ok(kept
@@ -228,10 +257,11 @@ fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
             .args(["worktree", "add", "--detach", "-q"])
             .arg(&root));
         fs::create_dir(root.join("node_modules")).unwrap();
-        start(root)
+        Repo { home, root }
     });
-    let kept = start(kept.root.clone());
-    let gone = start(Repo::new(home, "deleted clone").root.clone());
+    for repo in [&linked[0], &linked[1], &kept, &gone] {
+        ok(repo.ts().arg("start"));
+    }
     let check = || {
         let mut cmd = isolated(home, BIN);
         ok(cmd.args(["update", "--check"]))
@@ -244,14 +274,23 @@ fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
         .args(["worktree", "remove", "--force"])
         .arg(&linked[1].root));
     delete(&gone.root);
-    let out = isolated(home, BIN)
-        .args(["update", "--yes"])
-        .output()
-        .unwrap();
+    let out = if installer {
+        let mut cmd = isolated(home, "sh");
+        cmd.arg(root().join("install.sh"))
+            .args(["--prerelease", "--yes"])
+            .output()
+    } else {
+        isolated(home, BIN).args(["update", "--yes"]).output()
+    };
+    let out = out.unwrap();
     let (stdout, stderr) = text(&out);
-    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(out.status.success(), "{installer}: {stdout}{stderr}");
     for (repo, pid) in [&linked[0], &linked[1], &gone].into_iter().zip(old) {
         let line = format!("PID {pid}: {}", repo.root.display());
+        if installer {
+            ends(pid);
+            continue;
+        }
         assert!(stdout.contains(&line), "{line}: {stdout}{stderr}");
         assert!(!runs(pid), "{line} still runs: {stdout}");
     }
