@@ -329,6 +329,7 @@ impl Outcomes {
             .map(|s| id(ledger, &s.file))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
+        if let Completion::Report(r) = &completion {eprintln!("R1196 {}",r);}
         let mut reply = report::Report::read(completion, flight);
         reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
@@ -388,6 +389,7 @@ impl Outcomes {
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
+            eprintln!("C1196 selected {:?} inputs {:?} now {:?} epoch {} rest {:?} runner {}", s.key, s.inputs, now.as_ref().map(|n| (&n.key,&n.inputs)),flight.epoch,flight.rests.get(&s.file).map(|r| r.runs), flight.words.runner);
             // Presence does not enter the key for createdByRun. A change of
             // policy still invalidates the pick, including an old unmade list.
             let now = now.filter(|now| now.created == s.created);
@@ -500,18 +502,18 @@ impl Outcomes {
                     out.cause = cause;
                     if refused {
                         out.rest(previous, reason, &self.roots);
-                    } else if let Some(state) = out
-                        .states
-                        .iter_mut()
-                        .find(|s| s.check == Check::File && s.summary.is_none())
-                    {
-                        state.summary = Some(format!("result not saved: {reason}").into());
+                    } else if let Some(now) = &now {
+                        out.unsaved = Some((
+                            now.key.clone(),
+                            format!("result not saved: {reason}").into(),
+                        ));
                     }
                 }
             }
             if outside && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
+            eprintln!("D1196 {:?} reloaded {:?} moved {:?}",out.decision,s.reloaded,moved);
             files.push(out);
         }
         Ok(self.pending.insert(ResultBatch {

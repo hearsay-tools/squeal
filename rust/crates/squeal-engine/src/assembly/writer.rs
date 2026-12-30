@@ -647,6 +647,7 @@ impl WorktreeEngine {
                     {
                         continue;
                     }
+                    eprintln!("W1196 named {} anew {} files_only {} settings {} env {:?} active {} report {}", named,anew,files_only,settings,env.iter().map(|p|String::from_utf8_lossy(self.ledger.paths().resolve(*p).unwrap())).collect::<Vec<_>>(),f.active(), f.report.is_some());
                     if settings
                         && !f.routed
                         && files_only

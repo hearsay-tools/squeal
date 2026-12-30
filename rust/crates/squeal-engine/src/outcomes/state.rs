@@ -180,6 +180,9 @@ pub struct FileOutcome {
     pub key: String,
     pub decision: Decision,
     pub(crate) cause: Option<squeal_scheduler::RestCause>,
+    /// A keyless observation while a generated module kept moving. The
+    /// explanation is about the final key, never the one selected.
+    pub(crate) unsaved: Option<(String, JsString)>,
     /// A proved result for a different machine. Never publish it as current.
     pub other: Option<(String, Vec<State>)>,
     /// A remote Vitest proof omitted a guest-only, ignored computed import.
@@ -208,6 +211,7 @@ impl FileOutcome {
             key: s.key.clone(),
             decision: Decision::Stale,
             cause: None,
+            unsaved: None,
             other: None,
             ignored_computed: false,
             remote: None,

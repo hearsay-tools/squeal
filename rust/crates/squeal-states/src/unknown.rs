@@ -103,6 +103,15 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         count: i64,
         own: &[&KnownState],
     ) -> Result<UnknownFile, StoreError> {
+        if let Some(reason) = self.recorded(row) {
+            return Ok(reason);
+        }
+        self.reason(row, count, own)
+    }
+
+    /// A reason recorded for this exact key, including an observed run
+    /// whose states are stale because its module moved (032-1196).
+    pub(crate) fn recorded(&self, row: &KeyRow) -> Option<UnknownFile> {
         let entry = self.recorded.get(&row.test_file.id());
         // `entry.key === row.key`: a key is a string or `null`.
         let same_key = |e: &&Value| match (&e["key"], row.key.as_deref()) {
@@ -113,7 +122,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         if let Some(entry) = entry.filter(same_key) {
             // `isEntry` holds the reason as a JavaScript string.
             let reason = entry["reason"].as_js_str().cloned().unwrap_or_default();
-            return Ok(UnknownFile {
+            return Some(UnknownFile {
                 ran: entry["ran"] == Value::Bool(true),
                 not_run: stored_not_run(entry.get("notRun"), &reason),
                 cause: entry["cause"]
@@ -123,7 +132,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
                 reason: Some(reason),
             });
         }
-        self.reason(row, count, own)
+        None
     }
 
     fn file(reason: Option<&str>, cause: Option<&str>, not_run: Option<Value>) -> UnknownFile {

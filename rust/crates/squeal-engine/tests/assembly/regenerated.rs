@@ -54,22 +54,33 @@ fn the_unchanged_module_saves_and_an_assertion_edit_reports_the_failure() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_later_edit_or_a_different_load_restored_before_settlement_is_not_proof() {
-    for restore in [true, false] {
+    for target in ["restore", "module", "generator"] {
         let t = Scratch::new("race");
         let body = format!("const p='./gen/built.mjs';{WRITE}{LOAD}await pause();");
         fixture(&t, "gen/\n", &body);
-        t.write("gen/built.mjs", "export default 2");
+        let module = "gen/built.mjs";
+        let start = if target == "restore" {
+            "export default 2"
+        } else {
+            "export default 1"
+        };
+        t.write(module, start);
+        let edited = if target == "generator" {
+            "a.test.mjs"
+        } else {
+            module
+        };
+        let file = fs::File::open(t.0.join("repo").join(edited)).unwrap();
+        let mtime = file.metadata().unwrap().modified().unwrap();
         fs::write(t.0.join("gate"), "").unwrap();
-        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let mut e = WorktreeEngine::start(t.reg(), observed(&["a"]), 0).unwrap();
         paused(&t, &mut e);
-        t.write(
-            "gen/built.mjs",
-            if restore {
-                "export default 2"
-            } else {
-                "export default 3"
-            },
-        );
+        match target {
+            "restore" => t.write(module, start),
+            "module" => t.write(module, "export default 3"),
+            _ => spec(&t, edited, &body.replace("default 1", "default 3")),
+        }
+        file.set_modified(mtime).unwrap();
         fs::remove_file(t.0.join("gate")).unwrap();
         assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
         e.shutdown().unwrap();
@@ -133,4 +144,40 @@ fn named_dynamic_import() {
         saves(&mut e);
         e.shutdown().unwrap();
     }
+}
+
+// Like a warm store: otherwise a first observation could refuse even a bad proof.
+fn observed(names: &[&str]) -> Seed {
+    let rows = names.iter().map(|name| object! {
+        "testFile"=> object! {"project"=>"", "path"=>format!("{name}.test.mjs")},
+        "paths"=>array!["gen/built.mjs",format!("__snapshots__/{name}.test.mjs.snap")],"directories"=>array![]
+    }).collect::<Vec<_>>();
+    Seed {
+        observed: Some(object! {"observed"=>squeal_json::Value::Array(rows.into())}),
+        ..Seed::default()
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn two_writers_cannot_vouch_for_each_other_even_when_the_last_one_restores_the_first() {
+    let t = Scratch::new("collision");
+    let body = format!(
+        r#"const p='./gen/built.mjs';let first;
+        try{{fs.mkdirSync('../first');first=true}}catch{{first=false}}
+        while(!first && !fs.existsSync('../loaded'))await new Promise(r=>setTimeout(r,5));
+        fs.writeFileSync(p,first?'export default 1':'export default 2');
+        {LOAD}
+        fs.writeFileSync('../loaded','');{WRITE}"#
+    );
+    spec(&t, "b.test.mjs", &body);
+    fixture(&t, "gen/\n", &body);
+    t.write("gen/built.mjs", "export default 1");
+    let mut e = WorktreeEngine::start(t.reg(), observed(&["a", "b"]), 0).unwrap();
+    let batch = result(&mut e, 0);
+    assert_eq!(batch.files.len(), 2);
+    for file in batch.files {
+        assert_ne!(file.decision, Decision::Accepted, "{file:?}");
+    }
+    e.shutdown().unwrap();
 }
