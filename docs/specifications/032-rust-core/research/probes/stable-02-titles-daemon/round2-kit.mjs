@@ -12,7 +12,7 @@ export const alive=pid=>{try{process.kill(pid,0);return !fs.readFileSync(`/proc/
 export function write(root,name,body){const p=path.join(root,name);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,body);}
 export function run(command,args,options={}){const r=spawnSync(command,args,{encoding:'utf8',timeout:85000,maxBuffer:16<<20,...options});return {code:r.status,signal:r.signal,error:r.error?.message,stdout:r.stdout,stderr:r.stderr};}
 export function fixture(name,files={},config={}){
- const root=path.join(dir,name),home=path.join(root,'private-home'),temp=path.join(root,'private-tmp');
+ const root=path.join(dir,name,'work'),home=path.join(dir,name,'private-home'),temp=path.join(dir,name,'private-tmp');
  for(const p of [root,home,temp])fs.mkdirSync(p,{recursive:true});
  const env={...process.env,HOME:home,TMPDIR:temp,TMP:temp,TEMP:temp,XDG_RUNTIME_DIR:path.join(home,'runtime'),XDG_CONFIG_HOME:path.join(home,'config'),XDG_CACHE_HOME:path.join(home,'cache'),XDG_STATE_HOME:path.join(home,'state'),XDG_DATA_HOME:path.join(home,'data'),ORDER_LOG:path.join(temp,'ran.jsonl'),FIXTURE_ROOT:root,GIT_NO_REPLACE_OBJECTS:'1',GIT_TRACE2_EVENT:path.join(temp,'git.jsonl')};
  fs.mkdirSync(env.XDG_RUNTIME_DIR,{mode:0o700});
