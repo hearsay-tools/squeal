@@ -155,7 +155,7 @@ jobs:
 
         cat "$TMPDIR/output/smoke.log"
 
-        rg ''KILL-RESULT.*rows=12.*after_delete=11'' "$TMPDIR/output/smoke.log"
+        grep -E ''KILL-RESULT.*rows=12.*after_delete=11'' "$TMPDIR/output/smoke.log"
 
         '
     - uses: actions/upload-artifact@v4
