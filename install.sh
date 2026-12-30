@@ -2868,7 +2868,9 @@ async function run() {
     'installation paths have changed; use the original SQUEAL_NATIVE_HOME and XDG directories');
   check(!(v.uninstall && v.rollback) && (!(v.uninstall || v.rollback) || !(v.version || v.prerelease || v.native)),
     'choose just one of install, rollback or uninstall');
-  if (v.recover || v.rollback && recovered && !stat(current)) return;
+  if (v.recover) return;
+  const rolledBack = () => console.log('Restart open harness sessions.');
+  if (v.rollback && recovered && !stat(current)) return rolledBack();
   const before = snapshot(history);
   loadHistory(before);
   const previous = records.get(launcher);
@@ -2907,6 +2909,7 @@ async function run() {
     }
     ownSwitch(before);
     await commit(undefined,afterSwitch);
+    if (v.rollback) rolledBack();
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
