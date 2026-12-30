@@ -276,7 +276,7 @@ impl Scheduler {
                     entry.commit_asked = old.commit_asked;
                     entry.ready_at = old.ready_at;
                     entry.claim = std::mem::take(&mut old.claim);
-                    if entry.work.forced || entry.work.edited || origin == Origin::Edit {
+                    if entry.work.forced || origin == Origin::Edit {
                         entry.wake_claim();
                     }
                     entry.cut = old.cut;

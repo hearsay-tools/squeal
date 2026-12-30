@@ -19,12 +19,14 @@ pub(super) struct Claim {
 }
 
 impl Entry {
+    /// The first tests of an edit do not wait (011 C4 step 4). Whatever else a
+    /// change reaches does: that a file reads an edited one is no reason to run
+    /// it in each worktree (032-1230).
     fn shares(&self, key: &str) -> bool {
         self.phase.goes_on(&[])
             && !self.work.forced
             && !self.work.second
             && self.work.key == key
-            && !self.work.edited
             && self.origin != Origin::Edit
     }
 
