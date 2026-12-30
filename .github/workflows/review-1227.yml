@@ -1,0 +1,80 @@
+name: Review scan 1227
+on:
+  push:
+    branches: ['probe/review-1227b1-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  HUNT_STEPS: '28'
+  HUNT_SHADOW: '1'
+  REF: 34eed37c651e54331b3839dd8e7143a5ef55ca6c
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build the test program
+        working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hunt-clean
+          path: ${{ runner.temp }}/hunt
+          retention-days: 3
+  hunt:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1,2,3,4]
+    env:
+      HUNT_SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: hunt-clean
+          path: ${{ runner.temp }}/hunt
+      - name: Hunt
+        working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x "$TMPDIR/hunt/hunt"
+          "$TMPDIR/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/said"
+          grep -q 'HUNT CLEAN' "$TMPDIR/said"
