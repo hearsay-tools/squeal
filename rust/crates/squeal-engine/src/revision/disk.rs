@@ -137,6 +137,38 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
         }
     }
 
+    /// Check several leaf names under one pinned worktree directory. Never
+    /// follow a leaf or mistake a read error for a missing name.
+    pub(crate) fn no_new_files(
+        &self,
+        parent: &str,
+        names: &[&str],
+        known: impl Fn(&str) -> bool,
+    ) -> io::Result<bool> {
+        let mut dirs = Vec::new();
+        match self.walk(Path::new(parent), &mut dirs, &mut 40) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(true);
+            }
+            result => result?,
+        }
+        let dir = dirs.last().unwrap_or(&self.fd);
+        for &name in names {
+            match statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Err(Errno::NOENT) => (),
+                Ok(_) if known(name) => (),
+                Ok(_) => return Ok(false),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(true)
+    }
+
     fn linked(&self, dir: &Path) -> bool {
         let mut dirs = dir.ancestors().filter(|d| !d.as_os_str().is_empty());
         dirs.any(|d| {

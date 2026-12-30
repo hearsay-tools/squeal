@@ -142,6 +142,9 @@ pub fn apply(tx: &Transaction<'_>, pass: &Revision) -> Result<Cursor> {
         // Quiet reconciliation may never publish another inventory.
         return Ok(base.clone());
     }
+    if !std::path::Path::new(concat!(env!("PROBE_LOG"),".meta")).exists() {
+    tx.execute("DELETE FROM meta WHERE key=?", [key(&base.id, "exact")])?;
+    }
     if let Some(merge) = &pass.merge {
         merge.write(tx, &base.id, base.revision)?;
     }

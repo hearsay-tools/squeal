@@ -1,6 +1,7 @@
 //! Compare a published selection before spending a denial. No store reads or
 //! writes while waiting for the producer. Keep the final disk pass for ack.
 use super::*;
+mod manifests;
 use crate::{
     install::{DiskInstall, lockfile},
     listing::Pass,
@@ -125,43 +126,6 @@ impl WorktreeEngine {
                     && h.healthy()
                     && h.omitted().is_some()
             })
-    }
-
-    /// Between the engine's pass and journal capture a manifest can redirect
-    /// imports without changing a single installed package. Check shared runner
-    /// inputs and optional locks too. A tsconfig can extend any JSON file.
-    pub(super) fn shared_stands(&self, index: &Index, pass: &Pass) -> io::Result<bool> {
-        use crate::revision::{Content, Disk, Source};
-        if !self.listing.same_checkout(pass)? {
-            return Ok(false);
-        }
-        let mut disk = Disk::new(self.listing.root(), self.listing.format(), || 0)?;
-        let mut shared = index.shared.clone();
-        for id in self.listing.members().chain(self.keying.exact_inputs()) {
-            let path =
-                str::from_utf8(self.ledger.paths().require(id)?).map_err(io::Error::other)?;
-            if (path.ends_with(".json") || !scan::bytes_alone(path))
-                && !path.split('/').any(|p| p == "node_modules")
-            {
-                shared.insert(id);
-            }
-        }
-        for id in shared {
-            let name = self.ledger.paths().require(id)?;
-            let stat = disk.stat(name)?;
-            let same = match (self.ledger.hash(id), stat) {
-                (Content::Absent, None) => true,
-                (Content::Present(hash), Some(s)) => {
-                    self.ledger.reuses(id, s)
-                        || (disk.hash(name)?.as_deref() == Some(hash) && disk.stat(name)? == stat)
-                }
-                _ => false,
-            };
-            if !same {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// Synchronous convenience for callers without an owner loop.

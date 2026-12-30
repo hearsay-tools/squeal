@@ -81,7 +81,7 @@ impl Journal {
                 let looked = self.unlooked && (revoke || engine.unlisted_stand());
                 let first = looked.then(|| self.incarnation.clone());
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
-                    let cursor = ledger::apply(tx, &pass)?;
+                    let before = tx.total_changes(); let cursor = ledger::apply(tx, &pass)?;
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }
@@ -106,6 +106,7 @@ impl Journal {
                         results::invalidate(tx, &id, None)?;
                         Effect::Worktree
                     };
+                    if revoke{note(format!("REV {} {} {} {}", verified, narrow.as_ref().map_or(-1,|v| v.len() as i64), matches!(&effect,Effect::Worktree),tx.total_changes()-before));}
                     Ok((
                         Commit {
                             cursor: Some(cursor),
@@ -151,16 +152,16 @@ impl Journal {
                 let unfinished = engine.has_unfinished_work();
                 let first = (self.unlooked && !partial).then(|| self.incarnation.clone());
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
-                    let (removed, mut dirty) = inventory.replace_tracked(tx)?;
-                    let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
-                    let (retained, notifications) = results::dormant::adopt_inventory(
+                    let m0=crate::writer::perf(tx)[1]; let (removed, mut dirty) = inventory.replace_tracked(tx)?;
+                    let m1=crate::writer::perf(tx)[1]; let (growth, taken, step) = shared::publish(tx, &id, &delta, Some(applied))?;
+                    let m2=crate::writer::perf(tx)[1]; let (retained, notifications) = results::dormant::adopt_inventory(
                         tx, &id, &inherited, revision, at, tentative, &payable,
                     )?;
                     // A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run
                     // just added, so only the rows that moved can have a new state.
                     // After a growth it did not know, `publish` took keys again.
-                    let known = applied == growth.before;
+                    let m3=crate::writer::perf(tx)[1]; let known = applied == growth.before;
                     let effect = if verified && known && retained.is_empty() {
                         dirty.extend(inherited.keys().cloned());
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
@@ -180,8 +181,8 @@ impl Journal {
                         results::reclassify(tx, &id, &removed)?;
                         Effect::Verified
                     };
-                    let cursor = ledger::replace_exact(tx, &exact)?;
-                    ledger::unlooked::made_with(tx, &id, installs.as_ref())?;
+                    let m4=crate::writer::perf(tx)[1]; let cursor = ledger::replace_exact(tx, &exact)?;
+                    let m5=crate::writer::perf(tx)[1]; ledger::unlooked::made_with(tx, &id, installs.as_ref())?;
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }
@@ -192,7 +193,7 @@ impl Journal {
                         ledger::refined::applied(tx, &cursor)?
                     };
                     ledger::unanswered::note(tx, &cursor, before, unfinished)?;
-                    let sweep = inventory.sweep(tx)?;
+                    let m6=crate::writer::perf(tx)[1]; let sweep = inventory.sweep(tx)?;note(format!("MISSES {} {} {} {} {} {} {}",m1-m0,m2-m1,m3-m2,m4-m3,m5-m4,m6-m5,crate::writer::perf(tx)[1]-m6));
                     Ok((
                         Commit {
                             retained,
@@ -358,3 +359,5 @@ impl Journal {
         })
     }
 }
+
+fn note(msg:String){use std::io::Write as _; let mut f=std::fs::OpenOptions::new().create(true).append(true).open(env!("PROBE_LOG")).unwrap();let _=writeln!(f,"{msg}");}
