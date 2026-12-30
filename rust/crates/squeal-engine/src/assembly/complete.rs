@@ -238,6 +238,7 @@ impl WorktreeEngine {
             self.state = State::Publish;
             self.submit()?;
         } else {
+            self.listing.watch_extras(&self.ledger, &mut self.watch)?;
             self.watch.request_reconcile();
         }
         Ok(())
