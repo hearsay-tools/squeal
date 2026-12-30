@@ -38,6 +38,17 @@ export async function nativeDist(
   for (const name of ["squeal", "ps"])
     emit(`cli/${name}.mjs`, 'import { cli } from "../native.mjs"; cli(process.argv.slice(2));');
   if (harness === "codex") emit("runtime.mjs", 'export { runRuntimeHook } from "./native.mjs";');
+  if (harness === "pi" || harness === "opencode") {
+    // The installer adds the verified shims beside the binary. A package
+    // loaded directly must call the same entry, never a JS worker.
+    const pi = harness === "pi";
+    emit(
+      pi ? "extension.mjs" : "plugin.mjs",
+      `import { shim } from "./native.mjs";
+export default ${pi ? 'async api => (await shim("pi"))(api)' : '{ id: "squeal", async server(input) { return (await shim("opencode")).server(input); } }'};`,
+    );
+    return metafile;
+  }
   for (const event of hooks)
     emit(`${event}.mjs`, `import { hook } from "./native.mjs"; hook("${harness}", "${event}");`);
   return metafile;

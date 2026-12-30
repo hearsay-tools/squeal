@@ -3,6 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { withoutOwnCompileCache } from "../core/env/compile-cache.js";
 import { isNewer } from "./codex/adapter/layout.js";
 import { scheduleRuntimeUpdate } from "./codex/runtime-update/schedule.js";
@@ -147,4 +148,16 @@ export async function runRuntimeHook(name: string, stdin: string, runtime: NodeJ
     stdin,
     withoutOwnCompileCache({ ...runtime, PLUGIN_ROOT: runtime.SQUEAL_ADAPTER_ROOT }),
   );
+}
+
+// A direct Pi / OpenCode package import cannot prompt or block on a download.
+// Normally install.sh registers the installed entry itself, not this alias.
+export async function shim(name: "pi" | "opencode") {
+  const current = exists("current") && readlinkSync(join(home, "current"));
+  const match = current && /^versions\/(\d+\.\d+\.\d+)$/.exec(current);
+  if (!match || !match[1] || exists("pending.json") || !exists("previous.json"))
+    throw Error(`Squeal is not watching tests. Run install.sh --${name} and restart ${name}.`);
+  const dir = env.XDG_DATA_HOME || join(env.HOME || "/", ".local/share");
+  const path = join(dir, "squeal", name, match[1], "entry.mjs");
+  return (await import(pathToFileURL(path).href)).default;
 }
