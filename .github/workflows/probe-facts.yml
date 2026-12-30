@@ -1,0 +1,26 @@
+name: Probe facts 1227
+on: { push: { branches: ["probe/facts-1227"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  facts:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { what: [stable, "1,3,10,30", "60,120,250"] } }
+    env: { WHAT: "${{ matrix.what }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: hearsay-tools/squawk, ref: 217c30f641962f9518f68ae7d1745c7e6bbe35f5, path: project, fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-base, run-id: 52827507134, github-token: "${{ github.token }}" }
+      - run: |
+          grep -m1 'model name' /proc/cpuinfo; R=$RUNNER_TEMP; mkdir "$R/base" "$R/stable"; tar xzf base.tar.gz -C "$R/base"
+          git fetch -q --depth 1 origin tag squeal--v0.1.812; git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C "$R/stable"
+          mv project "$R/a"; if [ "$WHAT" = stable ]; then cp -r "$R/a" "$R/b"; fi
+          corepack enable
+          for p in a b; do if [ -d "$R/$p" ]; then (cd "$R/$p"; corepack pnpm install --frozen-lockfile | tail -2); fi; done
+          STORE="$(cd "$R/a" && corepack pnpm store path)"; export STORE
+          if [ "$WHAT" = stable ]; then python3 -uB test/probe/facts.py stable "$R/stable" "$R/base" "$R/a" "$R/b"; else python3 -uB test/probe/facts.py lists "$R/base" "$R/a" "$WHAT"; fi 2>&1 | cut -c1-2500
