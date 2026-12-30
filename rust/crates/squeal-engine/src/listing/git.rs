@@ -221,6 +221,17 @@ fn invalid() -> io::Error {
 }
 
 impl super::Listing {
+    /// An unnumbered pass must have the same git membership and boundaries as
+    /// the accepted pass. This does not replace the final checkout check.
+    pub(crate) fn same_scope(&self, pass: &super::Pass) -> bool {
+        let (Some(old), Some(new)) = (&self.membership, &pass.membership) else {
+            return false;
+        };
+        self.rules == pass.rules
+            && self.rules.held.is_empty()
+            && (Arc::ptr_eq(old, new) || (old.ids == new.ids && old.status == new.status))
+    }
+
     /// A checkout or index replacement vetoes a subset. An ordinary save
     /// after the pass belongs to the next revision, not this comparison.
     pub(crate) fn same_checkout(&self, pass: &super::Pass) -> io::Result<bool> {
