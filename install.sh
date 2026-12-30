@@ -2268,14 +2268,13 @@ function tree(path,bundle,shim) {
     // against the independently verified release, never from installed bytes.
     check(!old?.hashes || same(old.hashes,hashes),'modified release: '+path);
     check(!old?.modes || same(old.modes,modes),'modified release: '+path);
+    // Our record of the folder has no place for what stood there before.
+    check(!kept(path).length, 'unowned directory: '+path);
     for (const f of parts) {
       const file = join(path,f.path);
       if (listed.has(file)) {
-        const before = snapshot(file), {original,value} = records.get(file);
-        // Our record of the folder has no place for what stood there before.
-        check(!original, `unowned directory: ${path}: squeal update keeps your earlier ${file} for its rollback. `+
-          '`squeal update --rollback` puts it back; then move it elsewhere and retry.');
-        check(same(value,before),'modified installed file: '+file);
+        const before = snapshot(file);
+        check(same(records.get(file).value,before),'modified installed file: '+file);
         replace(file,before,regular(f.data ?? fs.readFileSync(join(dir,f.path)),f.mode));
         records.delete(file);
       } else check(ownedFile(record,f.path),'modified installed file: '+file);
@@ -2302,6 +2301,18 @@ function tree(path,bundle,shim) {
       fs.renameSync(stage,path);
       undo.push(()=>fs.rmSync(path,{recursive:true,force:true}));
     } catch (e) { fs.rmSync(stage,{recursive:true,force:true}); throw e; }
+  });
+}
+// The files here that `squeal update` replaced and keeps for its rollback. Not
+// one that we wrote ourselves, by our own record of this folder: installed
+// here, updated and installed again, all at one version (032-1238).
+function kept(dir) {
+  const ours = records.get(dir);
+  return Array.from(records).filter(([file,{original}])=>{
+    if (!original || !file.startsWith(dir+'/')) return false;
+    const name = file.slice(dir.length+1);
+    return !original.file || ours?.modes?.[name]!==original.mode ||
+      ours.hashes?.[name]!==hash(Buffer.from(original.file,'base64'));
   });
 }
 // Nothing but folders, however deep.
@@ -2925,6 +2936,11 @@ function integrations(v,bundle) {
   if (v.claude || use('claude-code','claude')) hooks('claude-code',version);
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
+  // Each of them stands in the way after that rollback, so name them together.
+  const taken = [['pi',PI_HOME],['opencode',OPENCODE_HOME]].filter(([name])=>use(name,name))
+    .map(([,base])=>join(base,version)).filter(dir=>stat(dir)?.isDirectory() && !hollow(dir) && kept(dir).length);
+  check(!taken.length, `unowned directory: ${taken.join(', ')}: squeal update keeps your earlier files there for its rollback. `+
+    '`squeal update --rollback` puts them back; then move each directory named here elsewhere and retry.');
   if (use('pi','pi')) {
     children(PI_HOME).forEach(stableTree);
     const path = join(PI_HOME,version);
