@@ -69,18 +69,7 @@ impl Read<'_> {
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
         // Merge this batch's possible writer with an already witnessed window.
         // Only a revision actually observed here becomes durable, on acceptance.
-        let write = match self.writing.filter(|(before, _)| *before < rev) {
-            Some((before, through)) => squeal_json::array![
-                edits_slot["write"][0]
-                    .as_i64()
-                    .map_or(before, |old| old.min(before)),
-                through
-                    .unwrap_or(rev)
-                    .min(rev)
-                    .max(edits_slot["write"][1].as_i64().unwrap_or(0))
-            ],
-            None => edits_slot["write"].clone(),
-        };
+        let write = window(&edits_slot, self.writing, rev);
         let Some(first) = first(tx, pin, since, &write)? else {
             return Ok(notes);
         };
@@ -263,6 +252,23 @@ pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) ->
     };
     let at = created(tx, &pin.key().identity().worktree_id, n)?;
     Ok(at.is_none_or(|at| at <= until as f64))
+}
+
+/// The same bounded attribution for the quiet probe and the full projection.
+/// A possible writer alone proves no change and never forces a disk read.
+pub(super) fn window(edits: &Value, writing: Option<(i64, Option<i64>)>, rev: i64) -> Value {
+    match writing.filter(|(before, _)| *before < rev) {
+        Some((before, through)) => squeal_json::array![
+            edits["write"][0]
+                .as_i64()
+                .map_or(before, |old| old.min(before)),
+            through
+                .unwrap_or(rev)
+                .min(rev)
+                .max(edits["write"][1].as_i64().unwrap_or(0))
+        ],
+        None => edits["write"].clone(),
+    }
 }
 
 /// The first own edit after `since`.

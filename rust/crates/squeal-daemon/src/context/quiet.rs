@@ -27,6 +27,7 @@ pub(crate) struct Quiet {
 impl External {
     /// `busy`: the engine has work, of which only it knows
     /// the files.
+    #[cfg(test)]
     pub(crate) fn quiet(
         &self,
         tx: &Transaction<'_>,
@@ -34,6 +35,18 @@ impl External {
         edited: bool,
         busy: bool,
         progress: Option<(&str, i64)>,
+    ) -> Result<std::result::Result<Quiet, Doubt>> {
+        self.quiet_writing(tx, pin, edited, busy, progress, None)
+    }
+
+    pub(crate) fn quiet_writing(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        edited: bool,
+        busy: bool,
+        progress: Option<(&str, i64)>,
+        writing: Option<(i64, Option<i64>)>,
     ) -> Result<std::result::Result<Quiet, Doubt>> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         if pin.key().identity().worktree_id != *id
@@ -71,7 +84,17 @@ impl External {
         let refined = refined.and_then(|n| n.parse::<i64>().ok());
         let refining = !self.live.scanned || refined.is_some_and(|n| revision > n);
         let mut progress_mark = None;
-        if !refining && !self.edits_quiet(tx, pin, revision, busy, progress, &mut progress_mark)? {
+        if !refining
+            && !self.edits_quiet(
+                tx,
+                pin,
+                revision,
+                busy,
+                progress,
+                &mut progress_mark,
+                writing,
+            )?
+        {
             return Ok(Err("the edits of this session"));
         }
         let uncovered = if edited && !refining {
@@ -89,6 +112,7 @@ impl External {
     }
 
     /// `edits::Read::notes`: what became of the consumer's own edits.
+    #[allow(clippy::too_many_arguments)]
     fn edits_quiet(
         &self,
         tx: &Transaction<'_>,
@@ -97,13 +121,15 @@ impl External {
         busy: bool,
         progress: Option<(&str, i64)>,
         mark: &mut Option<Patch>,
+        writing: Option<(i64, Option<i64>)>,
     ) -> Result<bool> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         let edits = slot(tx, pin, Slot::Edits)?;
         let Some(since) = edits["since"].as_i64().filter(|n| *n < rev) else {
             return Ok(true);
         };
-        let Some(first) = edits::first(tx, pin, since, &edits["write"])? else {
+        let write = edits::window(&edits, writing, rev);
+        let Some(first) = edits::first(tx, pin, since, &write)? else {
             return Ok(true);
         };
         // The last full hook proved this edit's deadline and resolution
@@ -157,9 +183,10 @@ impl External {
             let Some(key) = name.as_str().and_then(|name| keys.get(name)) else {
                 continue;
             };
-            let Some(last) = entry[1].as_i64().filter(|n| {
-                *n >= first && edits["write"][1].as_i64().is_none_or(|last| *n <= last)
-            }) else {
+            let Some(last) = entry[1]
+                .as_i64()
+                .filter(|n| *n >= first && write[1].as_i64().is_none_or(|last| *n <= last))
+            else {
                 continue;
             };
             let Some(from) = entry[0].as_i64() else {

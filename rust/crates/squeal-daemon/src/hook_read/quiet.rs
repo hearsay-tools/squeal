@@ -61,9 +61,6 @@ impl Request<'_> {
         handed: Option<&Generation>,
     ) -> io::Result<Asked> {
         self.check_time()?;
-        if self.writing.is_some_and(|(_, through)| through.is_none()) {
-            return Ok(Asked::Doubt("a possible writer in this batch"));
-        }
         let external = External::acquire(
             scratch,
             env,
@@ -82,15 +79,6 @@ impl Request<'_> {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
                 return Ok(Err("a registration that is owed"));
             }
-            if let Some((_, Some(through))) = self.writing {
-                let edits = pin.read(tx, crate::consumers::Slot::Edits)?;
-                if let Some(edits) = edits.stored()
-                    && through > edits["since"].as_i64().unwrap_or_default()
-                    && through > edits["write"][1].as_i64().unwrap_or_default()
-                {
-                    return Ok(Err("a witnessed writer in an earlier batch"));
-                }
-            }
             let mut unknown = false;
             let marks = match test_news::owed(tx, pin, self.at, &roots)? {
                 test_news::Owed::Nothing => None,
@@ -105,10 +93,11 @@ impl Request<'_> {
                 }
                 test_news::Owed::Other(doubt) => return Ok(Err(doubt)),
             };
-            let mut quiet = match external.quiet(tx, pin, edited, busy, progress)? {
-                Ok(quiet) => quiet,
-                Err(doubt) => return Ok(Err(doubt)),
-            };
+            let mut quiet =
+                match external.quiet_writing(tx, pin, edited, busy, progress, self.writing)? {
+                    Ok(quiet) => quiet,
+                    Err(doubt) => return Ok(Err(doubt)),
+                };
             let mut bundle = Bundle::new(pin);
             bundle.patches.extend(quiet.progress.take());
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
