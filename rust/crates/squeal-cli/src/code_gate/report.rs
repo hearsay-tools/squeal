@@ -26,7 +26,7 @@ fn reason(s: &str) -> &str {
         _ => s,
     }
 }
-fn plural(n: usize, what: &str) -> String {
+pub(super) fn plural(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 fn header(v: &Value) -> String {
@@ -256,4 +256,42 @@ pub fn format(v: &Value, args: &[String], io: &Io<'_>) -> String {
         .join(" ");
     lines.push(format!("JSON report: {cli} code {args} --json"));
     lines.join("\n")
+}
+
+pub(super) fn closure_line(gap: &Value) {
+    let files = list(&gap["files"]);
+    let selected = files
+        .iter()
+        .filter(|f| f["selected"].as_bool() == Some(true))
+        .map(|f| text(&f["path"]))
+        .collect::<Vec<_>>();
+    let n = selected.len();
+    let verb = if n == 1 { "is" } else { "are" };
+    let mut names = String::new();
+    if n > 0 {
+        names = format!(": {}", selected[..n.min(3)].join(", "));
+    }
+    if n > 3 {
+        names.push_str(&format!(" and {} more", n - 3));
+    }
+    let mut line = format!(
+        "squeal code: node-test project {}: {n} of {} with an incomplete static closure {verb} in this check{names}.",
+        squeal_json::to_string(&gap["project"]),
+        plural(files.len(), "test file")
+    );
+    let others = files.len() - n;
+    if others != 0 {
+        let (who, how) = if others == 1 {
+            ("one does".into(), "it loads")
+        } else {
+            (format!("{others} do"), "they load")
+        };
+        line.push_str(&format!(" The gate selects test files by their static imports, so the other {who} not run for a changed path {how} only through a computed import() or require()."));
+    }
+    let what = if files.len() == 1 {
+        "it".into()
+    } else {
+        format!("all {}", files.len())
+    };
+    eprintln!("{line} The --json report lists {what} in incompleteClosures.");
 }

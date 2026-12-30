@@ -11,7 +11,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -93,14 +93,21 @@ const SIGNALS: [(i32, &str); 3] = [
 // One exec per CLI process. Handlers only set bits. The child owner spawns
 // the second ssh and alone decides whether the first can still be signalled.
 static OWNER: Mutex<()> = Mutex::new(());
+pub(crate) static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+pub(crate) static FORCE: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicU32 = AtomicU32::new(0);
 extern "C" fn received(signal: i32) {
-    PENDING.fetch_or(1 << signal, Ordering::Relaxed);
+    if PENDING.fetch_or(1 << signal, Ordering::Relaxed) != 0 {
+        FORCE.store(true, Ordering::Release);
+    }
+    INTERRUPTED.store(true, Ordering::Release);
 }
 struct Handlers(Vec<(i32, libc::sigaction)>);
 impl Handlers {
     #[allow(unsafe_code)]
     fn install() -> io::Result<Self> {
+        FORCE.store(false, Ordering::Relaxed);
+        INTERRUPTED.store(false, Ordering::Relaxed);
         PENDING.store(0, Ordering::Relaxed);
         let mut saved = Self(vec![]);
         // SAFETY: zero initializes plain C records, sigemptyset initializes the
@@ -235,6 +242,15 @@ impl Signals {
     }
 
     pub(crate) fn pending(&self) -> Option<(u8, &'static str)> {
+        Self::signal()
+    }
+
+    pub(crate) fn finish(self) -> Option<(u8, &'static str)> {
+        drop(self._handlers);
+        Self::signal()
+    }
+
+    fn signal() -> Option<(u8, &'static str)> {
         let bits = PENDING.load(Ordering::Relaxed);
         SIGNALS
             .into_iter()

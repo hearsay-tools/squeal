@@ -156,34 +156,63 @@ impl Collection {
             plans.push((r, work));
         }
         out.estimates = estimates.finish();
+        // Selection is final. Tell the caller before any prepare command writes.
+        if plans.iter().all(|(_, work)| work.is_empty()) && !out.closures.is_empty() {
+            for (runner, name) in [("vitest", "Vitest"), ("node-test", "node:test")] {
+                if plans.iter().any(|(r, _)| r.name == runner) {
+                    eprintln!("squeal code: {name}: no test file to run");
+                }
+            }
+            let excluded = super::inventory::matcher(&inv.policy["coverageExclude"])?;
+            for f in &inv.counted {
+                if !excluded.matches(&f.path) {
+                    let functions = super::report::plural(f.changed.len(), "changed function");
+                    eprintln!(
+                        "squeal code: no test Squeal runs loads {}: no Vitest or node:test project lists it, and no listed test file imports it. Its {functions} will read incomplete (no-loader). To measure it, give it to a runner (a nodeTest entry, with prepare when it needs a build); to skip its coverage, name it in coverage.exclude at the base.",
+                        f.path
+                    );
+                }
+            }
+        }
+        for gap in &out.closures {
+            super::report::closure_line(gap);
+        }
+        let retry = |ev: &Evidence| a.rerun && ev.from == Some("store") && ev.end == "fail";
         for (mut r, work) in plans {
+            let count = work
+                .iter()
+                .filter(|(_, left, _, _, prior)| !left && prior.as_ref().is_none_or(retry))
+                .count();
+            let gate = Some((&inv.loaded.policy, count));
             for (file, left, group, loads, mut prior) in work {
+                if super::cancel::interrupted() {
+                    return Err("interrupted".into());
+                }
                 let mut rerun = None;
                 let mut ms = 0;
-                let retry = a.rerun
-                    && prior
-                        .as_ref()
-                        .is_some_and(|ev| ev.from == Some("store") && ev.end == "fail");
+                let retry = prior.as_ref().is_some_and(retry);
                 let ev = if left {
                     prior.unwrap_or_else(|| Evidence::unknown("left-out"))
                 } else if !retry && let Some(ev) = prior.take() {
                     ev
                 } else {
-                    let answer =
-                        if r.prepare(&file.project, Some(&inv.loaded.policy), &mut out.prepares) {
-                            let started = Instant::now();
-                            let answer = r.run(&file, true);
-                            ms = started.elapsed().as_millis() as i64;
-                            out.logs.retain(root, r.name, &file.path, &answer);
-                            answer
-                        } else {
-                            if let Some(last) = out.prepares.last_mut() {
-                                let mut paths = strings(&last["notRun"]);
-                                paths.push(file.path.clone());
-                                set(last, "notRun", paths)
-                            }
-                            Evidence::unknown("not-prepared")
-                        };
+                    let answer = if r.prepare(&file.project, gate, &mut out.prepares) {
+                        let started = Instant::now();
+                        let answer = r.run(&file, true);
+                        if super::cancel::interrupted() {
+                            return Err("interrupted".into());
+                        }
+                        ms = started.elapsed().as_millis() as i64;
+                        out.logs.retain(root, r.name, &file.path, &answer);
+                        answer
+                    } else {
+                        if let Some(last) = out.prepares.last_mut() {
+                            let mut paths = strings(&last["notRun"]);
+                            paths.push(file.path.clone());
+                            set(last, "notRun", paths)
+                        }
+                        Evidence::unknown("not-prepared")
+                    };
                     if let Some(previous) = prior {
                         rerun = Some(match answer.end {
                             "pass" => "passed",
@@ -212,6 +241,7 @@ impl Collection {
                 }
                 out.files.push(row);
             }
+            out.timed_out |= r.prepare_budget;
             r.close();
         }
         out.scope = scope.report();

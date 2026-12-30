@@ -39,37 +39,49 @@ fn computed_require_warns_on_stderr_without_a_selected_test() {
     );
 }
 
-fn ending(signal: Option<Signal>, json: bool, test: bool) {
+fn ending(signal: Option<Signal>, json: bool, stage: &str) {
     let r = Repo::new();
-    let path = |name: &str| r.root().parent().unwrap().join(name);
+    let path = |name: &str| r.root().parent().unwrap().join("home").join(name);
     let beat = |name: &str| fs::metadata(path(name)).map_or(0, |f| f.len());
     let beats = || [beat("leader"), beat("child")];
     r.put(
         "writer.cjs",
         r#"
 const file = process.argv[2] === 'child' ? 'child' : 'leader';
-process.on('SIGTERM', () => {});
+process.on('SIGTERM', () => require('fs').appendFileSync(process.env.HOME+'/term', 'x'));
 if (file === 'leader') require('child_process').spawn(process.execPath,['writer.cjs','child']);
-setInterval(() => require('fs').appendFileSync('../'+file, 'x'), 15);
+setInterval(() => require('fs').appendFileSync(process.env.HOME+'/'+file, 'x'), 15);
 setTimeout(() => process.exit(1), 7000);
 "#,
     );
-    if !test {
-        let seconds = if signal.is_some() { 30 } else { 2 };
+    if stage != "test" {
+        let seconds = if signal.is_some() || stage == "budget" {
+            30
+        } else {
+            2
+        };
         r.put("squeal.config.json", &format!(r#"{{"nodeTest":[{{"name":"node","include":["*.test.cjs"],"prepare":{{"command":["node","writer.cjs"],"timeoutSeconds":{seconds}}}}}]}}"#));
     }
     r.put("a.test.cjs", "require('node:test')('a',()=>1)");
     r.commit();
     r.put(
         "a.test.cjs",
-        if test {
+        if stage == "test" {
             "require('./writer.cjs');require('node:test')('a',()=>2)"
         } else {
             "require('node:test')('a',()=>2)"
         },
     );
     let mut cmd = r.command(env!("CARGO_BIN_EXE_squeal"));
-    cmd.args(["code", "--base", "HEAD"]);
+    if stage == "proof" {
+        r.commit();
+        cmd.args(["proof", "a.test.cjs", "--base", "HEAD^", "--case", "source"]);
+    } else {
+        cmd.args(["code", "--base", "HEAD"]);
+    }
+    if stage == "budget" {
+        cmd.args(["--timeout", "2"]);
+    }
     if json {
         cmd.arg("--json");
     }
@@ -86,23 +98,40 @@ setTimeout(() => process.exit(1), 7000);
         thread::sleep(Duration::from_millis(10));
     }
     let before = beats();
-    if let Some(sig) = signal {
-        let _ = kill_process(Pid::from_child(&cli), sig);
+    let mut sent = Instant::now();
+    if let Some(sig) = signal
+        && cli.try_wait().unwrap().is_none()
+    {
+        kill_process(Pid::from_child(&cli), sig).unwrap();
+        if stage == "twice" {
+            while beat("term") == 0 && sent.elapsed() < Duration::from_secs(1) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert!(cli.try_wait().unwrap().is_none());
+            sent = Instant::now();
+            kill_process(Pid::from_child(&cli), sig).unwrap();
+        }
     }
     let status = cli.wait().unwrap();
+    let elapsed = sent.elapsed();
     let at_exit = beats();
     thread::sleep(Duration::from_millis(150));
     let err = fs::read_to_string(path("err")).unwrap();
     let out = fs::read_to_string(path("out")).unwrap();
     assert!(!before.contains(&0), "not running: {before:?}: {err} {out}");
     assert_eq!(at_exit, beats(), "writing after exit: {status:?} {err}");
-    if !test {
+    if stage == "prepare" {
         assert!(
             err.contains("squeal code: node:test entry \"node\": prepare: node writer.cjs\n"),
             "{err}"
         );
     }
     if let Some(sig) = signal {
+        assert!(elapsed < Duration::from_secs(5), "{err}");
+        if stage == "twice" {
+            eprintln!("second INT to exit: {elapsed:?}");
+            assert!(elapsed < Duration::from_millis(500));
+        }
         assert!(out.is_empty(), "{out}");
         if json {
             assert_eq!(status.code(), Some(3));
@@ -116,23 +145,46 @@ setTimeout(() => process.exit(1), 7000);
             squeal_json::parse(&out).unwrap()["runs"][0]["prepare"][0]["outcome"],
             "timed-out"
         );
-        assert!(err.contains("prepare did not finish within its timeoutSeconds, 2: its 1 selected test file does not run"), "{err}");
+        let budget = stage == "budget";
+        assert_eq!(
+            squeal_json::parse(&out).unwrap()["budget"]["timedOut"].as_bool(),
+            Some(budget)
+        );
+        if budget {
+            assert!(
+                err.contains("prepare did not finish within the budget"),
+                "{err}"
+            );
+        } else {
+            assert!(err.contains("prepare did not finish within its timeoutSeconds, 2: its 1 selected test file does not run"), "{err}");
+        }
     }
 }
 
 #[test]
 fn signal_during_prepare() {
     for signal in [Signal::INT, Signal::TERM, Signal::HUP] {
-        ending(Some(signal), signal == Signal::TERM, false);
+        ending(Some(signal), signal == Signal::TERM, "prepare");
     }
 }
 
 #[test]
 fn prepare_deadline() {
-    ending(None, true, false);
+    ending(None, true, "prepare");
+    ending(None, true, "budget");
+}
+
+#[test]
+fn signal_twice() {
+    ending(Some(Signal::INT), false, "twice");
+}
+
+#[test]
+fn signal_during_proof_prepare() {
+    ending(Some(Signal::TERM), false, "proof");
 }
 
 #[test]
 fn signal_during_test() {
-    ending(Some(Signal::INT), false, true);
+    ending(Some(Signal::INT), false, "test");
 }

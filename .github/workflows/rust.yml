@@ -31,6 +31,8 @@ jobs:
       CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -56,5 +58,63 @@ jobs:
         run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo test --locked -p squeal-cli --test cli code_gate::cancel:: -- --nocapture
+          git restore --source=396a40cc5a --worktree -- crates/squeal-cli/src crates/squeal-ci/src || exit 1
+          cargo test --locked -p squeal-cli --test cli ci::endpoint:: code_gate::cancel:: -- --nocapture
           echo "RED_RC=$?"
+          cp target/debug/squeal "$TMPDIR/base-squeal" || exit 1
+          git restore --source=HEAD --worktree -- crates/squeal-cli/src crates/squeal-ci/src || exit 1
+          git diff --exit-code --stat || exit 1
+          cargo fmt --check
+          echo "FMT_RC=$?"
+          cargo test --locked -p squeal-cli --test cli code_gate:: proof:: ci:: -- --nocapture
+          rc=$?; echo "SCOPED_RC=$rc"
+          if [ "$rc" = 0 ]; then
+            PATH="$(dirname "$FLOOR_NODE"):$PATH" node --version
+            PATH="$(dirname "$FLOOR_NODE"):$PATH" cargo test --locked -p squeal-cli --test cli code_gate::cancel:: ci::endpoint:: -- --nocapture
+            echo "FLOOR_RC=$?"
+            for i in $(seq 1 30); do
+              cargo test --locked -q -p squeal-cli --test cli code_gate::cancel::signal_ -- --nocapture
+              rc=$?; echo "ITER $i RC=$rc"; if [ "$rc" != 0 ]; then break; fi
+            done
+          fi
+          cargo test --locked -p squeal-ci --test ci ci::record:: ci::contracts::
+          echo "CI_RC=$?"
+          cargo test --locked -p squeal-cli --lib exec_ssh::
+          echo "SSH_RC=$?"
+          cargo check --locked --features squeal-daemon/dev-harness --all-targets
+          echo "CHECK_RC=$?"
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          echo "CLIPPY_RC=$?"
+          python3 - <<'PY'
+          import os, pathlib, tempfile, subprocess, json, statistics, time
+          base=pathlib.Path(os.environ['TMPDIR'])/'base-squeal'; fix=pathlib.Path('target/debug/squeal').resolve()
+          dist=pathlib.Path('../plugins/claude-code/dist').resolve()
+          def median(a): return round(statistics.median(a),1)
+          def compare(label,args,config):
+            with tempfile.TemporaryDirectory() as d:
+              home=pathlib.Path(d); root=home/'repo';root.mkdir()
+              env=dict(PATH=os.environ['PATH'],HOME=d,TMPDIR=d,SQUEAL_CI_DIST=str(dist),SQUEAL_RUNNER_HOST=str(dist/'cli/squeal.mjs'),GIT_NO_REPLACE_OBJECTS='1')
+              def git(*args): subprocess.run(['git',*args],cwd=root,env=env,check=True)
+              def save(): git('add','.');git('-c','user.name=x','-c','user.email=a@b','commit','-qm','base')
+              git('init','-q');(root/'squeal.config.json').write_text(json.dumps({'nodeTest':[config]}))
+              (root/'x.cjs').write_text('module.exports=()=>1')
+              (root/'a.test.cjs').write_text("require('node:test')('one',()=>require('node:assert').equal(require('./x.cjs')(),1))")
+              save()
+              (root/'x.cjs').write_text('module.exports=()=>2')
+              (root/'a.test.cjs').write_text("require('node:test')('two',()=>require('node:assert').equal(require('./x.cjs')(),2))")
+              save(); samples={base:[],fix:[]}
+              for i in range(11):
+                for exe in ([base,fix] if i%2==0 else [fix,base]):
+                  before=time.perf_counter();p=subprocess.run([exe,*args],cwd=root,env=env,capture_output=True,timeout=25)
+                  ms=(time.perf_counter()-before)*1000
+                  if p.returncode!=0 or b'no endpoint hashes' in p.stderr or b'no part written' in p.stderr: print('INVALID',label,exe.name,p.returncode,p.stdout[-300:],p.stderr[-450:]);return
+                  if i: samples[exe].append(round(ms,2))
+                  if i==0:print('FIRST',label,exe.name,p.stderr[:350],p.stdout[-90:])
+              b,f=samples[base],samples[fix];print('NORMAL',label,'base',median(b),'fix',median(f),'median paired delta',median([y-x for x,y in zip(b,f)]),b,f)
+          node={'name':'node','include':['*.test.cjs']};prep=dict(node,prepare={'command':['node','-e','process.exit(0)']})
+          compare('gate',['code','--base','HEAD^','--json'],node)
+          compare('prepare',['code','--base','HEAD^','--json'],prep)
+          compare('proof',['proof','a.test.cjs','--base','HEAD^','--case','source','--json'],prep)
+          compare('ci',['ci','record','--out','../parts','--','node','--test','a.test.cjs'],node)
+          PY
+          echo "TIMINGS_RC=$?"
