@@ -285,6 +285,7 @@ impl Came {
                 self.folders.add(&path);
             } else {
                 self.all |= !bytes_alone(&path);
+                eprintln!("CAME found {path} all {}", self.all);
                 self.arrives(&path, &names);
             }
         }

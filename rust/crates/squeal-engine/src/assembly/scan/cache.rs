@@ -411,8 +411,10 @@ impl Part {
         now: Moment,
     ) -> bool {
         let (newer, since) = (self.newer(changes), self.age.time() - STEP_NS);
+        eprintln!("CAME all {changes:?} newer {newer:?}");
         let ended = Came::of(root, &newer, since, explained)
             .and_then(|mut came| came.ends(self.closures.values(), &self.environments));
+        eprintln!("CAME ended {:?}", ended.as_ref().map(|e| e.iter().map(|f| f.path.to_string()).collect::<Vec<_>>()));
         let Some(ended) = ended else {
             return false;
         };
