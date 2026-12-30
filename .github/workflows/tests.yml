@@ -1,0 +1,49 @@
+name: Probe plain names
+on:
+  push:
+    branches: ["probe/tests-1220-d"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { node: ["dev", "22.19.0"], part: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.node != 'dev'
+        uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}" }
+      - run: node --version; pnpm exec vitest run test/keys test/runners/observe --shard=${{ matrix.part }}/3
+      - if: always() && matrix.part == 1 && matrix.node == 'dev'
+        run: pnpm run lint; pnpm run typecheck
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { code: [head, base] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.code == 'base'
+        run: git checkout 313493881fd8a5afa977cfa632f302a4782bc5b2 -- src/runners/observe/inputs.ts
+      - run: pnpm run build && git status --short && git diff --binary -- plugins > "$RUNNER_TEMP/dist.patch"
+      - uses: actions/upload-artifact@v4
+        with: { name: "dist-${{ matrix.code }}", path: "${{ runner.temp }}/dist.patch" }
+      - if: matrix.code == 'base'
+        run: pnpm exec vitest run test/runners/observe/temporary.test.ts || true
+      - run: cd rust && rustup toolchain install && cargo test --locked --no-run -p squeal-engine --test assembly
+      - name: Machine
+        timeout-minutes: 12
+        run: cd rust && SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 random_there missed_there later_names own_names
