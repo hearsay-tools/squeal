@@ -370,3 +370,42 @@ fn a_restart_asks_for_every_walk() {
     assert_eq!((walks, seen(&t)), fresh(&t));
     e.shutdown().unwrap();
 }
+
+/// 032-1183: cost is zero keys taken for new bytes outside every walk.
+/// A new name in a listed directory, or new bytes of a matched module,
+/// reaches three of six files, above the quarter that allows a subset.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn unrelated_bytes_keep_glob_readers_but_names_and_matches_do_not() {
+    let t = project("glob-withdrawal");
+    t.write("other.mts", "export default 1;");
+    t.write("src/shadow.js", "export default 1;");
+    t.write(
+        "src/via.mjs",
+        "import './shadow';export {found} from './index.mjs';",
+    );
+    let repo = t.0.join("repo");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "one"]);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let mut walks = Walks::new();
+    settle(&mut e, &mut walks);
+    let mut after = |path, text| {
+        t.write(path, text);
+        assert!(!e.confirm_inputs(1000).unwrap());
+        let count = e.pending_withdrawal().map(|files| files.len());
+        settle(&mut e, &mut walks);
+        count
+    };
+    assert_eq!(after("other.mts", "export default 2;"), Some(0));
+    let before = seen(&t);
+    assert_eq!(after("src/parts/one.mjs", "export default 7;"), None);
+    let changed = seen(&t);
+    assert_ne!(before, changed);
+    assert_eq!(after("src/parts/three.mjs", "export default 3;"), None);
+    assert_ne!(changed, seen(&t));
+    // A higher-priority resolution of the same extensionless import.
+    assert_eq!(after("src/shadow.mjs", "export default 4;"), None);
+    assert_eq!(after("tsconfig.json", "{}"), None);
+    e.shutdown().unwrap();
+}

@@ -100,7 +100,7 @@ pub struct FileKey {
     pub imports: Option<Arc<[Arc<Imports>]>>,
     pub pack: Pack,
     pub view: Option<String>,
-    pub(crate) globs: bool,
+    pub(crate) unproven_globs: bool,
     /// It says what kind of entry the worktree's `.git` is. No path id stands
     /// for that one.
     pub(crate) git: bool,
@@ -506,7 +506,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         }),
         pack: Default::default(),
         view: None,
-        globs: false,
+        unproven_globs: false,
         git: false,
         unmade: vec![],
         declared: vec![],
