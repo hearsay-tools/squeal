@@ -443,13 +443,18 @@ impl Outcomes {
                         !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
                     });
                     stable.extend(&now.loaded);
-                    if s.remote.is_none() && !s.outside && flight.words.runner == "vitest" {
+                    if s.remote.is_none()
+                        && !s.outside
+                        && !outside
+                        && flight.words.runner == "vitest"
+                    {
                         reply.reloaded(&mut s, ledger, &moved);
                         stable.extend(&s.reloaded);
                     }
                     // If the module changes every run, tell the user what
                     // actually ran at the repeat limit. Never key it.
                     let moving = !same
+                        && !flight.words.starved
                         && !s.reloaded.is_empty()
                         && flight.rests.contains_key(&s.file)
                         && s.grown(now)
