@@ -69,7 +69,7 @@ jobs:
           exit $result
 
   build:
-    if: inputs.what == 'hunt'
+    if: inputs.what == 'hunt' || inputs.what == 'cost'
     strategy: {fail-fast: false, matrix: {label: '${{ fromJSON(inputs.labels) }}'}}
     name: build ${{ matrix.label }}
     runs-on: ubuntu-24.04
@@ -95,13 +95,14 @@ jobs:
           printf '\nmod hunt1199;\n' >> rust/crates/squeal-daemon/tests/journal/mod.rs
           case ${{ matrix.label }} in base|head) ;; *) python3 -I "$RUNNER_TEMP/mutate.py" ${{ matrix.label }}; git diff rust/crates/squeal-engine ;; esac
           cd rust
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run --message-format=json > "$RUNNER_TEMP/m.json"
+          cargo test --locked -p squeal-daemon --features dev-harness ${{ inputs.what == 'cost' && '--release' || '' }} --test store_and_engine --no-run --message-format=json > "$RUNNER_TEMP/m.json"
           bin=$(python3 -I -c "import json,sys;print([j['executable'] for j in map(json.loads,open(sys.argv[1])) if j.get('executable') and j['target']['name']=='store_and_engine'][-1])" "$RUNNER_TEMP/m.json")
           mkdir "$RUNNER_TEMP/out"; cp "$bin" "$RUNNER_TEMP/out/hunt"; sha256sum "$RUNNER_TEMP/out/hunt"
       - uses: actions/upload-artifact@v4
         with: {name: 'hunt-${{ matrix.label }}', path: '${{ runner.temp }}/out', retention-days: 2}
   hunt:
     needs: build
+    if: inputs.what == 'hunt'
     strategy: {fail-fast: false, matrix: {run: '${{ fromJSON(inputs.runs) }}'}}
     name: hunt ${{ matrix.run }}
     runs-on: ubuntu-24.04
@@ -131,3 +132,30 @@ jobs:
           bin=$RUNNER_TEMP/bins/hunt-$label/hunt; chmod +x "$bin"; sha256sum "$bin"
           cd rust/crates/squeal-daemon
           "$bin" journal::hunt1199::random_moves --exact --ignored --nocapture 2>&1 | grep -v '^$' | cut -c1-1500; exit ${PIPESTATUS[0]}
+
+  cost:
+    needs: build
+    if: inputs.what == 'cost'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 3481f46177a068903ba752a867a805f52559aa91}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins'}
+      - shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE TMPDIR=$RUNNER_TEMP
+          chmod +x "$RUNNER_TEMP"/bins/*/hunt; cd rust/crates/squeal-daemon; result=0
+          for label in base head head base base head; do
+            echo "== $label"
+            "$RUNNER_TEMP/bins/hunt-$label/hunt" journal::hunt1199::cost_of_ten_new_files --exact --ignored --nocapture 2>&1 | grep -E "COST|panicked|assert|test result" || result=1
+          done
+          exit $result

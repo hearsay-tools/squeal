@@ -898,3 +898,93 @@ fn random_moves() {
     }
     assert!(clean);
 }
+
+/// Ten new files in a folder that one of 40 test files lists.
+#[test]
+#[ignore = "a measurement on Linux"]
+fn cost_of_ten_new_files() {
+    let repo = Repo::init(|root| {
+        let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+        let put = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        put(
+            "squeal.config.json",
+            &format!(
+                r#"{{"nodeTest":[{{"name":"app","node":"{node}","include":["*.test.mjs"]}}],
+                "baseline":{{"onStart":"lookup-then-run-missing"}},"coverage":{{"enabled":false}}}}"#
+            ),
+        );
+        put(".gitignore", "node_modules/\n.build/\n");
+        fs::create_dir(root.join("node_modules")).unwrap();
+        fs::create_dir_all(root.join(L)).unwrap();
+        for i in 0..39 {
+            put(&format!("t{i}.test.mjs"), PASS);
+        }
+        put(
+            "list.test.mjs",
+            "import test from 'node:test';import fs from 'node:fs';test('t',()=>{fs.readdirSync('.build/listed')});",
+        );
+    });
+    let mut j = repo.start("own");
+    let start = Instant::now();
+    let current = |j: &mut Journal, saves: &mut Vec<Option<usize>>| {
+        let until = Instant::now() + Duration::from_secs(60);
+        loop {
+            assert!(Instant::now() < until);
+            if j.engine().pending().is_none() {
+                j.sync_shared().unwrap();
+                let now = start.elapsed().as_millis() as u64 + 1 + 400_000 * saves.len() as u64;
+                j.engine_mut().step(now, epoch()).unwrap();
+                if matches!(j.engine().pending(), Some((_, Write::Revision(_))))
+                    && j.engine().pending_pass_changed()
+                {
+                    saves.push(j.engine().pending_withdrawal().map(|f| f.len()));
+                }
+            }
+            if j.engine().pending().is_some() {
+                j.poll(epoch()).unwrap();
+            }
+            let files = j.engine().status().files;
+            if j.engine().control().ready && files.len() == 40 && files.iter().all(|f| f.current) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let mut saves = vec![];
+    current(&mut j, &mut saves);
+    thread::sleep(Duration::from_secs(1));
+    let read = || {
+        let io = fs::read_to_string("/proc/self/io").unwrap();
+        let wchar: u64 = io.lines().find_map(|l| l.strip_prefix("wchar: ")).unwrap().parse().unwrap();
+        let stat = fs::read_to_string("/proc/self/stat").unwrap();
+        let f: Vec<i64> = stat.rsplit(") ").next().unwrap().split(' ').filter_map(|v| v.parse().ok()).collect();
+        let all = fs::read_to_string("/proc/stat").unwrap();
+        let steal: u64 = all.lines().next().unwrap().split_whitespace().nth(8).unwrap().parse().unwrap();
+        // Of `stat` after the state letter: utime stime cutime cstime.
+        (repo.writer.stats().committed_changes, wchar, (f[10] + f[11]) as u64 * 10, (f[12] + f[13]) as u64 * 10, steal * 10)
+    };
+    let (before, began) = (read(), Instant::now());
+    saves.clear();
+    for i in 0..10 {
+        fs::write(repo.root.join(L).join(format!("n{i}")), "1").unwrap();
+        j.engine_mut().reconcile();
+        // Not taken for current before the look.
+        while j.engine().pending().is_none() {
+            let now = start.elapsed().as_millis() as u64 + 1 + 400_000 * saves.len() as u64;
+            j.engine_mut().step(now, epoch()).unwrap();
+        }
+        saves.push(j.engine().pending_withdrawal().map(|f| f.len()));
+        current(&mut j, &mut saves);
+    }
+    let after = read();
+    eprintln!(
+        "COST rows {} logical bytes {} cpu ms {} children ms {} steal ms {} wall ms {} withdrawn {saves:?}",
+        after.0 - before.0,
+        after.1 - before.1,
+        after.2 - before.2,
+        after.3 - before.3,
+        after.4 - before.4,
+        began.elapsed().as_millis()
+    );
+    j.retire().unwrap();
+}
