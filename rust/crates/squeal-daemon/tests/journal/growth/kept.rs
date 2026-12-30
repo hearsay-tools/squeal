@@ -240,6 +240,24 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
     w.own.current();
     let last = w.own.j.engine().status().revision;
     assert_eq!(rows(last), ["x.test.mjs"]);
+    // A file that waits is settled at the revision of its row, so that is new.
+    w.own.j.engine_mut().hold_until(Some(u64::MAX));
+    for (name, text) in [("m0.cjs", "module.exports = 3;"), ("other.mjs", "1;")] {
+        w.write(name, text);
+        w.withdrawn();
+        drive(&mut w.own.j, |j| j.engine().control().ready);
+        assert_eq!(
+            rows(w.own.j.engine().status().revision),
+            ["x.test.mjs"],
+            "{name}"
+        );
+    }
+    let queued = "SELECT count(*) FROM test_file_keys WHERE pending='queued'";
+    let queued: i64 = repo.read(|tx| tx.query_row(queued, [], |r| r.get(0)));
+    assert_eq!(queued, 1);
+    w.own.j.engine_mut().hold_until(None);
+    w.own.current();
+    let last = w.own.j.engine().status().revision;
     // Each file still stands for the last revision.
     let id = w.own.id();
     let stand: Vec<i64> = repo.read(|tx| {
