@@ -208,6 +208,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
 
 mod guards;
 mod partial;
+mod segments;
 
 /// `.git` can change while keys are made. A key and the comparison after the
 /// run must then speak of the same moment (032-559).
