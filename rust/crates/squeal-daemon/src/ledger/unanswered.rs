@@ -7,7 +7,7 @@
 //! every test has run. The stable marks each file at each edit instead.
 use super::{Cursor, get, key, put, refined};
 use rusqlite::{Result, Transaction};
-use squeal_engine::assembly::Unanswered;
+use squeal_engine::{assembly::Unanswered, paths::validate};
 use squeal_json::parse;
 
 /// An older edit keeps its run, but behind the others that waited.
@@ -42,7 +42,8 @@ pub(crate) fn settled(tx: &Transaction<'_>, id: &str) -> Result<()> {
 /// The newest revisions, the oldest first. Those that were seen through matter
 /// only where files were left waiting (`owes`).
 ///
-/// A name that is no UTF-8 is not among them: no module or test has one.
+/// A name that is no UTF-8 is not among them: no module or test has one. Nor is
+/// one from outside the worktree, which 0.1.812 recorded (032-1253).
 pub(crate) fn load(tx: &Transaction<'_>, id: &str, owes: bool) -> Result<Vec<Unanswered>> {
     let refined = refined::read(get(tx, &format!("refined.{id}"))?.as_deref());
     let since = get(tx, &key(id, SINCE))?.and_then(|n| n.parse().ok());
@@ -66,6 +67,7 @@ pub(crate) fn load(tx: &Transaction<'_>, id: &str, owes: bool) -> Result<Vec<Una
         let changes = parse(text).ok();
         let changes = changes.iter().filter_map(|c| c.as_array()).flatten();
         let paths = changes.filter_map(|c| Some(c["path"].as_str()?.as_bytes().to_vec()));
+        let paths = paths.filter(|name| validate(name).is_ok());
         out.push(Unanswered {
             revision,
             all,
