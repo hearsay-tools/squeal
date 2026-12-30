@@ -173,7 +173,16 @@ growth that this worktree had not yet applied makes its save look at every file
 (`journal/batch.rs`, `known`). `tests/journal/growth.rs` compares both ways after
 each save of two worktrees in random order.
 
-In doubt a new `Effect` user declares `Unknown`. That costs one whole read.
+An edit withdraws its own readers alone only in a worktree so trusted; without
+the trust it withdraws every file. So the trust outlives each write that rests
+on no key or state: `NoObservations` ends every read and keeps it (032-1219).
+Before, each prompt or Stop in one worktree made the next edit in all others
+broad. `writer/transaction/proof.rs` compares the store's own `states-marker.*`
+rows around each job in test builds, and refuses a job that changed a worktree
+which its `Effect` does not name.
+
+In doubt a new `Effect` user declares `Unknown`. That costs one whole read, and
+in each worktree the withdrawal of every file at the next edit.
 
 The guard uses the same rows. `revalidate` replays the digest from the image
 and the touched files. A guard found equal holds for that epoch, for the
