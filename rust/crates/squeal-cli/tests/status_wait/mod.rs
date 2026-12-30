@@ -14,6 +14,7 @@ mod move_up;
 mod movement;
 mod no_result;
 mod pace;
+mod partial;
 mod pruned;
 mod queue;
 mod readers;

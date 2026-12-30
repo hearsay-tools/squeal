@@ -32,6 +32,26 @@ when the daemon cannot name a source's readers unambiguously. A stopped store
 can show old results, not give a passing verdict. JSON selection aliases are
 kept: `named` for a snapshot, `wait` for a wait.
 
+A reader query without an answer is not an empty selection (032-1163).
+At a missing answer, add the current configuration's `inputs` matches for
+that path to the keyed walks and trusted closures. A shared closure can
+belong to another checkout and a walk need not include declared inputs.
+These are partial results only: without the live answer the other two
+checkpoints cannot prove a verdict. With no known reader, report
+`pending-discovery` and leave the path out of `unmatched`. Stable 0.1.812
+also reports stored readers and `unsynced`, but can call a path without
+stored readers unmatched when its sync times out. The Rust engine alone
+can know some readers, such as those of an env file (032-1096).
+
+The snapshot's 750 ms covers discovery, `Refresh`, each source checkpoint
+in turn, and the two checkpoints around the status read. The engine can
+spend that budget before `Refresh` answers. The published rows cannot
+confirm the latest edit. They can avoid a reader checkpoint for a listed
+test: `listed_hint` probes the worktree's projects and the key index once
+per name, with no lock wait. It closes the read before the first RPC and
+`select` checks the listing anew. A wait does not pay for this extra read
+at each poll.
+
 While the note `watch-limit` is there (032-916), every command that prints
 stored results and has no `Refresh` of its own asks for one first, for at most
 2 s (`look::first`): `status` without a file, `start`, `why`, `failures`,

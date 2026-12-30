@@ -50,6 +50,8 @@ pub(super) struct Selection {
     /// Edits on disk that no daemon has seen (`Store::unseen`).
     pub unseen: Vec<unseen::Edit>,
     pub unmatched: Vec<String>,
+    /// A source has only local evidence, never proof of its full reader set.
+    pub readers_pending: bool,
     /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
@@ -69,6 +71,7 @@ impl Selection {
             hits: vec![],
             unseen: vec![],
             unmatched: vec![],
+            readers_pending: false,
             not_run: vec![],
             marker: None,
             holds: [None, None],
@@ -169,13 +172,6 @@ impl Store {
             checks: opts.checks.clone(),
         })
     }
-    /// What `vitest.exclude` matches now, to name a file that no runner lists.
-    fn excludes(&self) -> Option<InputMatcher> {
-        let loaded = squeal_policy::load_bounded_policy(&self.root).ok()?;
-        let policy = Value::Object(loaded.policy);
-        let globs = list(&policy["vitest"]["exclude"]);
-        InputMatcher::new(globs.iter().filter_map(Value::as_js_str)).ok()
-    }
     pub(super) fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
         db.meta(&format!("states-marker.{}", self.id))
     }
@@ -189,28 +185,6 @@ impl Store {
     pub fn unchanged(&self, selection: &Selection) -> bool {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
-    }
-    // Pin each live source query to the same revision. The checkpoint's tests
-    // are paths, not project/path pairs, so prefer the exact stored pairs.
-    pub fn live_readers(&self, live: &Live, obs: &Value, end: Instant) -> HashMap<String, Value> {
-        let mut readers = HashMap::new();
-        for (p, dir) in &self.names {
-            if *dir || readers.contains_key(p) || Instant::now() >= end {
-                continue;
-            }
-            let q = Checkpoint {
-                files: [p.clone()].into(),
-                selection: true,
-                ..Default::default()
-            };
-            if let Ok(answer) = live.checkpoint(q, end)
-                && answer["revision"] == obs["revision"]
-                && list(&answer["tests"]).len() as i64 == n(&answer["total"])
-            {
-                readers.insert(p.clone(), answer);
-            }
-        }
-        readers
     }
     pub fn read(
         &self,
@@ -263,10 +237,27 @@ impl Store {
         let mut hits = vec![];
         let mut unmatched = vec![];
         let mut not_run = vec![];
-        let mut excludes = None;
+        let mut readers_pending = false;
+        let policy = std::cell::LazyCell::new(|| {
+            squeal_policy::load_bounded_policy(&self.root)
+                .map(|p| Value::Object(p.policy))
+                .unwrap_or(Value::Null)
+        });
+        let excludes = std::cell::LazyCell::new(|| {
+            let globs = list(&policy["vitest"]["exclude"]);
+            InputMatcher::new(globs.iter().filter_map(Value::as_js_str)).ok()
+        });
         let mut seen = HashMap::new();
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
+            let pending = !*dir && !own && !live.contains_key(path);
+            readers_pending |= pending;
+            let file = !*dir && !own && self.root.join(path).is_file();
+            let declared = (pending
+                && file
+                && !Path::new(path).is_absolute()
+                && !path.split('/').any(|part| part == ".."))
+            .then(|| readers::declared(&policy["inputs"], path));
             let mut selects = vec![];
             for (i, row) in rows.iter().enumerate() {
                 let p = &row.test_file.path;
@@ -276,6 +267,7 @@ impl Store {
                     p == path
                 } else {
                     reads.get(path).is_some_and(|hits| hits.contains(&i))
+                        || declared.as_ref().is_some_and(|tests| tests(p))
                         || live.get(path).is_some_and(|reply| {
                             list(&reply["tests"]).iter().any(|v| *v == p.as_str())
                                 && !reads.get(path).is_some_and(|hits| {
@@ -331,21 +323,20 @@ impl Store {
             }
             let count = selects.len();
             hits.push(selects);
-            if count == 0 {
+            if count == 0 && !pending {
                 unmatched.push(path.clone());
             }
             let kind = if *dir {
                 "directory"
             } else if own {
                 "test-file"
-            } else if self.root.join(path).is_file()
-                && (excludes.get_or_insert_with(|| self.excludes()).as_ref())
-                    .is_some_and(|m| m.matches(path))
-            {
+            } else if file && excludes.as_ref().is_some_and(|m| m.matches(path)) {
                 not_run.push(path.clone());
                 "not-run"
             } else if count > 0 {
                 "source"
+            } else if pending {
+                "pending-discovery"
             } else {
                 "unmatched"
             };
@@ -358,6 +349,7 @@ impl Store {
             hits,
             unseen: vec![],
             unmatched,
+            readers_pending,
             not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,
