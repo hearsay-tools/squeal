@@ -362,7 +362,7 @@ impl Outcomes {
                 ledger.hash(**id) == Content::Absent && !own.contains(id) && !s.never.contains(id)
             };
             let mut absent = new.files.iter().filter(absent).peekable();
-            if new.folders.is_empty() && absent.peek().is_none() {
+            if absent.peek().is_none() {
                 return true;
             }
             match folders.get_or_insert_with(|| flight.launch.as_ref()?.folders(ledger)) {
