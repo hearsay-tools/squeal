@@ -337,10 +337,11 @@ impl Discovery {
                 reached = affected(r, &paths).ok();
             }
             advance(None)?;
-            let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
+            // An edit can come before the owner takes this answer. So the walks
+            // stay where that finds them (`walks`), until `try_take`.
             Ok(Discovered {
-                projects: walks.projects,
-                closures: walks.closures.into_iter().flatten().collect(),
+                projects: vec![],
+                closures: vec![],
                 native,
                 peer,
                 reached,
@@ -378,9 +379,14 @@ impl Discovery {
     // Only the owner of the current scan can publish a listing failure. A
     // late worker reply cannot replace a timeout or a newer revision's note.
     pub(in crate::assembly) fn try_take(&self) -> Option<Result<Discovered, Failure>> {
-        let progress = self.progress.lock().unwrap();
+        let mut progress = self.progress.lock().unwrap();
         let (error, reason) = match self.rx.try_recv() {
-            Ok(Ok(reply)) => return Some(Ok(reply)),
+            Ok(Ok(mut reply)) => {
+                let walks = std::mem::take(&mut progress.walks);
+                reply.projects = walks.projects;
+                reply.closures = walks.closures.into_iter().flatten().collect();
+                return Some(Ok(reply));
+            }
             Ok(Err(e)) if e.kind() == io::ErrorKind::TimedOut => {
                 (progress.timeout(self.budget), None)
             }
