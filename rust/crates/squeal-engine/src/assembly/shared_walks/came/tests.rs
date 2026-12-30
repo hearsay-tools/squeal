@@ -342,3 +342,36 @@ fn what_is_no_new_file_ends_every_walk() {
         assert!(!of(path, Change::Add), "{path}");
     }
 }
+
+/// Probe only: one question a line.
+#[test]
+#[ignore = "a probe asks it"]
+fn judges_time() {
+    let shared = squeal_wire::runner::Shared::default();
+    let list = |v: &Value| match v {
+        Value::Array(all) => all.iter().cloned().collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    for line in std::io::stdin().lines() {
+        let v = squeal_json::parse(&line.unwrap()).unwrap();
+        let root = PathBuf::from(v["root"].as_str().unwrap());
+        let changes: Vec<_> = list(&v["added"]).iter().map(|p| edit(p.as_str().unwrap(), Change::Add)).collect();
+        let envs: Vec<_> = list(&v["environments"]).iter()
+            .map(|e| squeal_wire::runner::environment_entry(e, &shared).unwrap()).collect();
+        let walks: Vec<_> = list(&v["closures"]).into_iter().map(|c| {
+            let file = TestFileRef::from_json(&c["testFile"]).unwrap();
+            squeal_wire::runner::closure(c, file, &shared).unwrap()
+        }).collect();
+        let since: i128 = v["since"].as_str().unwrap().parse().unwrap();
+        let (mut ms, mut last) = (vec![], None);
+        for _ in 0..5 {
+            let at = std::time::Instant::now();
+            let explained: HashSet<String> = changes.iter().map(|c| c.path.clone()).collect();
+            let ended = Came::of(&root, &changes, since, explained).and_then(|mut c| c.ends(walks.iter(), &envs));
+            ms.push(at.elapsed().as_micros() as f64 / 1000.0);
+            last = Some(ended);
+        }
+        let ended = last.unwrap().map(|e| e.iter().map(|f| f.path.to_string()).collect::<Vec<_>>());
+        println!("JUDGED {{\"ms\":{ms:?},\"ended\":{}}}", ended.map_or("null".into(), |e| format!("{e:?}")));
+    }
+}
