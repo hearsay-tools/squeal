@@ -82,3 +82,22 @@ if label == 'skip':  # control: the guard always skips
     sub(j, '&& (changed || restore.is_some() || lost || candidate)', '&& (false && (changed || restore.is_some() || lost || candidate))')
 if label == 'nogrow':  # is the condition on what an import teaches needed?
     sub(j, '&& (changed || restore.is_some() || lost || candidate)', '&& candidate')
+
+# what each engine asked for, and when
+e = pathlib.Path('rust/crates/squeal-engine/src/assembly')
+sub(e/'complete.rs', '        let mut hits = match read(&files) {', """        eprintln!("T   {} reads store for {:?} left_out={} look={}", self.worktree, files.iter().map(|(f, k)| format!("{}@{}", f.path, &k[..8])).collect::<Vec<_>>(), self.scan.left_out, self.look.len());
+        let mut hits = match read(&files) {""")
+sub(e/'complete.rs', '                self.look.clear();', """                if !self.look.is_empty() { eprintln!("T   {} clears look {:?} left_out={}", self.worktree, self.look.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), self.scan.left_out); }
+                self.look.clear();""")
+sub(e/'learn.rs', '        self.look.extend(files.iter().cloned());\n        self.restore_keys(&files, merged)?;', """        eprintln!("T   {} look_again {:?} state={}", self.worktree, files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), self.trace_state());
+        self.look.extend(files.iter().cloned());
+        self.restore_keys(&files, merged)?;""")
+add(e/'learn.rs', """
+impl WorktreeEngine {
+    pub(super) fn trace_state(&self) -> &'static str {
+        match self.state { State::Ready => "ready", State::Quiet => "quiet", State::Publish => "publish", State::Dirty => "dirty", _ => "other" }
+    }
+}
+""")
+c = 'candidate' if label != 'base' else 'true'
+sub(j, 'let look = imported', 'if imported { let c = self.engine.control(); eprintln!("T   {} noticed import changed={changed} restore={} lost={lost} candidate={} ready={} no_edit={} running={}", self.engine.worktree(), restore.is_some(), ' + c + ', c.ready, c.no_edit, c.running); }\n        let look = imported')

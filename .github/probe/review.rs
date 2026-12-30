@@ -380,7 +380,8 @@ impl World {
             let (lost, refused): (Vec<_>, Vec<_>) = lost.into_iter().partition(|(f, _)| current.contains(f));
             refused.iter().for_each(|_| self.stats.add(&format!("{when}.refused-cold-too")));
             if !lost.is_empty() {
-                self.fault(format!("LOST {when} tree={k} {lost:?}"));
+                let e: Vec<_> = lost.iter().map(|(f, _)| misses_of(&self.trees[k], f)).collect();
+                self.fault(format!("LOST {when} tree={k} {} {lost:?} keys {e:?}", self.trees[k].id));
             }
         }
     }
@@ -483,6 +484,7 @@ impl World {
             }
         };
         self.stats.add(&format!("op.{name}"));
+        eprintln!("T {} op {name} tree={k} {}", self.now(), self.trees[k].id);
     }
     fn commit(&mut self, k: usize) {
         let root = &self.trees[k].root;
@@ -554,6 +556,10 @@ impl World {
     }
 }
 
+fn misses_of(t: &Tree, path: &str) -> String {
+    let files = t.j.as_ref().unwrap().engine().status().files;
+    files.into_iter().find(|f| f.file.path == path).map_or(String::new(), |f| f.key[..8].to_owned())
+}
 fn rounds(seed: u64, rounds: usize) {
     let mut rng = Random::seeded(seed);
     let mut w = World::new(seed);
@@ -610,6 +616,7 @@ fn rounds(seed: u64, rounds: usize) {
                 running[n].stop.store(true, Ordering::Release);
                 w.stats.add("imports.cut");
             }
+            eprintln!("T {} write done, running={} ended={ended}", w.now(), running.len());
             w.rows("group");
             if !quiet {
                 for _ in 0..rng.below(3) {
@@ -620,7 +627,9 @@ fn rounds(seed: u64, rounds: usize) {
             w.turns(rng.below(15));
             w.rows("steps");
         }
+        eprintln!("T {} settle", w.now());
         w.settle(true);
+        eprintln!("T {} settled", w.now());
         w.rows("held");
         w.truth("held");
         if ended > 0 {
