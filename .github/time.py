@@ -15,5 +15,5 @@ edit(file, 'let r = op(self.root.clone(), self.registration.clone());\n        s
  let kind=match &r {Request::Checkpoint{query,..} if query.selection=>"readers",Request::Checkpoint{..}=>"checkpoint",Request::Refresh{..}=>"refresh",Request::Status{..}=>"status",_=>"explicit"};let began=Instant::now();let response=socket::call(''')
 token='.map_err(|e| serving::owned(e, self.ours))'
 edit(file,token,token+';'+stamp('"RPC {} {} {} {:?}",std::process::id(),kind,began.elapsed().as_millis(),response.as_ref().err().map(|e|e.kind())')+'response')
-token='let synced = checked && store.unchanged(&selected);'
+token='let mut synced = checked && store.unchanged(&selected);'
 edit('squeal-cli/src/status_wait/mod.rs',token,token+stamp('"PASS {} elapsed={} ready={} before={} proof={} still={:?} gap={} checked={} synced={} readers={} pending={}",std::process::id(),pass.elapsed().as_millis(),yes(&obs["ready"]),before.is_some(),proof.is_some(),still,phase_gap,checked,synced,readers.len(),selected.readers_pending'))
