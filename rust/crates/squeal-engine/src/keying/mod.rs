@@ -62,6 +62,8 @@ pub struct Keying {
     observed: Observed,
     names: names::Names,
     selection: policy::Selection,
+    /// Reads of selected files that came since the last key step (`foresee`).
+    news: BTreeSet<PathId>,
     /// How often this made an index. Diagnostic only.
     pub(crate) steps: u64,
 }
@@ -165,6 +167,34 @@ impl Keying {
         Ok(self.selection.stands(listing)? && index.stands(ledger, listing, read)?)
     }
 
+    /// Call it before the look that every key step needs. The names that came
+    /// from runs are registered for that look, so the plan made after it finds
+    /// them observed. Without this it is made for all files, only to find that
+    /// they were not, and made again after one more look (032-1220). What it
+    /// does not foresee, such as a listing, goes that way as before, and so
+    /// does a name that the plan has no use for, once. True if there is
+    /// something new to look at.
+    pub(crate) fn foresee(&mut self, ledger: &Ledger, listing: &mut Listing) -> io::Result<bool> {
+        let mut extras = self.extras.clone();
+        for id in std::mem::take(&mut self.news) {
+            let (name, held) = self.names.of(ledger, id)?;
+            let text = self.names.text(name);
+            // As the plan leaves them out.
+            if held && text != ".git" && (!self.names.package(name) || listing.ignores(text)) {
+                extras.insert(id);
+            }
+        }
+        if extras == self.extras {
+            return Ok(false);
+        }
+        listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+        self.extras = extras;
+        // A listing that an earlier step asked for can still be due.
+        self.answered &= self.waiting == Some(ledger.epoch());
+        self.waiting = Some(ledger.epoch());
+        Ok(true)
+    }
+
     /// None means register then run a full Listing pass and await its acknowledgement.
     /// Do not keep using the previous index on either None or error.
     pub fn refresh(
@@ -225,6 +255,7 @@ impl Keying {
             extras.extend(&self.extras);
             extras.extend(ledger.unverified());
         }
+        self.news.clear(); // The plan has them.
         if extras != self.extras || declared != self.declared || unobserved {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
             self.declared = declared;

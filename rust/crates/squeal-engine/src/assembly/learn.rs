@@ -289,6 +289,25 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// The look that closes this listing also takes in what runs have read
+    /// since the last one, so one look and one plan do (032-1220). Only where
+    /// a published inventory is keyed again: a first one has all to look at.
+    /// True if there are new names. The watch then asks for that look, as it
+    /// does after a plan that found some: a look of its own would be one more.
+    pub(super) fn foresee(&mut self) -> io::Result<bool> {
+        let read = self.config.loaded.policy.get("observe");
+        let new = self.inventory.index.is_some()
+            && !self.scan.left_out
+            && !self.tentative_inventory()
+            && read.is_some_and(|o| o["runtimeInputs"] == Value::Bool(true))
+            && self.keying.foresee(&self.ledger, &mut self.listing)?;
+        if new {
+            self.listing.watch_extras(&self.ledger, &mut self.watch)?;
+            self.watch.request_reconcile();
+        }
+        Ok(new)
+    }
+
     /// Every run that has ended, so that one listing can answer for all.
     pub(super) fn learn(&mut self) -> io::Result<()> {
         for n in 0..self.flights.len() {

@@ -397,6 +397,9 @@ impl Keying {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
             held.follow(ledger, file.1, &reads);
+            if local {
+                self.news.extend(reads.paths.difference(&held.paths));
+            }
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
