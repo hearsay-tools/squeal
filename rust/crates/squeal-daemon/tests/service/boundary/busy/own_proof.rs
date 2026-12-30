@@ -151,6 +151,12 @@ fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
     assert!(!looked, "a look without a fix to tell");
     b.free();
     assert_eq!(batch(&b.f, &b.id).0, None);
+    // Only the tests of a machine wait for its list (032-1211).
+    let asked = "SELECT count(*) FROM meta WHERE key GLOB 'dev.ledger.*.asked'";
+    let rows = writer::snapshot(&b.f.service.scratch, StoreKind::Main, |tx| {
+        tx.query_row(asked, [], |r| r.get::<_, i64>(0))
+    });
+    assert_eq!(rows.unwrap(), 0);
 }
 
 /// The engine has not read any of these changes.

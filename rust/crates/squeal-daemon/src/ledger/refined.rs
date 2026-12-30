@@ -2,8 +2,9 @@
 //! stable's owner is `src/core/scheduler/refined.ts`). Every reader holds a revision
 //! above it unlisted, so a marker a stable daemon left must advance with the native
 //! inventory, or the next revision stays unlisted forever.
-use super::{Cursor, get, put};
+use super::{Cursor, get, key, put};
 use rusqlite::{Result, Transaction};
+use squeal_json::{Value, object, parse, to_string};
 use squeal_keys::js_number::string_to_number;
 
 /// The runner part of `cursor`'s revision is applied. Call only in the inventory
@@ -28,6 +29,44 @@ pub(crate) fn applied(tx: &Transaction<'_>, cursor: &Cursor) -> Result<Option<i6
 pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<Option<i64>> {
     write(tx, cursor, cursor.revision - 1, |kept, before| {
         kept <= before
+    })
+}
+
+const ASKED: &str = "asked";
+
+/// 032-1211: `revision` leaves keys of these projects, which a machine listed
+/// before it. The disk here cannot show whether they still hold there, only the
+/// next listing can. None without such a project.
+pub(crate) fn asks(revision: i64, projects: &[&str]) -> Option<String> {
+    let names = projects.iter().map(|&p| Value::from(p)).collect();
+    let row = object! {"revision"=>revision,"projects"=>Value::Array(names)};
+    (!projects.is_empty()).then(|| to_string(&row))
+}
+
+/// One row, which the listing need not take away: it counts until `refined` is
+/// at its revision, also for a later daemon.
+pub(crate) fn asked(tx: &Transaction<'_>, id: &str, asks: &str) -> Result<()> {
+    put(tx, &key(id, ASKED), asks)
+}
+
+/// Whether a project's key of some revision still waits for that listing. One
+/// that a first part of it wrote does not.
+pub(crate) fn unconfirmed(
+    tx: &Transaction<'_>,
+    id: &str,
+) -> Result<impl Fn(&str, i64) -> bool + use<>> {
+    let asks = get(tx, &key(id, ASKED))?.and_then(|row| parse(&row).ok());
+    let refined = read(get(tx, &format!("refined.{id}"))?.as_deref());
+    #[allow(clippy::cast_precision_loss)] // As in `write`.
+    let asks = asks.filter(|row| {
+        let revision = row["revision"].as_i64();
+        revision.is_some_and(|n| refined.is_none_or(|refined| refined < n as f64))
+    });
+    Ok(move |project: &str, revision: i64| {
+        asks.as_ref().is_some_and(|row| {
+            let mut projects = row["projects"].as_array().into_iter().flatten();
+            row["revision"].as_i64() > Some(revision) && projects.any(|p| *p == project)
+        })
     })
 }
 
@@ -77,6 +116,33 @@ mod tests {
         applied(&tx, &cursor).unwrap();
         assert_eq!(get(&tx, "refined.w").unwrap().unwrap(), "7");
         left
+    }
+
+    /// A key from before the revision waits until all of it is listed, whoever
+    /// reads the store by then. A project that no machine lists never does.
+    #[test]
+    fn a_kept_key_waits_for_the_whole_listing_of_its_machine() {
+        assert_eq!(asks(7, &[]), None);
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) STRICT")
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        let cursor = Cursor {
+            id: "w".into(),
+            revision: 7,
+            stamp: None,
+        };
+        let waits = |project, revision| unconfirmed(&tx, "w").unwrap()(project, revision);
+        put(&tx, "refined.w", "6").unwrap();
+        assert!(!waits("app", 6));
+        asked(&tx, "w", &asks(7, &["app", "lib"]).unwrap()).unwrap();
+        for _ in 0..2 {
+            assert!(waits("app", 6) && waits("lib", 2));
+            assert!(!waits("app", 7) && !waits("here", 6));
+            pending(&tx, &cursor).unwrap();
+        }
+        applied(&tx, &cursor).unwrap();
+        assert!(!waits("app", 6) && !waits("lib", 2));
     }
 
     /// Readers hold a revision above the marker unlisted, and none without one.

@@ -149,7 +149,7 @@ impl WorktreeEngine {
             return self.first_withdrawal(batch, index, impact, missing);
         }
         if !batch.environment_confirmed
-            || !self.can_confirm_refresh()
+            || !self.can_name_readers()
             || !self.hosts.iter().all(Host::healthy)
             || !index.fresh(&self.ledger)
             || self.tentative_inventory()
@@ -405,11 +405,11 @@ impl WorktreeEngine {
     // edit before checking producers. Git cannot see ignored install inputs.
     // Never block the Revision on a failed comparison: withdraw everything
     // and let discovery report the problem. Native probes are asynchronous,
-    // so only a complete local JS inventory is eligible for this shortcut.
+    // so only a complete JS inventory is eligible for this shortcut.
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
         if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
-            && self.can_confirm_refresh()
+            && self.can_name_readers()
             && self
                 .inventory
                 .index
