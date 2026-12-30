@@ -13,7 +13,7 @@ use squeal_engine::outcomes::{Check, Known, Outcome};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{atomic::AtomicBool, mpsc},
     thread::JoinHandle,
 };
