@@ -13,6 +13,7 @@ const LATE_MS: f64 = 60_000.;
 
 pub(crate) struct Quiet {
     pub revision: i64,
+    pub progress: Option<Patch>,
     /// The report of a commit is owed. Only an engine that answers tells it.
     pub commit: bool,
     /// The engine lists the test files, of this revision or of an edit that is
@@ -69,7 +70,8 @@ impl External {
         let refined = s.meta(&format!("refined.{id}")).map_err(store)?;
         let refined = refined.and_then(|n| n.parse::<i64>().ok());
         let refining = !self.live.scanned || refined.is_some_and(|n| revision > n);
-        if !refining && !self.edits_quiet(tx, pin, revision, busy, progress)? {
+        let mut progress_mark = None;
+        if !refining && !self.edits_quiet(tx, pin, revision, busy, progress, &mut progress_mark)? {
             return Ok(Err("the edits of this session"));
         }
         let uncovered = if edited && !refining {
@@ -79,6 +81,7 @@ impl External {
         };
         Ok(Ok(Quiet {
             revision,
+            progress: progress_mark,
             commit,
             refining,
             uncovered,
@@ -93,6 +96,7 @@ impl External {
         rev: i64,
         busy: bool,
         progress: Option<(&str, i64)>,
+        mark: &mut Option<Patch>,
     ) -> Result<bool> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         let edits = slot(tx, pin, Slot::Edits)?;
@@ -105,8 +109,9 @@ impl External {
         // The last full hook proved this edit's deadline and resolution
         // sequence. No result or re-key can change it without a new sequence
         // or revision. Silent hooks need neither the file map nor its timings.
-        if edits["said"].as_bool() == Some(true) {
-            let read = slot(tx, pin, Slot::EditProgress)?;
+        let read = slot(tx, pin, Slot::EditProgress)?;
+        let resting = read["rest"].as_bool() == Some(true) && read["busy"].as_bool() == Some(busy);
+        if edits["said"].as_bool() == Some(true) || resting {
             if let Some((engine, closed)) = progress
                 && read["engine"].as_str() == Some(engine)
                 && read["revision"].as_i64() == Some(rev)
@@ -125,11 +130,13 @@ impl External {
         // Native marks are not rewritten when a result lands. With no open
         // late alert and no work, the queued line was already said; completion
         // counts can ride on the next news. An open alert needs fresh proof.
-        if rekeyed["native"].as_array().is_some() && edits["said"].as_bool() == Some(true) {
+        let native = rekeyed["native"].as_array().is_some();
+        if native && edits["said"].as_bool() == Some(true) {
             if slot(tx, pin, Slot::Late)?.as_i64().is_some() {
                 return Ok(false);
             }
             if !busy {
+                *mark = rest_progress(tx, pin, rev, busy, progress)?;
                 return Ok(true);
             }
         }
@@ -178,6 +185,9 @@ impl External {
             list.retain(|(from, _)| *from > after);
         }
         let Some(oldest) = possible.iter().map(|(from, _)| *from).min() else {
+            if native && !counted {
+                *mark = rest_progress(tx, pin, rev, busy, progress)?;
+            }
             return Ok(true);
         };
         let Some(created) = edits::created(tx, id, oldest)? else {
@@ -265,4 +275,24 @@ fn plain(daemon: &DaemonView) -> bool {
             ..
         }
     )
+}
+
+/// A native row whose files are all held, or already told and idle. An explicit
+/// request changes busy; a result changes closed. Neither can reuse this mark.
+fn rest_progress(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    rev: i64,
+    busy: bool,
+    progress: Option<(&str, i64)>,
+) -> Result<Option<Patch>> {
+    let Some((engine, closed)) = progress else {
+        return Ok(None);
+    };
+    let value = object! {"engine"=>engine,"revision"=>rev,"closed"=>closed,"next"=>Value::Null,"rest"=>true,"busy"=>busy};
+    if slot(tx, pin, Slot::EditProgress)? == value {
+        return Ok(None);
+    }
+    pin.patch(tx, crate::consumers::Change::EditProgress(value))
+        .map(Some)
 }

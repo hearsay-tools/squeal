@@ -410,3 +410,36 @@ fn native_progress_skips_the_file_map_only_until_its_proof_changes() {
     assert!(quiet(9000, "native", 8).is_err());
     bed.r.writers.close().unwrap();
 }
+
+#[test]
+fn a_silent_native_edit_caches_no_owed_files_until_work_starts() {
+    let mut bed = Bed::new();
+    bed.answers = true;
+    bed.revise("watch", &["src.js"]);
+    bed.list(&mut Random::seeded(3), &FILES);
+    bed.meta(
+        "rekeyed.",
+        Some(object! {"native"=>array![Value::Null,bed.revision]}),
+    );
+    let read = |busy| {
+        let external = bed.r.inputs(bed.at, true);
+        writer::snapshot(&bed.r.scratch, StoreKind::Main, |tx| {
+            external.quiet(
+                tx,
+                &bed.agents[0].consumer,
+                false,
+                busy,
+                Some(("native", 7)),
+            )
+        })
+    };
+    let quiet = read(false).unwrap().unwrap_or_else(|d| panic!("{d}"));
+    let patch = quiet
+        .progress
+        .expect("cache this quiet edit without consuming its cursor");
+    bed.r.write(move |tx| consumers::apply(tx, &[patch]));
+    bed.meta("rekeyed.", Some("must not be read".into()));
+    assert!(read(false).unwrap().is_ok());
+    assert!(read(true).is_err());
+    bed.r.writers.close().unwrap();
+}
