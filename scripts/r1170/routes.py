@@ -1,0 +1,181 @@
+import sys; from probe import *
+NEW = '0.2.0'
+def begin(w, waiters=True, start=True):
+    w.install_old()
+    a, b, x = Session(w, 'A', attended=waiters), Session(w, 'B', w.dir + '/b', attended=waiters), Session(w, 'X', harness='codex')
+    for s in (a, b, x): s.fire('SessionStart')
+    if start:
+        w.squeal('start'); w.squeal('status', '--wait', '20000'); w.squeal('status', '--wait', '20000', cwd=w.dir + '/b')
+    for s in (a, b, x): s.fire('UserPromptSubmit'); s.fire('PostToolBatch' if s.h == 'claude' else 'PostToolUse')
+    return a, b, x
+def by_hand(w):
+    return w.sh('sh', w.root() + '/dist/install.sh', '--bootstrap', '--version', NEW, env=w.net, check=False, show=True)
+def switched(w): return w.state()['current'] == 'versions/0.2.0' and not w.state()['pending']
+
+def work(waiters):
+    """Two worktrees, three open sessions, edits throughout, one old failure and one made during the switch."""
+    w = World(f'work waiters={waiters}'); a, b, x = begin(w, waiters); every = [a, b, x]
+    say('told before the switch', {s.name: s.told('OLDFAIL') for s in every}); w.owners()
+    for s in every: s.fire('Stop')
+    say('waiters alive', {s.name: [p.pid for p, _ in s.waiters if p.poll() is None] for s in every})
+    stop = threading.Event()
+    def edit():
+        i = 0
+        while not stop.wait(.4):
+            i += 1; w.put('note.txt', str(i)); w.put('note.txt', str(i), w.dir + '/b')
+    threading.Thread(target=edit, daemon=True).start()
+    w.refresh(); t = time.time(); n = Session(w, 'N', attended=waiters); n.fire('SessionStart'); every.append(n)
+    time.sleep(1); w.put('a.mjs', 'export const a = 2;\n'); say('FAILURE MADE')
+    ok = poll(every, 75, lambda: switched(w)); say(f'switched={ok} {time.time()-t:.1f}s after SessionStart', w.state())
+    expect(ok, 'the new default is in use within 75 s of the first new session')
+    poll(every, 12); w.owners(); say('NEWFAIL told', {s.name: fails(s) for s in every})
+    if not ok:
+        by_hand(w); n2 = Session(w, 'N2'); n2.fire('SessionStart'); every.append(n2); w.settle(); poll(every, 4)
+        expect(switched(w), 'a second new session gets the default')
+        say('CONTROL: end the idle waiters'); [s.end() for s in every]
+        n3 = Session(w, 'N3', attended=False); n3.fire('SessionStart'); w.settle(); every = [n3]
+        for s in (a, b, n): s.fire('PostToolBatch')
+        expect(switched(w), 'control: without idle waiters it switches')
+    w.squeal('status', '--wait', '20000'); stop.set(); w.one_owner('rust 0.2.0')
+    for s in (a, x, n): expect(fails(s) == 1, f'{s.name} is told of the new failure once ({fails(s)})')
+    w.put('a.mjs', 'export const a = 1;\n'); poll([a, x, n], 8)
+    for s in (a, x, n): expect(s.told(PASSTXT) == 1, f'{s.name} is told of the recovery once ({s.told(PASSTXT)})')
+    say('SLOWEST HOOKS ms', {s.name: s.slowest() for s in (a, b, x, n)}); w.close()
+
+def net():
+    w = World('net'); a, b, x = begin(w, False); w.refresh()
+    for mode in ('404', 'cut', 'corrupt', 'hang', 'proxydown', 'slow:125000'):
+        say('=====', mode); w.mode('ok' if mode == 'proxydown' else mode); s = Session(w, 'N' + mode, attended=False)
+        if mode == 'proxydown': s.env.update(http_proxy='http://127.0.0.1:9', https_proxy='http://127.0.0.1:9')
+        text = s.fire('SessionStart'); expect('ot watching tests' in text, f'{mode}: the session is told it is not watched')
+        w.settle(); st = w.state(); expect(not st['current'] and not st['pending'], f'{mode}: nothing is half installed')
+        a.fire('PostToolBatch'); w.one_owner('ts')
+        if mode in ('404', 'corrupt'): r = w.squeal('status'); expect(r.returncode != 0 and 'failed' in r.stdout, f'{mode}: the command says why')
+        say('LEFT', sp.run(f"find {w.dir}/tmp {w.home}/.local/share -maxdepth 5 -name '*squeal-*'", shell=True, capture_output=True, text=True).stdout.split())
+    w.mode('slow:625000'); s = Session(w, 'N5M', attended=False); s.fire('SessionStart'); took = w.settle()
+    expect(switched(w), f'5 Mbit/s installs ({took:.0f}s)'); s.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); w.close()
+
+def fs():
+    w = World('fs'); a, b, x = begin(w, False); w.refresh(); share = w.home + '/.local/share'; os.makedirs(share, exist_ok=True)
+    def attempt(name):
+        s = Session(w, 'N' + name, attended=False); t = s.fire('SessionStart'); w.settle(); by_hand(w)
+        expect(not switched(w) and not w.state()['pending'], f'{name}: nothing is half installed'); a.fire('PostToolBatch'); w.one_owner('ts')
+    if not MAC:
+        for name, at in (('full-data', share), ('full-tmp', w.dir + '/tmp')):
+            sp.run(['sudo', 'mount', '-t', 'tmpfs', '-o', f'size=24m,uid={os.getuid()},mode=700', 'tmpfs', at], check=True)
+            attempt(name); sp.run(['sudo', 'umount', '-l', at], check=True)
+    os.chmod(share, 0o555); attempt('readonly-data'); os.chmod(share, 0o755)
+    os.makedirs(w.home + '/.cache', exist_ok=True); shutil.rmtree(w.home + '/.cache'); os.close(os.open(w.home + '/.cache', os.O_CREAT))
+    say('===== two sessions at once'); n, m = Session(w, 'N1', attended=False), Session(w, 'N2', w.dir + '/b', attended=False)
+    ts = [threading.Thread(target=s.fire, args=('SessionStart',)) for s in (n, m)]; [t.start() for t in ts]; [t.join() for t in ts]; w.settle()
+    expect(switched(w), 'two sessions at once: installed'); [s.fire('UserPromptSubmit') for s in (n, m)]
+    w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); w.close()
+
+def power(w):
+    """What a computer that loses power leaves: no process runs its exit code."""
+    for row in sp.run(['ps', '-axww', '-o', 'pid=,command='], capture_output=True, text=True).stdout.splitlines():
+        pid, cmd = row.split(None, 1)
+        if '--bootstrap' in cmd or (w.dir in cmd and (' daemon ' in cmd or ' store-process' in cmd or 'serve-live' in cmd)):
+            try: os.kill(int(pid), 9)
+            except OSError: pass
+def kill(moment):
+    w = World('kill ' + moment); a, b, x = begin(w, False); w.refresh()
+    if moment == 'download': w.mode('slow:2000000')
+    n = Session(w, 'N', attended=False); fg = None; pend, cur = w.native + '/pending.json', w.native + '/current'
+    if moment.startswith('fg'): fg = sp.Popen(['squeal', 'status'], cwd=w.p, env={**w.env, **w.net}, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, start_new_session=True)
+    else: n.fire('SessionStart')
+    end = time.time() + 90
+    while time.time() < end:
+        if moment == 'download' and os.path.exists(w.dir + '/mirror.log') and 'tar.gz' in open(w.dir + '/mirror.log').read(): time.sleep(2); break
+        if moment in ('pending', 'fg-int', 'fg-term') and os.path.exists(pend): break
+        if moment == 'current' and os.path.lexists(cur) and os.path.exists(pend): break
+    if fg: os.killpg(fg.pid, signal.SIGINT if moment == 'fg-int' else signal.SIGTERM); say('STOPPED the command', clip(fg.communicate(timeout=60)[0]))
+    else: power(w)
+    time.sleep(1.5); st = w.state(); say('LEFT BEHIND', st); w.mode('ok'); say('moment hit:', st['pending'] or moment == 'download')
+    n2 = Session(w, 'AFTER', attended=False); n2.fire('SessionStart'); w.settle(); n2.fire('UserPromptSubmit'); a.fire('PostToolBatch'); w.owners()
+    r = w.squeal('status', '--wait', '20000'); u = w.squeal('update'); n3 = Session(w, 'NEXT', attended=False); n3.fire('SessionStart'); w.settle()
+    v = w.version(env=w.net); good = v in ('0.1.812', NEW) and r.returncode == 0
+    expect(good, f'{moment}: after the interruption Squeal works again by itself or through squeal update (version {clip(v, 200)!r})')
+    if not good:
+        w.sh('sh', STAGE + '/install.sh', env=w.net, check=False, show=True); expect(w.version(env=w.net) == NEW, f'{moment}: running install.sh by hand repairs it')
+    w.squeal('start'); w.squeal('status', '--wait', '20000'); w.owners(); w.close()
+
+def runs(w): return sp.run([sys.executable, '-c', "import sqlite3,sys;c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True);print(c.execute('select count(*),min(started_at),sum(ended_at is null) from runs').fetchone(),c.execute('pragma integrity_check').fetchone())", w.p + '/.git/squeal/store.sqlite'], capture_output=True, text=True).stdout.strip()
+OFF = dict(SQUEAL_RELEASE_SOURCE='/nowhere', https_proxy='http://127.0.0.1:9', HTTPS_PROXY='http://127.0.0.1:9', NODE_OPTIONS='')
+def use(w, s, tag):
+    """One failure and its recovery on whatever program is selected."""
+    for text, mark in (('2', 'NEWFAIL'), ('1', PASSTXT)):
+        before = s.told(mark); w.put('a.mjs', f'export const a = {text}; // {tag}\n')
+        poll([s], 25, lambda: s.told(mark) > before); poll([s], 3); expect(s.told(mark) == before + 1, f'{tag}: {mark} told once ({s.told(mark)-before})')
+def rollback(mutant=False):
+    root = None
+    if mutant:
+        root = RT + '/mutant'; shutil.copytree(SRC + '/plugins', root + '/plugins', symlinks=True, dirs_exist_ok=True); f = root + '/plugins/claude-code/dist/native.mjs'
+        t = open(f).read(); assert t.count('pin() === "0.1.812"') == 1; open(f, 'w').write(t.replace('pin() === "0.1.812"', 'false'))
+    w = World(f'rollback mutant={mutant}', root); a, b, x = begin(w, False); say('RUNS ts', runs(w)); w.refresh()
+    n = Session(w, 'N', attended=False); n.fire('SessionStart'); w.settle(); expect(switched(w), 'forward 1'); n.fire('UserPromptSubmit')
+    for i in range(1 if mutant else 4): use(w, n, f'rust{i}')
+    for turn in (1, 2):
+        say('===== back', turn, runs(w)); r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0, f'offline rollback {turn}')
+        expect(w.version(env=OFF) == '0.1.812', f'back {turn}: 0.1.812 answers')
+        t = Session(w, f'T{turn}', attended=False); t.fire('SessionStart'); y = Session(w, f'Y{turn}', harness='codex'); y.fire('SessionStart'); t.fire('UserPromptSubmit')
+        w.squeal('status', '--wait', '20000', env=OFF); w.one_owner('ts'); say('RUNS after back', runs(w)); use(w, t, f'ts{turn}')
+        w.refresh(); q = Session(w, f'Q{turn}', attended=False); q.fire('SessionStart'); w.settle(); q.fire('UserPromptSubmit')
+        expect(w.version(env=w.net) == '0.1.812', f'back {turn}: the next plugin refresh keeps 0.1.812'); w.one_owner('ts')
+        if mutant: w.close(); return
+        f = w.squeal('update', env=OFF); say('FORWARD offline rc', f.returncode); expect(w.version(env=OFF) in ('0.1.812', NEW), f'forward offline {turn}: something still works')
+        f = w.squeal('update'); expect(f.returncode == 0 and w.version(env=w.net) == NEW, f'forward {turn}')
+        g = Session(w, f'G{turn}', attended=False); g.fire('SessionStart'); g.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, g, f'again{turn}')
+    w.squeal('update', '--rollback', env=OFF); r = w.squeal('update', '--rollback', env=OFF); say('a rollback of a rollback: rc', r.returncode); expect(w.version(env=OFF) == '0.1.812', 'still works after it'); w.close()
+
+def beta():
+    w = World('beta'); b256 = '0.2.0-beta.256'; old = f'{SRC}/old/{b256}'; w.install_old()
+    w.sh('sh', old + '/install.sh', '--native', '--version', b256, '--yes', '--claude', '--codex', env=dict(SQUEAL_RELEASE_SOURCE=old), show=True); expect(w.version() == b256, 'on beta.256')
+    a = Session(w, 'A'); a.fire('SessionStart'); a.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); a.fire('Stop'); w.owners(); w.refresh()
+    n = Session(w, 'N'); n.fire('SessionStart'); w.settle(); expect(switched(w), 'the plugin refresh takes a beta to the default with a session open')
+    if not switched(w): w.squeal('update', '--yes'); expect(switched(w), 'squeal update --yes takes it')
+    n.fire('UserPromptSubmit'); a.fire('PostToolBatch'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, n, 'default')
+    r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0 and w.version(env=OFF) == b256, 'back to beta.256 offline')
+    n = Session(w, 'N2'); n.fire('SessionStart'); w.settle(); n.fire('UserPromptSubmit'); expect(w.version(env=w.net) == b256, 'a new session keeps it'); w.squeal('status', '--wait', '20000'); w.one_owner('rust ' + b256); use(w, n, 'beta')
+    for s in (a, n): s.end()
+    r = w.squeal('update', '--yes'); expect(w.version(env=w.net) == NEW, 'and forward again'); w.close()
+
+def uninstall():
+    w = World('uninstall'); w.pin(SRC, NEW); w.sh('sh', STAGE + '/install.sh', env=w.net, show=True); expect(w.version(env=w.net) == NEW, 'a fresh install')
+    n = Session(w, 'N', attended=False); n.fire('SessionStart'); n.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0')
+    for i in (1, 2):
+        w.sh('sh', STAGE + '/install.sh', '--uninstall', env=w.net, check=False, show=True); say('after uninstall', i, w.state(), sp.run(f'ls -A {w.native} {w.home}/.local/bin; cat {w.home}/.local/state/squeal/installed', shell=True, capture_output=True, text=True).stdout)
+        w.sh('claude', 'plugin', 'list', show=True, check=False)
+        try: s = Session(w, f'U{i}', attended=False)
+        except Exception as e: say('no plugin left:', repr(e)); break
+        s.fire('SessionStart'); w.settle(); expect(not switched(w), f'uninstall {i} is not undone by the next session')
+    w.close()
+
+def longrun():
+    w = World('longrun'); a, b, x = begin(w, False)
+    w.put('long.test.mjs', 'import test from "node:test"; test("long", async()=>{ await new Promise(r=>setTimeout(r,170000)); });\n'); time.sleep(6); w.squeal('status'); w.refresh()
+    n = Session(w, 'N', attended=False); n.fire('SessionStart'); say('took', w.settle(260)); st = w.state(); say('after one attempt with a 170 s test running', st); w.owners()
+    n2 = Session(w, 'N2', attended=False); n2.fire('SessionStart'); w.settle(260); expect(switched(w), 'the next session installs once the long test ended'); w.owners(); w.close()
+
+def unsupported():
+    w = World('unsupported'); a, b, x = begin(w, False); w.refresh(); w.net['R_ARCH'] = 'riscv64'
+    n = Session(w, 'N', attended=False); n.env.update(NODE_OPTIONS=w.net['NODE_OPTIONS'], R_ARCH='riscv64'); n.fire('SessionStart'); time.sleep(2); w.settle(); n.fire('UserPromptSubmit')
+    r = w.squeal('--version'); expect('0.1.812' in r.stdout.split('\n')[-2], 'unsupported keeps 0.1.812'); w.squeal('status', '--wait', '20000'); w.one_owner('ts'); use(w, n, 'unsupported')
+    r = w.sh('sh', STAGE + '/install.sh', env=w.net, check=False, show=True); expect(r.returncode != 0 and '0.1.812' in r.stdout, 'the installer refuses first'); w.close()
+
+def nowatcher():
+    w = World('no @parcel/watcher', watcher=False); w.install_old(); a = Session(w, 'A', attended=False); a.fire('SessionStart'); w.squeal('start'); r = w.squeal('status', '--wait', '20000'); w.owners(); a.fire('UserPromptSubmit')
+    w.refresh(); n = Session(w, 'N', attended=False); n.fire('SessionStart'); w.settle(); expect(switched(w), 'installs without it'); n.fire('UserPromptSubmit'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, n, 'nowatcher')
+    r = w.squeal('update', '--rollback', env=OFF); say('ROLLBACK rc', r.returncode); s = Session(w, 'S', attended=False); s.fire('SessionStart'); w.squeal('status', '--wait', '10000', env=OFF); w.owners(); w.close()
+
+ROUTES = {**{k: globals()[k] for k in ('net', 'fs', 'rollback', 'beta', 'uninstall', 'longrun', 'unsupported', 'nowatcher')}, 'work': lambda: work(False), 'work-waiters': lambda: work(True), 'mutant': lambda: rollback(True),
+    **{'kill-' + m: (lambda m=m: kill(m)) for m in ('download', 'pending', 'current', 'fg-int', 'fg-term')}}
+red = {}
+for name in sys.argv[1:]:
+    print(f'::group::{name}', flush=True); FAILS.clear()
+    try: ROUTES[name]()
+    except BaseException as e:
+        import traceback; traceback.print_exc(file=sys.stdout); FAILS.append(f'CRASHED {e!r}'); os.system(f"pkill -9 -f {RT}/w; pkill -9 -f '[-]-bootstrap'; pkill -9 -f git-http.mjs; pkill -9 -f mirror.py")
+    red[name] = list(FAILS); print('::endgroup::', flush=True)
+print('\nSUMMARY'); [print('GREEN' if not f else 'RED  ', n, *('\n        ' + x for x in f)) for n, f in red.items()]
+sys.exit(any(red.values()))
