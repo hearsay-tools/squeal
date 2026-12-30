@@ -2,6 +2,9 @@
 //! They never certify currency before the publishing writer has replied.
 use rusqlite::{Connection, Result};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Progress {
     pub revision: Option<i64>,
@@ -22,7 +25,7 @@ impl Progress {
                     count(*) FILTER(WHERE outcome='fail' AND measure='uncovered'),
                     count(*) FILTER(WHERE outcome='unknown'),
                     count(*) FILTER(WHERE outcome='pending')>0
-             FROM states WHERE worktree_id=?",
+             FROM states WHERE worktree_id=? AND outcome!='pass'",
             [worktree],
             |r| {
                 let measures = [r.get(0)?, r.get(1)?, r.get(2)?];
