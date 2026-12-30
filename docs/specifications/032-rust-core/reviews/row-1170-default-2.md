@@ -42,3 +42,19 @@ Squeal revision 1: test files not listed, remote refused differing installed dep
 - `uninstall` removed both installer-owned plugins. `keep` preserved a preinstalled Claude plugin, unrelated plugin setting and theme, removed Codex (`not installed`).
 - `waiting`: only TS handoff/start constructs `--await-lock` (`src/harness/shared/ensure.ts:260`, `src/cli/start.ts:291`), using its own CLI. Native startup uses `--serve-live-inherited`. No ordinary refreshed path found spawning those waiters. Two manual 6000 ms waiters reproduced `native daemon PID changed` on rollback. Status still worked, one Rust owner, no pending switch. Both exited 0. Retrying offline succeeded, 0.1.812 pinned, same six runs, integrity ok before and after.
 - Next: run `reader` first on both systems, then focused waiter tests and `work-waiters` with real 0.1.812. Require a live inspector, no signal on uncertainty and a successful switch with only genuine idle waiters.
+
+## Third look
+
+PASS e4427ff82a641248adde231f105d0273778ddbf0. Delta from `d48333f652` only. **Reader blocker cleared, no new blocker.** Earlier notes stand.
+
+- GitHub only, same platforms, isolated homes and 0.2.0 stamp as above. Fetched head matched. `git diff --check` clean. Exact-head CI listed only Private material (52764868572, passed), not a full suite. No Rust or hook changes.
+- First: 52765285117 (`028ee1fc9b`), unchanged `python3 -u scripts/r1170/routes.py reader`. Linux 3794 and Mac 4512: `exit None`, `current: None`, `pending: False`. Previously both exited -15.
+- 52765945656 checked out the exact head. `pnpm install --frozen-lockfile`, `pnpm run lint` (7 warnings, 2 infos), `pnpm run typecheck`, `pnpm exec vitest run test/cli/install-sh-{waiters,loaded-writers}.test.ts` (11 passed), `pnpm run build`, empty `git status --porcelain`.
+- 52766509176 (`7e6a978d24`), `mixed`: each installer refused and named all six ambiguous PIDs. Both shipped commands waiting on stdin, inherited descriptor with the parent's exclusive range lock, shared SQLite read, exclusive transaction on another file and extra arguments (spaces, newline, leading dash). All seven survived including the exclusive control. `USER` and `LOGNAME` varied, not the account.
+- `others`, Mac 52766509176 and Linux 52767354042 (`27285304f8`): two clones, three worktrees, three registered 0.1.812 waiters. Two plain and one proxy preload in `-other repo`, all exited -15. One Rust owner observed, then offline `squeal update --rollback --yes` returned 0, 0.1.812 pinned, no journal, TS owner after start. First Linux sample in 52766509176 was red: C had delivered its baseline (2) before sampling. The repeat rearms on Stop if needed.
+- `space`, 52767354042: plugin directory `my config`. Both refused with the starting waiter's PID while it waited for input. Neither that process nor the registered waiter ended. After stdin closed, retry installed 0.2.0 and ended the registered waiter (-15).
+- `missing`, Mac, simulated in installer copies. Without Perl anywhere, 52766509176 failed safely at the earlier `flock` fallback (`install.sh:1605-1608`, ENOENT, not the expected waiter PID). Removing only the `F_GETLK` helper in 52767354042 yielded a refusal naming both waiters. Tracked PID 4106 stayed alive. Neither left a journal.
+
+**Proven note, outside normal use.** `names`, 52766509176: literal newline in `CLAUDE_CONFIG_DIR`. Linux refused. Mac `ps` rendered `\012`, so pre-existing `install.sh:1786,1913` missed the unregistered waiter waiting on stdin. Switch succeeded with PID 20095 alive. No old write shown. Refuse unrepresentable paths before switching or use raw arguments for detection.
+
+**Unverified:** forced PID reuse. `install.sh:1846-1882,1960-1961` repeats the ownership and identity check, but the numeric signal remains separate. Darwin compares joined strings, not argument boundaries. No foreign signal observed. No full-suite or local test claim.
