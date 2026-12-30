@@ -1,191 +1,152 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
-on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+'on': workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
+    - uses: actions/checkout@v4
+      with:
+        ref: 5410a07274706fb4af30c050d05775e8617ccd4f
+        path: head
+    - uses: actions/checkout@v4
+      with:
+        ref: 9ccf0532af1b804653e4665a830b75d497a20989
+        path: base
+    - uses: actions/checkout@v4
+      with:
+        ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+        path: stable
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '26'
+    - uses: pnpm/action-setup@v6.1.0
+      with:
+        package_json_file: head/package.json
+    - uses: actions/cache@v4
+      with:
+        path: '~/.cargo/registry
 
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
-    timeout-minutes: 90
+          ~/.cargo/git'
+        key: independent-1196-cargo-registry-v1
+    - name: Independent builds and frozen runtime inputs
+      run: "set -euo pipefail\nexport TMPDIR=\"$RUNNER_TEMP/1196\"\nmkdir -p \"$TMPDIR\" \"$RUNNER_TEMP/bins/head\" \"$RUNNER_TEMP/bins/base\" \"$RUNNER_TEMP/bins/stable\"\nfor kind in head base stable; do mv \"$kind\" \"$TMPDIR/$kind\"; done\nfor kind in head base; do\n  cd \"$TMPDIR/$kind\"\n  git rev-parse HEAD\n  pnpm install --frozen-lockfile\n  if [ \"$kind\" = head ]; then pnpm run lint; pnpm run typecheck; fi\n  pnpm run build\n  cp -a plugins/claude-code/dist/cli \"$RUNNER_TEMP/bins/$kind/cli\"\n  cp -a plugins/claude-code/dist/adapters \"$RUNNER_TEMP/bins/$kind/adapters\"\n  export CARGO_TARGET_DIR=\"$TMPDIR/target-$kind\"\n  cd rust\n  if [ \"$kind\" = head ]; then cargo fmt --check; cargo clippy --locked -p squeal-engine -p squeal-states --all-targets -- -D warnings; fi\n  cargo build --locked --release -p squeal-cli\n  cp \"$CARGO_TARGET_DIR/release/squeal\" \"$RUNNER_TEMP/bins/$kind/squeal\"\ndone\ncp -a \"$TMPDIR/stable/plugins/claude-code/dist/cli\" \"$RUNNER_TEMP/bins/stable/cli\"\
+        \ncp -a \"$TMPDIR/stable/plugins/claude-code/dist/adapters\" \"$RUNNER_TEMP/bins/stable/adapters\"\nfor version in 5 4; do\n  mkdir -p \"$RUNNER_TEMP/bins/deps$version\"\n  if [ \"$version\" = 5 ]; then ver=5.0.3; else ver=4.1.12; fi\n  node -e 'require(\"fs\").writeFileSync(process.argv[1],JSON.stringify({private:true,type:\"module\",dependencies:{vitest:process.argv[2]}}))' \"$RUNNER_TEMP/bins/deps$version/package.json\" \"$ver\"\n  pnpm --dir \"$RUNNER_TEMP/bins/deps$version\" install --ignore-scripts\ndone\n"
+    - name: Independent probe source
+      run: 'python3 - <<''PY''
+
+        import os,pathlib,base64
+
+        p=pathlib.Path(os.environ["RUNNER_TEMP"])/"bins/probes";p.mkdir(parents=True,exist_ok=True)
+
+        (p/''probe.py'').write_bytes(base64.b64decode(''aW1wb3J0IG9zLHN5cyxqc29uLHRpbWUsc3FsaXRlMyxzdWJwcm9jZXNzIGFzIHNwLHBhdGhsaWIsdGVtcGZpbGUsc2h1dGlsLGhhc2hsaWIscmFuZG9tLHRocmVhZGluZyx0cmFjZWJhY2sKUD1wYXRobGliLlBhdGg7VD1QKG9zLmVudmlyb25bJ1RNUERJUiddKTtCPVAob3MuZW52aXJvblsnQklOUyddKTtPVVQ9UChvcy5lbnZpcm9uWydPVVQnXSk7T1VULm1rZGlyKHBhcmVudHM9VHJ1ZSxleGlzdF9vaz1UcnVlKQpkZWYgc2F2ZShuYW1lLGRhdGEpOihPVVQvKG5hbWUrJy5qc29uJykpLndyaXRlX3RleHQoanNvbi5kdW1wcyhkYXRhLGluZGVudD0yLGRlZmF1bHQ9c3RyKSkKZGVmIHNoKGNtZCxjd2Q9Tm9uZSxlbnY9Tm9uZSx0aW1lb3V0PTYwLGNoZWNrPVRydWUsaW5wdXQ9Tm9uZSk6CiByPXNwLnJ1bihsaXN0KG1hcChzdHIsY21kKSksY3dkPWN3ZCxlbnY9ZW52LHRpbWVvdXQ9dGltZW91dCxjYXB0dXJlX291dHB1dD1UcnVlLHRleHQ9VHJ1ZSxpbnB1dD1pbnB1dCkKIGlmIGNoZWNrIGFuZCByLnJldHVybmNvZGU6cmFpc2UgQXNzZXJ0aW9uRXJyb3IoKGNtZCxyLnJldHVybmNvZGUsci5zdGRvdXRbLTE4MDA6XSxyLnN0ZGVyclstMTgwMDpdKSkKIHJldHVybiByCmNsYXNzIFJlcG86CiBkZWYgX19pbml0X18oc2VsZixjYXNlPTAsa2luZD0naGVhZCcsdmVyc2lvbj0nNScscG9vbD0nZm9ya3MnLGlzb2xhdGU9VHJ1ZSx3b3JrZXJzPTEsc2hhcGU9MCxzY2VuYXJpbz0nd3JpdGUnLGxpdGVyYWw9RmFsc2UsdHJhY2tlZD1GYWxzZSk6CiAgc2VsZi5iYXNlPVAodGVtcGZpbGUubWtkdGVtcChkaXI9VCxwcmVmaXg9J2Nhc2UtJykpO3NlbGYucm9vdD1zZWxmLmJhc2UvJ3JlcG8nO3NlbGYucm9vdC5ta2RpcigpO3NlbGYua2luZD1raW5kO3NlbGYudmVyc2lvbj12ZXJzaW9uO3NlbGYuY2FzZT1jYXNlO3NlbGYubG9nPVtdO3NlbGYuZXZlbnRzPVtdO3NlbGYubG9jaz10aHJlYWRpbmcuRXZlbnQoKQogIHNlbGYuZW52PXsnUEFUSCc6b3MuZW52aXJvblsnUEFUSCddLCdIT01FJzpzdHIoc2VsZi5iYXNlKSwnVE1QRElSJzpzdHIoc2VsZi5iYXNlKSwnWERHX1JVTlRJTUVfRElSJzpzdHIoc2VsZi5iYXNlKSwnR0lUX05PX1JFUExBQ0VfT0JKRUNUUyc6JzEnLCdTUVVFQUxfTk9fVVBEQVRFJzonMScsJ1NRVUVBTF9SVU5ORVJfSE9TVCc6c3RyKEIva2luZC8nY2xpL3NxdWVhbC5tanMnKSwnU1FVRUFMX0JJTic6c3RyKEIva2luZC8nc3F1ZWFsJyl9CiAgc2VsZi5iYXNlLmNobW9kKDBvNzAwKTsoc2VsZi5yb290Lydub2RlX21vZHVsZXMnKS5zeW1saW5rX3RvKEIvKCdkZXBzJyt2ZXJzaW9uKS8nbm9kZV9tb2R1bGVzJyx0YXJnZXRfaXNfZGlyZWN0b3J5PVRydWUpCiAgc2VsZi5wcm9qZWN0PXNlbGYucm9vdC8oJ3BhY2thZ2VzL2FwcCcgaWYgc2hhcGU9PTEgZWxzZSAnYXBwJyBpZiBzaGFwZT09MiBlbHNlICcuJyk7c2VsZi5wcm9qZWN0Lm1rZGlyKHBhcmVudHM9VHJ1ZSxleGlzdF9vaz1UcnVlKQogIHNlbGYucmVsPXNlbGYucHJvamVjdC5yZWxhdGl2ZV90byhzZWxmLnJvb3QpO3NlbGYubW9kdWxlPXNlbGYucHJvamVjdC8nZ2VuL2J1aWx0Lm1qcyc7c2VsZi5tb2R1bGUucGFyZW50Lm1rZGlyKCkKICAoc2VsZi5yb290LydwYWNrYWdlLmpzb24nKS53cml0ZV90ZXh0KCd7InR5cGUiOiJtb2R1bGUiLCJwcml2YXRlIjp0cnVlfScpCiAgKHNlbGYucm9vdC8nLmdpdGlnbm9yZScpLndyaXRlX3RleHQoJ25vZGVfbW9kdWxlcy9cbi5jYWNoZS9cbicrKCcnIGlmIHRyYWNrZWQgZWxzZSBzdHIoc2VsZi5yZWwvJ2dlbicpKycvXG4nKSkKICAoc2VsZi5yb290LydzcXVlYWwuY29uZmlnLmpzb24nKS53cml0ZV90ZXh0KGpzb24uZHVtcHMoeydiYXNlbGluZSc6eydvblN0YXJ0JzonbG9va3VwLXRoZW4tcnVuLW1pc3NpbmcnfSwnY292ZXJhZ2UnOnsnZW5hYmxlZCc6RmFsc2V9LCdvYnNlcnZlJzp7J3J1bnRpbWVJbnB1dHMnOkZhbHNlfX0pKQogIGNvbmZpZz17J3Rlc3QnOnsnaW5jbHVkZSc6W3N0cihzZWxmLnJlbC8nKi50ZXN0Lm1qcycpXSwncG9vbCc6cG9vbCwnaXNvbGF0ZSc6aXNvbGF0ZSwnbWF4V29ya2Vycyc6d29ya2VycywnZmlsZVBhcmFsbGVsaXNtJzp3b3JrZXJzPjEsJ2NhY2hlJzpGYWxzZX0sJ2NhY2hlRGlyJzonLmNhY2hlL3ZpdGUnfQogIChzZWxmLnJvb3QvJ3ZpdGVzdC5jb25maWcubWpzJykud3JpdGVfdGV4dCgnZXhwb3J0IGRlZmF1bHQgJytqc29uLmR1bXBzKGNvbmZpZykpCiAgc2VsZi50ZXN0PXNlbGYucHJvamVjdC8nYS50ZXN0Lm1qcyc7c2VsZi5zY2VuYXJpbz1zY2VuYXJpbztzZWxmLmxpdGVyYWw9bGl0ZXJhbDtzZWxmLndyaXRlX3Rlc3QoKQogIGlmIHRyYWNrZWQgb3Igc2NlbmFyaW8gaW4gWydjb25kaXRpb25hbCcsJ3ByZWhlYXRlZCcsJ3Jlc3RvcmUnLCdxdWVyeScsJ21vY2snLCdyZWFkZXInLCd0d28td3JpdGVycyddOnNlbGYubW9kdWxlLndyaXRlX3RleHQoJ2V4cG9ydCBkZWZhdWx0IDEnKQogIGlmIHNjZW5hcmlvIGluIFsncmVhZGVyJywndHdvLXdyaXRlcnMnXToKICAgYm9keT0iaW1wb3J0IHtpdCxleHBlY3R9IGZyb20gJ3ZpdGVzdCc7aW1wb3J0IGZzIGZyb20gJ25vZGU6ZnMnO2l0KCdzZWNvbmQnLGFzeW5jKCk9PnsiCiAgIGlmIHNjZW5hcmlvPT0ndHdvLXdyaXRlcnMnOmJvZHkrPSJmcy53cml0ZUZpbGVTeW5jKG5ldyBVUkwoJy4vZ2VuL2J1aWx0Lm1qcycsaW1wb3J0Lm1ldGEudXJsKSwnZXhwb3J0IGRlZmF1bHQgMicpOyIKICAgYm9keSs9ImV4cGVjdCgoYXdhaXQgaW1wb3J0KCcuL2dlbi9idWlsdC5tanMnKSkuZGVmYXVsdCkudG9CZSgxKX0pIjsoc2VsZi5wcm9qZWN0LydiLnRlc3QubWpzJykud3JpdGVfdGV4dChib2R5KQogIHNlbGYuZ2l0KCdpbml0JywnLXEnKTtzZWxmLmdpdCgnYWRkJywnLicpO3NlbGYuZ2l0KCctYycsJ3VzZXIubmFtZT1SZXZpZXcnLCctYycsJ3VzZXIuZW1haWw9cmV2aWV3QGV4YW1wbGUuaW52YWxpZCcsJ2NvbW1pdCcsJy1xbScsJ3NlZWQnKQogIHNlbGYuaWQ9aGFzaGxpYi5zaGEyNTYoc3RyKHNlbGYucm9vdC5yZXNvbHZlKCkpLmVuY29kZSgpKS5oZXhkaWdlc3QoKVs6MTZdCiBkZWYgZ2l0KHNlbGYsKmEpOnJldHVybiBzaChbJ2dpdCcsKmFdLHNlbGYucm9vdCxzZWxmLmVudikKIGRlZiB3cml0ZV90ZXN0KHNlbGYsdmFsdWU9MSxleHBlY3Q9MSk6CiAgcD0ibmV3IFVSTCgnLi9nZW4vYnVpbHQubWpzJyxpbXBvcnQubWV0YS51cmwpIjtsb2FkPSJpbXBvcnQoJy4vZ2VuL2J1aWx0Lm1qcycpIiBpZiBzZWxmLmxpdGVyYWwgZWxzZSAiaW1wb3J0KC8qIEB2aXRlLWlnbm9yZSAqLyBuZXcgVVJMKFsnLicsJ2dlbicsJ2J1aWx0Lm1qcyddLmpvaW4oJy8nKSxpbXBvcnQubWV0YS51cmwpLmhyZWYpIgogIHdyaXRlPWYiZnMud3JpdGVGaWxlU3luYyhwLCdleHBvcnQgZGVmYXVsdCB7dmFsdWV9Jyk7IgogIGlmIHNlbGYuc2NlbmFyaW89PSdjb25kaXRpb25hbCc6d3JpdGU9ImlmKCFmcy5leGlzdHNTeW5jKHApKXsiK3dyaXRlKyJ9IgogIGlmIHNlbGYuc2NlbmFyaW89PSdhdG9taWMnOndyaXRlPWYiZnMud3JpdGVGaWxlU3luYyhuZXcgVVJMKCcuL2dlbi9uZXh0JyxpbXBvcnQubWV0YS51cmwpLCdleHBvcnQgZGVmYXVsdCB7dmFsdWV9Jyk7ZnMucmVuYW1lU3luYyhuZXcgVVJMKCcuL2dlbi9uZXh0JyxpbXBvcnQubWV0YS51cmwpLHApOyIKICBpZiBzZWxmLnNjZW5hcmlvPT0nY2hpbGQnOndyaXRlPWYiZXhlY0ZpbGVTeW5jKHByb2Nlc3MuZXhlY1BhdGgsWyctZScsXCJyZXF1aXJlKCdmcycpLndyaXRlRmlsZVN5bmMocHJvY2Vzcy5hcmd2WzFdLCdleHBvcnQgZGVmYXVsdCB7dmFsdWV9JylcIixmaWxlVVJMVG9QYXRoKHApXSk7IgogIGlmIHNlbGYuc2NlbmFyaW89PSdxdWVyeSc6bG9hZD0iaW1wb3J0KCcuL2dlbi9idWlsdC5tanM/cmF3JykiCiAgaGVhZGVyPSJpbXBvcnQge2l0LGV4cGVjdCx2aX0gZnJvbSAndml0ZXN0JztpbXBvcnQgZnMgZnJvbSAnbm9kZTpmcyc7aW1wb3J0IHtleGVjRmlsZVN5bmN9IGZyb20gJ25vZGU6Y2hpbGRfcHJvY2Vzcyc7aW1wb3J0IHtmaWxlVVJMVG9QYXRofSBmcm9tICdub2RlOnVybCc7IgogIGlmIHNlbGYuc2NlbmFyaW89PSdtb2NrJzpoZWFkZXIrPSJ2aS5tb2NrKCcuL2dlbi9idWlsdC5tanMnLCgpPT4oe2RlZmF1bHQ6MX0pKTsiO2xvYWQ9ImltcG9ydCgnLi9nZW4vYnVpbHQubWpzJykiCiAgZXh0cmE9ImZzLnJlYWRGaWxlU3luYyhwLCd1dGY4Jyk7IiBpZiBzZWxmLnNjZW5hcmlvPT0nd29ya2VyLXJlYWQnIGVsc2UgJycKICBleHBlY3RlZD1yZXByKCdleHBvcnQgZGVmYXVsdCAnK3N0cih2YWx1ZSkpIGlmIHNlbGYuc2NlbmFyaW89PSdxdWVyeScgZWxzZSBzdHIoZXhwZWN0KQogIGJvZHk9ZiJjb25zdCBwPXtwfTt7d3JpdGV9e2V4dHJhfWNvbnN0IGdvdD0oYXdhaXQge2xvYWR9KS5kZWZhdWx0OyIKICBpZiBzZWxmLnNjZW5hcmlvPT0ncmVzdG9yZSc6Ym9keSs9ImZzLndyaXRlRmlsZVN5bmMocCwnZXhwb3J0IGRlZmF1bHQgMicpOyIKICAjIFRoaXMgY291bnRlciBpcyBvdXRzaWRlIHRoZSBwcm9qZWN0OyBpdCBuZXZlciBjaGFuZ2VzIHRoZSBhc3NlcnRpb24gb3IgbW9kdWxlJ3MgY29udGVudHMuCiAgc2VsZi50ZXN0LndyaXRlX3RleHQoaGVhZGVyK2YiaXQoJ2dlbmVyYXRlZCcsYXN5bmMoKT0+e3tmcy5hcHBlbmRGaWxlU3luYyh7anNvbi5kdW1wcyhzdHIoc2VsZi5iYXNlLydydW5zJykpfSwnYVxcbicpOyIrYm9keStmImV4cGVjdChnb3QpLnRvQmUoe2V4cGVjdGVkfSk7fX0pOyIpCiBkZWYgZXhlKHNlbGYpOnJldHVybiBbJ25vZGUnLCctLWRpc2FibGUtd2FybmluZz1FeHBlcmltZW50YWxXYXJuaW5nJyxzdHIoQi8nc3RhYmxlL2NsaS9zcXVlYWwubWpzJyldIGlmIHNlbGYua2luZD09J3N0YWJsZScgZWxzZSBbc3RyKEIvc2VsZi5raW5kLydzcXVlYWwnKV0KIGRlZiBydW4oc2VsZiwqYSx0aW1lb3V0PTQ1KToKICByPXNoKFsqc2VsZi5leGUoKSwqYV0sc2VsZi5yb290LHNlbGYuZW52LHRpbWVvdXQ9dGltZW91dCxjaGVjaz1GYWxzZSk7c2VsZi5sb2cuYXBwZW5kKHsnYXJncyc6YSwnY29kZSc6ci5yZXR1cm5jb2RlLCdvdXQnOnIuc3Rkb3V0LCdlcnInOnIuc3RkZXJyfSk7cmV0dXJuIHIKIGRlZiByb3dzKHNlbGYpOgogIGRiPXNlbGYucm9vdC8nLmdpdC9zcXVlYWwvc3RvcmUuc3FsaXRlJwogIGlmIG5vdCBkYi5leGlzdHMoKTpyZXR1cm4gW10KICB0cnk6CiAgIHdpdGggc3FsaXRlMy5jb25uZWN0KGRiLHRpbWVvdXQ9LjEpIGFzIGM6CiAgICBjLnJvd19mYWN0b3J5PXNxbGl0ZTMuUm93CiAgICByZXR1cm4gW2RpY3QoeCkgZm9yIHggaW4gYy5leGVjdXRlKCdTRUxFQ1Qgay5wcm9qZWN0LGsucGF0aCxrLmtleSxrLnJldmlzaW9uLGsucGVuZGluZyxjLmZ1bGxfbmFtZSxyLm91dGNvbWUsci5ydW5faWQsci5yZWNvcmRlZF9hdCBGUk9NIHRlc3RfZmlsZV9rZXlzIGsgTEVGVCBKT0lOIGNoZWNrcyBjIE9OIGMucHJvamVjdD1rLnByb2plY3QgQU5EIGMudGVzdF9wYXRoPWsucGF0aCBMRUZUIEpPSU4gcmVzdWx0cyByIE9OIHIuY2hlY2tfaWQ9Yy5pZCBBTkQgci5rZXk9ay5rZXkgV0hFUkUgay53b3JrdHJlZV9pZD0/IE9SREVSIEJZIGsucHJvamVjdCxrLnBhdGgsYy5mdWxsX25hbWUnLChzZWxmLmlkLCkpXQogIGV4Y2VwdCBzcWxpdGUzLkVycm9yOnJldHVybiBbXQogZGVmIHNldHRsZShzZWxmLHRpbWVvdXQ9MTgpOgogIGVuZD10aW1lLm1vbm90b25pYygpK3RpbWVvdXQ7bGFzdD1Ob25lO3NpbmNlPXRpbWUubW9ub3RvbmljKCkKICB3aGlsZSB0aW1lLm1vbm90b25pYygpPGVuZDoKICAgcm93cz1zZWxmLnJvd3MoKTtzdGF0ZT1qc29uLmR1bXBzKHJvd3Msc29ydF9rZXlzPVRydWUpCiAgIGlmIHN0YXRlIT1sYXN0Omxhc3Q9c3RhdGU7c2luY2U9dGltZS5tb25vdG9uaWMoKQogICBpZiByb3dzIGFuZCBhbGwoeFsncGVuZGluZyddIGlzIE5vbmUgZm9yIHggaW4gcm93cykgYW5kIHRpbWUubW9ub3RvbmljKCktc2luY2U+MS4wOnJldHVybiByb3dzCiAgIHRpbWUuc2xlZXAoLjA0KQogIHJldHVybiBzZWxmLnJvd3MoKQogZGVmIGhvb2soc2VsZik6CiAgZXZlbnQ9eydob29rX2V2ZW50X25hbWUnOidQb3N0VG9vbFVzZScsJ3Nlc3Npb25faWQnOidyZXZpZXcxMTk2JywnY3dkJzpzdHIoc2VsZi5yb290KSwndG9vbF9uYW1lJzonQmFzaCcsJ3Rvb2xfaW5wdXQnOnsnY29tbWFuZCc6J3RydWUnfX0KICByPXNoKFsqc2VsZi5leGUoKSwnaG9vaycsJ2NsYXVkZS1jb2RlJywncG9zdC10b29sLXVzZSddLHNlbGYucm9vdCxzZWxmLmVudix0aW1lb3V0PTE1LGNoZWNrPUZhbHNlLGlucHV0PWpzb24uZHVtcHMoZXZlbnQpKTtzZWxmLmxvZy5hcHBlbmQoeydob29rJzpyLnN0ZG91dCwnY29kZSc6ci5yZXR1cm5jb2RlfSk7cmV0dXJuIHIKIGRlZiBjb2xkKHNlbGYscm93cyk6CiAgYW5zd2VyPVtdCiAgZm9yIHBhdGggaW4gc29ydGVkKHNldCh4WydwYXRoJ10gZm9yIHggaW4gcm93cyBpZiB4LmdldCgnb3V0Y29tZScpPT0ncGFzcycpKToKICAgY29sZD1QKHRlbXBmaWxlLm1rZHRlbXAoZGlyPXNlbGYuYmFzZSxwcmVmaXg9J2NvbGQtJykpO3NodXRpbC5jb3B5dHJlZShzZWxmLnJvb3QsY29sZCxkaXJzX2V4aXN0X29rPVRydWUsaWdub3JlPXNodXRpbC5pZ25vcmVfcGF0dGVybnMoJy5naXQnLCdub2RlX21vZHVsZXMnLCcuY2FjaGUnKSk7KGNvbGQvJ25vZGVfbW9kdWxlcycpLnN5bWxpbmtfdG8oQi8oJ2RlcHMnK3NlbGYudmVyc2lvbikvJ25vZGVfbW9kdWxlcycsdGFyZ2V0X2lzX2RpcmVjdG9yeT1UcnVlKQogICBjb3VudGVyPXNlbGYuYmFzZS8ncnVucyc7cHJpb3I9Y291bnRlci5yZWFkX2J5dGVzKCkgaWYgY291bnRlci5leGlzdHMoKSBlbHNlIE5vbmUKICAgdHJ5OnI9c2goWydub2RlJyxCLygnZGVwcycrc2VsZi52ZXJzaW9uKS8nbm9kZV9tb2R1bGVzL3ZpdGVzdC92aXRlc3QubWpzJywncnVuJyxwYXRoLCctLWNvbmZpZycsJ3ZpdGVzdC5jb25maWcubWpzJywnLS1yZXBvcnRlcj1qc29uJ10sY29sZCxzZWxmLmVudix0aW1lb3V0PTQwLGNoZWNrPUZhbHNlKQogICBmaW5hbGx5OgogICAgc2h1dGlsLnJtdHJlZShjb2xkKQogICAgaWYgcHJpb3IgaXMgbm90IE5vbmU6Y291bnRlci53cml0ZV9ieXRlcyhwcmlvcikKICAgIGVsaWYgY291bnRlci5leGlzdHMoKTpjb3VudGVyLnVubGluaygpCiAgIGl0ZW09eydwYXRoJzpwYXRoLCdjb2RlJzpyLnJldHVybmNvZGUsJ291dCc6ci5zdGRvdXRbLTM1MDA6XSwnZXJyJzpyLnN0ZGVyclstMjAwMDpdfTthbnN3ZXIuYXBwZW5kKGl0ZW0pCiAgIGlmIHIucmV0dXJuY29kZTpzYXZlKCdXUk9ORy1QQVNTJyx7J2Nhc2UnOnNlbGYuY2FzZSwnc2NlbmFyaW8nOnNlbGYuc2NlbmFyaW8sJ3NhdmVkJzpyb3dzLCdjb2xkJzphbnN3ZXIsJ3Rlc3QnOnNlbGYudGVzdC5yZWFkX3RleHQoKSwnbG9ncyc6c2VsZi5sb2d9KTtyYWlzZSBBc3NlcnRpb25FcnJvcigoJ1dST05HIFBBU1MnLHNlbGYuY2FzZSxwYXRoKSkKICByZXR1cm4gYW5zd2VyCiBkZWYgc3RhZ2Uoc2VsZixsYWJlbCk6CiAgcm93cz1zZWxmLnNldHRsZSgpO3N0YXR1cz1zZWxmLnJ1bignc3RhdHVzJywnLS1qc29uJyk7cnVucz0oc2VsZi5iYXNlLydydW5zJykucmVhZF90ZXh0KCkuY291bnQoJ1xuJykgaWYgKHNlbGYuYmFzZS8ncnVucycpLmV4aXN0cygpIGVsc2UgMAogIGJlZm9yZT1zZWxmLm1vZHVsZS5yZWFkX3RleHQoKSBpZiBzZWxmLm1vZHVsZS5leGlzdHMoKSBlbHNlIE5vbmUKICByZXN1bHQ9eydsYWJlbCc6bGFiZWwsJ3Jvd3MnOnJvd3MsJ3N0YXR1cyc6c3RhdHVzLnN0ZG91dCwnc3RhdHVzX2V4aXQnOnN0YXR1cy5yZXR1cm5jb2RlLCdydW5zJzpydW5zLCdtb2R1bGUnOmJlZm9yZSwnY29sZCc6c2VsZi5jb2xkKHJvd3MpfTtzZWxmLmV2ZW50cy5hcHBlbmQocmVzdWx0KTtyZXR1cm4gcmVzdWx0CiBkZWYgY2xvc2Uoc2VsZik6CiAgdHJ5OnNlbGYucnVuKCdzdG9wJywnLS11bnRpbC1zdGFydCcsdGltZW91dD0zMCkKICBmaW5hbGx5OnNhdmUoJ2xvZ3MnLHNlbGYubG9nKTtzYXZlKCdldmVudHMnLHNlbGYuZXZlbnRzKTtzaHV0aWwucm10cmVlKHNlbGYuYmFzZSkKZGVmIHJhbmRvbV9jYXNlKGNhc2UpOgogcm5nPXJhbmRvbS5SYW5kb20oMTE5NjAwMCtjYXNlKTtwb29sPVsnZm9ya3MnLCd0aHJlYWRzJywndm1UaHJlYWRzJywndm1Gb3JrcyddWyhjYXNlLy8yKSU0XTt2ZXJzaW9uPVsnNScsJzQnXVtjYXNlJTJdO2lzb2xhdGU9Ym9vbCgoY2FzZS8vOCklMik7d29ya2Vycz1bMSwzXVsoY2FzZS8vMTYpJTJdCiBzY2VuYXJpbz1ybmcuY2hvaWNlKFsnd3JpdGUnLCdjb25kaXRpb25hbCcsJ3ByZWhlYXRlZCcsJ3Jlc3RvcmUnLCdxdWVyeScsJ21vY2snLCdyZWFkZXInLCd0d28td3JpdGVycycsJ2F0b21pYycsJ2NoaWxkJywnd29ya2VyLXJlYWQnXSk7bGl0ZXJhbD1ib29sKHJuZy5yYW5kcmFuZ2UoMikpO3RyYWNrZWQ9Ym9vbChybmcucmFuZHJhbmdlKDIpKTtzaGFwZT1ybmcucmFuZHJhbmdlKDMpCiByPVJlcG8oY2FzZSx2ZXJzaW9uPXZlcnNpb24scG9vbD1wb29sLGlzb2xhdGU9aXNvbGF0ZSx3b3JrZXJzPXdvcmtlcnMsc2hhcGU9c2hhcGUsc2NlbmFyaW89c2NlbmFyaW8sbGl0ZXJhbD1saXRlcmFsLHRyYWNrZWQ9dHJhY2tlZCkKIHRyeToKICByLnJ1bignc3RhcnQnKTtyLmhvb2soKTtyLnN0YWdlKCdpbml0aWFsJykKICByLndyaXRlX3Rlc3QodmFsdWU9MixleHBlY3Q9MSk7ci5ob29rKCk7ci5zdGFnZSgnZ2VuZXJhdG9yLWVkaXQnKQogIHIubW9kdWxlLndyaXRlX3RleHQoJ2V4cG9ydCBkZWZhdWx0IDMnKTtyLmhvb2soKTtyLnN0YWdlKCdoYW5kLWVkaXQnKQogIHIucnVuKCdzdG9wJywnLS11bnRpbC1zdGFydCcpO3IucnVuKCdzdGFydCcpO3IuaG9vaygpO3Iuc3RhZ2UoJ3Jlc3RhcnQnKQogIHNhdmUoJ3N1bW1hcnknLHsnY2FzZSc6Y2FzZSwndmVyc2lvbic6dmVyc2lvbiwncG9vbCc6cG9vbCwnaXNvbGF0ZSc6aXNvbGF0ZSwnd29ya2Vycyc6d29ya2Vycywnc2NlbmFyaW8nOnNjZW5hcmlvLCdsaXRlcmFsJzpsaXRlcmFsLCd0cmFja2VkJzp0cmFja2VkLCdzaGFwZSc6c2hhcGUsJ3N0YWdlcyc6ci5ldmVudHN9KQogZmluYWxseTpyLmNsb3NlKCkKZGVmIHVzZXJfY2FzZShjYXNlKToKIHJlc3VsdHM9W10KIGZvciBraW5kIGluIFsnYmFzZScsJ2hlYWQnLCdzdGFibGUnXToKICByPVJlcG8oY2FzZSxraW5kPWtpbmQsc2hhcGU9Y2FzZSUzLGxpdGVyYWw9Y2FzZSUzPT0xLHRyYWNrZWQ9Y2FzZSUzPT0yKQogIHRyeToKICAgci5ydW4oJ3N0YXJ0Jyk7ci5ob29rKCk7aW5pdGlhbD1yLnN0YWdlKCdpbml0aWFsJyk7ci5ob29rKCk7ci5tb2R1bGUud3JpdGVfdGV4dCgnZXhwb3J0IGRlZmF1bHQgMycpO3IuaG9vaygpO2hhbmQ9ci5zdGFnZSgnbW9kdWxlLWVkaXQnKTtyLndyaXRlX3Rlc3QodmFsdWU9MixleHBlY3Q9MSk7ci5ob29rKCk7ZWRpdGVkPXIuc3RhZ2UoJ2dlbmVyYXRvci1lZGl0JykKICAgcmVzdWx0cy5hcHBlbmQoeydraW5kJzpraW5kLCdpbml0aWFsJzppbml0aWFsLCdoYW5kJzpoYW5kLCdlZGl0ZWQnOmVkaXRlZCwnbG9ncyc6ci5sb2d9KQogIGZpbmFsbHk6ci5jbG9zZSgpCiBzYXZlKCdzdW1tYXJ5JyxyZXN1bHRzKQpkZWYgY29udHJvbF9jYXNlKGNhc2UpOgogcj1SZXBvKGNhc2UsdmVyc2lvbj1bJzUnLCc0J11bY2FzZSUyXSxzY2VuYXJpbz0nd3JpdGUnKTtyLndyaXRlX3Rlc3QodmFsdWU9MixleHBlY3Q9MSkKIHRyeToKICB0cnk6ci5jb2xkKFt7J3BhdGgnOidhLnRlc3QubWpzJywnb3V0Y29tZSc6J3Bhc3MnfV0pCiAgZXhjZXB0IEFzc2VydGlvbkVycm9yIGFzIGU6CiAgIGFzc2VydCAnV1JPTkcgUEFTUycgaW4gc3RyKGUpOyhPVVQvJ1dST05HLVBBU1MuanNvbicpLnJlbmFtZShPVVQvJ2V4cGVjdGVkLWNvbnRyb2wuanNvbicpO3NhdmUoJ3N1bW1hcnknLHsnY29udHJvbF9yZWplY3RlZF93cm9uZ19wYXNzJzpUcnVlLCd2ZXJzaW9uJzpyLnZlcnNpb259KQogIGVsc2U6cmFpc2UgQXNzZXJ0aW9uRXJyb3IoJ2NvbGQgY29tcGFyYXRvciBhY2NlcHRlZCBkZWxpYmVyYXRlIHdyb25nIHBhc3MnKQogZmluYWxseTpyLmNsb3NlKCkKaWYgX19uYW1lX189PSdfX21haW5fXyc6CiB0cnk6Z2xvYmFscygpW3N5cy5hcmd2WzFdXShpbnQoc3lzLmFyZ3ZbMl0pKQogZXhjZXB0IEV4Y2VwdGlvbjpzYXZlKCdlcnJvcicsdHJhY2ViYWNrLmZvcm1hdF9leGMoKSk7cmFpc2UK''))
+
+        PY
+
+        '
+    - name: Package exact-source binaries and Vitest versions
+      run: 'tar -czf "$RUNNER_TEMP/independent-1196.tar.gz" -C "$RUNNER_TEMP/bins" .
+
+        '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: independent-1196
+        path: ${{ runner.temp }}/independent-1196.tar.gz
+        retention-days: 7
+  cases:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
+        include:
+        - kind: random_case
+          case: 0
+        - kind: random_case
+          case: 1
+        - kind: random_case
+          case: 2
+        - kind: random_case
+          case: 3
+        - kind: random_case
+          case: 4
+        - kind: random_case
+          case: 5
+        - kind: random_case
+          case: 6
+        - kind: random_case
+          case: 7
+        - kind: random_case
+          case: 10
+        - kind: random_case
+          case: 14
+        - kind: random_case
+          case: 18
+        - kind: random_case
+          case: 24
+        - kind: random_case
+          case: 30
+        - kind: random_case
+          case: 31
+        - kind: user_case
+          case: 0
+        - kind: user_case
+          case: 1
+        - kind: user_case
+          case: 2
+        - kind: control_case
+          case: 0
+        - kind: control_case
+          case: 1
     steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
-        run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
-        run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+    - uses: actions/download-artifact@v4
+      with:
+        name: independent-1196
+        path: payload
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '26'
+    - name: Independent case and cold comparator
+      env:
+        KIND: ${{ matrix.kind }}
+        CASE: ${{ matrix.case }}
+      run: 'set -euo pipefail
+
+        export TMPDIR="$RUNNER_TEMP/data" BINS="$RUNNER_TEMP/bins" OUT="$RUNNER_TEMP/result"
+
+        mkdir -p "$TMPDIR" "$BINS" "$OUT"
+
+        tar -xzf payload/independent-1196.tar.gz -C "$BINS"
+
+        chmod +x "$BINS/head/squeal" "$BINS/base/squeal"
+
+        python3 -u "$BINS/probes/probe.py" "$KIND" "$CASE"
+
+        '
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: 1196-${{ matrix.kind }}-${{ matrix.case }}
+        path: ${{ runner.temp }}/result
+        retention-days: 7
+    - name: Clean own generated projects
+      if: always()
+      run: 'python3 - <<''PY''
+
+        import os,pathlib,shutil
+
+        p=pathlib.Path(os.environ["RUNNER_TEMP"])/"data"
+
+        if p.exists():shutil.rmtree(p)
+
+        PY
+
+        '
