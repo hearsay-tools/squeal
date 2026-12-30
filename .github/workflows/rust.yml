@@ -4,12 +4,13 @@ permissions:
   contents: read
 jobs:
   cargo:
-    name: Probe (${{ matrix.kind }} ${{ matrix.os }})
+    name: Isolated (${{ matrix.kind }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
+        kind: [base, candidate, shell]
     defaults:
       run:
         working-directory: rust
@@ -19,6 +20,8 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.kind == 'base' && '53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5' || github.sha }}
       # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
       - name: Toolchain from rust-toolchain.toml
         run: rustup toolchain install && rustc --version && cargo clippy --version
@@ -34,10 +37,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
+      - uses: pnpm/action-setup@v4
+        if: matrix.kind == 'shell'
+      - working-directory: .
+        if: matrix.kind == 'shell'
+        run: pnpm install --frozen-lockfile
       - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo fmt --check; echo fmt=$?
-          cargo clippy --locked -p squeal-cli --all-targets -- -D warnings; echo clippy=$?
-          cargo test --locked -p squeal-cli --test cli -- update::rollback
-          echo rollback=$?
+          git rev-parse HEAD
+          if [ "${{ matrix.kind }}" = shell ]; then
+            cargo build --locked -p squeal-cli; echo build=$?
+            cd ..
+            timeout 480 pnpm exec vitest run test/cli/install-sh-rust.test.ts -t 'squeal update.*are whole again after a first switch'; echo shell=$?
+          else
+            cargo test --locked -p squeal-cli --test cli -- daemon::another_ran::a_file_that_fails_elsewhere_and_has_not_ended_here_costs_only_itself status_wait::edit::a_move_can_close_and_reopen_before_the_first_page --test-threads=1; echo isolated=$?
+          fi
