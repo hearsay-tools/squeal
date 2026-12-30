@@ -24,9 +24,9 @@ impl LintBackend for Backend {
         let batch = Arc::new(batch);
         let all = batch.clone();
         let done = self.write(move |tx| all.apply(tx));
-        // Each answer passed its proof after the call. What the pass read
-        // stays by its key, or a tree that keeps moving lints it forever. A
-        // failure here reports itself and fences the lane.
+        // What the pass proved to stand still during the call stays by its key,
+        // or a tree that keeps moving lints it forever. A failure here reports
+        // itself and fences the lane.
         if done.is_err() && self.stale() && batch.has_results() {
             let _ = self.keep(move |tx| batch.apply_results(tx));
         }
@@ -178,6 +178,8 @@ impl Consumer for Lint {
             return Ok(Progress::default());
         }
         self.sources.update(db, input)?;
+        // Before any read of the pass: what moved since then can be in no kept result.
+        let now = epoch()?;
         let disk = DiskInstall::new(input.env.root())?;
         let installed = installed_dependencies(&disk, "")?.fingerprint;
         disk.finish()?;
@@ -189,7 +191,6 @@ impl Consumer for Lint {
             self.providers = Some(Providers::new(db, input, &self.bundle)?);
         }
         let providers = self.providers.as_mut().unwrap();
-        let now = epoch()?;
         let (pause_in, idle_in) = trigger::delays(db, input, now)?;
         let source = LintRevision {
             revision: input.revision,

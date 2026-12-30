@@ -10,9 +10,11 @@ use squeal_lint::{
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 /// Stands for Node with oxlint and a plugin that imports `dep.js`. Every lint call
-/// is one line in `../calls` and waits for `../go`.
+/// is one line in `../calls`, waits for `../go`, reads its files by their paths,
+/// says so in `../read` and waits for `../end`.
 const TOOL: &str = r#"#!/bin/sh
 kind=lint
+until_there() { n=0; while [ ! -f "$1" ] && [ $n -lt 1000 ]; do sleep .01; n=$((n+1)); done; }
 for a; do case $a in --print-config) kind=config ;; --debug) kind=debug ;; esac; done
 while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
 [ $# -gt 0 ] && shift
@@ -22,9 +24,17 @@ config) echo '{"jsPlugins":["./plugin.js"]}' ;;
 debug) printf '%s\n' "$@" ;;
 lint)
     echo "$*" >> ../calls
-    n=0
-    while [ ! -f ../go ] && [ $n -lt 1000 ]; do sleep .01; n=$((n+1)); done
-    echo "{\"number_of_files\":$#,\"diagnostics\":[]}" ;;
+    until_there ../go
+    found=
+    for f; do
+        if grep -q debugger "$f" && ! grep -q off .oxlintrc.json; then
+            found="$found${found:+,}{\"message\":\"no\",\"code\":\"no-debugger\",\"severity\":\"error\",\"filename\":\"$f\"}"
+        fi
+    done
+    : > ../read
+    until_there ../end
+    echo "{\"number_of_files\":$#,\"diagnostics\":[$found]}"
+    [ -z "$found" ] ;;
 esac
 "#;
 const PATHS: [&str; 6] = [
@@ -68,6 +78,8 @@ impl Tree {
         ] {
             fs::write(root.join(name), text).unwrap();
         }
+        // An input that is as new as the pass itself proves nothing.
+        thread::sleep(Duration::from_millis(60));
         fs::set_permissions(home.join("node"), fs::Permissions::from_mode(0o700)).unwrap();
         let scratch = Scratch::initialize(&root).unwrap();
         let writers = Writers::open(&scratch).unwrap();
@@ -111,7 +123,7 @@ impl Tree {
         let blob = |p: &str| blob_hash(&fs::read(self.root.join(p)).unwrap(), ObjectFormat::Sha1);
         LintRevision {
             revision: n,
-            now: n * 1000,
+            now: crate::registration::epoch().unwrap(),
             files: PATHS.iter().map(|p| (p.to_string(), blob(p))).collect(),
             changes: vec![(n, changed.into())],
             ..Default::default()
@@ -132,17 +144,29 @@ impl Tree {
         let calls = fs::read_to_string(self.out("calls")).unwrap_or_default();
         calls.lines().count()
     }
-    /// One pass, superseded by `during` while its first lint call runs.
-    fn superseded(&self, pass: &mut LintPass<OxlintProvider>, during: impl FnOnce(&Path) + Send) {
+    /// One pass, superseded while its first lint call runs: by `during` before
+    /// the tool reads its files, then by `after`.
+    fn superseded(
+        &self,
+        pass: &mut LintPass<OxlintProvider>,
+        during: impl FnOnce(&Path) + Send,
+        after: impl FnOnce(&Path) + Send,
+    ) {
         thread::scope(|scope| {
             scope.spawn(|| {
                 let end = Instant::now() + Duration::from_secs(10);
-                while self.calls() == 0 && Instant::now() < end {
-                    thread::sleep(Duration::from_millis(5));
-                }
+                let wait = |name| {
+                    while !self.out(name).exists() && Instant::now() < end {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                };
+                wait("calls");
                 during(&self.root);
                 self.db.shared.generation.fetch_add(1, Ordering::AcqRel);
                 fs::write(self.out("go"), "").unwrap();
+                wait("read");
+                after(&self.root);
+                fs::write(self.out("end"), "").unwrap();
             });
             let run = pass.run_until(&self.revision(1, "a.js"), &policy(), || self.db.stale());
             assert!(run.is_err(), "the superseded pass must not settle: {run:?}");
@@ -173,9 +197,18 @@ fn policy() -> LintPolicy {
 fn a_superseded_lint_call_is_not_started_again() {
     let t = Tree::new();
     let mut pass = t.pass();
-    t.superseded(&mut pass, |root| {
-        fs::write(root.join("note.txt"), "").unwrap()
-    });
+    let unrelated = |root: &Path| {
+        // An editor's save, and what a test runner writes beside its config.
+        fs::write(root.join("note.tmp"), "").unwrap();
+        fs::rename(root.join("note.tmp"), root.join("note.txt")).unwrap();
+        fs::write(root.join("made.mjs"), "").unwrap();
+        fs::remove_file(root.join("made.mjs")).unwrap();
+    };
+    t.superseded(&mut pass, unrelated, unrelated);
+    // Only the kernel's names tell those from an input that came and went.
+    if !cfg!(target_os = "linux") {
+        return assert!(t.results().is_empty());
+    }
     assert_eq!(t.results(), ["a.js", "b.js", "c.js"]);
     t.next();
     let report = pass.run(&t.revision(2, "note.txt"), &policy()).unwrap();
@@ -195,10 +228,11 @@ fn bytes_that_moved_during_a_superseded_call_leave_no_result() {
     ] {
         let t = Tree::new();
         let mut pass = t.pass();
-        t.superseded(&mut pass, |root| {
+        let during = |root: &Path| {
             let text = fs::read_to_string(root.join(name)).unwrap();
             fs::write(root.join(name), text + " ").unwrap();
-        });
+        };
+        t.superseded(&mut pass, during, |_| ());
         assert_eq!(t.results(), kept, "{name}");
         t.next();
         let report = pass.run(&t.revision(2, name), &policy()).unwrap();
@@ -207,11 +241,46 @@ fn bytes_that_moved_during_a_superseded_call_leave_no_result() {
     }
 }
 
+/// The revision that supersedes the call tells of another file each time: the
+/// news of the change that came and went is still on its way.
+#[test]
+fn bytes_that_went_and_came_during_a_superseded_call_leave_no_result() {
+    let off = r#"{"jsPlugins":["./plugin.js"],"rules":{"no-debugger":"off"}}"#;
+    for (name, between, kept) in [
+        ("b.js", Some("1;"), &["a.js", "c.js"][..]),
+        (".oxlintrc.json", Some(off), &[][..]),
+        ("oxlint.config.ts", Some("off"), &[][..]),
+        ("plugin.js", Some("0;"), &[][..]),
+        ("dep.js", None, &[][..]),
+    ] {
+        let t = Tree::new();
+        fs::write(t.root.join("b.js"), "debugger;").unwrap();
+        fs::write(t.root.join("note.txt"), "").unwrap();
+        thread::sleep(Duration::from_millis(60));
+        let old = fs::read(t.root.join(name)).ok();
+        let put = |text: Option<&[u8]>| match text {
+            Some(text) => fs::write(t.root.join(name), text).unwrap(),
+            None => fs::remove_file(t.root.join(name)).unwrap(),
+        };
+        let mut pass = t.pass();
+        let during = |root: &Path| {
+            put(between.map(str::as_bytes));
+            fs::write(root.join("note.txt"), "news").unwrap();
+        };
+        t.superseded(&mut pass, during, |_| put(old.as_deref()));
+        assert_eq!(t.results(), kept, "{name}");
+        t.next();
+        let report = pass.run(&t.revision(2, "note.txt"), &policy()).unwrap();
+        assert_eq!((report.linted, report.hits), (3 - kept.len(), kept.len()));
+        let sql = "SELECT s.outcome FROM states s JOIN checks c ON c.id=s.check_id ORDER BY path";
+        assert_eq!(t.rows(sql), ["pass", "fail", "pass"], "{name}");
+    }
+}
+
 #[test]
 fn a_stopped_lane_writes_no_late_result() {
     let t = Tree::new();
-    t.superseded(&mut t.pass(), |_| {
-        t.db.shared.slot.lock().unwrap().stopped = true;
-    });
+    let stop = |_: &Path| t.db.shared.slot.lock().unwrap().stopped = true;
+    t.superseded(&mut t.pass(), stop, |_| ());
     assert!(t.results().is_empty());
 }
