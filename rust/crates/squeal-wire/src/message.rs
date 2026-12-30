@@ -4,6 +4,9 @@ use squeal_json::{JsString, Object, Value, array, object};
 
 use crate::{HostStart, HostValues, Method, WireError, WireError::Invalid, integer, record, text};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     Request {
@@ -52,6 +55,23 @@ pub enum Event {
 }
 
 impl Message {
+    pub(crate) fn decode_owned(v: Value) -> Result<Self, WireError> {
+        // Only a valid, unambiguous success may bypass the borrowed decoder.
+        // Keep its arbitrary ordered payload, but transfer the allocation that
+        // the frame parser already owns instead of recursively copying it.
+        if let (None, None, Some(_), None) = (v.get("m"), v.get("ev"), v.get("r"), v.get("e")) {
+            let id = integer(&v["id"], "id")?;
+            let Value::Object(object) = v else {
+                unreachable!("a success property belongs to an object")
+            };
+            return Ok(Self::Reply {
+                id,
+                result: Ok(object.into_value("r").expect("present success property")),
+            });
+        }
+        Self::decode(&v)
+    }
+
     pub(crate) fn decode(v: &Value) -> Result<Self, WireError> {
         // A missing success is not a null success. Reject ambiguous envelopes
         // rather than, for example, resolving a pending call with an event.

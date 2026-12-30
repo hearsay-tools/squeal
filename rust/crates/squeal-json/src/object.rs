@@ -63,6 +63,15 @@ impl Object {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// Consumes the object, moving out one property's value without cloning it.
+    /// A missing property is distinct from a property whose value is null.
+    pub fn into_value(self, key: &str) -> Option<Value> {
+        self.entries
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value)
+    }
 }
 
 impl<K: Into<JsString>, V: Into<Value>> FromIterator<(K, V)> for Object {
@@ -126,5 +135,16 @@ mod tests {
         assert_eq!(Object::from_unique(entries), inserted);
         let keys: Vec<&str> = inserted.iter().filter_map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["3", "7", "z", "a"]);
+    }
+
+    #[test]
+    fn consuming_lookup_keeps_missing_null_duplicates_and_surrogate_keys_distinct() {
+        let value = crate::parse(r#"{"r":1,"\ud800":2,"r\ud800":3,"r":null}"#).unwrap();
+        let Value::Object(object) = value else {
+            panic!()
+        };
+        assert_eq!(object.clone().into_value("missing"), None);
+        assert_eq!(object.clone().into_value("r"), Some(Value::Null));
+        assert_eq!(object.into_value("\u{fffd}"), None);
     }
 }

@@ -69,7 +69,7 @@ fn decode_line(line: &[u8]) -> Result<Option<Message>, WireError> {
     let text = std::str::from_utf8(&line[at + MARKER.len()..]).map_err(WireError::Utf8)?;
     check_nesting(text)?;
     let value = squeal_json::parse(text).map_err(WireError::Json)?;
-    Message::decode(&value).map(Some)
+    Message::decode_owned(value).map(Some)
 }
 
 // Check before calling the recursive JSON parser. Only count delimiters;
