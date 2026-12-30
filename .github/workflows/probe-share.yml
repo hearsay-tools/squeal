@@ -1,0 +1,24 @@
+name: Probe share
+on:
+  push:
+    branches: ["probe/late-share*-1227"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  share:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package-base, run-id: 52795630187, github-token: "${{ github.token }}" }
+      - run: |
+          mkdir "$RUNNER_TEMP/pkg"; tar xzf base.tar.gz -C "$RUNNER_TEMP/pkg"; "$RUNNER_TEMP/pkg/bin/squeal" --version
+          for extra in 4 400; do
+            for mode in look ask run; do
+              timeout 170 python3 -uB test/probe/share.py "$RUNNER_TEMP/pkg" $extra $mode 2>&1 | cut -c1-2500 || true
+            done
+          done
