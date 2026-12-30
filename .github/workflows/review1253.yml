@@ -1,0 +1,77 @@
+name: Review1253
+on:
+  push:
+    branches: ['probe/review-1253-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, os: ubuntu-24.04, sha: 1d83d89f1bddfa5324c4b4a29702af96e59372ea}
+          - {which: base, os: ubuntu-24.04, sha: 20f0c70849115ddfb0c41dffb1f5af388d3567ca}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      WH: ${{ matrix.which }}
+      REV: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - run: |
+          cp .github/review.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          test "$(git rev-parse HEAD)" = "$REV"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.which != 'stable'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: matrix.which != 'stable'
+        working-directory: rust
+        run: |
+          rustup toolchain install
+      - run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$REV"
+          test -z "$(git status --porcelain)"
+          node --version
+          mkdir -m 700 "$TMPDIR/fixtures" "$TMPDIR/var-slots"
+          cd rust
+          mkdir -p "$TMPDIR/test-slots" target/tmp
+          set -- bash -ec 'if [[ "$WH" == base ]]; then code=0; cargo test --locked -p squeal-daemon --lib -- ledger::unanswered --test-threads=2 || code=$?; echo "BASE WITHOUT dev-harness: $code"; fi; cargo test --locked -p squeal-daemon --features dev-harness --lib -- ledger:: --test-threads=2'
+          # A handful of stock tests hardcode the system temp path. Their private
+          # mount namespace backs that path exclusively with our TMPDIR/fixtures.
+          sudo unshare --mount --propagation private bash -ec '
+            mount --bind "$1/test-slots" "$PWD/target/tmp"
+            mount --bind "$1/fixtures" /tmp
+            test "$1/fixtures" -ef /tmp
+            mount --bind "$1/var-slots" /var/tmp
+            test "$1/var-slots" -ef /var/tmp
+            tmp=$1; user=$2; paths=$3; WH=$4; shift 4
+            exec runuser -u "$user" -- env WH="$WH" PATH="$paths" TMPDIR="$tmp" GIT_NO_REPLACE_OBJECTS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CI=true "$@"
+          ' _ "$TMPDIR" "$(id -un)" "$PATH" "$WH" "$@"
+          git status --short
+          test -z "$(git status --porcelain)"
