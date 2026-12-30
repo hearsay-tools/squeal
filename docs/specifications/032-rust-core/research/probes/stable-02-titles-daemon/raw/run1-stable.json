@@ -1,0 +1,28 @@
+{
+  "side": "stable",
+  "version": {
+    "code": 0,
+    "signal": null,
+    "stdout": "0.1.812\n",
+    "stderr": ""
+  },
+  "smoke": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/idle\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nConfig problem: squeal.config.json: unknown key \"nodeTest[0].slots\"; project \"node\" is skipped; the defaults apply in their place (`squeal setup --check` names each)\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint d1ea36cd-40d8-4229-a8ac-eac5a3c3b20d completed at revision 0: no known failures; 0 test files, 0 already current, 0 run now\nCheckpoint d1ea36cd-40d8-4229-a8ac-eac5a3c3b20d started at revision 0: 0 test files to run, 0 already current\n\nRevision: 0\nKnown failures: 0; the daemon listed no test files\nAffected checks: 0 passed, 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; 1 file waits for test runs, which squeal run --all makes; squeal code lists them.\nConfig problem: squeal.config.json: unknown key \"nodeTest[0].slots\"; project \"node\" is skipped; the defaults apply in their place (`squeal setup --check` names each)\nMore: `squeal status --full` adds the worktree and daemon and 7 notes\n",
+      "stderr": ""
+    },
+    "ran": []
+  },
+  "idle": null,
+  "order": null,
+  "gate": null,
+  "error": "Error: smoke did not prove a running Squeal with an executed passing test"
+}

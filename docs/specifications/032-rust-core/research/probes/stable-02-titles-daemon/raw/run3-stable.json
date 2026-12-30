@@ -1,0 +1,192 @@
+{
+  "side": "stable",
+  "ps": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/ps\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "hook": {
+      "code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "during": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\"v\":1,\"at\":1798606620975,\"sampleMs\":2003,\"platform\":\"linux\",\"memory\":\"private\",\"host\":{\"load\":[1.28,0.39,0.14],\"cpus\":4,\"cpuPressure\":8.72,\"memoryPressure\":{\"some\":0,\"full\":0},\"memTotal\":16759279616,\"memAvailable\":14850383872,\"swapTotal\":3221221376,\"swapUsed\":0,\"busyCpuPct\":2.631578947368421},\"squeal\":{\"daemons\":1,\"testProcesses\":1,\"cpuPct\":0,\"cpuShare\":0,\"privateBytes\":148725760,\"memoryShare\":7.791193440892286,\"swapBytes\":0,\"skipped\":{\"cpuPct\":0,\"privateBytes\":0,\"swapBytes\":0},\"pool\":{\"slots\":3,\"held\":1,\"ceiling\":3}},\"repositories\":[{\"commonDir\":\"$FIXTURE/ps/.git\",\"current\":true,\"cpuPct\":0,\"privateBytes\":148725760,\"swapBytes\":0,\"skipped\":{\"cpuPct\":0,\"privateBytes\":0,\"swapBytes\":0},\"daemons\":[{\"pid\":2707,\"phase\":\"serving\",\"state\":\"serving\",\"worktreeId\":\"44ca5c1bc2f21fdf\",\"root\":\"$FIXTURE/ps\",\"version\":\"0.1.812\",\"harness\":null,\"startedAt\":1798606618860,\"cpuPct\":0,\"cpuMs\":540,\"privateBytes\":77737984,\"swapBytes\":0,\"permits\":1,\"work\":{\"pending\":0,\"running\":1,\"tiers\":[{\"runId\":\"f9072c3c-2f1f-4f5e-b618-3b359c8a064c\",\"lane\":\"fast\",\"files\":1,\"startedAt\":1798606620695,\"checkpointId\":\"2ae295ce-f01d-4347-9ccc-dbb64b8916c1\"}],\"checkpoints\":[{\"id\":\"2ae295ce-f01d-4347-9ccc-dbb64b8916c1\",\"startedAt\":1798606620668,\"lane\":null,\"files\":1}],\"departedAt\":null,\"drainLeftMs\":null,\"lastUsedAt\":1798606619934},\"consumers\":[],\"processes\":[{\"pid\":2791,\"lane\":\"node-test\",\"runner\":\"node-test\",\"runId\":\"f9072c3c-2f1f-4f5e-b618-3b359c8a064c\",\"files\":[\"test/delay.test.mjs\"],\"escaped\":false,\"cpuPct\":0,\"cpuMs\":40,\"privateBytes\":12947456,\"swapBytes\":0,\"nice\":10,\"startedAt\":1798606619890,\"descendants\":{\"count\":1,\"cpuPct\":0,\"cpuMs\":30,\"privateBytes\":13131776,\"swapBytes\":0,\"skipped\":{\"cpuPct\":0,\"privateBytes\":0,\"swapBytes\":0},\"list\":null},\"flags\":[]}],\"flags\":[],\"hosts\":[{\"pid\":2740,\"runner\":\"node-test\",\"target\":null,\"startedAt\":1798606619210,\"cpuPct\":0,\"cpuMs\":190,\"privateBytes\":44908544,\"swapBytes\":0}]}]}],\"heldCommands\":[],\"orphans\":[],\"files\":[],\"unflaggedFiles\":null,\"flags\":0,\"unknown\":[],\"checkouts\":[],\"storeProcesses\":[],\"containers\":[]}\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint 2ae295ce-f01d-4347-9ccc-dbb64b8916c1 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 2ae295ce-f01d-4347-9ccc-dbb64b8916c1 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 3 passed (2 tests, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "after": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\"v\":1,\"at\":1798606626920,\"sampleMs\":2003,\"platform\":\"linux\",\"memory\":\"private\",\"host\":{\"load\":[1.25,0.4,0.14],\"cpus\":4,\"cpuPressure\":4.78,\"memoryPressure\":{\"some\":0,\"full\":0},\"memTotal\":16759279616,\"memAvailable\":15115948032,\"swapTotal\":3221221376,\"swapUsed\":0,\"busyCpuPct\":2.002503128911139},\"squeal\":{\"daemons\":1,\"testProcesses\":0,\"cpuPct\":0,\"cpuShare\":0,\"privateBytes\":125902848,\"memoryShare\":7.661439068404103,\"swapBytes\":0,\"skipped\":{\"cpuPct\":0,\"privateBytes\":0,\"swapBytes\":0},\"pool\":{\"slots\":3,\"held\":0,\"ceiling\":3}},\"repositories\":[{\"commonDir\":\"$FIXTURE/ps/.git\",\"current\":true,\"cpuPct\":0,\"privateBytes\":125902848,\"swapBytes\":0,\"skipped\":{\"cpuPct\":0,\"privateBytes\":0,\"swapBytes\":0},\"daemons\":[{\"pid\":2707,\"phase\":\"serving\",\"state\":\"serving\",\"worktreeId\":\"44ca5c1bc2f21fdf\",\"root\":\"$FIXTURE/ps\",\"version\":\"0.1.812\",\"harness\":null,\"startedAt\":1798606618860,\"cpuPct\":0,\"cpuMs\":650,\"privateBytes\":80723968,\"swapBytes\":0,\"permits\":0,\"work\":{\"pending\":0,\"running\":0,\"tiers\":[],\"checkpoints\":[],\"departedAt\":null,\"drainLeftMs\":null,\"lastUsedAt\":1798606620574},\"consumers\":[],\"processes\":[],\"flags\":[],\"hosts\":[{\"pid\":2740,\"runner\":\"node-test\",\"target\":null,\"startedAt\":1798606619210,\"cpuPct\":0,\"cpuMs\":190,\"privateBytes\":45178880,\"swapBytes\":0}]}]}],\"heldCommands\":[],\"orphans\":[],\"files\":[],\"unflaggedFiles\":null,\"flags\":0,\"unknown\":[],\"checkouts\":[],\"storeProcesses\":[],\"containers\":[]}\n",
+      "stderr": ""
+    },
+    "hookEnd": {
+      "code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/ps; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "required": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/required\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint 672deb1c-575a-4bd7-861e-133543ba9660 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 672deb1c-575a-4bd7-861e-133543ba9660 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+      "stderr": ""
+    },
+    "status": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\n\nWorktree: $FIXTURE/required (HEAD 77c4a41, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 2 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T04:57:09.627Z: tests need s5-absent-command; not found on PATH here\n  2026-12-30T04:57:10.212Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/smoke.test.mjs\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/required; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "folder": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/folder\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint d8fc41c4-fb7a-448d-9311-a074e5b12f8d completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint d8fc41c4-fb7a-448d-9311-a074e5b12f8d started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "first": {
+      "code": 2,
+      "signal": null,
+      "stdout": "",
+      "stderr": "squeal status --at: HEAD is HEAD, your working tree's commit, and the tree is clean: compare with its parent, `squeal status --at HEAD~1 --run`\n"
+    },
+    "second": {
+      "code": 2,
+      "signal": null,
+      "stdout": "",
+      "stderr": "squeal status --at: HEAD is HEAD, your working tree's commit, and the tree is clean: compare with its parent, `squeal status --at HEAD~1`\n"
+    },
+    "stopCommit": {
+      "code": 0,
+      "signal": null,
+      "stdout": "No commit worktree at 2a2b33a10c3e\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/folder; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "off": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/off\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint fb09b891-fdcb-4c13-b7e2-7eba3e26b6d3 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint fb09b891-fdcb-4c13-b7e2-7eba3e26b6d3 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "codeStore": false,
+    "status": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\n\nWorktree: $FIXTURE/off (HEAD d76ebe1, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 3 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T04:57:15.181Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/smoke.test.mjs\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/off; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "containers": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/containers\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint f4dd1798-70b8-4868-9738-c52c2f501695 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint f4dd1798-70b8-4868-9738-c52c2f501695 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "stopBeforeSeed": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/containers; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    },
+    "seed": {
+      "code": 0,
+      "stderr": ""
+    },
+    "restart": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/containers\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 3 notes\n",
+      "stderr": ""
+    },
+    "status": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Revision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\n\nWorktree: $FIXTURE/containers (HEAD f3d91b7, dirty state not known: no revision recorded yet)\nDaemon: running, last heartbeat 0 s ago\nInherited from other worktrees: none (every current result here was run in this worktree)\nClosure method: static imports plus declared inputs\nStore schema: 1\nNotes:\n  no revision recorded for this worktree yet\n  2026-12-30T04:57:19.016Z, revision 0: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/smoke.test.mjs\n  2026-12-30T04:57:20.179Z, revision 0: daemon stopped: squeal stop\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/containers; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "prepared": {
+    "result": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T04:57:21.739Z\",\n  \"versions\": {\n    \"squeal\": \"0.1.812\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"b2f75a839333e87e013e5ca9a5c33891a7487146\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"b2f75a839333e87e013e5ca9a5c33891a7487146\",\n    \"dirty\": false,\n    \"paths\": []\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"prepare\": [\n        {\n          \"project\": \"node\",\n          \"command\": [\n            \"/opt/hostedtoolcache/node/26.13.0/x64/bin/node\",\n            \"-e\",\n            \"console.log('PREPARE-PROBE')\"\n          ],\n          \"outcome\": \"passed\",\n          \"exit\": 0,\n          \"durationMs\": 34,\n          \"notRun\": []\n        }\n      ],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 94\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+      "stderr": "squeal code: node:test: 1 test file to run (tests 1)\nsqueal code: node:test: 1 test file to run here, up to 1 at once; no stored duration, so the time is unknown\nsqueal code: node:test entry \"node\": prepare: /opt/hostedtoolcache/node/26.13.0/x64/bin/node -e console.log('PREPARE-PROBE')\nPREPARE-PROBE\nsqueal code: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\n"
+    },
+    "ran": [
+      {
+        "file": "a",
+        "side": "work"
+      }
+    ]
+  }
+}

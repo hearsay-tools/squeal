@@ -1,0 +1,2 @@
+s5-daemon (stable)	Paired public command probes with raw outcomes	2026-12-30T05:12:55.4507775Z probe_exit=0
+s5-daemon (beta)	Paired public command probes with raw outcomes	2026-12-30T05:11:39.7888959Z probe_exit=0

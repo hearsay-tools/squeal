@@ -1,0 +1,197 @@
+{
+  "side": "stable",
+  "version": {
+    "code": 0,
+    "signal": null,
+    "stdout": "0.1.812\n",
+    "stderr": ""
+  },
+  "smoke": {
+    "start": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon spawned for $FIXTURE/idle\n\nRevision: 0\nSqueal is still starting in this worktree and has no results yet. `squeal status --wait 60000 <path>...` waits for the files you change.\nFull-suite checkpoint: none completed at any revision (the counts are for revision 0; `squeal run --all` requests one)\nOutstanding:\n  the daemon is still listing this worktree's test files; `squeal status --wait 60000` waits for it\nComplexity: no file counted yet.\nMore: `squeal status --full` adds the worktree and daemon and 1 note\n",
+      "stderr": ""
+    },
+    "run": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Checkpoint 25b75c31-2f2d-46d8-bc9f-78c45cfa4996 completed at revision 0: no known failures; 1 test file, 0 already current, 1 run now\nCheckpoint 25b75c31-2f2d-46d8-bc9f-78c45cfa4996 started at revision 0: 1 test file to run, 0 already current\n\nRevision: 0\nKnown failures: 0; all 1 test file current\nAffected checks: 2 passed (1 test, 1 test file loaded), 0 running, 0 queued\nFull-suite checkpoint: completed at revision 0\nComplexity: 0 functions over 20; squeal code lists them.\nCoverage: 0 functions over CRAP 30, 0 untested; squeal code lists them.\nMore: `squeal status --full` adds the worktree and daemon and 2 notes\n",
+      "stderr": ""
+    },
+    "ran": [
+      {
+        "file": "smoke",
+        "side": "work"
+      }
+    ]
+  },
+  "idle": {
+    "durationMs": 100007,
+    "gitStarts": [
+      {
+        "ms": 28875,
+        "argv": [
+          "git",
+          "--no-optional-locks",
+          "status",
+          "--porcelain=v1",
+          "-z",
+          "--untracked-files=all",
+          "--no-renames",
+          "--ignore-submodules=all"
+        ]
+      },
+      {
+        "ms": 28880,
+        "argv": [
+          "git",
+          "ls-files",
+          "-z",
+          "--others",
+          "--ignored",
+          "--exclude-standard",
+          "--directory"
+        ]
+      },
+      {
+        "ms": 28883,
+        "argv": [
+          "git",
+          "config",
+          "-z",
+          "--file",
+          ".gitmodules",
+          "--get-regexp",
+          "^submodule\\..*\\.path$"
+        ]
+      },
+      {
+        "ms": 28887,
+        "argv": [
+          "git",
+          "check-ignore",
+          "-z",
+          "--stdin"
+        ]
+      },
+      {
+        "ms": 88897,
+        "argv": [
+          "git",
+          "--no-optional-locks",
+          "status",
+          "--porcelain=v1",
+          "-z",
+          "--untracked-files=all",
+          "--no-renames",
+          "--ignore-submodules=all"
+        ]
+      },
+      {
+        "ms": 88901,
+        "argv": [
+          "git",
+          "ls-files",
+          "-z",
+          "--others",
+          "--ignored",
+          "--exclude-standard",
+          "--directory"
+        ]
+      },
+      {
+        "ms": 88905,
+        "argv": [
+          "git",
+          "config",
+          "-z",
+          "--file",
+          ".gitmodules",
+          "--get-regexp",
+          "^submodule\\..*\\.path$"
+        ]
+      },
+      {
+        "ms": 88909,
+        "argv": [
+          "git",
+          "check-ignore",
+          "-z",
+          "--stdin"
+        ]
+      }
+    ],
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/idle; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "order": {
+    "requested": [
+      "z",
+      "a",
+      "m"
+    ],
+    "result": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"version\": \"squeal-status-at/2\",\n  \"commit\": \"ca46c968bf81581cc26cd2650fd9c646093f5cec\",\n  \"commitTime\": \"2026-12-30T04:50:06.000Z\",\n  \"head\": \"d17655b75532a8524ac4045285147fa3ced5efef\",\n  \"dirty\": false,\n  \"now\": {\n    \"kind\": \"daemon\",\n    \"revision\": 0\n  },\n  \"checkoutMs\": null,\n  \"inputCheckMs\": null,\n  \"changed\": null,\n  \"changedBy\": null,\n  \"failure\": null,\n  \"counts\": {\n    \"pass -> fail\": 0,\n    \"fail -> pass\": 0,\n    \"unchanged\": 3,\n    \"unknown\": 0\n  },\n  \"notSelected\": {\n    \"files\": 0,\n    \"excepted\": []\n  },\n  \"unmatched\": [],\n  \"scope\": {\n    \"paths\": [\n      \"test/z.test.mjs\",\n      \"test/a.test.mjs\",\n      \"test/m.test.mjs\"\n    ],\n    \"files\": 3,\n    \"selects\": 0,\n    \"command\": \"squeal status --at 'HEAD~1'\"\n  },\n  \"run\": {\n    \"mode\": \"queue\",\n    \"waitMs\": 60000,\n    \"usedMs\": 2571,\n    \"commit\": {\n      \"files\": 3,\n      \"reached\": true,\n      \"known\": 3,\n      \"running\": 0,\n      \"queued\": 0,\n      \"setupFailed\": [],\n      \"problem\": null,\n      \"late\": false,\n      \"rest\": 0,\n      \"tree\": \"$FIXTURE/order/private-home/cache/squeal/checkouts/c0b54d1db8c9d547/commit-ca46c968bf81581cc26cd2650fd9c646093f5cec-8ca9898c6b404d1f/tree\",\n      \"setup\": null\n    },\n    \"notSelected\": 0,\n    \"now\": {\n      \"files\": 3,\n      \"reached\": true,\n      \"known\": 3,\n      \"running\": 0,\n      \"queued\": 0,\n      \"setupFailed\": [],\n      \"problem\": null,\n      \"late\": false,\n      \"rest\": 0,\n      \"setup\": false\n    },\n    \"again\": \"squeal status --at 'HEAD~1' test/z.test.mjs test/a.test.mjs test/m.test.mjs --wait 100000\",\n    \"retry\": null,\n    \"paths\": [\n      \"test/z.test.mjs\",\n      \"test/a.test.mjs\",\n      \"test/m.test.mjs\"\n    ]\n  },\n  \"next\": null,\n  \"files\": [\n    {\n      \"project\": \"node\",\n      \"path\": \"test/a.test.mjs\",\n      \"change\": \"unchanged\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"cafe1396f1d69a48ac36de5f4ed16e246036ac29fe865e67568caee5416d19ac\",\n        \"origin\": {\n          \"kind\": \"commit\",\n          \"worktreeId\": \"8d40b796cd0ec5fc\",\n          \"commit\": \"ca46c968bf81581cc26cd2650fd9c646093f5cec\"\n        }\n      },\n      \"now\": {\n        \"state\": \"pass\",\n        \"key\": \"cafe1396f1d69a48ac36de5f4ed16e246036ac29fe865e67568caee5416d19ac\",\n        \"origin\": {\n          \"kind\": \"worktree\",\n          \"worktreeId\": \"8d40b796cd0ec5fc\",\n          \"commit\": \"ca46c968bf81581cc26cd2650fd9c646093f5cec\"\n        }\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/m.test.mjs\",\n      \"change\": \"unchanged\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"db3af09a6830a5f7a79c9bebc5e2c73e107dd2c0e084f1bcba3bd466e65f8d23\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"974f0ea9a7993b17\",\n          \"commit\": \"d17655b75532a8524ac4045285147fa3ced5efef\"\n        }\n      },\n      \"now\": {\n        \"state\": \"pass\",\n        \"key\": \"db3af09a6830a5f7a79c9bebc5e2c73e107dd2c0e084f1bcba3bd466e65f8d23\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"974f0ea9a7993b17\",\n          \"commit\": \"d17655b75532a8524ac4045285147fa3ced5efef\"\n        }\n      }\n    },\n    {\n      \"project\": \"node\",\n      \"path\": \"test/z.test.mjs\",\n      \"change\": \"unchanged\",\n      \"at\": {\n        \"state\": \"pass\",\n        \"key\": \"dc77a0da1c4e995c9578cb5cb4d2face46cf7537502029c2cb215d38a817e127\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"974f0ea9a7993b17\",\n          \"commit\": \"d17655b75532a8524ac4045285147fa3ced5efef\"\n        }\n      },\n      \"now\": {\n        \"state\": \"pass\",\n        \"key\": \"dc77a0da1c4e995c9578cb5cb4d2face46cf7537502029c2cb215d38a817e127\",\n        \"origin\": {\n          \"kind\": \"own\",\n          \"worktreeId\": \"974f0ea9a7993b17\",\n          \"commit\": \"d17655b75532a8524ac4045285147fa3ced5efef\"\n        }\n      }\n    }\n  ]\n}\n",
+      "stderr": ""
+    },
+    "ran": [
+      {
+        "file": "z",
+        "side": "work"
+      },
+      {
+        "file": "a",
+        "side": "commit"
+      },
+      {
+        "file": "m",
+        "side": "work"
+      }
+    ],
+    "stopCommit": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Commit daemon stopped at ca46c968bf81; removed $FIXTURE/order/private-home/cache/squeal/checkouts/c0b54d1db8c9d547/commit-ca46c968bf81581cc26cd2650fd9c646093f5cec-8ca9898c6b404d1f/tree\n",
+      "stderr": ""
+    },
+    "stop": {
+      "code": 0,
+      "signal": null,
+      "stdout": "Squeal daemon stopped for $FIXTURE/order; `squeal stop --until-start` keeps it stopped through edits and Git operations\n",
+      "stderr": ""
+    }
+  },
+  "gate": {
+    "first": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T04:50:10.799Z\",\n  \"versions\": {\n    \"squeal\": \"0.1.812\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"41a879972223eaabd7222d1418d0794b37ba96d4\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"41a879972223eaabd7222d1418d0794b37ba96d4\",\n    \"dirty\": false,\n    \"paths\": []\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"estimate\": {\n        \"seconds\": null,\n        \"files\": 1,\n        \"known\": 0,\n        \"width\": 1\n      },\n      \"durationMs\": 127\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+      "stderr": "squeal code: node:test: 1 test file to run (tests 1)\nsqueal code: node:test: 1 test file to run here, up to 1 at once; no stored duration, so the time is unknown\nsqueal code: node-test project \"node\": 1 test file(s) loaded nothing beyond themselves and a manifest when they ran, so what they reach through a spawned process or a file read enters no key; declare it in the top-level \"inputs\" of squeal.config.json (a list of globs for every test file, or a map from a test-file glob to globs): test/a.test.mjs\nsqueal code: the 1 completed test file is kept in the stores (1 while the runs went on); the next run on the same bytes reads it from the stores\n"
+    },
+    "afterFirst": [
+      {
+        "file": "a",
+        "side": "work"
+      }
+    ],
+    "second": {
+      "code": 0,
+      "signal": null,
+      "stdout": "{\n  \"format\": \"squeal-code-gate/1\",\n  \"createdAt\": \"2026-12-30T04:50:11.449Z\",\n  \"versions\": {\n    \"squeal\": \"0.1.812\",\n    \"counter\": 6,\n    \"coverageProvider\": 3,\n    \"coverageRecord\": 4,\n    \"qualityPolicy\": 5\n  },\n  \"base\": {\n    \"ref\": \"HEAD\",\n    \"commit\": \"41a879972223eaabd7222d1418d0794b37ba96d4\",\n    \"policy\": {\n      \"complexityThreshold\": 20,\n      \"crapThreshold\": 30,\n      \"coverageExclude\": [],\n      \"complexityInclude\": [\n        \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py}\"\n      ],\n      \"complexityExclude\": [\n        \"**/dist/**\",\n        \"**/build/**\",\n        \"**/vendor/**\",\n        \"**/*.min.js\"\n      ],\n      \"complexityMaxFileBytes\": 524288,\n      \"gateGroups\": null\n    }\n  },\n  \"head\": {\n    \"commit\": \"41a879972223eaabd7222d1418d0794b37ba96d4\",\n    \"dirty\": false,\n    \"paths\": []\n  },\n  \"budget\": {\n    \"seconds\": 600,\n    \"timedOut\": false\n  },\n  \"scope\": {\n    \"groups\": [\n      {\n        \"name\": \"tests\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      },\n      {\n        \"name\": \"slow\",\n        \"at\": \"edit\",\n        \"from\": \"default\"\n      }\n    ],\n    \"leftOut\": []\n  },\n  \"functions\": [],\n  \"omitted\": [],\n  \"uncounted\": [],\n  \"runs\": [\n    {\n      \"runner\": \"node-test\",\n      \"selected\": [\n        \"test/a.test.mjs\"\n      ],\n      \"completed\": [\n        \"test/a.test.mjs\"\n      ],\n      \"notFinished\": [],\n      \"failed\": [],\n      \"from\": {\n        \"test/a.test.mjs\": \"store\"\n      },\n      \"durationMs\": null\n    }\n  ],\n  \"verdict\": \"pass\",\n  \"counts\": {\n    \"pass\": 0,\n    \"violation\": 0,\n    \"incomplete\": 0,\n    \"skipped\": 0,\n    \"accepted\": 0\n  }\n}\n",
+      "stderr": "squeal code: node:test: 1 test file selected (tests 1): none to run, 1 read from the stores\nsqueal code: 1 of 1 selected test files read from the stores\n"
+    },
+    "afterSecond": [
+      {
+        "file": "a",
+        "side": "work"
+      }
+    ]
+  }
+}
