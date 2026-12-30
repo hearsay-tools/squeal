@@ -225,6 +225,9 @@ fn review_late_writes_never_mint_or_keep_false_trust() {
                     "foreign" => { repo.fault_db().execute("INSERT OR REPLACE INTO meta VALUES ('review.foreign','value')", []).unwrap(); }
                     _ => unreachable!(),
                 }
+                if case != "note" {
+                    Request::new(notes::add(&id, "note must not mint verified trust", None, None, None).unwrap()).wait(&repo.writer).unwrap();
+                }
             };
             if !late { write(); }
             fs::write(repo.root.join("x.test.mjs"),format!("{PASS}// independent edit")).unwrap();

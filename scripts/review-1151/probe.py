@@ -317,12 +317,34 @@ def startup_case(base, stop, kind, when, rep):
         d=compare(root,d,state,rep,f'start-{stop}-{kind}-{when}',retained)
     finally:d.close()
 
+
+def peer_first_edit(base, rep):
+    root=fixture(base,f'peer-before-first-edit-{rep}')
+    d=Driver(root)
+    try:
+        d.op('settle');d.close();d=Driver(root);d.op('settle')
+        peer=root.with_name(root.name+'-peer')
+        cmd(['git','worktree','add','-q','--detach',str(peer)],root);install(peer)
+        p=Driver(peer)
+        try:
+            p.op('settle');put(peer,'v2.mjs','export default 2;\n');other=p.op('refresh')
+            assert other['revision']>0,other
+        finally:p.close()
+        put(root,'v0.mjs','export default 1;\n// first edit after peer revision\n')
+        stage=d.op('confirm');d.op('commit');kept=read(root)
+        withdrawn=sum(k[3] is None for k in kept['keys']);assert withdrawn==8,(withdrawn,stage)
+        state=d.op('settle')
+        emit(kind='peer-first-edit',rep=rep,peer_revision=other['revision'],pending_subset=stage['subset'],withdrawn=withdrawn,retained=kept)
+        d=compare(root,d,state,rep,'peer-before-first-edit',kept)
+    finally:d.close()
+
 def main():
     with tempfile.TemporaryDirectory(prefix=f'review-1151-{PM}-',dir=os.environ['TMPDIR']) as raw:
         base=pathlib.Path(raw)
         if MODE=='random':
             cases=[('random', SHARD*10+n) for n in range(10)]
         elif MODE=='windows': cases=[(case,n) for case in ['imports','exports','root-exports','project-lock','installed-lock','tsconfig','head','nearer-manifest','nearer-lock','nearer-tsconfig','link-target','ordinary-second','ordinary-other','ignore-state','git-add','git-rm','during-recheck']+(['modules-yaml'] if PM=='pnpm' else []) for n in range(5)]
+        elif MODE=='peer': cases=[('peer',n) for n in range(5)]
         elif MODE=='startup': cases=[(stop,kind,when,n) for n,(stop,kind,when) in enumerate([(stop,kind,when) for stop in ['clean','kill'] for kind in ['edit','config','install'] for when in ['before','after']]+[('clean','edit','before'),('kill','config','after'),('kill','install','before')])]
         elif MODE=='install': cases=[(case,n) for case in CASES for n in range(int(os.environ.get('PROBE_REPETITIONS','5')))]
         else: cases=[(case,n,cut) for case in ['link-target','lock-and-install','workspace-content'] for n in range(int(os.environ.get('PROBE_REPETITIONS','5'))) for cut in ['before-reconcile','before-commit','after-commit']]
@@ -332,6 +354,7 @@ def main():
             try:
                 if MODE=='random': random_session(base,args[1])
                 elif MODE=='startup': startup_case(base,*args)
+                elif MODE=='peer': peer_first_edit(base,args[1])
                 else: install_case(base,*args)
             except Exception as error:
                 import traceback
