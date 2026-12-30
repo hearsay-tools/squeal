@@ -34,8 +34,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
+      - uses: pnpm/action-setup@v4
+      - working-directory: .
+        run: pnpm install --frozen-lockfile
       - run: |
           set +e
           export TMPDIR="$RUNNER_TEMP"
-          cargo test --locked -p squeal-cli --test cli -- update::refusal::options update::switch
+          CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked -p squeal-cli --test cli -- update::refusal::options update::switch update::beta_install_and_restore update::live::one_execution_through_both_switches update::harness::switches_installed_wrappers_then_restores_original_bytes --test-threads=1
           echo red=$?

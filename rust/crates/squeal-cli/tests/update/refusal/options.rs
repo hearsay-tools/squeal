@@ -107,18 +107,23 @@ fn first_native_update_does_not_opt_removed_harnesses_back_in() {
         write(h, &format!("{dir}/bin/squeal"), TS);
     }
     let secondary = ".config/opencode/opencode.jsonc";
-    write(h, secondary, "// moved\n{\"plugin\":[\"other\"]}");
-    for _ in 0..2 {
+    let moved = format!(
+        "// moved\n{{\"plugin\":[\"file:{}/data/squeal/opencode/current\"]}}",
+        h.display()
+    );
+    for pass in 0..2 {
+        if pass == 1 {
+            ok(cmd(h, false).args(["--rollback", "--yes"]));
+            write(h, secondary, &moved);
+        }
         install(h, false);
         for (path, text) in configs {
             assert_eq!(fs::read_to_string(h.join(path)).unwrap(), text, "{path}");
         }
         assert!(!h.join("codex/hooks.json").exists());
-        assert!(
-            fs::read_to_string(h.join(secondary))
-                .unwrap()
-                .starts_with("// moved")
-        );
+        if pass == 1 {
+            assert_eq!(fs::read_to_string(h.join(secondary)).unwrap(), moved);
+        }
     }
 }
 

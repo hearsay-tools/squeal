@@ -31,6 +31,10 @@ pub(super) fn paused(command: &str, args: &[String], io: &mut Io<'_>) -> u8 {
         return 3;
     }
     if args.first().is_some_and(|s| s == "bind") {
+        // Phased binds retry an unavailable host. `null` opts out permanently.
+        if args.get(2).is_some_and(|s| s == "--phase") {
+            return 1;
+        }
         let _ = writeln!(io.stdout, "null");
     } else if args.get(1).is_some_and(|s| s == "session-start") {
         use squeal_json::{object, to_string};
