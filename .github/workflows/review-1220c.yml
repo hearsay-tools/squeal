@@ -1,0 +1,295 @@
+name: Review closing look
+on:
+  push:
+    branches: ["probe/review-1220c-fence1"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b98974621fb696f38c3acae3e4b3482c45cc311
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '8b98974621fb696f38c3acae3e4b3482c45cc311'
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cd rust && rustup toolchain install
+      - name: Close with real peer read
+        shell: bash
+        run: |
+          set -eo pipefail
+          export BASE=false CASES=control,edit,delete,ignored-edit,shadow,folder,branch,lost,lost-only,listed-shadow,ignored-shadow,coincide
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          base = os.environ.get('BASE') == 'true'
+          e=Path('rust/crates/squeal-engine/src')
+          h=Path('rust/crates/squeal-daemon/tests/hunt')
+          def add(p, s):
+              p.write_text(p.read_text()+'\n'+s)
+          def swap(p,a,b):
+              text=p.read_text(); assert text.count(a)==1,(a,text.count(a));p.write_text(text.replace(a,b))
+          add(Path('rust/crates/squeal-watch/src/native.rs'),'''impl Watch {pub fn review_lost(&mut self){ self.feed.report_loss(Loss::Dropped); }}''')
+          add(e/'assembly/writer.rs','''
+          impl WorktreeEngine {
+              pub fn review_due(&self) -> bool {
+                  self.state == State::Fence && self.pending().is_none() DUE
+              }
+              pub fn review_loss(&mut self) {self.watch.review_lost()}
+              pub fn review_pass(&self) {
+                  let b = self.pass.as_ref().expect("revision");
+                  let s = b.pass.revision();
+                  assert!(self.state == State::Fence,"not at fence");
+                  let subset = self.pending_withdrawal().map(|files|files.into_iter().map(|f| f.path).collect::<Vec<_>>());
+                  eprintln!("FENCE first={} lost={} moved={:?} changed={} touched={} new-head={} subset={subset:?}", b.first,b.lost,b.pass.moved(),s.changes().len(),s.touched().len(), self.ledger.head()!=Some(s.head()));
+              }
+          }
+          '''.replace(' DUE','' if base else ' && self.keying.awaits_own_look(&self.ledger)'))
+          swap(h/'life.rs','    fn step(&mut self)', '    pub fn step(&mut self)')
+          swap(h/'world.rs','MODULES: usize = 20', 'MODULES: usize = 4')
+          swap(h/'world.rs','    ignored(root);','''    put(root,"plain.test.mjs",&test("import v from './src/vx';test('plain',()=>even(v));"));
+              put(root,"src/vx.js","export default 2;");
+              put(root,"solo.test.mjs",&test("import v from './.build/solo/vx';test('solo',()=>even(v));"));
+              ignored(root);''')
+          swap(h/'world.rs','    put(root, ".build/d0.txt", "2");','''    put(root, ".build/d0.txt", "2");
+              put(root,".build/solo/vx.js","export default 2;");''')
+          swap(h/'world.rs','            "list" =>', '''            "solo" => even(text(".build/solo/vx.mjs").or_else(||text(".build/solo/vx.js"))),
+                      "plain" => even(text("src/vx.mjs").or_else(||text("src/vx.js"))),
+                      "list" =>''')
+          swap(h/'world.rs',"even(fs.readFileSync('.build/d'+n+'.txt','utf8'))", "even(fs.readFileSync(n==='solo'?'.build/'+n+'/vx.mjs':'.build/d'+n+'.txt','utf8').replace(/[^0-9]/g,''))")
+          swap(h/'world.rs','                even(text(&format!(".build/d{}.txt", n.trim())))', '''                if n=="solo" {even(text(".build/solo/vx.mjs"))} else {even(text(&format!(".build/d{}.txt", n.trim())))}''')
+          add(h/'mod.rs',r'''
+          #[test]
+          #[ignore]
+          fn review_fence() {
+              use crate::common::git;
+              for case in std::env::var("CASES").unwrap().split(',') {
+                  eprintln!("BEGIN {case}");
+                  let mut h=Hunt::new(1220);
+                  let root=h.root(0);
+                  let other=h.root(1);
+                  let solo=case=="coincide";
+                  let seed=if solo {".build/solo/vx.mjs"} else {".build/d9.txt"};
+                  world::put(&other,seed,if solo {"export default 2;"} else {"2"});
+                  world::put(&other,"src/pick.txt",if solo {"solo"} else {"9"});
+                  h.trees[1].look();
+                  assert!(h.settle(1));
+                  assert!(h.observed().iter().any(|r| r.1.contains(seed)),"no real peer read {seed}");
+                  let t=&mut h.trees[0];
+                  let limit=Instant::now()+Duration::from_secs(8);
+                  while !t.engine().review_due(){assert!(Instant::now()<limit,"no review fence {case}: {:?}",t.engine().control().ready); t.turn();}
+                  if !solo {world::put(&root,seed,"2");}
+                  let bad="export default 3;";
+                  match case {
+                      "control" => (),
+                      "edit" => world::put(&root,"src/m1.mjs",bad),
+                      "delete" => fs::remove_file(root.join("src/m1.mjs")).unwrap(),
+                      "ignored-edit"=>world::put(&root,".build/out.txt","3"),
+                      "shadow"=>world::put(&root,"src/vx.mjs",bad),
+                      "listed-shadow" => world::put(&root,".build/listed/vx.mjs",bad),
+                      "ignored-shadow" | "coincide" => world::put(&root,".build/solo/vx.mjs",bad),
+                      "folder" => world::put(&root,".build/listed/entry","2"),
+                      "branch" => {git(&root,&["switch","-qc","other"]);world::put(&root,"src/m1.mjs",bad);git(&root,&["commit","-qam","edit"]);git(&root,&["switch","-q","--detach","HEAD^"]);git(&root,&["switch","-q","other"]);},
+                      "lost" => {t.journal().engine_mut().review_loss();world::put(&root,"src/m1.mjs",bad);},
+                      "lost-only" => t.journal().engine_mut().review_loss(),
+                      _ => panic!("unknown case")
+                  }
+                  t.step();t.engine().review_pass(); t.save();
+                  h.cold=None;
+                  h.log.push(case.into());
+                  let plain=world::plain(&root);
+                  assert_eq!(plain,world::truth(&root));
+                  let id=h.trees[0].id.clone();
+                  let current=h.repo.read(|tx|{
+                      let mut q=tx.prepare("SELECT c.test_path,min(s.outcome='pass') FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current' GROUP BY c.test_path")?;
+                      q.query_map([&id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<BTreeMap<String,bool>>>()
+                  });
+                  let cold=h.cold(0);
+                  let keys=h.repo.read(|tx|{let mut q=tx.prepare("SELECT path,key FROM test_file_keys WHERE worktree_id=? AND key IS NOT NULL")?;q.query_map([&id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<Keys>>()});
+                  for (f,v) in &plain {if !v {eprintln!("PLAIN fail {f} current={:?} warm={:?} cold={:?}",current.get(f),keys.get(f),cold.get(f));}}
+                  eprintln!("FIRST {case} current={} invalid={:?}",current.len(),current.iter().filter(|(f,v)|plain.get(*f)!=Some(*v)||keys.get(*f)!=cold.get(*f)).collect::<Vec<_>>());
+                  let until=Instant::now()+Duration::from_secs(12);
+                  let t=&mut h.trees[0];
+                  while !t.engine().control().ready || t.engine().control().running || t.engine().pending().is_some(){assert!(Instant::now()<until,"not ready"); t.turn();}
+                  let final_keys:Keys=t.engine().status().files.into_iter().map(|f|(f.file.path,f.key)).collect();
+                  eprintln!("REKEY {case} cold-diff={:?}",cold.keys().filter(|f|final_keys.get(*f)!=cold.get(*f)).collect::<Vec<_>>());
+                  h.cold=None;
+                  let outcome=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||h.check(0,"rekey",false)));
+                  eprintln!("END {case} check={}",outcome.is_ok());
+                  h.trees.into_iter().for_each(Life::end);
+              }
+          }
+          ''')
+
+          PY
+          cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::review_fence -- --exact --ignored --nocapture
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    needs: fence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 809b0ad25ce1f07ad71f5f54bfdec116858cbe76
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '809b0ad25ce1f07ad71f5f54bfdec116858cbe76'
+          git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          cd rust && rustup toolchain install
+      - name: Close with real peer read
+        shell: bash
+        run: |
+          set -eo pipefail
+          export BASE=true CASES=listed-shadow,ignored-shadow,coincide
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          base = os.environ.get('BASE') == 'true'
+          e=Path('rust/crates/squeal-engine/src')
+          h=Path('rust/crates/squeal-daemon/tests/hunt')
+          def add(p, s):
+              p.write_text(p.read_text()+'\n'+s)
+          def swap(p,a,b):
+              text=p.read_text(); assert text.count(a)==1,(a,text.count(a));p.write_text(text.replace(a,b))
+          add(Path('rust/crates/squeal-watch/src/native.rs'),'''impl Watch {pub fn review_lost(&mut self){ self.feed.report_loss(Loss::Dropped); }}''')
+          add(e/'assembly/writer.rs','''
+          impl WorktreeEngine {
+              pub fn review_due(&self) -> bool {
+                  self.state == State::Fence && self.pending().is_none() DUE
+              }
+              pub fn review_loss(&mut self) {self.watch.review_lost()}
+              pub fn review_pass(&self) {
+                  let b = self.pass.as_ref().expect("revision");
+                  let s = b.pass.revision();
+                  assert!(self.state == State::Fence,"not at fence");
+                  let subset = self.pending_withdrawal().map(|files|files.into_iter().map(|f| f.path).collect::<Vec<_>>());
+                  eprintln!("FENCE first={} lost={} moved={:?} changed={} touched={} new-head={} subset={subset:?}", b.first,b.lost,b.pass.moved(),s.changes().len(),s.touched().len(), self.ledger.head()!=Some(s.head()));
+              }
+          }
+          '''.replace(' DUE','' if base else ' && self.keying.awaits_own_look(&self.ledger)'))
+          swap(h/'life.rs','    fn step(&mut self)', '    pub fn step(&mut self)')
+          swap(h/'world.rs','MODULES: usize = 20', 'MODULES: usize = 4')
+          swap(h/'world.rs','    ignored(root);','''    put(root,"plain.test.mjs",&test("import v from './src/vx';test('plain',()=>even(v));"));
+              put(root,"src/vx.js","export default 2;");
+              put(root,"solo.test.mjs",&test("import v from './.build/solo/vx';test('solo',()=>even(v));"));
+              ignored(root);''')
+          swap(h/'world.rs','    put(root, ".build/d0.txt", "2");','''    put(root, ".build/d0.txt", "2");
+              put(root,".build/solo/vx.js","export default 2;");''')
+          swap(h/'world.rs','            "list" =>', '''            "solo" => even(text(".build/solo/vx.mjs").or_else(||text(".build/solo/vx.js"))),
+                      "plain" => even(text("src/vx.mjs").or_else(||text("src/vx.js"))),
+                      "list" =>''')
+          swap(h/'world.rs',"even(fs.readFileSync('.build/d'+n+'.txt','utf8'))", "even(fs.readFileSync(n==='solo'?'.build/'+n+'/vx.mjs':'.build/d'+n+'.txt','utf8').replace(/[^0-9]/g,''))")
+          swap(h/'world.rs','                even(text(&format!(".build/d{}.txt", n.trim())))', '''                if n=="solo" {even(text(".build/solo/vx.mjs"))} else {even(text(&format!(".build/d{}.txt", n.trim())))}''')
+          add(h/'mod.rs',r'''
+          #[test]
+          #[ignore]
+          fn review_fence() {
+              use crate::common::git;
+              for case in std::env::var("CASES").unwrap().split(',') {
+                  eprintln!("BEGIN {case}");
+                  let mut h=Hunt::new(1220);
+                  let root=h.root(0);
+                  let other=h.root(1);
+                  let solo=case=="coincide";
+                  let seed=if solo {".build/solo/vx.mjs"} else {".build/d9.txt"};
+                  world::put(&other,seed,if solo {"export default 2;"} else {"2"});
+                  world::put(&other,"src/pick.txt",if solo {"solo"} else {"9"});
+                  h.trees[1].look();
+                  assert!(h.settle(1));
+                  assert!(h.observed().iter().any(|r| r.1.contains(seed)),"no real peer read {seed}");
+                  let t=&mut h.trees[0];
+                  let limit=Instant::now()+Duration::from_secs(8);
+                  while !t.engine().review_due(){assert!(Instant::now()<limit,"no review fence {case}: {:?}",t.engine().control().ready); t.turn();}
+                  if !solo {world::put(&root,seed,"2");}
+                  let bad="export default 3;";
+                  match case {
+                      "control" => (),
+                      "edit" => world::put(&root,"src/m1.mjs",bad),
+                      "delete" => fs::remove_file(root.join("src/m1.mjs")).unwrap(),
+                      "ignored-edit"=>world::put(&root,".build/out.txt","3"),
+                      "shadow"=>world::put(&root,"src/vx.mjs",bad),
+                      "listed-shadow" => world::put(&root,".build/listed/vx.mjs",bad),
+                      "ignored-shadow" | "coincide" => world::put(&root,".build/solo/vx.mjs",bad),
+                      "folder" => world::put(&root,".build/listed/entry","2"),
+                      "branch" => {git(&root,&["switch","-qc","other"]);world::put(&root,"src/m1.mjs",bad);git(&root,&["commit","-qam","edit"]);git(&root,&["switch","-q","--detach","HEAD^"]);git(&root,&["switch","-q","other"]);},
+                      "lost" => {t.journal().engine_mut().review_loss();world::put(&root,"src/m1.mjs",bad);},
+                      "lost-only" => t.journal().engine_mut().review_loss(),
+                      _ => panic!("unknown case")
+                  }
+                  t.step();t.engine().review_pass(); t.save();
+                  h.cold=None;
+                  h.log.push(case.into());
+                  let plain=world::plain(&root);
+                  assert_eq!(plain,world::truth(&root));
+                  let id=h.trees[0].id.clone();
+                  let current=h.repo.read(|tx|{
+                      let mut q=tx.prepare("SELECT c.test_path,min(s.outcome='pass') FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current' GROUP BY c.test_path")?;
+                      q.query_map([&id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<BTreeMap<String,bool>>>()
+                  });
+                  let cold=h.cold(0);
+                  let keys=h.repo.read(|tx|{let mut q=tx.prepare("SELECT path,key FROM test_file_keys WHERE worktree_id=? AND key IS NOT NULL")?;q.query_map([&id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<Keys>>()});
+                  for (f,v) in &plain {if !v {eprintln!("PLAIN fail {f} current={:?} warm={:?} cold={:?}",current.get(f),keys.get(f),cold.get(f));}}
+                  eprintln!("FIRST {case} current={} invalid={:?}",current.len(),current.iter().filter(|(f,v)|plain.get(*f)!=Some(*v)||keys.get(*f)!=cold.get(*f)).collect::<Vec<_>>());
+                  let until=Instant::now()+Duration::from_secs(12);
+                  let t=&mut h.trees[0];
+                  while !t.engine().control().ready || t.engine().control().running || t.engine().pending().is_some(){assert!(Instant::now()<until,"not ready"); t.turn();}
+                  let final_keys:Keys=t.engine().status().files.into_iter().map(|f|(f.file.path,f.key)).collect();
+                  eprintln!("REKEY {case} cold-diff={:?}",cold.keys().filter(|f|final_keys.get(*f)!=cold.get(*f)).collect::<Vec<_>>());
+                  h.cold=None;
+                  let outcome=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||h.check(0,"rekey",false)));
+                  eprintln!("END {case} check={}",outcome.is_ok());
+                  h.trees.into_iter().for_each(Life::end);
+              }
+          }
+          ''')
+
+          PY
+          cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::review_fence -- --exact --ignored --nocapture
