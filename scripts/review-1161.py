@@ -60,7 +60,7 @@ class Home:
             q=self.h/('w'+str(i));need(self.call(['git','worktree','add','--detach','-q',q]),'worktree');(q/'node_modules').mkdir();self.repos.append(q)
     def call(self,cmd,cwd=None,timeout=90,extra=None):
         return run(cmd,env=self.env| (extra or {}),cwd=cwd or self.repo,timeout=timeout)
-    def switch(self,who='head',method='shell',back=False,version=None,extra=None):
+    def switch(self,who='head',method='shell',back=False,version=None,extra=None,timeout=90):
         source=SUB if who=='head' else BASE
         assets=ROOT/('assets-head' if who=='head' else 'assets-base')
         if version=='0.2.0-beta.255': assets=ROOT/'assets-beta'
@@ -68,7 +68,7 @@ class Home:
             cmd=['sh',source/'install.sh','--yes']+(['--rollback'] if back else ['--native','--version',version or '0.1.812','--claude-code'])
         else:
             cmd=[source/'rust/target/debug/squeal','update','--yes']+(['--rollback'] if back else ['--version',version or '0.1.812'])
-        return self.call(cmd,extra={'SQUEAL_RELEASE_SOURCE':str(assets)}| (extra or {}))
+        return self.call(cmd,timeout=timeout,extra={'SQUEAL_RELEASE_SOURCE':str(assets)}| (extra or {}))
     def hook(self,i,event='session-start'):
         payload=json.dumps({'session_id':'s'+str(i),'cwd':str(self.repos[i%4]),'hook_event_name':'SessionStart' if event=='session-start' else 'PreToolUse','tool_name':'Bash','tool_input':{'command':'true'}}).encode()
         t=time.monotonic()
@@ -117,7 +117,7 @@ def inventory(h):
     rows=[r.strip() for r in rows if str(h.h) in r and ('--serve-live' in r or ' daemon ' in r or ' store-process ' in r)]
     locks=P('/proc/locks').read_text() if P('/proc/locks').exists() else ''
     return rows,locks
-def busy(who,old,method,n):
+def busy(who,old,method,n,timeout=90):
     h=Home('busy')
     quit=threading.Event();samples=[];hooks=[[] for _ in range(16)]
     try:
@@ -137,8 +137,8 @@ def busy(who,old,method,n):
         for t in threads:t.start()
         results=[]
         for j in range(n):
-            f=h.switch(who=who,method=method);results.append(f['rc']);emit('busy-switch',who=who,old=old,method=method,index=j,direction='forward',**f)
-            b=h.switch(who=who,method=method,back=old=='stable',version='0.2.0-beta.255' if old=='beta' else None);results.append(b['rc']);emit('busy-switch',who=who,old=old,method=method,index=j,direction='back',**b)
+            f=h.switch(who=who,method=method,timeout=timeout);results.append(f['rc']);emit('busy-switch',who=who,old=old,method=method,index=j,direction='forward',current=os.readlink(h.h/'native/current') if (h.h/'native/current').is_symlink() else None,pending=(h.h/'native/pending.json').exists(),**f)
+            b=h.switch(who=who,method=method,back=old=='stable',version='0.2.0-beta.255' if old=='beta' else None,timeout=timeout);results.append(b['rc']);emit('busy-switch',who=who,old=old,method=method,index=j,direction='back',current=os.readlink(h.h/'native/current') if (h.h/'native/current').is_symlink() else None,pending=(h.h/'native/pending.json').exists(),**b)
             # Never repeat a failed product result until it passes. The next cycle is separately numbered evidence.
         quit.set()
         for t in threads:t.join(7)
@@ -463,6 +463,10 @@ def row1181():
 
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
+    if a.mode=='slowcell':
+        busy('head','beta','cli',5,timeout=300)
+        busy('base','beta','cli',1,timeout=300)
+        busy('base','stable','cli',5,timeout=300)
     if a.mode=='row1181':row1181()
     if a.mode=='retrykill':retry_kill()
     if a.mode=='final':final_checks()

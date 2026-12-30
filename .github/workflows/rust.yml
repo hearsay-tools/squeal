@@ -5,7 +5,7 @@ on:
       mode:
         default: smoke
         type: choice
-        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill, row1181, controls, checks]
+        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill, row1181, controls, checks, slowcell]
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ inputs.mode == 'retrykill' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-26"]') }}
+        os: ${{ inputs.mode == 'slowcell' && fromJSON('["macos-26"]') || inputs.mode == 'retrykill' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
