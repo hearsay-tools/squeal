@@ -39,6 +39,10 @@ jobs:
           ln -s "$PWD/node_modules" "$TMPDIR/stable/node_modules"
           pnpm run build:plugin
           sed -i '/self.queue.record(\&job, whole, rows, false);/a\                    if rows != 0 \&\& self.store.kind == squeal_store::StoreKind::Main { self.store.scratch.log(\&job.root, \&format!("probeRows {rows}")); }' rust/crates/squeal-daemon/src/writer/transaction.rs
+          sed -i '/let mut wake = driver.step/i\            let sample0 = Instant::now();' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/let mut wake = driver.step/a\            if sample0.elapsed().as_millis()>50 { self.pool.scratch.log(\&self.id, \&format!("probeStep {}",sample0.elapsed().as_millis())); }' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/match j.poll_attributed/i\            let sample1 = Instant::now();' rust/crates/squeal-daemon/src/registration/drive.rs
+          sed -i '/driver.counters.coverage = j.coverage_stats/i\            if sample1.elapsed().as_millis()>50 { self.pool.scratch.log(\&self.id, \&format!("probePoll {}",sample1.elapsed().as_millis())); }' rust/crates/squeal-daemon/src/registration/drive.rs
           (cd rust; cargo build --locked --release -p squeal-cli)
           if ! find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | grep -q perf; then
             sudo apt-get -qq update && sudo apt-get -qq install linux-tools-generic || true
@@ -54,6 +58,7 @@ jobs:
         run: |
           export TMPDIR="$RUNNER_TEMP/r1202"
           export PERF=$(find -L /usr/lib/linux-tools* -type f -name perf 2>/dev/null | head -1)
+          if ! test -x "$PERF"; then export PERF=$(dpkg -L $(dpkg-query -W -f='${Package}\n' 'linux-tools-6*' | grep -E '[0-9]+$' | head -1) | grep '/perf$' | head -1); fi
           test -x "$PERF" && "$PERF" version || true
           python3 -u - <<'PY'
           import json,os,sqlite3,time,subprocess as sp,signal,shutil,contextlib
@@ -89,7 +94,7 @@ jobs:
           def state(c):
            x=query('''select coalesce((select max(number) from revisions where worktree_id=w.id),0), count(*), count(key),count(pending),sum(path=? and key is not null) from worktrees w join test_file_keys k on w.id=k.worktree_id where root=?''',test,str(c))[0]
            return x
-          def wait(c,before=-1,limit=170):
+          def wait(c,before=-1,limit=330):
            since=now()
            while now()-since<limit:
             s=state(c)
@@ -112,9 +117,15 @@ jobs:
             for project,path,paths in con.execute('select project,path,closure_paths from test_files'):
              if path==test: continue
              observed[project][path]=[p for p in json.loads(paths) if p.startswith('src/') and p.endswith('.ts')]
+            import uuid
+            dense=observed['isolated'] if 'isolated' in observed else max(observed.values(),key=len)
+            for n,path in enumerate(sorted(dense)[:150]):
+             for i in range(250):
+              prefix='test/fixtures/vitest/.tmp/'+str(uuid.UUID(int=20000000+n*250+i))+'/packages/squeal-fixture-workspace/example/project/'
+              dense[path].extend(prefix+name for name in ['package.json','tsconfig.json','src/entrypoint/index.ts','src/utilities/network-bridge.ts','src/utilities/diagnostics.ts','test/app.test.ts','assets/static/bundle-index.json','assets/static/data-store/seed.bin'])
             for project,rows in observed.items():
              for family in ['observed','observedModules']:
-              raw=json.dumps(rows,separators=(',',':')); print('seeded',project,family,len(raw)); con.execute('insert or replace into meta values (?,?)',(family+'.'+project,raw))
+              raw=json.dumps({path:(v if family=='observed' else [n for n in v if n.endswith('.ts')]) for path,v in rows.items()},separators=(',',':')); print('seeded',project,family,len(raw)); con.execute('insert or replace into meta values (?,?)',(family+'.'+project,raw))
           def stable_triggers():
            with contextlib.closing(sqlite3.connect(db)) as con:
             con.execute('create table events(t text primary key,n integer) without rowid')
@@ -152,6 +163,8 @@ jobs:
            for _ in range(7): group|={pid for pid,(pp,_) in procs.items() if pp in group}
            rows={}
            if side=='rust':
+            for key in ['probePoll','probeStep']:
+             rows[key]=sum(int(l.split(key+' ')[1]) for path in (db.parent/'logs').glob('daemon-*.log') for l in path.read_text().splitlines() if key+' ' in l)
             rows['writes']=sum(int(l.split('probeRows ')[1]) for path in (db.parent/'logs').glob('daemon-*.log') for l in path.read_text().splitlines() if 'probeRows ' in l)
            else: rows=dict(query('select t,n from events'))
            return dict(engine=task(t)[1],daemon=task(p)[1],total=sum(procs[i][1] for i in group),reads=int(io['syscr']),bytes=int(io['rchar']),written=int(io['wchar']),**rows)
@@ -178,7 +191,7 @@ jobs:
           for side in ('rust','stable'):
            if side=='stable': stable_triggers()
            cli=cmds[side]; c=tree('new-'+side); since=now(); print('START',side,run(c,*cli,'start',ok=False)[:200]); time.sleep(2)
-           s=wait(c,limit=250); print('listed',s,round(now()-since,3)); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
+           s=wait(c,limit=380); print('listed',s,round(now()-since,3),query("select count(*),max(length(value)) from meta where key glob 'dev.ledger.*.exact'")); time.sleep(3); print(run(c,*cli,'status',ok=False)[:340]); p,t=owner(side=='rust'); print('process',p.name,(t/'comm').read_text().strip()); time.sleep(1)
            for case in ('commit','edit','source'):
             with prof(t,case) if side=='rust' else contextlib.nullcontext():
              rev=state(c)[0]; before=sample(p,t); start_case=now()
