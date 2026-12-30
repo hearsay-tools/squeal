@@ -1,0 +1,37 @@
+name: Review 1244 split
+on:
+  push:
+    branches: ['probe/review-1244-split']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  HEAD_PIN: 2668741af08f930fc997f702bf6f499ef4c20eff
+  BASE_PIN: d50ff95c473f7136df128b88f9a1dec065ad2d5f
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        group: [array, builtin, upgrade]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins', run-id: 52857680478, github-token: '${{ github.token }}'}
+      - run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          cp test/probe/real.py "$TMPDIR/"
+          git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD; pnpm install --frozen-lockfile | tail -6
+          chmod +x "$TMPDIR"/bins/*/squeal; sha256sum "$TMPDIR"/bins/*/{squeal,plugins/claude-code/dist/cli/squeal.mjs}
+          code=0
+          for i in base head; do
+            export RUNNER_TEMP="$TMPDIR/$i"
+            python3 -uB "$TMPDIR/real.py" "$TMPDIR/bins/$i/squeal" "$i" '${{ matrix.group }}' "$TMPDIR/bins/head/squeal" || code=$?
+          done
+          exit "$code"
