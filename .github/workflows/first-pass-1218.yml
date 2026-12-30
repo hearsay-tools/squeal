@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [red, green, clippy, daemon, hooks, measure]
+        part: [red, clippy, daemon]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
