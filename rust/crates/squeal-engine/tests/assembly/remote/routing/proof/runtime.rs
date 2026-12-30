@@ -159,3 +159,45 @@ fn omitted_guest_check_fails_closed_even_when_made_here() {
     );
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn only_the_active_created_output_can_move_during_the_run() {
+    for case in ["rewrite", "remove", "overlap", "source"] {
+        let t = Scratch::new(case);
+        let mut config = CONFIG.to_string();
+        let mut statement = "fs.writeFileSync('made','new');".to_string();
+        match case {
+            "overlap" => {
+                config = config.replace(
+                    r#""runtimeFiles":["#,
+                    r#""runtimeFiles":[{"project":"app","tests":["a.test.mjs"],"paths":["made"]},"#,
+                );
+            }
+            "source" => {
+                config = config.replace(
+                    r#""runtimeFiles""#,
+                    r#""inputs":["source.txt"],"runtimeFiles""#,
+                );
+                t.write("source.txt", "before");
+                statement.push_str("fs.writeFileSync('source.txt','after');");
+            }
+            "remove" => {
+                t.write("made", "before");
+                statement = "fs.unlinkSync('made');".into();
+            }
+            _ => t.write("made", "before"),
+        }
+        t.write("squeal.config.json", &config);
+        t.write("a.test.mjs",&format!("import test from 'node:test';import fs from 'node:fs';test('works',()=>{{{statement}}});"));
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let b = result(&mut e, 0);
+        let expected = match case {
+            "rewrite" => Decision::Accepted,
+            "remove" => Decision::Unknown,
+            _ => Decision::Stale,
+        };
+        assert_eq!(b.files[0].decision, expected, "{case}: {b:?}");
+        e.shutdown().unwrap();
+    }
+}
