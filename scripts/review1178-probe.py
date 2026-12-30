@@ -68,7 +68,7 @@ class PyRepo(Repo):
    projects[0]['include']=['tests/test_one.py'];projects.append({'name':'other','include':['elsewhere/test_other.py'],'python':'.venv/bin/python'})
    self.put('elsewhere/test_other.py','def test_other(): assert True\n')
   if container:
-   projects[0].update({'python':'python3','container':'backend'})
+   projects[0].update({'python':'/usr/local/bin/python3','container':'backend'})
    config['containers']={'backend':{'image':'review1178:local','keyMode':'image-id'}}
    allow=self.home/'.config/squeal/containers.json';allow.parent.mkdir(parents=True,exist_ok=True);allow.write_text(json.dumps({'allow':{str(self.root):{'enabled':True,'targets':['backend']}}}))
   self.put('squeal.config.json',json.dumps(config));self.git('add','.');self.git('-c','user.name=Review','-c','user.email=review@example.org','commit','-qm','python fixture')

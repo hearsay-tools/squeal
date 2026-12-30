@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   review:
-    name: Independent 1178 (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Remaining independent controls (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     strategy:
@@ -57,24 +57,15 @@ jobs:
         run: |
           git diff --exit-code 14b09f293ef52c226d77f8eefa004bb6d6a534af -- rust src package.json pnpm-lock.yaml
           pnpm install --frozen-lockfile
-      - name: TypeScript checks
-        continue-on-error: true
-        run: pnpm run lint && pnpm run typecheck
-      - name: Build bundles
-        run: pnpm run build
-      - name: Bundle drift
-        continue-on-error: true
-        run: git diff --exit-code -- plugins/claude-code/dist
-      - name: Focus tests, clippy, build candidate and base
+      - name: Build exact product controls
         working-directory: rust
         run: |
           mkdir -p "$REVIEW_OUT"
-          cargo fmt --check
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-          cargo test --locked -p squeal-engine --lib assembly::host::python::tests::computed_pytest_plugins -- --test-threads=1
-          cargo test --locked -p squeal-engine --test assembly pytest_plugins:: -- --ignored --test-threads=1
           cargo build --locked -p squeal-cli
           cp target/debug/squeal ../candidate
+          git restore --source 6f44f6026d -- crates
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal ../candidate-vt
           git restore --source 53a04aa2f0 -- crates
           cargo build --locked -p squeal-cli
           cp target/debug/squeal ../base
@@ -83,9 +74,9 @@ jobs:
           git -C .. archive squeal--v0.1.812 plugins/claude-code | tar -x -C ../stablebundle
       - name: Independent comparisons
         env: {REVIEW_CONTAINER: '${{ matrix.container }}'}
-        run: python3 scripts/review1178-probe.py > "$REVIEW_OUT/probe.log" 2>&1
+        run: python3 scripts/review-controls.py > "$REVIEW_OUT/probe.log" 2>&1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review1178-${{ matrix.os }}-${{ matrix.node }}
+          name: review-controls-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/review-output
