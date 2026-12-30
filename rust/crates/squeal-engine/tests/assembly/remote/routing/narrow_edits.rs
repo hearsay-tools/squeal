@@ -120,12 +120,13 @@ fn an_edit_that_can_reach_every_key_withdraws_them_all() {
     let t = Scratch::new("broad");
     let mut w = started(&t, None);
     let root = t.0.join("repo");
-    for edit in [
-        "setup", "add", "rename", "delete", "ignore", "manifest", "config",
-    ] {
+    // A new file reaches no test that does not read it (032-1214).
+    t.write("extra.mjs", "1;");
+    assert_eq!(withdrawn(&mut w), Some(vec![]));
+    w.settled();
+    for edit in ["setup", "rename", "delete", "ignore", "manifest", "config"] {
         match edit {
             "setup" => t.write("setup.mjs", "2;"),
-            "add" => t.write("extra.mjs", "1;"),
             "rename" => fs::rename(root.join("extra.mjs"), root.join("other.mjs")).unwrap(),
             "delete" => fs::remove_file(root.join("other.mjs")).unwrap(),
             "ignore" => t.write(".gitignore", "none/\n"),

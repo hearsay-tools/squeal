@@ -206,7 +206,8 @@ impl Inventory {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
                 }
-                if row.get::<_, i64>(3)? != self.revision {
+                // A whole listing speaks for a row that it leaves (`KEY_REVISION`).
+                if (self.partial || entry.key.is_none()) && row.get::<_, i64>(3)? != self.revision {
                     changed.push((file, entry));
                 }
             }
