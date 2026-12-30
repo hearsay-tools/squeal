@@ -1,6 +1,6 @@
 """One edit at a time in three routed worktrees. argv: label binary order"""
 import sys,os,time,pathlib,subprocess as sp,sqlite3,json,tempfile,shutil,collections,statistics
-P=pathlib.Path; label,sq=sys.argv[1:3]; N,C,WINDOW,EDITS=263,18,12,12
+P=pathlib.Path; label,sq=sys.argv[1:3]; N,C=map(int,sys.argv[3:5]); WINDOW,EDITS=12,12
 base=P(tempfile.mkdtemp(prefix=label+'-',dir=os.environ['TMPDIR'])).resolve(); home=base/'home'; there=home/'there'
 trace=P(os.environ['PROBE']); trace.write_text(''); vit=(P.cwd()/'node_modules/vitest').resolve()
 for d in ('.config/squeal','tmp','there/node_modules'): (home/d).mkdir(parents=True)
@@ -44,6 +44,31 @@ def usage():
         elif ' daemon' in cmd or ' store ' in cmd: o['daemon']+=own; o['children']+=dead; o['bytes']+=int(io['wchar']); o['disk']+=int(io['write_bytes'])
         else: o['children']+=own+dead
     return o
+LOCK="""import sqlite3,sys,time
+c=sqlite3.connect(sys.argv[1],timeout=0,isolation_level=None); end=time.monotonic()+float(sys.argv[2]); since=None; out=[]
+while time.monotonic()<end:
+    try:
+        c.execute('BEGIN IMMEDIATE'); c.execute('ROLLBACK')
+        if since is not None: out.append(round((time.monotonic()-since)*1000,1)); since=None
+    except sqlite3.OperationalError:
+        if since is None: since=time.monotonic()
+    time.sleep(.001)
+print(max(out,default=0),round(sum(out),1),len(out))"""
+PLUGIN=P(os.environ['TMPDIR'])/'stable/plugins/claude-code' if label=='stable' else P.cwd()/'plugins/claude-code'
+henv={**env,'CLAUDE_CODE_SESSION_ATTENDED':'1','CLAUDE_PLUGIN_ROOT':str(PLUGIN)}; henv.pop('NODE_OPTIONS',None)
+def hook(r,name,event,**more):
+    cmd=['node','--disable-warning=ExperimentalWarning',str(PLUGIN/f'dist/{name}.mjs')] if label=='stable' else [sq,'hook','claude-code',name]
+    t=time.monotonic(); c=sp.run(cmd,cwd=r,env=henv,input=json.dumps(dict(session_id='s-'+r.name,cwd=str(r),hook_event_name=event,transcript_path='',**more)),capture_output=True,text=True,timeout=60)
+    return round((time.monotonic()-t)*1000),c
+def beside(r,path,edit):
+    """Hooks one after the other and the write lock, with or without an edit."""
+    lock=sp.Popen([sys.executable,'-c',LOCK,str(root/'.git/squeal/store.sqlite'),'8'],stdout=sp.PIPE,text=True); time.sleep(.3)
+    if edit: edit()
+    t=time.monotonic(); took=[]; said=0
+    while time.monotonic()-t<6:
+        ms,c=hook(r,'post-tool-batch','PostToolBatch',tool_calls=[dict(tool_name='Edit',tool_input=dict(file_path=str(r/path)),tool_response={})]); took.append(ms); said+=bool(c.stdout.strip()); time.sleep(.03)
+    a,b,n=lock.communicate()[0].split()
+    return dict(lock_longest=float(a),lock_total=float(b),locks=int(n),hooks=len(took),hook_first=took[0],hook_median=statistics.median(took),hook_longest=max(took),spoke=said)
 def rows(): return sum(int(l.split()[1]) for l in trace.read_text().splitlines() if l.startswith('rows '))
 try:
     for r in roots: run(r,sq,'start')
@@ -53,10 +78,13 @@ try:
     while True:
         n=[q("select count(*) from known_states where worktree_id=? and validity='current'",i)[0][0] for i in ids]
         if n==[want]*3: break
-        if time.monotonic()-began>420: raise Exception(('not current',n,[run(r,sq,'status',ok=False)[-400:] for r in roots]))
+        if time.monotonic()-began>900: raise Exception(('not current',n,[run(r,sq,'status',ok=False)[-400:] for r in roots]))
         time.sleep(.5)
     print(label,'checks current',n,'after',round(time.monotonic()-began,1),flush=True); time.sleep(15)
     a=usage(); ra=rows(); time.sleep(WINDOW); b=usage(); print('IDLE',label,dict(rows=rows()-ra,**{k:round(b[k]-a[k],2) for k in ('daemon','children','machine')}),flush=True)
+    for r in roots: ms,c=hook(r,'session-start','SessionStart',source='startup'); print('session',ms,c.returncode,(c.stdout+c.stderr)[:120])
+    for r in roots: hook(r,'post-tool-batch','PostToolBatch',tool_calls=[])
+    print('QUIET',label,json.dumps(beside(roots[0],'m0.mjs',None)),flush=True); time.sleep(5)
     out=[]
     for n in range(EDITS):
         t=n%3; r=roots[t]; m=10+n; readers=[f'f{3*m+j}.test.mjs' for j in range(3)]
@@ -72,9 +100,13 @@ try:
             else: time.sleep(.1)
         b=usage(); x=dict(n=n,rows=rows()-ra,bytes=b['bytes']-a['bytes'],disk=b['disk']-a['disk'],**{k:round(b[k]-a[k],2) for k in ('daemon','children','machine')},seconds=done and round(done,2),nokey=lost)
         print('EDIT',label,json.dumps(x),flush=True); out.append(x)
+    both=[]
+    for n in range(6):
+        t=n%3; r=roots[t]; x=beside(r,f'm{30+n}.mjs',lambda:(r/f'm{30+n}.mjs').write_text(f'export default {n+20};\n')); both.append(x); print('BESIDE',label,json.dumps(x),flush=True); time.sleep(6)
+    print('MEDIAN-BESIDE',label,json.dumps({k:statistics.median([x[k] for x in both]) for k in both[0]}))
     rest=out[3:]
     print('MEDIAN',label,json.dumps({k:statistics.median([x[k] if x[k] is not None else 99 for x in rest]) for k in rest[0] if k!='n'}))
     final=[q("select count(*) from known_states where worktree_id=? and validity='current'",i)[0][0] for i in ids]; print('FINAL',label,final)
 finally:
     for r in roots: run(r,sq,'stop',ok=False)
-    sp.run(['pkill','-9','-f',str(base)]); shutil.rmtree(base,ignore_errors=True)
+    trace.write_text(''); sp.run(['pkill','-9','-f',str(base)]); shutil.rmtree(base,ignore_errors=True)

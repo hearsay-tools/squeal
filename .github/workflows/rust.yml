@@ -3,33 +3,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
 jobs:
-  build:
-    strategy: {fail-fast: false, matrix: {label: [base, head]}}
-    name: build ${{ matrix.label }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 20, persist-credentials: false}
-      - run: |
-          if [ ${{ matrix.label }} = base ]; then git checkout d7d1f7a3e02e1bff71454b59ae15c955233e5c57 -- rust/crates/squeal-engine/src; fi
-          python3 -I .github/probe/rows.py; git status --short
-          export PROBE="$RUNNER_TEMP/probe.log"
-          cd rust; cargo build --locked --release -p squeal-cli
-          mkdir "$RUNNER_TEMP/out"; cp target/release/squeal "$RUNNER_TEMP/out/${{ matrix.label }}"
-      - uses: actions/upload-artifact@v4
-        with: {name: 'bin-${{ matrix.label }}', path: '${{ runner.temp }}/out', retention-days: 3}
   measure:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix: {order: ['base head stable', 'head stable base', 'stable base head']}
-    name: measure ${{ matrix.order }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -39,13 +19,16 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
+      # base d7d1f7a3e0 and head 5b2c2faeda, each with one log line per commit of the store.
       - uses: actions/download-artifact@v4
-        with: {path: '${{ runner.temp }}/bins', merge-multiple: true}
+        with: {path: '${{ runner.temp }}/bins', merge-multiple: true, run-id: 52735201537, github-token: '${{ github.token }}'}
       - run: |
-          mv _stable "$RUNNER_TEMP/stable"; cp .github/probe/hook.cjs "$RUNNER_TEMP/"; chmod +x "$RUNNER_TEMP"/bins/*
+          mv _stable "$RUNNER_TEMP/stable"; cp .github/probe/hook.cjs "$RUNNER_TEMP/"; chmod +x "$RUNNER_TEMP"/bins/*; sha256sum "$RUNNER_TEMP"/bins/*
           export TMPDIR="$RUNNER_TEMP" PROBE="$RUNNER_TEMP/probe.log"; failed=0; lscpu | grep 'Model name'
-          for label in ${{ matrix.order }}; do
-            sq="$RUNNER_TEMP/bins/$label"; if [ $label = stable ]; then sq="$RUNNER_TEMP/stable/plugins/claude-code/bin/squeal"; fi
-            timeout 900 python3 -u .github/probe/measure.py $label "$sq" || failed=1
-          done
+          one() {
+            echo "CASE $*"; sq="$RUNNER_TEMP/bins/$1"; if [ $1 = stable ]; then sq="$RUNNER_TEMP/stable/plugins/claude-code/bin/squeal"; fi
+            timeout 1500 python3 -u .github/probe/measure.py $1 "$sq" $2 $3 || failed=1
+          }
+          for order in 'base head stable' 'head stable base' 'stable base head'; do for l in $order; do one $l 263 18; done; done
+          for l in base head stable; do one $l 975 44; done
           exit $failed
