@@ -87,7 +87,22 @@ pub(super) fn verify(
             } => (project, test_path, Check::Test(full_name.clone())),
             CheckId::File { project, test_path } => (project, test_path, Check::File),
             CheckId::Setup { .. } => {
-                s.validity = s.effective_validity(false);
+                // No key: only this worktree's direct observation at this
+                // revision can stand for a current setup, never a peer hit.
+                if s.evidence.setup_current
+                    && let Some(at) = s.observed_at
+                {
+                    s.evidence.setup_current = at == read.revision;
+                    if let Some(claim @ None) = read.stored.get_mut(i) {
+                        *claim = Some(if at == read.revision {
+                            super::RecordedClass::Matched
+                        } else {
+                            super::RecordedClass::Stale
+                        });
+                    }
+                } else {
+                    s.evidence.setup_current = false;
+                }
                 continue;
             }
         };
@@ -340,6 +355,7 @@ pub(super) fn digest(
         for saved in &k.states {
             let key = match &saved.check {
                 Check::Test(n) => ("test", n.as_str().ok_or(Error::InvalidQuery)?),
+                Check::Setup => return Err(Error::InvalidQuery),
                 Check::File => ("file", ""),
             };
             let i = group

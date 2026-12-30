@@ -253,8 +253,8 @@ impl Read {
     }
 
     /// Stop policy only, indexed exactly like snapshot.states. Require a local
-    /// whole-file witness for *every* stored match. Setup and delisted checks
-    /// cannot supply one. Neither a stale row nor a retry is itself a match.
+    /// whole-file witness for file and test matches. A setup needs an own
+    /// observation at this revision. A stale row or retry is not a match.
     pub(crate) fn recorded_stop(&self) -> Result<Vec<RecordedClass>> {
         if self.rows.fresh || self.rows.stored.len() != self.rows.states.len() {
             return Err(Error::InvalidQuery);

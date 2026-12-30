@@ -311,6 +311,7 @@ fn late(path: &str) -> Captured {
         end: End::Completed,
         selection: to_string(&Value::Array(vec![file.json()])),
         asked: vec![],
+        setups: Default::default(),
         changes: vec![Change {
             file,
             key: Some(K.into()),

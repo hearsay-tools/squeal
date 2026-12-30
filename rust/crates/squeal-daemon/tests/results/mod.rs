@@ -37,6 +37,7 @@ fn inventory_cannot_bless_unproven_old_pass() {
 }
 
 mod fixture;
+mod setup;
 use fixture::*;
 use squeal_engine::outcomes::*;
 

@@ -54,6 +54,7 @@ pub struct Captured {
     end: End,
     selection: String,
     changes: Vec<Change>,
+    setups: squeal_engine::outcomes::Setups,
     /// One for each change. None in a batch made without an engine, whose new
     /// failures nobody looks at again.
     asked: Vec<Asked>,
@@ -73,6 +74,23 @@ impl Captured {
 
     pub(crate) fn touched(&self) -> Vec<TestFileRef> {
         self.changes.iter().map(|c| c.file.clone()).collect()
+    }
+
+    /// Only after restoring pending file claims. A setup is not a test
+    /// result, even if its path also names a test. Repeated failures refresh
+    /// the observation revision. Only recoveries are absent from `failed`.
+    pub(crate) fn touched_setups<'a>(
+        &'a self,
+        notes: &'a [Notification],
+    ) -> impl Iterator<Item = TestFileRef> + 'a {
+        let recovered = notes
+            .iter()
+            .filter(|n| n.transition.check == Check::Setup && n.transition.to == Outcome::Pass);
+        self.setups
+            .failed
+            .iter()
+            .map(|(f, _)| f.clone())
+            .chain(recovered.map(|n| n.file.clone()))
     }
 }
 
@@ -132,6 +150,13 @@ impl TryFrom<PendingRun<'_>> for Captured {
             let accepted = f.decision == Decision::Accepted;
             let own = accepted.then_some((f.key.as_str(), &f.states[..]));
             let other = f.other.as_ref().map(|(k, s)| (k.as_str(), &s[..]));
+            if f.states
+                .iter()
+                .chain(other.into_iter().flat_map(|(_, s)| s))
+                .any(|s| s.check == Check::Setup)
+            {
+                return Err(io::Error::other("setup in file results"));
+            }
             selection.push(stored::recorded(&f.file, own.into_iter().chain(other)));
             // A file that keeps no result has none here either: no key.
             let seen = accepted || f.decision == Decision::Seen;
@@ -174,6 +199,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             end: b.end,
             selection: to_string(&Value::Array(selection)),
             changes,
+            setups: b.setups.clone(),
             asked: vec![],
             not_run: None,
             unresolved: vec![],
@@ -226,6 +252,7 @@ pub(crate) fn apply_with_looks(
         }
         writer.replace(tx, batch, change, &mut notes)?;
     }
+    writer.setups(tx, batch, &mut notes)?;
     failures.save(tx)?;
     metadata::failed_load(tx, batch)?;
     remote::record(tx, batch)?;

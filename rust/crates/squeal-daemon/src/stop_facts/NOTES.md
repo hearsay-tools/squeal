@@ -80,8 +80,10 @@ from a packet, an inventory count, a new handle or a younger consumer.
   One test read retains each stored validity before queue substitution or
   demotion. A match requires an actual nonempty inventory key and the same
   key, local run, complete file and non-unknown outcome from the verified
-  scratch result witness. A claimed match without proof (including setup)
-  refuses this decision, not a guessed open file or pass. No second query.
+  scratch result witness. The separate setup check (032-1177) has no key:
+  require an own observation at this revision instead. A claimed match
+  without proof refuses this decision, not a guessed open file or pass.
+  No second query.
 - `facts.fresh` stays false. Feed `facts.fast` to `Fast::poll` as policy
   inputs only: `current_failure` means a recorded match, `full_at_revision`
   means a qualifying completion at R without install wait. `view` uses raw
