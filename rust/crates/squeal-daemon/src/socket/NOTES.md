@@ -44,7 +44,8 @@ temp directory or server log in this layer.
   against registration and cancel/wake outstanding service waits. While
   `Starting` the desk takes validation intents and a shell SessionEnd that
   withdraws its session from the queue (032-1188). It answers `Miss`: there
-  is no consumer to end. An intent accepted during the one-time store reset
+  is no consumer to end. An intent accepted during the first SQLite open (including WAL
+  recovery and writer contention) or the one-time store reset
   answers `preparing` instead of `accepted`, so SessionStart can explain the
   delay without claiming a registration or any results. `Abandon` (tag 20) ends the start, and a Ready desk
   refuses it with `Conflict` (032-592). No new
