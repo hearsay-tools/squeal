@@ -255,7 +255,37 @@ it("pins all four packages to this commit on both preparation and verification",
   const lines = prepareRelease(release);
   expect(readdirSync(out)).toHaveLength(11);
   expect(prepareRelease({ ...release, verify: true })).toBe(lines);
+  const { publishRelease } = await import("../../scripts/publish-release.js");
+  const commands: string[][] = [];
+  const uploaded = readdirSync(out).map((name) => ({
+    name,
+    digest: `sha256:${digest(join(out, name))}`,
+    state: "uploaded",
+  }));
+  let complete = false;
+  const run = (args: string[]) => {
+    commands.push(args);
+    if (args[0] === "api")
+      return args[1]?.includes("commits/")
+        ? commit
+        : JSON.stringify(complete ? uploaded : uploaded.slice(1));
+    if (args[1] === "view")
+      return JSON.stringify({ isDraft: true, databaseId: 123, tagName: "squeal--v0.2.0" });
+    return "";
+  };
+  const publish = () => publishRelease({ ...release, notes: "review" }, run);
+  expect(publish).toThrow(/incomplete/);
+  expect(commands.some((args) => args[1] === "edit")).toBe(false);
+  complete = true;
+  publish();
+  expect(commands.find((args) => args[1] === "create")).toEqual(
+    expect.arrayContaining(uploaded.map((asset) => join(out, asset.name))),
+  );
+  expect(commands.at(-1)).toContain("--draft=false");
   writeFileSync(join(out, "squeal-darwin-arm64.tar.gz"), "edited");
+  commands.length = 0;
+  expect(publish).toThrow(/differs/);
+  expect(commands).toEqual([]);
   expect(() => prepareRelease({ ...release, verify: true })).toThrow(/differs/);
   writeFileSync(join(cwd, "other"), "later");
   expect(() => prepareRelease({ ...release, commit: save(cwd) })).toThrow(/does not match/);
