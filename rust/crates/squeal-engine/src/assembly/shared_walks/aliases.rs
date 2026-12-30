@@ -63,9 +63,14 @@ fn aliases(settings: &Value) -> Option<Vec<Alias>> {
             if VITES.contains(&find) && to.contains("/node_modules/") {
                 continue;
             }
-            all.push(match find.strip_prefix('/') {
+            let Alias(start, end) = match find.strip_prefix('/') {
                 Some(expression) => start_of(expression)?,
                 None => Alias(find.trim_end_matches('/').to_owned(), End::Folder),
+            };
+            // The runner cuts the query off an import before it names the package.
+            all.push(match start.split_once('?') {
+                Some((name, _)) => Alias(name.to_owned(), End::Nothing),
+                None => Alias(start, end),
             });
         }
     }
@@ -140,6 +145,15 @@ mod tests {
             "@s/q", "react", "ap", "apps", "@other/x", "@o/ki", "@o/kit-x", "@o/ad", "@o/other",
         ] {
             assert!(!own.take(name), "{name}");
+        }
+        let query = r#"[{"alias":[["ui?local","src"],["@s/p/x?a/","src"],["/^kit\\?(.+)$/","src/$1"],
+            ["/^opt.raw$/","src"]]}]"#;
+        let query = Aliases::of(query);
+        for name in ["ui", "@s/p", "kit", "opt"] {
+            assert!(query.take(name), "{name}");
+        }
+        for name in ["uis", "u", "@s/q", "kits"] {
+            assert!(!query.take(name), "{name}");
         }
         for any in [
             r#"[{"alias":[["/(.*)/","src/$1"]]}]"#,
