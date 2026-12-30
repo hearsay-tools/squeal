@@ -1,14 +1,15 @@
 //! Durable visibility at the shared-input commit, not the next owner poll.
 use crate::{
     inventory::{
-        Delta, Grown, Growth,
+        Delta, Grown, Growth, Shared, made_up,
         replay::{Additions, History, Step},
     },
     results,
-    writer::Taken,
+    writer::{Effect, Job, Priority, Taken, Writer},
 };
 use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_store::repos::TestFileRef;
+use std::io;
 
 /// The necessary first row of dormant::lookup, not evidence for adoption.
 /// Read alongside the import mark and the full observation snapshot. The
@@ -250,6 +251,25 @@ pub(super) fn publish(
     }
     invalidate.finish()?;
     Ok((growth, taken, added.step(growth)))
+}
+
+/// Before the engine of `id` starts: did the store let go of old random names?
+/// Also `id` loses its keys of these files (032-1220).
+pub(super) fn forget_made_up(
+    writer: &Writer,
+    id: &str,
+    once: &str,
+    shared: &Shared,
+) -> io::Result<bool> {
+    let Some(delta) = made_up::forgets(shared.observed.as_ref(), once)? else {
+        return Ok(false);
+    };
+    let job = Job::journal(id, Priority::Ledger, move |tx, _| {
+        let (_, taken, step) = publish(tx, "", &delta, None)?;
+        Ok(((), Effect::Worktree.and_taken(taken, step)))
+    });
+    super::Request::new(job).wait(writer)?;
+    Ok(true)
 }
 
 #[cfg(test)]
