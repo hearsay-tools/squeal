@@ -1,0 +1,91 @@
+name: Probe shared rows profile
+on:
+  push:
+    branches: ["probe/rows-perf-1221*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+jobs:
+  build:
+    name: build ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    strategy: { matrix: { code: [head] } }
+    env: { CODE: "${{ matrix.code }}" }
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout -q "$(cat "$CODE.sha")"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1221-${{ matrix.code }}-${{ github.sha }}
+          restore-keys: |
+            probe1221-${{ matrix.code }}-
+            probe1221-
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir out && mv bundles/squeal-linux-x64.tar.gz "out/$CODE.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with: { name: "perf-${{ matrix.code }}", path: out, retention-days: 3 }
+  measure:
+    needs: build
+    name: ${{ matrix.size }} ${{ matrix.code }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [head]
+        size: [large]
+        n: [1]
+    env: { CODE: "${{ matrix.code }}", SIZE: "${{ matrix.size }}" }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { pattern: perf-*, merge-multiple: true }
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir /home/runner/pkg /home/runner/stable
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/stable
+          if [ "$CODE" = stable ]; then rmdir /home/runner/pkg; mv /home/runner/stable /home/runner/pkg
+          else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
+          case $SIZE in
+            large)
+              sudo apt-get update -q && sudo apt-get install -yq "linux-tools-$(uname -r)" linux-tools-common
+              sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+              PERF=1 ROUNDS=0 FILES=1000 python3 -uB bench/probe1221/run_perf.py "$CODE" /home/runner/pkg 240 "$RUNNER_TEMP/out"
+              r() { sudo perf report -i /home/runner/perf.data --stdio "$@" 2>/dev/null; }
+              r --no-children --sort comm -g none > "$RUNNER_TEMP/out/comm.txt"
+              r --no-children --sort comm,symbol -g none --percent-limit 0.3 > "$RUNNER_TEMP/out/self.txt"
+              r --children --sort comm,symbol -g none --percent-limit 0.5 > "$RUNNER_TEMP/out/total.txt" ;;
+            busy) BUSY=1 FILES=1000 python3 -uB bench/probe1221/run2.py "$CODE" /home/runner/pkg 0 "$RUNNER_TEMP/out" ;;
+            small) FILES=60 python3 -uB bench/probe1221/run2.py "$CODE" /home/runner/pkg 60 "$RUNNER_TEMP/out" ;;
+            rollback) FILES=160 TREES=3 python3 -uB bench/probe1221/rollback.py /home/runner/pkg /home/runner/stable "$RUNNER_TEMP/out" ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.size }}-${{ matrix.code }}-${{ matrix.n }}", path: "${{ runner.temp }}/out", retention-days: 7 }
