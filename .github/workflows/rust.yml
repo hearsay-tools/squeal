@@ -5,7 +5,7 @@ on:
       mode:
         default: smoke
         type: choice
-        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill, row1181]
+        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill, row1181, controls]
 permissions:
   contents: read
 jobs:
@@ -101,7 +101,12 @@ jobs:
           shasum -a 256 assets-beta/*
       - name: Own probe, print evidence
         shell: bash
-        run: python3 scripts/review-1161.py '${{ inputs.mode }}'
+        run: |
+          if [ '${{ inputs.mode }}' = controls ]; then
+            python3 scripts/review-1189.py controls
+          else
+            python3 scripts/review-1161.py '${{ inputs.mode }}'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
