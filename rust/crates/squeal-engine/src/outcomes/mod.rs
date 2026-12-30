@@ -333,8 +333,8 @@ impl Outcomes {
         reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
         let moved = if reply.has_results() {
-            let selected = flight.files.iter().flat_map(|s| &s.inputs);
-            let held = now.iter().flatten().flat_map(|now| &now.inputs);
+            let selected = flight.files.iter().flat_map(|s| s.inputs.iter());
+            let held = now.iter().flatten().flat_map(|now| now.inputs.iter());
             let beyond = now.iter().flatten().flat_map(|now| &now.beyond);
             let mut inputs: HashSet<_> = selected.chain(held).copied().collect();
             for path in beyond {
