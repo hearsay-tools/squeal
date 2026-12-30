@@ -1,0 +1,101 @@
+name: Review 1220 2a CPU
+on:
+  push:
+    branches: ['probe/review-1220-2a-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  T: x86_64-unknown-linux-musl
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy: { fail-fast: false, matrix: { side: [base,head] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 8, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1220-${{ github.sha }}
+          restore-keys: probe1220-
+      - name: Pinned
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          side=${{ matrix.side }}
+          sha=1a94d770d7b9776e4ae5bc11e1d3fc4a3b2791e4
+          if [ "$side" = base ]; then sha=8b98974621fb696f38c3acae3e4b3482c45cc311; fi
+          git restore --source="$sha" --staged --worktree -- rust
+          git diff --exit-code "$sha" -- rust plugins scripts src package.json
+          echo "BUILD $side $sha"
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T")
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('rust/crates/squeal-daemon/src/journal/batch.rs')
+          s=p.read_text();before='        let job = match write {';assert before in s
+          kept='Write::Kept(..)=>Some(b"K"),' if 'Write::Kept(' in s else ''
+          s=s.replace(before,'''        if let Some(mark)=match &write {Write::Inventory(_)=>Some(b"I"),'''+kept+'''_=>None} {
+                      use std::io::Write as _;
+                      let env=engine.analysis_environment().0;
+                      if let Some(dir)=env.root().parent() && let Ok(mut log)=std::fs::OpenOptions::new().append(true).open(dir.join("probe.log")) {let _=log.write_all(mark);}
+                  }
+          '''+before);p.write_text(s)
+          PY
+          (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir out && mv bundles/squeal-linux-x64.tar.gz out/$side.tar.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: 'pkg-${{ matrix.side }}', path: out, retention-days: 1 }
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    strategy: { fail-fast: false, matrix: { order: ['base head', 'head base'] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: project/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: project/.node-version }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          path: ${{ runner.temp }}/pkg
+          merge-multiple: true
+      - name: Measure
+        env:
+          LOOP: '1'
+          WAIT: '330'
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP"
+          (cd project && pnpm install --frozen-lockfile)
+          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project show FETCH_HEAD:squeal-results.json.gz > "$TMPDIR/results.json.gz"
+          git -C project config --local --unset-all http.https://github.com/.extraheader || :
+          for CODE in ${{ matrix.order }}; do
+            echo "SIDE $CODE"
+            dir="$TMPDIR/pkg/$CODE"; mkdir "$dir"
+            tar xzf "$TMPDIR/pkg/$CODE.tar.gz" -C "$dir"
+            python3 -uB load.py "$CODE" "$dir" 240 "$TMPDIR/out/$CODE"
+          done
