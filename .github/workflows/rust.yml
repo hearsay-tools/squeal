@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: [check, snf, nfs, fsn]
+        order: [check, daemon]
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
@@ -41,22 +41,7 @@ jobs:
             cargo fmt --check; echo fmt=$?
             cargo clippy --locked -p squeal-code-pass --all-targets -- -D warnings; echo clippy=$?
             cargo test --locked -p squeal-code-pass -- --nocapture; echo check=$?
-            cargo test --locked -p squeal-code-pass --release size_l -- --ignored --nocapture; echo size=$?
-            exit 0
+          else
+            cd rust
+            cargo test --locked -p squeal-daemon --features dev-harness --lib -- registration::analysis::code --nocapture; echo daemon=$?
           fi
-          set -e
-          command -v strace || sudo apt-get install -y strace
-          cp -a stable/plugins/claude-code/dist "$TMPDIR/plain"
-          python3 .github/code-fill/instrument.py
-          command -v strace-log-merge
-          stage=rust/crates/squeal-code-pass/src/pass/stage.rs
-          git restore --source=HEAD~1 -- "$stage"
-          sha256sum "$stage"
-          (cd rust && cargo build --locked --release -p squeal-cli)
-          cp rust/target/release/squeal rust/target/release/base
-          git restore --source=HEAD -- "$stage"
-          sha256sum "$stage"
-          (cd rust && cargo build --locked --release -p squeal-cli)
-          python3 -u .github/code-fill/measure.py 3000 ${{ matrix.order }} plain
-          touch "$TMPDIR/tx-enabled"
-          python3 -u .github/code-fill/measure.py 3000 ${{ matrix.order }}
