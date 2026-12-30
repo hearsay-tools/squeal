@@ -37,7 +37,7 @@ def shell(args,cwd,env,timeout=60): return subprocess.run(args,cwd=cwd,env=env,t
 
 class Fixture:
     def __init__(self,v,runner='node',large=False):
-        self.v=v;self.runner=runner;self.home=workspace/(v+'-'+runner);self.home.mkdir();self.root=self.home/'repo';self.root.mkdir();self.env={'PATH':str(self.home/'bin')+':'+os.environ['PATH'],'HOME':str(self.home),'TMPDIR':str(self.home),'XDG_RUNTIME_DIR':str(self.home),'GIT_NO_REPLACE_OBJECTS':'1'}
+        self.v=v;self.runner=runner;self.home=workspace/(v+'-'+runner);self.home.mkdir();self.root=self.home/'repo';self.root.mkdir();self.env={'PATH':str(self.home/'bin')+':'+os.environ['PATH'],'HOME':str(self.home),'TMPDIR':str(self.home),'XDG_RUNTIME_DIR':str(self.home),'GIT_NO_REPLACE_OBJECTS':'1','SQUEAL_RUNNER_HOST':str(pathlib.Path(a.deps).parent/'plugins/claude-code/dist/cli/squeal.mjs')}
         (self.home/'bin').mkdir();git=self.home/'bin/git';git.write_text('#!/bin/sh\nif [ -f "$0.busy" ] && [ "$(cat "$0.busy")" = "$PPID" ]; then\n : > "$0.held"\n while [ -e "$0.busy" ]; do /bin/sleep 0.02; done\nfi\nexec /usr/bin/git "$@"\n');git.chmod(0o755)
         self.gate=git.with_suffix('.busy');self.held=git.with_suffix('.held')
         self.git('init','-q');self.git('config','user.name','Probe');self.git('config','user.email','probe@example.org')
