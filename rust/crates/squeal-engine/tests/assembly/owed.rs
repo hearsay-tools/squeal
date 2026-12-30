@@ -92,7 +92,7 @@ fn snapshot(t: &Scratch) -> (Seed, String) {
             return false;
         };
         let done = match w {
-            Write::Revision(_) => false,
+            Write::Revision(_) | Write::Kept(..) => false,
             Write::Inventory(_) => {
                 exact = Some(e.inventory_inputs().unwrap());
                 true

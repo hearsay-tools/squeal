@@ -94,8 +94,10 @@ fn duplicate_learning_republishes_withdrawn_keys_once() {
     assert_eq!(stored_key(&repo, &b).unwrap(), b_key);
     assert!(commit(&mut a).is_empty());
     assert!(!a.engine().control().ready);
-    assert!(!a.refresh_shared().unwrap());
+    // `a` read the same: the store is only to hold its key again (032-1220).
+    assert!(matches!(a.engine().pending(), Some((_, Write::Kept(..)))));
     assert!(settle(&mut a).is_empty());
+    assert!(!a.refresh_shared().unwrap());
     let file = a.engine().status().files.remove(0);
     repo.reader(
         "journal/read.mjs",

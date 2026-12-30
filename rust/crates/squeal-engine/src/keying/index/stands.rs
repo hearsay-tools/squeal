@@ -184,6 +184,12 @@ impl Index {
         (now != keyed.head).then_some(now)
     }
 
+    /// For later: does the repository still say what the keys here say?
+    pub(crate) fn same_git(&self, root: &Path) -> impl Fn() -> bool + use<> {
+        let made = self.keyed_git().map(|keyed| (root.to_owned(), keyed));
+        move || made.iter().all(|(root, keyed)| keyed.stands(root))
+    }
+
     /// `read` is what made this index, and the caller has just compared the
     /// ledger with the disk. What is left is what `build` reads beside the
     /// ledger: `.git`, the install, and the paths that the ledger holds as

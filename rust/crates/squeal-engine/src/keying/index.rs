@@ -58,6 +58,8 @@ pub struct ProjectKey {
     pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
+    /// `Environment::observed_loads`.
+    pub(super) observed_loads: bool,
     /// `Environment::optional_files`. The runner reads them once, as it starts.
     pub(crate) optional: Box<[PathId]>,
     pub installed: String,
@@ -144,6 +146,19 @@ impl ClosureList {
     /// The name of the entry at this position.
     pub fn name(&self, ledger: &Ledger, at: usize) -> io::Result<String> {
         name(ledger, &self.0[at])
+    }
+    /// With these files too, in the order that a plan gives them.
+    pub fn with(&self, ledger: &Ledger, files: &[PathId]) -> io::Result<Self> {
+        let mut paths = self.0.to_vec();
+        let mut names = resolve(ledger, &paths)?;
+        for &id in files {
+            let new = path(ledger, id)?;
+            if let Err(at) = names.binary_search_by(|old| compare_utf16(old, new)) {
+                names.insert(at, new.into());
+                paths.insert(at, ClosurePath::File(id));
+            }
+        }
+        Ok(Self(paths.into()))
     }
 }
 
@@ -334,6 +349,24 @@ impl Index {
             head.is_some_and(|head| **head != now.of(head.wants()))
         };
         self.refs(ledger, self.heads.iter().copied().filter(moved).collect())
+    }
+    pub(super) fn of(&self, id: &Id) -> Option<&FileKey> {
+        Some(&self.files[*self.slots.get(id)? as usize].1)
+    }
+    /// The keys rest on the absence of these names too (`nowhere.rs`). Only on
+    /// a fresh index, right after the ledger took them.
+    pub(super) fn hold(&mut self, ledger: &Ledger, found: &super::News) {
+        self.epoch = ledger.epoch();
+        for (file, names) in found {
+            let slot = self.slots[file];
+            let inputs = &mut self.files[slot as usize].1.inputs;
+            for id in names {
+                if let Err(at) = inputs.binary_search(id) {
+                    inputs.insert(at, *id);
+                    self.readers.entry(*id).or_default().push(slot);
+                }
+            }
+        }
     }
     /// Snapshot lookup, including old keys for diffing. Not a currentness claim.
     pub fn get(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&FileKey> {

@@ -1,17 +1,25 @@
 //! The list, the walk and their binding of each file, except what the mirror
 //! proves is in the store already (032-554).
 use super::{
-    File, Inventory, TestFileRef,
+    File, TestFileRef,
     lists::Lists,
     mirror::{Mirror, Shared, Walk},
     own::{Published, said},
     walks,
 };
 use rusqlite::{Result, Statement, Transaction};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+
+/// Whose rows these are, and of when.
+pub(super) struct Source<'a> {
+    pub worktree: &'a str,
+    pub at: i64,
+    /// By project.
+    pub environments: HashMap<&'a str, &'a str>,
+}
 
 pub(super) struct Rows<'a> {
-    inventory: &'a Inventory,
+    from: Source<'a>,
     lists: Lists<'a>,
     walks: walks::Writer<'a>,
     by: Arc<str>,
@@ -20,16 +28,16 @@ pub(super) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    pub fn new(tx: &'a Transaction<'_>, inventory: &'a Inventory) -> Result<Self> {
+    pub fn new(tx: &'a Transaction<'_>, from: Source<'a>, published: Published) -> Result<Self> {
         Ok(Self {
-            inventory,
-            lists: Lists::new(tx, inventory.at, &inventory.worktree)?,
+            lists: Lists::new(tx, from.at, from.worktree)?,
             walks: walks::Writer::new(tx)?,
-            by: inventory.worktree.as_str().into(),
+            by: from.worktree.into(),
             owner: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
             )?,
-            published: Published::new(tx, inventory)?,
+            published,
+            from,
         })
     }
 
@@ -116,7 +124,8 @@ impl<'a> Rows<'a> {
             self.lists.publish(file, row)?;
         }
         let walk = shared.walk.as_ref().filter(|_| shared.bound);
-        self.walks.bind(self.inventory, file, walk)?;
+        let from = (self.from.worktree, self.from.at);
+        self.walks.bind(from, file, walk)?;
         self.published
             .wrote(file, walk.is_some(), row.key.as_deref());
         mirror.files.insert(file.clone(), shared);
@@ -124,8 +133,8 @@ impl<'a> Rows<'a> {
         Ok(())
     }
 
-    pub fn whole(self) {
-        self.published.whole(&self.inventory.files);
+    pub fn whole(self, files: &HashMap<TestFileRef, File>) {
+        self.published.whole(files);
     }
 
     /// The walk of this row, if the store has exactly that one at its key.
@@ -140,10 +149,11 @@ impl<'a> Rows<'a> {
         };
         let walk = Walk {
             key: key.clone(),
-            environment: self.inventory.projects[&file.project].hash.clone(),
+            environment: self.from.environments[file.project.as_str()].to_owned(),
             hash: packed.hash.clone(),
         };
         let known = old.is_some_and(|s| s.walk.as_ref() == Some(&walk));
-        Ok((known || self.walks.store(self.inventory, file, key, packed)?).then_some(walk))
+        let from = (walk.environment.as_str(), self.from.at);
+        Ok((known || self.walks.store(from, file, key, packed)?).then_some(walk))
     }
 }

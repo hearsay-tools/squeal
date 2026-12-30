@@ -2,6 +2,7 @@
 mod capture;
 mod handover;
 pub(crate) use handover::Handover;
+pub(crate) mod kept;
 mod lists;
 pub(crate) mod made;
 pub(crate) mod made_up;
@@ -266,12 +267,12 @@ impl Inventory {
                 [&self.worktree],
             )?;
         }
-        let mut rows = rows::Rows::new(tx, self)?;
+        let mut rows = rows::Rows::new(tx, self.source(), own::Published::of(tx, self)?)?;
         for &(file, row) in files {
             rows.last(mirror, file, row)?;
         }
         if !self.partial {
-            rows.whole();
+            rows.whole(&self.files);
         }
         Ok(())
     }

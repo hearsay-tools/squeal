@@ -54,7 +54,7 @@ fn committed(e: &mut WorktreeEngine, wait_for_result: bool) -> Seed {
             return false;
         };
         let done = match w {
-            Write::Revision(_) => false,
+            Write::Revision(_) | Write::Kept(..) => false,
             Write::Inventory(_) => {
                 let exact = e.inventory_inputs().unwrap();
                 assert_eq!(e.inventory_inputs().unwrap(), exact);
