@@ -7,6 +7,7 @@ parser.add_argument('--source', required=True)
 parser.add_argument('--steps', type=int, default=50)
 parser.add_argument('--seed', type=int, default=1)
 parser.add_argument('--variant', default='head')
+parser.add_argument('--interruptions', action='store_true')
 args = parser.parse_args()
 source = P(args.source).resolve()
 out = P(os.environ['RUNNER_TEMP']) / 'probe-results'
@@ -236,6 +237,59 @@ try:
             put(root, '.hidden/data', str(3-value))
         for tree in leg.roots:
             leg.compare(tree, leg.settle(tree), step)
+    if args.interruptions:
+        # A foreground daemon gives this driver an exact process handle.
+        leg.close()
+        daemons = []
+        def start_owned(root):
+            target = (out / f'daemon-{args.variant}-{args.seed}-{root.name}.log').open('a')
+            proc = subprocess.Popen([*leg.cli, 'daemon', str(root)], cwd=root, env=leg.env, stdout=target, stderr=target)
+            daemons.append((proc, target))
+            time.sleep(.25)
+            p = leg.call(root, 'start')
+            assert p.returncode == 0, (p.stdout, p.stderr)
+            assert proc.poll() is None, ('foreground daemon died', proc.returncode)
+            return proc
+        owner = start_owned(leg.root)
+        for tree in leg.roots:
+            if tree != leg.root: leg.call(tree, 'start')
+            leg.settle(tree)
+        db_path = leg.root / '.git/squeal/store.sqlite'
+        for cycle in range(13):
+            target = rng.choice(leg.roots)
+            db = sqlite3.connect(db_path, timeout=30)
+            db.execute('BEGIN IMMEDIATE')
+            put(target, '.hidden/data', str(1 + cycle % 2))
+            time.sleep(.2 + rng.random() * .2)
+            owner.kill()
+            owner.wait(timeout=10)
+            db.rollback()
+            db.close()
+            record(event='kill', cycle=cycle, tree=target.name, sql='writer excluded by BEGIN IMMEDIATE')
+            owner = start_owned(leg.root)
+            for tree in leg.roots:
+                leg.call(tree, 'start')
+                leg.compare(tree, leg.settle(tree), f'kill-{cycle}')
+        for cycle in range(7):
+            target = rng.choice(leg.roots)
+            db = sqlite3.connect(db_path, timeout=30)
+            db.execute('BEGIN IMMEDIATE')
+            put(target, '.hidden/data', str(1 + cycle % 2))
+            time.sleep(.3)
+            # Keep the writer barred while a second save supersedes its look.
+            put(target, '.hidden/data', str(2 - cycle % 2))
+            time.sleep(.2)
+            db.rollback()
+            db.close()
+            record(event='stall', cycle=cycle, tree=target.name, sql='two edits while writer excluded')
+            for tree in leg.roots:
+                leg.compare(tree, leg.settle(tree), f'stall-{cycle}')
+        leg.close()
+        for proc, target in daemons:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=10)
+            target.close()
     record(event='PASS', steps=args.steps, trees=len(leg.roots), seed=args.seed, variant=args.variant)
 except Exception:
     record(event='FAIL', error=traceback.format_exc())
