@@ -240,8 +240,15 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
     w.own.current();
     let last = w.own.j.engine().status().revision;
     assert_eq!(rows(last), ["x.test.mjs"]);
-    // A file that waits is settled at the revision of its row, so that is new.
+    // What a daemon before left to do waits in its row, and is settled at the
+    // revision of that row. So a listing writes it again.
+    let queued = || -> i64 {
+        let sql = "SELECT count(*) FROM test_file_keys WHERE pending='queued'";
+        repo.read(|tx| tx.query_row(sql, [], |r| r.get(0)))
+    };
+    let owed = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
     w.own.j.engine_mut().hold_until(Some(u64::MAX));
+    w.own.j.engine_mut().owe([owed]);
     for (name, text) in [("m0.cjs", "module.exports = 3;"), ("other.mjs", "1;")] {
         w.write(name, text);
         w.withdrawn();
@@ -251,12 +258,11 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
             ["x.test.mjs"],
             "{name}"
         );
+        assert_eq!(queued(), 1, "{name}");
     }
-    let queued = "SELECT count(*) FROM test_file_keys WHERE pending='queued'";
-    let queued: i64 = repo.read(|tx| tx.query_row(queued, [], |r| r.get(0)));
-    assert_eq!(queued, 1);
     w.own.j.engine_mut().hold_until(None);
     w.own.current();
+    assert_eq!(queued(), 0);
     let last = w.own.j.engine().status().revision;
     // Each file still stands for the last revision.
     let id = w.own.id();
