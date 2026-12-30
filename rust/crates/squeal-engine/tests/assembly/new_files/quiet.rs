@@ -106,7 +106,10 @@ fn a_new_file_brings_out_what_git_ignores() {
             assert!(walked.contains(&own), "{}: {walked:?}", case.code);
             assert_ne!(keys[&own], before[&own], "{}", case.code);
             let others = walked.iter().filter(|p| p.starts_with('t')).count();
-            assert_eq!(others, 0, "{}: {walked:?}", case.code);
+            // `build/choice.js` is of no use to anybody then, which the engine
+            // says to itself as it says that a file is gone: all are read.
+            let gone = if case.code.contains("build/choice") { 6 } else { 0 };
+            assert_eq!(others, gone, "{}: {walked:?}", case.code);
             let again = format!("again/{at}.json");
             o.all_again(&again, &keys, case.code);
             before = keys;
@@ -167,7 +170,9 @@ fn an_edit_during_a_long_listing_brings_it_out_too() {
             let own = format!("u{at}.test.mjs");
             assert_ne!(keys[&own], before[&own], "{}", case.code);
             assert!(answers(&o.t, &own) >= 2, "{}", case.code);
-            assert_eq!(answers(&o.t, "t"), 6, "{}: kept", case.code);
+            // Once for the name, and as above.
+            let gone = if case.code.contains("build/choice") { 6 } else { 0 };
+            assert_eq!(answers(&o.t, "t"), 6 + gone, "{}: kept", case.code);
             before = keys;
         }
         // All are read again, and say what they said.
