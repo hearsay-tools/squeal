@@ -1,0 +1,100 @@
+name: Review Git reads 1021b
+on:
+  push:
+    branches: ['probe/review-1021b-*']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - {which: base, rev: 8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5}
+        - {which: head, rev: c61c30dba7edb75bf3ed197789899fa0bb0e861c}
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: '${{ matrix.rev }}', persist-credentials: false}
+    - run: |
+        echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"
+        echo CARGO_TARGET_DIR="$RUNNER_TEMP/build-${{ matrix.which }}" >> "$GITHUB_ENV"
+        git rev-parse HEAD; test "$(git rev-parse HEAD)" = "${{ matrix.rev }}"; git status --short
+    - run: |
+        cd rust
+        cargo build --locked -p squeal-cli --quiet
+        mkdir "$TMPDIR/kit"
+        cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/kit/"
+        cp -R ../plugins/claude-code/dist "$TMPDIR/kit/"
+        "$TMPDIR/kit/squeal" --version
+    - uses: actions/upload-artifact@v4
+      with: {name: '${{ matrix.which }}', path: '${{ runner.temp }}/kit', retention-days: 1}
+    - if: matrix.which == 'head'
+      uses: actions/setup-node@v4
+      with: {node-version: '22.19.0'}
+    - if: matrix.which == 'head'
+      run: echo SQUEAL_PEER_NODE="$(command -v node)" >> "$GITHUB_ENV"
+    - if: matrix.which == 'head'
+      uses: pnpm/action-setup@v6.1.0
+    - if: matrix.which == 'head'
+      uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - if: matrix.which == 'head'
+      continue-on-error: true
+      run: |
+        pnpm install --frozen-lockfile
+        ln -s "$PWD/node_modules" "$CARGO_TARGET_DIR/node_modules"
+        cd rust
+        export SQUEAL_NODE="$(command -v node)"
+        cargo test --locked -p squeal-remote --test remote the_machine_has_the_branch -- --nocapture
+        cargo test --locked -p squeal-engine --test assembly -- git_look:: git_entry::a_git_file_that_changes --ignored --test-threads=2 --nocapture
+    - if: matrix.which == 'head'
+      continue-on-error: true
+      run: |
+        cd rust
+        export SQUEAL_NODE="$(command -v node)" SQUEAL_BIN="$CARGO_TARGET_DIR/debug/squeal"
+        cargo test --locked -p squeal-daemon --features dev-harness --lib -- the_report_of_a_commit_comes_with_the_same_call another_branch_at_the_same_commit_runs_what_read_the_branch --ignored --test-threads=1 --nocapture
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: c61c30dba7edb75bf3ed197789899fa0bb0e861c, persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - run: pnpm run lint
+    - if: always()
+      run: pnpm run typecheck
+    - if: always()
+      run: pnpm run build && git status --short && test -z "$(git status --porcelain)"
+    - if: always()
+      run: pnpm exec vitest run test/runners/observe/git-kind.test.ts
+  probe:
+    needs: [build, checks]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [facts, accepted, guest, random, issue]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/checkout@v4
+      with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable, sparse-checkout: plugins/claude-code/dist, persist-credentials: false}
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits'}
+    - run: |
+        git -C stable rev-parse HEAD
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        python3 -I -u .github/probe/review1021.py ${{ matrix.part }}
