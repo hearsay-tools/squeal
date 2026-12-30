@@ -17,14 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: cd67d09146002c60db4092edb2645aa9b73f8d60
-          path: beta
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
           persist-credentials: false
-          sparse-checkout: install.sh
+          sparse-checkout: plugins/claude-code/bin/squeal-launcher
           sparse-checkout-cone-mode: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -43,66 +43,24 @@ jobs:
           mkdir "$HOME" || exit 1
           echo "PLATFORM $(uname -sm) Node $(node -v) TMPDIR=$TMPDIR HOME=$HOME"
           pnpm install --frozen-lockfile >"$w/install.log" 2>&1 || { tail -25 "$w/install.log"; exit 1; }
-          check() { echo "DO $*"; "$@"; echo "RC $?"; }
-          check pnpm exec node -p 'require("node:fs").realpathSync(require("node:os").tmpdir())'
-          if [[ $CELL = 26.13.0 && $(uname) = Linux ]]; then
-            check pnpm run lint
-            check pnpm run typecheck
-          fi
-          # The test runner normally forces its own temporary root. Keep it under the private home here.
           python3 - <<'PY'
-          import os,pathlib
+          import os,pathlib,subprocess as sp,sys
           f=pathlib.Path('test/global-teardown.ts'); f.write_text(f.read_text().replace('root: "/tmp"','root: process.env.TMPDIR!'))
+          f=pathlib.Path('test/harness/bundle-helpers.ts');f.write_text(f.read_text().replace('scratchDir("/tmp/sq-")','scratchDir(process.env.B1_ROOT + "/sq-")'))
+          root=os.environ['TMPDIR']; app=pathlib.Path('plugins/claude-code/bin/squeal-launcher')
+          def test(label,path,tests):
+            print('CASE',label,path,sp.check_output(['git','hash-object',app],text=True).strip(),flush=True)
+            result=sp.run(['pnpm','exec','vitest','run',*tests],env=dict(os.environ,B1_ROOT=path),timeout=90)
+            print('RC',label,result.returncode,flush=True)
+          if sys.platform=='darwin':
+            assert root.startswith('/private/var/')
+            alias=root[len('/private'):]
+            assert os.path.samefile(alias,root)
+            focus=['test/cli/launcher.test.ts','-t','project for this directory first']
+            for ver,blob in [('stable',(pathlib.Path('stable')/app).read_bytes()),('before',sp.check_output(['git','show','12cd91ee25:'+str(app)])),('after',app.read_bytes())]:
+              app.write_bytes(blob)
+              test(ver+'-alias',alias,focus)
+              test(ver+'-physical',root,focus)
+          test('physical-all',root,['test/harness/claude-native.test.ts','test/harness/launcher-copy.test.ts','test/cli/launcher.test.ts','test/cli/launcher-one-node.test.ts','--reporter=verbose'])
           PY
-          source=plugins/claude-code/bin/squeal-launcher
-          if [[ $CELL = 26.13.0 ]]; then
-            echo RED
-            git show 12cd91ee25:"$source" >"$source" || exit 1
-            git hash-object "$source"
-            check pnpm exec vitest run test/harness/claude-native.test.ts --reporter=verbose
-            git show HEAD:"$source" >"$source" || exit 1
-          fi
-          echo GREEN
-          git hash-object "$source"
-          check pnpm run build
-          git diff --stat -- plugins
-          git diff --binary -- plugins >"$RUNNER_TEMP/guard-b1.patch"
-          git rev-parse HEAD:plugins/codex HEAD:plugins/codex/seed
-          check git diff --exit-code -- plugins/codex
-          check pnpm exec vitest run test/harness/claude-native.test.ts test/harness/launcher-copy.test.ts test/cli/launcher.test.ts test/cli/launcher-one-node.test.ts --reporter=verbose
-          if [[ $CELL != 26.13.0 ]]; then exit 0; fi
-          platform=$(node -p 'process.platform+"-"+process.arch')
-          for suffix in .sha256.json .tar.gz; do
-            f=squeal-$platform$suffix
-            curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.255/$f" -o "$w/$f" || exit 1
-          done
-          cat "$w/squeal-$platform.sha256.json"; echo
-          python3 - <<'PY'
-          import os, pathlib, subprocess as sp, sys
-          tmp=pathlib.Path(os.environ['TMPDIR']); home=pathlib.Path(os.environ['HOME'])
-          plugin=pathlib.Path.cwd()/'plugins/claude-code'; script=pathlib.Path.cwd()/'beta/install.sh'
-          version='0.2.0-beta.255'; app=home/'.local/bin/squeal'; data=home/'.local/share'; native=data/'squeal/native'
-          def run(tag, args, env):
-            p=sp.run(args,env=dict(os.environ,**env),input='{}' if tag.endswith('-session') else '',capture_output=True,text=True,cwd=home,timeout=45)
-            print('RESULT',tag,p.returncode,repr(p.stdout.strip())[:140],repr(p.stderr.strip())[:190],flush=True)
-            return p.returncode
-          install=['sh',script,'--native','--version',version,'--release-source',tmp,'--yes']
-          if run('base',install,{}):sys.exit(1)
-          update=[app,'update','--version',version,'--source',tmp,'--yes']
-          (home/'alias').symlink_to(native); (home/'redirect').symlink_to(data)
-          cases=[('native-trailing',{'SQUEAL_NATIVE_HOME':str(native)+'/'}),('data-trailing',{'XDG_DATA_HOME':str(data)+'/'}),('native-slashes',{'SQUEAL_NATIVE_HOME':str(native.parent)+'//native'}),('data-slashes',{'XDG_DATA_HOME':str(data.parent)+'//share'}),('native-dot',{'SQUEAL_NATIVE_HOME':str(native.parent)+'/./native'}),('data-dot',{'XDG_DATA_HOME':str(data.parent)+'/./share'}),('native-alias',{'SQUEAL_NATIVE_HOME':str(home/'alias')+'/'}),('data-alias',{'XDG_DATA_HOME':str(home/'redirect')}),('traversal',{'SQUEAL_NATIVE_HOME':str(native)+'/versions/..'})]
-          if sys.platform=='darwin' and str(native).startswith('/private/var/'):
-            cases.append(('darwin-var',{'SQUEAL_NATIVE_HOME':str(native)[8:]}))
-          for label,env in cases:
-            run(label+'-PATH',[plugin/'bin/squeal-launcher','--version'],env)
-            run(label+'-Bash',[plugin/'bin/squeal','--version'],env)
-            run(label+'-session',[plugin/'hooks/run','node',plugin/'dist/session-start.mjs'],env)
-            run(label+'-shell-install',install,env)
-            run(label+'-rust-update',update,env)
-          PY
-          echo "BETA RC $?"
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && matrix.node == '26.13.0'
-        with:
-          name: guard-b1
-          path: ${{ runner.temp }}/guard-b1.patch
+          echo "CONTROL RC $?"
