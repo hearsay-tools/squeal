@@ -140,8 +140,8 @@ fn no_look_starts_with_less_time_than_the_fastest_one_took() {
     release(&r);
     proved_earlier(&sel, &why);
     let calls = relay.calls();
-    let looks = calls.iter().filter(|c| [STATUS, REFRESH].contains(&c.tag));
-    let last = looks.last().unwrap();
+    let mut looks = calls.iter().filter(|c| [STATUS, REFRESH].contains(&c.tag));
+    let last = looks.next_back().unwrap();
     assert!(last.at >= ms(WAIT - 800), "no last look: {why}");
     // The wait began at most when its first call came.
     let end = calls[0].at + ms(WAIT);
