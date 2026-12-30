@@ -241,6 +241,25 @@ def seam():
         helper.unlink()
         emit('after-killed-lock-helper',**h.switch())
     finally:h.close()
+def rustkill():
+    for back in [False,True]:
+        n=20
+        for step in range(21):
+            h=Home('rust-kill')
+            try:
+                if back:need(h.switch(method='cli'),'rust kill prep')
+                need(h.call([h.launch,'start']),'rust pre-kill start')
+                r=h.switch(method='cli',back=back,extra={'SQUEAL_TEST_CRASH_AT':str(step)})
+                journal=h.h/'native/pending.json'
+                record=json.loads(journal.read_text()) if journal.exists() else {}
+                emit('kill-rust',back=back,step=step,changes=len(record.get('changes',[])),**r)
+                emit('kill-rust-session-alone',back=back,step=step,**h.hook(0))
+                emit('kill-rust-next-installer',back=back,step=step,**h.switch(method='cli',back=back))
+                # commit() runs one crash point before each change and one after all.
+                if step==0 and record:
+                    changes=record['changes'];n=len({c['path'] for c in changes})
+                if step>=n:break
+            finally:h.close()
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
@@ -256,6 +275,8 @@ def main():
         smoke();kill_shell()
     if a.mode=='seam':
         smoke();seam()
+    if a.mode=='rustkill':
+        smoke();rustkill()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise
