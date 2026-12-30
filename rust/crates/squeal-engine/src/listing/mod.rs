@@ -3,6 +3,7 @@ mod declared;
 mod git;
 mod inspect;
 mod leads;
+mod missing;
 pub(crate) use leads::{Inside, Leads, Loaded, Place};
 mod scratch;
 mod split;
@@ -287,14 +288,15 @@ impl Listing {
         let mut root = Root::open(&self.repo.root)?;
         root.moving = self.moving;
         let mut walk = inspect::Walk::default();
+        let mut missing = missing::Parents::default();
         let selection =
             self.select(ledger, hints, full, &membership.ids, &status, |id, name| {
                 Ok(!root.moving
                     && self.plain_absence(ledger, id)
-                    && walk.below_missing(&root, name)?
+                    && missing.below(&mut walk, &root, name)?
                     && !watch.hold_temp(now, name, false, false))
             })?;
-        let missing = walk.take_missing();
+        walk.spill();
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
@@ -447,7 +449,7 @@ impl Listing {
             head: status.into_head(ledger)?,
             candidates,
         };
-        walk.confirm_missing(&root, missing)?;
+        missing.confirm(&mut walk, &root)?;
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
             .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
@@ -503,21 +505,6 @@ impl Listing {
             relinked,
             unseen,
         })
-    }
-
-    // 032-1202: never shortcut a first look, restored name, or a name whose
-    // absence can still change a rule (e.g. a folder where a file was read).
-    fn plain_absence(&self, ledger: &Ledger, id: PathId) -> bool {
-        let rules = &self.rules;
-        ledger.hash(id) == Content::Absent
-            && !rules.held.contains(&id)
-            && !rules.standing.contains(&id)
-            && !rules.nested.contains(&id)
-            && !rules.outside.contains(&id)
-            && !rules.leading.contains(&id)
-            && !rules.unlisted_links.contains(&id)
-            && !rules.links.contains_key(&id)
-            && !rules.executable.contains(&id)
     }
 
     /// Recompute the non-git tail even on a cache hit: the ledger, held
