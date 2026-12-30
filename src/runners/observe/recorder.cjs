@@ -273,9 +273,12 @@ function install(settings) {
     const file = current();
     if (typeof file !== "string") return;
     add(file, "g", gitEntry);
-    if (seen.get(file).k.size >= LOOKS) return;
-    const name = path.relative(top, abs).split(path.sep).join("/");
-    if (add(file, "k", `${calls.name} ${name}`)) add(file, "h", headNow());
+    const looks = [...seen.get(file).k];
+    const name = ` ${path.relative(top, abs).split(path.sep).join("/")}`;
+    // Node calls `openSync` in its own `readFileSync`: name a path once.
+    if (looks.length >= LOOKS || looks.some((look) => look.endsWith(name))) return;
+    add(file, "k", calls.name + name);
+    add(file, "h", headNow());
   };
 
   const randomPart = watchRandom(current);

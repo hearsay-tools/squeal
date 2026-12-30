@@ -305,6 +305,8 @@ mod folder_packages;
 mod gathered;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
+#[path = "assembly/git_look.rs"]
+mod git_look;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]
@@ -380,8 +382,6 @@ mod moved_keys;
 mod moving_folder;
 #[path = "assembly/nested_repository.rs"]
 mod nested_repository;
-#[path = "assembly/git_look.rs"]
-mod git_look;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]

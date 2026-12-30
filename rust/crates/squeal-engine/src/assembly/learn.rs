@@ -35,17 +35,23 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
 /// Whoever looked into `.git` has what `HEAD` says as an input. No list has the
 /// names in there.
 fn with_head(row: &mut Value) {
-    let Some(mut fields) = row.as_object().filter(|_| row.get("gitLook").is_some()).cloned() else {
+    let Some(mut fields) = row
+        .as_object()
+        .filter(|_| row.get("gitLook").is_some())
+        .cloned()
+    else {
         return;
     };
-    let mut set = |field, change: &dyn Fn(&mut Vec<Value>)| {
+    let mut set = |field: &str, change: &dyn Fn(&mut Vec<Value>)| {
         if let Some(mut paths) = row[field].as_array().cloned() {
             change(&mut paths);
             fields.insert(field, paths);
         }
     };
     set("paths", &|paths| paths.push(GIT_HEAD_PATH.into()));
-    set("directories", &|dirs| dirs.retain(|dir| *dir != GIT_ENTRY_PATH));
+    set("directories", &|dirs| {
+        dirs.retain(|dir| *dir != GIT_ENTRY_PATH)
+    });
     *row = Value::Object(fields);
 }
 

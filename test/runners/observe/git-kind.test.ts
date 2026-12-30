@@ -69,17 +69,17 @@ describe("observedInputs: `.git` (032-787)", { timeout: 60_000 }, () => {
     expect(row?.gitLook).toEqual({ looks: ["readFileSync .git/HEAD"], heads: [HEAD.trim()] });
   });
 
-  it("names the first three looks, and each HEAD that stood there", () => {
+  it("names the first three names that it looks at, and each HEAD that stood there", () => {
     const row = rowOf(
       [
         'fs.readFileSync(".git/HEAD");',
         'fs.writeFileSync(".git/HEAD", "ref: refs/heads/next");',
-        'fs.readdirSync(".git"); fs.realpathSync(".git"); fs.existsSync(".git/index");',
+        'fs.readdirSync(".git"); fs.realpathSync(".git"); fs.existsSync(".git/index"); fs.existsSync(".git/x");',
       ].join("\n"),
       "folder",
     );
     expect(row?.gitLook).toEqual({
-      looks: ["readFileSync .git/HEAD", "writeFileSync .git/HEAD", "readdirSync .git"],
+      looks: ["readFileSync .git/HEAD", "readdirSync .git", "existsSync .git/index"],
       heads: [HEAD.trim(), "ref: refs/heads/next"],
     });
   });

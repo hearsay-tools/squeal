@@ -14,7 +14,10 @@ if(!fs.readFileSync(path.join(dir,'HEAD'),'utf8'))throw Error('empty');";
 const READ_HEAD: &str = "try{fs.readFileSync('.git/HEAD')}catch{}";
 
 fn switch(t: &Scratch, branch: &str) {
-    git(t, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")]);
+    git(
+        t,
+        &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
+    );
 }
 fn key(e: &WorktreeEngine) -> String {
     e.status().files[0].key.clone()
@@ -57,7 +60,10 @@ fn a_pass_holds_for_the_branch_that_was_checked_out() {
             saves(&mut e);
             let one = key(&e);
             // No branch, and what `git status` writes.
-            git(&t, &["tag", "t", "4b825dc642cb6eb9a060e54bf8d69288fbee4904"]);
+            git(
+                &t,
+                &["tag", "t", "4b825dc642cb6eb9a060e54bf8d69288fbee4904"],
+            );
             git(&t, &["update-index", "--refresh"]);
             stays(&mut e);
             // The commit stays the same, and so does each file.
@@ -78,7 +84,8 @@ fn a_pass_holds_for_the_branch_that_was_checked_out() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_question_for_the_kind_of_git_does_not_ask_for_the_branch() {
-    let body = "fs.statSync('.git');fs.lstatSync('.git');fs.accessSync('.git');fs.existsSync('.git');";
+    let body =
+        "fs.statSync('.git');fs.lstatSync('.git');fs.accessSync('.git');fs.existsSync('.git');";
     let (t, mut e) = with_git("git-kind", false, body);
     saves(&mut e);
     switch(&t, "two");
@@ -93,7 +100,13 @@ fn two_worktrees_have_two_keys_also_at_one_head() {
     let mut keys = vec![];
     for (linked, folder) in [(false, ""), (true, "metadata"), (true, "other")] {
         let t = Scratch::new("git-two");
-        project(&t, "", &[], &[], "try{fs.readFileSync('.git','utf8')}catch{}");
+        project(
+            &t,
+            "",
+            &[],
+            &[],
+            "try{fs.readFileSync('.git','utf8')}catch{}",
+        );
         switch(&t, "one");
         if linked {
             fs::rename(t.0.join("repo/.git"), t.0.join(folder)).unwrap();

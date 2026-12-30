@@ -232,12 +232,9 @@ impl Keying {
             }
             let mut recursive = strings(row, "recursive")?;
             recursive.retain(within);
-            reads.directories.add(
-                ledger,
-                &directories,
-                &recursive,
-                |_| {},
-            )?;
+            reads
+                .directories
+                .add(ledger, &directories, &recursive, |_| {})?;
         }
         Ok(())
     }

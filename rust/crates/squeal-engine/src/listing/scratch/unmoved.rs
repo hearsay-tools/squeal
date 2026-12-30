@@ -68,7 +68,9 @@ impl Git {
             Some(dir) => of(&dir.join("HEAD"))?,
             None => None,
         };
-        Ok(Self::Here([pointer, head].map(|s| s.map(|s| Stamp::new(&s)))))
+        Ok(Self::Here(
+            [pointer, head].map(|s| s.map(|s| Stamp::new(&s))),
+        ))
     }
 
     /// At launch, as `Stamp::settled`.
