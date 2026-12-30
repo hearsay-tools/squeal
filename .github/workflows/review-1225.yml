@@ -1,0 +1,93 @@
+name: Review lint 1225
+on:
+  push:
+    branches: ['probe/review-1225-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, sha: 24e74de4ece38dedc8a2c148a610e78059eccdc0}
+          - {which: base, sha: 7752fe856fb59b945589302d9a7f031aa639ae2a}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD; test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          rustc --version
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"
+          sha256sum "$RUNNER_TEMP/${{ matrix.which }}"
+          git status --short
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 1}
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.CANDIDATE }}', persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile > "$TMPDIR/install.log" || { tail -50 "$TMPDIR/install.log"; exit 1; }
+          pnpm run build
+          git status --short
+          tar -czf "$RUNNER_TEMP/plugins.tgz" plugins
+      - uses: actions/upload-artifact@v4
+        with: {name: js, path: '${{ runner.temp }}/plugins.tgz', retention-days: 1}
+      - run: pnpm run lint
+      - if: always()
+        run: pnpm run typecheck
+  probe:
+    needs: [build, js]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix: {which: [head, base]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: ${{ runner.temp }}/out
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP/w" PHASES='unrelated file'
+          mkdir -p "$TMPDIR/test/rust/target/release"
+          git archive "$CANDIDATE" | tar -x -C "$TMPDIR/test"
+          tar xzf "$RUNNER_TEMP/out/plugins.tgz" -C "$TMPDIR/test"
+          which=${{ matrix.which }}
+          bin="$TMPDIR/test/rust/target/release/squeal"
+          install "$RUNNER_TEMP/out/$which" "$bin"; sha256sum "$bin"
+          timeout 400 python3 -I -u .github/review/common.py speed "$TMPDIR/m" "$which=[\"$bin\"]"
