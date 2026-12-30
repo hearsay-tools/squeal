@@ -20,7 +20,10 @@ fn they_go_once_with_the_mark_that_ends_the_results_of_before() {
     let held = |paths: Value, marked: bool| {
         let row = &load(&tx).unwrap().observed.unwrap()["observed"][0];
         assert_eq!(row["paths"], paths);
-        assert_eq!(row["directories"].as_array().unwrap().len(), marked.into());
+        assert_eq!(
+            row["directories"].as_array().unwrap().len(),
+            usize::from(marked)
+        );
     };
     let first = read(array!["x1", "x2", "y"], None);
     assert_eq!(first.merge(&tx).unwrap().after, 1);

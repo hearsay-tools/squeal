@@ -1,7 +1,7 @@
 //! First parts in the journal: classification (032-1110) and membership (032-1165).
 use super::*;
 
-fn listed(repo: &Repo) -> Tree<'_> {
+pub(super) fn listed(repo: &Repo) -> Tree<'_> {
     let mut reg = repo.registration(&repo.root, "own");
     reg.whole_listing = 5;
     reg.long_listing = 0;

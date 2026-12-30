@@ -358,6 +358,7 @@ impl WorktreeEngine {
     /// The first part has run, or cannot. List everything.
     pub(super) fn close_first(&mut self) {
         if self.first.open {
+            self.end_burst();
             self.cache = self.restore_first();
             self.scan = Scan::default();
             self.state = State::Dirty;

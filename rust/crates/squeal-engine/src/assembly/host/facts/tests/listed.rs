@@ -278,3 +278,29 @@ fn dormant_listing() {
         }
     });
 }
+
+#[test]
+fn a_partial_or_replacement_cache_cannot_lend_the_previous_generation() {
+    let mut bed = Bed::new(
+        At {
+            runner: Some(Kind::NodeTest),
+            place: Place::JsHere,
+        },
+        "",
+    );
+    bed.publish();
+    let e = &mut bed.e;
+    let owner = e.inventory.index.as_ref().unwrap().generation();
+    e.begin_scan();
+    e.state = State::Discover;
+    assert!(e.original_parts(owner));
+    assert!(!e.original_parts(owner + 1));
+    let whole = e.scan.cache.remove(&0).unwrap();
+    e.scan.aside.insert(0, whole);
+    e.scan.left_out = true;
+    e.scan.cache.insert(0, scan::Part::default());
+    assert!(e.original_parts(owner));
+    e.scan.aside.clear();
+    assert!(!e.original_parts(owner));
+    bed.end();
+}

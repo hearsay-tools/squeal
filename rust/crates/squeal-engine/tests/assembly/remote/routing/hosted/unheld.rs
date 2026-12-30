@@ -43,7 +43,7 @@ fn a_returned_run_is_stated_once_when_it_starts_here() {
     assert_eq!(o.at_result, Some((local(2), 2)));
     o.until(&t, &mut e, |o| o.usage() == local(0) && o.agent.held() == 0);
     e.shutdown().unwrap();
-    assert_eq!(sent, [], "nothing ran here yet");
+    assert!(sent.is_empty(), "nothing ran here yet");
     let planned = [(Purpose::Planner, 2, 2, host::Kind::Backlog)];
     assert_eq!(asked, planned, "it asked as any other run");
     assert_eq!(held, (local(2), 0));

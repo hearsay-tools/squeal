@@ -335,7 +335,8 @@ impl Journal {
         self.committed(pending.token, commit)
     }
     fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
-        self.engine.ack_with_retained(token, commit.retained)?;
+        self.engine
+            .ack_journal(token, commit.retained, commit.withdrawn)?;
         self.engine.owe_second_looks(commit.looks);
         self.runs = None;
         if let Some(cursor) = commit.cursor {
@@ -480,6 +481,7 @@ impl Journal {
         let Some((stamp, origin, reports, replayed, restore)) = shared else {
             return Ok(lost);
         };
+        self.engine.end_burst();
         if stamp < self.stamp {
             return Err(io::Error::other("journal growth stamp regressed"));
         }
