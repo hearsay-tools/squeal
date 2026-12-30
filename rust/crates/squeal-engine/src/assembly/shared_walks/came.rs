@@ -10,8 +10,9 @@
 //! - a manifest in a folder above names it, or the walk came through a link.
 //!
 //! Whatever cannot be told ends all walks, as it always did: a setting, a
-//! manifest, a link, a file that went. A project whose plugins nobody looked at
-//! and a walk with a glob or with imports that are not known end too.
+//! manifest, a link, a file that went. A project whose plugins nobody looked at,
+//! or with an alias for what is no package (`Aliases::untold`), ends too, and so
+//! does a walk with a glob or with imports that are not known.
 //!
 //! **Nobody announces a file that Git ignores.** So the folders that the walks
 //! name are asked themselves. A name that comes, goes or moves gives its folder
@@ -179,6 +180,7 @@ impl Came {
         for e in environments {
             let walks = e.walks.as_ref().filter(|w| quiet || !self.settings(w));
             let aliases = walks.map(|w| Aliases::of(&w.settings));
+            let aliases = aliases.filter(|a| quiet || !a.untold);
             projects.insert(e.runner.project.as_str(), aliases);
         }
         // Walks share what they name, and none goes before the end.
@@ -380,8 +382,11 @@ impl Came {
         let Some(packages) = walk.packages.as_ref().filter(|_| walk.imports.is_some()) else {
             return true;
         };
+        // Of `path/x` the runner tells `path`, also where an alias takes that.
+        let builtins = &packages.builtins;
         walk.own_walk
             || walk.globs.is_some()
+            || builtins.iter().any(|name| aliases.take(name))
             || packages.imports.iter().any(|p| match p.name.as_str() {
                 Some(name) => aliases.take(name) || !self.package(&p.from, name),
                 None => true,
