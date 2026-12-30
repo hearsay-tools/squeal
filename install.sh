@@ -2632,11 +2632,12 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
 // <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
 // let an open session start a TS daemon after the switch (032-428). Point
 // the shipped runners at the native hook as update/harness.rs does. Accept
-// only the three shipped bodies (0.1.230, 0.1.630, 0.1.633+), and keep
+// only shipped bodies, including the native guard (032-1170), and keep
 // their shared --if-squeal guard, taken from the shipped original.
 const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
   'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
-  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c']);
+  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c',
+  'c31ae52e156ba46590fc2f9c70c254a2e302c03310dd1aa07040ea01af030ec8']);
 function claudeRunner(dir) {
   const path = join(dir,'hooks/run');
   const before = snapshot(path);

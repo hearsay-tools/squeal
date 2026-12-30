@@ -49,6 +49,29 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
+// src/core/env/compile-cache.ts
+function hasOwnCompileCache(env) {
+  return env[OWN_COMPILE_CACHE] === "1";
+}
+function withoutOwnCompileCache(env) {
+  if (!hasOwnCompileCache(env)) return env;
+  const { [COMPILE_CACHE]: _cache, [OWN_COMPILE_CACHE]: _own, ...rest2 } = env;
+  return rest2;
+}
+function dropOwnCompileCache(env = process.env) {
+  if (!hasOwnCompileCache(env)) return;
+  Reflect.deleteProperty(env, COMPILE_CACHE);
+  Reflect.deleteProperty(env, OWN_COMPILE_CACHE);
+}
+var COMPILE_CACHE, OWN_COMPILE_CACHE;
+var init_compile_cache = __esm({
+  "src/core/env/compile-cache.ts"() {
+    "use strict";
+    COMPILE_CACHE = "NODE_COMPILE_CACHE";
+    OWN_COMPILE_CACHE = "SQUEAL_OWN_COMPILE_CACHE";
+  }
+});
+
 // src/core/fs/json.ts
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -65171,29 +65194,6 @@ var init_coverage4 = __esm({
   }
 });
 
-// src/core/env/compile-cache.ts
-function hasOwnCompileCache(env) {
-  return env[OWN_COMPILE_CACHE] === "1";
-}
-function withoutOwnCompileCache(env) {
-  if (!hasOwnCompileCache(env)) return env;
-  const { [COMPILE_CACHE]: _cache, [OWN_COMPILE_CACHE]: _own, ...rest2 } = env;
-  return rest2;
-}
-function dropOwnCompileCache(env = process.env) {
-  if (!hasOwnCompileCache(env)) return;
-  Reflect.deleteProperty(env, COMPILE_CACHE);
-  Reflect.deleteProperty(env, OWN_COMPILE_CACHE);
-}
-var COMPILE_CACHE, OWN_COMPILE_CACHE;
-var init_compile_cache = __esm({
-  "src/core/env/compile-cache.ts"() {
-    "use strict";
-    COMPILE_CACHE = "NODE_COMPILE_CACHE";
-    OWN_COMPILE_CACHE = "SQUEAL_OWN_COMPILE_CACHE";
-  }
-});
-
 // src/runners/observe/signature.ts
 function recorderSignature(error, use) {
   if (use.files.length === 0) return void 0;
@@ -108880,6 +108880,31 @@ var init_jest = __esm({
     init_traits();
   }
 });
+
+// src/harness/claude-code/cli/native.ts
+init_compile_cache();
+import { lstatSync as nativeStat } from "node:fs";
+import { flushCompileCache } from "node:module";
+import { join as nativePath } from "node:path";
+import { fileURLToPath as nativeLauncher } from "node:url";
+function handOffNativeCli() {
+  const env = process.env;
+  const data2 = env.XDG_DATA_HOME || nativePath(env.HOME || "/", ".local/share");
+  const native = env.SQUEAL_NATIVE_HOME || nativePath(data2, "squeal/native");
+  if (["current", "previous.json", "pending.json"].some(
+    (name3) => nativeStat(nativePath(native, name3), { throwIfNoEntry: false })
+  )) {
+    const launcher = nativeLauncher(new URL("../../bin/squeal-launcher", import.meta.url));
+    if (!process.execve) throw new Error("Cannot start native Squeal. Rerun install.sh --native.");
+    flushCompileCache();
+    process.execve(
+      "/bin/sh",
+      ["sh", launcher, ...process.argv.slice(2)],
+      withoutOwnCompileCache(env)
+    );
+  }
+}
+handOffNativeCli();
 
 // src/cli/main.ts
 init_version();

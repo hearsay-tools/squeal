@@ -102,6 +102,8 @@ export interface PluginBuild {
   readonly pluginDir: string;
   /** Hook entry sources, relative to the repository root: one bundle per `.ts` file. */
   readonly entriesDir: string;
+  /** Override the CLI entry pair when a plugin must hand off before loading the CLI. */
+  readonly cliDir?: string;
   /** Plugin files that carry the root version, relative to `pluginDir`; a missing one is skipped. */
   readonly versionedFiles: readonly string[];
   /** Trees and files copied whole into the plugin, `from` relative to the root, `to` to `pluginDir`. */
@@ -172,15 +174,16 @@ export function bundleOptions(
   outdir: string,
   version: string = rootVersion(),
 ): BuildOptions {
+  const cli = plugin.cliDir ?? "src/cli";
   return {
     absWorkingDir: REPO_ROOT,
     entryPoints: [
       ...hookEntries(plugin).map((name) => ({ in: `${plugin.entriesDir}/${name}.ts`, out: name })),
       ...(plugin.entries ?? []),
       // `bin/squeal` runs this; hooks spawn it as the daemon.
-      { in: "src/cli/index.ts", out: "cli/squeal" },
+      { in: `${cli}/index.ts`, out: "cli/squeal" },
       // `squeal ps` alone, which `bin/squeal` and the launcher run (spec 014 goal 6).
-      { in: "src/cli/ps-index.ts", out: "cli/ps" },
+      { in: `${cli}/ps-index.ts`, out: "cli/ps" },
       // The daemon's socket worker, found beside the CLI by `prepareFrontDesk`.
       { in: "src/core/daemon/front-desk.ts", out: "cli/front-desk" },
       // The coverage records' mapping worker, found beside the CLI by `mapWorkerScript` (015-42).
