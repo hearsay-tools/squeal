@@ -145,6 +145,19 @@ impl ClosureList {
     pub fn name(&self, ledger: &Ledger, at: usize) -> io::Result<String> {
         name(ledger, &self.0[at])
     }
+    /// With these files too, in the order that a plan gives them.
+    pub fn with(&self, ledger: &Ledger, files: &[PathId]) -> io::Result<Self> {
+        let mut paths = self.0.to_vec();
+        let mut names = resolve(ledger, &paths)?;
+        for &id in files {
+            let new = path(ledger, id)?;
+            if let Err(at) = names.binary_search_by(|old| compare_utf16(old, new)) {
+                names.insert(at, new.into());
+                paths.insert(at, ClosurePath::File(id));
+            }
+        }
+        Ok(Self(paths.into()))
+    }
 }
 
 /// Which paths one key after the other has as inputs.

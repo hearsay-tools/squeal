@@ -95,7 +95,7 @@ fn a_checkout_before_the_write_leaves_no_key_of_the_other_branch() {
             let (mut e, before) = reader(&t, &ALL);
             assert!(tell(&mut e, &["src/none"]));
             assert!(matches!(e.pending(), Some((_, Write::Kept(..)))));
-            let stands = e.kept_absence();
+            let stands = e.kept_stands();
             assert!(stands());
             change(&t);
             assert!(!stands(), "{linked} {what}");
@@ -107,8 +107,8 @@ fn a_checkout_before_the_write_leaves_no_key_of_the_other_branch() {
             let seen = settle(&mut e, 0);
             assert_eq!(seen.kept, 0);
             assert_ne!(seen.key, before);
-            let whole = evidence(&e, &[&ALL[..], &["src/none"]].concat(), &[]);
-            assert_eq!(fresh(&t, whole), (seen.key, seen.inputs));
+            let all = evidence(&e, &[&ALL[..], &["src/none"]].concat(), &[]);
+            assert_eq!(fresh(&t, all), (seen.key, seen.inputs));
             e.shutdown().unwrap();
         }
     }
@@ -122,7 +122,7 @@ fn a_checkout_costs_the_other_tests_no_look() {
     let (mut e, before) = started(&t);
     switch(&t, "two");
     assert!(tell(&mut e, &["src/none"]));
-    let stands = e.kept_absence();
+    let stands = e.kept_stands();
     switch(&t, "one");
     assert!(stands());
     let seen = settle(&mut e, 0);
@@ -133,11 +133,32 @@ fn a_checkout_costs_the_other_tests_no_look() {
     let (mut e, before) = reader(&t, &[HEAD]);
     configure(&t);
     assert!(tell(&mut e, &["src/none"]));
-    assert!(e.kept_absence()());
+    assert!(e.kept_stands()());
     let seen = settle(&mut e, 0);
     assert_eq!((seen.looks, seen.kept), (0, 1));
     assert_eq!(seen.key, before);
     e.shutdown().unwrap();
+}
+
+/// The copy of its list that the store keeps grows by such a name, and has the
+/// names in `.git` where a plan has them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_list_with_names_in_git_takes_one_that_is_nowhere() {
+    for linked in [false, true] {
+        let t = on_one("head-list", linked);
+        let (mut e, _) = started(&t);
+        let mut reads = Reads::default();
+        assert!(tell(&mut e, &ALL));
+        settle_with(&mut e, 0, &mut reads);
+        let new = [".a/none", "src/none"];
+        assert!(tell(&mut e, &new));
+        let seen = settle_with(&mut e, 0, &mut reads);
+        assert_eq!((seen.looks, seen.kept), (0, 1), "{linked}");
+        let all = evidence(&e, &[&ALL[..], &new].concat(), &[]);
+        assert_eq!(whole(&t, all), (seen.key, reads.told(&e)));
+        e.shutdown().unwrap();
+    }
 }
 
 /// Nobody has seen the checkout yet, or the look has and the keys are to come.
@@ -173,8 +194,8 @@ fn news_after_a_checkout_do_not_take_the_short_way() {
             assert_eq!(seen.kept, 0);
             assert_ne!(seen.key, one);
             assert!(e.keyed_git().unwrap().stands(&t.0.join("repo")));
-            let whole = evidence(&e, &[&ALL[..], &["src/none", "later/none"]].concat(), &[]);
-            assert_eq!(fresh(&t, whole), (seen.key, seen.inputs));
+            let all = evidence(&e, &[&ALL[..], &["src/none", "later/none"]].concat(), &[]);
+            assert_eq!(fresh(&t, all), (seen.key, seen.inputs));
             e.shutdown().unwrap();
         }
     }

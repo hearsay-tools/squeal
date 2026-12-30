@@ -258,7 +258,7 @@ impl Inventory {
                 [&self.worktree],
             )?;
         }
-        let mut rows = rows::Rows::new(tx, self)?;
+        let mut rows = rows::Rows::new(tx, self.source())?;
         for &(file, row) in files {
             rows.last(mirror, file, row)?;
         }
