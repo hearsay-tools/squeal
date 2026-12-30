@@ -82,6 +82,9 @@ impl Journal {
                 let changed =
                     engine.install_changed() && (missing.is_some() || self.awaiting_install);
                 let narrow = engine.pending_revocation();
+                // Of a machine, only its next listing confirms the rest.
+                let asked = (stage.number().zip(narrow.as_ref()))
+                    .and_then(|(n, _)| ledger::refined::asks(n, &engine.projects_on_a_machine()));
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
                 // must be as it was, or the first listing is the look.
@@ -109,6 +112,9 @@ impl Journal {
                         && still_absent()
                     {
                         results::invalidate_files(tx, &id, files)?;
+                        if let Some(asked) = &asked {
+                            ledger::refined::asked(tx, &id, asked)?;
+                        }
                         Effect::Files {
                             dirty: files.clone(),
                             inventory: None,
