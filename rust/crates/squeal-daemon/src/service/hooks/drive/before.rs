@@ -20,12 +20,23 @@ fn answer(ctx: &Live<'_>, h: Harness, reason: Option<JsString>, report: Option<R
 }
 
 pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
-    drive_step(
+    let h = step.entry().harness;
+    let tool = match &step.prepare().event {
+        Event::Before { tool, .. } => Some(tool.clone()),
+        _ => None,
+    };
+    let reply = drive_step(
         ctx,
         step,
         #[cfg(test)]
         |_| {},
-    )
+    );
+    if reply.is_ok()
+        && let Some(tool) = tool
+    {
+        reader::note_writer(ctx, &tool, h);
+    }
+    reply
 }
 
 #[cfg(test)]
