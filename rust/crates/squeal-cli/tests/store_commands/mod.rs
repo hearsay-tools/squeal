@@ -3,12 +3,15 @@ use std::{fs, path::Path, process::Command};
 use tempfile::{TempDir, tempdir};
 
 fn run(root: &Path, args: &[&str], code: i32) -> String {
+    run_in(None, root, args, code)
+}
+fn run_in(session: Option<&str>, root: &Path, args: &[&str], code: i32) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_squeal"))
         .current_dir(root)
         .env_clear()
         .env("HOME", root)
         .env("SQUEAL_TEST_NOW_MS", "5000")
-        .env("CLAUDE_CODE_SESSION_ID", "demo")
+        .envs(session.map(|id| ("CLAUDE_CODE_SESSION_ID", id)))
         .args(args)
         .output()
         .unwrap();
@@ -200,7 +203,10 @@ fn why_names_changed_imports_only_from_a_list_that_holds_here() {
         INSERT INTO test_files SELECT '','test/a.ts','["src/a.ts"]',1,'graph',1,id FROM worktrees;"#,
     )
     .unwrap();
-    let said = || json(root, &["why", "adds"], 0)["changesInClosure"].clone();
+    let said = || {
+        let text = run_in(Some("demo"), root, &["why", "adds", "--json"], 0);
+        squeal_json::parse(&text).unwrap()["changesInClosure"].clone()
+    };
     assert_eq!(said()[0], "src/a.ts");
     db.execute_batch(
         "UPDATE test_files SET updated_by='other';
