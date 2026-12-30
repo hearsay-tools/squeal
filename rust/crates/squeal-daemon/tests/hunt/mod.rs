@@ -112,12 +112,12 @@ impl Hunt {
     fn agent(&self, id: &str) -> Pin {
         let of = id.to_owned();
         let job = Job::new(id.to_owned(), Priority::Edit, move |tx| {
-            let key = consumers::Key::new(&of, "s", "main")?;
+            let key = consumers::Key::new(&of, &of, "main")?;
             let facts = consumers::Facts::new(100, Harness::ClaudeCode);
             let origin = Origin::Start { source: None };
             Ok(consumers::open(tx, &key, &origin, &facts)?.consumer)
         });
-        let Ok(mut ticket) = self.repo.writer.submit(job) else {
+        let Ok(mut ticket) = self.repo.writer.submit(job.declared(crate::writer::Effect::no_result)) else {
             panic!("no session")
         };
         loop {
@@ -300,12 +300,34 @@ impl Hunt {
         whole
     }
 
+    fn session(&mut self, at: usize) {
+        use crate::{receipts::{Authority,Route},settlement::{Held,Action,Bundle},lifecycle};
+        use squeal_hooks::{Hook, Lifecycle, stop::Idle};
+        let c = self.agents[at].clone();
+        let root = self.root(at);
+        let book = Authority::<Held, ()>::new(Route{server:"a".repeat(32),registration:"b".repeat(32),root:root.to_str().unwrap().into()},&self.repo.writers);
+        let end = || Instant::now()+Duration::from_secs(10);
+        let mut pin = book.enroll(Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:c.generation().clone()}).unwrap();
+        for action in [Action::Prompt,Action::End{idle:Idle::default(),at_revision:None}]{
+            pin=book.immediate(&pin,&c,action,end(),|_| Ok(true)).unwrap();
+        }
+        let bundle=self.repo.read(|tx| Bundle::new(&c).heard(tx,true));
+        let vote=book.offer(book.reserve(&pin,end()).unwrap(),bundle).unwrap();
+        book.verdict(&pin,&vote,true,105,end()).unwrap().unwrap();
+        let owner=lifecycle::Owner::new(&self.repo.scratch,&self.repo.writers,crate::context::forget);
+        let hook=Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:Lifecycle::EndSession{generation:Some(c.generation().clone())}};
+        assert_eq!(owner.end(&root,&hook,110,&mut lifecycle::Offline,end()).unwrap().len(),1);
+        self.agents[at]=self.agent(&self.trees[at].id);
+        self.count("peer session cycles");
+    }
     fn step(&mut self, step: &Step, r: &mut Random) {
         let at = r.below(self.trees.len());
         // Sometimes in the middle of what the last step began.
         for _ in 0..r.below(8) {
             self.trees[at].turn();
         }
+        self.session(1-at);
+        self.news("after sibling prompt and stop");
         self.now = step.name;
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
@@ -332,7 +354,7 @@ impl Hunt {
             step.name
         ));
         self.check(at, DIRECTLY, false);
-        if r.below(4) == 0 {
+        if r.below(4) < number("UNSETTLED", 1) {
             return self.count("left unsettled");
         }
         self.settle(at);
@@ -396,6 +418,7 @@ fn random_steps() {
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
     let mut first = steps.clone();
+    let mut order = Random::seeded(10_000 + (seed - 1) % 4);
     let bag: Vec<&Step> = steps
         .iter()
         .flat_map(|s| std::iter::repeat_n(*s, s.weight))
@@ -404,7 +427,7 @@ fn random_steps() {
     for _ in 0..count {
         let step = match first.len() {
             0 => r.of(&bag),
-            n => first.swap_remove(r.below(n)),
+            n => first.swap_remove(order.below(n)),
         };
         h.step(step, &mut r);
     }
@@ -423,4 +446,49 @@ fn random_steps() {
         "HUNT compared too little"
     );
     h.trees.into_iter().for_each(Life::end);
+}
+#[test]
+#[ignore]
+fn boundaries() {
+    use squeal_json::{array,object};
+    use crate::{inventory::Delta,writer::proven::holds};
+    for clean in [false,true] {
+        let mut h=Hunt::new(102);
+        let (a,b)=(h.trees[0].id.clone(),h.trees[1].id.clone());
+        let mut db=h.repo.fault_db();
+        let tx=db.transaction().unwrap();
+        let project:String=tx.query_row("SELECT project FROM test_file_keys WHERE path='p1.test.mjs' LIMIT 1",[],|r|r.get(0)).unwrap();
+        if clean {
+            let paths:Vec<_>=(0..300).map(|i|format!("fix/.tmp/{i:08x}-6a0c-4d53-9c1e-2f3f5a7d8e90/f")).collect();
+            let rows=array![object!{"testFile"=>object!{"project"=>project.as_str(),"path"=>"p1.test.mjs"},"paths"=>paths}];
+            Delta::new(Some(&object!{"observed"=>rows}),vec![]).unwrap().merge(&tx).unwrap();
+        } else {
+            let n=tx.execute("UPDATE known_states SET observed_at=999999,validity='stale' WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path='p1.test.mjs')",[&b]).unwrap();
+            assert!(n>0);
+        }
+        tx.commit().unwrap();
+        world::put(&h.root(0),"src/m2.mjs","export default 4;\n");
+        h.log.push("establish proof".into());h.trees[0].look();assert!(h.settle(0));
+        assert!(holds(&h.repo.writer,&a));
+        let runs=||db.query_row("SELECT count(*) FROM runs WHERE worktree_id=?",[&b],|r|r.get::<_,usize>(0)).unwrap();
+        let before=runs();
+        h.trees[1].restart(&h.repo,"returned",true);
+        let pro=holds(&h.repo.writer,&a);
+        if clean {
+            let n:usize=db.query_row("SELECT count(*) FROM test_file_keys WHERE worktree_id=? AND path='p1.test.mjs' AND key IS NULL",[&a],|r|r.get(0)).unwrap();
+            let m:usize=db.query_row("SELECT count(*) FROM meta WHERE key LIKE 'observed.%' AND value LIKE '%p1.test.mjs/made-up:%'",[],|r|r.get(0)).unwrap();
+            eprintln!("CLEANUP marker={m} A withdrawn={n} A proof after={pro}");assert_eq!((n,m),(1,1));
+        }
+        h.trees[1].look();assert!(h.settle(1));
+        if !clean {
+            let wrong:usize=db.query_row("SELECT count(*) FROM known_states WHERE worktree_id=? AND observed_at=999999",[&b],|r|r.get(0)).unwrap();
+            eprintln!("ADOPT B runs before={before} now={} rows left={wrong} A proof after={}",runs(),holds(&h.repo.writer,&a));
+            assert_eq!(wrong,0); assert_eq!(before,runs());
+        }
+        world::put(&h.root(0),"src/m0.mjs","export default 3;\n");
+        h.log.push("edit A".into()); let narrow=h.trees[0].look();h.check(0,DIRECTLY,false);
+        assert!(h.settle(0));assert_eq!(world::plain(&h.root(0)),world::truth(&h.root(0)));
+        eprintln!("AFTER clean={clean} edit={narrow:?} cold+plain matched including p0 fail");
+        h.trees.into_iter().for_each(Life::end);
+    }
 }
