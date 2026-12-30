@@ -141,7 +141,7 @@ impl Bed {
             dirty: dirty.iter().map(|f| TestFileRef::new("p", *f)).collect(),
             inventory,
         };
-        match r.below(19) {
+        match r.below(20) {
             // A result, also of a renamed or grown test file.
             0..4 => {
                 let key = r.of(&["A", "B"]);
@@ -302,7 +302,20 @@ impl Bed {
                 assert!(matches!(done, Completion::RolledBack { .. }), "{done:?}");
                 self.forget();
             }
-            18.. => {
+            // A first part: its files alone have the new revision.
+            18 => {
+                self.revision += 1;
+                let (revision, key) = (self.revision, r.of(&["A", "B"]));
+                self.submit(root, move |tx| {
+                    let part = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,?,?,NULL)";
+                    tx.execute(part, rusqlite::params![root, path, key, revision])?;
+                    results::reclassify_files(tx, root, &[], std::slice::from_ref(&file))?;
+                    Ok(files(&[path], None))
+                });
+                self.touch(root, &[path]);
+            }
+            19.. => {
+                self.revision += 1;
                 let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
                 self.db.execute(sql, [root]).unwrap();
                 self.db
