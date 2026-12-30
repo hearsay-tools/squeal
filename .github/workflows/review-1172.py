@@ -37,7 +37,7 @@ class Repo:
   except:j={'parseError':out[:800]}
   return {'code':code,'awaitingInstall':j.get('awaitingInstall'), 'calls':self.calls(),'status':j}
  def run(self):
-  self.commit();code,out=self.cli('run','tests','--wait','4000',timeout=12)
+  self.commit();self.cli('start');code,out=self.cli('run','tests','--wait','4000',timeout=12)
   return {'code':code,'calls':self.calls(),'output':out[-2500:],'status':self.summary()}
  def close(self):
   self.cli('stop','--until-start',timeout=12)
@@ -111,7 +111,7 @@ def catchup():
  for v in COMMANDS:
   r=Repo(v,'catchup',{'dependencies':{'example':'1'}},DEP)
   try:
-   r.commit();before=r.cli('run','tests','--wait','1000')
+   r.commit();r.cli('start');before=r.cli('run','tests','--wait','1000')
    r.install();start=time.monotonic()
    while time.monotonic()-start<15 and r.calls()==0:time.sleep(.1)
    installed=r.calls();time.sleep(2);after=r.calls();emit(kind='catchup',version=v,initial=before,afterInstall=installed,afterQuiet=after,status=r.summary())

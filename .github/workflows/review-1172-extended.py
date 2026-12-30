@@ -22,7 +22,7 @@ def dynamic():
    try:
     if scenario in ['wait-install','expired-wait']:
      conf=dict(f.CONFIG);conf['checks']=[{'name':'suite','runner':'nodeTest','tests':['**/*.test.mjs'],'at':'manual'}];conf['baseline']={'onStart':'lookup-only'}
-     f.write(r.root,'squeal.config.json',conf);r.commit()
+     f.write(r.root,'squeal.config.json',conf);r.commit();r.cli('start')
      args=f.COMMANDS[version]+['run','suite','--wait',('15000' if scenario=='wait-install' else '1500')]
      proc=subprocess.Popen(args,cwd=r.root,env=r.env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
      time.sleep(2.5)
@@ -103,7 +103,7 @@ def cost():
     f.write(r.root,'x.test.mjs',"import './source.mjs';\n"+f.PASS);f.write(r.root,'source.mjs','export const value=0;\n')
     for i in range(count-1):f.write(r.root,f't{i:04}.test.mjs',"import test from 'node:test';test('t',()=>{});\n")
     for i in range(5000):f.write(r.root,f'node_modules/filler{i:04}/package.json',{'name':f'filler{i:04}','version':'1.0.0'})
-    r.commit();initial=r.cli('run','tests','x.test.mjs','--wait','30000',timeout=40);pids=processes(r);group.append((r,pids,[]))
+    r.commit();r.cli('start');initial=r.cli('run','tests','x.test.mjs','--wait','30000',timeout=40);pids=processes(r);group.append((r,pids,[]))
     emit(kind='cost-start',count=count,version=version,initial=initial,pids=pids)
    for i in range(20):
     for r,pids,times in (group if i%2==0 else list(reversed(group))):
@@ -115,6 +115,31 @@ def cost():
   except:emit(kind='error',scenario='cost',count=count,error=traceback.format_exc())
   finally:
    for r,pids,times in group:r.close()
+def runners():
+ for runner in ['vitest','jest','pytest']:
+  for v in f.COMMANDS:
+   r=f.Repo(v,'runner-'+runner,{'dependencies':{'example':'1'}})
+   try:
+    conf={'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'}}
+    if runner=='vitest':
+     f.write(r.root,'vitest.config.mjs',"export default {test:{include:['x.test.mjs']}};")
+     f.write(r.root,'x.test.mjs',"import {test} from 'vitest';import {appendFileSync} from 'node:fs';test('works',()=>appendFileSync('./calls','x'));\n")
+    elif runner=='jest':
+     (r.root/'x.test.mjs').unlink();conf['jest']=[{'name':'app','config':'jest.config.cjs'}]
+     f.write(r.root,'jest.config.cjs',"module.exports={testMatch:['**/x.test.cjs'],maxWorkers:1};")
+     f.write(r.root,'x.test.cjs',"test('works',()=>require('node:fs').appendFileSync('./calls','x'));\n")
+    else:
+     (r.root/'x.test.mjs').unlink();conf['pytest']=[{'name':'app','include':['test_*.py'],'python':str(P(os.environ['RUNNER_TEMP'])/'tools/py/bin/python')}]
+     f.write(r.root,'test_ok.py',"def test_ok():\n    with open('calls','a') as f: f.write('x')\n")
+    f.write(r.root,'squeal.config.json',conf);r.commit();r.cli('start');time.sleep(2);before=r.calls();status=r.summary()
+    r.install()
+    if runner in ['vitest','jest']:
+     package=f.HEAD/'node_modules/vitest' if runner=='vitest' else P(os.environ['RUNNER_TEMP'])/'tools/node_modules/jest'
+     os.symlink(package,r.root/'node_modules'/runner)
+    settled=wait(lambda:r.calls()>0,25);time.sleep(2)
+    emit(kind='runner',runner=runner,version=v,beforeInstall=before,missing=status,settled=settled,afterInstall=r.calls(),status=r.summary())
+   except:emit(kind='error',scenario='runner-'+runner,version=v,error=traceback.format_exc())
+   finally:r.close()
 if __name__=='__main__':
  emit(kind='identity',platform=sys.platform,node=f.sh([f.NODE,'--version']))
- dynamic();actual_extra();cost()
+ runners();dynamic();actual_extra();cost()
