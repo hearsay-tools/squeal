@@ -285,6 +285,49 @@ def seam2():
         fcntl.flock(nd,fcntl.LOCK_UN);os.close(nd)
         h.call([h.launch,'stop'],cwd=new)
     finally:h.close()
+def quotes_and_delivery():
+    h=Home("quote's home ")
+    try:
+        emit('shell-version',**h.call(['/bin/bash','--version']))
+        emit('shell-syntax',**h.call(['sh','-n',SUB/'install.sh']))
+        for method in ['shell','cli']:
+            emit('quote-path-forward',method=method,**h.switch(method=method))
+            emit('quote-path-start',method=method,**h.call([h.launch,'start']))
+            emit('quote-path-hook',method=method,**h.hook(0))
+            emit('quote-path-back',method=method,**h.switch(method=method,back=True))
+        # A registered session must receive one failure and one recovery around a switch.
+        need(h.switch(),'delivery prep')
+        for i in range(16):h.hook(i)
+        phases=[]
+        for outcome in ['fail','pass']:
+            for q in h.repos:
+                (q/'a.test.mjs').write_text("import test from 'node:test';import assert from 'node:assert/strict';test('independent-check',()=>assert.equal(1,"+('2' if outcome=='fail' else '1')+"));\n")
+            # Switch while the change is being observed; do not make a manual run.
+            emit('delivery-switch',outcome=outcome,**h.switch())
+            for q in h.repos:
+                emit('delivery-status',outcome=outcome,**h.call([h.launch,'status','--json','--wait','20000','a.test.mjs'],cwd=q))
+            got=[[] for _ in range(16)]
+            for j in range(6):
+                for i in range(16):
+                    r=h.hook(i,'pre-tool-use')
+                    if r['out']:got[i].append(r['out'])
+                time.sleep(.2)
+            emit('delivery-hook-texts',outcome=outcome,texts=got)
+        if os.uname().sysname=='Linux':
+            # Installation remains owned by runner; another uid receives a separate private HOME/repo.
+            other=Home('other-user')
+            try:
+                need(run(['sudo','chown','-R','nobody:nogroup',str(other.h)]),'chown private other home')
+                env=other.env|{'SQUEAL_NATIVE_HOME':h.env['SQUEAL_NATIVE_HOME']}
+                # Traverse the installed tree but keep it unwritable to the other user.
+                h.h.chmod(0o755)
+                cmd=['sudo','-u','nobody','env','-i',*[k+'='+v for k,v in env.items()],str(h.h/'native/current/bin/squeal'),'start',str(other.repo)]
+                emit('different-user-installation',**run(cmd,timeout=20))
+                emit('different-user-stop',**run(cmd[:-2]+['stop',str(other.repo)],timeout=20))
+            finally:
+                run(['sudo','chown','-R',str(os.getuid())+':'+str(os.getgid()),str(other.h)])
+                other.close()
+    finally:h.close()
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
     if a.mode=='smoke':smoke()
@@ -304,6 +347,8 @@ def main():
         smoke();rustkill()
     if a.mode=='seam2':
         smoke();seam2()
+    if a.mode=='quotes':
+        smoke();quotes_and_delivery()
 try:main()
 except Exception as e:
     emit('probe-error',error=str(e),traceback=traceback.format_exc());raise

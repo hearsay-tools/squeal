@@ -5,7 +5,7 @@ on:
       mode:
         default: smoke
         type: choice
-        options: [smoke, busy, normal, kill, seam, rustkill, seam2]
+        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes]
 permissions:
   contents: read
 jobs:
