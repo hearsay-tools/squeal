@@ -61,7 +61,7 @@ def actual_extra():
      f.write(r.root,'package.json',{'optionalDependencies':{'example':'file:./vendor/example'}});f.write(r.root,'vendor/example/package.json',{'name':'example','version':'1.0.0','os':['!linux','!darwin']});cmd=['npm','install','--ignore-scripts']
     elif name.startswith('yarn'):
      # pnpm exec tool installed outside the fixture; real install state and loader.
-     cmd=[shutil.which('yarn') or 'yarn','install'];f.write(r.root,'.yarnrc.yml','enableTelemetry: false\nenableGlobalCache: false\n')
+     cmd=[shutil.which('yarn') or 'yarn','install'];f.write(r.root,'.yarnrc.yml','enableTelemetry: false\nenableGlobalCache: false\nenableImmutableInstalls: false\n')
     else:cmd=['bun','install','--ignore-scripts']
     code,out=f.sh(cmd,r.root,r.env,90);ans=r.run();emit(kind='actual-extra',layout=name,version=v,installCode=code,installLog=out[-1000:],files=sorted(str(p.relative_to(r.root)) for p in r.root.rglob('*') if p.is_file() and ('lock' in p.name or p.name.startswith('.modules'))),**ans)
    except:emit(kind='error',layout=name,version=v,error=traceback.format_exc())
