@@ -579,3 +579,5 @@ fn a_verified_output_may_stay_only_as_an_ignored_regular_file() {
         );
     }
 }
+
+mod missing;

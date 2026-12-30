@@ -182,7 +182,7 @@ impl Root {
         follow: bool,
         action: impl FnOnce(&OwnedFd, &OsStr, Stat) -> io::Result<T>,
     ) -> io::Result<T> {
-        self.walk(path, follow, None, action)
+        self.walk(path, follow, None, None, action)
     }
 
     // Trace patch membership on the same descriptor walk that proves identity.
@@ -192,6 +192,7 @@ impl Root {
         path: &str,
         follow: bool,
         mut trace: Option<&mut PatchPaths>,
+        missing: Option<&mut String>,
         action: impl FnOnce(&OwnedFd, &OsStr, Stat) -> io::Result<T>,
     ) -> io::Result<T> {
         let mut physical = PathBuf::new();
@@ -215,7 +216,8 @@ impl Root {
         }
         let mut pending: Vec<_> = parts(Path::new(path)).collect();
         let mut dirs = Vec::new();
-        let mut hops: u8 = 40;
+        const MAX_LINKS: u8 = 40;
+        let mut hops = MAX_LINKS;
         let mut modules = false;
         // `/`, once a link has led out of the worktree.
         let mut outside = None;
@@ -251,6 +253,14 @@ impl Root {
             let stat = match statat(parent, &name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => stat,
                 Err(Errno::NOENT) => {
+                    // Until the first link, depth counts components in the
+                    // validated name. Only a missing parent proves a subtree.
+                    if hops == MAX_LINKS
+                        && let Some(prefix) = missing
+                        && let Some((slash, _)) = path.match_indices('/').nth(dirs.len())
+                    {
+                        prefix.push_str(&path[..=slash]);
+                    }
                     if let Some(paths) = &mut trace {
                         paths.subtrees.insert(physical.join(name));
                     }

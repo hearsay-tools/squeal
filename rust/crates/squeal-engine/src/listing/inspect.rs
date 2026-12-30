@@ -350,6 +350,20 @@ impl Walk {
         if self.gone.contains(parent) {
             return Ok(Some(Entry::Missing));
         }
+        let boundary = self.boundary(root, parent)?;
+        if matches!(boundary, Some((Entry::Missing, _))) {
+            self.gone.insert(parent.into());
+        }
+        Ok(boundary.map(|(entry, _)| entry))
+    }
+
+    /// First component the walk cannot enter. Retain the successful
+    /// opens in this walk for the same final swap check as any leaf.
+    pub(super) fn boundary(
+        &mut self,
+        root: &Root,
+        parent: &Path,
+    ) -> io::Result<Option<(Entry, PathBuf)>> {
         let mut prefix = PathBuf::new();
         for part in parent {
             prefix.push(part);
@@ -377,12 +391,7 @@ impl Walk {
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
-                boundary => {
-                    if matches!(boundary, Entry::Missing) {
-                        self.gone.insert(parent.into());
-                    }
-                    return Ok(Some(boundary));
-                }
+                boundary => return Ok(Some((boundary, prefix))),
             }
         }
         Ok(None)

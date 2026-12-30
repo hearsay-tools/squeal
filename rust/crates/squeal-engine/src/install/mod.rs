@@ -183,12 +183,31 @@ impl DiskInstall {
     /// outside git's scope as absent, and a key must not rest on that alone.
     /// Where a link leads out of the worktree is not read, so it can be there.
     pub(crate) fn holds(&self, path: &str) -> io::Result<bool> {
-        let result = self.root.at(path, true, |_, _, s| {
+        self.check(path, None)
+    }
+
+    fn check(&self, path: &str, missing: Option<&mut String>) -> io::Result<bool> {
+        let result = self.root.walk(path, true, None, missing, |_, _, s| {
             Ok(FileType::from_raw_mode(s.st_mode) != FileType::Directory)
         });
         match optional(result) {
             Err(e) if root::escapes(&e) => Ok(true),
             result => Ok(self.observe("look for", path, result)? == Some(true)),
+        }
+    }
+
+    /// One project input scan only: remember the last missing parent, with
+    /// its slash. No result or directory handle survives to the next scan.
+    pub(crate) fn absence_checks(&self) -> impl FnMut(&str) -> io::Result<bool> + '_ {
+        let mut missing = String::new();
+        move |path| {
+            if !missing.is_empty() && path.starts_with(&missing) {
+                return self
+                    .observe("look for", path, crate::paths::validate(path.as_bytes()))
+                    .map(|()| false);
+            }
+            missing.clear();
+            self.check(path, Some(&mut missing))
         }
     }
 
@@ -341,6 +360,7 @@ impl InstallSource for DiskInstall {
             path,
             true,
             Some(&mut self.patches.borrow_mut()),
+            None,
             |_, _, s| {
                 Ok((FileType::from_raw_mode(s.st_mode) == FileType::Directory)
                     .then(|| format!("{}:{}", s.st_dev, s.st_ino)))

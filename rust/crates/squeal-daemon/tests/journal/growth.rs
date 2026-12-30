@@ -285,5 +285,6 @@ fn no_order_of_two_worktrees_saves_leaves_a_state_that_a_whole_look_changes() {
 }
 mod absent;
 mod first;
+mod missing;
 mod peer;
 mod unnumbered;
