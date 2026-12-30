@@ -1,0 +1,155 @@
+name: Review 1224
+on:
+  push:
+    branches: ['probe/review-1224-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e936d09da12c81f91900f4cbfd67173e5145f5cd
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: |
+          git rev-parse HEAD
+          cd rust
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          git status --short
+      - name: live clones and cutover
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -u - <<'PY'
+          import gzip, hashlib, io, json, os, pty, re, select, shutil, signal, sqlite3, subprocess, tarfile, tempfile, time
+          from pathlib import Path
+          base=Path.cwd()
+          bin=base/'rust/target/debug/squeal'
+          plugin=base/'plugins/claude-code/dist/cli/squeal.mjs'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def release(ver):
+              info=dict(schemaVersion=1,version=ver,platform='linux-x64',target='x86_64-unknown-linux-musl',commit='a'*40)
+              bodies={p:p.encode() for p in (base/'rust/crates/squeal-cli/src/update/inventory.txt').read_text().split() if p!='bundle.json'}
+              exe=bodies['bin/squeal']=f'#!/bin/sh\necho {ver}\n'.encode()
+              mode=lambda p:0o755 if p=='bin/squeal' else 0o644
+              manifest=dict(**info,files=[dict(path=p,sha256=sha(b),size=len(b),mode=mode(p)) for p,b in bodies.items()]); bodies['bundle.json']=(json.dumps(manifest,indent=2)+'\n').encode()
+              buf=io.BytesIO()
+              for p,b in sorted(bodies.items()):
+                  x=tarfile.TarInfo(p); x.mode=mode(p); x.size=len(b); buf.write(x.tobuf(format=tarfile.USTAR_FORMAT)); buf.write(b); buf.write(bytes(-len(b)%512))
+              ar=gzip.compress(buf.getvalue()+bytes(1024)); asset='squeal-linux-x64.tar.gz'
+              desc=dict(**info,tag='squeal--v'+ver,asset=asset,size=len(ar),sha256=sha(ar),binarySize=len(exe),binarySha256=sha(exe))
+              (home/'assets'/asset).write_bytes(ar); (home/'assets/squeal-linux-x64.sha256.json').write_text(json.dumps(desc))
+          def run(*args,wd=None,check=True):
+              o=subprocess.run(args,cwd=wd or home,env=env,capture_output=True,text=True,timeout=85)
+              if check: assert not o.returncode, (args,o.stdout,o.stderr)
+              return o
+          def repo(root):
+              root.mkdir(); (root/'a.test.mjs').write_text("import test from 'node:test'; test('review',()=>{});")
+              (root/'squeal.config.json').write_text('{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}')
+              run('git','init','-q',wd=root); run('git','add','.',wd=root); run('git','-c','user.name=Tester','-c','user.email=test@example.org','commit','-qm',root.name,wd=root)
+          def alive():
+              try: return (Path('/proc')/str(pid)/'stat').read_text().split(') ')[1][0]!='Z'
+              except FileNotFoundError: return False
+          def wait_end():
+              end=time.monotonic()+18
+              while alive():
+                  assert time.monotonic()<end, 'still alive'
+                  time.sleep(.05)
+          def erase(d):
+              assert d.parent==home and d.name in ['clone','work']
+              shutil.rmtree(d)
+          def observed():
+              paths=[]
+              for fd in (Path('/proc')/str(pid)/'fd').iterdir():
+                  try: p=os.readlink(fd)
+                  except FileNotFoundError: continue
+                  if p.endswith(('daemon-lifetime.lock','store.sqlite','daemon-lifetime.lock (deleted)','store.sqlite (deleted)')): paths.append(p.replace(str(home),'$HOME'))
+              return sorted(set(paths))
+          def interact(args,act):
+              m,s=pty.openpty()
+              with subprocess.Popen(args,stdin=s,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=home) as proc:
+                  err=b''
+                  while b'[y/N]' not in err:
+                      assert select.select([proc.stderr],[],[],10)[0],err
+                      got=os.read(proc.stderr.fileno(),4096); assert got,err; err+=got
+                  act(); os.write(m,b'y\n'); out,tail=proc.communicate(timeout=80); os.close(s); os.close(m)
+                  return subprocess.CompletedProcess(args,proc.returncode,out.decode(),(err+tail).decode())
+          def exercise(action,case):
+              global home,env,pid
+              print('CASE',action,case)
+              home=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR'])); root=home/'clone'; other=home/'replacement'; moved=home/'moved'; linked=home/'work'
+              env=dict(PATH=os.environ['PATH'],HOME=str(home),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RUNNER_HOST=str(plugin))
+              for k,d in dict(XDG_DATA_HOME='data',XDG_CONFIG_HOME='.config',XDG_STATE_HOME='state',XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='run',TMPDIR='tmp',CODEX_HOME='codex',CLAUDE_CONFIG_DIR='claude',SQUEAL_BIN_DIR='bin',SQUEAL_NATIVE_HOME='native',SQUEAL_RELEASE_SOURCE='assets').items():
+                  env[k]=str(home/d); (home/d).mkdir(mode=0o700)
+              prev=home/'bin/squeal'; prev.write_text(f'#!/bin/sh\n# squeal-launcher format 10\nexec node --disable-warning=ExperimentalWarning "{plugin}" "$@"\n'); prev.chmod(0o755)
+              release('0.2.0-beta.104'); run(bin,'update','--yes','--prerelease'); release('0.2.0'); link=home/'native/current'; before=os.readlink(link)
+              args=[bin,'update']+({'check':['--check'],'rollback':['--rollback'],'update':[]}[action])
+              if case=='moved-reused':
+                  repo(other); run(bin,'start',wd=other); run(bin,'stop',wd=other)
+              repo(root); run(bin,'start',wd=root)
+              if case=='linked':
+                  run('git','worktree','add','-q','--detach',linked,wd=root); run(bin,'start',wd=linked)
+              listing=run(bin,'update','--rollback','--check').stdout
+              pid=int(re.search(r'native clone daemon PID (\d+): '+re.escape(str(root))+'/\\.git\n',listing).group(1))
+              store=Path('.git/squeal/store.sqlite'); lock=root/'.git/squeal/daemon-lifetime.lock'
+              db=None
+              if case in ['live','linked','lock','moved-reused','race-end']:
+                  db=sqlite3.connect(root/store); assert db.execute('pragma user_version').fetchone()==(1,); db.execute('pragma user_version=1'); db.commit()
+              if case in ['deleted','reused','stuck']:
+                  if case=='stuck': os.kill(pid,signal.SIGSTOP)
+                  erase(root)
+                  if case=='reused': repo(root)
+              if case in ['moved','moved-reused']:
+                  root.rename(moved)
+                  if case=='moved-reused': other.rename(root)
+              if case=='linked': erase(linked)
+              if case=='lock': lock.unlink()
+              if case=='unreadable': root.chmod(0)
+              survivor=moved if moved.exists() else root
+              def wals(): return {p.name:p.stat().st_size for p in (survivor/'.git/squeal').glob('*.sqlite-wal') if p.exists()}
+              print('before:',observed(),wals() if case!='unreadable' else '')
+              start=time.monotonic()
+              try:
+                  if case=='race-end':
+                      def end(): run(bin,'stop',wd=root); wait_end()
+                      result=interact(args,end)
+                  elif case=='race-delete': result=interact(args,lambda:erase(root))
+                  else: result=run(*(args+['--yes']),check=False)
+              finally:
+                  if case=='unreadable': root.chmod(0o755)
+                  if case=='stuck': os.kill(pid,signal.SIGCONT)
+              elapsed=time.monotonic()-start
+              after=os.readlink(link) if link.is_symlink() else None
+              success=result.returncode==0
+              print('result:',result.returncode,'seconds:',round(elapsed,2),'current:',after,'alive:',alive(),'WAL:',wals(),(result.stdout+result.stderr).replace(str(home),'$HOME'))
+              if action=='check' or not success:
+                  assert after==before
+              else:
+                  assert after!=before and (after is None)==(action=='rollback')
+                  if case!='stuck': assert not alive(), 'switched under a running daemon'
+                  if db: assert not any(wals().values()),'switched without flushing the surviving store'
+              if case in ['moved','moved-reused']:
+                  print('both paths:',str(root) in result.stderr and str(moved) in result.stderr)
+              if case=='reused': assert not (root/'.git/squeal').exists()
+              if case=='stuck': assert elapsed>=14.9 and 'did not end' in result.stdout
+              if db: db.close()
+              if alive() and case in ['live','linked','unreadable']: run(bin,'stop',wd=root,check=False)
+              if alive() and case in ['linked','unreadable','lock','live']: erase(root)
+              if alive(): wait_end()
+              if case=='moved' and action!='check' and not success:
+                  retry=run(*args,'--yes'); print('after exit:',retry.returncode)
+          exercise('rollback','linked')
+          for case in ['lock','unreadable','moved-reused']:
+              for action in ['update','check','rollback']: exercise(action,case)
+          for case in ['race-end','race-delete','stuck']:
+              for action in ['update','rollback']: exercise(action,case)
+          PY
