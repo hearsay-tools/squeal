@@ -1,0 +1,30 @@
+name: Probe 1244 forms
+on: { push: { branches: ["probe/aliases-1244-forms"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_TERM_COLOR: never, PIN: da48f63c63a2950665c477f2ec64d31b8c164f6a, PROBE: "${{ github.sha }}" }
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/download-artifact@v4
+        with: { name: new, path: "${{ runner.temp }}/bins/new", run-id: 52864121296, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: "${{ runner.temp }}/bins", run-id: 52857680478, github-token: "${{ github.token }}" }
+      - run: |
+          T="$RUNNER_TEMP"; cp test/probe/*.py "$T/"; git switch -q --detach "$PIN"; git rev-parse HEAD; pnpm install --frozen-lockfile | tail -2; chmod +x "$T"/bins/*/squeal; sha256sum "$T"/bins/*/squeal
+          code=0; new="$T/bins/new/squeal"
+          go() { # name, script, writer, side, mode, must
+            export RUNNER_TEMP="$T/r-$1"; mkdir "$RUNNER_TEMP"; echo "== $1"; c=0; python3 -uB "$T/$2" "$T/bins/$3/squeal" "$4" "$5" "$new" 2>&1 | cut -c1-1600 || true; c=${PIPESTATUS[0]}; echo "== $1 exit $c"; if [ "$c" != "$6" ]; then code=1; fi; }
+          go forms real.py new head further 0
+          go forms-old real.py head base further 0
+          go real real.py new head real 0
+          go real-old real.py head base real 0
+          go oldwriter-forms real.py head head further-upgrade 0
+          go oldwriter-real real.py head head real-upgrade 0
+          exit $code
