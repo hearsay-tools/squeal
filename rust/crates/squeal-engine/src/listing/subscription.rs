@@ -223,3 +223,7 @@ mod tests {
         fs::remove_dir_all(tmp)
     }
 }
+
+#[cfg(test)]
+#[path = "review1199.rs"]
+mod review1199;

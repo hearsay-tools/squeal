@@ -289,3 +289,13 @@ impl Repo {
         assert_eq!(j.engine().pending().unwrap().0, token);
     }
 }
+
+impl Repo {
+    pub fn review_restart(self) -> Self {
+        let Self { _writers, writer: _, scratch, root, _tmp } = self;
+        _writers.close().unwrap();
+        let writers = Writers::open(&scratch).unwrap();
+        let writer = writers.writer(StoreKind::Main);
+        Self { _writers: writers, writer, scratch, root, _tmp }
+    }
+}

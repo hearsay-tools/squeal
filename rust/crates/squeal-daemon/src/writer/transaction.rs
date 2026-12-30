@@ -83,6 +83,8 @@ impl Worker<'_> {
 
     fn run<T>(&mut self, mut job: Job<T>) -> Completion<T> {
         let db = self.db.as_mut().unwrap();
+        #[cfg(all(test, feature = "dev-harness"))]
+        crate::review1199::attach(db);
         if job.guard.is_some()
             && let Err(e) = db.authorizer(Some(authorize))
         {

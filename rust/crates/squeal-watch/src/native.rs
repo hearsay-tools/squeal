@@ -343,7 +343,13 @@ impl Watch {
     }
 }
 
+#[cfg(test)]
+thread_local! { static REVIEW_LEFT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
 fn subscribe(root: &Path, spec: &Rules) -> io::Result<Native> {
+    #[cfg(test)]
+    if REVIEW_LEFT.get().is_some_and(|left| std::fs::read_dir(root).unwrap().count() > left) {
+        return Err(std::io::Error::from_raw_os_error(23)); // ENFILE on Linux and macOS
+    }
     let mut native = Native::new(root, spec)?;
     for (path, inode) in spec.links() {
         let file = native
@@ -419,4 +425,22 @@ impl Root {
         }
         Ok(file)
     }
+}
+
+#[cfg(test)]
+mod review1199 {
+ use super::*;
+ use std::fs;
+ #[test]
+ fn more_folders_than_watch_limit_never_proves_absence(){
+  let tmp=tempfile::tempdir().unwrap();let root=tmp.path().canonicalize().unwrap();
+  for n in 0..12{fs::create_dir(root.join(format!("d{n}"))).unwrap();}
+  REVIEW_LEFT.set(Some(4));let mut w=Watch::start(&root,WatchSpec::default(),0).unwrap();assert_eq!(w.limit(),Some(Limit::Watchers));assert!(w.drain(0).unwrap().reconcile);
+  let target=PathBuf::from("d11/new");fs::write(root.join(&target),"new").unwrap();let spec=WatchSpec{extra_files:[target.clone()].into(),..Default::default()};w.update(spec).unwrap();
+  assert!(w.never([(target.clone(),w.mark())].into_iter()).is_empty());
+  let b=w.drain(30_000).unwrap();assert!(b.reconcile);assert!(fs::read_to_string(root.join(&target)).unwrap()=="new");
+  REVIEW_LEFT.set(None);let b=w.drain(90_000).unwrap();assert!(b.reconcile);assert_eq!(w.limit(),None);
+  fs::write(root.join(target),"after").unwrap();let mut named=false;for now in (90_100..92_000).step_by(100){if let Some(b)=w.drain(now){named|=b.reconcile||b.paths.contains(&PathBuf::from("d11/new"));}std::thread::sleep(std::time::Duration::from_millis(10));}assert!(named);
+  eprintln!("WATCH limit 12>4: full reconcile, no absence proof, native recovery OK");
+ }
 }

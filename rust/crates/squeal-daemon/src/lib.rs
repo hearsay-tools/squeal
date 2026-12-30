@@ -80,3 +80,10 @@ use crate as daemon;
 
 mod harness_process;
 pub use harness_process::harness_process;
+
+#[cfg(all(test, feature = "dev-harness"))]
+#[path = "../tests/common/engine/mod.rs"]
+mod review_engine;
+#[cfg(all(test, feature = "dev-harness"))]
+#[path = "../tests/review1199.rs"]
+mod review1199;
