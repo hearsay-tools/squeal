@@ -60,9 +60,9 @@ def lifetime():
 # Since 032-949 the command first asks whether the native program is there. Claude Code runs it in a shell, so do we.
 NATIVE = re.escape(f"'{native_hook}'")
 GUARDED = re.compile(rf"if \[ ! -x {NATIVE} \]; then (?:printf '%s\\n' '[^']*'; )?exit 0; fi; {NATIVE} [a-z-]+")
-def event(w, kind, tool='Read', old='', new=''):
+def event(w, kind, tool='Read', old='', new='', path=None):
     """Run the installed synchronous hook command, as Claude Code does. No model, no asyncRewake waiter."""
-    target = str(w / files[w])
+    target = str(w / (path or files[w]))
     data = dict(cwd=str(w), session_id=sessions[w], hook_event_name=kind)
     change = dict(file_path=target, old_string=old, new_string=new)
     if kind == 'SessionStart':

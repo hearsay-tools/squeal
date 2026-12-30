@@ -3,6 +3,7 @@ import shutil, signal, sys
 sys.dont_write_bytecode = True   # no __pycache__ in the checkout
 from scenario import *
 import prepare
+from load import quick
 from alone import alone
 
 def sampler():
@@ -170,6 +171,7 @@ def again():
     if passed(name):
         since = int(time.time() * 1000)
         scenario('again A failure', A, True, stable='again'); scenario('again A fix', A, False, stable='again'); no_unsaved('again A', A, since)
+        quick()
 
 def measure_stable():
     """Recorded only: the same edits, batches and hooks in A on the stable, to compare with 'A failure' and 'A fix'."""
