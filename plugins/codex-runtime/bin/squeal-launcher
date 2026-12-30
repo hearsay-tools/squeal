@@ -44,7 +44,24 @@ native=${SQUEAL_NATIVE_HOME:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/squeal/nat
 if [ -e "$native/pending.json" ] || [ -L "$native/pending.json" ]; then repair "$@"; fi
 history=$native/previous.json
 if [ -L "$native/current" ] || [ -e "$native/current" ] || [ -e "$history" ] || [ -L "$history" ]; then
-  [ "$(cd -P "$native" && pwd -P)" = "$native" ] || repair "$@"
+  # Match the native updater's install::parents: ignore redundant slashes and
+  # dots, but never resolve .. or walk through an arbitrary symlink.
+  case $native in /*) ;; *) repair "$@" ;; esac
+  rest=$native/
+  native=
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case $part in ''|.) continue ;; ..) repair "$@" ;; esac
+    native=$native/$part
+    [ -L "$native" ] || continue
+    case $native in
+      /var|/tmp) [ "$(uname -s)" = Darwin ] || repair "$@" ;;
+      *) repair "$@" ;;
+    esac
+  done
+  native=${native:-/}
+  history=$native/previous.json
   [ -L "$native/current" ] || repair "$@"
   target=$(readlink "$native/current") || repair "$@"
   version=${target#versions/}
