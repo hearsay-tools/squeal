@@ -1,7 +1,8 @@
 // src/harness/native.ts
-import { spawn, spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { spawn as spawn2, spawnSync } from "node:child_process";
+import { lstatSync, readFileSync as readFileSync2, readlinkSync } from "node:fs";
+import { join as join3 } from "node:path";
+import { pathToFileURL } from "node:url";
 
 // src/core/env/compile-cache.ts
 var COMPILE_CACHE = "NODE_COMPILE_CACHE";
@@ -30,13 +31,115 @@ function parts(version2) {
   return VERSION.test(version2) ? version2.split(".").map(Number) : null;
 }
 
+// src/harness/codex/runtime-update/schedule.ts
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join as join2 } from "node:path";
+
+// src/harness/codex/runtime-update/paths.ts
+import { statSync } from "node:fs";
+import { join } from "node:path";
+
+// src/harness/codex/adapter/manifest.ts
+var PLUGIN_MANIFEST = ".codex-plugin/plugin.json";
+var RUNTIME_ENTRY = "dist/runtime.mjs";
+var RUNTIME_HOOKS = [
+  "session-start",
+  "user-prompt-submit",
+  "pre-tool-use",
+  "post-tool-use",
+  "stop",
+  "stop-slow",
+  "subagent-start",
+  "subagent-stop",
+  "interrupt",
+  "session-end"
+];
+var REQUIRED_ENTRIES = [
+  PLUGIN_MANIFEST,
+  RUNTIME_ENTRY,
+  "dist/cli/squeal.mjs",
+  ...RUNTIME_HOOKS.map((name) => `dist/${name}.mjs`),
+  "skills/squeal/SKILL.md",
+  "bin/squeal-launcher"
+];
+
+// src/harness/codex/adapter/selection.ts
+import { DatabaseSync } from "node:sqlite";
+
+// src/harness/codex/adapter/store.ts
+var SEED = "seed";
+
+// src/harness/codex/runtime-update/paths.ts
+var updateStateFile = (data) => join(data, "runtime", "update.json");
+function isAdapterRoot(root) {
+  try {
+    return statSync(join(root, "hooks", "hooks.json")).isFile() && statSync(join(root, SEED)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// src/harness/codex/runtime-update/state.ts
+import { readFileSync } from "node:fs";
+var CHECK_INTERVAL_MS = 60 * 6e4;
+var TRANSIENT_RETRY_MS = 5 * 6e4;
+var FAILURE_RETRY_MS = 60 * 6e4;
+function readUpdateState(data) {
+  let value;
+  try {
+    value = JSON.parse(readFileSync(updateStateFile(data), "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const state = value;
+  return state.schema === 1 && typeof state.checkedAt === "string" && typeof state.nextCheckAt === "string" && (state.outcome === "updated" || state.outcome === "current" || state.outcome === "failed") ? value : null;
+}
+function isDue(state, now) {
+  if (state === null) return true;
+  const next = Date.parse(state.nextCheckAt);
+  return Number.isNaN(next) || next <= now || next - now > CHECK_INTERVAL_MS;
+}
+
+// src/harness/codex/runtime-update/schedule.ts
+var ADAPTER_ROOT_ENV = "SQUEAL_ADAPTER_ROOT";
+var CLI = join2("dist", "cli", "squeal.mjs");
+function scheduleRuntimeUpdate(options) {
+  const { env: env2 } = options;
+  const adapter = env2[ADAPTER_ROOT_ENV] ?? "";
+  const runtime = env2.PLUGIN_ROOT ?? "";
+  const data = env2.PLUGIN_DATA ?? "";
+  if (adapter === "" || runtime === "" || data === "" || !isAdapterRoot(adapter)) return null;
+  if (!isDue(readUpdateState(data), (options.now ?? Date.now)())) return null;
+  const cli2 = join2(runtime, CLI);
+  if (!existsSync(cli2)) return null;
+  const args = [
+    cli2,
+    "codex-runtime",
+    "update",
+    "--plugin-root",
+    adapter,
+    "--data",
+    data,
+    "--background"
+  ];
+  (options.start ?? startDetached)(process.execPath, args, env2);
+  return args;
+}
+function startDetached(file, args, env2) {
+  const child = spawn(file, args, { cwd: env2.PLUGIN_DATA, detached: true, stdio: "ignore", env: env2 });
+  child.on("error", () => void 0);
+  child.unref();
+}
+
 // src/harness/native.ts
 var version = "0.2.0";
-var installer = join(import.meta.dirname, "install.sh");
-var launcher = join(import.meta.dirname, "../bin/squeal-launcher");
+var installer = join3(import.meta.dirname, "install.sh");
+var launcher = join3(import.meta.dirname, "../bin/squeal-launcher");
 var env = withoutOwnCompileCache(process.env);
-var home = env.SQUEAL_NATIVE_HOME || join(env.XDG_DATA_HOME || join(env.HOME || "/", ".local/share"), "squeal/native");
-var exists = (name) => !!lstatSync(join(home, name), { throwIfNoEntry: false });
+var home = env.SQUEAL_NATIVE_HOME || join3(env.XDG_DATA_HOME || join3(env.HOME || "/", ".local/share"), "squeal/native");
+var exists = (name) => !!lstatSync(join3(home, name), { throwIfNoEntry: false });
 var install = [installer, "--bootstrap", "--version", version];
 var supported = ["linux", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch);
 var unsupported = `Squeal ${version} has no package for ${process.platform}-${process.arch}. Keep Squeal 0.1.812.`;
@@ -45,9 +148,9 @@ function selected() {
 }
 function needsInstall() {
   if (!selected()) return true;
-  if (exists("pending.json") || !exists("previous.json") || !lstatSync(join(home, "current"), { throwIfNoEntry: false })?.isSymbolicLink())
+  if (exists("pending.json") || !exists("previous.json") || !lstatSync(join3(home, "current"), { throwIfNoEntry: false })?.isSymbolicLink())
     return false;
-  const match = /^versions\/(\d+\.\d+\.\d+)(-.*)?$/.exec(readlinkSync(join(home, "current")));
+  const match = /^versions\/(\d+\.\d+\.\d+)(-.*)?$/.exec(readlinkSync(join3(home, "current")));
   const core = match?.[1];
   return !!core && (isNewer(version, core) || version === core && !!match[2]);
 }
@@ -99,15 +202,20 @@ function hook(harness, event, stdin, environment = env) {
     return;
   }
   if (event !== "session-start") return;
-  const payload = stdin ?? readFileSync(0, "utf8");
+  const payload = stdin ?? readFileSync2(0, "utf8");
   if (payload.includes('"SubagentStart"')) return;
   if (!supported) return notice(harness, unsupported);
-  const child = spawn(
-    "/bin/sh",
+  const child = spawn2(
+    process.execPath,
     [
-      "-c",
-      'sh "$1" --bootstrap --version "$2" && exec sh "$3" hook "$4" session-start',
-      "squeal",
+      "--input-type=module",
+      "-e",
+      `import { readFileSync } from "node:fs";
+       import { spawnSync } from "node:child_process";
+       const [installer, version, launcher, harness] = process.argv.slice(1);
+       const input = readFileSync(0);
+       const result = spawnSync("/bin/sh", [installer, "--bootstrap", "--version", version], {stdio:"ignore"});
+       if (result.status === 0) spawnSync("/bin/sh", [launcher, "hook", harness, "session-start"], {input});`,
       installer,
       version,
       launcher,
@@ -130,6 +238,12 @@ function hook(harness, event, stdin, environment = env) {
   );
 }
 async function runRuntimeHook(name, stdin, runtime) {
+  if (name === "session-start" && selected() && !needsInstall()) {
+    try {
+      scheduleRuntimeUpdate({ env: runtime });
+    } catch {
+    }
+  }
   hook(
     "codex",
     name,
@@ -137,8 +251,18 @@ async function runRuntimeHook(name, stdin, runtime) {
     withoutOwnCompileCache({ ...runtime, PLUGIN_ROOT: runtime.SQUEAL_ADAPTER_ROOT })
   );
 }
+async function shim(name) {
+  const current = exists("current") && readlinkSync(join3(home, "current"));
+  const match = /^versions\/(\d+\.\d+\.\d+)$/.exec(current || "");
+  if (!match?.[1] || exists("pending.json") || !exists("previous.json"))
+    throw Error(`Squeal is not watching tests. Run install.sh --${name} and restart ${name}.`);
+  const dir = env.XDG_DATA_HOME || join3(env.HOME || "/", ".local/share");
+  const path = join3(dir, "squeal", name, match[1], "entry.mjs");
+  return (await import(pathToFileURL(path).href)).default;
+}
 export {
   cli,
   hook,
-  runRuntimeHook
+  runRuntimeHook,
+  shim
 };

@@ -1,1 +1,2 @@
-import { hook } from "./native.mjs"; hook("pi", "extension");
+import { shim } from "./native.mjs";
+export default async api => (await shim("pi"))(api);

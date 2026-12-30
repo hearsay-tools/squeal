@@ -2809,7 +2809,10 @@ function hooks(name,version) {
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
     const installed = stat(manifest) && JSON.parse(text(manifest)).name==='squeal';
     check(!stat(manifest) || installed,'not a Squeal plugin: '+manifest);
-    if (!installed || records.has(manifest)) manage(manifest,regular(json({name:'squeal',version,displayName:'Squeal'})));
+    if (!installed || records.has(manifest) || stableRelease) {
+      const meta = installed ? JSON.parse(text(manifest)) : {name:'squeal',displayName:'Squeal'};
+      manage(manifest,regular(json({...meta,version})),installed);
+    }
     const path = join(ANTIGRAVITY_PLUGIN,'hooks.json');
     manage(path,regular(json({squeal:declarations})),installed && stat(path) && text(path).includes('./dist/session-start.mjs'));
     return;
@@ -2976,7 +2979,7 @@ async function run() {
     const core = from.split('-')[0];
     check(!newer(core,version.split('-')[0]) && !(from===version.split('-')[0] && version!==from),
       `not replacing newer Squeal ${from} with ${version}`);
-    if (v.bootstrap && version===from) return;
+    if (v.bootstrap && version===from && !(v.pi || v.opencode || v.antigravity)) return;
   }
   cache.tmp ??= fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
   {

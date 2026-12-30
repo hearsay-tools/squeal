@@ -20,15 +20,15 @@
       "mode": 493
     },
     "dist/cli/ps.mjs": {
-      "sha256": "6ed7ee7ed0f11a3b874e99496528f86e59c4c57dcb8812f7028c61c8ef2aa75f",
-      "mode": 420
+      "sha256": "b2e37f41eba9cbcdf1f623f9ea8f165ab8b643138dce90b73fcd241d6f049508",
+      "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "6ed7ee7ed0f11a3b874e99496528f86e59c4c57dcb8812f7028c61c8ef2aa75f",
-      "mode": 420
+      "sha256": "b2e37f41eba9cbcdf1f623f9ea8f165ab8b643138dce90b73fcd241d6f049508",
+      "mode": 493
     },
     "dist/install.sh": {
-      "sha256": "5ac175496e7db26d6edcbd8df68727270eb76751785f52dc6072724697c956d6",
+      "sha256": "f426ada256506cd244452476d90268b39d12b767d7d3837114758fe469f94f41",
       "mode": 420
     },
     "dist/interrupt.mjs": {
@@ -36,7 +36,7 @@
       "mode": 420
     },
     "dist/native.mjs": {
-      "sha256": "80ec78d173fe65008930fd8ac461bb2d0adb175e3cb3ef34c4e78dea62c34fe7",
+      "sha256": "f06f3465d65e2c422e9cd5fa3d961b67b8234bf43ee7774653f90db65611c8eb",
       "mode": 420
     },
     "dist/post-tool-use.mjs": {
