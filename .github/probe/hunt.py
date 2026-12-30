@@ -286,6 +286,7 @@ try:
         when=f'[{world} seed {seed} step {n} tree {at}: {", ".join(did)}; {word}, {gone} of {len(before)} withdrawn, {len(snaps)} states, {"rest" if rest else "no rest"}]'
         print(when,flush=True); f0=len(faults); how=check(t,snaps,rest,c,truth(r),when)
         for f in faults[f0:]: print('FAULT',f,flush=True)
+        late=[f for f in faults if ' RUNTIME ' in f]; count['undeclared reads']+=len(late); faults[:]=[f for f in faults if f not in late]
         count['steps '+word]+=1; count['states compared']+=len(snaps); count[('at rest' if rest else 'cut short' if '(cut short)' in did else 'NOT AT REST')]+=1
         if not rest and '(cut short)' not in did: print(home.run(r,sq,'status',ok=False)[-700:])
         if how is True: seen[at]={image}

@@ -2,31 +2,15 @@ name: Rust
 on:
   workflow_dispatch:
     inputs:
-      runs: {type: string, default: '["head node 1 60 local","head node 2 60 machine","head vitest 3 45 local","base node 1 60 local","readers node 1 25 local","names node 4 40 local"]'}
+      runs: {type: string, default: '["head node 1 60 local","head node 2 60 machine","head vitest 3 45 local","head vitest 5 40 machine","base node 1 60 local","readers node 1 30 local","names node 4 40 local"]'}
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 20, persist-credentials: false}
-      - run: |
-          out="$RUNNER_TEMP/bins"; mkdir -p "$out"; cd rust
-          one() { cargo build --locked -p squeal-cli && cp target/debug/squeal "$out/$1"; }
-          one head
-          (cd .. && python3 -I .github/probe/mutate.py readers); one readers; git checkout -q -- crates
-          (cd .. && python3 -I .github/probe/mutate.py names); one names; git checkout -q -- crates
-          git checkout -q 43a43d66c5 -- crates; one base
-          sha256sum "$out"/*
-      - uses: actions/upload-artifact@v4
-        with: {name: bins, path: '${{ runner.temp }}/bins', retention-days: 5}
   hunt:
-    needs: build
     strategy: {fail-fast: false, matrix: {run: '${{ fromJSON(inputs.runs) }}'}}
     name: hunt ${{ matrix.run }}
     runs-on: ubuntu-24.04
@@ -39,7 +23,7 @@ jobs:
         with: {node-version-file: .node-version, cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
-        with: {name: bins, path: '${{ runner.temp }}/bins'}
+        with: {name: bins, path: '${{ runner.temp }}/bins', run-id: 52760603603, github-token: '${{ github.token }}'}
       - run: |
           read -r label world seed steps where <<< "${{ matrix.run }}"
           chmod +x "$RUNNER_TEMP"/bins/*; export TMPDIR="$RUNNER_TEMP"
