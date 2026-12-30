@@ -3,7 +3,7 @@
 mod groups;
 use super::{
     Result,
-    active::{Active, Host, Kind},
+    active::{Active, Host, Kind, absent},
 };
 use rusqlite::{Connection, OpenFlags};
 use squeal_daemon::socket::{self, Request};
@@ -49,10 +49,15 @@ impl Host {
         let by = Instant::now() + Duration::from_secs(20);
         let by = retry_until.map_or(by, |end| end.min(by));
         let mut told = false;
-        for p in listed.iter().filter(|p| p.kind == Kind::Native) {
+        for p in kept(listed).filter(|p| p.kind == Kind::Native) {
             if launches.insert(&p.common) {
-                let path = p.scratch()?.launch_lock()?;
-                guards.native.push(claim(&path, by, &mut told, io.stdout)?);
+                let path = p.scratch().and_then(|s| Ok(s.launch_lock()?));
+                let path = path.map_err(|e| p.because(e));
+                match path.and_then(|path| claim(&path, by, &mut told, io.stdout)) {
+                    // Deleted since the list was made (032-1224).
+                    Err(_) if vanished(p) => return Err(InventoryChanged.into()),
+                    claimed => guards.native.push(claimed?),
+                }
             }
         }
         if super::release::stable() {
@@ -60,8 +65,8 @@ impl Host {
         }
         // The inventory may have changed while waiting for the launchers.
         let fresh = self.discover()?;
-        if fresh != listed || retry_until.is_some_and(|end| Instant::now() >= end) {
-            for old in listed {
+        if !kept(&fresh).eq(kept(listed)) || retry_until.is_some_and(|end| Instant::now() >= end) {
+            for old in kept(listed) {
                 if !fresh.iter().any(|p| p.pid == old.pid) && self.alive(old)? {
                     // A scan that missed a live daemon cannot authorize a switch.
                     return Err(InventoryChanged.to_string().into());
@@ -70,39 +75,78 @@ impl Host {
             return Err(InventoryChanged.into());
         }
         let end = Instant::now() + Duration::from_secs(60);
+        // A daemon ends by itself once its clone or worktree is gone.
+        let leaves = Instant::now() + Duration::from_secs(15);
         let mut clones = BTreeSet::new();
-        for p in listed {
-            clones.insert(&p.common);
+        for p in &fresh {
+            if !p.deleted {
+                clones.insert(&p.common);
+            }
             if !self.alive(p)? {
                 continue;
             }
             let sent = match p.kind {
+                Kind::Native if p.deleted => ask_deleted(p),
                 Kind::Native => native(p, end),
                 _ => legacy(p),
             };
+            let gone = p.deleted || vanished(p);
+            let mut until = if gone { leaves } else { end };
             // A TS store can retire itself when the last worktree leaves.
             if let Err(e) = sent
+                && !gone
                 && (p.kind != Kind::Store || p.endpoint.exists())
             {
-                return Err(format!("PID {}: {e}", p.pid).into());
+                if !absent(&p.root) {
+                    return Err(p.because(e));
+                }
+                until = leaves;
             }
             while self.alive(p)? {
-                if Instant::now() >= end {
-                    return Err(format!("PID {} did not stop", p.pid).into());
+                if Instant::now() < until {
+                    thread::sleep(Duration::from_millis(40));
+                } else if gone {
+                    // It has no store to harm. A new clone has its own lock.
+                    writeln!(
+                        io.stdout,
+                        "PID {} did not end. Its clone was deleted: it was left out.",
+                        p.pid
+                    )?;
+                    break;
+                } else {
+                    return Err(p.because("did not stop"));
                 }
-                thread::sleep(Duration::from_millis(40));
             }
         }
         for common in clones {
-            guards.flush(&common.join("squeal"), launches.contains(common))?;
+            let dir = common.join("squeal");
+            if absent(&dir) {
+                continue;
+            }
+            guards
+                .flush(&dir, launches.contains(common))
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        if !self.discover()?.is_empty() {
+        if kept(&self.discover()?).next().is_some() {
             return Err("a daemon started during cutover; retry".into());
         }
         Ok(guards)
     }
 }
 
+/// Those whose store exists.
+fn kept(list: &[Active]) -> impl Iterator<Item = &Active> {
+    list.iter().filter(|p| !p.deleted)
+}
+fn vanished(p: &Active) -> bool {
+    absent(&p.common.join("squeal"))
+}
+
+fn ask_deleted(p: &Active) -> Result<()> {
+    let by = Instant::now() + Duration::from_secs(2);
+    let pid = u32::try_from(p.pid)?;
+    Ok(socket::shutdown_deleted(&p.endpoint, &p.common, pid, by)?)
+}
 fn native(p: &Active, end: Instant) -> Result<()> {
     let s = p.scratch()?;
     let owner = socket::ping_any(&s, end)?;
@@ -157,7 +201,7 @@ fn open_lock(path: &Path) -> io::Result<fs::File> {
 }
 
 fn claim(path: &Path, by: Instant, told: &mut bool, out: &mut dyn io::Write) -> Result<fs::File> {
-    let file = open_lock(path)?;
+    let file = open_lock(path).map_err(|e| format!("{}: {e}", path.display()))?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),

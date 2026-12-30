@@ -1,0 +1,303 @@
+//! 032-1224: orchestrators delete clones and worktrees all day. For a few
+//! seconds the daemon of a deleted clone still runs, without a store to flush
+//! or a lock to take. It holds up no switch: the updater asks it to end and
+//! leaves it out. Only a clone that still exists somewhere refuses, by name.
+//!
+//! `cargo test --locked -p squeal-cli --test cli -- update::deleted --nocapture`
+use super::{
+    live::Repo,
+    removed::{Clone, has_node, installed},
+    *,
+};
+use std::{
+    io::ErrorKind,
+    process::Output,
+    time::{Duration, Instant},
+};
+
+/// Rust and stable daemons leave a deleted clone within 10 s by themselves.
+const LEAVES: Duration = Duration::from_secs(15);
+
+fn delete(dir: &Path) {
+    // The daemon can still make a file while the tree goes.
+    let end = Instant::now() + Duration::from_secs(5);
+    while fs::remove_dir_all(dir).is_err_and(|e| e.kind() != ErrorKind::NotFound) {
+        assert!(Instant::now() < end, "{dir:?}");
+    }
+}
+
+fn started<'a>(home: &'a Path, name: &str) -> Clone<'a> {
+    let clone = Clone::at(home, name);
+    ok(clone.cmd(&clone.main, BIN).arg("start"));
+    clone
+}
+
+/// The PID that `report` lists for `path`.
+fn pid(report: &str, path: &Path) -> u32 {
+    let end = format!(": {}", path.display());
+    let line = report.lines().find(|l| l.ends_with(&end));
+    let line = line.unwrap_or_else(|| panic!("{path:?}: {report}"));
+    let (_, rest) = line.split_once(" PID ").unwrap();
+    rest.split_once(':').unwrap().0.parse().unwrap()
+}
+
+fn runs(pid: u32) -> bool {
+    let ps = squeal_ps::host_source().unwrap();
+    let pid = f64::from(pid);
+    let table = ps.process_table(Some(&[pid]), None).unwrap();
+    table
+        .get(pid)
+        .is_some_and(|row| row.state.as_ref().is_none_or(|s| s != "Z"))
+}
+
+fn ends(pid: u32) {
+    let end = Instant::now() + LEAVES;
+    while runs(pid) {
+        assert!(Instant::now() < end, "PID {pid} stays");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn text(out: &Output) -> (String, String) {
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (text(&out.stdout), text(&out.stderr))
+}
+
+fn listed(out: &Output, pid: u32, path: &Path) {
+    let (stdout, stderr) = text(out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    let line = format!("PID {pid}: {} (deleted)\n", path.display());
+    assert!(stdout.contains(&line), "{line}: {stdout}{stderr}");
+}
+
+#[test]
+fn a_deleted_clone_holds_up_no_switch() {
+    if !has_node() {
+        return;
+    }
+    for args in [
+        &["--check"][..],
+        &["--rollback", "--check"],
+        &["--yes"],
+        &["--rollback", "--yes"],
+    ] {
+        let tmp = temp();
+        let home = tmp.path();
+        installed(home);
+        fixture::release(home, "0.2.0");
+        let kept = started(home, "kept clone");
+        let gone = started(home, "deleted clone");
+        let common = gone.main.join(".git");
+        let old = pid(&kept.check(), &common);
+        delete(&gone.main);
+        let out = kept.update(args);
+        listed(&out, old, &common);
+        if args.contains(&"--check") {
+            ends(old);
+        } else {
+            assert!(!runs(old), "{args:?} left PID {old}");
+            assert!(!kept.check().contains("PID"));
+        }
+        assert!(!gone.main.exists(), "{args:?}");
+    }
+}
+
+/// The installer leaves such a daemon alone: it ends by itself.
+#[test]
+fn a_deleted_clone_holds_up_no_installer() {
+    if !has_node() {
+        return;
+    }
+    for flag in ["--prerelease", "--rollback"] {
+        let tmp = temp();
+        let home = tmp.path();
+        // The same version once more would stop nothing.
+        if flag == "--rollback" {
+            installed(home);
+        } else {
+            fixture::release(home, "0.2.0-beta.104");
+        }
+        let gone = started(home, "deleted clone");
+        let old = pid(&gone.check(), &gone.main.join(".git"));
+        delete(&gone.main);
+        let out = isolated(home, "sh")
+            .arg(root().join("install.sh"))
+            .args([flag, "--yes"])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = text(&out);
+        assert!(out.status.success(), "{flag}: {stdout}{stderr}");
+        ends(old);
+    }
+}
+
+#[test]
+fn a_new_clone_at_the_path_is_not_the_deleted_one() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    installed(home);
+    let old = started(home, "a clone");
+    let common = old.main.join(".git");
+    let daemon = pid(&old.check(), &common);
+    delete(&old.main);
+    let new = Clone::at(home, "a clone");
+    let out = new.update(&["--rollback", "--yes"]);
+    listed(&out, daemon, &common);
+    assert!(!runs(daemon));
+    assert!(!common.join("squeal").exists(), "it wrote to the new clone");
+}
+
+/// A daemon that cannot answer ends later. It has no store to harm.
+#[test]
+fn a_deleted_clone_with_a_stuck_daemon_is_left_out() {
+    if !has_node() {
+        return;
+    }
+    struct Stuck(u32);
+    impl Drop for Stuck {
+        fn drop(&mut self) {
+            let _ = signal("-CONT", self.0);
+        }
+    }
+    fn signal(name: &str, pid: u32) -> std::io::Result<std::process::ExitStatus> {
+        Command::new("kill").args([name, &pid.to_string()]).status()
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    installed(home);
+    let gone = started(home, "deleted clone");
+    let common = gone.main.join(".git");
+    let old = pid(&gone.check(), &common);
+    assert!(signal("-STOP", old).unwrap().success());
+    let stuck = Stuck(old);
+    delete(&gone.main);
+    let out = gone.update(&["--rollback", "--yes"]);
+    listed(&out, old, &common);
+    let (stdout, _) = text(&out);
+    assert!(stdout.contains("did not end"), "{stdout}");
+    assert!(!home.join("native/current").is_symlink());
+    drop(stuck);
+    ends(old);
+}
+
+#[test]
+fn a_deleted_linked_worktree_leaves_its_clone_to_the_switch() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    installed(home);
+    let clone = started(home, "main tree");
+    let gone = clone.linked("deleted tree");
+    ok(clone.cmd(&gone, BIN).arg("start"));
+    // Without `git worktree remove`: Git still lists it.
+    delete(&gone);
+    let report = clone.check();
+    let daemon = pid(&report, &clone.main);
+    assert_eq!(pid(&report, &gone), daemon, "{report}");
+    let out = clone.update(&["--rollback", "--yes"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!runs(daemon));
+    let wal = clone.main.join(".git/squeal/store.sqlite-wal");
+    assert!(!wal.exists() || wal.metadata().unwrap().len() == 0);
+}
+
+/// Its store still exists: the switch cannot leave it out, and says where.
+#[test]
+fn a_renamed_clone_refuses_with_both_paths() {
+    if !has_node() {
+        return;
+    }
+    let tmp = temp();
+    let home = tmp.path();
+    installed(home);
+    let clone = started(home, "a clone");
+    let common = clone.main.join(".git");
+    let old = pid(&clone.check(), &common);
+    let moved = home.join("its new place");
+    fs::rename(&clone.main, &moved).unwrap();
+    let out = clone.update(&["--rollback", "--yes"]);
+    let (stdout, stderr) = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{stdout}{stderr}");
+    for part in [format!("PID {old}"), common.display().to_string()] {
+        assert!(stderr.contains(&part), "{part}: {stderr}");
+    }
+    assert!(stderr.contains(moved.to_str().unwrap()), "{stderr}");
+    assert!(home.join("native/current").is_symlink());
+    // It leaves by itself, and the same command works.
+    ends(old);
+    let out = clone.update(&["--rollback", "--yes"]);
+    assert!(out.status.success(), "{out:?}");
+}
+
+/// The way from 0.1: one daemon for each worktree, one store process.
+#[test]
+fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
+    if has_node() {
+        for installer in [false, true] {
+            stable_switch(installer);
+        }
+    }
+}
+
+fn stable_switch(installer: bool) {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
+    let kept = Repo::new(home, "kept clone");
+    let gone = Repo::new(home, "deleted clone");
+    let linked = ["deleted tree", "removed tree"].map(|name| {
+        let root = home.join(name);
+        ok(kept
+            .cmd("git")
+            .args(["worktree", "add", "--detach", "-q"])
+            .arg(&root));
+        fs::create_dir(root.join("node_modules")).unwrap();
+        Repo { home, root }
+    });
+    for repo in [&linked[0], &linked[1], &kept, &gone] {
+        // The bundle that has its file watcher in CI on macOS.
+        ok(repo
+            .cmd("node")
+            .arg(root().join("plugins/claude-code/dist/cli/squeal.mjs"))
+            .arg("start"));
+    }
+    let check = || {
+        let mut cmd = isolated(home, BIN);
+        ok(cmd.args(["update", "--check"]))
+    };
+    let report = check();
+    let old = [&linked[0], &linked[1], &gone].map(|repo| pid(&report, &repo.root));
+    delete(&linked[0].root);
+    ok(kept
+        .cmd("git")
+        .args(["worktree", "remove", "--force"])
+        .arg(&linked[1].root));
+    delete(&gone.root);
+    let out = if installer {
+        let mut cmd = isolated(home, "sh");
+        cmd.arg(root().join("install.sh"))
+            .args(["--prerelease", "--yes"])
+            .output()
+    } else {
+        isolated(home, BIN).args(["update", "--yes"]).output()
+    };
+    let out = out.unwrap();
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{installer}: {stdout}{stderr}");
+    for (repo, pid) in [&linked[0], &linked[1], &gone].into_iter().zip(old) {
+        let line = format!("PID {pid}: {}", repo.root.display());
+        if installer {
+            ends(pid);
+            continue;
+        }
+        assert!(stdout.contains(&line), "{line}: {stdout}{stderr}");
+        assert!(!runs(pid), "{line} still runs: {stdout}");
+    }
+    assert!(home.join("native/current").is_symlink());
+    assert!(!check().contains("PID"));
+}

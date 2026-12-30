@@ -1,4 +1,5 @@
 mod channel;
+mod deleted;
 mod fixture;
 mod launchers;
 mod live;

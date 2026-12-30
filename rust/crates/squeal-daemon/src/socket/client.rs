@@ -6,6 +6,7 @@ use super::{
 };
 use std::io;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::time::Instant;
 
 /// 032-597: another installation's daemon answered. Its version is known, so a
@@ -56,8 +57,17 @@ fn open_or(
 ) -> io::Result<(UnixStream, Pong)> {
     check(deadline)?;
     let path = scratch.socket().map_err(io::Error::other)?;
+    greeted(&path, scratch.clone_id(), deadline, ungreeted)
+}
+
+fn greeted(
+    path: &Path,
+    clone: &str,
+    deadline: Instant,
+    ungreeted: Option<&Ungreeted>,
+) -> io::Result<(UnixStream, Pong)> {
     check(deadline)?;
-    let mut stream = sys::connect(&path)?;
+    let mut stream = sys::connect(path)?;
     if let Some(Ungreeted { at, ask }) = ungreeted {
         let mut fds = [sys::interest(&stream, libc::POLLIN)];
         sys::poll(&mut fds, Some(deadline.min(*at)))?;
@@ -73,8 +83,7 @@ fn open_or(
     };
     let token = incarnation.as_str().ok_or_else(invalid)?;
     let theirs = theirs.as_str().filter(|v| version(v)).ok_or_else(invalid)?;
-    if *v != 1 || id.as_str() != Some(scratch.clone_id()) || !crate::primitives::valid_token(token)
-    {
+    if *v != 1 || id.as_str() != Some(clone) || !crate::primitives::valid_token(token) {
         return Err(invalid());
     }
     let lifecycle = match lifecycle.as_str() {
@@ -87,7 +96,7 @@ fn open_or(
         stream,
         Pong {
             version: theirs.into(),
-            clone_id: scratch.clone_id().into(),
+            clone_id: clone.into(),
             incarnation: token.into(),
             lifecycle,
         },
@@ -129,6 +138,31 @@ pub fn listens(scratch: &Scratch) -> bool {
 /// `ping` for a stop, which also ends what another version serves here.
 pub fn ping_any(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
     open(scratch, deadline).map(|(_, pong)| pong)
+}
+
+/// 032-1224: asks `pid`, the daemon of the deleted clone `common`, to end now
+/// instead of at its next look. The clone cannot name its socket any more, so
+/// the caller does. What it answers tells nothing: its store is gone.
+pub fn shutdown_deleted(
+    socket: &Path,
+    common: &Path,
+    pid: u32,
+    deadline: Instant,
+) -> io::Result<()> {
+    let clone = common.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    let clone = squeal_store::layout::clone_id_of(clone);
+    let (stream, owner) = greeted(socket, &clone, deadline, None)?;
+    // A new clone at the path can have its own daemon by now.
+    if sys::listener(&stream).is_some_and(|peer| peer != pid) {
+        return Err(invalid());
+    }
+    if owner.lifecycle == Lifecycle::Stopping {
+        return Ok(());
+    }
+    let request = Request::Shutdown;
+    let data = request.packet_to(&owner.version, &clone, &owner.incarnation, deadline)?;
+    let expected = Expected::for_request(&request);
+    exchange(stream, &owner.incarnation, &data, expected, deadline).map(drop)
 }
 
 /// A validated server refusal is distinct from transport loss (outcome unknown).

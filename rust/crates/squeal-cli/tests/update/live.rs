@@ -15,8 +15,8 @@ use std::{
 };
 
 pub(super) struct Repo<'a> {
-    home: &'a Path,
-    root: PathBuf,
+    pub(super) home: &'a Path,
+    pub(super) root: PathBuf,
 }
 impl<'a> Repo<'a> {
     pub(super) fn new(home: &'a Path, name: &str) -> Self {
@@ -67,7 +67,7 @@ impl<'a> Repo<'a> {
     }
     /// The TypeScript program itself. Claude's bundle hands over to an
     /// installed native program (032-1170), which these cases also have.
-    fn ts(&self) -> Command {
+    pub(super) fn ts(&self) -> Command {
         let mut cmd = self.cmd("node");
         cmd.arg("--disable-warning=ExperimentalWarning")
             .arg(root().join("plugins/pi/dist/cli/squeal.mjs"));
