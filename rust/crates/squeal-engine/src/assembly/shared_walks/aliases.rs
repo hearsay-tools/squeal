@@ -6,6 +6,10 @@
 //! come.
 use squeal_json::Value;
 
+/// Vite adds these to every project, for its own client. Any other alias into
+/// `node_modules` can lead to a package of the workspace, which is linked there.
+const VITES: [&str; 2] = [r"/^\/?@vite\/env/", r"/^\/?@vite\/client/"];
+
 /// What an import that goes through an alias begins with, and what can follow.
 #[derive(Debug, PartialEq, Eq)]
 struct Alias(String, End);
@@ -56,7 +60,7 @@ fn aliases(settings: &Value) -> Option<Vec<Alias>> {
         };
         for alias in aliases {
             let (find, to) = (alias[0].as_str()?, alias[1].as_str()?);
-            if to.contains("/node_modules/") {
+            if VITES.contains(&find) && to.contains("/node_modules/") {
                 continue;
             }
             all.push(match find.strip_prefix('/') {
@@ -124,10 +128,12 @@ mod tests {
     fn an_alias_takes_its_own_names() {
         let own = r#"[{"alias":[["@","src"],["~/","."],["app/x","src/x"],["@s/p","packages/p"],
             ["/^\\/?@vite\\/env/","/node_modules/vite/dist/client/env.mjs"],
+            ["/^\\/?@vite\\/client/","/node_modules/vite/dist/client/client.mjs"],
+            ["opt","/node_modules/own"],
             ["/^@o\\/kit\\/plugin$/","kit/plugin.ts"],["/^@o\\/add-([a-z0-9-]+)$/","plugins/$1/index.ts"]]},
             "public",null]"#;
         let own = Aliases::of(own);
-        for name in ["@", "~", "app", "@s/p", "@o/kit", "@o/add-one", "@o"] {
+        for name in ["@", "~", "app", "@s/p", "@o/kit", "@o/add-one", "@o", "opt"] {
             assert!(own.take(name), "{name}");
         }
         for name in [
@@ -139,6 +145,7 @@ mod tests {
             r#"[{"alias":[["/(.*)/","src/$1"]]}]"#,
             r#"[{"alias":{"@":"src"}}]"#,
             r#"[{"alias":[["@"]]}]"#,
+            r#"[{"alias":[["/^\\/?@vite\\/env/","src/env.ts"]]}]"#,
             "{}",
             "",
         ] {
