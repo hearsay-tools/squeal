@@ -7,6 +7,7 @@
 //! Losing it costs one more take. Holding what was rolled back would keep a
 //! changed list away, so that part goes with the connection.
 use super::{File, Inventory, TestFileRef, mirror::Walk};
+#[cfg(test)]
 use crate::sql_budget::HOOKS_READ;
 use rusqlite::{Result, Transaction};
 use squeal_keys::digest::sha256;
@@ -132,7 +133,7 @@ impl Published {
 /// it as long as nobody else lists, so each listing takes all, as it ever did.
 fn all_read(inv: &Inventory) -> bool {
     #[cfg(not(test))]
-    let limits = HOOKS_READ;
+    let limits = (0usize, 0usize);
     #[cfg(test)]
     let limits = LIMITS.get();
     let mut left = Some(limits);
