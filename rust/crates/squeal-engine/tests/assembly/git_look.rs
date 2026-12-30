@@ -206,6 +206,8 @@ fn a_run_on_a_machine_with_another_branch_says_so() {
             let user = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
             git(&t, &[&user[..], &["commit", "-qm", "one"]].concat());
             git(&t, &["checkout", "-q", "--detach"]);
+            // The machine starts for an edit only.
+            spec(&t, "a.test.mjs", &format!("{READ_HEAD}//edit\n"));
         }
         if !head.is_empty() {
             fs::write(t.0.join("guest-head"), head).unwrap();

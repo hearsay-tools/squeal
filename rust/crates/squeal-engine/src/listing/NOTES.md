@@ -291,29 +291,46 @@ them. Two rules keep that from going on and on:
 Names of a worktree that is gone stay until one starts alone. A sweep earlier
 would need a mark, which would start runs in worktrees that need nothing new.
 
-**`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
-So a run that asked for more of the folder is refused. Of the file that a linked
-worktree has there it may read the text (032-1021): its times and inode must be
-the same from the launch to the judgement (`Stamp::pointer`). `gitKind: true` in
-the report says that the test asked for no more: it only looked if `.git` is
-there and of which kind (stat, lstat, access, exists), or listed the root. For
-the folder a report without the field is refused, also one of an older recorder.
-A `.git` that a test asked for below the root is an absent name like any other.
-When it appears, also as a folder, the key moves (`Root::repository`). Known
-limits:
+**`.git` (032-787, 032-1021).** `.git` itself is in the key only by kind: file,
+folder, missing. `gitKind: true` in the report says that the test asked for no
+more: it only looked if `.git` is there and of which kind (stat, lstat, access,
+exists), or listed the root.
 
-- A test that names only something below `.git` (`.git/HEAD`) keeps its result
-  when that changes. The recorder does not report the name. The stable and the
-  betas before have the same limit.
-- The text of that file names a folder on this computer, and is not in the key.
-  So a linked worktree takes over the pass of a test in another one that read
-  its own path there, and a pass stays when the file gets another text later
-  (`git worktree repair`). The stable has the same limit.
-- In the main checkout an attempt to read `.git` as a file is refused as before:
-  the report does not tell it from a look into the folder.
-- Of a run on another machine there is no launch, so it is refused as before.
-- `stat('.git').size` counts as a question for the kind.
+A test that looked into it (it listed `.git`, opened it, resolved it, or named
+something below it) has `gitLook` in the report: the first looks, and what
+`HEAD` said at each. It gets one more input, `.git/HEAD` (`ClosurePath::Head`):
+the text of `HEAD`, with the text of the `.git` file of a linked worktree. So:
+
+- Its pass holds for the branch that was checked out. A checkout runs it again;
+  a commit, a new ref or `git status` does not. With a detached `HEAD` the
+  commit is the text.
+- Two worktrees never share its pass, also not when both are detached at one
+  commit: the text of the `.git` file is different.
+- The first run teaches the name, as with every new input. The second is saved.
+- `HEAD` must have stood still. Here its times and inode, and those of the
+  `.git` file, are the same from the launch to the judgement (`unmoved::Git`).
+  On a machine the report says what `HEAD` said there. Another branch, no
+  repository, or two texts in one run: refused, and the text says which.
+
+`HEAD` is not watched. The daemon compares it with the key when a hook asks and
+at each reconciliation.
+
+A `.git` that a test asked for below the root is an absent name like any other.
+When it appears, also as a folder, the key moves (`Root::repository`). For the
+folder a report with neither field is refused, also one of an older recorder.
+Known limits, all as in the stable:
+
+- Of what is in `.git` only `HEAD` is an input. A test that reads the commit, a
+  list of branches, the index or the config keeps its pass when that changes.
+- `.git/HEAD` of a repository with the reftable format always says the same.
 - A process such as `git rev-parse` is not seen.
+- `.git` is a file in a linked worktree and a folder on a machine, under one
+  key. A test that asserts which of the two it is fails there, and is saved so.
+- A pass that was saved without `.git/HEAD` (by the stable, by a beta before,
+  or by CI) is used until that test has run here once.
+- Only the reads of Vitest and Jest are seen. Runs of node:test and pytest
+  report the files they import, so there a look at `.git` is no input.
+- `stat('.git').size` counts as a question for the kind.
 - A nested `.git` that was there and later leaves moves no key, as with every
   folder that a test only looked at.
 

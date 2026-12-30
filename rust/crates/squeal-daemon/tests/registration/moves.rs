@@ -177,3 +177,53 @@ fn a_move_that_the_reflog_does_not_explain_waits() {
     wait(|| bed.reported());
     bed.ends();
 }
+
+/// 032-1021: another branch at the same commit changes no file and no commit.
+/// The hook alone tells the engine, and only a test that read `HEAD` runs.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
+    let looks = "import {it} from 'vitest';import fs from 'node:fs';\
+        it('works',()=>{fs.readFileSync('.git/HEAD','utf8')});";
+    let repo = Repo::init(|root| {
+        fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::create_dir(root.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest"),
+            root.join("node_modules/vitest"),
+        )
+        .unwrap();
+        let policy = r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"lint":{"enabled":false}}"#;
+        fs::write(root.join("squeal.config.json"), policy).unwrap();
+        fs::write(root.join("looks.test.mjs"), looks).unwrap();
+        let other = "import {it} from 'vitest';it('works',()=>{});";
+        fs::write(root.join("other.test.mjs"), other).unwrap();
+    });
+    let saved = |file: &str| -> i64 {
+        let sql = "SELECT count(DISTINCT r.key) FROM results r JOIN checks c ON c.id=r.check_id
+            WHERE c.test_path=?1 AND c.kind='test' AND r.outcome='pass'";
+        repo.read(|tx| tx.query_row(sql, [file], |r| r.get(0)))
+    };
+    let pool = owners(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let rests = || h.last().is_ok_and(|o| o.ready && !o.running);
+    wait(|| rests() && saved("looks.test.mjs") == 1 && saved("other.test.mjs") == 1);
+    git(&repo.root, &["commit", "-q", "--allow-empty", "-m", "same branch"]);
+    h.sync_on_head_move(end());
+    git(&repo.root, &["checkout", "-qb", "another"]);
+    h.sync_on_head_move(end());
+    wait(|| rests() && saved("looks.test.mjs") == 2);
+    assert_eq!(saved("other.test.mjs"), 1);
+    // Back again: the first pass holds, and nothing runs.
+    let runs = || -> i64 {
+        repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)))
+    };
+    let before = runs();
+    git(&repo.root, &["checkout", "-q", "-"]);
+    h.sync_on_head_move(end());
+    std::thread::sleep(Duration::from_secs(1));
+    wait(rests);
+    assert_eq!((runs(), saved("looks.test.mjs")), (before, 2));
+    assert!(!h.retire(end()).unwrap().failed);
+}
