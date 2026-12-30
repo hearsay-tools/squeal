@@ -4,13 +4,14 @@ import collections, os, re, subprocess as sp, time
 from pathlib import Path
 
 # Each event is one line with its time: lines of different processors arrive out of order. The arguments of a started
-# program are read from its new memory, 200 bytes at a time, which is the most bpftrace takes at once.
+# program are read from its new memory, 200 bytes at a time, which is the most bpftrace takes at once. Never more than the
+# arguments: the environment follows them.
 TRACE = '''
 tracepoint:sched:sched_process_fork { printf("F %llu %d %d\\n", nsecs, pid, args.child_pid); }
 tracepoint:sched:sched_process_exec {
   $t = nsecs; $a = curtask->mm->arg_start; $n = curtask->mm->arg_end - $a;
-  printf("E %llu %d 0 %d %r\\n", $t, pid, $n, buf(uptr($a), 200));
-  if ($n > 200) { printf("E %llu %d 1 %d %r\\n", $t, pid, $n, buf(uptr($a + 200), 200)); }
+  printf("E %llu %d 0 %d %r\\n", $t, pid, $n, buf(uptr($a), $n < 200 ? $n : 200));
+  if ($n > 200) { printf("E %llu %d 1 %d %r\\n", $t, pid, $n, buf(uptr($a + 200), $n < 400 ? $n - 200 : 200)); }
 }
 tracepoint:sched:sched_process_exit { printf("Q %llu %d %llu\\n", nsecs, pid, curtask->se.sum_exec_runtime); }
 '''

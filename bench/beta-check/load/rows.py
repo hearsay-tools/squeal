@@ -1,8 +1,8 @@
 """Counts the rows each transaction changed, from the frames that recorder.py kept.
 
 A row counts once when it is added, removed or changed. A row written again with the same bytes does not count: the
-bytes written show that. Entries of secondary indexes do not count. Rows on a page that is free at the end cannot be
-named, they are under `?`."""
+bytes written show that. A row is the same one by its rowid or primary key, so 5 rows removed and 5 others added are 10.
+Entries of secondary indexes do not count. Of a row longer than a page only the part in the tree is compared."""
 import collections, contextlib, sqlite3
 from recorder import BLOCK, FRAME, PAGE, STORES
 
@@ -56,34 +56,78 @@ def cells(page, number):
     return out
 
 
-def trees(path):
-    """page -> table name, or None for a secondary index."""
-    raw = path.read_bytes()
-    with contextlib.closing(sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
-        roots = db.execute('select type,tbl_name,rootpage from sqlite_schema where rootpage>0').fetchall()
-    owner = {1: 'sqlite_schema'}
-    for kind, name, root in roots:
-        todo = [root]
-        while todo:
-            number = todo.pop()
-            page = raw[(number - 1) * PAGE:number * PAGE]
-            if len(page) < PAGE or number in owner:
-                continue
-            owner[number] = name if kind == 'table' else None
-            what, places = pointers(page, number)
-            if what in (TABLE_NODE, INDEX_NODE):
-                at = 100 if number == 1 else 0
-                todo += [be(page, x, 4) for x in places] + [be(page, at + 8, 4)]
-    return owner
+class Store:
+    """The pages of one database as the log changes them, and which tree each page is in."""
+    def __init__(self, base, final):
+        self.base, self.pages, self.children, self.owner = base, {}, {}, {}
+        self.roots, self.keys = [], {'sqlite_schema': 0}        # table -> values in its primary key, 0 with a rowid
+        if final.exists():
+            with contextlib.closing(sqlite3.connect(final.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+                self.roots = db.execute('select type,tbl_name,rootpage from sqlite_schema where rootpage>0').fetchall()
+                bare = {name for name, without in db.execute('select name,wr from pragma_table_list') if without}
+                for kind, name, _ in self.roots:
+                    if kind == 'table':
+                        self.keys[name] = db.execute('select count(*) from pragma_table_info(?) where pk>0', (name,)).fetchone()[0] if name in bare else 0
+        self.owner = self.trees()
+
+    def page(self, number):
+        return self.pages.get(number) or self.base[(number - 1) * PAGE:number * PAGE]
+
+    def below(self, number):
+        """The pages under a node. None for a leaf."""
+        if number not in self.children:
+            page = self.page(number)
+            kind, places = pointers(page, number) if len(page) == PAGE else (None, [])
+            node = kind in (TABLE_NODE, INDEX_NODE)
+            self.children[number] = [be(page, x, 4) for x in places if x < PAGE - 3] + [be(page, 108 if number == 1 else 8, 4)] if node else None
+        return self.children[number]
+
+    def trees(self):
+        """page -> table name, or None for a secondary index. A page that is free or holds the rest of a long row is not in it."""
+        owner = {}
+        for kind, name, root in [('table', 'sqlite_schema', 1), *self.roots]:
+            todo = [root]
+            while todo:
+                number = todo.pop()
+                if number not in owner:
+                    owner[number] = name if kind == 'table' else None
+                    todo += self.below(number) or ()
+        return owner
+
+    def commit(self, new):
+        """Rows by table that these new pages change."""
+        added, gone = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+        def count(to, numbers):
+            for n in numbers:
+                if self.owner.get(n) and len(self.page(n)) == PAGE:
+                    to[self.owner[n]].update(cells(self.page(n), n))
+        new = {n: page for n, page in new.items() if page != self.page(n)}
+        was, old, nodes = self.owner, {n: self.page(n) for n in new}, {n for n in new if self.below(n)}
+        self.pages.update(new)
+        for n in new:
+            self.children.pop(n, None)
+        # Only a page with pages below it can move others in or out of a tree. A page that left is often not written.
+        now = self.trees() if nodes or any(self.below(n) for n in new) else was
+        moved = {n for n in {*was, *now} if was.get(n) != now.get(n)} if now is not was else set()
+        self.pages.update(old)
+        count(gone, {*new, *moved})
+        self.pages.update(new)
+        self.owner = now
+        count(added, {*new, *moved})
+        rows = collections.Counter()
+        for name in {*added, *gone}:
+            changed = [*(added[name] - gone[name]), *(gone[name] - added[name])]
+            if changed:
+                rows[name] = len({identity(c, self.keys[name]) for c in changed})
+        return rows
 
 
 def changes(folder, final):
     """Yields (time, store, Counter of rows by table, pages, generations not seen) for each transaction."""
-    bases, owners, known = {}, {}, [{} for _ in STORES]
-    for i, name in enumerate(STORES):
-        base, last = folder / f'{name}.base', final / f'{name}.sqlite'
-        bases[i] = base.read_bytes() if base.exists() else b''
-        owners[i] = trees(last) if last.exists() else {}
+    stores = []
+    for name in STORES:
+        base = folder / f'{name}.base'
+        stores.append(Store(base.read_bytes() if base.exists() else b'', final / f'{name}.sqlite'))
     with open(folder / 'frames.bin', 'rb') as f:
         while block := f.read(BLOCK.size):
             at, store, lost, count = BLOCK.unpack(block)
@@ -94,24 +138,18 @@ def changes(folder, final):
                 pages += 1
                 if raw[x + 4:x + 8] == b'\0\0\0\0':
                     continue
-                yield at, STORES[store], differ(new, known[store], bases[store], owners[store]), pages, lost
+                yield at, STORES[store], stores[store].commit(new), pages, lost
                 new, pages, lost = {}, 0, 0
 
 
-def differ(new, known, base, owner):
-    added, gone = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
-    for number, page in new.items():
-        old = known.get(number) or base[(number - 1) * PAGE:number * PAGE]
-        known[number] = page
-        name = owner.get(number, '?')
-        if page == old or name is None:
-            continue
-        added[name].update(cells(page, number))
-        if len(old) == PAGE:
-            gone[name].update(cells(old, number))
-    rows = collections.Counter()
-    for name in {*added, *gone}:
-        n = max((added[name] - gone[name]).total(), (gone[name] - added[name]).total())
-        if n:
-            rows[name] = n
-    return rows
+def identity(cell, keys):
+    """What names a row: its rowid, or in a table without one the `keys` first values, its primary key."""
+    size, i = varint(cell, 0)
+    if not keys:
+        return varint(cell, i)[0]
+    head, at = varint(cell, i)
+    end = body = i + head
+    for _ in range(keys):
+        kind, at = varint(cell, at)
+        end += (kind - 12) // 2 if kind >= 12 else (0, 1, 2, 3, 4, 6, 8, 8, 0, 0, 0, 0)[kind]
+    return cell[i:at] + cell[body:end] if end <= len(cell) else cell

@@ -110,11 +110,12 @@ class Check:
         end = min(start + most, self.began + LIMIT + 60)
         if do:
             do()
-        told, n, finished = {}, 0, False
+        told, n, rounds, finished = {}, 0, 0, False
         while now() < end:
             if do:                              # nobody works during a rest
                 self.look(self.p.trees[0], 'src/only.mjs')
-                if n % 4 == 3:
+                rounds += 1
+                if rounds % 4 == 0:             # the other two sessions work less
                     for t in self.p.trees[1:]:
                         self.look(t, 'src/m01.mjs')
                 for _ in range(4):              # one tool call in two seconds
@@ -163,7 +164,8 @@ class Check:
         was = self.linted()
         def judged():
             fresh = self.linted()
-            return bool(was) and sum(k in fresh and fresh[k] != v for k, v in was.items() if k.startswith(self.mine)) >= sum(k.startswith(self.mine) for k in was)
+            mine = [k for k in was if k.startswith(self.mine)]
+            return bool(mine) and all(k in fresh and fresh[k] != was[k] for k in mine)
         self.mine = (self.sql('store', 'select id from worktrees where root=?', str(one)) or [('?',)])[0][0]
         # The agent goes on writing files that no check reads: that is when a linter's backlog gets cut into pieces.
         # It goes on until the linter is done: a backlog that starts again at each save never is. `saves` counts them.

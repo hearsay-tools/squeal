@@ -4,12 +4,15 @@ Compares the candidate with stable, step by step, and prints the beta before it 
 run.py writes, with the label `candidate`, `previous` or `stable`; there may be several of each.
 Exit 0 green, 1 red, 2 no verdict: a run is missing, damaged or measured nothing. A fault that the good runs show stays red.
 With --expect, 0 when exactly these steps are red: the proof that the check works."""
-import argparse, collections, json, statistics, sys
+import argparse, collections, json, re, sys
 from pathlib import Path
 
 RATIO = 3             # Counts repeat within a few percent between runs. The faults people met were 5 to 100 times stable.
-ROWS_FLOOR = 2000     # Fewer rows in a step are one small transaction: a few milliseconds, whatever stable needs.
-STARTS_FLOOR = 60     # The betas start 60 in a minute of rest (stable 21), and those took 0.1 processor seconds.
+# Rows have no floor: in five runs stable's differed by less than 1.7 times in every step.
+# Every version looks at its worktrees now and then, and a step can have such looks in it or not. In six runs of beta.256
+# the same step had 23 or 59 child processes, 17 or 37, 24 or 44; of one command that stable has too up to 4 more.
+# It starts up to 16 more `sh`, which the betas call for the other machine.
+LOOKS, LOOK = 36, collections.defaultdict(lambda: 4, sh=16)
 CPU_RUNS = 3          # Processor time varies with the runner's machine. It is judged only when this many runs of each agree.
 CPU_FLOOR = 5         # seconds in a step
 LINTER = 'node oxlint' # Its starts depend on the files to lint, not on how often the agent saves meanwhile.
@@ -17,11 +20,6 @@ LABELS = ('stable', 'previous', 'candidate')
 STEPS = ('start', 'rest', 'edit', 'break', 'repair', 'lint', 'commit', 'import', 'rest after')     # as run.py takes them
 STORED = ('start', 'edit', 'break', 'repair', 'lint', 'import')                                 # no version can do these without a write
 FIELDS = ('seconds', 'settled', 'told', 'missing', 'wrong', 'daemon_wrote', 'steal', 'rows', 'log_bytes', 'unseen', 'cpu', 'starts', 'children', 'longest_lock')
-
-
-def middle(results, name, read):
-    values = [read(s) for r in results for s in r['steps'] if s['name'] == name and not s.get('skipped')]
-    return statistics.median_low(values) if values else 0
 
 
 def commands(step):
@@ -64,10 +62,11 @@ def sound(results, runs):
     """The results that can be judged, and what is wrong with the others or missing."""
     good, why = {x: [] for x in LABELS}, []
     for label in LABELS:
-        if len(results[label]) != runs:
-            why.append(f'{label}: {len(results[label])} results, not {runs}')
+        had = sorted(r.get('run') for r in results[label])
+        if had != list(range(1, runs + 1)):
+            why.append(f'{label}: results of the runs {had}, not of 1 to {runs}')
         for r in results[label]:
-            bad = damage(r)
+            bad = damage(r) or [f"{s['name']}: stable did not come to rest" for s in r['steps'] if label == 'stable' and not s['settled']]
             why += [f'{label}: {x}' for x in bad]
             if not bad:
                 good[label].append(r)
@@ -75,32 +74,37 @@ def sound(results, runs):
 
 
 def faults(results):
-    """step -> reasons."""
+    """step -> reasons. Each run of the candidate is judged against stable's run of the same number: one that is over is enough."""
     red = collections.defaultdict(list)
-    stable, mine = results['stable'], results['candidate']
-    for name in dict.fromkeys(s['name'] for r in mine for s in r['steps']):
-        steps = [s for r in mine for s in r['steps'] if s['name'] == name]
-        # The agent saves files until the linter is done, so a slow machine gets more of them than stable's.
-        saves = [middle(x, name, lambda s: s.get('saves', 0)) for x in (stable, mine)]
-        more = max(1, saves[1] / saves[0]) if all(saves) else 1
-        def over(what, floor, read, more=more):
-            a, b = middle(stable, name, read), middle(mine, name, read)
-            if b > floor and b > RATIO * a * more:
-                red[name].append(f'{b} {what}, stable {a}' + (f' with {saves[0]} instead of {saves[1]} saved files' if more > 1 else ''))
-        over('rows', ROWS_FLOOR, lambda s: s['rows'])
-        over('child processes', STARTS_FLOOR, lambda s: s['children'])
-        for command in sorted({c for s in steps for c in commands(s)}):
-            if middle(stable, name, lambda s: commands(s)[command]):   # one that stable never starts counts in the sum only
-                over(f'starts of `{command}`', STARTS_FLOOR, lambda s: commands(s)[command], 1 if command == LINTER else more)
-        for s in steps:
-            red[name] += [f'never told: {x}' for x in s['missing']] + [f'wrongly told: {x}' for x in s['wrong'][:3]]
-        rests = [[s['settled'] for r in x for s in r['steps'] if s['name'] == name] for x in (stable, mine)]
-        if all(rests[0]) and not any(rests[1]):
-            red[name].append(f"not done after {steps[0]['seconds']:.0f} s, stable after {middle(stable, name, lambda s: s['seconds']):.0f} s")
-        used = [[processor(s) for r in x for s in r['steps'] if s['name'] == name] for x in (stable, mine)]
+    stable = {r['run']: r for r in results['stable']}
+    for r in results['candidate']:
+        if r['run'] in stable:
+            for old, new in zip(stable[r['run']]['steps'], r['steps']):
+                red[new['name']] += compare(old, new)
+    for name in STEPS:
+        used = [[processor(s) for r in results[x] for s in r['steps'] if s['name'] == name] for x in ('stable', 'candidate')]
         if min(map(len, used)) >= CPU_RUNS and min(used[1]) > max(CPU_FLOOR, RATIO * max(used[0])):
             red[name].append(f'{min(used[1]):.1f} to {max(used[1]):.1f} processor seconds, stable at most {max(used[0]):.1f}')
     return {k: list(dict.fromkeys(v)) for k, v in red.items() if v}
+
+
+def compare(old, new):
+    """Why one step of the candidate is over stable's same step."""
+    out, saves = [], (old.get('saves', 0), new.get('saves', 0))
+    # The agent saves files until the linter is done, so a slow machine gets more of them than stable's.
+    more = max(1, saves[1] / saves[0]) if all(saves) else 1
+    def over(what, noise, a, b, more=more):
+        if b - noise > RATIO * a * more:
+            out.append(f'{b} {what}, stable {a}' + (f' with {saves[0]} instead of {saves[1]} saved files' if more > 1 else ''))
+    over('rows', 0, old['rows'], new['rows'])
+    over('child processes', LOOKS, old['children'], new['children'])
+    for command, n in sorted(commands(new).items()):
+        if was := commands(old)[command]:       # one that stable never starts counts in the sum only
+            over(f'starts of `{command}`', LOOK[command], was, n, 1 if command == LINTER else more)
+    out += [f'never told: {x}' for x in new['missing']] + [f'wrongly told: {x}' for x in new['wrong'][:3]]
+    if old['settled'] and not new['settled']:
+        out.append(f"not done after {new['seconds']:.0f} s, stable after {old['seconds']:.0f} s")
+    return out
 
 
 def table(results):
@@ -125,9 +129,9 @@ def table(results):
 
 
 def verdict(results, runs=1):
-    """Red needs one good run of the candidate and of stable, green needs all runs of all versions."""
+    """Red needs one good pair of the candidate and stable, green needs all runs of all versions."""
     good, why = sound(results, runs)
-    red = faults(good) if good['stable'] and good['candidate'] else {}
+    red = faults(good)
     if red:
         return 'RED', [f'{k}: {x}' for k, v in red.items() for x in v] + [f'INCOMPLETE {x}' for x in why], red
     return ('NO VERDICT' if why else 'GREEN'), why, {}
@@ -137,7 +141,8 @@ def load(folder):
     results = {x: [] for x in LABELS}
     for f in sorted(Path(folder).rglob('*.json')):
         r = json.loads(f.read_text())
-        results[r['label']].append(r)
+        number = re.search(r'-(\d+)$', f.parent.name)      # result-<version>-<run>
+        results[r['label']].append(dict(r, run=int(number[1]) if number else 1))
     return results
 
 

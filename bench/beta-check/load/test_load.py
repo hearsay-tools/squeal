@@ -5,8 +5,13 @@ from unittest import mock
 import dispatch, judge, processes, recorder, rows
 
 
+FILL = ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000) INSERT INTO a SELECT i,'x'||i FROM n",
+        'INSERT INTO b SELECT x, id FROM a')
+
+
 class Rows(unittest.TestCase):
-    def test_counts_what_sqlite_counts(self):
+    def counted(self, statements):
+        """(what SQLite says each statement changed, the counters of the last transactions)"""
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'state'
             folder.mkdir()
@@ -15,21 +20,34 @@ class Rows(unittest.TestCase):
                              'CREATE TABLE a(id INTEGER PRIMARY KEY, x TEXT); CREATE INDEX ax ON a(x);'
                              'CREATE TABLE b(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID')
             log = recorder.Log(folder, Path(tmp), 0, 'store')
-            want = []
+            said = []
             with open(Path(tmp) / 'frames.bin', 'wb') as to:
                 log.follow(to)
-                for sql in ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000) INSERT INTO a SELECT i,'x'||i FROM n",
-                            "INSERT INTO b SELECT x, id FROM a", "UPDATE b SET v=NULL WHERE k<'x2'", "UPDATE a SET x='y'||id WHERE id%7=0",
-                            "DELETE FROM a WHERE id%50=0", "UPDATE b SET v='same'", "UPDATE b SET v='same'", "INSERT INTO b VALUES('long', hex(zeroblob(9000)))"):
+                for sql in statements:
                     before = db.total_changes
-                    db.execute(sql)
-                    want.append(db.total_changes - before)
+                    db.executescript(sql)
+                    said.append(db.total_changes - before)
                     log.follow(to)
             db.close()
-            got = [x for x in rows.changes(Path(tmp), folder)]
-            del want[6]                         # SQLite commits nothing when it writes the same bytes again
-            self.assertEqual([x[2].total() for x in got][-len(want):], want)
-            self.assertEqual(sum(x[4] for x in got), 0)
+            got = list(rows.changes(Path(tmp), folder))
+        self.assertEqual(sum(x[4] for x in got), 0)
+        return said, [x[2] for x in got]
+
+    def test_counts_what_sqlite_counts(self):
+        said, got = self.counted([
+            *FILL, "UPDATE b SET v=NULL WHERE k<'x2'", "UPDATE a SET x='y'||id WHERE id%7=0", 'DELETE FROM a WHERE id%50=0',
+            "UPDATE b SET v='same'", "UPDATE b SET v='same'", "INSERT INTO b VALUES('long', hex(zeroblob(9000)))"])
+        del said[6]                             # SQLite commits nothing when it writes the same bytes again
+        self.assertEqual([x.total() for x in got][-len(said):], said)
+
+    def test_other_rows_in_one_transaction_are_not_the_same_rows(self):
+        def both(*statements):
+            return 'BEGIN;' + ';'.join(statements) + ';COMMIT'
+        said, got = self.counted([
+            *FILL, both('DELETE FROM a WHERE id>500', 'INSERT INTO a SELECT CAST(v AS INT)+5000,k FROM b WHERE CAST(v AS INT)>500'),
+            both("DELETE FROM b WHERE k LIKE 'x1%'", "INSERT INTO b SELECT 'z'||id, id FROM a WHERE id<=500", "UPDATE b SET v='n' WHERE k LIKE 'x2%'")])
+        self.assertEqual(said[2], 5000)         # 2,500 go and 2,500 others come
+        self.assertEqual([got[-2]['a'], got[-1]['b']], said[2:])
 
 
 class Processes(unittest.TestCase):
@@ -46,6 +64,10 @@ class Processes(unittest.TestCase):
             cpu, starts = processes.between(*processes.read(path, '/p/'), (0, {}), (11, {20: 10 ** 9}))
         self.assertEqual(cpu, {'child': 2.0, 'remote': 5.0, 'daemon': 1.0})
         self.assertEqual(starts['child'], {'node oxlint': 1, 'ssh': 1})
+
+
+def thrice(run):
+    return [dict(copy.deepcopy(run), run=i) for i in (1, 2, 3)]
 
 
 class Verdict(unittest.TestCase):
@@ -116,28 +138,55 @@ class Verdict(unittest.TestCase):
         self.assertEqual(judge.verdict(dict(stable=both, previous=both, candidate=both))[0], 'NO VERDICT')
 
     def test_green_needs_every_run_and_red_stays_red(self):
-        green = {x: copy.deepcopy(self.results['stable']) * 3 for x in judge.LABELS}
+        green = {x: thrice(self.results['stable'][0]) for x in judge.LABELS}
         self.assertEqual(judge.verdict(green, 3)[0], 'GREEN')
         for label in judge.LABELS:
-            self.assertEqual(judge.verdict(dict(green, **{label: green[label][:2]}), 3)[0], 'NO VERDICT')
-        red = dict(green, candidate=self.results['candidate'] * 2, previous=[])
+            for lost in (green[label][:2], green[label][1:], green[label][:2] + green[label][:1]):
+                self.assertEqual(judge.verdict(dict(green, **{label: lost}), 3)[0], 'NO VERDICT')
+        red = dict(green, candidate=thrice(self.results['candidate'][0])[:2], previous=[])
         word, why, _ = judge.verdict(red, 3)
         self.assertEqual(word, 'RED')
-        self.assertIn('INCOMPLETE previous: 0 results, not 3', why)
+        self.assertIn('INCOMPLETE previous: results of the runs [], not of 1 to 3', why)
+        crashed = dict(green, previous=[dict(r, error='x') for r in green['previous']])
+        self.assertEqual(judge.verdict(crashed, 3)[0], 'NO VERDICT')
+
+    def three(self, name, field, stable, candidate):
+        """The verdict on three pairs that differ only in one count of one step."""
+        arms = dict(stable=thrice(self.results['stable'][0]), previous=thrice(self.results['stable'][0]), candidate=thrice(self.results['stable'][0]))
+        for label, values in (('stable', stable), ('candidate', candidate)):
+            for r, v in zip(arms[label], values):
+                next(s for s in r['steps'] if s['name'] == name)[field] = v
+        word, why, red = judge.verdict(arms, 3)
+        return word, list(red)
+
+    def test_each_run_is_judged_against_the_one_of_its_number(self):
+        self.assertEqual(self.three('edit', 'rows', [858, 2000, 2100], [4000] * 3), ('RED', ['edit']))
+        self.assertEqual(self.three('repair', 'rows', [119] * 3, [357] * 3), ('GREEN', []))
+        self.assertEqual(self.three('repair', 'rows', [119] * 3, [358] * 3), ('RED', ['repair']))
+        self.assertEqual(self.three('repair', 'rows', [119] * 3, [119, 600, 119]), ('RED', ['repair']))
+
+    def test_a_periodic_look_in_a_step_is_not_a_fault(self):
+        self.assertEqual(self.three('repair', 'children', [6] * 3, [18 + judge.LOOKS] * 3), ('GREEN', []))
+        self.assertEqual(self.three('repair', 'children', [6] * 3, [19 + judge.LOOKS] * 3), ('RED', ['repair']))
+
+    def test_a_version_that_does_not_come_to_rest(self):
+        self.assertEqual(self.three('commit', 'settled', [True] * 3, [True, False, True]), ('RED', ['commit']))
+        self.assertEqual(self.three('commit', 'settled', [False] * 3, [False] * 3), ('NO VERDICT', []))
 
     def test_the_exit_codes(self):
         def code(results, *more):
             with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
                 for label, runs in results.items():
                     for i, r in enumerate(runs):
-                        (Path(tmp) / f'{label}-{i}.json').write_text(r if isinstance(r, str) else json.dumps(dict(r, label=label)))
+                        Path(tmp, f'result-{label}-{i + 1}').mkdir()
+                        Path(tmp, f'result-{label}-{i + 1}', 'r.json').write_text(r if isinstance(r, str) else json.dumps(dict(r, label=label)))
                 return judge.main([tmp, *more])
         same = dict(self.results, candidate=self.results['stable'])
         self.assertEqual(code(same), 0)
         self.assertEqual(code(self.results), 1)
-        self.assertEqual(code(self.results, '--expect', 'edit,break,repair,lint,commit,import'), 0)
+        self.assertEqual(code(self.results, '--expect', 'start,edit,break,repair,lint,commit,import'), 0)
         self.assertEqual(code(self.results, '--expect', 'edit'), 1)
-        self.assertEqual(code(dict(self.results, previous=[]), '--expect', 'edit,break,repair,lint,commit,import'), 2)
+        self.assertEqual(code(dict(self.results, previous=[]), '--expect', 'start,edit,break,repair,lint,commit,import'), 2)
         self.assertEqual([code(x) for x in (dict(same, previous=[]), dict(same, candidate=['{']), dict(same, candidate=['[]']), {})], [2] * 4)
 
     def test_a_failed_workflow_gives_no_green(self):
@@ -161,7 +210,7 @@ class Verdict(unittest.TestCase):
         for s in slow['steps']:
             s['cpu']['daemon'] = 1000
         one = dict(self.results, candidate=[slow])
-        three = dict(stable=self.results['stable'] * 3, previous=self.results['previous'] * 3, candidate=[slow] * 3)
+        three = {k: thrice(v) for k, v in dict(stable=self.results['stable'][0], previous=self.results['previous'][0], candidate=slow).items()}
         self.assertEqual(judge.verdict(one)[0], 'GREEN')
         self.assertEqual(judge.verdict(three, 3)[0], 'RED')
 

@@ -160,7 +160,7 @@ jobs:
         with:
           name: evidence-${{ matrix.label }}-${{ matrix.run }}
           path: |
-            ${{ runner.temp }}/w/out/*.txt
+            ${{ runner.temp }}/w/out/bpftrace.txt
             ${{ runner.temp }}/w/out/logs
           if-no-files-found: ignore
           retention-days: 7
