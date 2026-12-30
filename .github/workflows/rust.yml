@@ -17,6 +17,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: cargo fmt --check && cargo check --locked
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -31,7 +43,25 @@ jobs:
           ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
           path: stable
           persist-credentials: false
+      - name: Red on base
+        shell: bash
+        working-directory: rust
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/pytest1178"
+          export TMPDIR="$(cd "$RUNNER_TEMP/pytest1178" && pwd -P)"
+          uv python install 3.13
+          export UV_PYTHON_INSTALL_DIR="$(uv python dir)" UV_CACHE_DIR="$(uv cache dir)" RUSTUP_HOME="$(rustup show home)" CARGO_HOME="$HOME/.cargo" HOME="$TMPDIR"
+          set +e
+          cargo test --locked -p squeal-engine --lib computed_pytest_plugins; echo "LIST=$?"
+          cargo test --locked -p squeal-engine --test assembly pytest_plugins:: -- --ignored --test-threads=1; echo "LIVE=$?"
+      - uses: pnpm/action-setup@v6.1.0
+        if: runner.os == 'macOS'
+      - name: Optional watcher
+        if: runner.os == 'macOS'
+        working-directory: stable
+        run: pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts
       - name: Stable listing key and message
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           mkdir -m700 "$RUNNER_TEMP/p1178"
