@@ -1795,6 +1795,20 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
+// A 0.1 daemon or store process whose clone was deleted ends by itself within
+// seconds. It has nothing left to write (032-1224): its lock is an unlinked
+// file, and no store is at that path. macOS does not mark an unlinked file.
+function bereft(pid) {
+  if (!linux) return false;
+  try {
+    return fs.readdirSync(`/proc/${pid}/fd`).some(fd=>{
+      let path;
+      try { path = fs.readlinkSync(`/proc/${pid}/fd/${fd}`); } catch { return false; }
+      const dir = path.match(/^(\/.*\/squeal)\/locks\/(?:[0-9a-f]{16}|store-code)\.sqlite \(deleted\)$/)?.[1];
+      return dir && !stat(join(dir,'store.sqlite'));
+    });
+  } catch { return false; } // Not proven: it counts like any other process.
+}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code. A daemon holds
 // its container's runner host by a `docker exec` child that names the
@@ -1842,7 +1856,7 @@ function loaded(census=[]) {
         else if (entry && foreign(pid,entry)) continue;
       }
     } catch {}
-    if (!entry || settled.has(entry)) continue;
+    if (!entry || settled.has(entry) || (box===undefined && bereft(pid))) continue;
     let where = box === undefined ? '' : ' '+inContainer(box);
     if (linux && !where) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
     const name = entry.split('/').at(-1);
