@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
             p=hook(w); print('hook',w.name,p.returncode,p.stdout[:110],p.stderr[:120]); assert not p.returncode
         time.sleep(2)
         for w in roots:
-            daemon=json.loads(run(bin,'status','--json',cwd=w).stdout)['daemon']; print('daemon',w.name,daemon); assert daemon.get('pid')
+            daemon=json.loads(run(bin,'status','--json',cwd=w).stdout)['daemon']; print('daemon',w.name,daemon); assert daemon['state']=='alive'
     def busy(cmd):
         results=[]
         done=threading.Event()
