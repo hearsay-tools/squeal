@@ -57,6 +57,12 @@ impl WorktreeEngine {
     /// Close only settled hosts. False means busy or not ready. Idempotent.
     /// Keep stepping on absolute wakes, including while a write is pending.
     pub fn quiet(&mut self) -> io::Result<bool> {
+        crate::trace1219!(
+            "TRACE1219 {} quiet() state={:?} hosts={}",
+            self.worktree,
+            self.state,
+            self.hosts.len()
+        );
         let c = self.control();
         if !c.ready || c.running {
             return Ok(false);

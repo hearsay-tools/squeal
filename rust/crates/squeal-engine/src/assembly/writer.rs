@@ -160,7 +160,8 @@ impl WorktreeEngine {
             }
         };
         crate::trace1219!(
-            "TRACE1219 look state={:?} number={:?} changes={} touched={} hosts={}/{} cache={} files={}",
+            "TRACE1219 {} look state={:?} number={:?} changes={} touched={} hosts={}/{} cache={} files={}",
+            self.worktree,
             self.state,
             stage.number(),
             stage.changes().len(),
@@ -268,6 +269,16 @@ impl WorktreeEngine {
     fn subset(&self, missing: &mut Vec<String>) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
+        crate::trace1219!(
+            "TRACE1219 {} subset state={:?} first={} index={} impact={} number={:?} hosts={}",
+            self.worktree,
+            self.state,
+            batch.first,
+            self.inventory.index.is_some(),
+            batch.impact.is_some(),
+            stage.number(),
+            self.hosts.len()
+        );
         let index = self.inventory.index.as_ref()?;
         let impact = batch.impact.as_ref()?;
         if batch.first {
@@ -477,7 +488,8 @@ impl WorktreeEngine {
         }
         if pass.changed() || full {
             crate::trace1219!(
-                "TRACE1219 stage state={:?} full={full} hinted={hinted} moved={moved} head={} force={} withdraw_next={}",
+                "TRACE1219 {} stage state={:?} full={full} hinted={hinted} moved={moved} head={} force={} withdraw_next={}",
+                self.worktree,
                 self.state,
                 self.ledger.head() != Some(pass.pass.revision().head()),
                 pass.force_withdrawal,
