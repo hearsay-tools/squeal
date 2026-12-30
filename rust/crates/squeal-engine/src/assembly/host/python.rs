@@ -158,7 +158,9 @@ pub(super) fn serve(
                 }
                 // Beside a listing and other runs, in the environment it was sent for.
                 Request::Run(job, tx) => {
-                    let env = selected.as_ref().unwrap().env.clone();
+                    let current = selected.as_ref().unwrap();
+                    let env = current.env.clone();
+                    let computed_plugins = current.graph.computed_plugins;
                     runs.spawn(move || {
                         let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
                         let mut pool = job.pool();
@@ -168,6 +170,7 @@ pub(super) fn serve(
                         let mark = Mark::of_run(tree.root(), "pytest", &job.run_id);
                         let output = logs::directory(&job, &p.name);
                         let options = RunOptions {
+                            computed_plugins,
                             output: output.as_deref(),
                             child_env: [(VARIABLE.into(), mark.value().into())].into(),
                             pool,

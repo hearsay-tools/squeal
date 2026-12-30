@@ -38,6 +38,8 @@ use std::{
 pub struct RunOptions<'a> {
     /// A caller-owned private directory for stdout/stderr. All other files are scratch.
     pub output: Option<&'a Path>,
+    /// Only a computed pytest_plugins needs runtime resolution of plugin candidates.
+    pub computed_plugins: bool,
     pub batch_size: usize,
     pub alone: HashSet<String>,
     pub pool: ProcessPoolOptions<'a, Batch>,
@@ -50,6 +52,7 @@ impl Default for RunOptions<'_> {
     fn default() -> Self {
         Self {
             output: None,
+            computed_plugins: false,
             batch_size: 5,
             alone: Default::default(),
             pool: Default::default(),
@@ -128,8 +131,12 @@ pub fn run_pytest(
     }
     let scratch = Scratch::new(tree)?;
     let dir = &scratch.0;
-    let runtime = scratch.materialize()?;
-    bytecode::prepare(env, dir)?;
+    let runtime = scratch.materialize(opts.computed_plugins)?;
+    // Installed plugin source can change without a new environment. The
+    // shared cache could then serve yesterday's same-size, same-mtime code.
+    if !opts.computed_plugins {
+        bytecode::prepare(env, dir)?;
+    }
     let command = command::Command {
         env,
         opts,
