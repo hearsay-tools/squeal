@@ -3,7 +3,7 @@
 use super::*;
 use output::first_line;
 use spawn::Process;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 pub(super) struct Run {
     pub process: Process,
@@ -12,6 +12,8 @@ pub(super) struct Run {
     /// JS Map iteration order, used by persisted config reads and the first unknown.
     pub held_order: Vec<String>,
     pub unknown: Option<String>,
+    /// What its JS side looked up without a read.
+    pub asked: HashSet<String>,
 }
 impl Run {
     pub fn results(&self, files: &[LintFile]) -> BTreeMap<String, LintFileResult> {
@@ -150,6 +152,7 @@ impl OxlintProvider {
                 held: BTreeMap::new(),
                 held_order: vec![],
                 unknown: Some(reason),
+                asked: HashSet::new(),
             });
         }
         let mut args = vec![install.bin.clone().into_os_string()];
@@ -174,14 +177,14 @@ impl OxlintProvider {
             .unwrap_or_default();
         let root = &self.options.root;
         let real = root.canonicalize().unwrap_or_else(|_| root.clone());
-        self.asked.clear();
+        let mut asked = HashSet::new();
         for path in process.asked.iter().flat_map(strings) {
             // An edit is told of the file itself, not of a link to it.
             let target = Path::new(path).canonicalize().ok();
             let target = target.as_ref().and_then(|p| p.to_str());
             let both = std::iter::once(path).chain(target);
             let names = both.filter_map(|p| named([root, &real], &install.package_dir, p));
-            self.asked.extend(names);
+            asked.extend(names);
         }
         configs.verify(&self.options.root, self.format, &names)?;
         let after = configs.stamps(&self.options.root);
@@ -215,6 +218,7 @@ impl OxlintProvider {
             held,
             held_order,
             unknown,
+            asked,
         })
     }
     pub(super) fn debug_files(

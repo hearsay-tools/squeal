@@ -105,6 +105,8 @@ impl LintProvider for OxlintProvider {
             &paths,
         )?;
         let mut results = run.results(files);
+        // Of this run alone: `debug_files` below runs no rule.
+        self.asked = run.asked;
         if run.unknown.is_none()
             && let Some(count) = run
                 .report
