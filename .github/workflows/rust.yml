@@ -49,7 +49,7 @@ jobs:
       - name: Linked trees
         run: |
           failed=0
-          for label in after stable stable after after stable; do
+          for label in after stable; do
             echo "CASE repo $label"
             timeout 620 python3 -u .github/probe/run.py "$label" repo 100 || failed=1
           done

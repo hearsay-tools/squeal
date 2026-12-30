@@ -76,6 +76,8 @@ def profile():
         if not line.startswith('cpu '):continue
         _,name,part,ns=line.split(); name=trees.get(name[7:13],name) if name.startswith('engine-') else name
         counters[part]+=1; spends[part]+=int(ns); per[name][part]+=int(ns)
+    print("passes",collections.Counter((trees.get(line.split()[1][:6]),line.split()[2]) for line in trace.read_text().splitlines() if line.startswith("observe ")).most_common(24))
+    print("diagnostic",collections.Counter(line for line in trace.read_text().splitlines() if line.startswith(("diag ", "FULL "))).most_common(22))
     print('table changes',tables.most_common(24)); print('row jobs',rows.most_common(18))
     print('phase ms',round(sum(spends.values())/1e6),[(p,round(v/1e6),counters[p]) for p,v in spends.most_common(32)])
     for k,v in sorted(per.items()):
