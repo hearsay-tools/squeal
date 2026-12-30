@@ -1,7 +1,7 @@
-"""stuck.py <package> <work> <onStart>: a queue left by a restart, a save of another file, then the other worktree's result."""
+"""stuck.py <package> <work> <runner> <slow|plain>: a queue left by a restart, a save of another file, then the other worktree's result."""
 import contextlib, json, os, shutil, sqlite3, subprocess as sp, sys, time, uuid
 from pathlib import Path
-pkg, base, mode, runner = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3], sys.argv[4]
+pkg, base, mode, runner = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), 'lookup-then-run-missing', sys.argv[3]
 base.mkdir(parents=True); home = base/'home'; run = base/'run'; tmp = base/'tmp'
 for d in (home, tmp): d.mkdir()
 run.mkdir(mode=0o700)
@@ -31,11 +31,11 @@ if runner == 'vitest':
     for f in one.glob('*.test.mjs'): f.write_text(f.read_text().replace("import test from 'node:test'","import {test} from 'vitest'").replace("async()=>{ append","{timeout:200000},async()=>{ append"))
 sh(one,'git','init','-q','-b','main'); sh(one,'git','add','.'); sh(one,'git','commit','-qm','first')
 if mode == 'lookup-only': pass
-sh(one,'git','worktree','add','-q','-b','two',two)
-for t in (one,two):
+slow = sys.argv[4] == 'slow'
+def prepare(t):
     (t/'node_modules').mkdir()
     if runner == 'vitest': (t/'node_modules/vitest').symlink_to(Path(os.environ['VITEST']).resolve())
-time.sleep(2.5)
+prepare(one); time.sleep(2.5)
 def sql(q,*a):
     try:
         with contextlib.closing(sqlite3.connect(f'file:{one}/.git/squeal/store.sqlite?mode=ro',uri=True,timeout=5)) as db: return db.execute(q,a).fetchall()
@@ -57,11 +57,12 @@ starts = lambda: (base/'starts').read_text().splitlines() if (base/'starts').exi
 def x2(): return next((r for r in sql("select k.pending,k.key,k.revision from test_file_keys k join worktrees w on w.id=k.worktree_id where w.root=? and k.path='x.test.mjs'",str(two))),None)
 def states2(): return sql("select s.validity,s.outcome from known_states s join checks c on c.id=s.check_id join worktrees w on w.id=s.worktree_id where w.root=? and c.test_path='x.test.mjs' and c.kind='test'",str(two))
 print(sq(one,'--version')[1])
-print(sq(one,'start'))
-if mode == 'lookup-only':
-    until('listed 1', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=5)
-    (one/'dep.mjs').write_text('export const dep = 2;\n')
-until('x runs in w1', lambda: any(s.startswith('w1') for s in starts()))
+(base/'go').write_text(''); print(sq(one,'start')[0])
+known1=lambda: sql("select s.validity,s.outcome from known_states s join checks c on c.id=s.check_id join worktrees w on w.id=s.worktree_id where w.root=? and c.test_path='x.test.mjs' and c.kind='test'",str(one))
+until('x known once in w1', lambda: known1()==[('current','pass')]); time.sleep(3)
+(base/'go').unlink(); (one/'dep.mjs').write_text('export const dep = 2;\n'); sh(one,'git','commit','-qam','second')
+until('x runs again in w1', lambda: 'w1 dep 2' in starts()); time.sleep(1)
+sh(one,'git','worktree','add','-q','-b','two',two); prepare(two); time.sleep(2.5); rows('x has run before; w1 runs it at its new key')
 print(sq(two,'start'))
 until('listed 2', lambda: len(sql('select 1 from test_file_keys where key is not null'))>=10)
 if mode == 'lookup-only':
@@ -70,13 +71,19 @@ if mode == 'lookup-only':
 time.sleep(3); rows('both worktrees want x')
 print(sq(two,'stop')); time.sleep(1); rows('w2 stopped')
 print(sq(two,'start')); time.sleep(4); rows('w2 started again')
+if slow:
+    (two/'a_slow.test.mjs').write_text((two/'x.test.mjs').read_text().replace("'../go'","'../go2'").replace("+' dep '","+' slow '").replace("x works","slow works"))
+    until('the slow test runs', lambda: any('slow' in s for s in starts())); time.sleep(2)
+    (base/'go').write_text(''); until('w1 has x', lambda: known1()==[('current','pass')]); time.sleep(2); rows('w1 has x, w2 still runs its slow test')
 (two/'src.mjs').write_text((two/'src.mjs').read_text()+'// saved\n')
-time.sleep(4); rows('w2 saved src.mjs'); q=x2(); last=sql('select max(r.number) from revisions r join worktrees w on w.id=r.worktree_id where w.root=?',str(two))[0][0]; print('PRECONDITION x left queued at an older revision:', q, 'last', last, bool(q and q[0]=='queued' and q[2]<(last or 0))); print('STARTS', starts())
+time.sleep(4); rows('w2 saved src.mjs'); q=x2() or ('?','',0); last=sql('select max(r.number) from revisions r join worktrees w on w.id=r.worktree_id where w.root=?',str(two))[0][0]; print('PRECONDITION x left queued at an older revision:', q, 'last', last, bool(q and q[0]=='queued' and q[2]<(last or 0))); print('STARTS', starts())
 (base/'go').write_text('')
 until('x known in w2', lambda: states2()==[('current','pass')])
 rows('w2 has the result'); time.sleep(12); r = rows('12 s later'); print('STARTS', starts())
 stuck = (x2() or ('?',))[0]
 print('PENDING of x in w2:', stuck)
+if slow:
+    (base/'go2').write_text(''); time.sleep(10); r = rows('the slow test has ended'); stuck = x2()[0]; print('PENDING of x in w2 now:', stuck)
 for c in (['status'],['status','--wait','20000'],['status','--wait','20000','x.test.mjs'],['status','--full'],['ps'],['why','x.test.mjs']):
     t=time.monotonic()
     try: rc,out = sq(two,*c)
@@ -92,4 +99,4 @@ rows('after the commands')
 (two/'src.mjs').write_text((two/'src.mjs').read_text()+'// saved again\n'); time.sleep(6); rows('after one more save')
 print('STARTS', starts())
 for t in (one,two): sq(t,'stop')
-print('RESULT', 'STUCK' if stuck else 'settled')
+print('RESULT', 'STUCK' if stuck else 'settled', '| after one more save:', (x2() or ('?',))[0])
