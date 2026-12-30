@@ -261,15 +261,15 @@ try:
             leg.settle(tree)
         def pause_before_commit():
             # External ptrace only: the candidate binary and sources stay exact.
-            writer = source / 'rust/crates/squeal-daemon/src/writer/transaction.rs'
-            line = next(i+1 for i,l in enumerate(writer.read_text().splitlines()) if 'let error = match result' in l)
+            writer = source / 'rust/crates/squeal-daemon/src/journal/batch.rs'
+            line = next(i+1 for i,l in enumerate(writer.read_text().splitlines()) if 'cursor: Some(cursor),' in l)
             markers = [base / n for n in ('gdb-armed', 'gdb-stopped', 'gdb-release')]
             for marker in markers: marker.unlink(missing_ok=True)
             armed, stopped, release = markers
             transcript = open(out / f'gdb-{args.variant}-{args.seed}.log', 'a')
             cmds = ['set pagination off', 'set auto-load off', 'handle SIGCHLD nostop noprint pass',
                     'handle SIGPIPE nostop noprint pass', f'tbreak {writer}:{line}',
-                    f'shell touch {armed}', 'continue', 'bt 3', 'print job.priority', 'print job.kind',
+                    f'shell touch {armed}', 'continue', 'bt 5',
                     f'shell touch {stopped}',
                     f'shell while test ! -f {release}; do sleep 0.02; done', 'detach']
             debugger = subprocess.Popen(['sudo','-n','gdb','--batch','--quiet','--nx','-p',str(owner.pid),
@@ -299,11 +299,12 @@ try:
                 put(target, '.hidden/data', str(1 + cycle % 2))
                 time.sleep(.2 + rng.random() * .2)
             owner.kill()
-            owner.wait(timeout=10)
             if args.barriers:
+                # A ptracer must resume/detach before the kernel reaps SIGKILL.
                 release.touch(); debugger.wait(timeout=15); transcript.close()
             else:
                 db.rollback(); db.close()
+            owner.wait(timeout=10)
             record(event='kill', cycle=cycle, tree=target.name, sql='after SQL before COMMIT via external debugger' if args.barriers else 'writer excluded by BEGIN IMMEDIATE')
             owner = start_owned(leg.root)
             for tree in leg.roots:
