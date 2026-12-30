@@ -1,6 +1,9 @@
 //! 032-1238: `squeal update` and install.sh write the same Pi and OpenCode
 //! folders, and install.sh takes over the ones that the update left.
-use super::{removed::has_node, *};
+use super::{
+    removed::{has_node, installed},
+    *,
+};
 use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, path::PathBuf};
 
 const VERSION: &str = "0.2.0";
@@ -144,4 +147,43 @@ fs.writeFileSync(path, JSON.stringify(state));
     ]));
     ok(&mut install(home));
     assert_eq!(HARNESSES.map(|harness| files(home, harness)), wanted);
+}
+
+/// A file of the user that stood in the folder before the update. The update
+/// keeps it in its rollback state, and the installer's own record could not.
+#[test]
+fn the_installer_leaves_a_folder_whose_original_file_the_update_keeps() {
+    if !has_node() {
+        return;
+    }
+    for harness in HARNESSES {
+        let tmp = temp();
+        let home = tmp.path();
+        installed(home);
+        let entry = folder(home, harness).join("entry.mjs");
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        fs::write(&entry, "// mine\n").unwrap();
+        update_alone(home);
+        assert_ne!(fs::read_to_string(&entry).unwrap(), "// mine\n");
+        let state = || {
+            let native = home.join("native");
+            (
+                fs::read(native.join("previous.json")).unwrap(),
+                files(home, harness),
+            )
+        };
+        let before = state();
+        let out = install(home).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{harness}: {stderr}");
+        assert!(stderr.contains("unowned directory"), "{stderr}");
+        assert!(stderr.contains("update --rollback"), "{stderr}");
+        assert!(state() == before, "{harness}: something changed");
+        ok(&mut installer(home, &["--rollback", "--yes"]));
+        assert_eq!(
+            fs::read_to_string(&entry).unwrap(),
+            "// mine\n",
+            "{harness}"
+        );
+    }
 }
