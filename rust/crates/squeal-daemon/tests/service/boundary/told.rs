@@ -319,17 +319,25 @@ fn unmarked(f: &Fixture) {
     assert!(matches!(done, writer::Completion::Committed(1)));
 }
 
-/// The row has an older revision than the read (032-1233).
+/// The row has an older revision than the read (032-1233). A Stop looks at the
+/// rows of the whole worktree, a tool hook at those of its news.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_result_is_told_whose_row_a_later_list_left() {
-    let (f, t) = start(peer_config());
-    t.edit(&f, A, "broken", "fail");
-    super::left(&f, A);
-    told(t.batch(&f), FAILED, ENTRY_A);
-    t.silent(&f);
-    t.edit(&f, A, "repaired", "pass");
-    super::left(&f, A);
-    told(t.batch(&f), FIXED, ENTRY_A);
-    t.silent(&f);
+    for at_stop in [false, true] {
+        let (f, t) = start(peer_config());
+        t.edit(&f, A, "broken", "fail");
+        super::left(&f, A);
+        if at_stop {
+            let text = stop(&f, &t).expect("a Stop with a failure");
+            assert!(text.contains(A), "{text}");
+        } else {
+            told(t.batch(&f), FAILED, ENTRY_A);
+        }
+        t.silent(&f);
+        t.edit(&f, A, "repaired", "pass");
+        super::left(&f, A);
+        told(t.batch(&f), FIXED, ENTRY_A);
+        t.silent(&f);
+    }
 }
