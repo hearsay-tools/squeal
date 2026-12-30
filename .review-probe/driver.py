@@ -8,6 +8,7 @@ parser.add_argument('--steps', type=int, default=50)
 parser.add_argument('--seed', type=int, default=1)
 parser.add_argument('--variant', default='head')
 parser.add_argument('--interruptions', action='store_true')
+parser.add_argument('--barriers', action='store_true')
 parser.add_argument('--old-bin')
 args = parser.parse_args()
 source = P(args.source).resolve()
@@ -258,34 +259,76 @@ try:
         for tree in leg.roots:
             if tree != leg.root: leg.call(tree, 'start')
             leg.settle(tree)
-        db_path = leg.root / '.git/squeal/store.sqlite'
+        def pause_before_commit():
+            # External ptrace only: the candidate binary and sources stay exact.
+            writer = source / 'rust/crates/squeal-daemon/src/writer/transaction.rs'
+            line = next(i+1 for i,l in enumerate(writer.read_text().splitlines()) if 'let error = match result' in l)
+            markers = [base / n for n in ('gdb-armed', 'gdb-stopped', 'gdb-release')]
+            for marker in markers: marker.unlink(missing_ok=True)
+            armed, stopped, release = markers
+            transcript = open(out / f'gdb-{args.variant}-{args.seed}.log', 'a')
+            cmds = ['set pagination off', 'set auto-load off', 'handle SIGCHLD nostop noprint pass',
+                    'handle SIGPIPE nostop noprint pass', f'tbreak {writer}:{line}',
+                    f'shell touch {armed}', 'continue', 'bt 3', 'print job.priority', 'print job.kind',
+                    f'shell touch {stopped}',
+                    f'shell while test ! -f {release}; do sleep 0.02; done', 'detach']
+            debugger = subprocess.Popen(['sudo','-n','gdb','--batch','--quiet','--nx','-p',str(owner.pid),
+                                        *[x for c in cmds for x in ('-ex',c)]], stdout=transcript, stderr=transcript)
+            def wait_for(marker):
+                end=time.monotonic()+30
+                while time.monotonic()<end:
+                    if marker.exists(): return
+                    assert debugger.poll() is None, ('gdb ended before barrier', debugger.returncode)
+                    time.sleep(.02)
+                raise AssertionError(('gdb barrier timeout', marker.name))
+            wait_for(armed)
+            return debugger, transcript, stopped, release, wait_for
+        db_path = leg.root / '.git/squeal/store.sqlite' 
         for cycle in range(13):
             target = rng.choice(leg.roots)
-            db = sqlite3.connect(db_path, timeout=30)
-            db.execute('BEGIN IMMEDIATE')
-            put(target, '.hidden/data', str(1 + cycle % 2))
-            time.sleep(.2 + rng.random() * .2)
+            if args.barriers:
+                debugger, transcript, stopped, release, wait_for = pause_before_commit()
+                put(target, '.hidden/data', str(1 + cycle % 2))
+                # Always force a real first edit, even when data was equal.
+                put(target, 'unrelated.mts', f'export default {cycle+100};')
+                wait_for(stopped)
+                put(target, '.hidden/data', str(2 - cycle % 2))
+            else:
+                db = sqlite3.connect(db_path, timeout=30)
+                db.execute('BEGIN IMMEDIATE')
+                put(target, '.hidden/data', str(1 + cycle % 2))
+                time.sleep(.2 + rng.random() * .2)
             owner.kill()
             owner.wait(timeout=10)
-            db.rollback()
-            db.close()
-            record(event='kill', cycle=cycle, tree=target.name, sql='writer excluded by BEGIN IMMEDIATE')
+            if args.barriers:
+                release.touch(); debugger.wait(timeout=15); transcript.close()
+            else:
+                db.rollback(); db.close()
+            record(event='kill', cycle=cycle, tree=target.name, sql='after SQL before COMMIT via external debugger' if args.barriers else 'writer excluded by BEGIN IMMEDIATE')
             owner = start_owned(leg.root)
             for tree in leg.roots:
                 leg.call(tree, 'start')
                 leg.compare(tree, leg.settle(tree), f'kill-{cycle}')
         for cycle in range(7):
             target = rng.choice(leg.roots)
-            db = sqlite3.connect(db_path, timeout=30)
-            db.execute('BEGIN IMMEDIATE')
-            put(target, '.hidden/data', str(1 + cycle % 2))
-            time.sleep(.3)
+            if args.barriers:
+                debugger, transcript, stopped, release, wait_for = pause_before_commit()
+                put(target, '.hidden/data', str(1 + cycle % 2))
+                put(target, 'unrelated.mts', f'export default {cycle+200};')
+                wait_for(stopped)
+            else:
+                db = sqlite3.connect(db_path, timeout=30)
+                db.execute('BEGIN IMMEDIATE')
+                put(target, '.hidden/data', str(1 + cycle % 2))
+                time.sleep(.3)
             # Keep the writer barred while a second save supersedes its look.
             put(target, '.hidden/data', str(2 - cycle % 2))
             time.sleep(.2)
-            db.rollback()
-            db.close()
-            record(event='stall', cycle=cycle, tree=target.name, sql='two edits while writer excluded')
+            if args.barriers:
+                release.touch(); debugger.wait(timeout=15); transcript.close()
+            else:
+                db.rollback(); db.close()
+            record(event='stall', cycle=cycle, tree=target.name, sql='edit after SQL before COMMIT via external debugger' if args.barriers else 'two edits while writer excluded')
             for tree in leg.roots:
                 leg.compare(tree, leg.settle(tree), f'stall-{cycle}')
         leg.close()
