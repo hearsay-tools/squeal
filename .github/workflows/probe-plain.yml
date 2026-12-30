@@ -1,0 +1,45 @@
+name: Probe plain
+on:
+  push:
+    branches: ["probe/late-plain*-1227"]
+permissions:
+  contents: read
+jobs:
+  plain:
+    name: ${{ matrix.rule }} ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [head, base, keeps-all]
+        seed: [1, 2]
+    env: { CARGO_INCREMENTAL: 0, RULE: "${{ matrix.rule }}", SEED: "${{ matrix.seed }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          (pnpm install --frozen-lockfile && pnpm run build) > install.txt 2>&1 &
+          cd rust; rustup toolchain install > /dev/null
+          S=crates/squeal-engine/src/assembly
+          case $RULE in
+            head) ;;
+            base) git checkout -q 34eed37c65 -- crates/squeal-engine/src; rm -r $S/shared_walks/came.rs $S/shared_walks/came ;;
+            keeps-all) sed -i 's/let ended = came.ends(self.closures.values(), &self.environments);/let mut ended = came.ends(self.closures.values(), \&self.environments); ended.clear();/' $S/scan/cache.rs; ! git diff --quiet ;;
+          esac
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness 2>&1 | tail -3
+          wait; tail -3 ../install.txt
+      - run: |
+          SQUEAL="$PWD/rust/target/debug/squeal" FUZZ_SECONDS=100 node test/probe/e2e.mts 2>&1 | grep -v Warning | cut -c1-1500
