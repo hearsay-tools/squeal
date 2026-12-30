@@ -38,8 +38,8 @@ jobs:
           git archive 53a04aa2f0 | tar -xf - -C "$RUNNER_TEMP/source"
       - name: Build with counts
         run: |
-          for label in after; do
-            commit=53a04aa2f0
+          for label in before after; do
+            commit=c6d54a1b05
             if [[ "$label" = after ]]; then commit=HEAD; fi
             mkdir "$RUNNER_TEMP/$label-src"
             git archive "$commit" rust package.json src test/contracts plugins/claude-code | tar -xf - -C "$RUNNER_TEMP/$label-src"
@@ -49,7 +49,7 @@ jobs:
       - name: Linked trees
         run: |
           failed=0
-          for label in after stable; do
+          for label in before after after before before after; do
             echo "CASE repo $label"
             timeout 620 python3 -u .github/probe/run.py "$label" repo 100 || failed=1
           done

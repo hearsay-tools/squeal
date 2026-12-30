@@ -196,7 +196,7 @@ try:
     print('wakes', [trees[l[5:11]] for l in trace.read_text().splitlines() if l.startswith('wake ')])
     print('observations', q("select length(value) from meta where key='observed.isolated'"))
     print('final' ,[(trees[w],n,k) for w,n,k in show()])
-    if label in ('after','stable'):
+    if label in ('after','before','stable'):
         env.update(CLAUDE_CODE_SESSION_ATTENDED='1',SQUEAL_WAITER_TIMEOUT_MS='50',SQUEAL_HOOK_DEBUG='1')
         hook('session-start','SessionStart')
         print('COMMIT',label)
