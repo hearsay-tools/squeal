@@ -70,12 +70,12 @@ def scenario(kind, label, n):
         if kind == 'late':
             t0 = time.monotonic(); first = watch(w, a, {t: [f for f in want[t] if f in ('f03.test.mjs', 'f07.test.mjs', 'f13.test.mjs')][-2 if t != c else -3:] for t in trees}, t0, 12); extra['parent'] = first
             out = record(w, d, 'y.gz')
-        if kind == 'redpeer': w.run(b, 'run', 'f00.test.mjs', 'f03.test.mjs', '--wait', ok=False)
+        if kind == 'redpeer': extra['peer'] = w.run(b, 'run', 'tests', 'f00.test.mjs', 'f03.test.mjs', '--wait', ok=False).returncode
         proc = []
         if kind in ('wait', 'waitrace'):
             proc.append(w.popen(a, 'status', '--wait', '40000', 'f00.test.mjs', 'f03.test.mjs', '--json')); time.sleep(.3 if kind == 'waitrace' else .02)
         if kind == 'race': proc.append(w.popen(b, 'run', '--all', '--wait'))
-        if kind == 'redrace': proc.append(w.popen(b, 'run', 'f00.test.mjs', 'f03.test.mjs', '--wait'))
+        if kind == 'redrace': proc.append(w.popen(b, 'run', 'tests', 'f00.test.mjs', 'f03.test.mjs', '--wait'))
         t0 = time.monotonic()
         if kind == 'cli': w.run(a, 'import', out)
         elif kind == 'stablecli': w.run(a, 'import', out, label='stable')
@@ -86,6 +86,7 @@ def scenario(kind, label, n):
         for p in proc: p.wait(60)
         if proc: time.sleep(.1); extra['session'] = done
         time.sleep(1.2)
+        if proc: extra['codes'] = [p.returncode for p in proc]
         final = {t.name: {f: ''.join(sorted(o[0] for o in v)) for f, v in sorted(w.current(a, t).items())} for t in trees}
         reds = {t: sorted(f[:3] for f, o in v.items() if 'f' in o) for t, v in final.items()}
         runs = w.q(a, 'SELECT count(*) FROM runs')[0][0]
