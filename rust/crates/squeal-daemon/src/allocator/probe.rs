@@ -494,6 +494,10 @@ unsafe fn compare(out: *mut u64, of: &[u8]) {
                 let mut points = false;
                 for k in 0..size / 8 {
                     let mut w = *((x.at as *const u64).add(k));
+                    // The two counters at the start of an `Arc` differ with who else holds it.
+                    if k < 2 && size > 16 && w < 1 << 20 {
+                        w = 0;
+                    }
                     if w >= low && w < high {
                         points = true;
                         w = if round == 0 { 3 } else { find(w).map_or(5, |j| *now.add(j)) };
