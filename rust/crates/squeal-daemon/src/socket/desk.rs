@@ -234,10 +234,17 @@ impl Desk {
             self.scratch.validate_root(root)?;
         }
         check(end)?;
-        // Only a validation intent (032 D16) and the end of a start are
+        // Only validation intents, their withdrawal and the end of a start are
         // answered outside Ready.
         let reply = if let super::Request::Intend { settings, hook } = request {
             self.intake.admit(settings, hook, Instant::now())
+        } else if let Some((root, end)) = request.shell_end()
+            && self.intake.withdraw(root, end)
+        {
+            // No consumer was opened by a pending validation intent.
+            squeal_hooks::LifecycleReply::Miss
+                .encode()
+                .map_err(Refusal::from)
         } else if tag == message::ABANDON {
             // Never the service's: what serves has worktrees of its own.
             if self.intake.abandon() {

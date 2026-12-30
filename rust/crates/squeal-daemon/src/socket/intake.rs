@@ -2,8 +2,8 @@
 //! One lock orders admission, the Ready flip (which takes the queue once)
 //! and Stopping (which clears it). Settings stay in this process's memory:
 //! never on disk, in arguments, logs, Stats, errors or Debug.
-use super::{Lifecycle, Refusal, Reply, Settings};
-use squeal_hooks::Hook;
+use super::{Lifecycle, Refusal, Reply, Request, Settings};
+use squeal_hooks::{Harness, Hook, Lifecycle as Action};
 use squeal_json::object;
 use std::sync::{
     Arc, Mutex,
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const MAX_INTENTS: usize = 16;
 /// All retained intents together, each counted as its complete frame.
 pub const MAX_BYTES: usize = 1 << 20;
-/// From acceptance; a duplicate never renews it (the launch cap).
+/// Time to act after Ready. Opening the stores can itself take longer.
 pub const LIFETIME: Duration = Duration::from_secs(30);
 
 /// Settings and the hook identity the existing Preflight needs, nothing else.
@@ -23,6 +23,7 @@ pub struct Intent {
     pub settings: Settings,
     pub hook: Hook,
     pub accepted: Instant,
+    pub(crate) ready: Instant,
     conflicted: bool,
 }
 
@@ -33,11 +34,12 @@ impl Intent {
             settings,
             hook,
             accepted,
+            ready: accepted,
             conflicted: false,
         }
     }
     pub fn expired(&self, now: Instant) -> bool {
-        now >= self.accepted + LIFETIME
+        now >= self.ready + LIFETIME
     }
     /// A later intent for the same root disagreed: neither starts.
     pub fn conflicted(&self) -> bool {
@@ -45,10 +47,37 @@ impl Intent {
     }
 }
 
+// Only one start goes to Preflight per root. Count every waiting session's
+// full frame against the budget so a SessionEnd can withdraw just its own.
+struct Waiting {
+    settings: Settings,
+    sessions: Vec<(Hook, usize)>,
+    accepted: Instant,
+    conflicted: bool,
+}
+
+impl Request {
+    // Only the shell harnesses end an unpinned session (032-384).
+    pub(super) fn shell_end(&self) -> Option<(&std::path::Path, &Hook<Action>)> {
+        if let Self::HookLifecycle { root, hook } = self
+            && matches!(hook.action, Action::EndSession { generation: None })
+            && matches!(
+                hook.harness,
+                Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
+            )
+            && hook.agent == "main"
+        {
+            Some((root, hook))
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Default)]
 struct Queue {
     taken: bool,
-    entries: Vec<Intent>,
+    entries: Vec<Waiting>,
     bytes: usize,
 }
 
@@ -87,31 +116,67 @@ impl Intake {
             _ => return Err(Refusal::Unavailable),
         }
         let root = settings.root.as_os_str();
-        if let Some(e) = q
+        let q = &mut *q;
+        let full = q.entries.len() >= MAX_INTENTS;
+        let mut entry = q
             .entries
             .iter_mut()
-            .find(|e| e.settings.root.as_os_str() == root)
-        {
-            if e.settings == settings && !e.conflicted && !e.expired(now) {
+            .find(|e| e.settings.root.as_os_str() == root);
+        if let Some(e) = entry.as_deref_mut() {
+            if e.settings != settings || e.conflicted {
+                e.conflicted = true;
+                return Err(Refusal::Conflict);
+            }
+            if e.sessions
+                .iter()
+                .any(|(s, _)| s.harness == hook.harness && s.session == hook.session)
+            {
                 return accepted();
             }
-            e.conflicted = true;
-            return Err(Refusal::Conflict);
         }
-        let Some(bytes) = size(&settings, &hook) else {
-            return Err(Refusal::Invalid);
-        };
-        if q.entries.len() >= MAX_INTENTS || q.bytes + bytes > MAX_BYTES {
+        let bytes = size(&settings, &hook).ok_or(Refusal::Invalid)?;
+        if (entry.is_none() && full) || q.bytes + bytes > MAX_BYTES {
             return Err(Refusal::Busy);
         }
         q.bytes += bytes;
-        q.entries.push(Intent {
-            settings,
-            hook,
-            accepted: now,
-            conflicted: false,
-        });
+        if let Some(e) = entry {
+            e.sessions.push((hook, bytes));
+        } else {
+            q.entries.push(Waiting {
+                settings,
+                sessions: vec![(hook, bytes)],
+                accepted: now,
+                conflicted: false,
+            });
+        }
         accepted()
+    }
+
+    /// Ordered with admission and the take. After the flip the normal
+    /// lifecycle endpoint owns SessionEnd. Never undo a settings conflict.
+    pub fn withdraw(&self, root: &std::path::Path, end: &Hook<Action>) -> bool {
+        let mut q = self.queue.lock().unwrap();
+        if Lifecycle::load(&self.state) != Lifecycle::Starting {
+            return false;
+        }
+        if let Some(i) = q
+            .entries
+            .iter()
+            .position(|e| !e.conflicted && e.settings.root.as_os_str() == root.as_os_str())
+        {
+            let sessions = &mut q.entries[i].sessions;
+            if let Some(j) = sessions
+                .iter()
+                .position(|(s, _)| s.harness == end.harness && s.session == end.session)
+            {
+                let (_, bytes) = sessions.remove(j);
+                if sessions.is_empty() {
+                    q.entries.remove(i);
+                }
+                q.bytes -= bytes;
+            }
+        }
+        true
     }
 
     /// Starting to Ready and the only take, atomically for admission.
@@ -133,7 +198,17 @@ impl Intake {
         }
         q.taken = true;
         q.bytes = 0;
-        std::mem::take(&mut q.entries)
+        let ready = Instant::now();
+        q.entries
+            .drain(..)
+            .map(|e| Intent {
+                settings: e.settings,
+                hook: e.sessions.into_iter().next().unwrap().0,
+                accepted: e.accepted,
+                ready,
+                conflicted: e.conflicted,
+            })
+            .collect()
     }
 
     /// A stop that comes while the start still waits for a store (032-592).

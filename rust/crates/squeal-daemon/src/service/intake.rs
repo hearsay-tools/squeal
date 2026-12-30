@@ -181,7 +181,7 @@ impl Service {
         if intent.conflicted() || intent.expired(now) || self.registry.lock().unwrap().stopping {
             return Ok(Started::Skipped);
         }
-        let end = (intent.accepted + INTENT_LIFETIME).min(now + ATTEMPT);
+        let end = (intent.ready + INTENT_LIFETIME).min(now + ATTEMPT);
         // A root with an engine or a transition is not this intent's.
         if self
             .registry
