@@ -1,0 +1,49 @@
+name: Review1247
+on:
+  push:
+    branches: ['probe/review-1247-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8b1d229fa9467d4a6159a4edf7286b6ec3782fef
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          mkdir -p rust/target/tmp/child
+          echo "TMPDIR=$PWD/rust/target/tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests
+          github-token: ${{ github.token }}
+          run-id: 52840389228
+      - working-directory: rust/crates/squeal-engine
+        run: |
+          set -euo pipefail
+          export SQUEAL_NODE="$(command -v node)"
+          node -v
+          name=known_reads::temporary::a_shared_module_outside_is_what_each_run_finds
+          exe="$RUNNER_TEMP/tests/assembly"
+          chmod 755 "$exe"
+          sha256sum "$exe"
+          echo 'Sibling of the fixture: not under the process temp directory'
+          TMPDIR="$TMPDIR/child" "$exe" "$name" --ignored --exact --nocapture
+          echo 'Ancestor of the fixture: under the process temp directory'
+          if "$exe" "$name" --ignored --exact --nocapture > "$TMPDIR/report" 2>&1; then cat "$TMPDIR/report"; exit 1; fi
+          cat "$TMPDIR/report"
+          grep -q 'temporary.rs:135:' "$TMPDIR/report"
+          grep -Fq 'left: (Accepted, Some(Pass))' "$TMPDIR/report"
+          grep -Fq 'right: (Stale, None)' "$TMPDIR/report"
