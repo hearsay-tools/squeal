@@ -83,23 +83,15 @@ impl TestFileKey {
     }
 }
 
-/// The revision that the row `k` of worktree `?1` stands for. A listing writes
-/// only the rows that it changes (032-1214). So once the last revision is wholly
-/// listed (`refined`), a file that has a key has the one of that revision.
-pub const KEY_REVISION: &str = "CASE WHEN k.key IS NULL THEN k.revision ELSE coalesce((
-    SELECT number FROM (SELECT max(number) AS number FROM revisions WHERE worktree_id = ?1)
-    WHERE number <= (SELECT CAST(value AS REAL) FROM meta WHERE key = 'refined.' || ?1)
-), k.revision) END";
-
 /// All keys for one worktree, in SQLite project/path order. Decode the cursor directly so a
 /// large listing never needs a second vector of untyped rows.
 pub fn test_file_keys(s: &Snapshot<'_>, worktree_id: &str) -> Result<Vec<TestFileKey>, StoreError> {
     let mut statement = s
         .connection()
-        .prepare(&format!(
-            "SELECT project, path, key, {KEY_REVISION} AS revision, pending
-             FROM test_file_keys k WHERE worktree_id = ?1 ORDER BY project, path"
-        ))
+        .prepare(
+            "SELECT project, path, key, revision, pending FROM test_file_keys
+             WHERE worktree_id = ?1 ORDER BY project, path",
+        )
         .map_err(|e| s.error(e))?;
     let mut rows = statement.query([worktree_id]).map_err(|e| s.error(e))?;
     let mut keys = Vec::new();

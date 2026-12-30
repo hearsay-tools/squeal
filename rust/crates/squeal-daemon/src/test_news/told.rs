@@ -7,7 +7,6 @@ use rusqlite::OptionalExtension;
 use squeal_engine::outcomes::Check;
 use squeal_hooks::news::{Observation, Validity};
 use squeal_scheduler::Phase;
-use squeal_store::repos::KEY_REVISION;
 
 /// The files that a planned message names, with its checks.
 pub(crate) struct Told {
@@ -163,10 +162,9 @@ impl Told {
         wt: &str,
         at: impl Fn(&TestFileRef) -> Option<(Option<String>, i64)>,
     ) -> Result<HashSet<TestFileRef>> {
-        let mut keys = tx.prepare(&format!(
-            "SELECT key,{KEY_REVISION} FROM test_file_keys k
-             WHERE worktree_id=?1 AND project=?2 AND path=?3"
-        ))?;
+        let mut keys = tx.prepare(
+            "SELECT key,revision FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?",
+        )?;
         let mut states = tx.prepare(
             "SELECT outcome,fingerprint,pending_phase IS NULL FROM known_states
              WHERE worktree_id=? AND check_id=?",
