@@ -4,30 +4,33 @@ on:
 permissions:
   contents: read
 jobs:
-  late-pair:
+  late-lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - run: |
-          git fetch --no-tags --depth=1 origin c9f65b51253766db53e5015f638ff5156fd65de1
+          git fetch --no-tags --depth=1 origin 62c7f29d494c1e323a8a5dad823a5d2c542673c0
           git diff --exit-code FETCH_HEAD -- rust
+          git fetch --no-tags --depth=1 origin c9f65b51253766db53e5015f638ff5156fd65de1
+      - name: Confirm runtime source differs only in whitespace
+        run: |
+          python3 - <<'PYTHON'
+          import re, subprocess
+          from pathlib import Path
+          old = subprocess.check_output(['git', 'show', 'FETCH_HEAD:rust/crates/squeal-daemon/src/service/hooks/drive/before.rs'])
+          new = Path('rust/crates/squeal-daemon/src/service/hooks/drive/before.rs').read_bytes()
+          assert re.sub(rb'\s+', b'', old) == re.sub(rb'\s+', b'', new)
+          print('BEFORE_WHITESPACE_ONLY=1')
+          PYTHON
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: "26.15.1"
-      - name: Build head bundles from source
-        run: pnpm install --frozen-lockfile && pnpm run build
-      - uses: actions/checkout@v4
-        with:
-          ref: 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
-          path: base
-      - name: Build merge-base bundles from source
-        working-directory: base
-        run: pnpm install --frozen-lockfile && pnpm run build
+      - run: pnpm install --frozen-lockfile && pnpm run build
       - uses: actions/cache@v4
         with:
           path: |
@@ -35,78 +38,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-            base/rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-nonblocking
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-release
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-nonblocking-lint
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-late1176-nonblocking
       - name: Format and narrow lint
         working-directory: rust
         run: |
           cargo fmt --check
           cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
-      - name: Row checks and complete integration targets
-        if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/late-pair-data" "$RUNNER_TEMP/late-pair-tmp"
-          export TMPDIR="$RUNNER_TEMP/late-pair-tmp"
-          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
-          cd rust
-          set +e
-          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late-pair-data/first-edit.log" 2>&1
-          first=$?
-          cargo test --locked -p squeal-daemon --features daemon-allocator --lib hook_read::quiet -- --nocapture > "$RUNNER_TEMP/late-pair-data/quiet.log" 2>&1
-          quiet=$?
-          cargo test --locked -p squeal-daemon --features dev-harness --lib fast::live::readers -- --include-ignored --nocapture > "$RUNNER_TEMP/late-pair-data/readers.log" 2>&1
-          readers=$?
-          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news -- --include-ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/late-pair-data/context.log" 2>&1
-          context=$?
-          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement --test store_and_engine --no-fail-fast -- --nocapture > "$RUNNER_TEMP/late-pair-data/integration.log" 2>&1
-          integration=$?
-          cat "$RUNNER_TEMP/late-pair-data/first-edit.log" "$RUNNER_TEMP/late-pair-data/quiet.log" "$RUNNER_TEMP/late-pair-data/readers.log" "$RUNNER_TEMP/late-pair-data/integration.log" "$RUNNER_TEMP/late-pair-data/context.log"
-          echo "OWN_EXITS=$first,$quiet,$readers,$context,$integration"
-          test "$first$quiet$readers$context$integration" = 00000
-      - name: Same-machine five paired repetitions and 240 hook samples
-        if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/late-pair-data" "$RUNNER_TEMP/late-pair-tmp"
-          export TMPDIR="$RUNNER_TEMP/late-pair-tmp"
-          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
-          export RUST_BACKTRACE=0
-          lscpu > "$RUNNER_TEMP/late-pair-data/cpu.txt"
-          node --version > "$RUNNER_TEMP/late-pair-data/node.txt"
-          (cd rust && rustc --version) > "$RUNNER_TEMP/late-pair-data/rust.txt"
-          git rev-parse HEAD > "$RUNNER_TEMP/late-pair-data/probe-head.txt"
-          git -C base rev-parse HEAD > "$RUNNER_TEMP/late-pair-data/base.txt"
-          python3 -u docs/specifications/032-rust-core/research/probes/late-1176/compare-boundary.py "$PWD" "$PWD/base" "$RUNNER_TEMP/late-pair-data"
-      - name: Diagnose unrelated producer-budget deadline on both products
-        if: always()
-        run: |
-          export TMPDIR="$RUNNER_TEMP/late-pair-tmp"
-          set +e
-          for side in base head; do
-            if [ "$side" = base ]; then tree="$PWD/base"; else tree="$PWD"; fi
-            (cd "$tree/rust" && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine the_new_crossing_lookup_is_bounded_before_copying_counts -- --nocapture) > "$RUNNER_TEMP/late-pair-data/deadline-$side.log" 2>&1
-            result=$?
-            cat "$RUNNER_TEMP/late-pair-data/deadline-$side.log"
-            echo "DEADLINE_CONTROL=$side,$result"
-          done
-      - name: Per-call work contract
-        if: always()
-        run: timeout 60s pnpm exec vitest run test/harness/work-per-call.test.ts
-      - uses: actions/setup-node@v4
-        if: always()
-        with:
-          node-version: "22.19.0"
-      - name: Floor first edits and writer isolation
-        if: always()
-        run: |
-          export TMPDIR="$RUNNER_TEMP/late-pair-tmp"
-          export SQUEAL_NODE="$(command -v node)" SQUEAL_PEER_NODE="$(command -v node)"
-          node --version
-          cd rust
-          cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture
-          cargo test --locked -p squeal-daemon --features dev-harness --lib own_progress_is_scoped_to_tools_in_each_session_and_subagent -- --include-ignored --nocapture
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: late-nonblocking-pair
-          path: ${{ runner.temp }}/late-pair-data
