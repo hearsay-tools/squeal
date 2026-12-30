@@ -250,18 +250,78 @@ fn stable_daemons_of_deleted_worktrees_and_clones_hold_up_no_switch() {
     }
 }
 
-fn stable_switch(installer: bool) {
-    let tmp = temp();
-    let home = tmp.path();
-    fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
-    // An installed plugin, as a session runs it: the switch looks for these.
-    // `-R` keeps the links to the file watcher that CI adds on macOS.
+/// An installed plugin, as a session runs it: the switch looks for these.
+fn stable_plugin(home: &Path) -> std::path::PathBuf {
     let plugin = home.join("claude/plugins/cache/hearsay/squeal/0.1.812");
     fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+    // `-R` keeps the links to the file watcher that CI adds on macOS.
     ok(Command::new("cp")
         .arg("-R")
         .arg(root().join("plugins/claude-code"))
         .arg(&plugin));
+    plugin
+}
+
+/// Unlinked locks alone do not prove that a clone was deleted. Its paused
+/// daemon can still write while a store file has a name somewhere.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_stable_daemon_with_a_store_file_left_refuses_the_installer() {
+    if !has_node() {
+        return;
+    }
+    for folder_stays in [true, false] {
+        let tmp = temp();
+        let home = tmp.path();
+        fixture::release(home, "0.2.0-beta.104");
+        let plugin = stable_plugin(home);
+        let repo = Repo::new(home, "a clone");
+        ok(repo
+            .cmd("node")
+            .arg(plugin.join("dist/cli/squeal.mjs"))
+            .arg("start"));
+        let mut cmd = isolated(home, BIN);
+        let daemon = pid(&ok(cmd.args(["update", "--check"])), &repo.root);
+        let stuck = Stuck::new(daemon);
+        let store = repo.root.join(".git/squeal");
+        let away = home.join("away");
+        fs::create_dir(&away).unwrap();
+        for name in ["store.sqlite", "store.sqlite-wal", "store.sqlite-shm"] {
+            fs::rename(store.join(name), away.join(name)).unwrap();
+        }
+        if folder_stays {
+            for lock in fs::read_dir(store.join("locks")).unwrap() {
+                let lock = lock.unwrap().path();
+                fs::remove_file(&lock).unwrap();
+                fs::write(&lock, "").unwrap();
+            }
+        } else {
+            delete(&store);
+        }
+        let mut cmd = isolated(home, "sh");
+        let out = cmd
+            .arg(root().join("install.sh"))
+            .args(["--prerelease", "--yes", "--claude-code"])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = text(&out);
+        assert_eq!(out.status.code(), Some(1), "{stdout}{stderr}");
+        assert!(
+            stderr.contains(&format!("PID {daemon}: Squeal 0.1")),
+            "{stderr}"
+        );
+        assert!(!home.join("native/current").is_symlink());
+        delete(&repo.root);
+        drop(stuck);
+        ends(daemon);
+    }
+}
+
+fn stable_switch(installer: bool) {
+    let tmp = temp();
+    let home = tmp.path();
+    fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
+    let plugin = stable_plugin(home);
     let kept = Repo::new(home, "kept clone");
     let gone = Repo::new(home, "deleted clone");
     let linked = ["deleted tree", "removed tree"].map(|name| {
