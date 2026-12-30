@@ -195,7 +195,7 @@ jobs:
   s5-daemon:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -233,42 +233,16 @@ jobs:
             probe_exe=$(find "$probe_tmp/beta" -path '*/bin/squeal' -type f)
             echo "PROBE_EXE=$probe_exe" >> "$GITHUB_ENV"
           fi
-      - name: Paired public command probes with raw outcomes
+      - name: Targeted corrected CI and import probes
         shell: bash
+        env:
+          S5_CASES: ci-complete,ci-partial,ci-environment,ci-remote,import-busy-rekey,unmarked-leftover-warning
         run: |
           set +e
-          node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-gate.mjs '${{ matrix.side }}' "$PROBE_EXE" "$PROBE_ROOT/gate-control.json"
           node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-system.mjs '${{ matrix.side }}' "$PROBE_EXE" "$PROBE_ROOT/result.json"
           probe_exit=$?
           echo "probe_exit=$probe_exit"
           exit "$probe_exit"
-      - name: Temp refusal in isolated mount namespaces
-        if: always()
-        shell: bash
-        run: |
-          set +e
-          export PROBE_UID=$(id -u) PROBE_GID=$(id -g)
-          for temp_case in foreign writable; do
-            export S5_TEMP_CASE=$temp_case
-            export S5_BACKING="$PROBE_ROOT/systemtmp-$temp_case"
-            mkdir -p "$S5_BACKING"
-            export S5_TEMP_OUT="$PROBE_ROOT/temp-$temp_case.json"
-            sudo -E unshare --mount --propagation private bash -c '
-              mount --bind "$S5_BACKING" /tmp || exit
-              chmod 1777 /tmp
-              mkdir "/tmp/squeal-$PROBE_UID"
-              if [ "$S5_TEMP_CASE" = foreign ]; then
-                chown 0:0 "/tmp/squeal-$PROBE_UID"
-                chmod 700 "/tmp/squeal-$PROBE_UID"
-              else
-                chown "$PROBE_UID:$PROBE_GID" "/tmp/squeal-$PROBE_UID"
-                chmod 777 "/tmp/squeal-$PROBE_UID"
-              fi
-              echo preserved > "/tmp/squeal-$PROBE_UID/sentinel"
-              exec setpriv --reuid "$PROBE_UID" --regid "$PROBE_GID" --init-groups node docs/specifications/032-rust-core/research/probes/stable-02-titles-daemon/round2-temp.mjs "${{ matrix.side }}" "$PROBE_EXE" "$S5_TEMP_OUT"
-            '
-            echo "temp_case=$temp_case probe_exit=$?"
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

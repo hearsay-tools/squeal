@@ -22,9 +22,13 @@ async function ciFixture(name,{partial=false,flavor=false,shared=false,reads=fal
  const parts=path.join(f.env.TMPDIR,'parts'),bundle=path.join(f.env.TMPDIR,'results.json.gz');
  const tests=partial?['test/plain.test.mjs']:Object.keys(files).filter(n=>n.endsWith('.test.mjs'));
  await pause(2300);
- const record=f.cli('ci','record','--out',parts,'--',process.execPath,'--test',...tests),exported=f.cli('ci','export','--parts',parts,'--out',bundle);
+ f.env.S5_NODE=process.execPath;
+ const record=f.cli('ci','record','--out',parts,'--','sh','-c','exec "$S5_NODE" --test --test-reporter="$SQUEAL_NODE_TEST_REPORTER" --test-reporter-destination=stderr "$@"','s5-node-tests',...tests),exported=f.cli('ci','export','--parts',parts,'--out',bundle);
  const data=fs.existsSync(bundle)?JSON.parse(gunzipSync(fs.readFileSync(bundle))):null;
- return {f,a,parts,bundle,setup:{lock,record,exported,bundle:data}};
+ const partFiles=fs.existsSync(parts)?fs.readdirSync(parts).filter(n=>n.endsWith('.json')).map(n=>JSON.parse(fs.readFileSync(path.join(parts,n),'utf8'))):[];
+ const recordedFiles=partFiles.reduce((n,p)=>n+(p.testFiles?.length??0),0);
+ if(recordedFiles===0||!data?.testFiles?.length||!data?.results?.length)throw Error('CI precondition failed: '+JSON.stringify({recordedFiles,record,exported,bundleFiles:data?.testFiles?.length,bundleResults:data?.results?.length}));
+ return {f,a,parts,bundle,setup:{lock,record,recordedFiles,exported,bundle:data}};
 }
 function origin(f){const p=path.join(dir,path.basename(path.dirname(f.root))+'-origin.git');run('git',['init','--bare','-b','main',p],{env:f.env});f.git('remote','add','origin',p);f.git('push','-u','origin','main');f.git('fetch','origin');f.git('remote','set-head','origin','main');return p;}
 const snapshot=f=>({refs:f.git('for-each-ref','--format=%(refname) %(objectname)'),config:fs.readFileSync(path.join(f.root,'.git/config'),'utf8'),fetch:fs.existsSync(path.join(f.root,'.git/FETCH_HEAD'))?fs.readFileSync(path.join(f.root,'.git/FETCH_HEAD'),'utf8'):null});
@@ -47,7 +51,7 @@ try{
  });
  await cell('unmarked-leftover-warning',[440,444,239],async()=>{
   const f=fixture('unmarked',{}, {nodeTest:[]});vitest(f);const marker=path.join(f.env.TMPDIR,'child.json');write(f.root,'test/a.test.mjs',`import{it}from'vitest';import{spawn}from'node:child_process';import{writeFileSync}from'node:fs';it('held',()=>{const c=spawn('/usr/bin/env',['-i','PATH=/usr/bin:/bin','/bin/sleep','120'],{detached:true,stdio:'ignore'});c.unref();writeFileSync(${JSON.stringify(marker)},JSON.stringify({worker:process.pid,child:c.pid,mark:process.env.SQUEAL_DAEMON_CHILD}));Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0);});\n`);f.save();let child;
-  try{const start=f.cli('start'),flight=f.bg('run','--all','--wait','25000');await until(()=>fs.existsSync(marker));child=fs.existsSync(marker)?JSON.parse(fs.readFileSync(marker,'utf8')):null;const before=child?{alive:alive(child.child),stat:fs.readFileSync(`/proc/${child.child}/stat`,'utf8'),env:fs.readFileSync(`/proc/${child.child}/environ`,'utf8').split('\0')}:null;const stop=f.cli('stop');await pause(500);return {start,child,before,stop,run:await flight.result,after:child?alive(child.child):null,notes:sql(path.join(f.root,'.git/squeal/store.sqlite'),"SELECT * FROM notes ORDER BY rowid DESC LIMIT 20")};}finally{signal(child?.child,'SIGKILL');signal(child?.worker,'SIGKILL');f.cli('stop');}
+  try{const start=f.cli('start'),flight=f.bg('run','--all','--wait','25000');await until(()=>fs.existsSync(marker));child=fs.existsSync(marker)?JSON.parse(fs.readFileSync(marker,'utf8')):null;const before=child?{alive:alive(child.child),stat:fs.readFileSync(`/proc/${child.child}/stat`,'utf8'),env:fs.readFileSync(`/proc/${child.child}/environ`,'utf8').split('\0')}:null;const stop=f.cli('stop');await pause(500);return {start,child,before,stop,run:await flight.result,after:child?alive(child.child):null,notes:sql(path.join(f.root,'.git/squeal/store.sqlite'),"SELECT key,value FROM meta WHERE key LIKE '%note%' ORDER BY key")};}finally{signal(child?.child,'SIGKILL');signal(child?.worker,'SIGKILL');f.cli('stop');}
  });
  await cell('group-unread',[645,3260],async()=>{const f=fixture('group',{'test/a.test.mjs':test('a')});const start=f.cli('start');f.cli('status','--wait','1000');const pid=pidOf(f);if(!pid)return {start,unexercised:'daemon PID unavailable'};try{signal(pid,'SIGSTOP');const flight=f.bg('run','tests','--wait','2500');await pause(3500);signal(pid,'SIGCONT');return {start,pid,run:await flight.result,status:f.cli('status','--full')};}finally{signal(pid,'SIGCONT');f.cli('stop');}});
  await cell('code-pass-daemon-loss',[3184,3183],async()=>{
@@ -59,8 +63,8 @@ try{
   signal(pid,'SIGKILL');await pause(400);const afterKill=sample();config(f,c=>c.complexity.threshold=10);const restart=f.cli('start');const final=await until(()=>{const a=sample();return a?.some(r=>!r.worktree_id.endsWith(' recount')&&r.threshold===10&&r.n===4800)&&!a.some(r=>r.worktree_id.endsWith(' recount'))?a:null;},90000);
   return {start,base,pid,cut,afterKill,restart,final,last:sample(),status:f.cli('status','--full')};
  });
- for(const variant of ['complete','partial','environment','remote'])await cell(`ci-${variant}`,variant==='complete'?[1449]:variant==='partial'?[1450]:variant==='environment'?[1451]:[1452],async()=>{
-  const {f,a,bundle,setup}=await ciFixture(`ci-${variant}`,{partial:variant==='partial',flavor:variant==='environment',shared:variant==='remote'});origin(f);const publish=f.cli('ci','publish',bundle);const ref=`refs/squeal/${a}`;
+ for(const variant of ['complete','partial','environment','remote'])await cell(`ci-${variant}`,variant==='complete'?[1449]:variant==='partial'?[1450]:variant==='environment'?[1451]:[1452],async row=>{
+  const {f,a,bundle,setup}=await ciFixture(`ci-${variant}`,{partial:variant==='partial',flavor:variant==='environment',shared:variant==='remote'});row.setup=setup;origin(f);const publish=f.cli('ci','publish',bundle);row.publish=publish;const ref=`refs/squeal/${a}`;
   if(variant!=='remote')f.git('fetch','--no-write-fetch-head','origin',`${ref}:${ref}`);else f.git('update-ref','-d',ref);
   write(f.root,'src/a.mjs','export const a=2;\n');f.save();if(variant==='environment')f.env.S5_FLAVOR='developer';
   const start=f.cli('start');await pause(1000);const current=f.cli('status','--json');const before=snapshot(f),began=Date.now();if(variant==='complete')f.env.S5_CHECKOUT_FAIL='1';
