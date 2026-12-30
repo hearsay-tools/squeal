@@ -305,13 +305,13 @@ it.skipIf(!existsSync(native))(
 );
 
 it.skipIf(!existsSync(native))(
-  "refuses when a registration changes between confirmation and the stop",
+  "retries when an unseen clone starts between confirmation and the stop",
   { timeout: 60000 },
   () => {
     const f = fixture();
     const third = join(f.home, "third");
-    execFileSync("git", ["worktree", "add", "--detach", "-q", third], { cwd: f.main, env: f.env });
-    // The second census (the stop's) first registers one more worktree.
+    f.git("clone", "-q", f.main, third);
+    // The second census (the stop's) first starts an independent daemon.
     writeFileSync(
       join(f.tools, "ps"),
       `#!/bin/sh
@@ -325,15 +325,15 @@ exec /bin/ps "$@"
 `,
       { mode: 0o755 },
     );
-    expect(() => f.run("--native", "--version", version, "--pi", "--yes")).toThrow(
-      "daemon list changed; retry",
-    );
-    expect(existsSync(join(f.home, "started"))).toBe(true);
-    expect(
-      lstatSync(join(f.env.SQUEAL_NATIVE_HOME, "current"), { throwIfNoEntry: false }),
-    ).toBeUndefined();
-    rmSync(join(f.tools, "ps"));
-    expect(f.listed().filter((l) => l.endsWith(REMOVED))).toHaveLength(1);
+    try {
+      f.run("--native", "--version", version, "--pi", "--yes");
+      expect(existsSync(join(f.home, "started"))).toBe(true);
+      expect(readlinkSync(join(f.env.SQUEAL_NATIVE_HOME, "current"))).toBe(`versions/${version}`);
+      rmSync(join(f.tools, "ps"));
+      expect(f.listed()).toEqual([]);
+    } finally {
+      f.at(third, f.squeal, "stop");
+    }
   },
 );
 
