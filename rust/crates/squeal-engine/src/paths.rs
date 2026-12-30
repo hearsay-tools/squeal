@@ -27,6 +27,7 @@ pub struct PathTable {
 }
 
 impl PathTable {
+    #[track_caller]
     pub fn intern(&mut self, name: &[u8]) -> io::Result<PathId> {
         if let Some(id) = self.lookup(name) {
             return Ok(id);
@@ -54,6 +55,7 @@ impl PathTable {
 }
 
 /// Can a path in a worktree have this name?
+#[track_caller]
 pub fn validate(name: &[u8]) -> io::Result<()> {
     if name.contains(&0)
         || name
@@ -62,7 +64,11 @@ pub fn validate(name: &[u8]) -> io::Result<()> {
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "expected a relative git name",
+            format!(
+                "expected a relative git name, got {:?} at {}",
+                String::from_utf8_lossy(name),
+                std::panic::Location::caller()
+            ),
         ));
     }
     Ok(())

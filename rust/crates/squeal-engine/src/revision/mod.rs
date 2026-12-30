@@ -117,6 +117,7 @@ impl Ledger {
     pub fn paths(&self) -> &PathTable {
         &self.paths
     }
+    #[track_caller]
     pub fn intern(&mut self, name: &[u8]) -> io::Result<PathId> {
         self.paths.intern(name)
     }
