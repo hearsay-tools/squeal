@@ -48,8 +48,31 @@ fn pair(n: usize) -> (Store, Inventory, Inventory) {
 
 #[test]
 fn listings_without_a_change_write_no_list() {
+    lists_without_a_change(|_, _| ());
+}
+/// A quarter of them in a large project: the key has the graph of another
+/// environment, or the file has no key, as nothing of it is ever saved.
+#[test]
+fn nor_do_they_of_files_without_a_binding() {
+    lists_without_a_change(|i, row| {
+        row.has_view = i % 4 != 1;
+        if i % 4 == 2 {
+            row.walk = None;
+        }
+        if i % 4 == 3 {
+            (row.key, row.walk) = (None, None);
+        }
+    });
+}
+
+fn lists_without_a_change(of: fn(usize, &mut File)) {
     let mut store = store();
     let mut trees = ["a", "b", "c"].map(|name| at_commit(name, 40, 15));
+    for tree in &mut trees {
+        for i in 0..40 {
+            of(i, tree.files.get_mut(&file(i)).unwrap());
+        }
+    }
     for tree in &trees {
         store.publish(tree);
     }
@@ -73,7 +96,8 @@ fn listings_without_a_change_write_no_list() {
         }
     }
     assert_eq!((rows, texts), (0, 0), "of 30 listings of 40 files");
-    assert_eq!(trusted(&store, "c"), 40);
+    let of_c = "SELECT count(*) FROM test_files WHERE updated_by='c'";
+    assert_eq!(store.count(of_c), 40);
 }
 
 /// `context::quiet` and `hook_read::owner` say something only with the proof of
@@ -233,6 +257,37 @@ fn a_list_that_is_not_bound_to_its_peer_is_repaired() {
         store.publish(&a);
         assert_eq!(writer(&store, 1), "a", "{damage}");
         assert_eq!(trusted(&store, "a"), 1, "{damage}");
+    }
+    // The same for a list that never had a binding.
+    for damage in [
+        "UPDATE test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t1'",
+        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t1'",
+        "DELETE FROM test_file_keys WHERE worktree_id='b' AND path='t1'",
+        "UPDATE test_files SET updated_at=1 WHERE path='t1'",
+        "UPDATE test_files SET updated_by='c' WHERE path='t1'",
+        "UPDATE test_files SET complete=1 WHERE path='t1'",
+        "UPDATE test_files SET method='other' WHERE path='t1'",
+        "DELETE FROM test_files WHERE path='t1'",
+        "INSERT INTO test_file_list_package_views VALUES ('app','t1','[]','old')",
+        "INSERT INTO test_file_list_walks SELECT project,'t1',key,walk_hash,list_updated_at,
+             list_updated_by,recorded_at FROM test_file_list_walks WHERE path='t2'",
+    ] {
+        let mut store = store();
+        let mut trees = ["a", "b"].map(|name| at_commit(name, 4, 2));
+        for tree in &mut trees {
+            tree.files.get_mut(&file(1)).unwrap().has_view = false;
+            store.publish(tree);
+        }
+        let [a, _] = &mut trees;
+        for _ in 0..2 {
+            a.at += 1;
+            assert_eq!(changes(&mut store, a)[0], 0, "left to b");
+        }
+        store.other.execute(damage, []).unwrap();
+        a.at += 1;
+        prepare(&mut store, a);
+        store.publish(a);
+        assert_eq!(writer(&store, 1), "a", "{damage}");
     }
     // Its own row is repaired too, with nothing new to say.
     let (mut store, _, mut b) = pair(4);

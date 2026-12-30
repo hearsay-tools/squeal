@@ -1,5 +1,5 @@
 //! The list of paths of each test file. Keep the actual writer of a reused list.
-use super::{File, TestFileRef, mirror::Walk};
+use super::{File, TestFileRef, mirror::Walk, own::Write};
 use rusqlite::{OptionalExtension, Result, Statement, Transaction, params};
 
 pub(super) struct Lists<'a> {
@@ -8,6 +8,8 @@ pub(super) struct Lists<'a> {
     claim: Statement<'a>,
     bound: Statement<'a>,
     peer: Statement<'a>,
+    has_key: Statement<'a>,
+    unbound: Statement<'a>,
     package: Statement<'a>,
     unpack: Statement<'a>,
     has_packages: bool,
@@ -54,6 +56,17 @@ impl<'a> Lists<'a> {
                    AND t.complete=0 AND t.method='static imports plus declared inputs'
                    AND w.key=k.key AND w.list_updated_by=t.updated_by
                    AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
+                   AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)",
+            )?,
+            has_key: tx.prepare(
+                "SELECT 1 FROM test_file_keys WHERE worktree_id=?3 AND project=?1 AND path=?2 AND key IS ?4",
+            )?,
+            unbound: tx.prepare(
+                "SELECT 1 FROM test_files t
+                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 WHERE t.project=?1 AND t.path=?2 AND t.updated_by=?3 AND k.key IS ?4 AND t.updated_at=?5
+                   AND t.complete=0 AND t.method='static imports plus declared inputs'
+                   AND NOT EXISTS (SELECT 1 FROM test_file_list_walks WHERE project=?1 AND path=?2)
                    AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)",
             )?,
             // No package proof is captured. Only invalidate actual rows, not every
@@ -106,6 +119,25 @@ impl<'a> Lists<'a> {
     /// in this transaction. Only the exact bound write counts.
     pub fn of_a_peer(&mut self, file: &TestFileRef) -> Result<bool> {
         self.peer.exists([&file.project, &file.path, self.by])
+    }
+
+    /// Whether the writer still has the key that it had with this write.
+    pub fn has_key(&mut self, file: &TestFileRef, write: &Write) -> Result<bool> {
+        let id = params![file.project, file.path, write.by.as_ref(), write.key];
+        self.has_key.exists(id)
+    }
+
+    /// `of_a_peer` for a list without a binding: it is this very write, and its
+    /// writer has in this transaction the key that it had then, or none again.
+    pub fn is_unbound(&mut self, file: &TestFileRef, write: &Write) -> Result<bool> {
+        let id = params![
+            file.project,
+            file.path,
+            write.by.as_ref(),
+            write.key,
+            write.at
+        ];
+        self.unbound.exists(id)
     }
 
     /// Become the producer of the stored list, without its text. False if the
