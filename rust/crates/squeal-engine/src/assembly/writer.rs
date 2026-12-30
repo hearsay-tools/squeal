@@ -147,6 +147,124 @@ impl WorktreeEngine {
             })
     }
 
+    fn trace_1219(
+        &self,
+        batch: &PendingPass,
+        index: &Index,
+        impact: &crate::keying::index::Impact,
+    ) {
+        let stage = batch.pass.revision();
+        let no = |name: &str, bad: bool| {
+            if bad {
+                crate::trace1219!("TRACE1219 {name}");
+            }
+        };
+        crate::trace1219!(
+            "TRACE1219 look state={:?} number={:?} changes={} touched={} hosts={}/{} cache={} files={}",
+            self.state,
+            stage.number(),
+            stage.changes().len(),
+            stage.touched().len(),
+            self.hosts.len(),
+            self.config.hosts.len(),
+            self.cache.len(),
+            self.inventory.len()
+        );
+        for c in stage.changes().iter().take(6) {
+            crate::trace1219!(
+                "TRACE1219 change {:?} old={} new={}",
+                self.ledger
+                    .paths()
+                    .require(c.path)
+                    .map(|p| String::from_utf8_lossy(p).into_owned()),
+                c.old_hash.is_some(),
+                c.new_hash.is_some()
+            );
+        }
+        for t in stage.touched().iter().take(6) {
+            crate::trace1219!(
+                "TRACE1219 touch {:?}",
+                self.ledger
+                    .paths()
+                    .require(*t)
+                    .map(|p| String::from_utf8_lossy(p).into_owned())
+            );
+        }
+        for h in &self.hosts {
+            crate::trace1219!(
+                "TRACE1219 host healthy={} omitted={} routed={}",
+                h.healthy(),
+                h.omitted().is_some(),
+                matches!(h, Host::Routed(_))
+            );
+        }
+        no(
+            "remote",
+            self.remote()
+                .is_some_and(|r| r.dormant() || r.why().is_some()),
+        );
+        no("environment_confirmed", !batch.environment_confirmed);
+        no("can_name_readers", !self.can_name_readers());
+        no("healthy", !self.hosts.iter().all(Host::healthy));
+        no("index_fresh", !index.fresh(&self.ledger));
+        no("tentative", self.tentative_inventory());
+        no("partial", self.inventory.partial);
+        no("restart", self.restart);
+        no("held", self.held());
+        no("lost", batch.lost);
+        no("force", batch.force_withdrawal);
+        no("withdraw_next", self.withdraw_next);
+        no("head_moved", batch.head_moved(&self.ledger));
+        no(
+            "unmerged",
+            !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty),
+        );
+        no("moved", !batch.pass.moved().is_empty());
+        no(
+            "touched_with_changes",
+            !stage.changes().is_empty() && !stage.touched().is_empty(),
+        );
+        no(
+            "added_or_deleted",
+            stage
+                .changes()
+                .iter()
+                .any(|c| c.old_hash.is_none() || c.new_hash.is_none()),
+        );
+        no("patches", impact.patches);
+        no("listing_readers", !impact.listing_readers.is_empty());
+        no(
+            "not_incremental",
+            !impact.invalidations.iter().all(scan::incremental),
+        );
+        let mut lazy = Lazy::default();
+        let (mut unproven, mut loose, mut unmade, mut gap, mut inputs) = (0, 0, 0, 0, 0);
+        for (id, _, key) in self.inventory.rows() {
+            unproven += usize::from(key.unproven_globs);
+            loose += usize::from(
+                stage.number().is_none() && (!key.loose.is_empty() || key.outside.is_some()),
+            );
+            unmade += usize::from(!key.unmade.is_empty());
+            gap += usize::from(self.inventory.gap(id).is_some());
+            inputs += usize::from(!lazy.all_inputs(key));
+        }
+        crate::trace1219!(
+            "TRACE1219 rows affected={} unproven={unproven} loose={loose} unmade={unmade} gap={gap} inputs={inputs}",
+            impact.affected.len()
+        );
+        no(
+            "installs",
+            !matches!(index.installs_match(self.reg.env.root()), Ok(true)),
+        );
+        no(
+            "shared",
+            !matches!(
+                self.shared_stands(index, &batch.pass, |_, _| false),
+                Ok(true)
+            ),
+        );
+    }
+
     fn subset(&self, missing: &mut Vec<String>) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
@@ -155,6 +273,7 @@ impl WorktreeEngine {
         if batch.first {
             return self.first_withdrawal(batch, index, impact, missing);
         }
+        self.trace_1219(batch, index, impact);
         if !batch.environment_confirmed
             || !self.can_name_readers()
             || !self.hosts.iter().all(Host::healthy)
@@ -355,6 +474,15 @@ impl WorktreeEngine {
         if moved {
             // Other packages can hide behind the walks of a closed host.
             self.cache.clear();
+        }
+        if pass.changed() || full {
+            crate::trace1219!(
+                "TRACE1219 stage state={:?} full={full} hinted={hinted} moved={moved} head={} force={} withdraw_next={}",
+                self.state,
+                self.ledger.head() != Some(pass.pass.revision().head()),
+                pass.force_withdrawal,
+                self.withdraw_next
+            );
         }
         if quiet
             && (moved

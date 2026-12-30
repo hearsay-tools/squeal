@@ -167,6 +167,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn withdraw_producers(&mut self) {
+        crate::trace1219!("TRACE1219 producers at {}", line!());
         self.withdraw_next = true;
         self.invalidate_installs();
         self.reconcile();
@@ -190,6 +191,7 @@ impl WorktreeEngine {
             match self.producers_current(None)? {
                 None => return Ok(true),
                 Some(false) => {
+                    crate::trace1219!("TRACE1219 producers at {}", line!());
                     self.withdraw_next = true;
                     self.invalidate_hosts();
                 }
