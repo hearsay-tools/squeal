@@ -78,6 +78,9 @@ jobs:
           cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
           cargo test --locked -p squeal-engine --test assembly -- globs:: rests::peer:: --ignored --nocapture --test-threads=1
           cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- journal::growth:: journal::rested:: --ignored --nocapture --test-threads=1
+      - name: Debugger for exact commit barriers
+        if: inputs.kind == 'barrier'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gdb
       - name: Driver
         if: inputs.kind == 'driver' || inputs.kind == 'series' || inputs.kind == 'barrier'
         run: |
