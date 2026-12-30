@@ -1,5 +1,6 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
 mod asked;
+mod burst;
 mod complete;
 mod config;
 mod confirm;
@@ -295,6 +296,7 @@ pub struct WorktreeEngine {
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
     pass: Option<PendingPass>,
+    burst: burst::Burst,
     publishing: Option<Inventory>,
     token: u64,
     withdrawals: u64,
@@ -469,6 +471,7 @@ impl WorktreeEngine {
             flights: vec![],
             parked_beside: None,
             pass: None,
+            burst: Default::default(),
             publishing: None,
             token: 0,
             withdrawals: 0,

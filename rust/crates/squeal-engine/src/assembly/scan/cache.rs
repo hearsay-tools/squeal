@@ -10,6 +10,9 @@ pub(in crate::assembly) type Cache = HashMap<usize, Part>;
 
 #[derive(Default)]
 pub(in crate::assembly) struct Part {
+    // Set only for a complete publication. A new part, even with the
+    // same file names, cannot stand for this generation.
+    pub(super) owner: Option<u64>,
     pub(super) files: Vec<TestFileRef>,
     environments: Vec<Environment>,
     /// A routed lane can change machines between two listings.
@@ -24,13 +27,18 @@ pub(in crate::assembly) struct Part {
 
 impl Part {
     pub(in crate::assembly) fn forget(&mut self, files: &[TestFileRef]) {
+        self.owner = None;
         for file in files {
             self.closures.remove(file);
         }
     }
     /// Without the walks that this worktree has not confirmed.
     pub(super) fn forget_taken(&mut self, unconfirmed: &Unconfirmed) {
+        let n = self.closures.len();
         self.closures.retain(|file, _| !unconfirmed.has(file));
+        if self.closures.len() != n {
+            self.owner = None;
+        }
     }
     pub(in crate::assembly) fn environments(&self) -> &[Environment] {
         &self.environments
@@ -41,10 +49,32 @@ impl Part {
 }
 
 impl WorktreeEngine {
+    // A first part can borrow the whole listing, never the walks it is
+    // building. Once a part has been consumed or replaced it has no owner.
+    pub(in crate::assembly) fn original_parts(&self, generation: u64) -> bool {
+        self.hosts.iter().enumerate().all(|(i, host)| {
+            if !matches!(host, Host::Js(_)) {
+                return false;
+            }
+            let part = if self.scan.borrowed_at == Some(self.ledger.epoch()) {
+                self.scan.aside.get(&i).or_else(|| self.scan.cache.get(&i))
+            } else {
+                self.cache.get(&i)
+            };
+            part.is_some_and(|p| p.owner == Some(generation) && !p.moved)
+        })
+    }
+
     pub(in crate::assembly) fn release_scan(&mut self) {
         let scan = std::mem::take(&mut self.scan);
         self.cache.clear();
+        let whole = !scan.left_out && !self.tentative_inventory();
         self.keep_walks(scan, false);
+        if whole {
+            for part in self.cache.values_mut() {
+                part.owner = Some(self.ledger.epoch());
+            }
+        }
     }
 
     /// An edit ended this scan. A walk that names none of the edited files is
@@ -53,8 +83,14 @@ impl WorktreeEngine {
     /// complete scan, and drops the walks when one of them is more than new
     /// bytes in a file.
     pub(in crate::assembly) fn interrupt_scan(&mut self) {
+        if self.scan.borrowed_at.is_some() {
+            self.end_burst();
+        }
         let mut scan = std::mem::take(&mut self.scan);
         self.first.keep(&mut scan);
+        for part in scan.cache.values_mut() {
+            part.owner = None;
+        }
         self.cache.extend(std::mem::take(&mut scan.cache));
         let mut asked = std::mem::take(&mut scan.ahead);
         if let Call::Routed(call) = std::mem::take(&mut scan.call) {
@@ -207,6 +243,7 @@ impl WorktreeEngine {
         }
         cache.values_mut().for_each(Part::unpack);
         self.scan = Scan {
+            borrowed_at: Some(self.ledger.epoch()),
             cache,
             relist: !regrown,
             ..Default::default()
@@ -305,6 +342,7 @@ impl Part {
             files,
             environments,
             identities,
+            owner: None,
             closures: known.map(|k| k.closures).unwrap_or_default(),
             packed: None,
             moved: true,
@@ -319,6 +357,7 @@ impl Part {
     /// and can find what this engine was never told: no listing covers a
     /// folder that no file here names (032-559).
     fn forget_globs(&mut self) {
+        self.owner = None;
         self.closures.retain(|_, c| c.globs.is_none());
     }
 
@@ -373,6 +412,7 @@ impl Part {
         changes: &[InvalidatedPath],
         affected: &Affected,
     ) {
+        self.owner = None;
         let paths = names(changes);
         let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
         self.closures
