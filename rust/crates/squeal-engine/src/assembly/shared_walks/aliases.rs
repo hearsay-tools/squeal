@@ -3,7 +3,8 @@
 //! An import by an alias that finds no file, `@/later` for `src/later.ts`, is no
 //! path in the walk: the runner names a package `@` that is nowhere. So this
 //! name says nothing of the file, which can be there in another worktree, or can
-//! come.
+//! come. An alias for `util/x` gives the built-in `util` instead, and one for
+//! `./x` or `/x` the path that this would be without it.
 use squeal_json::Value;
 
 /// Vite adds these to every project, for its own client. Any other alias into
@@ -46,6 +47,17 @@ impl Aliases {
                     }
             })
         })
+    }
+
+    /// `take` for what the runner tells as a module of Node, without `node:`.
+    pub fn take_builtin(&self, name: &str) -> bool {
+        self.take(name) || self.take(&format!("node:{name}"))
+    }
+
+    /// Whether an import that reads as a path can have gone through an alias.
+    pub fn take_paths(&self) -> bool {
+        let path = |Alias(start, _): &Alias| start.is_empty() || start.starts_with(['.', '/']);
+        self.0.as_ref().is_none_or(|all| all.iter().any(path))
     }
 }
 
@@ -166,6 +178,28 @@ mod tests {
             assert!(Aliases::of(any).take("react"), "{any}");
         }
         assert!(!Aliases::of(r#"[{"alias":[]}]"#).take("react"));
+    }
+
+    #[test]
+    fn an_alias_takes_a_module_of_node_or_a_path() {
+        let of = |find: &str| {
+            let find = squeal_json::Value::from(find);
+            Aliases::of(&format!(r#"[{{"alias":[[{find},"src"]]}}]"#))
+        };
+        for find in ["util", "util/", "node:util", "util/x", r"/^util\/(.*)$/", "/util/"] {
+            assert!(of(find).take_builtin("util"), "{find}");
+        }
+        for find in ["utils", "@", "node:fs", r"/^utils\//"] {
+            assert!(!of(find).take_builtin("util"), "{find}");
+        }
+        for find in ["/", "", "./x", "../x", "/src", r"/^\.\/a/", r"/^\/src\//", "/x/"] {
+            assert!(of(find).take_paths(), "{find}");
+        }
+        for find in ["@", "~/", "@s/p", "src", r"/^@\/(.*)$/"] {
+            assert!(!of(find).take_paths(), "{find}");
+        }
+        let vites = r#"[{"alias":[["/^\\/?@vite\\/env/","/node_modules/vite/dist/client/env.mjs"]]}]"#;
+        assert!(!Aliases::of(vites).take_paths());
     }
 
     #[test]

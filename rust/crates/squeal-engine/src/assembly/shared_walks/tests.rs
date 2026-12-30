@@ -249,4 +249,29 @@ fn a_walk_with_a_loose_end_is_not_stored() {
         change(&mut c);
         assert_eq!(kept(&r, &before, c, LATER), 0, "{what}");
     }
+    // Only an alias that takes such an import makes these two loose ends.
+    let nowhere = |c: &mut Closure| {
+        let test = Arc::get_mut(&mut c.imports.as_mut().unwrap()[0]).unwrap();
+        test.dynamic.push("src/gone.ts".into());
+        c.paths.push("src/gone.ts".into());
+    };
+    let node = |c: &mut Closure| {
+        let packages = c.packages.as_mut().unwrap();
+        packages.builtins.push("util".into());
+    };
+    let ends: [(&str, &dyn Fn(&mut Closure)); 2] =
+        [(r"/^\\.\\/a-(.*)$/", &nowhere), ("util", &node)];
+    for (n, (find, change)) in ends.iter().enumerate() {
+        for (m, (other, _)) in ends.iter().enumerate() {
+            let settings = format!(r#"[{{"alias":[["@","src"],["{other}","src"]]}}]"#);
+            let mut p = project();
+            p.aliases = Arc::new(Aliases::of(&settings));
+            let p = [p];
+            let (mut tree, now) = look(&r.0, &p).unwrap();
+            let mut c = walk(&r);
+            change(&mut c);
+            let kept = keepable(&mut tree, (&now, &now), &p, vec![(c, LATER)]);
+            assert_eq!(kept.len(), usize::from(n != m), "{find} beside {other}");
+        }
+    }
 }

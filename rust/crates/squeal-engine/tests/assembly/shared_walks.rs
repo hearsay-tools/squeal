@@ -359,13 +359,17 @@ fn a_file_that_only_this_worktree_has_is_not_left_out() {
 }
 
 /// The runner names the package `ui` of `ui?local/later`, and `kit` of
-/// `kit?later`. What the alias itself leads to tells of no file here.
+/// `kit?later`. What the alias itself leads to tells of no file here. The others
+/// it tells as a module of Node, and as paths that the alias has nothing to do with.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn an_alias_with_a_query_is_not_left_out() {
+fn an_alias_that_reads_as_something_else_is_not_left_out() {
     for (n, find, to, from) in [
         (0, "'ui?local'", "/src", "ui?local/later"),
         (1, r"/^kit\?(.+)$/", "/src/$1.mjs", "kit?later"),
+        (2, "'util'", "/src", "util/later"),
+        (3, r"/^\.\/virt-(.*)$/", "/src/$1.mjs", "./virt-later"),
+        (4, r"/^\/app\/(.*)$/", "/src/$1.mjs", "/app/later"),
     ] {
         let gaps = |name: &str| {
             let t = worktree(&format!("{name}{n}"));
