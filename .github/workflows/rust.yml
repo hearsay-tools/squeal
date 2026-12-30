@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [waits, glob, cert, gate2, lint]
+        part: [glob2, roots, speed]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -343,6 +343,59 @@ jobs:
            try:
             run('start');run('run','--all','--wait','12000');run('status','--full');p=r/'vitest.config.ts';put('vitest.config.ts',p.read_text().replace('enabled:true','enabled:false'));run('run','--all','--wait','12000');run('status','--full')
            finally:run('stop')
+          plugins=Path.cwd()/'stable/plugins'
+          def hook(h,event,sub=False):
+           c=h=='codex';stem=('subagent-' if sub and event.startswith('post') else '')+event
+           sample=plugins.parent/('test/fixtures/codex-hooks/exec' if c else 'test/harness/recorded')/(stem+'.json')
+           x=json.loads(sample.read_text());x['cwd']=str(r);x['session_id']='c02832c7-e59d-4c10-befa-40e42f2288a6'
+           if sub:x['agent_id']='101d4b8c-977a-4fe7-b688-4921ba0dfdf7'
+           t=x.get('agent_id',x['session_id']);x['transcript_path']=str(d/('rollout-2026-10-10T09-00-00-'+t+'.jsonl'));x.pop('prompt',None)
+           if not c and event.startswith('subagent-'):event='stop' if event=='subagent-stop' else 'session-start'
+           dist=plugins/('codex-runtime' if c else h)/'dist';entry=['node',str(dist/(event+'.mjs'))] if side=='s' else cmd+['hook',h,event]
+           z=sp.run(entry,cwd=r,env=env,input=json.dumps(x),capture_output=True,timeout=18,text=True);log('HOOK',h,event,z.returncode,z.stdout[:2000],z.stderr[:300]);return z
+          def consumers(top):
+           q='import sqlite3,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True,timeout=.1); print([(a.split("/")[-1],"main" if len(b)<10 else "child",c) for a,b,c in db.execute("select root,agent_id,last_seen_at from consumers c join worktrees w on c.worktree_id=w.id order by root")]);db.close()'
+           z=sp.run(['python3','-c',q,str(top/'.git/squeal/store.sqlite')],env=env,cwd=top,capture_output=True,timeout=2,text=True);log('CONSUMERS',z.returncode,z.stdout,z.stderr[:130])
+          def roots():
+           global r
+           for h in ('codex','claude-code'):
+            init(h);top=r;child=d/'child';git('worktree','add','-qb','child',str(child));c=h=='codex';env.update(SQUEAL_WAITER_TIMEOUT_MS='50',CLAUDE_CODE_SESSION_ATTENDED='1');log('SHELL',shutil.which('squeal',path=env['PATH']))
+            try:
+             hook(h,'subagent-stop',True);time.sleep(.8);log('UNREGISTERED STORE',(top/'.git/squeal/store.sqlite').exists());run('status');run('start');time.sleep(1);hook(h,'session-start');consumers(top);r=child;run('start');time.sleep(1);hook(h,'subagent-start',True);consumers(top);put('a.test.cjs',"require('node:test')('CHILD',()=>{throw Error('CHILD_FAIL')})\n");run('status','--wait','8000','a.test.cjs');r=top;hook(h,'post-tool-use' if c else 'post-tool-batch',True);consumers(top);hook(h,'subagent-stop',True);consumers(top)
+            finally:r=child;run('stop');r=top;run('stop')
+          def speed():
+           init('speed');(r/'squeal.config.json').unlink();git('add','-u');git('commit','-qm','no config');git('worktree','add','-qb','other',str(d/'other'));a=['sh',str(plugins/'antigravity/hooks/run'),'--if-squeal','cat'] if side=='s' else cmd+['hook','antigravity','pre-tool-use'];results=[];errors=0
+           for i in range(40):
+            data=json.dumps(dict(conversationId='x',cwd=str(r if i%2 else d/'other'),hookEventName='PreToolUse'));t=time.monotonic();z=sp.run(a,env=env,cwd=d,capture_output=True,input=data,text=True,timeout=3);results.append(round((time.monotonic()-t)*1000,2));errors+=int(bool(z.stdout or z.stderr or z.returncode))
+           log('SPEED',sorted(results)[20],sorted(results)[37],errors,os.getloadavg()[0]);(r/'.git/squeal').mkdir(exist_ok=True)
+           if side=='b':run('hook','bind','opencode',str(r))
+           else:log('STABLE MARKER',sp.run(a,env=env,cwd=d,capture_output=True,input=json.dumps({'cwd':str(r)}),text=True).stdout)
+           init('manual',{'nodeTest':[{'name':'n','include':['*.test.cjs']}],'checks':[{'runner':'nodeTest','name':'m','project':'n','at':'manual'}]})
+           try:
+            run('start');time.sleep(1.5);run('status','--wait','1500');run('status','--wait','1000','a.test.cjs');run('status','a.test.cjs');run('warmup')
+           finally:run('stop')
+           init('slow',node|{'slow':{'include':['b.test.cjs'],'trigger':'idle'}});put('b.test.cjs',"require('node:test')('b',()=>{})\n");save()
+           try:
+            run('start');run('status','--wait','8000','a.test.cjs');run('status','--wait','3500')
+           finally:run('stop')
+           vit('opth','deps:{optimizer:{ssr:{enabled:true},client:{enabled:true}}}')
+           try:
+            run('start');run('run','--all','--wait','12000');hook('codex','session-start');hook('codex','session-end');p=r/'vitest.config.ts';put('vitest.config.ts',p.read_text().replace('enabled:true','enabled:false'));run('run','--all','--wait','12000');hook('codex','session-start')
+            if side=='b':
+             for h in ['opencode','pi']:
+              z=sp.run(cmd+['hook','bind',h,str(r)],env=env,cwd=r,capture_output=True,text=True);log('bind',h,z.returncode,json.loads(z.stdout).get('command') if z.stdout.startswith('{') else 'none')
+           finally:run('stop')
+          def glob2():
+           global r
+           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get('inputs',{}))[:450]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
+           if not (d/'e.gz').exists():return
+           for name in ['same','added']:
+            r=base;git('clone','-q','.',str(d/name));r=d/name;git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
+            if name=='added':put('src/plugins/new.ts','export const name="new";\n');save();run('ci','select','--base','HEAD^','--export','../e.gz')
+            run('import','../e.gz')
+            try:
+             run('start');time.sleep(3);status('test/registry.test.ts');run('run','--all','--force','--wait','15000')
+            finally:run('stop')
           for side in ('s','b'):
            try:
             smoke()
