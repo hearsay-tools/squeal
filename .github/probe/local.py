@@ -12,7 +12,12 @@ git(T,'clone','-q','--no-local',base,A)
 src='test/leaf1211.ts'; test='test/leaf1211.test.ts'
 (A/src).write_text('export const answer=1;\n'); (A/test).write_text('import {test,expect} from "vitest";import {answer} from "./leaf1211.js";test("small",()=>expect(answer).toBeGreaterThan(0));\n')
 git(A,'add','.'); git(A,'commit','-qm','leaf'); git(A,'worktree','add','-q','-b','b',B)
-for r in (A,B): sp.check_call(['cp','-a',base/'node_modules',r/'node_modules'])
+MODS=[m for m in ('node_modules','test/fixtures/lint/toolchain/node_modules') if (base/m).is_dir()]
+print('installed folders',MODS)
+def whole(r):
+    for m in MODS:
+        if not (r/m).exists(): sp.check_call(['cp','-a',base/m,r/m])
+for r in (A,B): whole(r)
 def q(s,*a):
     try:
         with contextlib.closing(sqlite3.connect(f'file:{A}/.git/squeal/store.sqlite?mode=ro',uri=True,timeout=20)) as c: return c.execute(s,a).fetchall()
@@ -49,5 +54,8 @@ try:
     p='src/core/fs/json.ts'; edit(B,'8. a source with many readers',p,(B/p).read_text()+'// 1\n')
     print(run(B,sq,'run','test/runners/node-test','test/cli','--wait','420000',ok=False)[-500:]); time.sleep(20); show('after many runs')
     edit(B,'9. after the runs'); time.sleep(10); edit(B,'10. and again')
+    if len(MODS)>1:
+        (B/MODS[1]).rename(T/'away'); time.sleep(20); show('CONTROL: second package folder gone')
+        edit(B,'11. control edit'); time.sleep(10); edit(B,'12. control edit again')
 finally:
     for r in (A,B): run(r,sq,'stop',ok=False)
