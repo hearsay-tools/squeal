@@ -144,6 +144,15 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
     ["a plain one", 'import "./near.ts";\n', undefined],
     ["a glob", 'const all = import.meta.glob("./*.ts");\nvoid all;\n', true],
     ["a # import that leads nowhere", 'import("#gone").catch(() => 0);\n', true],
+    // An alias can have led it to a file: `app:` here.
+    ["a name with a colon that leads nowhere", 'import("app:gone").catch(() => 0);\n', true],
+    ["one that leads to a file", 'import "app:near";\n', undefined],
+    ["a package that is nowhere", 'import("gone").catch(() => 0);\n', undefined],
+    [
+      "Node, data and the web",
+      'void [() => import("node:fs"), () => import("data:text/javascript,1"), () => import("https://x.example/a.js")];\n',
+      undefined,
+    ],
     // Whatever can list a folder: a file that comes there is in no list of the walk.
     ["a glob behind a type", 'void (import.meta as any).glob("./x/*.ts");\n', true],
     ["a glob on lines of its own", 'void import.meta\n  // all\n  .glob("./x/*.ts");\n', true],
@@ -179,7 +188,9 @@ describe("vitest adapter: a walk that no other worktree may take over", SLOW, ()
       undefined,
     ],
   ])("%s", async (_, source, own) => {
-    const { fx } = await walks('test: { include: ["own/**/*.test.ts"] }', {
+    const alias = 'alias: [{ find: /^app:(.*)$/, replacement: join(d, "own/$1.ts") }]';
+    const config = `resolve: { ${alias} }, test: { include: ["own/**/*.test.ts"] }`;
+    const { fx } = await walks(config, {
       "own/near.ts": "export const n = 1;\n",
       "own/x/a.ts": "export const a = 1;\n",
       "own/lists.ts": 'export const all = (import.meta as any).glob("./x/*.ts");\n',
