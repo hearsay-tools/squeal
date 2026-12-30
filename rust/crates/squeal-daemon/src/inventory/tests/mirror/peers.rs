@@ -148,6 +148,45 @@ fn a_worktree_that_outgrows_the_hooks_and_shrinks_again() {
     assert_eq!(list(&mut small, 102 + 10 * MINUTE), (8, 0));
 }
 
+/// `status` tells by their lists which of the projects reads a source.
+#[test]
+fn a_file_of_several_projects_is_taken_at_each_listing() {
+    let mut store = store();
+    let web = TestFileRef::new("web", "t1");
+    let mut trees = ["a", "b"].map(|name| {
+        let (mut inv, mut more) = (at_commit(name, 4, 2), at_commit(name, 4, 2));
+        let mut project = more.projects.remove("app").unwrap();
+        project.hash = "env-web".into();
+        project.descriptor = r#"{"project":"web","runnerName":"vitest"}"#.into();
+        inv.projects.insert("web".into(), project);
+        let row = more.files.remove(&file(1)).unwrap();
+        inv.files.insert(web.clone(), row);
+        inv
+    });
+    for tree in &trees {
+        store.publish(tree);
+    }
+    for _ in 0..3 {
+        for tree in &mut trees {
+            tree.at += 1;
+            prepare(&mut store, tree);
+            store.publish(tree);
+            let of = "SELECT count(*) FROM test_files WHERE path='t1' AND updated_by=";
+            let of = format!("{of}'{}'", tree.worktree);
+            assert_eq!(store.count(&of), 2, "both of {}", tree.worktree);
+            assert_eq!(writer(&store, 0), "b", "of one project");
+        }
+    }
+    // A part of the files does not tell that the other project has it too.
+    let [a, _] = &mut trees;
+    a.files.retain(|file, _| *file == web);
+    (a.partial, a.at) = (true, a.at + 1);
+    store.publish(a);
+    let of = "SELECT updated_by FROM test_files WHERE project='web'";
+    let by: String = store.db.query_row(of, [], |r| r.get(0)).unwrap();
+    assert_eq!(by, "a");
+}
+
 #[test]
 fn an_edit_takes_its_list_from_a_peer_at_once() {
     type Edit = fn(&mut File);

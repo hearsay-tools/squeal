@@ -90,12 +90,14 @@ fn nor_is_the_file_of_another_runner() {
     assert_eq!(wait(), both);
 }
 
-/// The same with two worktrees. The list of `right` is the peer's, at another
-/// key, and an edit of `u.test.mjs` leaves it there. A worktree takes all its
-/// lists back only as long as they are few, so these two are long.
+/// The same with two worktrees. The peer has written the list of `right` at
+/// another key. An edit of `u.test.mjs` leaves other lists there, but not one of
+/// a file with two projects: only its own list tells that `right` does not read
+/// `left.mjs`. A worktree takes all its lists back as long as they are few, so
+/// these two are long.
 #[test]
 #[ignore = "requires pnpm install"]
-fn a_project_whose_list_stays_with_a_peer_is_not_left_out() {
+fn two_projects_are_told_apart_after_a_peer_wrote_their_lists() {
     let test = "import {test} from 'vitest';import who from '#who';
         test('works',()=>{if(who!=='good')throw Error('bad')});";
     let vitest = PROJECTS.replace("'t.test.mjs'", "name[0]==='l'?'*.test.mjs':'t.test.mjs'");
@@ -151,6 +153,16 @@ fn a_project_whose_list_stays_with_a_peer_is_not_left_out() {
     assert_eq!(wait("u.test.mjs", 0), ["left"]);
     let (by, _, after) = lists();
     assert_ne!(before, after, "no listing was stored");
-    assert_eq!(by, peer);
-    assert_eq!(wait("signal.txt", 1), ["left", "right"]);
+    let told = |path: &str, code: i32| projects(&r.status(&[path], code));
+    for (path, code, names) in [
+        ("left.mjs", 0, &["left"][..]),
+        ("right.mjs", 1, &["right"]),
+        // Both read these.
+        ("signal.txt", 1, &["left", "right"]),
+        ("t.test.mjs", 1, &["left", "right"]),
+    ] {
+        assert_eq!(wait(path, code), names, "a wait on {path}");
+        assert_eq!(told(path, code), names, "{path}");
+    }
+    assert_eq!(by, r.root);
 }
