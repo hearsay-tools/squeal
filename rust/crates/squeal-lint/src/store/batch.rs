@@ -42,6 +42,21 @@ impl LintBatch {
         }
         Ok(())
     }
+    /// Any new results. Their keys name the bytes the tool read, so they hold
+    /// for every revision, also for one that superseded the pass (032-1209).
+    pub fn has_results(&self) -> bool {
+        self.0.iter().any(|op| matches!(op, Write::Put(..)))
+    }
+    /// As `apply`, for the results alone: no state, transition or record.
+    pub fn apply_results(&self, tx: &Transaction<'_>) -> Result<()> {
+        let db = LintTx::new(tx);
+        for op in &self.0 {
+            if let Write::Put(r, findings, at) = op {
+                db.put_encoded(r, findings, *at)?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

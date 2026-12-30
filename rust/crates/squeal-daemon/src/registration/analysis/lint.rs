@@ -21,7 +21,16 @@ impl LintBackend for Backend {
         self.read(read).map_err(sql)
     }
     fn commit(&self, batch: LintBatch) -> rusqlite::Result<()> {
-        self.write(move |tx| batch.apply(tx)).map_err(sql)
+        let batch = Arc::new(batch);
+        let all = batch.clone();
+        let done = self.write(move |tx| all.apply(tx));
+        // Each answer passed its proof after the call. What the pass read
+        // stays by its key, or a tree that keeps moving lints it forever. A
+        // failure here reports itself and fences the lane.
+        if done.is_err() && self.stale() && batch.has_results() {
+            let _ = self.keep(move |tx| batch.apply_results(tx));
+        }
+        done.map_err(sql)
     }
 }
 

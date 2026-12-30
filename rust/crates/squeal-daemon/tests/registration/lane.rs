@@ -2,6 +2,8 @@ use super::*;
 use crate::writer::Writers;
 use std::os::unix::fs::DirBuilderExt;
 
+#[path = "lane_kept.rs"]
+mod kept;
 #[path = "lane_permits.rs"]
 mod permits;
 
