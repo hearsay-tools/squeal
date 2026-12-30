@@ -195,8 +195,8 @@ jobs:
   stable-02:
     strategy:
       fail-fast: false
-      matrix:
       max-parallel: 4
+      matrix:
         case: [groups, skip, graph, plugin, settle, absent, churn, listing]
     if: github.ref == 'refs/heads/probe/s5-6524.180'
     runs-on: ubuntu-24.04
