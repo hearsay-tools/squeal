@@ -65,6 +65,7 @@ pub struct OxlintProvider {
     environment: LintEnvironment,
     off: Option<LintOff>,
     failures: Vec<Instant>,
+    trial: bool,
 }
 fn strings(value: &Value) -> impl Iterator<Item = &str> {
     value
@@ -97,6 +98,7 @@ impl OxlintProvider {
             environment: Default::default(),
             off: None,
             failures: vec![],
+            trial: false,
         }
     }
     fn format_name(&self) -> &'static str {
@@ -106,6 +108,9 @@ impl OxlintProvider {
         }
     }
     fn strike(&mut self, reason: &str, now: Instant) -> Result<(), LintOff> {
+        if self.trial {
+            return Ok(());
+        }
         self.failures
             .retain(|at| now.duration_since(*at) < Duration::from_secs(600));
         self.failures.push(now);
