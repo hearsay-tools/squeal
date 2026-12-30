@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   cargo:
+    if: github.ref != 'refs/heads/probe/s5-6524.180'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -72,6 +73,7 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
+    if: github.ref != 'refs/heads/probe/s5-6524.180'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -189,3 +191,44 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+
+  stable-02:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [notes, priority, python, setup]
+    if: github.ref == 'refs/heads/probe/s5-6524.180'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Build stable from the exact tag source
+        working-directory: stable
+        run: pnpm install --frozen-lockfile && pnpm run build
+      - name: Fetch and verify the published beta
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
+          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
+          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
+      - name: Paired smoke and interface observations
+        shell: bash
+        run: |
+          set +e
+          export TMPDIR="$RUNNER_TEMP/s5-tmp"
+          python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "${{ matrix.case }}"
+          code=$?
+          echo "PROBE_EXIT=$code"
+          exit "$code"
