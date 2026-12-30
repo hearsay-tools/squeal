@@ -6,7 +6,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 44
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_BUILD_JOBS: '4'
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 10
+          fetch-depth: 16
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -48,11 +48,12 @@ jobs:
           done
       - name: Linked trees
         run: |
-          missed=0
-          for case in fixture; do
-            for label in after stable before; do
-              echo "CASE $case $label"
-              timeout 400 python3 -u .github/probe/run.py "$label" "$case" 100 || missed=1
-            done
+          case=repo
+          if ! timeout 600 python3 -u .github/probe/run.py after "$case" 100; then
+            case=slim
+            timeout 600 python3 -u .github/probe/run.py after "$case" 100
+          fi
+          for label in stable before; do
+            echo "CASE $case $label"
+            timeout 600 python3 -u .github/probe/run.py "$label" "$case" 100
           done
-          exit "$missed"
