@@ -78,7 +78,7 @@ jobs:
           if [[ $STAGE == waits || $STAGE == retry ]]; then
             git diff --exit-code "$PIN"
             if [[ $STAGE == waits ]]; then CASE=status_wait; fi
-            isolate cargo test -p squeal-cli --features dev-harness "$CASE" -- --include-ignored
+            isolate cargo test -p squeal-cli --features squeal-daemon/dev-harness "$CASE" -- --include-ignored
             exit
           fi
           testfile=crates/squeal-cli/tests/status_wait/kept.rs
