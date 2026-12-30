@@ -3,76 +3,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: review-1160-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        version: [candidate, base, stable]
-    env:
-      VERSION: ${{ matrix.version }}
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Pin reviewed product
-        shell: bash
-        run: |
-          case "$VERSION" in
-            candidate) ref=df4759d33172ac9a0656a71c30a077091200f1ff ;;
-            base) ref=073e2d03f219606da75522d0571f18ec0eb26648 ;;
-            stable) ref=squeal--v0.1.812 ;;
-          esac
-          git checkout --detach "$ref"
-          mkdir -p "$RUNNER_TEMP/package"
-          git rev-parse HEAD > "$RUNNER_TEMP/package/commit"
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
-        if: matrix.version != 'stable'
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Verify and preserve package
-        shell: bash
-        run: |
-          set +e
-          pnpm run lint > "$RUNNER_TEMP/package/lint.log" 2>&1
-          echo "lint=$?" >> "$RUNNER_TEMP/package/exits"
-          pnpm run typecheck > "$RUNNER_TEMP/package/typecheck.log" 2>&1
-          echo "typecheck=$?" >> "$RUNNER_TEMP/package/exits"
-          pnpm run build > "$RUNNER_TEMP/package/build.log" 2>&1
-          echo "build=$?" >> "$RUNNER_TEMP/package/exits"
-          git status --short > "$RUNNER_TEMP/package/drift"
-          cp -R plugins/claude-code/dist "$RUNNER_TEMP/package/dist"
-          if [ "$VERSION" != stable ]; then
-            (cd rust && cargo build --locked -p squeal-cli) > "$RUNNER_TEMP/package/cargo.log" 2>&1
-            echo "cargo=$?" >> "$RUNNER_TEMP/package/exits"
-            cp rust/target/debug/squeal "$RUNNER_TEMP/package/squeal"
-          fi
-          cat "$RUNNER_TEMP/package/exits"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: package-${{ matrix.version }}
-          path: ${{ runner.temp }}/package
   probe:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -103,6 +39,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: package-*
+          run-id: 52659981369
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/packages
       - name: Real SSH runner proof
         shell: bash
@@ -122,47 +60,4 @@ jobs:
         if: always()
         with:
           name: proof-${{ matrix.version }}-${{ matrix.group }}
-          path: ${{ runner.temp }}/results
-  local:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Preserve independent probe and pin product
-        run: |
-          cp docs/specifications/032-rust-core/research/probes/row-1160-review/local.mjs "$RUNNER_TEMP/local.mjs"
-          git checkout --detach df4759d33172ac9a0656a71c30a077091200f1ff
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.19.0'
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - run: pnpm install --frozen-lockfile
-      - name: Local computed inputs and focused checks
-        shell: bash
-        run: |
-          set +e
-          mkdir -p "$RUNNER_TEMP/data" "$RUNNER_TEMP/results"
-          export TMPDIR="$RUNNER_TEMP/data" REVIEW_ROOT="$PWD" REVIEW_OUT="$RUNNER_TEMP/results"
-          git worktree add --detach "$TMPDIR/old-source" 073e2d03f219606da75522d0571f18ec0eb26648
-          ln -s "$PWD/node_modules" "$TMPDIR/old-source/node_modules"
-          export REVIEW_OLD_ROOT="$TMPDIR/old-source"
-          node --import tsx "$RUNNER_TEMP/local.mjs" > "$REVIEW_OUT/local.log" 2>&1
-          echo "local=$?" >> "$REVIEW_OUT/exits"
-          for runtime in "$(command -v node)" "$FLOOR_NODE"; do
-            "$runtime" node_modules/vitest/vitest.mjs run test/runners/vitest/computed-only.test.ts > "$REVIEW_OUT/vitest-$("$runtime" -v).log" 2>&1
-            echo "vitest-$($runtime -v)=$?" >> "$REVIEW_OUT/exits"
-          done
-          git worktree remove --force "$TMPDIR/old-source"
-          cat "$REVIEW_OUT/exits"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: proof-local
           path: ${{ runner.temp }}/results

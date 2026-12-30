@@ -89,14 +89,14 @@ const cases=[
 try{
  if(group==='corners'){
   for(let repetition=1;repetition<=5;repetition++)for(const [name,opts] of cases){
-   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000','--json');const {status,s}=await fx.snapshot('end');const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)})}finally{if(fx)await fx.cleanup();}
+   let fx;try{fx=await fixture(name,opts);await fx.call('run','tests','--wait','30000');const {status,s}=await fx.snapshot('end');if(!s.runs.length)throw Error('No fixture run: '+JSON.stringify(status));const result={case:name,repetition,version,runs:s.runs.length,results:s.results.length,counts:status.header?.testFileCounts??status.testFileCounts??status.header?.counts,omissions:s.runs.filter(r=>r.test_files.includes('ignoredComputed')).length};emit(result)}catch(e){emit({case:name,repetition,version,error:clean(e.stack)})}finally{if(fx)await fx.cleanup();}
   }
  }
  if(group==='local-cli'){
   const opts={local:true,build:'',files:{'output/entry.js':'export const value=0;'}};
   const fx=await fixture('local-warm',opts);
   try{
-   await fx.call('run','tests','--wait','30000','--json');
+   await fx.call('run','tests','--wait','30000');
    let seed=1160;
    for(let i=0;i<60;i++){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
@@ -104,7 +104,7 @@ try{
     await fx.call('status','--wait','30000','a.test.mjs','--json');
     const warm=await fx.snapshot('edit-'+i);
     const fresh=await fixture('local-fresh-'+i,{...opts,files:{'output/entry.js':contents}});
-    try{await fresh.call('run','tests','--wait','30000','--json');const cold=await fresh.snapshot('fresh-'+i);const keys=s=>[...new Set(s.results.map(r=>r.key))].sort();const latest=warm.s.runs.at(-1)?.id;const currentKeys=[...new Set(warm.s.results.filter(r=>r.run_id===latest).map(r=>r.key))].sort();emit({version,case:'local-cli',edit:i,warmRuns:warm.s.runs.length,freshRuns:cold.s.runs.length,warmKeys:currentKeys,freshKeys:keys(cold.s),equal:JSON.stringify(currentKeys)===JSON.stringify(keys(cold.s))});}finally{await fresh.cleanup();}
+    try{await fresh.call('run','tests','--wait','30000');const cold=await fresh.snapshot('fresh-'+i);const keys=s=>[...new Set(s.results.map(r=>r.key))].sort();const latest=warm.s.runs.at(-1)?.id;const currentKeys=[...new Set(warm.s.results.filter(r=>r.run_id===latest).map(r=>r.key))].sort();emit({version,case:'local-cli',edit:i,warmRuns:warm.s.runs.length,freshRuns:cold.s.runs.length,warmKeys:currentKeys,freshKeys:keys(cold.s),equal:JSON.stringify(currentKeys)===JSON.stringify(keys(cold.s))});}finally{await fresh.cleanup();}
    }
   }finally{await fx.cleanup();}
  }
@@ -112,7 +112,7 @@ try{
   for(const name of ['build-rewrite-reuse','refusal']){
    const fx=await fixture(name,{pre:name==='refusal'?"fs.readFileSync('output/entry.js');":'',build:"fs.mkdirSync('output',{recursive:true});const n=Number(fs.readFileSync('output/builds',{flag:'a+'}).toString())+1;fs.writeFileSync('output/builds',String(n));if(n<=2)fs.writeFileSync('output/entry.js','export const value='+JSON.stringify(fs.readFileSync('source.txt','utf8')));",other:name==='build-rewrite-reuse'?"import {it} from 'vitest';it('second',async()=>{await import(/* @vite-ignore */ ['.','output','entry.js'].join('/'));});":undefined});
    try{
-    await fx.call('run','tests','--wait','30000','--json');let x=await fx.snapshot('initial');emit({version,case:name,stage:'initial',runs:x.s.runs.length,results:x.s.results.length});
+    await fx.call('run','tests','--wait','30000');let x=await fx.snapshot('initial');if(!x.s.runs.length)throw Error('No fixture run: '+JSON.stringify(x.status));emit({version,case:name,stage:'initial',runs:x.s.runs.length,results:x.s.results.length});
     const n=fx.count();await fx.call('stop');await fx.call('start');await fx.call('status','--wait','1000','--json');x=await fx.snapshot('restart');emit({version,case:name,stage:'restart',runs:x.s.runs.length,before:n,results:x.s.results.length});
     for(let i=2;i<=3;i++){write(path.join(fx.repo,'source.txt'),'edit'+i);await fx.call('status','--wait','30000','a.test.mjs','--json');x=await fx.snapshot('edit'+i);emit({version,case:name,stage:'edit'+i,runs:x.s.runs.length,results:x.s.results.length});}
     await fx.call('status');
