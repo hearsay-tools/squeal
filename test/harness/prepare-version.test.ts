@@ -152,3 +152,28 @@ it("does not mistake an unrelated source edit for an idempotent second preparati
   writeFile(root, "src/build.cjs", "uncommitted source");
   expect(() => run()).toThrow(/dirty candidate/);
 });
+
+it("prepares the one 0.1.812 to 0.2.0 cutover, replacing the daemon files with native entries", () => {
+  const { root, read } = candidate();
+  for (const file of ["package.json", ...MANIFESTS]) writeFile(root, file, manifest("0.1.812"));
+  writeFile(root, "install.sh", pin("0.1.812"));
+  writeFile(
+    root,
+    "src/build.cjs",
+    read("src/build.cjs").replace(BUNDLE, "plugins/pi/dist/native.mjs"),
+  );
+  git(root, ["commit", "-qam", "last 0.1"]);
+  const base = git(root, ["rev-parse", "HEAD"]).trim();
+  const run = (args: string[]) =>
+    execFileSync(process.execPath, [SCRIPT, ...args, base, "0.2.0"], {
+      cwd: root,
+      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` },
+      encoding: "utf8",
+    });
+  run([]);
+  expect(read("plugins/pi/dist/native.mjs")).toBe("built 0.2.0");
+  expect(() => read(BUNDLE)).toThrow(/ENOENT/);
+  git(root, ["add", "plugins/pi/dist/native.mjs"]);
+  git(root, ["commit", "-qam", "first 0.2"]);
+  expect(run(["--check"])).toContain("verified 0.2.0");
+});
