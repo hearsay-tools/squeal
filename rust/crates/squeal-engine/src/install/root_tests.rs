@@ -188,3 +188,31 @@ fn a_pnpm_look_stats_each_name_without_rebuilding_its_parent() {
     t.write(&format!("tree/{dir}/dep"), "now a file");
     assert_eq!(kind("dep"), FileType::RegularFile);
 }
+
+/// One group of exact inputs in a key step. A neighbouring name is not
+/// below the vanished folder, and the next step must resolve every prefix anew.
+#[test]
+fn one_absence_check_for_a_gone_subtree() -> io::Result<()> {
+    let t = Trees(
+        std::env::temp_dir()
+            .canonicalize()?
+            .join(format!("squeal-closure-{}", std::process::id())),
+    );
+    fs::create_dir(&t.0)?;
+    t.write("tree/src/.tmp-next/a", "neighbour");
+    let source = DiskInstall::new(&t.0.join("tree"))?;
+    {
+        #[cfg(target_os = "linux")]
+        super::root::SPLITS.set(0);
+        let holds = |name: &str| source.holds(name);
+        for n in 0..256 {
+            assert!(!holds(&format!("src/.tmp/{n}/pkg/entry.ts"))?);
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(super::root::SPLITS.get(), 1);
+        assert!(holds("src/.tmp-next/a")?);
+    }
+    t.link("tree/src/.tmp", ".tmp-next");
+    assert!(source.holds("src/.tmp/a")?);
+    source.finish()
+}
