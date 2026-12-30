@@ -103,6 +103,34 @@ fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
     e.shutdown().unwrap();
 }
 
+/// 032-1227. The lane had answered everything, and nobody had taken that yet.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_right_after_a_listing_on_a_lane_goes_on_from_its_walks() {
+    let t = Scratch::new("answered");
+    let hold = t.0.join("hold-w5.test.mjs");
+    fs::write(&hold, "").unwrap();
+    let mut e = started(&t, &[("affected", array![])]);
+    until(|| {
+        pump(&mut e, 0);
+        fs::exists(t.0.join("calls")).unwrap() && walks(&t) == FILES
+    });
+    fs::remove_file(hold).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    t.write(
+        "w7.test.mjs",
+        "import test from 'node:test';test('works',()=>{});//",
+    );
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        e.control().ready
+    });
+    assert_eq!(walks(&t), FILES + 1);
+    e.shutdown().unwrap();
+}
+
 /// Run one file again. Return that run and the walks it asked for.
 fn rerun(t: &Scratch, between: impl FnOnce()) -> (WorktreeEngine, ResultBatch, usize) {
     rerun_with(t, &[], between)

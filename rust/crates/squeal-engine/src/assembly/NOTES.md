@@ -782,7 +782,8 @@ for a run of their own at that moment.
 
 Discovery asks each host for inventory, environments and closures. A local JS
 session or a routed lane keeps the walks an edit did not touch, also over a
-pause or a second question. When a run ends, the lane is asked for its files
+pause or a second question, and when the edit comes after a lane's answer that
+nobody took yet (032-1227). When a run ends, the lane is asked for its files
 and environment, and only for the walks of the files that ran (032-525,
 032-550). A live walk points to names and modules that the walks of a session
 share (`squeal-wire`, `runner/shared.rs`, 032-890): with text of its own for each
