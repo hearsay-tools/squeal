@@ -52,6 +52,18 @@ def real(w, tag):
     env = {**w.env, 'R_PI': pi[0], 'R_OC': w.home + '/.local/share/squeal/opencode/current', 'R_TAG': tag, 'TMPDIR': w.dir + '/tmp', 'CI': 'true', 'GITHUB_ACTIONS': ''}
     r = sp.run(['pnpm', 'exec', 'vitest', 'run', 'test/e2e/rehearsal-sessions.test.ts'], cwd=SRC, env=env, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=400)
     say(f'REAL SESSIONS {tag} rc={r.returncode}\n' + r.stdout[-(1500 if r.returncode == 0 else 6000):]); expect(r.returncode == 0, f'{tag}: real Pi and OpenCode sessions hear of a new failure')
+    # Vitest has deleted the two repositories. See the route gone for what an update says until their daemons end.
+    ended(w, tag)
+def ended(w, tag, limit=120):
+    """How long squeal update refuses after a repository with a live daemon was deleted."""
+    t = time.time(); texts = []
+    while time.time() - t < limit:
+        r = w.sh('squeal', 'update', '--check', check=False, env={k: v for k, v in w.net.items() if k != 'NODE_OPTIONS'})
+        text = [l for l in r.stdout.splitlines() if l.startswith('squeal update:')]
+        if r.returncode == 0 and not any('No such file' in l for l in text): break
+        if text[-1:] != texts[-1:]: texts += text[-1:]
+        time.sleep(.5)
+    took = time.time() - t; say(f'{tag}: update --check answers after {took:.1f}s; before that', texts); return took, texts
 def hooks(w, tag, kind):
     from routes import use
     w.squeal('status', '--wait', '20000', env=OFF)
@@ -78,6 +90,15 @@ def fresh():
     r = w.sh('sh', STAGE + '/install.sh', env=w.net, show=True); shaped(w, NEW, 'SECOND RUN')
     w.sh('sh', STAGE + '/install.sh', '--uninstall', env=w.net, show=True); say('AFTER UNINSTALL', sp.run(f"find {w.home}/.local {w.home}/.gemini {w.home}/.pi {w.home}/.config/opencode -maxdepth 6 -not -path '*/node_modules/*' -type f", shell=True, capture_output=True, text=True).stdout)
     expect(not os.path.exists(w.home + '/.local/bin/squeal') and not w.state()['current'], 'uninstall removes the program'); w.close()
+def gone():
+    """A repository is deleted while its daemon runs, and the user updates another one."""
+    w = World('deleted repository')
+    w.pin(SRC, NEW); w.sh('sh', STAGE + '/install.sh', env=w.net); other = w.dir + '/other'
+    w.sh('git', 'clone', '-q', w.p, other); os.mkdir(other + '/node_modules')
+    for tree in (w.p, other): w.squeal('start', cwd=tree); w.squeal('status', '--wait', '20000', cwd=tree)
+    w.owners(); shutil.rmtree(other); r = w.squeal('update'); say('update at once: rc', r.returncode)
+    took, texts = ended(w, 'deleted repository'); expect(took < 60, f'an update works again within a minute ({took:.1f}s)')
+    expect(r.returncode == 0, 'squeal update beside the daemon of a deleted repository'); w.close()
 def freshno():
     """A machine without a native build and without Squeal: refused before anything is changed."""
     w = World('fresh install without a native build'); w.pin(SRC, NEW); w.net['R_ARCH'] = 'riscv64'
@@ -93,4 +114,4 @@ def betaupdate():
     if not w.state()['current'].endswith('/' + NEW): r = w.squeal('update', '--yes')
     expect(r.returncode == 0 and w.version(env=w.net) == NEW, 'squeal update takes beta.257 to 0.2.0'); a.fire('PostToolBatch'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); use(w, a, 'open session')
     r = w.squeal('update', '--rollback', '--yes', env=OFF); say('ROLLBACK from the default lands on', w.version(env=OFF)); expect(r.returncode == 0 and w.version(env=OFF) == v, 'back to beta.257 offline'); w.close()
-FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate)}
+FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone)}

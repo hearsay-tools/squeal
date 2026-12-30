@@ -10,12 +10,15 @@ jobs:
   routes:
     name: Routes (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: freshno fresh five betaupdate}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: freshno gone fresh five betaupdate beta oldupdate unsupported rollback uninstall three work-waiters}
+          - {platform: linux-arm64, os: ubuntu-24.04-arm, routes: freshno gone fresh five betaupdate beta oldupdate unsupported rollback uninstall three work-waiters}
+          - {platform: darwin-arm64, os: macos-26, routes: freshno gone fresh five betaupdate beta oldupdate unsupported rollback uninstall three work-waiters}
+          - {platform: darwin-x64, os: macos-15-intel, routes: freshno fresh five betaupdate}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -30,11 +33,11 @@ jobs:
           printf 'stable\nstage\nold\n' >> .git/info/exclude
           git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
       - uses: actions/download-artifact@v4
-        with: {name: "stage-${{ matrix.platform }}", path: stage, run-id: "52740922887", github-token: "${{ github.token }}"}
-      - name: SHAKEOUT ONLY, the binaries of an earlier probe beside the installer and Codex runtime of this stamp
+        with: {name: stable-release, path: stage, run-id: "52778257373", github-token: "${{ github.token }}"}
+      - name: The eleven files of the release build
         run: |
-          pnpm exec tsx scripts/package-codex-runtime.ts --commit "$STAMP" --out "$RUNNER_TEMP/fresh"
-          cp "$RUNNER_TEMP/fresh/"* stage/; cp install.sh stage/; ls -l stage
+          ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
+          grep -h '"commit"' stage/*.json | sort | uniq -c
       - name: Tools and the published beta
         run: |
           mkdir "$RUNNER_TEMP/tools"; (cd "$RUNNER_TEMP/tools"; echo '{"private":true}' >package.json
@@ -44,3 +47,36 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
           for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
       - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/routes.py ${{ matrix.routes }}
+
+  release-day:
+    name: The other steps of a release day
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/checkout@v4
+        with: {ref: squeal--v0.1.812, path: stable, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - name: The plugins, installer and version here are those of the stamp
+        run: |
+          printf 'stable\nstage\nold\n' >> .git/info/exclude
+          git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
+      - uses: actions/download-artifact@v4
+        with: {name: stable-release, path: stage, run-id: "52778257373", github-token: "${{ github.token }}"}
+      - name: The eleven files of the release build
+        run: |
+          ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
+          grep -h '"commit"' stage/*.json | sort | uniq -c
+      - run: |
+          mkdir "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"; echo '{"private":true}' >package.json
+          pnpm add @anthropic-ai/claude-code@2.1.295 --ignore-scripts; node node_modules/@anthropic-ai/claude-code/install.cjs
+      - run: bash scripts/r1170/publish.sh "$PWD/stage" "$STAMP"
+      - name: The test that was red on the stamp, on the same code before the stamp
+        if: always()
+        run: |
+          git checkout -q 578ae30859df3c7917d2d2643ef39582d2a0fae1 -- plugins package.json install.sh
+          pnpm exec vitest run test/harness/stable-rust-install.test.ts
