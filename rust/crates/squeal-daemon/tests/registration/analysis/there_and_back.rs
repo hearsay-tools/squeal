@@ -80,7 +80,12 @@ fn went_and_came(name: &str, between: &str) -> Vec<String> {
         fs::write(root.join(".oxlintrc.json"), rules).unwrap();
     }
     fs::write(root.join("subject.js"), "export default 0;").unwrap();
-    fs::write(root.join("note.txt"), "before").unwrap();
+    // What is new when the provider loads, or when a call starts, proves nothing.
+    let old = || std::thread::sleep(std::time::Duration::from_millis(100));
+    for name in ["note.txt", "change.txt"] {
+        fs::write(root.join(name), "before").unwrap();
+    }
+    old();
     let out = |name: &str| root.with_file_name(name);
     let mut settings = settings(root);
     let node = NODE.replace("NODE_BIN", settings.node.to_str().unwrap());
@@ -108,7 +113,8 @@ fn went_and_came(name: &str, between: &str) -> Vec<String> {
         }
         // A new revision, also when nothing in the worktree changed.
         let note = root.join("change.txt");
-        fs::write(&note, fs::read_to_string(&note).unwrap_or_default() + "x").unwrap();
+        fs::write(&note, fs::read_to_string(&note).unwrap() + "x").unwrap();
+        old();
         h.refresh(false, end()).unwrap().observation.revision
     };
     fs::write(out("arm"), "").unwrap();

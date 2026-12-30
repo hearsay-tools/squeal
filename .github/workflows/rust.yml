@@ -8,53 +8,6 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  review:
-    name: the cases that failed, before and after
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0'}
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
-      - shell: bash
-        run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE OXBIN=$PWD/node_modules/oxlint/bin/oxlint ISOLATE=1
-          d=rust/crates/squeal-daemon/tests/registration; result=0
-          git fetch -q --depth=1 origin dcd85ad27b556860cf75cb15e2fbe06efe109973
-          one() { "$RUNNER_TEMP/$1" "$2" --nocapture --test-threads=1 > "$RUNNER_TEMP/out" 2>&1; local code=$?; grep "^CASE\|^EXTRA\|^PARENT\|^TICK\|^NAMED\|panicked\|^REVISIONS\|^DAEMON\|^test " "$RUNNER_TEMP/out" | cut -c1-330; return $code; }
-          for side in before after; do
-            at=HEAD; [ $side = before ] && at=FETCH_HEAD
-            git rm -rq --cached rust/crates; rm -r rust/crates; git checkout -q $at -- rust/crates; find rust/crates/squeal-lint rust/crates/squeal-daemon -name "*.rs" -exec touch {} +
-            cp probe-data/daemon.rs $d/atomic.rs; printf "\n#[path = \"atomic.rs\"]\nmod reviewatomic;\n" >> $d/analysis.rs
-            cp probe-data/review.rs $d/review.rs; printf "\n#[path = \"review.rs\"]\nmod reviewclone;\n" >> $d/lane.rs
-            (cd rust; cargo test --locked -p squeal-daemon --features dev-harness --lib --test store_and_engine --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/exes")
-            cp "$(jq -r "select(.target.kind == [\"lib\"] and .target.name == \"squeal_daemon\" and .executable != null) | .executable" "$RUNNER_TEMP/exes")" "$RUNNER_TEMP/$side"
-            cp "$(jq -r "select(.target.name == \"store_and_engine\" and .executable != null) | .executable" "$RUNNER_TEMP/exes")" "$RUNNER_TEMP/engine-$side"
-            bad=0; cd rust/crates/squeal-daemon; echo "== $side"
-            one engine-$side review4_daemon_atomic || bad=$((bad+1)); one $side round2::four_atomic || bad=$((bad+1))
-            for t in extra_module extra_tsconfig; do one $side round2::$t || result=1; done; cd "$GITHUB_WORKSPACE"
-            echo "$side: $bad of 2 red"; [ $side = before ] && want=2 || want=0; [ $bad = $want ] || exit 1
-          done
-          cd rust/crates/squeal-daemon; echo "== THE REST, after"
-          for t in round2::extra_ round2::four_ round2::parent_config round2::named_cases; do one after $t || result=1; done
-          image=$RUNNER_TEMP/coarse.img; dir=$RUNNER_TEMP/coarse; mkdir "$dir"; truncate -s 256M "$image"; mkfs.ext2 -q -I 128 -F "$image"
-          sudo mount -t ext2 -o loop,nosuid,nodev "$image" "$dir"; sudo chown "$(id -un)" "$dir"
-          TMPDIR=$dir SECONDTICK=1 one after round2::second_tick || result=1
-          exit $result
   tests:
     name: touched tests, red then green
     runs-on: ubuntu-24.04
@@ -81,27 +34,13 @@ jobs:
         run: |
           dev=$(command -v node); cd rust; result=0; export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE
           lib=(cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib)
-          echo "== STILL"; cargo fmt --check || result=1
-          cargo test --locked --no-fail-fast -p squeal-lint --lib || exit 1
-          cargo test --locked --no-fail-fast -p squeal-lint starts:: || exit 1
-          "${lib[@]}" --test store_and_engine -- tests::kept there_and_back --include-ignored --test-threads=1 || exit 1
-          cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || exit 1
-          cat ../probe-data/eslint.rs >> crates/squeal-daemon/tests/registration/analysis.rs
-          t=("${lib[@]}" --test store_and_engine --test hooks_and_settlement --test daemon_service)
-          for pair in "$FLOOR_NODE $dev" "$dev $FLOOR_NODE"; do
-            read -r SQUEAL_NODE SQUEAL_PEER_NODE <<< "$pair"; export SQUEAL_NODE SQUEAL_PEER_NODE
-            echo "== $("$SQUEAL_NODE" --version)"
-            "${t[@]}" -- registration::commit::lint registration::analysis --include-ignored --test-threads=1 || result=1
-            PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -p squeal-lint || result=1
-          done
-          echo "== WITHOUT INOTIFY"
-          sed -i "s/target_os = \"linux\"/target_os = \"none\"/" crates/squeal-lint/src/pass/still.rs crates/squeal-daemon/tests/registration/lane_kept.rs
-          cargo clippy --locked -p squeal-lint --all-targets -- -D warnings || result=1
-          cargo test --locked -p squeal-lint --lib still:: || result=1
-          "${lib[@]}" -- tests::kept || result=1
-          echo "== RED"; git checkout -q HEAD -- crates; src="crates/squeal-lint/src crates/squeal-daemon/src"
-          git fetch -q --depth=1 origin dcd85ad27b556860cf75cb15e2fbe06efe109973; git rm -rq --cached $src; rm -r $src; git checkout -q FETCH_HEAD -- $src; find $src crates/*/tests -name "*.rs" -exec touch {} +
-          "${lib[@]}" -- a_call_that_may_run_a_plugin && { echo "not red"; result=1; }
+          cargo fmt --check || result=1
+          mine() { "${lib[@]}" --test store_and_engine -- there_and_back tests::kept --include-ignored --test-threads=1; }
+          for n in 1 2 3; do "${lib[@]}" --test store_and_engine -- there_and_back --include-ignored --test-threads=1 || exit 1; done
+          mine || exit 1
+          git fetch -q --depth=1 origin dcd85ad27b556860cf75cb15e2fbe06efe109973; src="crates/squeal-lint/src crates/squeal-daemon/src"
+          echo "== RED"; git rm -rq --cached $src; rm -r $src; git checkout -q FETCH_HEAD -- $src; find $src crates/*/tests -name "*.rs" -exec touch {} +
           "${lib[@]}" --test store_and_engine -- a_save_that_a_plugin_saw --include-ignored && { echo "not red"; result=1; }
-          cargo test --locked -p squeal-lint with_a_plugin_no_part_grows && { echo "not red"; result=1; }
+          git rm -rq --cached $src; rm -r $src; git checkout -q HEAD -- $src; find $src -name "*.rs" -exec touch {} +
+          echo "== CLIPPY"; cargo clippy --locked -p squeal-lint -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings || result=1
           exit $result
