@@ -1,5 +1,6 @@
 //! ESLint provider over Node `lint-worker.mjs` bridge (`src/core/lint/provider/`).
 mod configs;
+pub use configs::CONFIG_NAMES;
 mod protocol;
 mod socket;
 mod thread;

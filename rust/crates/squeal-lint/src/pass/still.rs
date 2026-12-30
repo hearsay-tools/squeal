@@ -1,33 +1,50 @@
 //! Proof that nothing a lint call reads by its path moved while it ran (032-1209).
 //! Equal bytes before and after prove nothing: the tool can have read what stood
-//! there between. So each input keeps the identity that no write gives back, and
-//! the kernel names what moved in the folders above. What it cannot tell moved.
+//! there between. What this cannot tell apart from a change counts as one.
+//!
+//! What the tools read (oxlint 1.90 and ESLint 10.13 under strace), and its proof:
+//! - The linted file: its stamp, and its name and folders in the watch. ESLint
+//!   gets the text itself, and its worker hashes what its rules read.
+//! - Configs, what they extend, `.eslintignore` and `oxlint-suppressions.json`:
+//!   the stamps, older than the load of the provider, which reads them too.
+//! - The same names where none stands, as both look in each folder up to the root,
+//!   and without a config there in each folder up to `/`: they are absent before
+//!   and after, and the watch saw no such name.
+//! - JS plugins, configs in JS and their imports: as configs. One that this call
+//!   read first is not in the keys, and `commit_part` stores no result then.
+//! - `package.json` and `node_modules` above those, for how an import resolves,
+//!   and the lockfiles: stamps, older than the load, there or not.
+//! - `.git` and `.jj`, which bound oxlint's walk: the watch.
+//! - Each folder up to `/`, as the paths go through them: the watch, else stamps.
+//! - Other sources, for `import` and typed rules: no result is kept (`Keys::whole`).
+//!
+//! Neither reads `.gitignore` or `.ignore` for a named file. The files inside an
+//! installed package, Node and the system are in no key: every result trusts them
+//! as the lockfile names them. A write from another machine to a network folder,
+//! or through memory mapped and written before the call, leaves no trace here.
 use super::*;
 use std::{
-    collections::BTreeSet,
     fs::Metadata,
     os::unix::fs::MetadataExt,
     path::PathBuf,
     time::{Duration, SystemTime},
 };
 
-/// More than the coarsest clock tick that stamps a change. Two writes within one
-/// tick leave the same stamp.
+/// More than the clock tick that stamps a change. Two writes within one tick
+/// leave the same stamp.
 const TICK: Duration = Duration::from_millis(20);
-/// What can change a call in any folder above an input, there or not.
-const ABOVE: [&str; 4] = [
-    ".gitignore",
-    "package.json",
-    "node_modules",
-    "node_modules/.pnpm",
-];
+/// What says how an import resolves, in any folder above an input, there or not.
+const ABOVE: [&str; 3] = ["package.json", "node_modules", "node_modules/.pnpm"];
 
 #[derive(PartialEq)]
 struct Stamp([i64; 7]);
 impl Stamp {
     fn of(s: &Metadata, before: SystemTime) -> Option<Self> {
         let changed = Duration::new(s.ctime().try_into().ok()?, s.ctime_nsec() as u32);
-        (SystemTime::UNIX_EPOCH + changed + TICK < before).then_some(Self([
+        // Whole seconds hide a second write. One through another link of the file
+        // has its name in a folder that nobody watches.
+        let clear = s.ctime_nsec() != 0 && (s.is_dir() || s.nlink() == 1);
+        (clear && SystemTime::UNIX_EPOCH + changed + TICK < before).then_some(Self([
             s.dev() as i64,
             s.ino() as i64,
             s.size() as i64,
@@ -39,6 +56,10 @@ impl Stamp {
     }
     fn input(root: &Path, path: &str, before: SystemTime) -> Option<Self> {
         Self::of(&source::lookup(root, path).ok()?.metadata().ok()?, before)
+    }
+    fn folder(root: &Path, path: &str, before: SystemTime) -> Option<Self> {
+        let s = root.join(path).symlink_metadata().ok()?;
+        s.is_dir().then(|| Self::of(&s, before))?
     }
     /// The name, then what it leads to: an installed package can be a link.
     fn optional(root: &Path, path: &str, before: SystemTime) -> Option<[Option<Self>; 2]> {
@@ -94,9 +115,14 @@ impl Still {
         loaded: i64,
         shared: Vec<String>,
         files: Vec<String>,
-        watch: impl FnOnce(&Path, &BTreeSet<&Path>) -> Option<Watch>,
+        watch: impl FnOnce(&Path, &[&Path]) -> Option<Watch>,
     ) -> Self {
-        let above = source::folders(shared.iter().chain(&files).map(String::as_str));
+        // A folder comes before those in it, so none can be swapped unseen.
+        let mut above: Vec<_> = root.ancestors().skip(1).collect();
+        above.reverse();
+        above.extend(source::folders(
+            shared.iter().chain(&files).map(String::as_str),
+        ));
         let watch = watch(root, &above);
         let name = |path: &Path| path.to_string_lossy().into_owned();
         let folders = match &watch {
@@ -106,6 +132,9 @@ impl Still {
         let mut optional: Vec<_> = state::INSTALL.map(String::from).to_vec();
         for dir in &above {
             optional.extend(ABOVE.map(|p| name(&dir.join(p))));
+            if dir.is_absolute() {
+                optional.extend(state::configs(tool).iter().map(|p| name(&dir.join(p))));
+            }
             let modules = dir.join("node_modules");
             // A package manager replaces a scoped package inside its scope.
             for entry in std::fs::read_dir(root.join(&modules)).into_iter().flatten() {
@@ -138,7 +167,7 @@ impl Still {
         Stamps {
             shared: shared.map(|p| input(p, self.loaded)).collect(),
             optional: (optional.map(|p| Stamp::optional(root, p, self.loaded))).collect(),
-            folders: folders.map(|p| input(p, self.started)).collect(),
+            folders: (folders.map(|p| Stamp::folder(root, p, self.started))).collect(),
             files: self.files.iter().map(|p| input(p, self.started)).collect(),
         }
     }
@@ -154,11 +183,17 @@ impl Still {
         };
         let moved = |path: &str| Path::new(path).ancestors().any(|p| named.contains(p));
         // A config can come and go, so its name counts wherever it was seen.
-        if now.shared? != then.shared?
+        let config = |p: &Path| {
+            state::config(self.tool, &p.to_string_lossy())
+                || [".git", ".jj"].iter().any(|name| p.ends_with(name))
+        };
+        // Through a link the tool's own path to the root has other folders above.
+        if root.canonicalize().ok()? != root
+            || now.shared? != then.shared?
             || now.optional? != then.optional?
             || now.folders? != then.folders?
             || self.shared.iter().any(|p| moved(p))
-            || (named.iter()).any(|p| state::config(self.tool, &p.to_string_lossy()))
+            || named.iter().any(|p| config(p))
         {
             return None;
         }
@@ -180,12 +215,11 @@ struct Watch {
 }
 #[cfg(target_os = "linux")]
 impl Watch {
-    fn start(root: &Path, folders: &BTreeSet<&Path>) -> Option<Self> {
+    fn start(root: &Path, folders: &[&Path]) -> Option<Self> {
         use rustix::fs::inotify::{CreateFlags, WatchFlags as On, add_watch, init};
         let on = On::MODIFY | On::ATTRIB | On::CREATE | On::DELETE | On::MOVED_FROM | On::MOVED_TO;
         let on = on | On::DELETE_SELF | On::MOVE_SELF | On::ONLYDIR | On::DONT_FOLLOW;
         let fd = init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).ok()?;
-        // A folder comes before those in it, so none can be swapped unseen.
         let ids = folders.iter().map(|dir| {
             let at = add_watch(&fd, root.join(dir), on).ok()?;
             Some((at, dir.to_path_buf()))
@@ -216,7 +250,7 @@ impl Watch {
 enum Watch {}
 #[cfg(not(target_os = "linux"))]
 impl Watch {
-    fn start(_: &Path, _: &BTreeSet<&Path>) -> Option<Self> {
+    fn start(_: &Path, _: &[&Path]) -> Option<Self> {
         None
     }
     fn names(self) -> Option<HashSet<PathBuf>> {
@@ -234,7 +268,8 @@ mod tests {
     fn kept(loading: impl Fn(&Path), during: impl Fn(&Path)) -> [Vec<String>; 2] {
         [true, false].map(|watched| {
             let tmp = tempfile::tempdir().unwrap();
-            let root = tmp.path().canonicalize().unwrap();
+            let root = tmp.path().canonicalize().unwrap().join("tree");
+            fs::create_dir(&root).unwrap();
             for dir in ["d", "node_modules", "node_modules/@s", "node_modules/@s/p"] {
                 fs::create_dir(root.join(dir)).unwrap();
             }
@@ -248,7 +283,7 @@ mod tests {
             std::thread::sleep(TICK * 3);
             let files = ["a.js", "b.js", "d/e.js"].map(String::from).to_vec();
             let shared = vec!["plugin.js".into()];
-            let start = |root: &Path, folders: &BTreeSet<&Path>| {
+            let start = |root: &Path, folders: &[&Path]| {
                 (watched.then(|| Watch::start(root, folders))).flatten()
             };
             let tool = LintTool::Oxlint;
@@ -258,6 +293,18 @@ mod tests {
             kept.sort();
             kept
         })
+    }
+    /// By stamps a new name in any folder above counts, and tests beside this one
+    /// make theirs in the temporary folder: then nothing is kept.
+    #[track_caller]
+    fn only(by: [Vec<String>; 2], paths: &[&str]) {
+        let certain = usize::from(cfg!(target_os = "linux"));
+        assert!(by[..certain].iter().all(|kept| kept == paths), "{by:?}");
+        let rest = &by[certain..];
+        assert!(
+            rest.iter().all(|kept| kept == paths || kept.is_empty()),
+            "{by:?}"
+        );
     }
     fn there_and_back(path: PathBuf) {
         fs::write(&path, "new").unwrap();
@@ -272,7 +319,7 @@ mod tests {
     #[test]
     fn an_unrelated_change_keeps_every_file() {
         let by = kept(|_| (), |root| there_and_back(root.join("note.txt")));
-        assert_eq!(by, [ALL, ALL]);
+        only(by, &ALL);
         // A test runner's own file beside the config: only its name tells it apart.
         let by = kept(|_| (), |root| come_and_gone(root.join("made.mjs")));
         let watched: &[&str] = if cfg!(target_os = "linux") { &ALL } else { &[] };
@@ -281,10 +328,16 @@ mod tests {
     #[test]
     fn a_change_back_to_the_same_bytes_is_a_change() {
         let by = kept(|_| (), |root| there_and_back(root.join("b.js")));
-        assert_eq!(by, [["a.js", "d/e.js"], ["a.js", "d/e.js"]]);
+        only(by, &["a.js", "d/e.js"]);
         let by = kept(|_| (), |root| there_and_back(root.join("plugin.js")));
         assert!(by.iter().all(Vec::is_empty), "{by:?}");
-        for name in [".oxlintrc.json", ".eslintignore", "d/oxlint.config.ts"] {
+        let above = "../.oxlintrc.json";
+        for name in [
+            ".oxlintrc.json",
+            ".eslintignore",
+            "d/oxlint.config.ts",
+            above,
+        ] {
             let by = kept(|_| (), |root| come_and_gone(root.join(name)));
             assert!(by.iter().all(Vec::is_empty), "{name}: {by:?}");
         }
@@ -305,6 +358,14 @@ mod tests {
         ] {
             assert!(by.iter().all(Vec::is_empty), "{by:?}");
         }
+    }
+    #[test]
+    fn a_stamp_that_cannot_tell_a_second_write_is_none() {
+        let by = kept(
+            |root| fs::hard_link(root.join("a.js"), root.join("../a")).unwrap(),
+            |_| (),
+        );
+        only(by, &["b.js", "d/e.js"]);
     }
     #[test]
     fn a_folder_that_was_away_loses_its_files() {

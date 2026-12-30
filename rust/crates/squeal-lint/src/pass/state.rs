@@ -53,6 +53,13 @@ pub(super) fn lookup_moved(root: &Path, path: &str, record: &str, format: Object
     }
     file.as_ref().and_then(entries).as_deref() != Some(read)
 }
+/// The config names that a tool also looks for above the root.
+pub(super) fn configs(tool: LintTool) -> &'static [&'static str] {
+    match tool {
+        LintTool::Oxlint => &oxlint::CONFIG_NAMES,
+        LintTool::Eslint => &eslint::CONFIG_NAMES,
+    }
+}
 pub(super) fn config(tool: LintTool, path: &str) -> bool {
     if tool == LintTool::Oxlint {
         return oxlint::is_oxlint_config_input(path);

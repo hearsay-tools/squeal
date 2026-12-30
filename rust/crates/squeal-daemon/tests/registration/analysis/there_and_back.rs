@@ -29,6 +29,12 @@ fn a_rule_that_went_and_came_during_a_lint_call_still_fails() {
     went_and_came(".oxlintrc.json", r#"{"rules":{"no-debugger":"off"}}"#);
 }
 
+#[test]
+#[ignore = "requires paired Node executables and pnpm install"]
+fn a_config_that_came_and_went_above_the_root_does_not_hide_a_failure() {
+    went_and_came("../.oxlintrc.json", r#"{"rules":{"no-debugger":"off"}}"#);
+}
+
 /// `subject.js` gets a violation. While oxlint reads, `name` says `between`.
 /// Returns the news once the last revision is settled as a failure.
 fn went_and_came(name: &str, between: &str) -> Vec<String> {
@@ -42,7 +48,9 @@ fn went_and_came(name: &str, between: &str) -> Vec<String> {
     symlink(package, root.join("node_modules/oxlint")).unwrap();
     fs::remove_file(root.join("eslint.config.mjs")).unwrap();
     let rules = r#"{"rules":{"no-debugger":"error"}}"#;
-    fs::write(root.join(".oxlintrc.json"), rules).unwrap();
+    if !name.starts_with("../") {
+        fs::write(root.join(".oxlintrc.json"), rules).unwrap();
+    }
     fs::write(root.join("subject.js"), "export default 0;").unwrap();
     let out = |name: &str| root.with_file_name(name);
     let mut settings = settings(root);
@@ -61,20 +69,26 @@ fn went_and_came(name: &str, between: &str) -> Vec<String> {
         })
     };
     settled(0);
-    let edit = |name: &str, text: &str| {
-        fs::write(root.join(name), text).unwrap();
+    let edit = |name: &str, text: Option<&str>| {
+        match text {
+            Some(text) => fs::write(root.join(name), text).unwrap(),
+            None => fs::remove_file(root.join(name)).unwrap(),
+        }
+        // A new revision, also when nothing in the worktree changed.
+        let note = root.join("note.txt");
+        fs::write(&note, fs::read_to_string(&note).unwrap_or_default() + "x").unwrap();
         h.refresh(false, end()).unwrap().observation.revision
     };
     fs::write(out("arm"), "").unwrap();
-    assert_eq!(edit("subject.js", "debugger;"), 1);
+    assert_eq!(edit("subject.js", Some("debugger;")), 1);
     wait(|| out("entered").exists());
-    let old = fs::read_to_string(root.join(name)).unwrap();
-    assert_eq!(edit(name, between), 2);
+    let old = fs::read_to_string(root.join(name)).ok();
+    assert_eq!(edit(name, Some(between)), 2);
     fs::write(out("read"), "").unwrap();
     wait(|| out("done").exists());
     let report = fs::read_to_string(out("report")).unwrap();
     assert!(!report.contains("no-debugger"), "{report}");
-    assert_eq!(edit(name, &old), 3);
+    assert_eq!(edit(name, old.as_deref()), 3);
     fs::remove_file(out("arm")).unwrap();
     fs::write(out("return"), "").unwrap();
     settled(3);

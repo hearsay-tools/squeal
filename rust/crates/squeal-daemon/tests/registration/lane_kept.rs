@@ -185,6 +185,14 @@ impl Tree {
         self.db.active.store(now, Ordering::Release);
     }
 }
+/// Without the kernel's names, what these tests write beside the root counts.
+fn kept(paths: &'static [&'static str]) -> &'static [&'static str] {
+    if cfg!(target_os = "linux") {
+        paths
+    } else {
+        &[]
+    }
+}
 fn policy() -> LintPolicy {
     LintPolicy {
         enabled: true,
@@ -226,7 +234,7 @@ fn bytes_that_moved_during_a_superseded_call_leave_no_result() {
         ("plugin.js", &[][..]),
         ("dep.js", &[][..]),
     ] {
-        let t = Tree::new();
+        let (t, kept) = (Tree::new(), self::kept(kept));
         let mut pass = t.pass();
         let during = |root: &Path| {
             let text = fs::read_to_string(root.join(name)).unwrap();
@@ -250,10 +258,11 @@ fn bytes_that_went_and_came_during_a_superseded_call_leave_no_result() {
         ("b.js", Some("1;"), &["a.js", "c.js"][..]),
         (".oxlintrc.json", Some(off), &[][..]),
         ("oxlint.config.ts", Some("off"), &[][..]),
+        ("../.oxlintrc.json", Some(off), &[][..]),
         ("plugin.js", Some("0;"), &[][..]),
         ("dep.js", None, &[][..]),
     ] {
-        let t = Tree::new();
+        let (t, kept) = (Tree::new(), self::kept(kept));
         fs::write(t.root.join("b.js"), "debugger;").unwrap();
         fs::write(t.root.join("note.txt"), "").unwrap();
         thread::sleep(Duration::from_millis(60));
@@ -275,6 +284,16 @@ fn bytes_that_went_and_came_during_a_superseded_call_leave_no_result() {
         let sql = "SELECT s.outcome FROM states s JOIN checks c ON c.id=s.check_id ORDER BY path";
         assert_eq!(t.rows(sql), ["pass", "fail", "pass"], "{name}");
     }
+}
+
+/// On a file system with whole seconds such a write can leave no trace at all.
+#[test]
+fn a_file_with_a_second_name_is_not_kept() {
+    let t = Tree::new();
+    fs::hard_link(t.root.join("b.js"), t.out("alias")).unwrap();
+    thread::sleep(Duration::from_millis(60));
+    t.superseded(&mut t.pass(), |_| (), |_| ());
+    assert_eq!(t.results(), kept(&["a.js", "c.js"]));
 }
 
 #[test]
