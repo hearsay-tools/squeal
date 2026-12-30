@@ -1,0 +1,109 @@
+name: Review Git reads 872
+on:
+  push:
+    branches: ['probe/review-872-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [stores, stable]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false, fetch-depth: 2}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/checkout@v4
+      with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable, sparse-checkout: plugins/claude-code/dist, persist-credentials: false}
+    - run: git -C stable rev-parse HEAD
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits', run-id: 52860916383, github-token: '${{ github.token }}'}
+    - run: |
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        python3 -I -u .github/probe/review872.py ${{ matrix.part }}
+    - if: always()
+      uses: actions/setup-node@v4
+      with: {node-version: '${{ matrix.part == ''stores'' && ''26.13.0'' || ''22.19.0'' }}'}
+    - if: always()
+      run: |
+        mv stable "$TMPDIR/stable"
+        git checkout --detach aec702effd8df30478c5bdbefbcc0b4db33f1689; git rev-parse HEAD; git status --porcelain
+        node --version
+        pnpm exec vitest run test/keys
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: aec702effd8df30478c5bdbefbcc0b4db33f1689, persist-credentials: false}
+    - run: |
+        git rev-parse HEAD; test -z "$(git status --porcelain)"
+        echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"
+    - run: |
+        export CARGO_TARGET_DIR="$TMPDIR/t"
+        cd rust
+        mkdir "$TMPDIR/exes"
+        cargo test --locked --no-run -p squeal-engine --lib --test assembly --test outcomes --test keying --test listing --test revision --message-format=json > "$TMPDIR/engine.json"
+        cargo test --locked --no-run -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service --test host_settings --message-format=json > "$TMPDIR/daemon.json"
+        jq -r 'select(.reason=="compiler-artifact" and .profile.test==true and .executable!=null)|.target.name+" "+.executable' "$TMPDIR/engine.json" "$TMPDIR/daemon.json" | while read -r name exe; do echo "$name $exe"; cp "$exe" "$TMPDIR/exes/$name"; done
+        ls -l "$TMPDIR/exes"
+    - uses: actions/upload-artifact@v4
+      with: {name: tests, path: '${{ runner.temp }}/exes', retention-days: 1}
+  targets:
+    needs: [probe,compile]
+    if: always() && needs.compile.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix: {part: [0,1,2,3]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {ref: aec702effd8df30478c5bdbefbcc0b4db33f1689, persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version: '22.19.0'}
+    - run: |
+        git rev-parse HEAD
+        echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"
+        echo FLOOR="$(command -v node)" >> "$GITHUB_ENV"
+        pnpm install --frozen-lockfile
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version}
+    - uses: astral-sh/setup-uv@v10.3.0
+    - run: uv python install 3.10 3.13
+    - uses: actions/download-artifact@v4
+      with: {name: tests, path: '${{ runner.temp }}/exes'}
+    - uses: actions/download-artifact@v4
+      with: {name: head, path: '${{ runner.temp }}/t/debug', run-id: 52860916383, github-token: '${{ github.token }}'}
+    - run: |
+        export B="$TMPDIR/exes" SQUEAL_BIN="$TMPDIR/t/debug/squeal" DEV="$(command -v node)" PART=${{ matrix.part }}
+        mkdir -p "$TMPDIR/t/tmp"; ln -s "$PWD/node_modules" "$TMPDIR/t/node_modules"
+        chmod +x "$B"/* "$SQUEAL_BIN"
+        export SQUEAL_NODE="$FLOOR" SQUEAL_PEER_NODE="$DEV"
+        cd rust/crates/squeal-engine
+        echo "$SQUEAL_NODE" "$SQUEAL_PEER_NODE" "$PART"
+        rc=0
+        if [ "$PART" -lt 3 ]; then
+          "$B/assembly" --list --ignored git_look:: git_entry:: missed_there:: remote:: rests:: nowhere:: later_names:: | grep ': test$' | sed 's/: test$//' | awk -v p="$PART" 'NR%3==p' > "$TMPDIR/names"
+          wc -l "$TMPDIR/names"; test -s "$TMPDIR/names"
+          "$B/assembly" --ignored --test-threads=2 --exact $(cat "$TMPDIR/names") || rc=1
+        else
+          for file in squeal_engine keying listing revision outcomes; do
+            echo "$file"; "$B/$file" --test-threads=2 --include-ignored --skip full_pass_cost --skip cost_with_a_recursive || rc=1
+          done
+          (cd ../squeal-daemon; for file in squeal_daemon store_and_engine hooks_and_settlement daemon_service host_settings; do echo "$file"; "$B/$file" --test-threads=1 --include-ignored moves:: remote:: git_config:: || exit 1; done) || rc=1
+          export SQUEAL_NODE="$DEV" SQUEAL_PEER_NODE="$FLOOR"
+          echo "$SQUEAL_NODE" "$SQUEAL_PEER_NODE"
+          for file in squeal_engine keying listing revision outcomes; do echo "$file"; "$B/$file" --test-threads=2 --ignored --skip full_pass_cost --skip cost_with_a_recursive || rc=1; done
+          "$B/assembly" --test-threads=2 --ignored git_look:: || rc=1
+        fi
+        exit "$rc"
