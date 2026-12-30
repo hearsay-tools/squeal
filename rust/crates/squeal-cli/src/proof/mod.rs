@@ -33,7 +33,11 @@ pub fn run(words: &[String], io: &mut Io<'_>) -> u8 {
         }
     };
     let json = a.json;
-    match prove(a, io, words) {
+    let result = match crate::code_gate::cancel::guard(false, || prove(a, io, words)) {
+        Ok(result) => result,
+        Err(code) => return code,
+    };
+    match result {
         Err(e) => {
             let _ = writeln!(io.stderr, "squeal proof: {e}");
             2
