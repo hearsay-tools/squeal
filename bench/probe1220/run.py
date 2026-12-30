@@ -38,7 +38,8 @@ def why():
             with contextlib.suppress(OSError):
                 text = (nm / f).read_text(); (out / f"{root.name}-{f.replace('/', '-')}").write_text(text); say(f, len(text), hash(text), text[:700] if 'modules' in f else '')
         with contextlib.suppress(OSError): (out / f'{root.name}-folders').write_text('\n'.join(sorted(x.name for x in (nm / '.pnpm').iterdir())))
-    for l in sorted((state / 'logs').glob('*.log'))[:1]: say(l.read_text()[-5000:])
+    for l in sorted((state / 'logs').glob('*.log')): say(l.name, l.read_text()[-1500:])
+    say(sp.run(['ps', '-eo', 'pid,etimes,args'], capture_output=True, text=True).stdout[-4000:])
 (H / '.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(trees[0]): dict(target='fake', runners=['vitest'], lanes='all',
     start='eager', planning='remote', environmentMode='remote-key', whenLost='not-run', diskCheck=dict(enabled=False))})))
 state = trees[0] / '.git/squeal'
@@ -76,6 +77,8 @@ end = time.monotonic() + float(os.environ.get('WAIT', '420'))
 while time.monotonic() < end:
     k = keys()
     if len(k) == 4 and all(r[1] > 2000 and r[2] > .98 * r[1] for r in k): break
+    said = ''.join(l.read_text() for l in (state / 'logs').glob('*.log')) if (state / 'logs').exists() else ''
+    if 'refused:' in said: why(); raise SystemExit('the other machine was refused')
     say(k); time.sleep(10)
 else:
     why(); raise SystemExit('the tests were never listed')
@@ -154,7 +157,7 @@ time.sleep(45)                                  # the edit's own cost is not the
 measure('backlog', seconds, perf=label != 'stable')
 say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
 for t in trees: run(t, *sq, 'stop', ok=False)
-shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
+if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
 if Path('/home/runner/perf.data').exists():
     for a, n in ((['--no-children', '--sort', 'comm', '-g', 'none'], 'comm'), (['--no-children', '--sort', 'symbol', '-g', 'none'], 'self'), (['--children', '--sort', 'symbol', '-g', 'none'], 'total')):
         with open(out / f'perf-{n}.txt', 'w') as f: sp.run(['sudo', 'perf', 'report', '-i', '/home/runner/perf.data', '--stdio', '--percent-limit', '0.4', *a], stdout=f, stderr=sp.DEVNULL)

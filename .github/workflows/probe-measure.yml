@@ -11,9 +11,9 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { code: [head], junk: [0], packages: [cp, install] } }
-    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "100" }
-    timeout-minutes: 28
+    strategy: { fail-fast: false, matrix: { code: [base, head, stable], junk: [0], packages: [install], include: [{ code: base, junk: 460000, packages: install }, { code: head, junk: 460000, packages: install }] } }
+    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480" }
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
