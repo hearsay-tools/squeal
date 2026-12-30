@@ -26,7 +26,7 @@ class Check:
 
     # ---- what a session of Claude Code does
     def hook(self, tree, event, **data):
-        name = {'SessionStart': 'session-start', 'PreToolUse': 'pre-tool-use', 'PostToolBatch': 'post-tool-batch'}[event]
+        name = {'SessionStart': 'session-start', 'PreToolUse': 'pre-tool-use', 'PostToolBatch': 'post-tool-batch', 'Stop': 'stop'}[event]
         cmd = [self.package / 'bin/squeal', 'hook', 'claude-code', name] if self.native else \
             ['node', '--disable-warning=ExperimentalWarning', self.package / f'dist/{name}.mjs']
         data |= dict(cwd=str(tree), session_id=self.sessions[tree], hook_event_name=event)
@@ -70,7 +70,7 @@ class Check:
     def listed(self):
         """All three worktrees know their test files and no test waits."""
         got = self.sql('store', 'select count(key),sum(pending is not null) from test_file_keys')
-        return bool(got) and got[0][0] >= 3 * FILES and not got[0][1]
+        return bool(got) and got[0][0] >= len(self.p.trees) * FILES and not got[0][1]
 
     def linted(self):
         return dict(self.sql('lint', "select s.worktree_id||' '||c.path,s.judged_key from states s join checks c on c.id=s.check_id "
