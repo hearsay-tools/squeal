@@ -247,7 +247,7 @@ function aliasTarget(
 
 /**
  * Whether a walk went through a file that no list names: outside the worktree and
- * no package. Or it has an import that led nowhere and that no list names.
+ * no package. Or it has an import that led nowhere, and no list says so.
  */
 export function leftWorktree(graph: ImportClosure, paths: WorktreePaths): boolean {
   if (graph.untold) return true;
