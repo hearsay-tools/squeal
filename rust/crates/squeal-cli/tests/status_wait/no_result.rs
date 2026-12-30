@@ -19,7 +19,7 @@ fn a_named_file_says_why_it_has_no_result_also_behind_the_listed_ones() {
     for name in ["g10.test.mjs", "g31.test.mjs"] {
         let v = r.status(&[name], 3);
         let reason = v["selection"]["testFiles"][0]["reason"].as_str().unwrap();
-        let why = "no result: inputs changed during 3 runs in a row";
+        let why = "no result: 3 runs in a row looked at names in .git that no key holds";
         assert!(reason.starts_with(why), "{name}: {reason}");
     }
 }

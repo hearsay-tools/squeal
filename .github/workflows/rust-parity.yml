@@ -145,7 +145,7 @@ jobs:
       # the pnpm install above, which the Rust-only workflow does not have.
       - name: Named source waits beyond the edit tier on both Node versions
         working-directory: rust
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           dev=$(command -v node)
           for runtime in "$FLOOR_NODE" "$dev"; do
@@ -153,7 +153,7 @@ jobs:
             PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
               --test cli -- status_wait::readers:: status_wait::pruned:: \
               status_wait::imported:: status_wait::shared:: run::rests:: run::never_saved:: \
-              run::nested_repository:: --ignored --test-threads=1
+              run::nested_repository:: status_wait::no_result:: --ignored --test-threads=1
           done
       - name: Lint the development daemon and process tests
         working-directory: rust
