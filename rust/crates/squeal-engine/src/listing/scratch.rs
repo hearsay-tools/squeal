@@ -21,6 +21,8 @@ pub(crate) struct Scratch {
     pub files: HashMap<TestFileRef, HashMap<String, Own>>,
     /// What each file read that is no change if it stays as it was.
     pub unmoved: HashMap<TestFileRef, Unmoved>,
+    /// The run was on another machine, so nothing of this was written here.
+    pub(super) there: bool,
 }
 
 /// A name that the run made or did not find.
@@ -324,7 +326,11 @@ impl Listing {
                 of.absent.insert(p.to_owned(), lacks);
             }
         }
-        Ok(Scratch { files, unmoved })
+        Ok(Scratch {
+            files,
+            unmoved,
+            there: launch.there.is_some(),
+        })
     }
 }
 
