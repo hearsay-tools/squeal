@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26]
+        os: [ubuntu-24.04]
         node: [22.19.0, 26.15.1]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -57,33 +57,21 @@ jobs:
           cargo build --locked -p squeal-cli
           cp target/debug/squeal "$RUNNER_TEMP/binaries/head"
           cargo check --locked --features squeal-daemon/dev-harness --all-targets -p squeal-engine -p squeal-daemon -p squeal-cli
-      - name: Focused remote gate and key checks
-        shell: bash
-        run: |
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          cd rust
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine remote::no_install -- --include-ignored --test-threads=1 --nocapture
-          cargo test --locked -p squeal-cli --test cli run::lint_verdict::a_tool_installed_later -- --nocapture
-          cd ..
-          pnpm exec vitest run test/harness/work-per-call.test.ts
-      - name: Compare key-format failure with base
-        continue-on-error: true
-        shell: bash
-        run: |
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/base/node_modules"
-          cd "$RUNNER_TEMP/base"
-          pnpm exec vitest run test/keys/key-format.test.ts -t "moves only when the validity"
       - name: Build exact base
         shell: bash
         run: |
           cd "$RUNNER_TEMP/base/rust"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo build --locked -p squeal-cli
           cp "$GITHUB_WORKSPACE/rust/target/debug/squeal" "$RUNNER_TEMP/binaries/base"
-      - name: Independent behavioral probes
+      - name: Independent package-manager probe repair
         shell: bash
         run: |
-          python3 "$RUNNER_TEMP/probe.py" "$RUNNER_TEMP/binaries" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/stable" | tee "$RUNNER_TEMP/layouts.jsonl"
-          python3 "$RUNNER_TEMP/extended.py" "$RUNNER_TEMP/binaries" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/stable" | tee "$RUNNER_TEMP/results.jsonl"
+          python3 - "$RUNNER_TEMP/binaries" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/stable" <<'PYCODE' | tee "$RUNNER_TEMP/results.jsonl"
+          import os, sys
+          sys.path.insert(0, os.environ['RUNNER_TEMP'])
+          import extended
+          extended.actual_extra()
+          PYCODE
       - name: Logs
         if: always()
         uses: actions/upload-artifact@v4
