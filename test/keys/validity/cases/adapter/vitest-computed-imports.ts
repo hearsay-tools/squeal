@@ -57,4 +57,19 @@ export const VITEST_COMPUTED_IMPORTS: readonly Case[] = [
       ],
     },
   },
+  {
+    kind: "adapter:vitest",
+    name: "computed imports beside a linked package (032-1160)",
+    why: "An additive remote proof marker must not change local validity or which modules the run observes.",
+    input: {
+      observe: true,
+      files: {
+        "package.json": '{"name":"computed-links","private":true,"type":"module"}',
+        "value.ts": "export const value = 1;",
+        "a.test.ts": loads('[".", "value.ts"].join("/")'),
+      },
+      linkedPackages: { "other/index.js": "export const value = 2;" },
+      runs: [{ files: [{ project: "", path: "a.test.ts" }], touched: [] }],
+    },
+  },
 ];

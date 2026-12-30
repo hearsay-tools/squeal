@@ -67,7 +67,9 @@ function linkedModules(
   let links: Link[] | undefined;
   return (file) => {
     if (file === paths.root || paths.toRelative(file) !== null) return file;
-    links ??= readLinks(starts, paths);
+    links ??= readLinks(starts, paths).filter(
+      ([real]) => real !== paths.root && !paths.toRelative(real),
+    );
     for (const [real, link] of links) {
       if (file.startsWith(`${real}/`)) return link + file.slice(real.length);
     }
@@ -93,8 +95,22 @@ function readLinks(starts: Iterable<AbsolutePath>, paths: WorktreePaths): Link[]
     const { packages, scopes } = linksIn(modules);
     links.push(...packages, ...scopes.flatMap((scope) => linksIn(scope).packages));
   }
-  const outside = links.filter(([real]) => real !== paths.root && !paths.toRelative(real));
-  return outside.sort(([a], [b]) => b.length - a.length);
+  return links.sort(([a], [b]) => b.length - a.length);
+}
+
+/** Vite resolves a linked package to its real path, even inside this worktree.
+ * Do not certify such a module, or a link or unresolved path, as guest output. */
+export function plainModules(starts: Iterable<AbsolutePath>, paths: WorktreePaths) {
+  let links: Link[] | undefined;
+  return (file: AbsolutePath): boolean => {
+    links ??= readLinks(starts, paths);
+    return (
+      paths.isProjectFile(file) &&
+      realPath(file) === file &&
+      statSync(file, { throwIfNoEntry: false })?.isFile() === true &&
+      !links.some(([real]) => file.startsWith(`${real}/`))
+    );
+  };
 }
 
 interface PackageLinks {
