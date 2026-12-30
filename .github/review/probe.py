@@ -687,6 +687,52 @@ def stuck(variant, cli, kind):
     finally:
         for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
         t.stop()
+def lost_release(variant, cli, kind):
+    """As `stuck`, but an ordinary edit is linted and committed first, so that no release of an earlier commit is left over. With `turn`: an agent's turn is open."""
+    group, how = kind.split('-'); more = dict(FINE); hooks = 'turn' in how
+    more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'{variant}-r-{kind}', cli, plugin=NEWS, more=more); r = t.root; c = r / 'generated/base.json'; f3 = r / 'src/f03.js'
+    def hook(name, event, **extra):
+        if hooks: sp.run([*cli, 'hook', 'claude-code', name], cwd=r, env={**t.env, 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(r)}, input=json.dumps(dict(session_id='11111111-2222-4333-8444-555555555555', transcript_path='/dev/null', cwd=str(r), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=30)
+    def open_(): return [p[4:-3] + '=' + v[0] for x in t.states().values() for p, v in sorted(x.items()) if v[0] not in ('pass', 'fail') or v[2]]
+    def meta():
+        d = {k.split(':')[0]: json.loads(v) for k, v in t.query("select key, value from meta where key like 'lint-cursor%' or key like 'lint-release%' or key like 'lint-quiet%' or key like 'lint-keying%'")}
+        return dict(rev=d.get('lint-cursor', {}).get('revision'), env=d.get('lint-cursor', {}).get('environment', '')[:6], release=sorted(d.get('lint-release', {})), quiet=len(d.get('lint-quiet', [])), keying=(d.get('lint-keying', {}).get('seq'), d.get('lint-keying', {}).get('mode')))
+    def watch(T, stop=lambda: False, poke=False):
+        b, line, last = now(), [], None
+        while now() - b < T:
+            o = open_()
+            if o != last: line.append(f'{now() - b:.1f}s {len(o)}' + (' ' + ','.join(o) if len(o) < 3 else '')); last = o
+            if stop() and now() - b > 2: break
+            if poke: hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
+            time.sleep(.2)
+        return line
+    try:
+        own_config(t); t.start(); time.sleep(4)
+        for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+        t.git('add', '-A'); t.git('commit', '-qm', 'all'); say('LEFT', variant, kind, 'start', t.settle(60), t.compare(r) or 'equal')
+        hook('session-start', 'SessionStart', source='startup')
+        for i in range(3):
+            f1 = r / 'src/f01.js'
+            for n in range(2):  # two ordinary edits, each linted
+                swap(f1, f'export const a = 1; // f01 {i} {n}\n'); t.git('add', '-A'); t.git('commit', '-qm', f'p{i}{n}'); t.settle(30)
+            hook('user-prompt-submit', 'UserPromptSubmit', prompt='go'); time.sleep(1); base = c.read_bytes(); m0 = meta(); o0 = open_()
+            for x in ('startedc', 'goc'): (t.hold / x).unlink(missing_ok=True)
+            (t.hold / 'armc').write_text(''); swap(c, OTHERCFG); swap(f3, f'export const a = 1; // good f03 {i}\n')
+            try: wait(t.hold / 'startedc', 8); got = True
+            except TimeoutError: (t.hold / 'armc').unlink(missing_ok=True); got = False
+            time.sleep(.03); swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); time.sleep(.3); m1 = meta(); first = open_(); swap(c, base)
+            held = watch(15, poke=True); m2 = meta(); lint = run(r, t.env, *cli, 'lint', ok=False)[:260].replace('\n', ' / ')
+            hook('stop', 'Stop', stop_hook_active=False); t.git('add', '-A'); t.git('commit', '-qm', f'c{i}'); after = watch(25, lambda: not open_()); m3 = meta()
+            swap(f1, f'export const a = 1; // f01 {i} last\n'); t.git('add', '-A'); t.git('commit', '-qm', f'l{i}'); later = watch(15, lambda: not open_())
+            say('LEFT', variant, kind, i, 'refused', got, '| before', o0, m0, '| at the refusal', len(first), sorted({x.split('=')[1] for x in first}), m1, '| old config back', held, m2, '| lint', lint, '| after the end of the turn and a commit of f03', after, m3, '| after a commit of f01', later, '| fresh', t.compare(r) or 'equal')
+            if open_():
+                for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// w\n')
+                t.git('add', '-A'); t.git('commit', '-qm', 'heal'); t.settle(20)
+    except Exception as e: say('LEFT', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-400:])
+    finally:
+        for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
+        t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -702,6 +748,7 @@ if mode == 'paused': todo = [lambda v=v, c=c, s=s: paused(v, c, s) for s in ('1'
 if mode == 'late': todo = [lambda v=v, c=c, k=k: late(v, c, k) for k in ('20#1', '20#2', '20#3', '5#1', '12#1') for v, c in variants]
 if mode == 'turn': todo = [lambda v=v, c=c, k=k: turn(v, c, k) for k in ('edit', 'edit-stop', 'edit-kill', 'edit-two', 'back', 'back-commit', 'back-pause', 'edit-commit', 'other', 'other-commit', 'other-kill') for v, c in variants]
 if mode == 'stuck': todo = [lambda v=v, c=c, k=k: stuck(v, c, k) for k in ('commit-edit', 'commit-only', 'pause-edit', 'edit-edit') for v, c in variants]
+if mode == 'left': todo = [lambda v=v, c=c, k=k: lost_release(v, c, k) for k in ('commit-quiet', 'commit-turn', 'pause-turn') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:

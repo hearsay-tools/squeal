@@ -18,8 +18,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {name: stuck-1, cmd: stuck, v: now prev}
-          - {name: stuck-2, cmd: stuck, v: now failed}
+          - {name: left-1, cmd: left, v: now prev}
+          - {name: left-2, cmd: left, v: now failed}
     steps:
       - &checkout
         uses: actions/checkout@v4
