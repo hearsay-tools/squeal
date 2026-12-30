@@ -107,6 +107,12 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
             }
             array!["holding", *revision, keyed(files)]
         }
+        Explicit::Lists { revision } => {
+            if *revision < 0 {
+                return Err(invalid());
+            }
+            array!["lists", *revision]
+        }
         Explicit::Lint { group, paths } => array!["lint", group, paths.clone()],
     })
 }
@@ -177,6 +183,10 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 return Err(invalid());
             }
             Ok(Explicit::Holding { revision, files })
+        }
+        [op, rev] if *op == "lists" => {
+            let revision = rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?;
+            Ok(Explicit::Lists { revision })
         }
         [op, group, files] if *op == "lint" || *op == "keep-paths" => {
             let group = self::group(group)?;

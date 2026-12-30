@@ -342,8 +342,12 @@ impl WorktreeEngine {
             let mut work = self.work(&next, id, &file);
             // Name a move here, before a settings change can send its miss
             // to the backlog. A partial listing can publish it first.
-            let by_edit =
-                !baseline && (moved || changed_selection) && (!changed.is_empty() || back);
+            // So does a list that was taken over and is another one here: an
+            // edit since may be of a file that only the right one has.
+            let relisted = self.walks.corrected.contains(&file);
+            let by_edit = !baseline
+                && (moved || changed_selection)
+                && (!changed.is_empty() || back || relisted);
             if by_edit && !self.tentative_inventory() {
                 self.edit_moves.open(id, self.ledger.number());
             }
@@ -509,6 +513,7 @@ impl WorktreeEngine {
         self.carried = !self.changed.is_empty();
         self.planner_wake = None;
         if !next.partial {
+            self.walks.corrected.clear();
             self.reschedule.clear();
             self.affected.clear();
             self.first.before = None;

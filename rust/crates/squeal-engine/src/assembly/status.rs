@@ -36,6 +36,8 @@ pub struct Control<'a> {
     pub quiet: bool,
     /// At rest, and a result that it lacks was stored since (`later.rs`).
     pub missed: bool,
+    /// Test files whose import list is one of another worktree still.
+    pub unconfirmed: usize,
     /// Runners with no listing because they failed. `ready` covers the others.
     pub failed_runners: usize,
     /// One of them is being tried again now.
@@ -228,6 +230,11 @@ impl WorktreeEngine {
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
             missed: self.state == State::Quiet && self.later.missed,
+            unconfirmed: if self.can_confirm() {
+                self.unconfirmed()
+            } else {
+                0
+            },
             pending,
             failed_runners,
             retrying,

@@ -63,7 +63,8 @@ impl WorktreeEngine {
 
     /// Whether one of these files, at the key its reader saw, is still queued
     /// or running at `revision` (032-642). A result leaves neither before it
-    /// is stored. A group's file that waits for its moment holds no one, and
+    /// is stored. Nor is a result known to be the file's own while its import
+    /// list is one of another worktree (032-1227). A group's file that waits for its moment holds no one, and
     /// a sleeping remote runs nothing: a full look has to see it and wake it.
     /// `None` while the inventory is not ready, as during the look after a
     /// run: nobody can prove a verdict yet, but soon.
@@ -83,13 +84,16 @@ impl WorktreeEngine {
                 let Some(id) = self.inventory.id(&self.ledger, file) else {
                     return false;
                 };
+                let queued = || {
+                    !self.scheduler.looks_again(id)
+                        && match self.scheduler.state(id) {
+                            Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
+                            Some((_, Phase::Running(_))) => true,
+                            _ => false,
+                        }
+                };
                 self.inventory.key(&self.ledger, file) == key.as_str()
-                    && !self.scheduler.looks_again(id)
-                    && match self.scheduler.state(id) {
-                        Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
-                        Some((_, Phase::Running(_))) => true,
-                        _ => false,
-                    }
+                    && (queued() || (self.can_confirm() && self.has_unconfirmed(file)))
             });
         // The result of another run is being judged: a full look proves nothing.
         (held || !control.judging).then_some(held)

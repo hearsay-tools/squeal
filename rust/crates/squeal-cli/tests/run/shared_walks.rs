@@ -8,6 +8,7 @@ use std::{
 
 #[path = "../../../squeal-engine/tests/assembly/pnpm.rs"]
 mod pnpm;
+mod waits;
 
 /// Leads `./pick.mjs` by a file that no key holds, and in a way that nothing
 /// sees which compares the settings. Slowly, where it leads elsewhere.
@@ -19,7 +20,8 @@ const CONFIG: &str = "import {readFileSync} from 'node:fs';
    alias.resolveId=async function(id,...rest){
     if(id==='./pick.mjs'){
      const to=readFileSync(at+'/node_modules/.pick','utf8');
-     if(to==='two')await new Promise(done=>setTimeout(done,2000));
+     const slow=readFileSync(at+'/node_modules/.slow','utf8');
+     if(to==='two')await new Promise(done=>setTimeout(done,Number(slow)));
      return at+'/'+to+'.mjs';
     }
     return next?.call(this,id,...rest);
@@ -59,6 +61,33 @@ fn a_run_of_one_file_is_answered_by_the_walk_of_this_worktree() {
 
 /// The test passes with the walk of the first worktree.
 fn fails_by_its_own_walk(args: &[&str]) {
+    let two = Two::new(2000);
+    let (code, text) = two.in_b(&[args, &["--wait", "60000"]].concat());
+    let logs = two.logs();
+    assert_eq!(code, Some(1), "{text} {logs}");
+    assert!(logs.contains("4 taken over from other worktrees"), "{logs}");
+}
+
+/// All tests have passed in the first worktree and nothing was asked in the
+/// second one, where `t0.test.mjs` leads to `two.mjs` and fails.
+struct Two {
+    r: Repo,
+    b: PathBuf,
+}
+impl Two {
+    fn in_b(&self, args: &[&str]) -> (Option<i32>, String) {
+        cli(&self.r, &self.b, args)
+    }
+    fn logs(&self) -> String {
+        logs(&self.r.root.join(".git/squeal"))
+    }
+    /// `slow`: how many ms the second one needs to make the walk of that test.
+    fn new(slow: u32) -> Self {
+        let (r, b) = trees(slow);
+        Self { r, b }
+    }
+}
+fn trees(slow: u32) -> (Repo, PathBuf) {
     let r = Repo::new();
     r.only_vitest("globals:false", "");
     r.put("vitest.config.mjs", CONFIG);
@@ -79,6 +108,7 @@ fn fails_by_its_own_walk(args: &[&str]) {
         let _ = fs::remove_dir_all(at.join("node_modules"));
         pnpm::install(at);
         fs::write(at.join("node_modules/.pick"), pick).unwrap();
+        fs::write(at.join("node_modules/.slow"), slow.to_string()).unwrap();
     };
     install(&r.root, "one");
     let (code, text) = cli(&r, &r.root, &["run", "--all", "--wait", "60000"]);
@@ -88,8 +118,5 @@ fn fails_by_its_own_walk(args: &[&str]) {
     let at: PathBuf = r.root.with_file_name("b");
     git(&["worktree", "add", "-q", "--detach", at.to_str().unwrap()]);
     install(&at, "two");
-    let (code, text) = cli(&r, &at, &[args, &["--wait", "60000"]].concat());
-    let logs = logs(&squeal);
-    assert_eq!(code, Some(1), "{text} {logs}");
-    assert!(logs.contains("4 taken over from other worktrees"), "{logs}");
+    (r, at)
 }

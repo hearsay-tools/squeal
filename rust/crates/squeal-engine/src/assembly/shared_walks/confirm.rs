@@ -144,18 +144,22 @@ impl WorktreeEngine {
         files.find(|f| unconfirmed.is_open(f)).cloned()
     }
 
-    /// Something that a person or an agent waits for has the runner.
+    /// Something that a person or an agent waits for has the runner. Whoever
+    /// waits for all the walks waits longer beside a run than that run does.
     fn gives_way(&self) -> bool {
-        self.asked()
-            || self.scheduler.edit_is_due(self.now)
-            || self.flights.iter().any(|f| {
+        if self.asked() || self.scheduler.edit_is_due(self.now) {
+            return true;
+        }
+        !self.awaits_lists()
+            && self.flights.iter().any(|f| {
                 f.active()
                     && (f.tier.kind != squeal_scheduler::Kind::Backlog
                         || self.scheduler.is_edit(f.tier.id))
             })
     }
 
-    fn can_confirm(&self) -> bool {
+    /// Otherwise nothing confirms a walk, so nothing waits for one.
+    pub(in crate::assembly) fn can_confirm(&self) -> bool {
         !self.stopping && !self.inventory.partial && !self.tentative_inventory()
     }
 
@@ -311,6 +315,7 @@ impl WorktreeEngine {
         for part in self.cache.values_mut() {
             part.forget(&files);
         }
+        self.walks.corrected.extend(files);
         self.list_again(ids)?;
         Ok(true)
     }

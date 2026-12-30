@@ -49,6 +49,11 @@ pub(super) fn observation(o: Observation) -> Value {
     {
         row.insert("missed", true);
     }
+    if o.unconfirmed > 0
+        && let Value::Object(row) = &mut row
+    {
+        row.insert("unconfirmed", o.unconfirmed as i64);
+    }
     row
 }
 fn known(k: Counts) -> Value {
@@ -273,6 +278,7 @@ mod tests {
             stands: false,
             quiet: true,
             missed: false,
+            unconfirmed: 0,
             running: false,
             executing: false,
             pending: false,
