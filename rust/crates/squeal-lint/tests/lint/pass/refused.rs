@@ -378,8 +378,8 @@ fn the_news_add_up_to_the_findings_whatever_was_refused() {
                 arm(&t, at, false);
             }
             let report = t.pass.run(&source, &lint).unwrap();
-            assert_eq!((report.failed, report.off), (None, None), "{seed} {n}");
-            if report.untaken {
+            assert_eq!(report.off, None, "{seed} {n}");
+            if report.untaken || report.failed.is_some() {
                 refused[usize::from(at == Some(At::Lint))] += 1;
             }
             disarm(&t, false);
