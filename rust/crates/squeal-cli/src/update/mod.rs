@@ -117,6 +117,8 @@ impl Paths {
     }
 }
 
+const ROLLED_BACK: &str = "TypeScript. Restart open harness sessions.";
+
 fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     let paths = Paths::new(io)?;
     let current = paths.native.join("current");
@@ -126,7 +128,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
             "Repaired an installation of Squeal that was interrupted."
         )?;
         if options.rollback && !current.is_symlink() {
-            writeln!(io.stdout, "Activated TypeScript")?;
+            writeln!(io.stdout, "Activated {ROLLED_BACK}")?;
             return Ok(());
         }
     }
@@ -233,7 +235,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     writeln!(
         io.stdout,
         "Activated {}",
-        bundle.as_ref().map_or("TypeScript", |b| b.version.as_str())
+        bundle.as_ref().map_or(ROLLED_BACK, |b| b.version.as_str())
     )?;
     if approve {
         writeln!(io.stdout, "{}", codex::APPROVE)?;
