@@ -210,6 +210,7 @@ fn a_name_that_every_test_can_depend_on_still_withdraws_all() {
 #[ignore = "requires paired Node executables"]
 fn a_listing_writes_no_row_that_it_does_not_change() {
     let repo = repo();
+    fs::write(repo.root.join("unread.mjs"), "1;").unwrap();
     let mut w = Work::new(&repo);
     // A written row says the revision of its listing.
     let rows = |last: i64| -> Vec<String> {
@@ -219,8 +220,8 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
             rows.query_map([last], |r| r.get(0))?.collect()
         })
     };
-    w.save("empty");
-    w.withdrawn();
+    w.write("unread.mjs", "2;");
+    assert!(w.withdrawn().is_empty());
     w.own.current();
     assert_eq!(rows(w.own.j.engine().status().revision), [""; 0]);
     w.write("m0.cjs", "module.exports = 2;");
@@ -237,12 +238,8 @@ fn a_listing_writes_no_row_that_it_does_not_change() {
     let owed = squeal_store::repos::TestFileRef::new("app", "x.test.mjs");
     w.own.j.engine_mut().hold_until(Some(u64::MAX));
     w.own.j.engine_mut().owe([owed]);
-    for name in ["edit", "commit"] {
-        if name == "edit" {
-            w.write("m0.cjs", "module.exports = 3;");
-        } else {
-            w.save(name);
-        }
+    for (name, text) in [("m0.cjs", "module.exports = 3;"), ("unread.mjs", "3;")] {
+        w.write(name, text);
         w.withdrawn();
         drive(&mut w.own.j, |j| j.engine().control().ready);
         assert_eq!(
