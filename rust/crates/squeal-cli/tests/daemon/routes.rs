@@ -100,11 +100,7 @@ fn a_lock_that_is_never_free_costs_a_first_hook_its_own_deadline() {
     let out = repo.hook_output("codex", "late", "session-start", "SessionStart", &[]);
     let took = began.elapsed();
     holder.join().unwrap();
-    assert!(out.status.success() && out.stdout.is_empty(), "{out:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        "squeal codex session-start hook: hook unavailable\n"
-    );
+    tells(&out, "No results at this start");
     assert!(took >= Duration::from_millis(1500), "{took:?}");
     assert!(took < Duration::from_secs(2), "{took:?}");
 }

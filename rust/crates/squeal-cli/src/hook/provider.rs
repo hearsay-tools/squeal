@@ -41,6 +41,8 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+/// Its end, or a newer start of the same session, came between two tries.
+const GONE: Fault = Fault("the session ended meanwhile");
 const CONFLICT: Fault = Fault("hook unavailable: registration or validation settings conflict");
 /// The longest a hook looks for its daemon, whatever its own deadline.
 pub(super) const CONNECT: Duration = Duration::from_secs(2);
@@ -67,11 +69,13 @@ pub(super) struct Client<'a> {
     /// A Starting daemon confirmed that it is preparing the old store.
     pub preparing: bool,
     /// This start met another version, a daemon that hangs or one that is
-    /// full. The session was told once and need not hear it again.
+    /// full, and the session was told once. Or the session ended meanwhile.
     pub known: bool,
     /// The name of what keeps this session out as long as the daemon has its
     /// settings, when this start is the one that says so.
     pub differs: Option<String>,
+    /// What an earlier try of this call registered.
+    pub opened: Option<Generation>,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -365,11 +369,21 @@ impl Session {
         }
     }
 
-    fn prepare(mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+    fn prepare(
+        mut self,
+        request: Admission<'_>,
+        opened: &mut Option<Generation>,
+    ) -> Result<Option<Prepared>> {
         let mut paired = None;
         let (eligible, prior) = match plan::plan(&self.scratch, &self.settings, &request, true)? {
             None => return Ok(None),
             Some(Plan::Open(origin, Some(prior))) => {
+                // To open again would bring a session back that has ended.
+                if let Some(mine) = opened
+                    && !matches!(&prior, OpenPrior::Present(now) if now.generation == *mine)
+                {
+                    return Err(GONE);
+                }
                 let (eligible, stamp) = self.preflight(&request)?;
                 let expected = match &prior {
                     OpenPrior::Present(stamp) => Some(stamp),
@@ -388,8 +402,9 @@ impl Session {
                 paired = self.open(&request, origin, prior.clone())?;
                 if paired.is_none() {
                     self.refused = Some(prior);
-                    return self.prepare(request);
+                    return self.prepare(request, opened);
                 }
+                *opened = paired.as_ref().map(|(g, _)| g.clone());
                 (eligible, Prior::Paired)
             }
             Some(Plan::Open(_, None)) => return Err(MISS),
@@ -461,10 +476,10 @@ impl Client<'_> {
             let step = match self.slow.clone() {
                 // Only the turn that it waits for.
                 Some(stamp) => handoff::admit(request, session, stamp, None).map(Some),
-                None => session.prepare(request),
+                None => session.prepare(request, &mut self.opened),
             };
             match step {
-                Err(e) if (!self.engine || start) && e.0 != FULL => why = e,
+                Err(e) if (!self.engine || start) && ![FULL, GONE.0].contains(&e.0) => why = e,
                 done => return done,
             }
         }
@@ -489,7 +504,7 @@ impl Client<'_> {
         if self.other.is_some() {
             return Err(MISS);
         }
-        session.prepare(request)
+        session.prepare(request, &mut self.opened)
     }
 
     fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
@@ -534,10 +549,12 @@ impl Client<'_> {
                     return Err(MISS);
                 }
                 let again = (!self.engine).then(|| request.clone());
-                return session.prepare(request).or_else(|why| match again {
-                    Some(request) if why.0 != FULL => self.follow(request, why),
-                    _ => Err(why),
-                });
+                return session
+                    .prepare(request, &mut self.opened)
+                    .or_else(|why| match again {
+                        Some(request) if why.0 != FULL => self.follow(request, why),
+                        _ => Err(why),
+                    });
             }
         };
         let until = request.by().min(Instant::now() + wait);
@@ -602,7 +619,9 @@ impl Provider for Client<'_> {
         }
         let Event::Wait { timeout_ms } = call.event else {
             let answer = self.enter(request.clone(), layout.clone());
-            self.known |= matches!(answer, Err(Fault(FULL)));
+            self.known |= answer
+                .as_ref()
+                .is_err_and(|why| [FULL, GONE.0].contains(&why.0));
             if answer.as_ref().is_err_and(|why| why.0 == CONFLICT.0)
                 && matches!(call.event, Event::Start { .. })
                 && hung::speaks(call.event)

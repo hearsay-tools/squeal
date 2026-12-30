@@ -226,7 +226,14 @@ fn a_variable_that_changes_results_still_counts_while_stopped() {
                 &[(TAB, "2"), ("FLAVOR", "sweet"), ("CI", "true")],
             ),
         ] {
-            let out = at(harness, session, env).start();
+            let session = format!("{harness}-{session}");
+            let sour = Terminal {
+                repo: &repo,
+                harness,
+                session: &session,
+                env,
+            };
+            let out = sour.start();
             assert!(differs(&out, name), "{env:?}: {out:?}");
         }
         // The refusal leaves nothing behind.
