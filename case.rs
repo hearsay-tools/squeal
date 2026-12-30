@@ -53,3 +53,43 @@ with open('.git/squeal/store.sqlite','r+b') as db:
 }
 #[test] fn independent_long() { independent_tail(8000); }
 #[test] fn independent_brief() { independent_tail(100); }
+
+// A publication in the gap between the last two successful reads. Hold lint
+// inside the status transaction while an already-running test finishes.
+#[test]
+fn independent_publish() {
+    use std::{io::{BufRead, BufReader, Write}, process::Stdio};
+    let (r, mut daemon)=super::late::linted().unwrap();
+    blocked(&r,PASSED,"throw Error('published in the gap');");
+    let prior = r.status(&["--wait=750",PASSED],3);
+    assert_eq!(prior["selection"]["reason"],"pending");
+    let mut helper=r.cmd("python3").args(["-u","-c",r#"
+import fcntl,sys,time,pathlib
+main,lint=[open('.git/squeal/'+x+'.sqlite','r+b') for x in ('store','lint')]
+print('ready'); input()
+for db in (main,lint): fcntl.lockf(db, fcntl.LOCK_EX, 1, 1<<30)
+print('held')
+time.sleep(.045); main.close()
+time.sleep(.055); pathlib.Path('../release').touch()
+time.sleep(.130); lint.close()
+"#]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut events=BufReader::new(helper.stdout.take().unwrap()).lines();
+    assert_eq!(events.next().unwrap().unwrap(),"ready");
+    let relay=Relay::new(&r, |_| false);
+    let (child,start)=spawn_via(&r,&relay,&["--wait=1200",PASSED]);
+    sleep(ms(1185).saturating_sub(start.elapsed()));
+    writeln!(helper.stdin.take().unwrap()).unwrap();
+    assert_eq!(events.next().unwrap().unwrap(),"held");
+    let lock=start.elapsed();
+    let (exit,v,text)=finish(child);
+    let elapsed=start.elapsed();
+    assert!(helper.wait().unwrap().success());
+    relay.drain();
+    let after=r.status(&["--wait=10000",PASSED],1);
+    r.stop(); daemon.wait().unwrap();
+    let s=&v["selection"];
+    println!("GAP lock={lock:?} exit={exit:?} elapsed={elapsed:?} prior={} rev={} after={} known={} files={} counted={} reason={} text={text}",prior["revision"],v["revision"],after["revision"],v["knownFailures"],s["testFiles"],s["verdict"],s["reason"]);
+    assert_eq!(exit,Some(3));
+    assert!(lock < ms(1200) && proofs(&relay,false)>=2);
+    assert_eq!(after["selection"]["verdict"]["failures"]["tests"],1);
+}

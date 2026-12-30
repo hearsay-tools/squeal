@@ -5,7 +5,7 @@ on:
       stage:
         default: locks
         type: choice
-        options: [locks, brief, waits, retry]
+        options: [locks, brief, waits, retry, split]
       node:
         default: '26.13.0'
       case:
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 9
           persist-credentials: false
       - uses: actions/cache/restore@v4
         with:
@@ -69,10 +69,11 @@ jobs:
           "$SQUEAL_PEER_NODE" --version
           # The CLI fixture hardcodes a short socket path. Back it with this job's own directory.
           isolate() {
-            sudo --preserve-env=PATH,HOME,CARGO_HOME,RUSTUP_HOME,CARGO_INCREMENTAL,SQUEAL_NODE,SQUEAL_PEER_NODE,TMPDIR,GIT_NO_REPLACE_OBJECTS unshare --mount --propagation private bash -ec '
-              mount --bind "$TMPDIR/short" /tmp
-              exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups "$@"
-            ' bash "$@"
+            sudo unshare --mount --propagation private bash -ec '
+              mount --bind "$1/short" /tmp
+              shift
+              exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups env "$@"
+            ' bash "$TMPDIR" "PATH=$PATH" "HOME=$HOME" "TMPDIR=$TMPDIR" "SQUEAL_NODE=$SQUEAL_NODE" "SQUEAL_PEER_NODE=$SQUEAL_PEER_NODE" CARGO_INCREMENTAL=0 GIT_NO_REPLACE_OBJECTS=1 "$@"
           }
           if [[ $STAGE == waits || $STAGE == retry ]]; then
             git diff --exit-code "$PIN"
@@ -82,6 +83,17 @@ jobs:
           fi
           testfile=crates/squeal-cli/tests/status_wait/kept.rs
           probe() { isolate cargo test --locked -p squeal-cli --test cli -- "status_wait::kept::$1" --nocapture; }
+          if [[ $STAGE == split ]]; then
+            for rev in "$BASE" "$PIN"; do
+              git switch --detach "$rev"
+              git rev-parse HEAD
+              cat "$TMPDIR/case.rs" >> "$testfile"
+              git diff --exit-code "$rev" -- crates/{squeal-store,squeal-cli}/src
+              probe independent_publish
+              git restore "$testfile"
+            done
+            exit
+          fi
           if [[ $STAGE == locks ]]; then
             git switch --detach "$BASE"
             git rev-parse HEAD
