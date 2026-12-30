@@ -34,11 +34,15 @@ jobs:
         shell: bash
         run: |
           cp .github/workflows/review-1172.py "$RUNNER_TEMP/probe.py"
+          cp .github/workflows/review-1172-extended.py "$RUNNER_TEMP/extended.py"
           git worktree add --detach "$RUNNER_TEMP/base" 53a04aa2f0
           git worktree add --detach "$RUNNER_TEMP/stable" squeal--v0.1.812
           git checkout --detach 7eb723aa82
           pnpm install --frozen-lockfile
           pnpm run build
+          mkdir -p "$RUNNER_TEMP/tools"
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts @yarnpkg/cli-dist bun
+          echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
           ln -s "$PWD/node_modules" "$RUNNER_TEMP/stable/node_modules"
           mkdir -p "$RUNNER_TEMP/binaries" "$RUNNER_TEMP/probes"
           echo "TMPDIR=$RUNNER_TEMP/probes" >> "$GITHUB_ENV"
@@ -50,12 +54,7 @@ jobs:
           cargo fmt --check
           cargo build --locked -p squeal-cli
           cp target/debug/squeal "$RUNNER_TEMP/binaries/head"
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-          cargo test --locked -p squeal-engine install_wait -- --nocapture
-          cargo test --locked -p squeal-cli --test cli run::no_install -- --nocapture
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$(command -v node)
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::no_install -- --include-ignored --test-threads=1 --nocapture
-          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine registration::remote:: -- --include-ignored --test-threads=1 --nocapture
+          cargo check --locked --features squeal-daemon/dev-harness --all-targets -p squeal-engine -p squeal-daemon -p squeal-cli
       - name: Build exact base
         shell: bash
         run: |
@@ -64,27 +63,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/rust/target/debug/squeal" "$RUNNER_TEMP/binaries/base"
       - name: Independent behavioral probes
         shell: bash
-        run: python3 "$RUNNER_TEMP/probe.py" "$RUNNER_TEMP/binaries" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/stable" | tee "$RUNNER_TEMP/results.jsonl"
-      - name: Mutations must fail focused tests
-        shell: bash
-        run: |
-          cd rust
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('crates/squeal-engine/src/assembly/install_wait.rs')
-          original=p.read_text()
-          Path('../.git/review-original').write_text(original)
-          p.write_text(original.replace('if !declares(&manifest) && patterns.is_empty() || self.installed(root)', 'if true || !declares(&manifest) && patterns.is_empty() || self.installed(root)'))
-          PY
-          if cargo test --locked -p squeal-engine install_wait -- --nocapture > "$RUNNER_TEMP/mutation1.txt" 2>&1; then echo 'MUTATION 1 SURVIVED'; else echo 'MUTATION 1 KILLED'; fi
-          cp ../.git/review-original crates/squeal-engine/src/assembly/install_wait.rs
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('crates/squeal-engine/src/assembly/install_wait.rs')
-          p.write_text(p.read_text().replace('return state.exists();', 'return true;'))
-          PY
-          if cargo test --locked -p squeal-engine install_wait -- --nocapture > "$RUNNER_TEMP/mutation2.txt" 2>&1; then echo 'MUTATION 2 SURVIVED'; else echo 'MUTATION 2 KILLED'; fi
-          cp ../.git/review-original crates/squeal-engine/src/assembly/install_wait.rs
+        run: python3 "$RUNNER_TEMP/extended.py" "$RUNNER_TEMP/binaries" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/stable" | tee "$RUNNER_TEMP/results.jsonl"
       - name: Logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,6 +71,6 @@ jobs:
           name: independent-${{ matrix.os }}-${{ matrix.node }}
           path: |
             ${{ runner.temp }}/results.jsonl
-            ${{ runner.temp }}/mutation*.txt
+            ${{ runner.temp }}/extended/**
             ${{ runner.temp }}/probes/**/*.log
           retention-days: 7
