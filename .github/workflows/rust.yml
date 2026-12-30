@@ -49,7 +49,3 @@ jobs:
           set +e
           cargo test --locked -p squeal-engine --lib assembly::host::python::tests::; echo "LIST=$?"
           cargo test --locked -p squeal-engine --test assembly pytest_plugins:: -- --ignored --test-threads=1; echo "LIVE=$?"
-          cargo test --locked -p squeal-engine --test assembly -- python_again:: pytest_stands:: native::imported_python_file_is_learned_before_any_pass --test-threads=1; echo "RELATED=$?"
-          cargo clippy --locked -p squeal-engine --lib --test assembly -- -D warnings; echo "LINT=$?"
-          cargo build --locked -p squeal-cli; echo "BUILD=$?"
-          python3 -u ../p1178.py "$PWD/target/debug/squeal"; echo "PROBE=$?"
