@@ -48,6 +48,9 @@ jobs:
             tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/packages/$label"
           done
           sha256sum "$RUNNER_TEMP"/packages/*/bin/squeal
+      - run: tar cf packages.tar -C "$RUNNER_TEMP" packages
+      - uses: actions/upload-artifact@v4
+        with: {name: packages-rows, path: packages.tar, retention-days: 3}
       - run: bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/packages/stable"
       - name: Ten edits on each
         run: |

@@ -1,6 +1,6 @@
 """Ten edits of a file that no test reads, on a store that stable made: edits.py <stable> <work> <label=package>...
 Rows by statement of the native writer, as `Cost per edit` of the beta check counts them."""
-import collections, json, os, shutil, sys, time, traceback
+import collections, json, os, subprocess as sp, sys, time, traceback
 from pathlib import Path
 import project, run, scale
 from project import CHECKS, FILES
@@ -14,7 +14,8 @@ class Project(project.Project):
         super().write()
         for i in range(LOOSE):                  # Squeal withdraws these at each edit: what they load is not known for sure
             f = self.donor / f'test/f{i:03}.test.mjs'
-            more = "export const some = import.meta.glob('../data/**/*.json');\n" if i % 2 else "export const lazy = () => import('../src/lazy.mjs');\n"
+            more = ("export const a = import.meta.glob('../absent/**/*.json');\n", "export const a = import.meta.glob('/absent/*.json');\n",
+                    "export const a = import.meta.glob(['../src/none-*.mjs', '../../outside/*.mjs']);\n")[i % 3]
             f.write_text(f.read_text() + more)
         (self.donor / 'src/lazy.mjs').write_text('export const lazy = 1;\n')
         (self.donor / 'data/a').mkdir(parents=True)
@@ -59,11 +60,13 @@ class Check(scale.Check):
         self.report(label, out)
 
     def report(self, label, windows):
-        path = self.p.home / 'rows_probe.txt'
-        if not path.exists():
+        found = sp.run(['sudo', 'find', str(self.p.base), '/tmp', '-name', 'rows_probe.txt', '-not', '-path', '*/node_modules/*'], capture_output=True, text=True).stdout.split()
+        if not found:
+            print('NO PROBE FILE', label, flush=True)
             return
+        text = ''.join(Path(f).read_text() for f in found)
         by, txs, total = collections.defaultdict(lambda: [0, 0, 0]), [], 0
-        for line in path.read_text().splitlines():
+        for line in text.splitlines():
             kind, at, *rest = line.split('\t')
             hit = next((i for i, w in enumerate(windows) if w['begin'] <= float(at) < w['end']), None)
             if hit is None:
@@ -103,10 +106,10 @@ class Check(scale.Check):
             self.package, self.native = package, True
             self.p.squeal = [str(package / 'bin/squeal')]
             self.start()
-            end = run.now() + 600
+            end = run.now() + 90
             while not self.known() and run.now() < end:
                 run.sleep(1)
-            print(label, self.p.sq(self.p.trees[0], '--version', ok=False), 'known', self.known(), flush=True)
+            print(label, self.p.sq(self.p.trees[0], '--version', ok=False), 'known', self.known(), self.sql('store', 'select worktree_id,validity,outcome,count(*) from known_states group by 1,2,3'), flush=True)
             self.edits(label)
 
 
