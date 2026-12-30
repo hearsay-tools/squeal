@@ -42,8 +42,9 @@ jobs:
           export RUST_BACKTRACE=1
           cd rust
           set +e
-          cargo test --locked -p squeal-daemon --features daemon-allocator --lib service::boundary -- --include-ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/late/boundary.log" 2>&1
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib driver::boundary:: -- --include-ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/late/boundary.log" 2>&1
           code=$?
+          grep -Eq '^running [1-9][0-9]* tests?$' "$RUNNER_TEMP/late/boundary.log" || code=98
           cat "$RUNNER_TEMP/late/boundary.log"
           echo "BOUNDARY_EXIT=$code"
           exit "$code"
@@ -58,6 +59,7 @@ jobs:
           set +e
           cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news -- --include-ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/late/news.log" 2>&1
           code=$?
+          grep -Eq '^running [1-9][0-9]* tests?$' "$RUNNER_TEMP/late/news.log" || code=98
           cat "$RUNNER_TEMP/late/news.log"
           echo "NEWS_EXIT=$code"
           exit "$code"
