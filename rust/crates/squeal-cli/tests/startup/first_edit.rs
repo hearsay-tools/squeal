@@ -82,7 +82,11 @@ impl Held {
     }
 
     /// Bind the in-process daemon and hold it Starting.
-    fn serve(mut self) -> Self {
+    fn serve(self) -> Self {
+        self.held(false)
+    }
+
+    fn held(mut self, preparing: bool) -> Self {
         let held = &mut self;
         let (root, runtime, gate) = (held.root.clone(), held.runtime.clone(), held.gate.clone());
         held.daemon = Some(thread::spawn(move || {
@@ -93,7 +97,11 @@ impl Held {
                     released = open.wait(released).unwrap();
                 }
             };
-            service::serve_live_held(&root, Some(runtime), &hold)
+            if preparing {
+                service::serve_live_upgrading(&root, Some(runtime), &hold)
+            } else {
+                service::serve_live_held(&root, Some(runtime), &hold)
+            }
         }));
         let by = Instant::now() + Duration::from_secs(10);
         while held.lifecycle() != Some(Lifecycle::Starting) {
@@ -274,7 +282,7 @@ fn at(t0: Instant, offset: Duration) {
     thread::sleep((t0 + offset).saturating_duration_since(Instant::now()));
 }
 
-/// A session start hands over in its last 150 ms. On a machine that stalls,
+/// A session start hands over in its last 450 ms. On a machine that stalls,
 /// its time can end before that, and then nothing reaches the clone: a known
 /// gap (`research/late-session-start.md`), not what these tests are about. Such
 /// a set-up is made again in a fresh clone. A start that is lost with time left
@@ -561,3 +569,36 @@ fn an_already_held_stop_starts_nothing_through_the_handoff() {
         "{stats:?}"
     );
 }
+
+/// The daemon has the wish but is still opening the store. A session that
+/// ended in that interval no longer wants a watcher (032-1188).
+#[test]
+fn a_cold_start_drops_the_ended_session_before_ready() {
+    let held = Held::new();
+    let root = &held.root;
+    session_start(&held, root, Form::Interactive, held.squeal(root)).unwrap();
+    let end = held.hook(
+        root,
+        Form::Interactive,
+        "session-end",
+        "SessionEnd",
+        object! {},
+    );
+    assert!(end.status.success(), "{end:?}");
+    held.release();
+    let by = Instant::now() + Duration::from_secs(8);
+    while held.lifecycle() != Some(Lifecycle::Ready) {
+        assert!(Instant::now() < by);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let scratch = held.scratch();
+    let owner = socket::ping(&scratch, by).unwrap();
+    let stats = socket::call(&scratch, &owner, &Request::Stats, by)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stats["intents"].as_array().unwrap().len(), 0);
+    assert_eq!(stats["roots"].as_array().unwrap().len(), 0);
+}
+
+#[path = "cold.rs"]
+mod cold;

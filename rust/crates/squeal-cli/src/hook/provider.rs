@@ -63,6 +63,8 @@ pub(super) struct Client<'a> {
     pub hung: Option<launch::Hung>,
     /// Whether the daemon that this call asked has an engine for the worktree.
     pub engine: bool,
+    /// A Starting daemon confirmed that it is preparing the old store.
+    pub preparing: bool,
     /// The turn that a slow Stop waits for.
     pub slow: Option<Stamp>,
 }
@@ -167,12 +169,13 @@ impl Session {
     }
     /// SessionStart: the normal launch or join, except that a clone still
     /// Starting near the deadline gets one validation intent instead of a
-    /// silent miss. `None` means accepted: no consumer, output or vote.
+    /// silent miss. `None` means accepted: no consumer or vote.
     fn start(
         scratch: Scratch,
         request: &Admission<'_>,
         other: &mut Option<String>,
         hung: &mut Option<launch::Hung>,
+        preparing: &mut bool,
     ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
@@ -186,7 +189,8 @@ impl Session {
             MISS
         };
         let settings = settings(Path::new(root)).map_err(&mut refused)?;
-        let at = end.checked_sub(HANDOFF).unwrap_or(end);
+        // Leave time for the handoff and its answer on a busy first open.
+        let at = end.checked_sub(3 * HANDOFF).unwrap_or(end);
         let live = if hung::speaks(request.call().event) {
             launch::ensure_live_or_hung(&scratch, end, Some(at), at)
         } else {
@@ -201,6 +205,10 @@ impl Session {
                 };
                 match socket::intend(&scratch, &starting, &intent, end) {
                     Ok(Ok(Intended::Accepted)) => return Ok(None),
+                    Ok(Ok(Intended::Preparing)) => {
+                        *preparing = true;
+                        return Ok(None);
+                    }
                     // Confirmed nonacceptance by this same incarnation.
                     Ok(Ok(Intended::Ready)) => Pong {
                         lifecycle: Greeting::Ready,
@@ -475,8 +483,13 @@ impl Client<'_> {
             }
             Event::StopSlow { .. } => Duration::ZERO,
             Event::Start { .. } => {
-                let Some(session) =
-                    Session::start(layout, &request, &mut self.other, &mut self.hung)?
+                let Some(session) = Session::start(
+                    layout,
+                    &request,
+                    &mut self.other,
+                    &mut self.hung,
+                    &mut self.preparing,
+                )?
                 else {
                     return Ok(None);
                 };
@@ -612,6 +625,11 @@ impl Provider for Client<'_> {
         Some(format!("SQUEAL · not running: {why}").into())
     }
     fn daemon_news(&mut self, call: &Call<'_>, answered: bool) -> Option<JsString> {
+        if answered && matches!(call.event, Event::Start { .. }) {
+            return (self.preparing && hung::speaks(call.event)).then(|| {
+                "SQUEAL · Preparing the old store once; no test has been checked yet.".into()
+            });
+        }
         if !answered
             && !matches!(call.event, Event::Start { .. })
             && let Some(why) = self.other.take()
