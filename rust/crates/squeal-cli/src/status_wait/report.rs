@@ -139,6 +139,13 @@ pub(super) fn print(
                 line = edit.line(status, a.outcome, &after);
             }
         }
+        if let Some(unread) = a.selected.unread {
+            insert(&mut payload, "unreadImportLists", unread.files);
+            line += &format!(
+                "; {}, so more test files can be affected",
+                named::unread(unread.files)
+            );
+        }
         line += &worktree(status);
         if a.outcome == "quiet" && edit::nothing_runs(status) {
             insert(&mut payload, "nothingRunsByItself", true);

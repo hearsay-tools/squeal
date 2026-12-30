@@ -8,6 +8,19 @@ use squeal_text::{
 
 const NOT_LISTED: &str = "not a test file any runner here lists";
 
+/// Import lists that came from another worktree.
+pub(super) fn unread(files: i64) -> String {
+    let (lists, are) = if files == 1 {
+        ("list", "is")
+    } else {
+        ("lists", "are")
+    };
+    format!(
+        "the import {lists} of {} came from another worktree and {are} not read here yet",
+        plural(files as f64, "test file")
+    )
+}
+
 pub(super) fn named(
     a: &Answer,
     decision: Decision<'_>,
@@ -30,7 +43,7 @@ pub(super) fn named(
     let mut files = vec![];
     let snapshot = opts.wait.is_none();
     let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
-        || (a.synced && !unlisted && !sel.failed);
+        || (a.synced && !unlisted && !sel.failed && sel.unread.is_none());
     let since = unseen::Since::of(&sel.unseen, a.outcome == "no-daemon");
     for (i, f) in sel.files.iter().enumerate() {
         let unseen = since
@@ -60,10 +73,10 @@ pub(super) fn named(
         } else {
             format!("at least {}", plural(total as f64, "test file"))
         };
-        let why = if sel.failed {
-            "a runner cannot list its test files"
-        } else {
-            "Squeal catches up with your latest edits"
+        let why = match sel.unread {
+            _ if sel.failed => "a runner cannot list its test files".into(),
+            Some(unread) => self::unread(unread.files),
+            None => "Squeal catches up with your latest edits".into(),
         };
         lines.push(format!(
             "Selection: {count}; the list is partial while {why}"
@@ -147,6 +160,9 @@ pub(super) fn named(
     insert(&mut payload, "unmatched", sel.unmatched.clone());
     insert(&mut payload, "paths", sel.paths.clone());
     insert(&mut payload, "complete", complete);
+    if let Some(unread) = sel.unread {
+        insert(&mut payload, "unreadImportLists", unread.files);
+    }
     insert(&mut payload, "leftForPause", left.files);
     let judged = counts.iter().sum::<i64>();
     let c = count_checks(&failed);
@@ -258,10 +274,15 @@ pub(super) fn named(
         Some("on-hold") if let Some(line) = report::merge_line(&a.status) => line,
         Some(why) => {
             let what = match why {
-                "pending" => format!(
-                    "{} still pending at revision {rev}",
-                    plural(counts[1] as f64, "test file")
-                ),
+                "pending" => {
+                    let pending = plural(counts[1] as f64, "test file");
+                    let pending = format!("{pending} still pending at revision {rev}");
+                    match sel.unread {
+                        Some(unread) if counts[1] == 0 => self::unread(unread.files),
+                        Some(unread) => format!("{pending}, and {}", self::unread(unread.files)),
+                        None => pending,
+                    }
+                }
                 look::REASON => look::UNSYNCED.into(),
                 "unlisted" => {
                     format!("the runner has not listed the test files of revision {rev} yet")

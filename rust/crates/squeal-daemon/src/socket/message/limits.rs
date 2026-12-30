@@ -394,4 +394,9 @@ fn a_question_for_held_files_round_trips_and_is_bounded() {
     }
     let nothing = squeal_json::array!["holding", 7, Value::Array(vec![])];
     assert!(explicit::decode(&nothing).is_err());
+    let encoded = explicit::encode(&Explicit::Lists { revision: 7 }).unwrap();
+    let lists = explicit::decode(&encoded).unwrap();
+    assert!(matches!(lists, Explicit::Lists { revision: 7 }));
+    assert!(explicit::encode(&Explicit::Lists { revision: -1 }).is_err());
+    assert!(explicit::decode(&squeal_json::array!["lists", -1]).is_err());
 }

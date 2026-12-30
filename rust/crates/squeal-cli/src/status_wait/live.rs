@@ -258,6 +258,16 @@ impl Live {
         })
         .map(|v| v["holding"].as_bool())
     }
+    /// Whether an import list of another worktree is still to be read here. The
+    /// daemon reads them sooner while a wait asks this.
+    pub(super) fn reading(&self, revision: i64, end: Instant) -> io::Result<Option<bool>> {
+        self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Lists { revision },
+        })
+        .map(|v| v["holding"].as_bool())
+    }
     pub(super) fn database(&self) -> io::Result<PathBuf> {
         self.layout.database(StoreKind::Main)
     }

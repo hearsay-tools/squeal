@@ -17,6 +17,8 @@ pub struct Observation {
     pub quiet: bool,
     /// At rest, and another worktree has stored a result that is not here.
     pub missed: bool,
+    /// Test files whose import list is one of another worktree still.
+    pub unconfirmed: usize,
     pub running: bool,
     pub executing: bool,
     pub pending: bool,
@@ -58,6 +60,7 @@ impl Counters {
             first: c.first != Standing::No && !c.quiet,
             quiet: c.quiet,
             missed: c.missed,
+            unconfirmed: c.unconfirmed,
             running: c.running,
             executing: c.executing,
             pending: c.pending,

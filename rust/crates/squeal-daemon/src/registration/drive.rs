@@ -599,6 +599,12 @@ impl Driver {
                     squeal_json::object! {"holding"=>holding},
                 ))
             }
+            Command::Explicit(Explicit::Lists { revision }) => {
+                let holding = e.await_lists(*revision);
+                Ok(Response::Checkpoint(
+                    squeal_json::object! {"holding"=>holding},
+                ))
+            }
             Command::Explicit(Explicit::Stored) => e
                 .take_stored()
                 .map(|listing| Response::Checkpoint(squeal_json::object! {"listing"=>listing})),
@@ -610,6 +616,7 @@ impl Driver {
                 | Explicit::Claim(_)
                 | Explicit::Reserve(_)
                 | Explicit::Holding { .. }
+                | Explicit::Lists { .. }
                 | Explicit::Stored => unreachable!(),
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).

@@ -20,6 +20,9 @@ pub(super) enum Phase {
     /// Commit selection is in flight or a queued pause has arrived.
     /// Hold for the group, but do not promote or retry the file.
     Due,
+    /// It has a result, but at an import list that another worktree made. This
+    /// one reads its own soon, and it can lead to other inputs (032-1227).
+    Taken,
 }
 
 pub(super) struct EditMove {
@@ -38,10 +41,23 @@ pub(super) struct EditMove {
 pub(super) struct Phases {
     revision: i64,
     pub moves: Vec<(TestFileRef, EditMove)>,
+    /// Files, at their keys, whose import list is one of another worktree and
+    /// not read here yet. What is stored at such a key may be of other inputs.
+    taken: HashMap<TestFileRef, String>,
     files: HashMap<(String, String), (String, Phase)>,
 }
 
 impl Phases {
+    /// Whether no result of this file is known to be its own yet.
+    pub fn is_taken(&self, file: &TestFileRef) -> bool {
+        self.taken.contains_key(file)
+    }
+    /// The same at the row's own key and revision.
+    pub fn takes(&self, row: &KeyRow) -> bool {
+        row.revision == self.revision
+            && row.key.is_some()
+            && self.taken.get(&row.test_file) == row.key.as_ref()
+    }
     /// Only at the row's own key and revision: a re-key withdraws the phase.
     pub fn of(&self, row: &KeyRow) -> Option<Phase> {
         let f = &row.test_file;
@@ -62,6 +78,7 @@ pub(super) fn collect(
     let mut phases = Phases {
         revision,
         moves: vec![],
+        taken: HashMap::new(),
         files: HashMap::new(),
     };
     let mut seen = 0u32;
@@ -122,11 +139,15 @@ pub(super) fn collect(
                     },
                 ));
             }
+            let key = || row["key"].as_str().ok_or(io::ErrorKind::InvalidData);
+            if row["unconfirmed"].as_bool() == Some(true) {
+                let file = TestFileRef::from_json(row).ok_or(io::ErrorKind::InvalidData)?;
+                phases.taken.insert(file, key()?.into());
+            }
             let Some(phase) = phase else { continue };
-            let key = row["key"].as_str().ok_or(io::ErrorKind::InvalidData)?;
             phases.files.insert(
                 (s(&row["project"]).into(), s(&row["path"]).into()),
-                (key.into(), phase),
+                (key()?.into(), phase),
             );
         }
         seen += rows.len() as u32;
