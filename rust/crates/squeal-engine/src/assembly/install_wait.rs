@@ -1,5 +1,5 @@
 //! 001 D5, 032-1172. An ancestor's packages are never this checkout's install.
-//! Decide before any lane opens, independently of where it would run.
+//! Decide before discovery, independently of where tests would run.
 use super::*;
 use squeal_keys::packages::LOCKFILES;
 use std::{collections::BTreeSet, fs, os::unix::fs::MetadataExt};
@@ -15,6 +15,11 @@ fn stamp(p: &Path) -> Option<Stamp> {
     fs::metadata(p)
         .ok()
         .map(|m| (m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
+}
+
+fn has_packages(dir: &Path) -> Option<bool> {
+    let mut entries = fs::read_dir(dir).ok()?;
+    Some(entries.any(|e| e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))))
 }
 
 #[derive(Default)]
@@ -34,8 +39,19 @@ impl Gate {
     fn track(&mut self, p: PathBuf) {
         self.paths.push((p.clone(), stamp(&p)));
     }
-    pub fn moved(&self) -> bool {
-        self.paths.iter().any(|(p, s)| stamp(p) != *s)
+    pub fn moved(&mut self) -> bool {
+        self.paths.iter_mut().any(|(p, old)| {
+            let now = stamp(p);
+            // Vite can create .vite during the run. Only gaining or losing
+            // packages moves this gate; ordinary changes have their key fences.
+            if now != *old
+                && p.ends_with("node_modules")
+                && has_packages(p) == Some(self.populated.contains_key(p))
+            {
+                *old = now;
+            }
+            now != *old
+        })
     }
     fn manifest(&mut self, dir: &Path) -> io::Result<Value> {
         let path = dir.join("package.json");
@@ -67,14 +83,17 @@ impl Gate {
         }
         let modules = dir.join("node_modules");
         self.track(modules.clone());
-        let Ok(mut entries) = fs::read_dir(&modules) else {
-            return false;
-        };
-        if entries.any(|e| e.is_ok_and(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))) {
-            self.populated.insert(modules, lock);
-            true
-        } else {
-            self.populated.get(&modules) != Some(&lock)
+        match has_packages(&modules) {
+            None => false,
+            Some(true) => {
+                self.populated.insert(modules, lock);
+                true
+            }
+            Some(false) if self.populated.get(&modules) == Some(&lock) => false,
+            Some(false) => {
+                self.populated.remove(&modules);
+                true
+            }
         }
     }
     fn read(&mut self, root: &Path) -> io::Result<Option<MissingInstall>> {

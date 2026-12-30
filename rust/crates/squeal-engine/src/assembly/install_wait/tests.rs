@@ -117,7 +117,12 @@ fn a_fresh_lock_can_confirm_an_empty_optional_install() {
     t.put("node_modules/example/index.js", "");
     let mut gate = Gate::default();
     assert!(gate.read(&t.0).unwrap().is_none());
+    for cache in [".vite", ".cache", ".vitest"] {
+        t.put(&format!("node_modules/{cache}/data"), "");
+        assert!(!gate.moved(), "{cache} did not remove the install");
+    }
     fs::remove_dir_all(t.0.join("node_modules/example")).unwrap();
+    assert!(gate.moved());
     assert!(gate.read(&t.0).unwrap().is_some());
     t.put("node_modules/.package-lock.json", r#"{"packages":{}}"#);
     assert!(gate.read(&t.0).unwrap().is_none());
