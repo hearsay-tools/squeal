@@ -23,18 +23,47 @@ echo .
 pub const LOOK: &str = r##"command -v git >/dev/null 2>&1 || { printf 'squeal-missing git\n' >&2; exit 4; }
 cd "$1/root" 2>/dev/null && [ -d .git ] || { echo missing; exit 0; }
 "##;
+/// The first of two steps (032-1216): only objects reach the repository. A
+/// bundle needs refs to build on, so these are in a directory of their own
+/// beside it, and no HEAD, reflog or ref of the repository ever names them.
+pub const FIRST: &str = r##"set -eu
+T=$1
+mkdir -p "$T/root"
+D=$(cd "$T" && pwd -P)
+B=$D/git.bundle; F=$D/git.first
+rm -rf "$F"
+trap 'rm -f "$B"' EXIT
+git init -q --bare "$F"
+while IFS= read -r l; do [ "$l" = . ] && break; printf '%s\n' "$l" >> "$F/squeal"; done
+cat > "$B"
+cd "$T/root"
+[ -d .git ] || git init -q
+GIT_DIR=$F GIT_OBJECT_DIRECTORY=$D/root/.git/objects; export GIT_DIR GIT_OBJECT_DIRECTORY
+git bundle unbundle "$B" > /dev/null || exit 3
+{
+  sed -n 's/^head \(.*\)$/update refs\/heads\/first \1/p' "$F/squeal"
+  sed -n 's/^tag \([^ ]*\) \(.*\)$/update \2 \1/p' "$F/squeal"
+} | git update-ref --stdin || exit 3
+unset GIT_DIR GIT_OBJECT_DIRECTORY
+"##;
+/// With "first" as its second argument, the bundle builds on `FIRST`'s refs.
 pub const SYNC: &str = r##"set -eu
 T=$1
 mkdir -p "$T/root"
 D=$(cd "$T" && pwd -P)
-B=$D/git.bundle; R=$D/git.refs; N=$D/git.tags
-trap 'rm -f "$B" "$R" "$N"' EXIT
+B=$D/git.bundle; R=$D/git.refs; N=$D/git.tags; F=$D/git.first
+trap 'rm -rf "$B" "$R" "$N" "$F"' EXIT
+[ "${2-}" = first ] || rm -rf "$F"
 : > "$R"
 while IFS= read -r l; do [ "$l" = . ] && break; printf '%s\n' "$l" >> "$R"; done
 cat > "$B"
 cd "$T/root"
 [ -d .git ] || git init -q
-if [ -s "$B" ]; then git bundle unbundle "$B" > /dev/null || exit 3; fi
+if [ -s "$B" ]; then
+  if [ -d "$F" ]; then
+    GIT_DIR=$F GIT_OBJECT_DIRECTORY=$D/root/.git/objects git bundle unbundle "$B" > /dev/null || exit 3
+  else git bundle unbundle "$B" > /dev/null || exit 3; fi
+fi
 H=$(sed -n 's/^head //p' "$R"); S=$(sed -n 's/^ref //p' "$R")
 sed -n 's/^tag [^ ]* //p' "$R" > "$N"
 {

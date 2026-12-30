@@ -57,6 +57,12 @@ impl<R: PoolRemote> Core<R> {
             slot.release()
         }
     }
+    /// Where a walk is. Its cut stays `Walking` until it binds or ends.
+    fn tell(&self, state: StackState<'_>) {
+        let line = self.line(state, &[]);
+        self.state.lock().unwrap().line = line.clone();
+        (self.o.say)(&line, REMOTE_SUMMARY_TOPIC);
+    }
     pub(super) fn walk(self: &Arc<Self>, watch: &mut LeaseWatch) {
         watch.reset();
         self.walk_once(watch);
@@ -126,6 +132,7 @@ impl<R: PoolRemote> Core<R> {
                     return;
                 }
                 RemotePool::Remote(lane) => {
+                    self.tell(StackState::Preparing { pool: name });
                     let bound = Arc::new(AtomicBool::new(false));
                     let context = self.context(lane, name, slot, bound.clone(), &passes);
                     let outcome = self.connect(context);
@@ -142,6 +149,9 @@ impl<R: PoolRemote> Core<R> {
                         return;
                     }
                     self.unbind();
+                    if !self.ended() {
+                        self.tell(StackState::Walking);
+                    }
                     let why = outcome
                         .reason
                         .map_or_else(|| "unreachable".into(), |s| format!("unreachable ({s})"));
