@@ -1,0 +1,57 @@
+name: Probe pair
+on:
+  push:
+    branches: ["probe/late-pair-1221"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  duplicate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [d317669293c3e0690809a51297fe9cada6caa08b,6b5e1247ef89383cb3784dd25465309de6e80435]
+        mode: [live, peer-stopped, retired, quiet]
+        runners: [vitest, mixed]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - run: cp probe/review-probe/pair.py "$RUNNER_TEMP/"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev }}
+      - uses: actions/cache/restore@v4
+                with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --stat
+      - name: Build CLI
+                working-directory: rust
+        run: rustup toolchain install && cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+      - name: Duplicate path and a declared reader
+        env:
+          TYPE: ${{ matrix.runners }}
+          REV: ${{ matrix.rev }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          result=0
+          for mode in ${{ matrix.mode }}; do
+            echo "CASE $TYPE $mode"
+            python3 -u "$TMPDIR/pair.py" "$mode" || result=1
+          done
+          exit "$result"
