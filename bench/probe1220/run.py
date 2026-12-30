@@ -100,6 +100,10 @@ def threads(pid):
             s = (t / 'stat').read_text(); f = s[s.rindex(')') + 2:].split()
             r[t.name] = ((t / 'comm').read_text().strip(), int(f[11]) / 100, int(f[12]) / 100)
     return r
+def kids(pid):                                 # processor time of ended children, from the kernel
+    with contextlib.suppress(OSError):
+        s = Path(f'/proc/{pid}/stat').read_text(); f = s[s.rindex(')') + 2:].split(); return (int(f[13]) + int(f[14])) / 100
+    return 0
 pids = daemon(); say('daemon', pids)
 if not pids: say(sp.run(['ps', '-eo', 'pid,args'], capture_output=True, text=True).stdout[-3000:]); raise SystemExit('no daemon')
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\.tmp/')
@@ -131,9 +135,10 @@ def measure(name, secs, perf=False):
     mark = probe.stat().st_size if probe.exists() else 0
     late = 60 if name == 'loop' else 0
     rec = sp.Popen(['sudo', 'sh', '-c', f'sleep {late}; exec "$@"', 'sh', 'perf', 'record', '-q', '-F', '49', '-g', '-o', '/home/runner/perf.data', '-p', ','.join(map(str, pids)), '--', 'sleep', str(secs - late)]) if perf else None
-    series = []; last = a
+    series = []; last = a; ended = []; k0 = {p: kids(p) for p in a}
     while time.time() - t0 < secs:
         time.sleep(2)
+        for p in a: k = max(kids(p), k0[p]); ended.append((time.time() - t0, k - k0[p])); k0[p] = k
         cur = {p: threads(p) for p in a if Path(f'/proc/{p}').exists()}
         c = collections.Counter()
         for p in cur:
@@ -157,6 +162,7 @@ def measure(name, secs, perf=False):
                read_mb=round(sum(i1[p]['rchar'] - i0[p]['rchar'] for p in i1 if p in i0) / 1e6), write_mb=round(sum(i1[p]['wchar'] - i0[p]['wchar'] for p in i1 if p in i0) / 1e6), name=name, seconds=round(wall), cpu={n: round(v, 1) for n, v in total.most_common(14)}, engines=round(sum(v for n, v in total.items() if n.startswith('engine-')), 1),
                daemon=round(sum(total.values()), 1), busy=round(100 - 100 * (d[3] + d[4]) / sum(d), 1), steal=round(100 * d[7] / sum(d), 1),
                all_runs=all_runs, per_minute=[[sum(len(fs) for _, at, fs in all_runs if at // 60000 == m), round(sum(v for at, c in series for n, v in c.items() if int((at - t0) // 60) == m), 1)] for m in range(int(secs // 60))], bare=bare, groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
+    res['kids_per_minute'] = [round(sum(v for at, v in ended if int(at // 60) == m), 1) for m in range(int(secs // 60))]
     say(json.dumps({k: v for k, v in res.items() if k not in ('series', 'all_runs', 'bare', 'runs')}))
     (out / f'{name}.json').write_text(json.dumps(res))
     if probe.exists():
@@ -169,13 +175,33 @@ measure('rest', 40)
 if os.environ.get('LOOP'):                      # test files that keep their scratch under random names in the project
     names = [f'test/scheduler/{x}.test.ts' for x in 'scratch-inputs slow-tier slow-activity checkpoints held-heal observed-inputs backlog-tiers timed-out-tier'.split()]
     names += [f'test/runners/vitest/{x}.test.ts' for x in 'reresolution affected observe sources run'.split()] + [f'test/daemon/{x}.test.ts' for x in 'handover died open'.split()] + ['test/integration/optimizer-off.test.ts']
+    if label == 'head':                         # the change of our own test, without the helper that other tests import
+        for t in trees:
+            f = t / 'test/runners/vitest/observe.test.ts'; text = f.read_text()
+            for old, new in [('import { symlinkSync } from "node:fs";', 'import { cpSync, symlinkSync } from "node:fs";'), ('process.env.TMPDIR = dirname(fx.root);', 'process.env.TMPDIR = fx.root;'),
+                    ('const inside = await openFixture("observed", {}, observing);', 'const inner = join(fx.root, "inside");\n    cpSync(join(dirname(dirname(fx.root)), "observed"), inner, { recursive: true });\n    const inside = { adapter: await observing(inner), runOptions: fx.runOptions };\n    onTestFinished(() => inside.adapter.close());')]:
+                assert text.count(old) == 1, old
+                text = text.replace(old, new)
+            f.write_text(text)
     for t in trees:
         for f in names: (t / f).write_text((t / f).read_text() + f'// {t.name}\n')
-    measure('loop', seconds, perf=True)
+    measure('loop', seconds, perf=bool(os.environ.get('PERF')))
     for l in sorted((state / 'logs').glob('*.log')): say(l.name, l.read_text()[-2500:])
     say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
     for t in trees: run(t, *sq, 'stop', ok=False)
     if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / 'logs', dirs_exist_ok=True)
+    # What each run ended with, and what the queue keeps of it.
+    ms = json.loads((out / 'loop.json').read_text())
+    ids = sql("select id,worktree_id,test_files,started_at,ended_at,end_state from runs order by started_at")
+    ended = []
+    for r in ids:
+        f = state / 'runs' / str(r[0]) / 'report.json'
+        ended.append([r, f.read_text() if f.exists() else None])
+    dump = dict(runs=ended, folders=[str(x.relative_to(state)) for x in list((state / 'runs').rglob('*'))[:400]] if (state / 'runs').exists() else [],
+        results=sql("select c.test_path,c.full_name,r.key,r.outcome,r.worktree_id,r.run_id,r.recorded_at,substr(t.summary,1,400) from results r join checks c on c.id=r.check_id left join failure_texts t on t.id=r.failure_id where r.run_id in (select id from runs) and (r.outcome<>'pass' or c.test_path in (select value from json_each(?)))", json.dumps(names)),
+        meta=[(k, v[:20000]) for k, v in sql("select key,value from meta where key like 'rerun%' or key like 'rest%' or key like 'refus%'") if k != 'error'])
+    (out / 'ends.json').write_text(json.dumps(dump))
+    say('runs in the store', len(ids), 'reports', sum(x[1] is not None for x in ended), 'results', len(dump['results']))
     reports()
     raise SystemExit
 for t, f in zip(trees, ['src/core/fs/json.ts', 'src/core/keys/key-format.ts', 'src/core/status/format.ts']):
