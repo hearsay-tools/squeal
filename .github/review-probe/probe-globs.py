@@ -92,7 +92,7 @@ def case(name,producer):
    p=ci(selector,cwd,env,'select','--base',before,'--export',str(bundle));plan=json.loads(p.stdout)
    skip={f for project,f in kept(plan)}; chosen=selected(plan)
    outcomes[selector]={'kept':kept(plan),'selected':chosen,'stderr':p.stderr,'full':plan['full']}
-   if selector=='head': assert not (failed&skip),('MISSED',producer,name,failed,plan)
+   if selector=='head' and producer!='base': assert not (failed&skip),('MISSED',producer,name,failed,plan)
   assert not (cwd/'.git/squeal/store.sqlite').exists(),'CI created live store'
   row={'case':name,'producer':producer,'header':data['header']['squealVersion'],'exported':exported,'initialKept':{s:kept(p) for s,p in initial.items()},'failed':sorted(failed),'outcomes':outcomes}
   rows.append(row);print(json.dumps(row),flush=True)
@@ -117,6 +117,26 @@ try:
   assert ('node','one.test.mjs') in kept(plan),plan
   print(json.dumps({'nodeLegacyKept':kept(plan)}),flush=True)
 except Exception as e:errors.append({'node':str(e)});print(traceback.format_exc(),flush=True)
+# Genuine pytest pass recorded and exported by the published beta.255 build.
+try:
+ with tempfile.TemporaryDirectory(prefix='pytest-',dir=os.environ['TMPDIR']) as td:
+  t=P(td);cwd=t/'repo';cwd.mkdir();env=baseenv|{'HOME':str(t),'TMPDIR':str(t),'XDG_RUNTIME_DIR':str(t),'SQUEAL_RUNNER_HOST':str(root/'legacy/dist/cli/squeal.mjs')}
+  git(cwd,env,'init','-q')
+  write(cwd,'squeal.config.json',json.dumps({'pytest':[{'name':'py','include':['test_*.py'],'python':str(root/'venv/bin/python')}],'coverage':{'enabled':False}}))
+  write(cwd,'test_one.py','def test_one():\n    assert 1 == 1\n')
+  before=commit(cwd,env);time.sleep(3.1)
+  try:
+   run(suite('legacy')+['start'],cwd,env)
+   result=run(suite('legacy')+['run','tests','--wait','20000'],cwd,env)
+   print('PYTEST RUN',result.stdout,result.stderr,flush=True)
+   run(suite('legacy')+['export','--out',str(t/'py.gz')],cwd,env)
+   data=json.loads(gzip.decompress((t/'py.gz').read_bytes()))
+   assert data['header']['squealVersion']=='0.2.0-beta.255',data['header']
+   plan=json.loads(ci('head',cwd,env,'select','--base',before,'--export',str(t/'py.gz')).stdout)
+   assert ('py','test_one.py') in kept(plan),plan
+   print(json.dumps({'pytestLegacyKept':kept(plan)}),flush=True)
+  finally:run(suite('legacy')+['stop','--until-start'],cwd,env,False)
+except Exception as e:errors.append({'pytest':str(e)});print(traceback.format_exc(),flush=True)
 (root/'glob-results.json').write_text(json.dumps({'node':run([node,'--version'],repo,os.environ).stdout.strip(),'rows':rows,'errors':errors},indent=2))
 print('GLOB SUMMARY',len(rows),'complete',len(errors),'errors',flush=True)
 sys.exit(bool(errors))

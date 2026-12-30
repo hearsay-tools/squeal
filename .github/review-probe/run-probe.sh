@@ -39,6 +39,8 @@ pnpm run build > "$result_dir/build-final.log" 2>&1
 # Run the independent comparison first, retain a failing result and do not retry it.
 set +e
 if [[ "$PART" == glob* ]]; then
+  python3 -m venv "$result_dir/venv"
+  "$result_dir/venv/bin/pip" install pytest==8.4.2 > "$result_dir/pytest-install.log" 2>&1
   python3 "$probe_dir/probe-globs.py" "$result_dir" "$GITHUB_WORKSPACE" > "$result_dir/probe.log" 2>&1
 else
   python3 "$probe_dir/probe-hooks.py" "$result_dir" "$GITHUB_WORKSPACE" > "$result_dir/probe.log" 2>&1
