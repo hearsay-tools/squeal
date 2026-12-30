@@ -275,7 +275,31 @@ impl Action {
         if !check(tx)? {
             return Ok(Some(Err(Error::Stale)));
         }
-        Ok(None)
+        // An active Resume keeps holds and cannot rotate. Prove both patches
+        // write nothing in the writer's read-only guard, so the next Post can
+        // still use this epoch. Even an active turn may need normalization.
+        if !matches!(self, Self::Resume) {
+            return Ok(None);
+        }
+        let turn = c.turn(tx)?;
+        if turn.idle.is_some() {
+            return Ok(None);
+        }
+        let patches = [
+            c.read(tx, Slot::Leaving)?.clear(),
+            c.patch(tx, Change::Turn(turn))?,
+        ];
+        for patch in &patches {
+            let (_, _, prior, next) = patch.retained();
+            if prior != next {
+                return Ok(None);
+            }
+        }
+        Ok(Some(if consumers::apply(tx, &patches)? {
+            Ok(Effect::Retained)
+        } else {
+            Err(Error::Stale)
+        }))
     }
 
     fn commit(
