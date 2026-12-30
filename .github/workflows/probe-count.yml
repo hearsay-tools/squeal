@@ -1,0 +1,54 @@
+name: Probe shared count
+on:
+  push:
+    branches: ["probe/late-count*-1227"]
+permissions:
+  contents: read
+jobs:
+  keep:
+    name: ${{ matrix.at }} ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [squeal, squawk]
+        code: [d317669293, f1720ce842, head]
+        include:
+          - { at: squeal, repo: hearsay-tools/squeal, exclude: '["test/e2e/**"]' }
+          - { at: squawk, repo: hearsay-tools/squawk, exclude: "[]" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { repository: "${{ matrix.repo }}", path: project }
+      - run: mv project "$RUNNER_TEMP/project"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          cd rust; rustup toolchain install > /dev/null
+          if [ "${{ matrix.code }}" != head ]; then rm -r crates/squeal-engine/src; git checkout -q ${{ matrix.code }} -- crates/squeal-engine/src; cat ../test/probe/judge.txt >> crates/squeal-engine/src/assembly/shared_walks/tests.rs; fi
+          cargo test --release --locked -p squeal-engine --lib --no-run --message-format=json > /tmp/build.json
+          node -e 'const l=require("fs").readFileSync("/tmp/build.json","utf8").split("\n").filter(x=>x.startsWith("{")).map(JSON.parse).filter(x=>x.executable&&x.target.name==="squeal_engine");process.stdout.write(l.at(-1).executable)' > /tmp/bin
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: cd "$RUNNER_TEMP/project" && corepack enable && corepack pnpm install --frozen-lockfile
+      - shell: bash
+        env:
+          CODE: ${{ matrix.code }}
+          PROBE_EXCLUDE: ${{ matrix.exclude }}
+          NODE_OPTIONS: --max-old-space-size=10000
+        run: |
+          set -o pipefail
+          export PROBE_ROOT="$RUNNER_TEMP/project" JUDGE="$(cat /tmp/bin)"
+          git -C "$PROBE_ROOT" rev-parse HEAD; nproc
+          pnpm exec vitest run test/probe/count.test.ts 2>&1 | tee out.txt | grep -vE "^$" | cut -c1-6000
+          grep -c "^KEEP" out.txt
