@@ -135,7 +135,14 @@ fn runtime_absence_changes_the_key_but_not_its_bytes_and_unmade_cannot_complete(
     let l = t.index();
     assert!(l.current(&t.ledger, &file("a")).is_none());
     t.closures[0].paths.push("created".into());
-    assert!(t.refresh().is_err());
+    let conflict = t.index();
+    let key = conflict.get(&t.ledger, &file("a")).unwrap();
+    assert_eq!(key.runtime, "");
+    assert!(
+        key.closure_paths(&t.ledger)
+            .unwrap()
+            .contains(&"created".into())
+    );
 }
 #[test]
 fn variable_presence_and_config_change_keys() {

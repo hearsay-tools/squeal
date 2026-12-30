@@ -130,15 +130,52 @@ fn a_rule_in_one_project_does_not_cover_the_other() {
         &config.replace(r#""project":"""#, r#""project":"left""#),
     );
     r.cli(RUN, 3);
-    let status = r.json(&["status", "--json"], 0);
-    let rows = status["files"].as_array().unwrap();
+    let status = r.json(&["status", "--json", "a.test.mjs"], 3);
+    let rows = status["selection"]["testFiles"].as_array().unwrap();
     assert_eq!(rows.len(), 2);
     for row in rows {
         assert_eq!(
-            row["current"].as_bool(),
-            Some(row["project"] == "left"),
+            row["state"] == "current",
+            row["project"] == "left",
             "{row:?}"
         );
     }
+    full(
+        &r,
+        "Runtime file: data.json (observed bytes excluded by policy) [left:a.test.mjs]",
+    );
     assert_eq!(runs(&r), 4);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_folder_glob_and_a_missing_file_without_created_by_run() {
+    let r = repo("data.json", false, WRITE, false);
+    fs::remove_file(r.root.join("data.json")).unwrap();
+    fs::create_dir(r.root.join("unit")).unwrap();
+    let body = fs::read_to_string(r.root.join("a.test.mjs")).unwrap();
+    fs::remove_file(r.root.join("a.test.mjs")).unwrap();
+    r.put("unit/a.test.mjs", &body.replace("./dep.mjs", "../dep.mjs"));
+    r.put(
+        "vitest.config.mjs",
+        "export default {test:{include:['unit/*.test.mjs']}};",
+    );
+    r.cli(&["run", "browser", "unit/a.test.mjs", "--wait", "15000"], 0);
+    assert_eq!(runs(&r), 2);
+}
+
+#[test]
+fn a_remote_run_makes_the_file_there() {
+    let r = repo("data.json", true, WRITE, true);
+    let home = r.root.parent().unwrap();
+    let path = crate::daemon::remote::configure(&r.root, home, "remote");
+    let out = r
+        .cmd(env!("CARGO_BIN_EXE_squeal"))
+        .env("PATH", path)
+        .args(RUN)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(home.join("ssh.log").exists());
+    assert!(!r.root.join("data.json").exists());
 }
