@@ -20,7 +20,6 @@ concurrency:
 
 jobs:
   cargo:
-    if: github.ref != 'refs/heads/probe/s3-6524.176'
     name: Cargo (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -73,7 +72,6 @@ jobs:
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
   macos:
-    if: github.ref != 'refs/heads/probe/s3-6524.176'
     name: Tests on macOS (${{ matrix.part }})
     runs-on: macos-26
     timeout-minutes: 90
@@ -191,46 +189,3 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
-
-  stable-02:
-    if: github.ref == 'refs/heads/probe/s3-6524.176'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "26.15.1"
-      - name: Build stable from the exact tag source
-        working-directory: stable
-        run: pnpm install --frozen-lockfile && pnpm run build
-      - name: Fetch and verify the published beta
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/s3-beta" "$RUNNER_TEMP/s3-tmp" "$RUNNER_TEMP/s3-out"
-          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s3-beta.tar.gz"
-          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s3-beta.tar.gz" | sha256sum -c -
-          tar xzf "$RUNNER_TEMP/s3-beta.tar.gz" -C "$RUNNER_TEMP/s3-beta"
-      - name: Paired smoke and interface observations
-        shell: bash
-        run: |
-          set +e
-          export TMPDIR="$RUNNER_TEMP/s3-tmp"
-          python3 -u docs/specifications/032-rust-core/research/probes/stable-02/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s3-beta/bin/squeal" "$RUNNER_TEMP/s3-out" > "$RUNNER_TEMP/s3-out/raw.log" 2>&1
-          code=$?
-          cat "$RUNNER_TEMP/s3-out/raw.log"
-          echo "PROBE_EXIT=$code"
-          exit "$code"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: s3-paired
-          path: ${{ runner.temp }}/s3-out
