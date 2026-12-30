@@ -200,6 +200,10 @@ pub(in crate::keying) fn build(
             });
             let unproven = file.partial.then(partial);
             let test = &file.closure.test_file;
+            if !file.conflicts.is_empty() {
+                index.conflicts.insert(test.clone(), file.conflicts);
+                file.conflicts = vec![];
+            }
             let mut entry = inputs.cached_file(
                 &source,
                 file,

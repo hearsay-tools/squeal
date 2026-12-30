@@ -445,6 +445,10 @@ impl<'a> Report<'a> {
                 End::Invalid => Decision::Invalid,
             };
         };
+        if now.remote.is_none() && !now.unmade.is_empty() {
+            out.unmade.clone_from(&now.unmade);
+            return Decision::Unknown;
+        }
         if row.focused {
             return Decision::Focused;
         }
@@ -541,7 +545,14 @@ impl Evidence<'_> {
                     .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))
                 && optional(v, "rewritten")?.iter().all(|v| {
                     let folder = |p: &str| selected.unmoved.folders.contains(p) && named(v);
-                    v.as_str().is_some_and(|p| own(p) || folder(p))
+                    let excluded = |p: &str| {
+                        ledger
+                            .paths()
+                            .lookup(p.as_bytes())
+                            .is_some_and(|id| selected.runtime.iter().any(|r| r.0 == id))
+                    };
+                    v.as_str()
+                        .is_some_and(|p| own(p) || folder(p) || excluded(p))
                 }),
         )
     }

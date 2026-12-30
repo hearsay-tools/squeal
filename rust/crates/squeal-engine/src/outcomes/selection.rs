@@ -107,12 +107,21 @@ pub(super) struct Grown<'a> {
     pub folders: Vec<&'a ListingRead>,
 }
 
+// `createdByRun` is not part of the stored key. A flip still invalidates a run.
+fn runtime(key: &FileKey) -> Vec<(PathId, bool)> {
+    key.excluded
+        .iter()
+        .map(|&id| (id, key.created.contains(&id)))
+        .collect()
+}
+
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
+    pub(super) runtime: Vec<(PathId, bool)>,
     pub(super) remote: Option<String>,
     /// It can keep no result, and its own file need not be in the ledger.
     pub(super) outside: bool,
@@ -229,6 +238,7 @@ impl Selection {
             key: key.into(),
             inputs,
             facts: None,
+            runtime: vec![],
             remote: None,
             outside: false,
             listings: Listings::default(),
@@ -245,6 +255,7 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
+        self.runtime = runtime(key);
         self.outside = key.outside.is_some();
         self
     }
@@ -265,9 +276,11 @@ impl Selection {
 /// The independently revalidated key. None at the call site means no proof.
 pub struct Current {
     pub(crate) loaded: Vec<PathId>,
+    pub(super) unmade: Vec<PathId>,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
+    pub(super) runtime: Vec<(PathId, bool)>,
     pub(super) remote: Option<String>,
     /// It keeps no result.
     pub(super) outside: bool,
@@ -281,9 +294,11 @@ impl Current {
     pub fn local(key: impl Into<String>) -> Self {
         Self {
             loaded: vec![],
+            unmade: vec![],
             key: key.into(),
             inputs: vec![],
             facts: None,
+            runtime: vec![],
             remote: None,
             outside: false,
             beyond: vec![],
@@ -299,8 +314,10 @@ impl Current {
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.outside = key.outside.is_some();
         self.inputs = key.inputs.clone();
+        self.unmade.clone_from(&key.unmade);
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
+        self.runtime = runtime(key);
         self
     }
 

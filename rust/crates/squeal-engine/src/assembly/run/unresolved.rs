@@ -99,6 +99,12 @@ impl WorktreeEngine {
                 let (reason, ran) = match (&batch.failure, refusal) {
                     (Some(failure), _) => (failure.clone(), false),
                     (_, Some(why)) => (why.into(), batch.end == End::Completed),
+                    _ if !file.unmade.is_empty() => {
+                        let paths = file.unmade.iter().map(|&id| {
+                            String::from_utf8_lossy(self.ledger.paths().resolve(id).unwrap())
+                        }).collect::<Vec<_>>().join(", ");
+                        (format!("runtime files declared createdByRun were missing or not regular files when the run ended ({paths})").into(), true)
+                    }
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {

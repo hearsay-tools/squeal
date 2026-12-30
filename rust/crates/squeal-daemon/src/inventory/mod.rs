@@ -37,6 +37,7 @@ pub struct Inventory {
     projects: HashMap<String, Project>,
     files: HashMap<TestFileRef, File>,
     failed: withheld::Failed,
+    runtime: Option<String>,
 }
 
 struct Project {
@@ -79,6 +80,16 @@ impl Inventory {
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
         if !self.partial {
+            let key = format!("runtimeFiles.{}", self.worktree);
+            if let Some(record) = &self.runtime {
+                tx.execute(
+                    "INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key)
+                    DO UPDATE SET value=excluded.value WHERE value<>excluded.value",
+                    (&key, record),
+                )?;
+            } else {
+                tx.execute("DELETE FROM meta WHERE key=?", [key])?;
+            }
             let withheld =
                 self.failed
                     .apply_into(tx, &self.worktree, self.revision, &mut mirror)?;
