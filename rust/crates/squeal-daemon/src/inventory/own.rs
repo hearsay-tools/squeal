@@ -1,0 +1,134 @@
+//! What each worktree published last, to leave a shared list to the peer that
+//! wrote it (032-1221). There is one list per test file for all worktrees. At
+//! different commits they took every list from each other at each listing.
+//!
+//! This is only about who writes. It never makes a reader trust a list: that
+//! needs the writer in the row and its key, in the reader's own transaction.
+//! Losing it costs one more take. Holding what was rolled back would keep a
+//! changed list away, so that part goes with the connection.
+use super::{File, Inventory, TestFileRef, mirror::Walk};
+use rusqlite::{Result, Transaction};
+use squeal_keys::digest::sha256;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
+/// A worktree in use gets the proof of all its files back this often at most.
+const AGAIN_MS: i64 = 10 * 60 * 1000;
+
+thread_local! {
+    static OWN: RefCell<HashMap<String, Rc<RefCell<Own>>>> = RefCell::default();
+}
+
+/// Of all that a publication says of one file.
+pub(super) type Said = [u8; 32];
+
+/// What moves when somebody works in a worktree: its revision, the last hook
+/// of a session there, and HEAD without another content.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Work(i64, i64, Option<String>);
+
+#[derive(Default)]
+pub(super) struct Own {
+    files: HashMap<TestFileRef, Said>,
+    /// When it last took all its lists, and after which work.
+    all: Option<(i64, Work)>,
+    /// Of the last transaction. The next one on this connection proves that it
+    /// was committed.
+    fresh: Vec<(TestFileRef, Said)>,
+    fresh_all: Option<(i64, Work)>,
+}
+
+/// One publication's view of it.
+pub(super) struct Published {
+    own: Rc<RefCell<Own>>,
+    at: i64,
+    work: Work,
+    /// Take the lists of peers too.
+    all: bool,
+}
+
+/// For each new writer connection: the last transaction may be rolled back.
+pub(super) fn forget() {
+    OWN.with_borrow(|all| {
+        for own in all.values() {
+            let mut own = own.borrow_mut();
+            own.fresh.clear();
+            own.fresh_all = None;
+        }
+    });
+}
+
+/// A removed worktree. Another one can come to the same path.
+pub(crate) fn gone(worktree: &str) {
+    OWN.with_borrow_mut(|all| all.remove(worktree));
+}
+
+#[cfg(test)]
+pub(super) fn clear() {
+    OWN.take();
+}
+
+impl Published {
+    pub fn new(tx: &Transaction<'_>, inv: &Inventory) -> Result<Self> {
+        let work = tx.query_row(
+            "SELECT coalesce((SELECT max(max(last_seen_at,coalesce(last_delivered_at,0)))
+                 FROM consumers WHERE worktree_id=?1),0),
+                 (SELECT value FROM meta WHERE key='head-move.'||?1)",
+            [&inv.worktree],
+            |r| Ok(Work(inv.revision, r.get(0)?, r.get(1)?)),
+        )?;
+        let own = OWN.with_borrow_mut(|all| all.entry(inv.worktree.clone()).or_default().clone());
+        let all = {
+            let mut own = own.borrow_mut();
+            let fresh = std::mem::take(&mut own.fresh);
+            own.files.extend(fresh);
+            if let Some(all) = own.fresh_all.take() {
+                own.all = Some(all);
+            }
+            own.all.as_ref().is_none_or(|(at, before)| {
+                // A clock that was set back must not hold this up.
+                *before != work && !(*at..at + AGAIN_MS).contains(&inv.at)
+            })
+        };
+        Ok(Self {
+            own,
+            at: inv.at,
+            work,
+            all,
+        })
+    }
+
+    /// It has nothing new to say of this file, and may leave it to a peer.
+    pub fn stands(&self, file: &TestFileRef, said: &Said) -> bool {
+        !self.all && self.own.borrow().files.get(file) == Some(said)
+    }
+
+    /// The stored list counts for this worktree at its key.
+    pub fn counts(&self, file: &TestFileRef, said: Said) {
+        let mut own = self.own.borrow_mut();
+        if own.files.get(file) != Some(&said) {
+            // Until the commit is proven, neither the old nor the new one.
+            own.files.remove(file);
+            own.fresh.push((file.clone(), said));
+        }
+    }
+
+    /// After all files of a full publication.
+    pub fn whole(self, files: &HashMap<TestFileRef, File>) {
+        let mut own = self.own.borrow_mut();
+        own.files.retain(|file, _| files.contains_key(file));
+        if self.all {
+            own.fresh_all = Some((self.at, self.work));
+        }
+    }
+}
+
+pub(super) fn said(row: &File, walk: Option<&Walk>) -> Said {
+    let mut text = Vec::with_capacity(256);
+    let walk = walk.map_or(["", ""], |w| [&w.environment, &w.hash]);
+    for part in [row.key.as_deref().unwrap_or_default(), walk[0], walk[1]] {
+        text.extend_from_slice(part.as_bytes());
+        text.push(0);
+    }
+    text.push(row.has_view.into());
+    sha256(&[&text, &row.paths.sum()])
+}
