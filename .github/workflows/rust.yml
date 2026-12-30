@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [updates, compare, atmode, killproof]
+        part: [fast, compare, killproof, glob3]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -387,12 +387,12 @@ jobs:
              for h in ['opencode','pi']:
               z=sp.run(cmd+['hook','bind',h,str(r)],env=env,cwd=r,capture_output=True,text=True);log('bind',h,z.returncode,json.loads(z.stdout).get('command') if z.stdout.startswith('{') else 'none')
            finally:run('stop')
-          def glob2():
+          def glob3():
            global r
-           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get('inputs',{}))[:450]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
+           vit('glob2');base=r;(r/'node_modules').unlink();(d/'node_modules').symlink_to(mods,target_is_directory=True);(r/'a.test.cjs').unlink();(r/'x.cjs').unlink();put('package.json',{'name':'glob-import','private':True,'type':'module'});put('vitest.config.ts',"import {defineConfig} from 'vitest/config';export default defineConfig({test:{include:['test/**/*.test.ts']}});\n");save();git('clone','-q','.',str(d/'ci'));r=d/'ci';env["PWD"]=str(r);env["TMPDIR"]=str(d/"t");(r/"squeal.config.json").unlink();git("config","user.name","probe");git("config","user.email","probe@example.invalid");save();run('ci','record','--out','../parts','--',shutil.which('node'),str(mods/'vitest/vitest.mjs'),'run','--update=none',timeout=50);run('ci','export','--parts','../parts','--out','../e.gz');p=next((d/'parts').glob('*.json'));o=json.loads(p.read_text());log('PART',list(o.keys()),str(o.get('stable',{}))[:450],str(o.get("touched"))[:450],str(o.get("unstable"))[:450],str(o.get("evidence"))[:600]);put('src/registry.ts',(r/'src/registry.ts').read_text()+'// changed\n');run('code','--base','HEAD','--parts','../parts','--test','test/registry.test.ts','--json')
            if not (d/'e.gz').exists():return
            for name in ['same','added']:
-            r=base;git('clone','-q','.',str(d/name));r=d/name;git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
+            r=d/"ci";git('clone','-q','.',str(d/name));r=d/name;env["PWD"]=str(r);git('config','user.name','probe');git('config','user.email','probe@example.invalid');log('CLONE',name)
             if name=='added':put('src/plugins/new.ts','export const name="new";\n');save();run('ci','select','--base','HEAD^','--export','../e.gz')
             run('import','../e.gz')
             try:
@@ -403,15 +403,15 @@ jobs:
           def updates():
            for name in ['off','moved']:
             init(name);h=d/'h';store=h/'.local/share/squeal/opencode';old=store/'0.1.812';old.mkdir(parents=True);link=store/'current';link.symlink_to(old.name);put(old/'package.json',{'name':'squeal-opencode','version':old.name});conf=h/'.config/opencode/opencode.json';put(conf,{'plugin':[]});env['PATH']=str(d)+':'+env['PATH'];stub('opencode',':');stub('curl','exit 33');stub('gh','exit 33');stub('codex','exit 0');put(h/'.local/bin/squeal','# squeal-launcher format 10\n');env['SQUEAL_INSTALL_SH']='file://'+str(d/'install.sh')
-            if name=='moved':put(str(conf)+'c','// moved\n'+json.dumps({'plugin':[str(link)]}))
+            if name=='moved':put(str(conf)+'c','// moved\n'+json.dumps({'plugin':['file:'+str(link)]}))
             args=[] if side=='s' else ['--yes','--version','0.2.0-beta.255','--source',str(w.parent/'s5-out')]
             for n in range(2 if side=='b' else 1):
              z=run('update',*args);log('UPDATE',name,n,link.readlink(),conf.read_text(),Path(str(conf)+'c').read_text() if name=='moved' else '')
           def proofcase(name,install=':',before='',check='v'):
            init(name);env['PATH']=str(d)+':'+env['PATH'];stub('npm',install);stub('pnpm',install);put('package-lock.json','{}');put('dir/foo','one');put('a.test.cjs',"require('node:test')('one',async()=>{const v=require('./x.cjs')();const fs=require('fs');"+before+";require('node:assert').equal("+check+",2)})\n");save();put('x.cjs','module.exports=()=>2\n');save();log('PROOFCASE',name)
-          proofargs=['proof','a.test.cjs','--base','HEAD^','--case','source','--repeat','1','--json']
+          proofargs=['proof','a.test.cjs','--base','HEAD^','--case','source','--source','x.cjs','--repeat','1','--json']
           def compare():
-           for name,install,before in [('control',':',''),('installed',"echo '// installed' >> x.cjs",''),('mutate',':',"if(v===1)fs.appendFileSync('x.cjs','// changed')"),('folder',':',"fs.readdirSync('dir')")]:
+           for name,install,before in [('control',':',''),('installed',"if grep -q 1 x.cjs; then echo '// installed' >> x.cjs; fi",''),('mutate',':',"if(v===1)fs.appendFileSync('x.cjs','// changed')"),('folder',':',"fs.readdirSync('dir')")]:
             proofcase(name,install,before)
             try:
              run('start');time.sleep(1);run(*proofargs,timeout=40)
@@ -437,6 +437,26 @@ jobs:
              if tick.exists():
               first=tick.stat().st_size;paths=[Path(x) for x in json.loads(mark.read_text())];time.sleep(15.1);log('TICKS',first,tick.stat().st_size,'PATHS',*[str(x) for x in paths],*[x.exists() for x in paths]);run(*args,timeout=35);log('SWEEP',*[x.exists() for x in paths])
             finally:run('stop')
+          def already():
+           init('already');h=d/'h';store=h/'.local/share/squeal/opencode';old=store/'0.1.812';old.mkdir(parents=True);link=store/'current';link.symlink_to(old.name);put(old/'package.json',{'name':'squeal-opencode','version':old.name});conf=h/'.config/opencode/opencode.json';put(conf,{'plugin':['file:'+str(link)]});env['PATH']=str(d)+':'+env['PATH'];stub('opencode',':');stub('curl','while test "$1" != -o; do shift; done; echo : > "$2"');stub('gh','exit 33');put(h/'.local/bin/squeal','# squeal-launcher format 10\n');env['SQUEAL_INSTALL_SH']='file://'+str(d/'install.sh');args=[] if side=='s' else ['--yes','--version','0.2.0-beta.255','--source',str(w.parent/'s5-out')]
+           try:
+            if side=='b':run('update',*args)
+            run('start');time.sleep(2);run('status');run('update',*args);time.sleep(.4);run('status')
+           finally:run('stop')
+          def locks():
+           init('lock');run('start');time.sleep(2);run('stop');time.sleep(1);m=next(r.glob('.git/squeal/**/*.stopped'));log('SOFT',m.read_text()[:250]);hold='''import fcntl,sys,time,sqlite3
+          m=sys.argv[1]
+          if sys.argv[2]=='s':
+           db=sqlite3.connect(m+'.lock');db.execute('pragma locking_mode=EXCLUSIVE');db.execute('BEGIN EXCLUSIVE')
+          else:
+           f=open(m,'r+');fcntl.flock(f,fcntl.LOCK_EX)
+          print('held',flush=True);time.sleep(1.6)
+          ''';p=sp.Popen(['python3','-c',hold,str(m),side],env=env,cwd=r,stdout=sp.PIPE,text=True);log('held',p.stdout.readline());start=time.monotonic();run('stop','--until-start');duration=time.monotonic()-start;p.wait();log('STOP_RESULT',round(duration,3),m.read_text()[:250] if m.exists() else 'none')
+          def fast():
+           init('fast');(r/'squeal.config.json').unlink();git('add','-u');git('commit','-qm','no config');git('worktree','add','-qb','other',str(d/'other'));a=['sh',str(plugins/'antigravity/hooks/run'),'--if-squeal','cat'] if side=='s' else cmd+['hook','antigravity','pre-tool-use'];results=[];errors=0
+           for i in range(40):
+            data=json.dumps(dict(conversationId='x',cwd=str(r if i%2 else d/'other'),hookEventName='PreToolUse'),separators=(',',':'));t=time.monotonic();z=sp.run(a,env=env,cwd=d,capture_output=True,input=data,text=True,timeout=3);results.append(round((time.monotonic()-t)*1000,2));errors+=int(bool(z.stdout or z.stderr or z.returncode))
+           log('SPEED',sorted(results)[20],sorted(results)[37],errors,z.stdout[:150],z.stderr[:150]);already();updates();locks()
           for side in ('s','b'):
            try:
             smoke()
