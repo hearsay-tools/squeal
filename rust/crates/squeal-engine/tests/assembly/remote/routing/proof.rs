@@ -163,3 +163,4 @@ fn a_guest_run_that_an_edit_overtook_starts_again_at_once() {
 }
 
 mod runtime;
+mod computed;

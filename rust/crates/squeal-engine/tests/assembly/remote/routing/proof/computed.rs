@@ -1,0 +1,95 @@
+use super::*;
+
+// 032-1160: a reporter's child builds on the guest. The worker asks
+// Vite for the entry by a computed name; the recorder sees no file read.
+fn reporter(name: &str, extra: &str) -> Scratch {
+    let t = Scratch::new(name);
+    t.write(".gitignore", "output/\n");
+    t.write("squeal.config.json",r#"{"inputs":["source.txt"],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    t.write("source.txt", "ok");
+    t.write(
+        "vitest.config.mjs",
+        r#"
+import {execFileSync} from 'node:child_process';
+export default {
+  plugins:[{name:'prepare',configureVitest({vitest}) {
+    vitest.config.reporters.push({onTestRunStart() {execFileSync(process.execPath,['build.cjs'])}});
+  }}], test:{setupFiles:['./setup.mjs'],fileParallelism:false,maxWorkers:1}
+};"#,
+    );
+    t.write(
+        "setup.mjs",
+        "import fs from 'node:fs';fs.mkdirSync('output/artifacts',{recursive:true})",
+    );
+    t.write("build.cjs",r#"
+const fs=require('node:fs');
+fs.mkdirSync('output/dist',{recursive:true});
+const n=Number(fs.readFileSync('output/count',{flag:'a+'}).toString())+1;
+fs.writeFileSync('output/count',String(n));
+if(n<=2){
+  fs.writeFileSync('output/dist/entry.js','export {value} from "./dep.js"');
+  fs.writeFileSync('output/dist/dep.js','export const value='+JSON.stringify(fs.readFileSync('source.txt','utf8')));
+}"#);
+    t.write(
+        "a.test.mjs",
+        &format!(
+            r#"
+import {{it,expect}} from 'vitest';
+import fs from 'node:fs';
+it('loads',async()=>{{
+  const path=['.','output','dist','entry.js'].join('/');
+  {extra}
+  expect((await import(/* @vite-ignore */ path)).value).toBe('ok');
+}});"#
+        ),
+    );
+    t
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn computed_guest_output_is_saved_on_build_rewrite_and_reuse() {
+    let t = reporter("computed", "");
+    let mut e = loopback(&t, "vitest", "remote");
+    for round in ["build", "rewrite", "reuse"] {
+        if round != "build" {
+            let file = e.status().files[0].file.clone();
+            e.request_again(&[file], true).unwrap();
+        }
+        let b = result(&mut e, 0);
+        assert_eq!(b.files[0].decision, Decision::Accepted, "{round}: {b:?}");
+        assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
+        assert_eq!(
+            b.files[0].states[0].outcome,
+            Outcome::Pass,
+            "{round}: {b:?}"
+        );
+        assert!(e.status().files[0].current);
+    }
+    let key = e.status().files[0].key.clone();
+    t.write("source.txt", "new");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        e.status().files[0].key != key
+    });
+    assert!(!e.status().files[0].current);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ordinary_read_of_the_same_computed_guest_output_still_refuses() {
+    let t = reporter("both", "fs.readFileSync(path);");
+    let mut e = loopback(&t, "vitest", "remote");
+    let b = result(&mut e, 0);
+    assert_eq!(b.files[0].decision, Decision::Unknown, "{b:?}");
+    assert!(
+        b.failure
+            .unwrap()
+            .to_string()
+            .contains("output/dist/entry.js exists only")
+    );
+    assert_eq!(e.status().files[0].phase, Some(Phase::Unknown));
+    e.shutdown().unwrap();
+}
