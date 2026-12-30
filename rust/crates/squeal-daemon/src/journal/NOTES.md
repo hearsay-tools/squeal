@@ -31,7 +31,8 @@ can fail startup. Never fall back to an empty seed or to a live database.
   including during a flight and before admission. It also runs at startup.
   A true return revoked readiness and already requested reconciliation, or
   left a `Write::Kept` pending: news of names that are nowhere here only
-  needs the keys back in the store. The sync after each ack can do so too.
+  needs the keys back in the store, and the names in every copy of the lists
+  of these files. The sync after each ack can do so too.
   Keep driving. While pending, continue stepping for input, cancellation
   and runner polls. A sync attempt then returns `WouldBlock` without mutation.
   Retry after ack, do not claim freshness meanwhile.
