@@ -49,14 +49,21 @@ fn a_peers_result_ends_a_queue_that_a_save_listed_again() {
         let starts = fs::read_to_string(up.join("starts")).unwrap_or_default();
         starts.lines().any(|l| l == line)
     };
-    // (own revision, last revision, pending) of `x` in the worktree that waits.
+    // (own revision, last one, or 0 before a save, pending) of `x` in the peer.
     let x = || {
         h.repo.read(|tx| {
             tx.query_row(
-                "SELECT revision,(SELECT max(number) FROM revisions r WHERE r.worktree_id=k.worktree_id),pending
+                "SELECT revision,coalesce((SELECT max(number) FROM revisions r
+                    WHERE r.worktree_id=k.worktree_id),0),pending
                  FROM test_file_keys k WHERE worktree_id=? AND path='x.test.mjs'",
                 [id(&peer)],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
             )
         })
     };
