@@ -3,6 +3,8 @@
 //! during such a run cannot be told from the test's own, and needs a run.
 use super::scratch::start;
 use super::*;
+#[path = "rests/peer.rs"]
+mod peer;
 
 const CHILD: &str = "execFileSync('/bin/sh',['-c','/bin/date +%N > left']);";
 

@@ -2,7 +2,7 @@
 use crate::{
     inventory::{
         Delta, Grown, Growth,
-        replay::{Additions, Step},
+        replay::{Additions, History, Step},
     },
     results,
     writer::Taken,
@@ -88,6 +88,42 @@ fn withdraw(
     Ok(())
 }
 
+pub(super) struct Publication<'a> {
+    pub stamp: u64,
+    pub history: Option<&'a History>,
+    /// None when some project needed a full withdrawal.
+    pub missed: Option<Vec<TestFileRef>>,
+}
+
+// Only the same uninterrupted steps that a reader could replay. A gap,
+// forget, startup read or glob cannot prove a set of test files.
+fn missed(
+    reports: &[std::sync::Arc<crate::inventory::Shared>],
+    project: &str,
+) -> Option<Vec<TestFileRef>> {
+    let mut files = std::collections::HashSet::new();
+    for report in reports {
+        if report.globs.iter().any(|g| g.project == project) {
+            return None;
+        }
+        let Some(rows) = &report.observed else {
+            continue;
+        };
+        for row in rows["environmentObserved"].as_array()? {
+            if row["project"].as_str()? == project {
+                return None;
+            }
+        }
+        for row in rows["observed"].as_array()? {
+            let file = TestFileRef::from_json(&row["testFile"])?;
+            if file.project == project {
+                files.insert(file);
+            }
+        }
+    }
+    (!files.is_empty()).then(|| files.into_iter().collect())
+}
+
 /// Only an inventory can put back a key. Check its applied stamp after
 /// replacing membership (including newly listed projects), but before
 /// advancing project stamps for any additions of its own.
@@ -96,19 +132,30 @@ pub(super) fn publish(
     tx: &Transaction<'_>,
     id: &str,
     delta: &Delta,
-    inventory_at: Option<u64>,
+    inventory_at: Option<&mut Publication<'_>>,
 ) -> Result<(Growth, Vec<Taken>, Option<Step>)> {
     let mut added = Additions::default();
     let (growth, projects) = delta.merge_projects(tx, &mut added)?;
     let mut taken = Vec::new();
-    if projects.is_empty() && inventory_at.is_none_or(|stamp| stamp == growth.before) {
+    if projects.is_empty()
+        && inventory_at
+            .as_ref()
+            .is_none_or(|p| p.stamp == growth.before)
+    {
         return Ok((growth, taken, None));
     }
     let mut put = tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?;
     let mut invalidate = results::Invalidation::new(tx)?;
-    if let Some(applied) = inventory_at
-        && applied != growth.before
+    if let Some(publication) = inventory_at
+        && publication.stamp != growth.before
     {
+        let applied = publication.stamp;
+        let reports = publication
+            .history
+            .and_then(|h| h.since(applied, growth.before).ok());
+        if reports.is_none() {
+            publication.missed = None;
+        }
         // A full replacement may have delisted every withdrawn key. Only
         // the claims we actually remove below can now need restoration.
         tx.execute(
@@ -126,9 +173,23 @@ pub(super) fn publish(
                 format!("dev.inventory.project.{project}"),
                 applied,
             )? {
-                // Its keys predate a growth whose files nobody kept: all of them.
-                let all = Grown::All;
-                withdraw(&mut invalidate, &mut put, id, project, &all, growth.before)?;
+                let files = reports.as_ref().and_then(|r| missed(r, project));
+                let grown = match &files {
+                    Some(files) => Grown::Files(files.iter().map(|f| f.path.as_str()).collect()),
+                    None => Grown::All,
+                };
+                withdraw(
+                    &mut invalidate,
+                    &mut put,
+                    id,
+                    project,
+                    &grown,
+                    growth.before,
+                )?;
+                match (&mut publication.missed, files) {
+                    (Some(dirty), Some(files)) => dirty.extend(files),
+                    _ => publication.missed = None,
+                }
             }
         }
     }

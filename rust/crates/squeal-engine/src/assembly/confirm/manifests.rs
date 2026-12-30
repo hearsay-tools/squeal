@@ -28,6 +28,7 @@ impl WorktreeEngine {
         &self,
         index: &Index,
         pass: &Pass,
+        mut first: impl FnMut(PathId, &str) -> bool,
     ) -> io::Result<bool> {
         if !self.listing.same_checkout(pass)? {
             return Ok(false);
@@ -76,6 +77,10 @@ impl WorktreeEngine {
             let stat = disk.stat(name)?;
             let same = match (self.ledger.hash(id), stat) {
                 (Content::Absent, None) => true,
+                (Content::Unknown, None) => {
+                    let path = str::from_utf8(name).map_err(io::Error::other)?;
+                    first(id, path) && disk.missing(path)
+                }
                 (Content::Present(hash), Some(s)) => {
                     self.ledger.reuses(id, s)
                         || (disk.hash(name)?.as_deref() == Some(hash) && disk.stat(name)? == stat)

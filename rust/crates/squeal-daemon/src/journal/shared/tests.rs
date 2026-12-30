@@ -57,7 +57,12 @@ fn reads(project: &str, path: &str, read: &str) -> Value {
 fn publish(db: &mut Connection, by: &str, report: Value, inventory_at: Option<u64>) -> Growth {
     let delta = Delta::new(Some(&report), vec![]).unwrap();
     let tx = db.transaction().unwrap();
-    let (growth, ..) = super::publish(&tx, by, &delta, inventory_at).unwrap();
+    let mut late = inventory_at.map(|stamp| Publication {
+        stamp,
+        history: None,
+        missed: Some(vec![]),
+    });
+    let (growth, ..) = super::publish(&tx, by, &delta, late.as_mut()).unwrap();
     tx.commit().unwrap();
     growth
 }
@@ -220,4 +225,54 @@ fn a_growth_asks_only_the_roots_with_a_key_or_a_state() {
         .collect::<Result<_>>()
         .unwrap();
     assert_eq!(roots, ["keyed", "state"]);
+}
+
+#[test]
+fn a_late_inventory_needs_an_unbroken_file_only_history() {
+    for why in ["files", "gap", "startup", "glob"] {
+        let mut db = database();
+        let mut history = History::default();
+        for path in ["a.js", "b.js"] {
+            let mut report = object! {"observed" => array![reads("app", path, "x")]};
+            let mut globs = vec![];
+            if path == "a.js" {
+                if why == "glob" {
+                    globs.push(GlobListings {
+                        project: "app".into(),
+                        module: "m.js".into(),
+                        listings: vec!["./".into()],
+                    });
+                }
+                if why == "startup" {
+                    report = object! {"observed" => array![reads("app", path, "x")], "environmentObserved"=>array![object!{"project"=>"app", "paths"=>array!["setup.js"]}]};
+                }
+            }
+            let delta = Delta::new(Some(&report), globs).unwrap();
+            let tx = db.transaction().unwrap();
+            let (_, _, step) = super::publish(&tx, "peer", &delta, None).unwrap();
+            tx.commit().unwrap();
+            if why != "gap" || path != "a.js" {
+                history = history.next(step.unwrap());
+            }
+        }
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(
+            "UPDATE test_file_keys SET key='k'; UPDATE known_states SET validity='current'",
+        )
+        .unwrap();
+        let mut late = Publication {
+            stamp: 0,
+            history: Some(&history),
+            missed: Some(vec![]),
+        };
+        super::publish(&tx, "w", &Delta::default(), Some(&mut late)).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(late.missed.is_some(), why == "files", "{why}");
+        let mut expected = vec!["app:a.js", "app:b.js"];
+        if why != "files" {
+            expected.push("app:c.js");
+        }
+        assert_eq!(withheld(&db, "w"), expected, "{why}");
+        assert_eq!(told(&mut db, 0).unwrap().len(), expected.len());
+    }
 }
