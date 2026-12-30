@@ -1,7 +1,7 @@
 name: Probe busy measure
 on:
   push:
-    branches: ["probe/busy-measure-1220-j"]
+    branches: ["probe/busy-measure-1220-k"]
 permissions:
   contents: read
   actions: read
@@ -11,7 +11,7 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { order: [stable], n: [1, 2], junk: [0], loop: ['1'], secs: [420] } }
+    strategy: { fail-fast: false, matrix: { junk: [0], loop: ['1'], secs: [420], order: ['next absent stable', 'absent stable next', 'stable next absent'] } }
     env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "${{ matrix.loop }}" }
     timeout-minutes: 90
     steps:
@@ -24,7 +24,7 @@ jobs:
         with: { node-version-file: project/.node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         timeout-minutes: 45
-        run: gh run download 52800035935 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/cnext.tar.gz .
+        run: gh run download 52792847751 -R "$GITHUB_REPOSITORY" -n package -D old && gh run download 52811075776 -R "$GITHUB_REPOSITORY" -n package -D new && mv old/next.tar.gz new/absent.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
