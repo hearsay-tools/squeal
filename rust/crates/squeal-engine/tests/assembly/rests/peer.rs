@@ -239,7 +239,17 @@ fn watch_new_inputs_before_the_full_key_pass() {
             "{looks} full passes for {paths:?} {folders:?}"
         );
         let grown = e.status().files[0].key.clone();
-        assert_ne!(grown, key, "{paths:?} {folders:?}");
+        // A name without a file is in no key, but the file that comes is.
+        let missing = paths == ["later/none.txt"];
+        assert_eq!(grown == key, missing, "{paths:?} {folders:?}");
+        if missing {
+            fs::create_dir(t.0.join("repo/later")).unwrap();
+            t.write("later/none.txt", "now");
+            e.reconcile();
+            ready(&mut e, 0);
+            assert_ne!(e.status().files[0].key, grown);
+            fs::remove_dir_all(t.0.join("repo/later")).unwrap();
+        }
         e.shutdown().unwrap();
         let seed = Seed {
             observed: Some(evidence),
