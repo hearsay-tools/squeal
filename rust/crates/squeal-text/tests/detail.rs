@@ -67,6 +67,18 @@ fn every_golden_line_is_reproduced() {
 }
 
 #[test]
+fn no_import_wait_without_a_test_file() {
+    let line = line_named(&cases(), "coverageStatusLines", "both checks");
+    let actual = mutated(
+        &line,
+        &["input", "s", "code", "coverage"],
+        "waitingForImports",
+        Some(parse(r#"{"files":6234,"testFiles":0}"#)),
+    );
+    check(&actual).unwrap();
+}
+
+#[test]
 fn input_of_another_type_or_missing_fails() {
     // Every argument of these cases is optional: a lenient read would replay any non-object.
     let cases = cases();
