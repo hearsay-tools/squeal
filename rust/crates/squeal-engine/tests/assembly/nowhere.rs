@@ -203,7 +203,8 @@ fn any_other_news_is_looked_at_as_before() {
         (&[".tmp/a/here"], &[]),
         (&["src/none"], &["src"]),
         (&["src/none"], &["later"]),
-        (&["later/package-lock.json"], &[]),
+        // The install answers for it, which has a look of its own.
+        (&["later/node_modules/.package-lock.json"], &[]),
     ];
     for (paths, folders) in cases {
         let t = worktree("other", "");

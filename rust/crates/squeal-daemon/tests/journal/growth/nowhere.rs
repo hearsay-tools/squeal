@@ -89,7 +89,10 @@ fn a_name_that_comes_later_takes_the_key() {
     kept(&mut idle);
     commit(&mut idle.j);
     fs::create_dir(peer.join("none1")).unwrap();
-    assert_eq!(idle.edit("none1/file.mjs", "export default 1;"), ["x.test.mjs"]);
+    assert_eq!(
+        idle.edit("none1/file.mjs", "export default 1;"),
+        ["x.test.mjs"]
+    );
     producer.j.retire().unwrap();
     settled(idle, &keys, "again");
 }
