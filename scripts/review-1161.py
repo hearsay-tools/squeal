@@ -402,8 +402,68 @@ def retry_kill():
                 assert r['rc']==0,('all ordinary retries refused',step,trial,r)
             finally:h.close()
 
+def row1181():
+    # First update: actual old registrations refresh; removed/moved registrations stay put.
+    for variant in ['registered','removed','moved']:
+        h=Home('row1181-'+variant)
+        try:
+            op=P(h.env['XDG_CONFIG_HOME'])/'opencode/opencode.json';op.parent.mkdir(parents=True)
+            pi=P(h.env['PI_CODING_AGENT_DIR'])/'settings.json'
+            data=P(h.env['XDG_DATA_HOME'])/'squeal'
+            for name in ['pi','opencode']:
+                base=data/name;(base/'old').mkdir(parents=True);(base/'current').symlink_to('old')
+            target='file:'+str(data/'opencode/current')
+            old='file:'+str(data/'opencode/old')
+            oc={'plugin':[['other',{'keep':1}],[old,{'option':2}]]} if variant=='registered' else {'plugin':['other']}
+            pc={'packages':[{'source':str(data/'pi/old'),'option':3},'other']} if variant=='registered' else {'packages':['other']}
+            op.write_text(json.dumps(oc));pi.write_text(json.dumps(pc))
+            moved=op.with_suffix('.jsonc');moved_bytes='// moved\n'+json.dumps({'plugin':[target]})
+            if variant=='moved':moved.write_text(moved_bytes)
+            original=(op.read_bytes(),pi.read_bytes())
+            r=h.switch(method='cli');emit('1181-registration',variant=variant,**r);need(r,'registration switch')
+            got=(json.loads(op.read_text()),json.loads(pi.read_text()))
+            if variant=='registered':
+                assert got[0]['plugin']==[['other',{'keep':1}],[target,{'option':2}]],got
+                assert got[1]['packages']==[{'source':str(data/'pi/current'),'option':3},'other'],got
+            else:
+                assert (op.read_bytes(),pi.read_bytes())==original,got
+                if variant=='moved':assert moved.read_text()==moved_bytes
+            emit('1181-registration-checked',variant=variant,opencode=got[0],pi=got[1])
+        finally:h.close()
+    h=Home('row1181-noop')
+    try:
+        codex=P(h.env['CODEX_HOME'])/'plugins/cache/hearsay/squeal/1.0.4'
+        shutil.copytree(SUB/'plugins/codex',codex)
+        def tree_hash(root):return {str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+        trusted=tree_hash(codex)
+        need(h.switch(method='cli'),'noop install')
+        assert tree_hash(codex)==trusted,'Codex trusted plugin changed'
+        need(h.call([h.launch,'start']),'noop start')
+        need(h.call([h.launch,'status','--json','--wait','20000','a.test.mjs']),'noop current')
+        before=inventory(h)[0]
+        r=h.switch(method='cli');after=inventory(h)[0]
+        emit('1181-noop',before=before,after=after,codex_plugin_unchanged=tree_hash(codex)==trusted,**r)
+        need(r,'noop');assert 'up to date' in r['out'] and before==after and before,r
+        assert tree_hash(codex)==trusted,'Codex changed at noop'
+        h.stop()
+        # A newly installed plugin's hook must still join the update plan.
+        new=h.plugin.parent/'0.1.813';(new/'hooks').mkdir(parents=True)
+        shutil.copy2(ROOT/'stable/plugins/claude-code/hooks/run',new/'hooks/run')
+        r=h.switch(method='cli');emit('1181-new-hook',**r);need(r,'new hook refresh')
+        assert 'up to date' not in r['out'] and '# Native hook' in (new/'hooks/run').read_text(),r
+        # Missing version is rebuilt, never optimistically skipped.
+        runtime=h.h/'native/versions/0.1.812';runtime.rename(h.h/'aside')
+        r=h.switch(method='cli');emit('1181-missing-runtime',**r);need(r,'missing runtime')
+        assert 'up to date' not in r['out'] and (runtime/'bin/squeal').is_file(),r
+        # Damaged immutable bytes must give a refusal, never a no-op claim.
+        binary=runtime/'bin/squeal';binary.write_bytes(binary.read_bytes()+b'probe-damage')
+        r=h.switch(method='cli');emit('1181-damaged-runtime',**r)
+        assert r['rc']!=0 and 'up to date' not in r['out'],r
+    finally:h.close()
+
 def main():
     args=argparse.ArgumentParser();args.add_argument('mode');a=args.parse_args()
+    if a.mode=='row1181':row1181()
     if a.mode=='retrykill':retry_kill()
     if a.mode=='final':final_checks()
     if a.mode=='smoke':smoke()

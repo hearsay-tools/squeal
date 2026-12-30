@@ -5,7 +5,7 @@ on:
       mode:
         default: smoke
         type: choice
-        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill]
+        options: [smoke, busy, normal, kill, seam, rustkill, seam2, quotes, rustkillidle, final, retrykill, row1181]
 permissions:
   contents: read
 jobs:
@@ -25,12 +25,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 44e2a19a15dcdc94500de724192065480957f402
+          ref: 6bcd3b3a033ecb57960511b92d6286ed88c6de12
           path: subject
           fetch-depth: 1
       - uses: actions/checkout@v4
         with:
-          ref: 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
+          ref: b93849d3b5a43a154d6e9bedab182cf99ce151b3
           path: control
           fetch-depth: 1
       - uses: actions/checkout@v4
@@ -84,10 +84,18 @@ jobs:
           esac
           strip subject/rust/target/debug/squeal
           strip control/rust/target/debug/squeal
+          if [ '${{ inputs.mode }}' = row1181 ]; then
+            cd subject/rust
+            cargo test --locked -p squeal-cli --test cli update::refusal::options:: -- --test-threads=1
+            cargo test --locked -p squeal-cli --test cli update::harness::switches_installed_wrappers_then_restores_original_bytes -- --test-threads=1
+            cargo test --locked -p squeal-cli --test cli update::beta_install_and_restore -- --test-threads=1
+            cargo test --locked -p squeal-cli --test cli update::live::one_execution_through_both_switches -- --test-threads=1
+            cd ../..
+          fi
           mkdir assets-head assets-base assets-beta
           cd subject
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$PWD/rust/target/debug/squeal" --out "$GITHUB_WORKSPACE/assets-head"
-          pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$GITHUB_WORKSPACE/control/rust/target/debug/squeal" --out "$GITHUB_WORKSPACE/assets-base" --commit 53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$target" --binary "$GITHUB_WORKSPACE/control/rust/target/debug/squeal" --out "$GITHUB_WORKSPACE/assets-base" --commit b93849d3b5a43a154d6e9bedab182cf99ce151b3
           cd ..
           gh release download squeal--v0.2.0-beta.255 --repo hearsay-tools/squeal --pattern "squeal-$platform*" --dir assets-beta
           shasum -a 256 assets-beta/*
