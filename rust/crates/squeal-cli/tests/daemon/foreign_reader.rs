@@ -85,8 +85,8 @@ impl Trees {
         let hook = hook.current_dir(&self.peer).stdin(Stdio::piped());
         let hook = hook.args(["hook", "claude-code", "session-start"]);
         let mut hook = hook.stdout(Stdio::null()).spawn().unwrap();
-        let text = r#"{"cwd":".","session_id":"first","source":"startup",
-            "hook_event_name":"SessionStart"}"#;
+        let text = r#"{"cwd":".","source":"startup",
+            "session_id":"first","hook_event_name":"SessionStart"}"#;
         let mut stdin = hook.stdin.take().unwrap();
         stdin.write_all(text.as_bytes()).unwrap();
         drop(stdin);
