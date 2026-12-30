@@ -19,7 +19,7 @@ One generated project (`project.py`): 256 test files with 5,120 tests, three wor
 | `rest`, `rest after` | nothing for 60 s |
 | `edit` | a source file changes, eight test files import it, all still pass |
 | `break`, `repair` | one test fails and passes again; the session must hear each once |
-| `lint` | a file that the lint plugin imports changes, while the agent writes other files twice a second, until the linter is done |
+| `lint` | a file that the lint plugin imports changes, while the agent writes other files twice a second, until the linter is done. What it still has to do then runs on unmeasured (`left_over`, seconds), or `commit` would be charged for it |
 | `commit` | the work is committed |
 | `import` | a merged commit and its CI results arrive |
 
