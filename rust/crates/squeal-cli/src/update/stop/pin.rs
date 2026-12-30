@@ -56,7 +56,7 @@ impl Pin {
             return Ok(());
         }
         let now = opened(&self.dir).filter(|now| self.is(now).unwrap_or(false));
-        Err(match now.as_deref().and_then(Path::parent) {
+        let what = match now.as_deref().and_then(Path::parent) {
             Some(now) => format!(
                 "{}: this repository was moved during the switch. It is now at {}.",
                 self.common.display(),
@@ -66,8 +66,8 @@ impl Pin {
                 "{}: this repository was deleted or moved during the switch.",
                 self.common.display()
             ),
-        } + " Nothing was switched. Retry in a few seconds.")
-        .map_err(Into::into)
+        };
+        Err(format!("{what} Nothing was switched. Retry in a few seconds.").into())
     }
 }
 
