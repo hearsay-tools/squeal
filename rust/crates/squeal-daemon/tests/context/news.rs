@@ -233,9 +233,17 @@ fn lifecycle_owner(native: bool, wrote: bool) {
         }
         Ok(())
     });
-    let quiet = read(54, true, Event::Prompt);
-    assert!(!quiet.speaks && quiet.held.is_empty());
-    assert!(native || quiet.silent.is_empty());
+    // Every silent boundary must leave the caught-up announcement owed.
+    // Applying its silent patches models the real hook's accepted no-output path.
+    for event in [Event::Prompt, Event::Stop, Event::Idle, Event::Peek] {
+        let quiet = read(54, true, event);
+        assert!(!quiet.speaks && quiet.held.is_empty());
+        assert!(
+            quiet.silent.is_empty(),
+            "a silent boundary cached an owed closure"
+        );
+        assert!(write(&w, move |tx| apply(tx, &quiet.silent)));
+    }
     let done = read(54, true, Event::Tool);
     assert!(done.news().caught_up);
     assert!(write(&w, move |tx| apply(tx, &done.held)));

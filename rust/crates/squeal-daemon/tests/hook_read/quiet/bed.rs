@@ -468,3 +468,51 @@ fn a_silent_native_edit_caches_no_owed_files_until_work_starts() {
     assert!(read(true).is_err());
     bed.r.writers.close().unwrap();
 }
+
+/// A silent boundary in an older runtime may have cached the resolved edit
+/// without delivering its closure. Even that mark cannot suppress the tool.
+#[test]
+fn a_completed_progress_proof_cannot_hide_an_owed_caught_up_line() {
+    let mut bed = Bed::new();
+    bed.answers = true;
+    bed.revise("watch", &["src.js"]);
+    bed.list(&mut Random::seeded(3), &FILES);
+    let pin = bed.agents[0].consumer.clone();
+    let revision = bed.revision;
+    bed.r.write(move |tx| {
+        let patches = [
+            pin.patch(
+                tx,
+                consumers::Change::Edits {
+                    since: 1,
+                    said: true,
+                },
+            )?,
+            pin.patch(tx, consumers::Change::Late(revision))?,
+            pin.patch(
+                tx,
+                consumers::Change::EditProgress(object! {
+                    "engine"=>"native", "revision"=>revision, "closed"=>7, "next"=>Value::Null
+                }),
+            )?,
+        ];
+        assert!(consumers::apply(tx, &patches)?);
+        Ok(())
+    });
+    let external = bed.r.inputs(bed.at, true);
+    let quiet = writer::snapshot(&bed.r.scratch, StoreKind::Main, |tx| {
+        external.quiet(
+            tx,
+            &bed.agents[0].consumer,
+            false,
+            false,
+            Some(("native", 7)),
+        )
+    })
+    .unwrap();
+    assert!(
+        quiet.is_err(),
+        "owed caught-up line must reach full delivery"
+    );
+    bed.r.writers.close().unwrap();
+}
