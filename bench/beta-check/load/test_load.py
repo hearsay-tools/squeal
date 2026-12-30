@@ -56,7 +56,8 @@ class Verdict(unittest.TestCase):
         word, why, red = judge.verdict(self.results)
         self.assertEqual(word, 'RED')
         self.assertTrue(any('rows' in x for x in red['edit']), why)
-        self.assertTrue(any('child processes' in x for x in red['lint']), why)
+        for sign in ('node oxlint', 'not done'):      # the backlog starts again at each save, and never ends
+            self.assertTrue(any(sign in x for x in red['lint']), why)
 
     def test_stable_against_itself_is_green(self):
         same = copy.deepcopy(self.results['stable'])
