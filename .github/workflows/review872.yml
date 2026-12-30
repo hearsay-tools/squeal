@@ -1,0 +1,33 @@
+name: Review Git reads 872
+on:
+  push:
+    branches: ['probe/review-872-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: {part: [jest, rests, middle]}
+    steps:
+    - uses: actions/checkout@v4
+      with: {persist-credentials: false}
+    - uses: pnpm/action-setup@v6.1.0
+    - uses: actions/setup-node@v4
+      with: {node-version-file: .node-version, cache: pnpm}
+    - run: echo TMPDIR="$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD; pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@v4
+      with: {path: '${{ runner.temp }}/kits', run-id: 52860916383, github-token: '${{ github.token }}'}
+    - run: |
+        for k in base head; do chmod +x "$TMPDIR/kits/$k/squeal"; done
+        export JEST="$TMPDIR/jest"
+        if [ '${{ matrix.part }}' = jest ]; then
+          cp -r test/fixtures/jest/jest-30 "$JEST"
+          (cd "$JEST" && pnpm install --frozen-lockfile --ignore-scripts --ignore-workspace --config.hoist=false)
+        fi
+        python3 -I -u .github/probe/review872.py ${{ matrix.part }}
