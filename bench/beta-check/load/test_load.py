@@ -81,8 +81,8 @@ class Verdict(unittest.TestCase):
         word, why, red = judge.verdict(self.results)
         self.assertEqual(word, 'RED')
         self.assertTrue(any('rows' in x for x in red['edit']), why)
-        for sign in ('node oxlint', 'not done'):      # the backlog starts again at each save, and never ends
-            self.assertTrue(any(sign in x for x in red['lint']), why)
+        # The backlog starts again at each save and never ends. How many linters that starts depends on the machine: 67 to 130.
+        self.assertTrue(any('not done' in x for x in red['lint']), why)
 
     def test_stable_against_itself_is_green(self):
         same = copy.deepcopy(self.results['stable'])

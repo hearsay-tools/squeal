@@ -8,10 +8,10 @@ import argparse, collections, json, re, sys
 from pathlib import Path
 
 RATIO = 3             # Counts repeat within a few percent between runs. The faults people met were 5 to 100 times stable.
-# Rows have no floor: in five runs stable's differed by less than 1.7 times in every step.
-# Every version looks at its worktrees now and then, and a step can have such looks in it or not. In six runs of beta.256
-# the same step had 18 or 38 child processes, 12 or 24, 19 or 31; of one command up to 4 more.
-LOOKS, LOOK = 20, 4
+# Rows have no floor: in seven runs stable's differed by less than two times in every step that has work.
+# Every version looks at its worktrees now and then, and a step can have such looks in it or not. The betas 255 to 258
+# do the same here, and had 32, 33, 50 or 74 child processes in the same step, and of one command 7, 10 or 14.
+LOOKS, LOOK = 42, 7
 CPU_RUNS = 3          # Processor time varies with the runner's machine. It is judged only when this many runs of each agree.
 CPU_FLOOR = 5         # seconds in a step
 LINTER = 'node oxlint' # Its starts depend on the files to lint, not on how often the agent saves meanwhile.
@@ -99,7 +99,7 @@ def compare(old, new):
     over('child processes', LOOKS, old['children'], new['children'])
     for command, n in sorted(commands(new).items()):
         if was := commands(old)[command]:       # one that stable never starts counts in the sum only
-            over(f'starts of `{command}`', LOOK, was, n, 1 if command == LINTER else more)
+            over(f'starts of `{command}`', *((0, was, n, 1) if command == LINTER else (LOOK, was, n)))
     out += [f'never told: {x}' for x in new['missing']] + [f'wrongly told: {x}' for x in new['wrong'][:3]]
     if old['settled'] and not new['settled']:
         out.append(f"not done after {new['seconds']:.0f} s, stable after {old['seconds']:.0f} s")
