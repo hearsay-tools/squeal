@@ -1,0 +1,100 @@
+name: Review lint 1225
+on:
+  push:
+    branches: ['probe/review-1225-opus*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
+  BUILT: '52811787373'
+jobs:
+  mutant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.CANDIDATE }}', persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          # The planted fault: no written path reaches an answer, and no stamp tells of a passing text.
+          python3 -I - <<'PY'
+          def sub(p, a, b):
+              s = open(p).read(); assert s.count(a) == 1, (p, s.count(a)); open(p, 'w').write(s.replace(a, b))
+          sub('crates/squeal-lint/src/store/batch.rs', "name.starts_with('.')\n", "std::env::var_os(\"SQUEAL_NEVER\").is_some() && (name.starts_with('.')\n")
+          sub('crates/squeal-lint/src/store/batch.rs', '|| self.0.contains(path)', '|| self.0.contains(path))')
+          sub('crates/squeal-lint/src/pass/source.rs', 'Some((m.ctime(), m.ctime_nsec(), m.dev(), m.ino(), m.size()))', 'Some((0 * m.ctime(), 0 * m.ctime_nsec(), 0 * m.dev(), 0 * m.ino(), 0 * m.size()))')
+          PY
+          git diff
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/mutant"
+      - uses: actions/upload-artifact@v4
+        with: {name: mutant, path: '${{ runner.temp }}/mutant', retention-days: 2}
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {name: cases head, cmd: cases, v: head}
+          - {name: cases base, cmd: cases, v: base}
+          - {name: random head a, cmd: random, v: head, seeds: '1,2,3,4,5'}
+          - {name: random head b, cmd: random, v: head, seeds: '6,7,8,9,10'}
+          - {name: memory and native, cmd: memory, v: base head stable}
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - &built
+        uses: actions/download-artifact@v4
+        with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
+      - &pnpm
+        uses: pnpm/action-setup@v6.1.0
+      - &node
+        uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - &go
+        shell: bash
+        env: {SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
+        run: |
+          set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
+          git fetch -q --depth=1 origin "$CANDIDATE" tag squeal--v0.1.812
+          args=()
+          for v in $V; do
+            t="$TMPDIR/tree-$v"; mkdir -p "$t"
+            if [ $v = stable ]; then git archive squeal--v0.1.812 plugins | tar -x -C "$t"; args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
+            mkdir -p "$t/rust/target/release"; git archive "$CANDIDATE" | tar -x -C "$t"; tar xzf "$RUNNER_TEMP/out/js.tgz" -C "$t" 2>/dev/null || tar xzf "$RUNNER_TEMP/out/plugins.tgz" -C "$t"
+            install "$RUNNER_TEMP/out/$v" "$t/rust/target/release/squeal"; sha256sum "$t/rust/target/release/squeal"
+            args+=("$v=[\"$t/rust/target/release/squeal\"]")
+          done
+          timeout 1300 python3 -I -u .github/review/probe.py $CMD "$TMPDIR/m" "${args[@]}"
+          if [ $CMD = memory ]; then
+            b='["'$TMPDIR/tree-base/rust/target/release/squeal'"]'; h='["'$TMPDIR/tree-head/rust/target/release/squeal'"]'
+            PHASES=first,edit timeout 900 python3 -I -u .github/review/native.py "$TMPDIR/n" 1200 0 base1="$b" head1="$h" head2="$h" base2="$b" base3="$b" head3="$h"
+          fi
+  planted:
+    needs: mutant
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy: {matrix: {include: [{v: mutant, cmd: cases}]}}
+    steps:
+      - *checkout
+      - *built
+      - uses: actions/download-artifact@v4
+        with: {name: mutant, path: '${{ runner.temp }}/out'}
+      - *pnpm
+      - *node
+      - *go
