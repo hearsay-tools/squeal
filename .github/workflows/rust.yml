@@ -196,7 +196,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [smoke]
+        part: [gate]
     if: github.ref == 'refs/heads/probe/s5-6524.182'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -253,6 +253,7 @@ jobs:
           def smoke():
            init('smoke');put('a.test.cjs',"require('node:test')('smoke',()=>{require('fs').writeFileSync('../smoke','ok');throw Error('s5smoke')})\n");save()
            try:
+            assert run("start").returncode==0;time.sleep(.7)
             z=run('run','--all','--wait','12000');assert z.returncode==1 and (d/'smoke').read_text()=='ok';log('SMOKE_EXECUTED')
            finally:run('stop')
           def gate():
