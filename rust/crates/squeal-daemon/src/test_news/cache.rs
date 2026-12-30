@@ -190,14 +190,14 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
     let Some(_until_kept) = epoch.images.begin(wt, epoch.commit) else {
         return Ok(());
     };
+    let images = &epoch.images;
+    let ahead = kept.is_none() && images.fits(wt) && images.admit(wt, records::count(tx, key)?);
     #[cfg(test)]
     if let Some(run) = DECODING.take() {
         run();
     }
-    if kept.is_none() && epoch.images.fits(wt) {
-        epoch.images.room(wt);
-        let base = Arc::new(Base::load(tx, key, None)?);
-        epoch.images.keep(wt, epoch.commit, &base);
+    if ahead {
+        images.keep_ahead(wt, epoch.commit, &Base::load(tx, key, None)?.into());
     }
     if epoch.context.get().is_none() {
         let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
@@ -554,7 +554,7 @@ impl Epoch {
         let wt = &key.identity().worktree_id;
         let seed = self.images.seed(wt, self.commit);
         if seed.is_none() {
-            self.images.room(wt);
+            self.images.room(wt, records::count(tx, key)?);
         }
         let base = Arc::new(Base::load(tx, key, seed.as_ref())?);
         // Its rows are what this snapshot holds, also when the proof of the
@@ -706,6 +706,11 @@ impl Base {
     pub fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
         let wt = &key.identity().worktree_id;
         let records = records::load(tx, key, seed)?;
+        #[cfg(test)]
+        if seed.is_none() {
+            let counted = steps::without(|| records::count(tx, key))?;
+            assert_eq!(records.len(), counted, "what `Images` is told");
+        }
         let mut witnesses = vec![];
         let mut limit = crate::sql_budget::SqlBudget::guard(FILES);
         let revision = seed.and_then(|s| s.revision);
