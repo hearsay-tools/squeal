@@ -191,7 +191,8 @@ impl Owner {
                     sides::forget(tx, pin, forget)?;
                 }
                 Ok(Some(removed))
-            });
+            })
+            .no_observations();
             let removed = self
                 .submit(&self.main, job, end)?
                 .ok_or(Refusal::Conflict)?;
@@ -228,7 +229,8 @@ impl Owner {
                 }
                 sides::forget(tx, &exact, forget)?;
                 Ok(true)
-            });
+            })
+            .no_observations();
             if !self.submit(&self.main, job, end)? {
                 fence.bind(pin)?;
                 return Ok(false);

@@ -357,7 +357,8 @@ impl StopSides<'_> {
                 )?;
                 Ok(Ok(result))
             },
-        );
+        )
+        .no_observations();
         let result = owner.submit(&owner.main, job, end)?.map_err(|m| {
             moved.set(m);
             Refusal::Failed

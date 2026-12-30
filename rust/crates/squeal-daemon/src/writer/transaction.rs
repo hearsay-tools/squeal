@@ -7,6 +7,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
+#[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+mod proof;
 mod rest;
 
 pub(super) struct Worker<'a> {
@@ -141,6 +143,8 @@ impl Worker<'_> {
                     .as_ref()
                     .map(|_| crate::inventory::replay::digest(&tx))
                     .transpose()?;
+                #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+                let markers = proof::before(&tx, epoch.as_deref())?;
                 // Only the immutable chain *before* this job. Never expose a
                 // pinned epoch or a cache of the transaction's current rows.
                 let history = epoch
@@ -163,6 +167,8 @@ impl Worker<'_> {
                         "writer job changed shared observations without a growth step"
                     );
                 }
+                #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+                proof::after(&tx, markers, &job.root, &effect)?;
                 Ok(value)
             }))
             .map_err(|_| {

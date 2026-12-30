@@ -106,6 +106,7 @@ impl LegacyChange {
         writer::Job::new(self.id.clone(), writer::Priority::Edit, move |tx| {
             self.apply(tx)
         })
+        .no_observations()
     }
     pub fn apply(&self, tx: &Transaction<'_>) -> Result<bool> {
         if tx.path() != self.db.to_str() || Instant::now() >= self.deadline {

@@ -27,10 +27,8 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
     let files = to_string(&Value::Array(
         active.queue.iter().map(|f| f.json()).collect(),
     ));
-    Ok(Request::new(Job::new(
-        worktree.clone(),
-        Priority::Ledger,
-        move |tx| {
+    Ok(Request::new(
+        Job::new(worktree.clone(), Priority::Ledger, move |tx| {
             tx.execute(
                 "INSERT INTO checkpoints(id,worktree_id,revision,kind,test_files,started_at)
                  VALUES (?,?,?,'run-all',?,?)",
@@ -51,8 +49,9 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
                 }
             }
             Ok(())
-        },
-    )))
+        })
+        .no_observations(),
+    ))
 }
 
 /// `false` leaves the rows open: a later revision than the confirmed one was
@@ -69,10 +68,8 @@ pub(super) fn finish(
     let confirmed = (end == "completed").then_some(active.revision);
     let wt = worktree.to_owned();
     let reads = active.warmup.as_ref().map(|r| r.record(active));
-    Ok(Request::new(Job::new(
-        wt.clone(),
-        Priority::Ledger,
-        move |tx| {
+    Ok(Request::new(
+        Job::new(wt.clone(), Priority::Ledger, move |tx| {
             if let Some(revision) = confirmed {
                 let latest: i64 = tx.query_row(
                     "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
@@ -88,8 +85,9 @@ pub(super) fn finish(
             }
             close(tx, &wt, &ids, at, end, confirmed)?;
             Ok(true)
-        },
-    )))
+        })
+        .no_observations(),
+    ))
 }
 
 pub(super) fn close(

@@ -52,7 +52,9 @@ use squeal_store::repos::TestFileRef;
 pub(crate) enum Effect {
     #[default]
     Unknown,
-    /// No proof about results. Does not write any shared input family or stamp.
+    /// Rows that no key or state of a file rests on: a session's, a turn's, a
+    /// checkpoint's. Every read ends, the proof of each worktree stays. Does
+    /// not write any shared input family or stamp.
     NoObservations,
     /// A shared CI upload can add results, not change a worktree's
     /// classifications. Only admission can also change shared inputs.
@@ -147,6 +149,18 @@ impl Effect {
             _ => root != wt,
         }
     }
+
+    /// Whether it says that keys or states of `wt` can be other ones now.
+    #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+    fn classifies(&self, root: &str, wt: &str) -> bool {
+        match self {
+            Self::NoObservations | Self::Import { .. } => false,
+            Self::Shared { own, taken, .. } => {
+                own.classifies(root, wt) || taken.iter().any(|(id, _)| **id == *wt)
+            }
+            _ => !self.spares(root, wt),
+        }
+    }
 }
 
 impl<T> Job<T> {
@@ -191,6 +205,13 @@ impl<T> Job<T> {
         T: 'static,
     {
         self.declared(|| Effect::Settlement)
+    }
+
+    pub(crate) fn no_observations(self) -> Self
+    where
+        T: 'static,
+    {
+        self.declared(|| Effect::NoObservations)
     }
 
     /// The caller proves what `apply` can touch.

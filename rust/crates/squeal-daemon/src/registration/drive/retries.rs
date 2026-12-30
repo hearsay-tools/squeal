@@ -222,16 +222,13 @@ impl Drain {
         }
         if changed {
             let next = squeal_json::to_string(&Value::Array(rows));
-            self.write = Some(Request::new(Job::new(
-                owner.id.clone(),
-                Priority::Ledger,
-                move |tx| {
-                    tx.execute(
-                        "UPDATE meta SET value=?1 WHERE key='retries' AND value=?2",
-                        [&next, &old],
-                    )
-                },
-            )));
+            let claim = Job::new(owner.id.clone(), Priority::Ledger, move |tx| {
+                tx.execute(
+                    "UPDATE meta SET value=?1 WHERE key='retries' AND value=?2",
+                    [&next, &old],
+                )
+            });
+            self.write = Some(Request::new(claim.no_observations()));
             return Ok(()); // dispatch only from a fresh read after the CAS
         }
         if !dispatch.is_empty() {

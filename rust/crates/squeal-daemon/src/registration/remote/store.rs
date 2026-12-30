@@ -32,11 +32,13 @@ impl Store {
             id: o.id.clone(),
         }
     }
+    /// `f` writes the hold of a command alone.
     fn write<T: Send + 'static>(
         &self,
         f: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> io::Result<T> {
-        Request::new(Job::new(self.id.clone(), Priority::Ledger, f)).wait(&self.writer)
+        let job = Job::new(self.id.clone(), Priority::Ledger, f);
+        Request::new(job.no_observations()).wait(&self.writer)
     }
     fn get(&self, key: &str) -> io::Result<Option<String>> {
         writer::snapshot(&self.scratch, StoreKind::Main, |tx| read(tx, key))
