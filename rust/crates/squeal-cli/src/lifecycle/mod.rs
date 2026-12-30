@@ -1,5 +1,6 @@
 //! Public lifecycle commands. A worktree registration and a clone lifetime
 //! are distinct: never stop a sibling just because it owns the socket.
+mod guard;
 mod legacy;
 mod marks;
 pub(crate) use marks::until_start;

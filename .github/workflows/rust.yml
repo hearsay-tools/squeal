@@ -2,6 +2,7 @@ name: Rust
 on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
 jobs:
   stop-held:
     if: github.ref == 'refs/heads/probe/stop-held-6524.184'
@@ -9,16 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26]
+        os: [ubuntu-24.04, macos-26]
     timeout-minutes: 30
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_BUILD_JOBS: '4'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 5986a4841658c1d36b38701f36886ec8a15e113c
+          ref: 60624ea165d78b85ad81a3355dc927924a025002
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -28,6 +29,14 @@ jobs:
           git rev-parse HEAD
           pnpm install --frozen-lockfile
           test -x node_modules/.bin/tsx
+      - name: Rebuild CLI on the exact product head
+        working-directory: rust
+        run: cargo build --locked -p squeal-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.os }}
+          path: rust/target/debug/squeal
+          retention-days: 2
       - name: 032-1191, native controls and lifecycle regressions
         timeout-minutes: 12
         working-directory: rust
@@ -35,6 +44,10 @@ jobs:
           cargo fmt --check
           cargo test --locked -p squeal-cli --bin squeal -- lifecycle::native::stop_tests:: lifecycle::stop::tests:: update::stop:: --test-threads=2
           cargo test --locked -p squeal-cli --test cli -- lifecycle::held_stop:: lifecycle::overlap:: lifecycle::live_start_join_stop_and_remove lifecycle::bounds::stop_one lifecycle::bounds::legacy_socket lifecycle::busy_register::a_worktree_that_is_held lifecycle::native_lock::a_native_root lifecycle::ready_meanwhile:: --test-threads=1
+      - name: Real overlap, 30 each direction
+        working-directory: rust
+        timeout-minutes: 5
+        run: cargo test --locked -p squeal-cli --test cli lifecycle::held_stop::start::an_overlapping_explicit_start_is_not_retired_as_a_hook -- --ignored --exact --nocapture
       - name: Update and install
         if: always()
         timeout-minutes: 15
@@ -43,69 +56,220 @@ jobs:
           test -x ../node_modules/.bin/tsx
           export SQUEAL_NODE=$(command -v node)
           # The killed-owner fixture reads /proc (Linux only). Covered on Ubuntu in 52700682439.
-          cargo test --locked -p squeal-cli --test cli -- update::stopped:: update::switch:: update::live::one_execution_through_both_switches --test-threads=1 --skip update::stopped::loss::a_killed_owner_is_replaced_and_open_sessions_continue
+          skip=''
+          if [ "$RUNNER_OS" = macOS ]; then skip='--skip update::stopped::loss::a_killed_owner_is_replaced_and_open_sessions_continue'; fi
+          cargo test --locked -p squeal-cli --test cli -- update::stopped:: update::switch:: update::live::one_execution_through_both_switches --test-threads=1 $skip
       - name: Installer's own native stop
         if: always()
         timeout-minutes: 3
         run: pnpm exec vitest run test/cli/install-sh-native-stop.test.ts
+  matrix:
+    if: always() && !cancelled() && github.ref == 'refs/heads/probe/stop-held-6524.184'
+    needs: stop-held
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+        case: [races, one, two, neighbour, codex]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 60624ea165d78b85ad81a3355dc927924a025002
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-${{ matrix.os }}
+          path: ${{ runner.temp }}/product
+      - uses: actions/download-artifact@v4
+        if: matrix.case == 'races'
+        with:
+          name: prepare-${{ matrix.os }}
+          path: ${{ runner.temp }}/review
+          github-token: ${{ github.token }}
+          run-id: 52703955464
+      - name: Repeat the reviewer fixture and collect every observation
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          export TMPDIR="$RUNNER_TEMP/r1191" BINS="$RUNNER_TEMP/bins" PROBE_OUT="$RUNNER_TEMP/observations"
+          export HEAD_SOURCE="$GITHUB_WORKSPACE" STABLE="$RUNNER_TEMP/unused"
+          mkdir -p "$TMPDIR" "$BINS"
+          cp "$RUNNER_TEMP/product/squeal" "$BINS/head"
+          if [ "$CASE" = races ]; then
+            cp "$RUNNER_TEMP/review/bins/base" "$BINS/base"
+            cp "$RUNNER_TEMP/review/bins/head" "$BINS/previous"
+          fi
+          chmod +x "$BINS/"*
+          python3 -u - "$CASE" <<'PYTHON'
+          import os,sys,json,time,subprocess as sp,tempfile,pathlib as pl,hashlib,sqlite3,threading,signal,fcntl,shlex,contextlib
+          OUT=pl.Path(os.environ['PROBE_OUT']);OUT.mkdir(parents=True,exist_ok=True)
+          HEAD='60624ea165d78b85ad81a3355dc927924a025002'
+          BINS=pl.Path(os.environ['BINS']);STABLE=pl.Path(os.environ['STABLE'])
+          CASE=sys.argv[1];mutex=threading.Lock()
+          def record(kind,**data):
+              row=dict(kind=kind,clock=time.time(),case=CASE,**data)
+              with mutex:
+                  with (OUT/'rows.jsonl').open('a') as f:f.write(json.dumps(row)+'\n')
+              if kind!='hook':print(json.dumps(row),flush=True)
+          def run(args,cwd,env,timeout=75,data=None):
+              t=time.monotonic()
+              try:
+                  p=sp.run(list(map(str,args)),cwd=cwd,env=env,input=data,text=True,capture_output=True,timeout=timeout)
+                  return dict(code=p.returncode,seconds=time.monotonic()-t,out=p.stdout,err=p.stderr)
+              except sp.TimeoutExpired:return dict(code=124,seconds=time.monotonic()-t,out='',err='probe deadline')
+          class Fixture:
+              def __init__(self,version='head',large=False):
+                  self.tmp=tempfile.TemporaryDirectory(prefix='r',dir=os.environ['TMPDIR']);self.home=pl.Path(self.tmp.name).resolve();self.root=self.home/'a';self.root.mkdir();self.version=version
+                  self.env={k:os.environ[k] for k in ['PATH']};self.env.update(SQUEAL_RUNNER_HOST=str(pl.Path(os.environ['HEAD_SOURCE'])/'plugins/claude-code/dist/cli/squeal.mjs'),HOME=str(self.home),TMPDIR=str(self.home),XDG_RUNTIME_DIR=str(self.home),XDG_DATA_HOME=str(self.home/'data'),XDG_CACHE_HOME=str(self.home/'cache'),GIT_NO_REPLACE_OBJECTS='1')
+                  self.cli=[str(BINS/version)] if version!='stable' else ['node','--disable-warning=ExperimentalWarning',str(STABLE/'plugins/claude-code/dist/cli/squeal.mjs')]
+                  self.git('init','-q');(self.root/'node_modules').mkdir();(self.root/'package.json').write_text('{"type":"module"}')
+                  (self.root/'squeal.config.json').write_text(json.dumps(dict(nodeTest=[dict(name='app',include=['*.test.mjs'])],coverage=dict(enabled=False),baseline=dict(onStart='lookup-then-run-missing'))))
+                  self.write(0)
+                  if large:
+                      for i in range(3000):(self.root/f'large{i}.test.mjs').write_text("import t from 'node:test';t('large',()=>{});")
+                  self.git('add','squeal.config.json','package.json','x.test.mjs');self.git('-c','user.name=Test','-c','user.email=test@example.org','commit','-qm','fixture')
+                  self.common=self.root/'.git/squeal';self.ident=lambda root:hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+                  self.mark=self.common/f'locks/{self.ident(self.root)}.sqlite.stopped';self.hooks=[];self.events=[];self.ends=threading.Event();self.threads=[]
+              def git(self,*args):return run(['git',*args],self.root,self.env)
+              def cmd(self,*args,root=None,**kw):return run([*self.cli,*args],root or self.root,self.env,**kw)
+              def write(self,n,root=None,slow=False):
+                  root=root or self.root
+                  (root/'x.test.mjs').write_text("import t from 'node:test';import assert from 'node:assert/strict';"+ ("import {writeFileSync} from 'node:fs';" if slow else '') +f"t('review1191',async()=>{{"+("writeFileSync('running','yes');await new Promise(r=>setTimeout(r,3000));" if slow else '')+f"assert.equal({n},0)}});\n")
+              def sql(self,q,args=()):
+                  try:
+                      with contextlib.closing(sqlite3.connect(self.common.joinpath('store.sqlite').as_uri()+'?mode=ro',uri=True,timeout=.1)) as db:return db.execute(q,args).fetchall()
+                  except sqlite3.Error:return []
+              def active(self,root=None):
+                  root=root or self.root;p=self.common/f'locks/{self.ident(root)}.sqlite'
+                  if not p.exists():return False
+                  try:
+                      with contextlib.closing(sqlite3.connect(p.as_uri()+'?mode=ro',uri=True,timeout=0)) as db:db.execute('select * from sqlite_master').fetchall()
+                      return False
+                  except sqlite3.OperationalError as e:return 'locked' in str(e)
+              def hook(self,h='claude-code',session='s0',event='post-tool-use',root=None):
+                  root=root or self.root;names={'session-start':'SessionStart','session-end':'SessionEnd','post-tool-use':'PostToolUse','user-prompt-submit':'UserPromptSubmit'}
+                  data=json.dumps(dict(session_id=session,cwd=str(root),hook_event_name=names[event],source='startup',tool_name='Bash',tool_input=dict(command='true')))
+                  env={**self.env,'CLAUDE_PROJECT_DIR':str(root)}
+                  if self.version=='stable':
+                      plugin=STABLE/'plugins'/('claude-code' if h=='claude-code' else 'codex')
+                      entries=json.loads((plugin/'hooks/hooks.json').read_text())['hooks'][names[event]][0]['hooks'];entry=next(x for x in entries if not x.get('asyncRewake'))
+                      subst=lambda x:x.replace('${CLAUDE_PLUGIN_ROOT}',str(plugin)).replace('${PLUGIN_ROOT}',str(plugin))
+                      args=['sh','-c',subst(entry['command'])+' '+shlex.join([subst(x) for x in entry.get('args',[])])]
+                      env.update(CLAUDE_PLUGIN_ROOT=str(plugin),PLUGIN_ROOT=str(plugin))
+                  else:args=[*self.cli,'hook',h,event]
+                  result=run(args,root,env,timeout=5,data=data);self.hooks.append(result);self.events.append((event,session,result['out']+'\n'+result['err']))
+                  record('hook',version=self.version,harness=h,session=session,event=event,**result)
+                  return result
+              def loop(self,h='claude-code',sessions=1,root=None):
+                  for i in range(sessions):self.hook(h,f's{i}','session-start',root)
+                  def work(i):
+                      while not self.ends.is_set():
+                          t=time.monotonic();self.hook(h,f's{i}','post-tool-use',root);self.ends.wait(max(0,.2-(time.monotonic()-t)))
+                  for i in range(sessions):
+                      th=threading.Thread(target=work,args=(i,));th.start();self.threads.append(th)
+              def neighbour(self):
+                  self.git('worktree','add','--detach','-q',str(self.home/'b'),'HEAD');self.b=self.home/'b';(self.b/'node_modules').mkdir()
+                  self.cmd('start',str(self.b));self.hook(session='neighbour',event='session-start',root=self.b);self.write(0,self.b,slow=True)
+              def lockfree(self):
+                  p=self.mark.with_suffix('.stopping')
+                  if not p.exists():return True
+                  with p.open('rb') as f:
+                      try:fcntl.flock(f,fcntl.LOCK_SH|fcntl.LOCK_NB);return True
+                      except BlockingIOError:return False
+              def close(self):
+                  self.ends.set()
+                  for th in self.threads:th.join(6)
+                  self.cmd('stop','--all',timeout=70)
+                  # Stop any stable helpers as well, only within this fixture's isolated HOME.
+                  self.tmp.cleanup()
+          def transitions(f,h):
+              start=len(f.events);first=f.cmd('start');record('resume',version=f.version,**first)
+              for value,word in [(1,'FAIL'),(0,'PASS')]:
+                  before=len(f.events);f.write(value);deadline=time.monotonic()+25
+                  while time.monotonic()<deadline:
+                      text='\n'.join(e[2] for e in f.events[before:])
+                      hits=[l for l in text.splitlines() if word+'  ' in l and 'review1191' in l]
+                      if hits:break
+                      f.hook(h,event='user-prompt-submit');time.sleep(.2)
+                  time.sleep(2)
+                  text='\n'.join(e[2] for e in f.events[before:]);hits=[l for l in text.splitlines() if word+'  ' in l and 'review1191' in l]
+                  record('transition',version=f.version,word=word,hits=len(hits),lines=hits,active=f.active())
+          def working():
+              h='codex' if CASE=='codex' else 'claude-code';sessions=2 if CASE=='two' else 1;neighbour=CASE=='neighbour'
+              for version,count in [('head',20)]:
+                  f=Fixture(version)
+                  try:
+                      initial=f.cmd('start');record('initial',version=version,**initial)
+                      if neighbour:f.neighbour()
+                      f.loop(h,sessions)
+                      for i in range(count):
+                          # Observe the neighbour's same registration, consumers and active run.
+                          before=f.sql('select id,daemon_started_at from worktrees where root=?',(str(f.home/'b'),)) if neighbour else []
+                          ps_before=f.cmd('ps','--json')['out'] if neighbour else ''
+                          if neighbour:f.write(i%2,f.b,slow=True)
+                          result=f.cmd('stop','--until-start');after=time.monotonic();watch=90 if version=='head' and i<5 else 10
+                          leaked=[]
+                          while time.monotonic()-after<watch:
+                              if f.active():leaked.append(round(time.monotonic()-after,3))
+                              time.sleep(.2)
+                          after_neighbour=f.sql('select id,daemon_started_at from worktrees where root=?',(str(f.home/'b'),)) if neighbour else []
+                          record('stop',version=version,iteration=i,watch=watch,active=f.active(),leaked=leaked[:10],mark=f.mark.read_text() if f.mark.exists() else None,lockfree=f.lockfree(),neighbour_active=f.active(f.b) if neighbour else None,neighbour_before=before,neighbour_after=after_neighbour,consumers=f.sql('select worktree_id,session_id,agent_id from consumers'),result_count=f.sql('select count(*) from results'),ps_before=ps_before,ps_after=f.cmd('ps','--json')['out'] if neighbour else '',**result)
+                          record('start',version=version,iteration=i,**f.cmd('start'))
+                      transitions(f,h)
+                  finally:f.close()
+
+          def races():
+              for version in ['base','previous','head']:
+                  f=Fixture(version)
+                  try:
+                      for i,ms in enumerate([75,85,95,105,110,120]+list(range(0,301,5))):
+                          assert f.cmd('start')['code']==0
+                          f.hook(event='session-start');old=f.mark.read_bytes() if f.mark.exists() else None
+                          p=sp.Popen([*f.cli,'stop','--until-start'],cwd=f.root,env=f.env,text=True,stdout=sp.PIPE,stderr=sp.PIPE)
+                          time.sleep(ms/1000);during=p.poll() is None
+                          other=f.cmd('start')
+                          try:out,err=p.communicate(timeout=70)
+                          except sp.TimeoutExpired:p.kill();out,err=p.communicate()
+                          mark=f.mark.read_text() if f.mark.exists() else None
+                          free=f.lockfree();f.hook();active=f.active()
+                          record('race',version=version,iteration=i,ms=ms,intervened=during,code=p.returncode,out=out,err=err,other=other,mark=mark,lockfree=free,next_hook_active=active)
+                          record('race-next-start',version=version,iteration=i,**f.cmd('start'))
+                  finally:f.close()
+          if CASE=='races':races()
+          else:working()
+          rows=[json.loads(line) for line in (OUT/'rows.jsonl').read_text().splitlines()]
+          if CASE=='races':
+              for version in ['base','previous','head']:
+                  arr=[r for r in rows if r['kind']=='race' and r['version']==version]
+                  losses=[r['ms'] for r in arr if r['other']['code']!=0]
+                  print('RACE',version,len(arr),'during',sum(r['intervened'] for r in arr),'failed',losses,'marked',sum(bool(r['mark']) for r in arr))
+                  assert len(arr)==67
+                  if version=='head':
+                      assert not losses
+                      assert all(r['lockfree'] and r['code'] in [0,1] and (not r['code'] or not r['mark']) for r in arr)
+                      assert all(r['code']==0 for r in rows if r['kind']=='race-next-start' and r['version']=='head')
+          else:
+              stops=[r for r in rows if r['kind']=='stop']
+              print('HELD',CASE,len(stops),'max seconds',max(r['seconds'] for r in stops))
+              assert len(stops)==20
+              assert all(not r['active'] and not r['leaked'] and r['lockfree'] and json.loads(r['mark'])['untilStart'] and r['code']==0 for r in stops)
+              assert all(r['code']==0 for r in rows if r['kind'] in ['start','resume','initial','hook'])
+              if CASE=='neighbour':assert all(r['neighbour_active'] and r['neighbour_before']==r['neighbour_after'] for r in stops)
+          record('complete',head=HEAD)
+          PYTHON
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
-          path: stable
-          persist-credentials: false
-      - name: Compare stable 0.1.812 and stop on first scan of 2961 test files
-        if: always()
-        timeout-minutes: 5
-        run: |
-          python3 -u - <<'PY'
-          import os,subprocess as sp,tempfile,time,json,sqlite3
-          from pathlib import Path
-          sq=[str(Path('rust/target/debug/squeal').resolve())]
-          stable=['node','--disable-warning=ExperimentalWarning',str(Path('stable/plugins/claude-code/dist/cli/squeal.mjs').resolve())]
-          def setup(home,n):
-              global env,root,locks
-              root=home/'p';root.mkdir();locks=root/'.git/squeal/locks'
-              env=dict(PATH=os.environ['PATH'],HOME=str(home),TMPDIR=str(home),XDG_RUNTIME_DIR=str(home),GIT_CONFIG_NOSYSTEM='1',GIT_NO_REPLACE_OBJECTS='1')
-              def git(*args):sp.run(['git',*args],cwd=root,env=env,timeout=10,check=True)
-              git('init','-qb','main');git('config','user.name','probe');git('config','user.email','probe@example.invalid')
-              (root/'squeal.config.json').write_text(json.dumps({'nodeTest':[{'name':'app','include':['*.test.mjs']}], 'coverage':{'enabled':False}}))
-              for i in range(n):(root/f'{i}.test.mjs').write_text("import test from 'node:test'; test('test %d',()=>{});\n"%i)
-              git('add','.');git('commit','-qm','base')
-          def call(cli,*args):
-              return sp.run(cli+list(args),cwd=root,env=env,capture_output=True,text=True,timeout=70)
-          pairs=[]
-          for name,cli in [('stable',stable),('fixed',sq)]:
-              rows=[]
-              with tempfile.TemporaryDirectory() as d:
-                  setup(Path(d).resolve(),1)
-                  for args in [['stop'], ['start'], ['stop'], ['start'], ['stop','--until-start','.'], ['stop'], ['stop','--until-start','missing']]:
-                      z=call(cli,*args)
-                      if args[0]=='start':assert z.returncode==0,(name,z);continue
-                      line=(z.stdout.strip()+' '+z.stderr.strip()).strip().replace(str(root),'ROOT')
-                      holds=[json.loads(p.read_text()).get('untilStart',False) for p in locks.glob('*.stopped')]
-                      print('CASE',name,args,z.returncode,line,holds)
-                      rows.append((z.returncode,line))
-              pairs.append(rows)
-          print('PAIRED', [a==b for a,b in zip(*pairs)])
-          with tempfile.TemporaryDirectory() as d:
-              setup(Path(d).resolve(),2961)
-              def hook(i):
-                  event='SessionStart' if i%4==0 else 'PostToolUse'
-                  data=dict(cwd=str(root),session_id='s'+str(i//4),hook_event_name=event,source='startup',tool_name='Bash',tool_input={'command':'true'})
-                  p=sp.Popen(sq+['hook','claude-code','session-start' if event=='SessionStart' else 'post-tool-use'],cwd=root,env=env,text=True,stdin=sp.PIPE,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-                  p.stdin.write(json.dumps(data));p.stdin.close();return p
-              hooks=[hook(0)];start=time.monotonic()
-              while not list(locks.glob('*.sqlite')):
-                  assert time.monotonic()-start<20, 'worktree did not acquire its own lock'
-                  time.sleep(.01)
-              t=time.monotonic();p=sp.Popen(sq+['stop','--until-start','.'],cwd=root,env=env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
-              while p.poll() is None and time.monotonic()-t<65:
-                  time.sleep(.2);hooks.append(hook(len(hooks)))
-              out,err=p.communicate(timeout=5);elapsed=time.monotonic()-t
-              hooks.append(hook(len(hooks)));codes=[h.wait(timeout=15) for h in hooks]
-              held=[json.loads(f.read_text()).get('untilStart',False) for f in locks.glob('*.stopped')]
-              print('FIRST_SCAN',2961,round(elapsed,3),'seconds',len(hooks),'hooks',set(codes),'stop',p.returncode,'hold',held,out.strip(),err.strip())
-              print('SECOND_STOP',call(sq,'stop','--until-start').stdout.strip())
-              assert p.returncode==0 and held==[True] and elapsed<61 and set(codes)=={0}
-          PY
+          name: rows-${{ matrix.os }}-${{ matrix.case }}
+          path: ${{ runner.temp }}/observations

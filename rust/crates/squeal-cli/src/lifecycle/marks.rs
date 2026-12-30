@@ -6,7 +6,7 @@ use std::{
     fs,
     io::Write,
     ops::ControlFlow::{self, Break, Continue},
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     time::Instant,
 };
 
@@ -26,41 +26,6 @@ pub(super) fn print(repo: &Repo) -> Option<String> {
 }
 fn mark_path(repo: &Repo) -> std::path::PathBuf {
     repo.lock().with_extension("sqlite.stopped")
-}
-/// A hard stop excludes new hook registrations before it even reads the
-/// tree. Only the open descriptor holds them back: SIGKILL frees it too.
-pub(super) fn holding(repo: &Repo) -> Result<Option<fs::File>> {
-    if !repo.dir.join("store.sqlite").try_exists()?
-        && !repo.root.join("squeal.config.json").is_file()
-    {
-        return Ok(None);
-    }
-    let path = mark_path(repo).with_extension("stopping");
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path.parent().unwrap())?;
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)?;
-    let m = lock.metadata()?;
-    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7777 != 0o600 || m.len() != 0 {
-        return Err("unsafe stop lock".into());
-    }
-    let end = Instant::now() + SOCKET;
-    loop {
-        match lock.try_lock() {
-            Ok(()) => break,
-            Err(fs::TryLockError::WouldBlock) if Instant::now() < end => std::thread::sleep(POLL),
-            Err(e) => return Err(format!("cannot hold {}: {e}", repo.root.display()).into()),
-        }
-    }
-    Ok(Some(lock))
 }
 /// Whether a stop that ended this start leaves its mark, which it does once
 /// the daemon is gone. The start cleared every earlier one (032-595).
@@ -170,7 +135,8 @@ pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
 }
 /// Whether the stop holds until a start. `Break`: a daemon that came after its
 /// target serves this root. A plain mark is void then. `--until-start` gives
-/// way only to a start (`served`), never to a hook. While nobody can say
+/// way to a start even before `served`: only a live retry permit allows a
+/// second retirement. While nobody can say
 /// whether such a daemon serves, the lock is freed and the question put again.
 /// Without an answer there is no mark: it could block the hooks of a start.
 pub(super) fn leave(
@@ -179,6 +145,7 @@ pub(super) fn leave(
     until: bool,
     at: i64,
     native_end: Option<Instant>,
+    mut permit: Option<fs::File>,
 ) -> Result<ControlFlow<String, bool>> {
     if !repo.dir.join("store.sqlite").try_exists()? {
         if !until || !repo.root.join("squeal.config.json").is_file() {
@@ -194,7 +161,6 @@ pub(super) fn leave(
     }
     let end = Instant::now() + SOCKET * 2;
     let end = native_end.map_or(end, |limit| limit.min(end));
-    let mut again = native_end.is_some();
     loop {
         let mut successor = None;
         let mut served = false;
@@ -224,8 +190,10 @@ pub(super) fn leave(
         })?;
         if let Some(pair) = successor {
             let why = super::stop::overtaken(repo, until, served);
-            if until && !served && again {
-                again = false;
+            if native_end.is_some()
+                && !served
+                && let Some(_exclusive) = permit.take().filter(|f| super::guard::allows(repo, f))
+            {
                 // No SQL lock across Unregister. Check the winner again after it.
                 if let Err(e) = native::again(repo, pair, end) {
                     return Ok(Break(format!("{why} ({e})")));
