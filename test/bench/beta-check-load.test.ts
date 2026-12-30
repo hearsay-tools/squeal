@@ -94,3 +94,28 @@ with sqlite3.connect(':memory:') as db:
 `),
   ).toBe("[]\n[('x', 2331)]\n[]");
 });
+
+it("repairs both Git links after a boat mount moves, rejecting other mismatches", () => {
+  expect(
+    verdict(`
+from pathlib import Path
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as d:
+    w = Path(d)/'c'; w.mkdir()
+    where = sys.modules['where'] = types.ModuleType('where')
+    where.A = where.IN = Path(d)/'a'; sys.modules['seed'] = types.ModuleType('seed')
+    from prepare import links
+    g = where.A/'.git/worktrees/c'; g.mkdir(parents=True)
+    (w/'.git').write_text(f'gitdir: /var/lib/ascii-lazy/retired{g}\\n')
+    (g/'gitdir').write_text(f'/var/lib/ascii-lazy/retired{w}/.git\\n')
+    links(w); links(w)
+    assert (w/'.git').read_text() == f'gitdir: {g}\\n' and (g/'gitdir').read_text() == f'{w}/.git\\n'
+    (g/'gitdir').write_text('unexpected')
+    try: links(w)
+    except RuntimeError: print('rejected')
+    (g/'gitdir').unlink(); (g/'gitdir').symlink_to(w/'.git')
+    try: links(w)
+    except RuntimeError as e: print(e)
+`),
+  ).toBe("rejected\nunexpected worktree symlink");
+});

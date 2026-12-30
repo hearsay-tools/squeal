@@ -206,7 +206,7 @@ def play(trees, stable, pool, meter, b, c):
 def many(mine):
     """Every arm gets the same sanitized, offline store. Never run this beside the ordinary check."""
     # Stable's warm test hosts exhausted 16 GiB even with six worktrees. Keep every file and default heaps.
-    import seed
+    import prepare, seed
     gib = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 1024**3
     count = 4 if gib <= 16 else 6 if gib <= 32 else 10
     trees = [R / x for x in 'cdefghijkl'[:count]]; base = W / 'original'; stable_root = W / 'stable'
@@ -224,6 +224,7 @@ def many(mine):
         list(pool.map(setup, trees))
         G.rename(base)
         for stable in ([True, False] if int(release['version'].split('.')[-1]) % 2 == 0 else [False, True]):
+            for w in trees: prepare.links(w)
             run(W, 'cp', '-a', '--reflink=auto', base, G)
             with contextlib.closing(sqlite3.connect(G / 'store.sqlite')) as db, db:
                 seed.histories(db, trees)
