@@ -44,6 +44,7 @@ mod nested_repository;
 mod never_saved;
 mod newer_revision;
 mod no_install;
+mod outside_preload;
 mod owed;
 mod owed_selection;
 mod repairs;

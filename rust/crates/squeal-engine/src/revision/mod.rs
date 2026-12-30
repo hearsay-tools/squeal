@@ -9,7 +9,7 @@ pub use batch::{Batch, Candidate, Change, HeadState, Staged, Trigger, Update};
 pub use disk::Disk;
 #[cfg(test)]
 pub(crate) use disk::OPENS;
-pub(crate) use disk::{down, hint_blob};
+pub(crate) use disk::{down, hash_outside, hint_blob};
 pub use observe::{FileStat, Record, Source};
 
 use crate::paths::{PathId, PathTable};

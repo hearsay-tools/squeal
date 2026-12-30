@@ -334,7 +334,7 @@ impl WorktreeEngine {
         let index = self.inventory.index.as_ref().unwrap();
         let mut fingerprints = Fingerprints::default();
         let mut now = Packages {
-            stand: true,
+            stand: (index.projects.values()).all(|p| p.outside_stands(&self.listing)),
             folders: BTreeMap::new(),
         };
         for (project, root) in &self.inventory.install_roots {

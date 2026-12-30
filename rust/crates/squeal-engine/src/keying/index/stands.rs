@@ -35,7 +35,10 @@ impl Index {
         read: &Observation<'_>,
     ) -> io::Result<bool> {
         let root = listing.root();
-        if !self.fresh(ledger) || self.git != git_kind(root) {
+        if !self.fresh(ledger)
+            || self.git != git_kind(root)
+            || !self.projects.values().all(|p| p.outside_stands(listing))
+        {
             return Ok(false);
         }
         let source = DiskInstall::new(root)?;

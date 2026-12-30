@@ -1,9 +1,9 @@
 use super::{Directory, Id, Imports, directory, invalid, path};
 use crate::{
-    listing::Pass,
+    listing::{Listing, Pass},
     outcomes::{Current, Selection},
     paths::PathId,
-    revision::{Ledger, Staged},
+    revision::{Ledger, Staged, hash_outside},
 };
 use squeal_json::JsString;
 use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
@@ -57,6 +57,8 @@ pub struct ProjectKey {
     /// `Environment::optional_files`. The runner reads them once, as it starts.
     pub(crate) optional: Box<[PathId]>,
     pub installed: String,
+    /// `Project::outside`, with what the key has of each file.
+    pub(crate) outside: Vec<(String, Option<String>)>,
     /// The folders outside the worktree that `installed` follows (032-613).
     pub(crate) folders: crate::install::Folders,
     pub note: Option<JsString>,
@@ -177,6 +179,12 @@ impl FileKey {
 }
 
 impl ProjectKey {
+    /// The files outside the worktree are as the keys have them. No watch tells
+    /// of a change there.
+    pub(crate) fn outside_stands(&self, listing: &Listing) -> bool {
+        let now = |name: &str| hash_outside(listing.root(), name, listing.format());
+        self.outside.iter().all(|(name, hash)| now(name) == *hash)
+    }
     /// Resolve environment_walks.files before inventory ack, not the sorted D3 descriptor.
     pub fn walk_files(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         let files = self
