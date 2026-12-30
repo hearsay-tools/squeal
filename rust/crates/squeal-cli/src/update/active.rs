@@ -1,8 +1,10 @@
 //! The process table, not a registry or cwd, defines the cutover. A command
 //! line is evidence for the warning, never authority to signal a process.
+mod place;
 mod recorded;
 
 use super::{Io, Paths, Result, container, variable};
+pub(super) use place::absent;
 use squeal_daemon::{
     scratch::Scratch,
     socket::{self, Request},
@@ -47,8 +49,11 @@ pub(super) struct Active {
     pub incarnation: Option<String>,
     /// The container it runs in. Such a daemon is never stopped (032-876).
     pub container: Option<String>,
+    /// Its clone was deleted (032-1224): no store to flush, no lock to take.
+    pub deleted: bool,
     roots: Vec<Root>,
 }
+const DELETED: &str = " (deleted)";
 /// One Stats registration, pinned whole so that a changed token, phase or
 /// classification between discovery and confirmation refuses the cutover.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -173,14 +178,11 @@ impl Host {
                     .is_ok_and(|m| m.file_type().is_socket());
         };
         let lock = match kind {
-            Kind::Ts => {
-                let id = layout::worktree_id_of_real_path(&root.to_string_lossy());
-                PathBuf::from(format!("squeal/locks/{id}.sqlite"))
-            }
-            Kind::Store => root.join("squeal/locks/store-code.sqlite"),
-            Kind::Native => root.join("squeal/daemon-lifetime.lock"),
+            Kind::Ts => place::lock(kind, root),
+            _ => root.join(place::lock(kind, root)),
         };
-        open.iter().any(|fd| Path::new(fd).ends_with(&lock))
+        open.iter()
+            .any(|fd| Path::new(place::name(fd).0).ends_with(&lock))
     }
     fn in_scope(&self, path: &Path, endpoint: &Path) -> bool {
         self.private_home
@@ -198,15 +200,30 @@ impl Host {
         path: &Path,
         prefix: Option<&[String]>,
     ) -> Result<Option<Active>> {
-        let common = if path.ends_with(".git") {
-            path.to_owned()
-        } else if let Some(common) = layout::resolve_common_dir(path)? {
-            common
-        } else if prefix.is_some() {
-            return Ok(None);
+        let known = if path.ends_with(".git") {
+            Some(path.to_owned())
         } else {
-            return Err("missing clone".into());
+            common_of(path)?
         };
+        // Another installation's daemon holds nothing up here, wherever its
+        // clone is now.
+        if let Some(common) = &known
+            && !self.in_scope(common, &self.endpoint(Kind::Native, common))
+        {
+            return Ok(None);
+        }
+        let place = || self.place(row.pid, Kind::Native, path, known.as_deref());
+        let Some(now) = place()? else {
+            if prefix.is_some() {
+                return Ok(None);
+            }
+            return Err(format!("cannot find clone for {}", path.display()).into());
+        };
+        let place::Place {
+            common,
+            deleted,
+            held,
+        } = now;
         let endpoint = self.endpoint(Kind::Native, &common);
         if !self.in_scope(&common, &endpoint) {
             return Ok(None);
@@ -214,7 +231,14 @@ impl Host {
         let mut item = Active::new(row, Kind::Native, common.clone(), common, endpoint);
         // A socket alone may belong to a different PID in this clone. Keep
         // the inspected inventory only on a match, and never probe twice.
-        let inspection = item.endpoint.exists().then(|| item.inspect());
+        item.deleted = deleted;
+        let mut inspection = (!deleted && item.endpoint.exists()).then(|| item.inspect());
+        if let Some(Err(_)) = inspection
+            && place()?.is_some_and(|now| now.deleted)
+        {
+            (inspection, item.deleted) = (None, true);
+            item.roots.clear();
+        }
         if let Some(prefix) = prefix
             && item.incarnation.is_none()
         {
@@ -222,12 +246,17 @@ impl Host {
             // lifetime-lock evidence rather than the script name alone.
             if NODE_COMMS.iter().any(|name| row.comm == *name)
                 || !(binary(prefix)
-                    || self.writer(row.pid, Kind::Native, &item.common, &item.endpoint))
+                    || self.writer(row.pid, Kind::Native, &item.common, &item.endpoint)
+                    || held)
             {
                 return Ok(None);
             }
         }
-        inspection.transpose()?;
+        if let Some(Err(e)) = inspection {
+            let main = item.common.parent().unwrap_or(&item.common);
+            let named = e.to_string().contains(&*main.to_string_lossy());
+            return Err(if named { e } else { item.because(e) });
+        }
         Ok(Some(item))
     }
 
@@ -295,17 +324,27 @@ impl Host {
             } else {
                 #[cfg(target_os = "linux")]
                 {
-                    fs::read_link(format!("/proc/{}/cwd", row.pid))
-                        .map_err(|e| format!("cannot inspect the Squeal process PID {pid}: {e}. It may run with another group than this shell. Run `squeal stop` in its worktree, then retry"))?
-                        .join(path)
-                        .canonicalize()?
+                    let cwd = match fs::read_link(format!("/proc/{}/cwd", row.pid)) {
+                        Err(_) if ended() => continue,
+                        cwd => cwd.map_err(|e| format!("cannot inspect the Squeal process PID {pid}: {e}. It may run with another group than this shell. Run `squeal stop` in its worktree, then retry"))?,
+                    };
+                    let known = cwd.join(&path).canonicalize();
+                    known.unwrap_or_else(|_| {
+                        let cwd = cwd.to_string_lossy();
+                        let path = Path::new(place::name(&cwd).0).join(path);
+                        path.components().collect()
+                    })
                 }
                 #[cfg(not(target_os = "linux"))]
                 return Err(format!("cannot resolve daemon root for pid {}", row.pid).into());
             };
             if kind == Kind::Native {
                 let prefix = (at > 1 || live).then_some(&args[..at]);
-                if let Some(item) = self.native(row, &path, prefix)? {
+                let item = match self.native(row, &path, prefix) {
+                    Err(_) if ended() => continue,
+                    item => item?,
+                };
+                if let Some(item) = item {
                     list.push(Active { container, ..item });
                     continue;
                 }
@@ -324,18 +363,31 @@ impl Host {
             if !self.writer(row.pid, kind, &path, &endpoint) {
                 continue;
             }
-            let common = if kind == Kind::Ts {
-                layout::resolve_common_dir(&path)?
-                    .ok_or_else(|| format!("cannot find clone for {}", path.display()))?
-            } else {
-                path.clone()
+            let known = match kind {
+                Kind::Ts => common_of(&path)?,
+                _ => Some(path.clone()),
             };
+            let place = match self.place(row.pid, kind, &path, known.as_deref()) {
+                Err(_) if ended() => continue,
+                place => place?,
+            };
+            let place::Place {
+                common, deleted, ..
+            } = place.ok_or_else(|| format!("cannot find clone for {}", path.display()))?;
             let item = Active::new(row, kind, path, common, endpoint);
-            list.push(Active { container, ..item });
+            list.push(Active {
+                container,
+                deleted,
+                ..item
+            });
         }
         list.sort_by_key(|p| (p.kind, p.pid));
         Ok((list, named))
     }
+}
+
+fn common_of(root: &Path) -> Result<Option<PathBuf>> {
+    layout::resolve_common_dir(root).map_err(|e| format!("{}: {e}", root.display()).into())
 }
 
 /// Name a path to stop only when a refused read proved it and nothing has
@@ -400,6 +452,7 @@ impl Active {
             endpoint,
             incarnation: None,
             container: None,
+            deleted: false,
             roots: vec![],
         }
     }
@@ -408,18 +461,29 @@ impl Active {
         let place = self.container.as_deref().map(container::name);
         let place = place.map_or(String::new(), |p| format!(" {p}"));
         let kind = self.kind.name();
-        format!("PID {}: {kind} {}{place}", self.pid, self.root.display())
+        let gone = if self.deleted { DELETED } else { "" };
+        format!(
+            "PID {}: {kind} {}{gone}{place}",
+            self.pid,
+            self.root.display()
+        )
+    }
+    pub(super) fn because(&self, e: impl std::fmt::Display) -> Box<dyn std::error::Error> {
+        format!("{}: {e}", self.line()).into()
     }
     pub fn print(&self, io: &mut Io<'_>) -> Result<()> {
-        let roots = self.roots.iter().map(|r| (&r.path, r.removed));
-        for (path, removed) in std::iter::once((&self.root, false)).chain(roots) {
+        let own = if self.deleted { DELETED } else { "" };
+        let roots = self.roots.iter().map(|r| {
+            let removed = if r.removed { " (removed from Git)" } else { "" };
+            (&r.path, removed)
+        });
+        for (path, gone) in std::iter::once((&self.root, own)).chain(roots) {
             writeln!(
                 io.stdout,
-                "  {} PID {}: {}{}",
+                "  {} PID {}: {}{gone}",
                 self.kind.name(),
                 self.pid,
                 path.display(),
-                if removed { " (removed from Git)" } else { "" }
             )?;
         }
         Ok(())
