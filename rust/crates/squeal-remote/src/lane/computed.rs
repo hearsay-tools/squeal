@@ -21,7 +21,7 @@ fn only(reply: &Value, sent: &Object, path: &Value) -> bool {
         || reply["proof"].get(name).and_then(Value::as_str).is_none()
         || ["environmentObserved", "loaded"]
             .iter()
-            .any(|k| list(&reply[k]).iter().any(|r| named(r, "paths", path)))
+            .any(|&k| list(&reply[k]).iter().any(|r| named(r, "paths", path)))
     {
         return false;
     }
