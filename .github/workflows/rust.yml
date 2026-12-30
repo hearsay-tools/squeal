@@ -1,83 +1,49 @@
 name: Rust
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      binaries: {required: true}
+      only: {default: 'all'}
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
-  BASE: 9cbea4dc3bdb255855e592cd075a651921bb7e78
-  HEAD: 7fdf44521c66137a3ebc29b635dc4a6d5e177cc4
 jobs:
-  build:
-    strategy: {fail-fast: false, matrix: {label: [base, head, other, epoch, idle]}}
+  news:
+    if: inputs.only != 'gain'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, control-epoch, control-idle, same, same2, repeat]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - run: |
-          set -e
-          export TMPDIR="$RUNNER_TEMP"
-          sha=$HEAD; [ ${{ matrix.label }} = base ] && sha=$BASE
-          cp .github/probe/mutate.py "$TMPDIR/"
-          git worktree add --detach "$TMPDIR/src" "$sha"; cd "$TMPDIR/src"; git rev-parse HEAD HEAD:rust
-          case ${{ matrix.label }} in base|head) ;; *) python3 -I "$TMPDIR/mutate.py" ${{ matrix.label }}; git diff ;; esac
-          (cd rust && cargo build --release --locked -p squeal-cli)
-          mkdir "$TMPDIR/out"; cp rust/target/release/squeal "$TMPDIR/out/${{ matrix.label }}"; sha256sum "$TMPDIR/out/"*
-      - uses: actions/upload-artifact@v4
-        with: {name: 'bin-${{ matrix.label }}', path: '${{ runner.temp }}/out', retention-days: 2}
-  wide:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04]
-        version: [base, head]
-        pair: [floor-first, dev-first]
-        part: [hooks, boundary, rest]
-        include:
-          - {os: macos-26, version: head, pair: dev-first, part: hooks}
-          - {os: macos-26, version: head, pair: dev-first, part: boundary}
-          - {os: macos-26, version: head, pair: dev-first, part: rest}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    env: {PART: '${{ matrix.part }}', PAIR: '${{ matrix.pair }}'}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.version == 'base' && '9cbea4dc3bdb255855e592cd075a651921bb7e78' || '7fdf44521c66137a3ebc29b635dc4a6d5e177cc4' }}
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - if: runner.os == 'macOS'
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0'}
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short | head
-      - shell: bash
-        run: |
-          set +e
-          dev=$(command -v node)
-          if [ "$PAIR" = floor-first ]; then export SQUEAL_NODE=$FLOOR_NODE SQUEAL_PEER_NODE=$dev; else export SQUEAL_NODE=$dev SQUEAL_PEER_NODE=$FLOOR_NODE; fi
-          git rev-parse HEAD; "$SQUEAL_NODE" --version; "$SQUEAL_PEER_NODE" --version
-          result=0
-          run() { echo "::group::$*"; "$@"; code=$?; echo "::endgroup::"; echo "RESULT $code $*"; [ $code = 0 ] || result=1; }
-          if [ $PART = hooks ]; then PATH="${SQUEAL_NODE%/*}:$PATH" run pnpm exec vitest run test/harness/work-per-call.test.ts; fi
-          cd rust; export SQUEAL_BIN=$PWD/target/debug/squeal
-          run cargo build --locked -p squeal-cli
-          t=(cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness)
-          if [ $PART = hooks ]; then
-            run "${t[@]}" --test hooks_and_settlement --test hook_protocol -- --test-threads=1
-            run "${t[@]}" --lib -- settlement:: consumers:: receipts:: writer:: test_news:: service::hooks:: --test-threads=2
-            [ "$RUNNER_OS" = macOS ] || run "${t[@]}" --test hook_process -- --include-ignored --test-threads=1
-          else run node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART"; fi
-          exit $result
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'bin-*', path: '${{ runner.temp }}/bin', merge-multiple: true, run-id: '${{ inputs.binaries }}', github-token: '${{ github.token }}'}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"; chmod +x "$TMPDIR"/bin/*; sha256sum "$TMPDIR"/bin/*
+          s=${{ matrix.shard }}
+          case $s in
+            control-*) python3 -u .github/probe/news.py 1000 30 base "${s#control-}" ;;
+            same) cp "$TMPDIR/bin/base" "$TMPDIR/bin/base2"; python3 -u .github/probe/news.py 1000 42 base base2 ;;
+            same2) cp "$TMPDIR/bin/base" "$TMPDIR/bin/base2"; python3 -u .github/probe/news.py 1042 42 base base2 ;;
+            repeat) for seed in 1006 1102; do for t in 1 2 3; do for l in base head; do python3 -u .github/probe/rep.py $l $seed 20; done; done; done ;;
+            *) python3 -u .github/probe/news.py $((1000 + s * 42)) 42 base head ;;
+          esac
+  gain:
+    if: inputs.only != 'news'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'bin-*', path: '${{ runner.temp }}/bin', merge-multiple: true, run-id: '${{ inputs.binaries }}', github-token: '${{ github.token }}'}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"; chmod +x "$TMPDIR"/bin/*; sha256sum "$TMPDIR"/bin/*; lscpu | grep -E 'Model name|^CPU\(s\)'
+          python3 -u .github/probe/gain.py 3000 10 base head
