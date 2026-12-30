@@ -62,13 +62,13 @@ def record(name, result, seconds=0, detail='', required=True):
     (EV / RESULTS).write_text(json.dumps(results, indent=1))
     log('RESULT', result if required or result in ('PASS', 'MEASURED') else result + ' (not required)', name, f'{seconds:.1f}s', detail)
 @contextlib.contextmanager
-def step(name, required=True, duration=lambda elapsed: elapsed):
+def step(name, required=True, duration=lambda elapsed: elapsed, fail_required=True):
     """PASS, FAIL (product), or ERROR (driver or environment: no verdict)."""
     t = now(); notes = []
     try:
         yield notes
     except Product as e:
-        record(name, 'FAIL', duration(now() - t), '; '.join([str(e)] + notes), required)
+        record(name, 'FAIL', duration(now() - t), '; '.join([str(e)] + notes), required and fail_required)
     except Exception as e:
         where = [(P(f.filename).name, f.lineno) for f in traceback.extract_tb(e.__traceback__)]
         record(name, 'ERROR', duration(now() - t), f'{type(e).__name__}: {str(e)[:300]} {where} ' + '; '.join(notes), required)

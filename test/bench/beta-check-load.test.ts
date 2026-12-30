@@ -137,3 +137,31 @@ with TemporaryDirectory() as d:
 `),
   ).toBe("rejected\nunexpected worktree symlink");
 });
+
+it("records expensive edits without waiving a missing or invalid arm", () => {
+  expect(
+    verdict(`
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json, re, many
+inputs = sys.modules['inputs'] = types.ModuleType('inputs')
+with TemporaryDirectory() as d:
+    inputs.W = inputs.R = Path(d)
+    inputs.P, inputs.STABLE, inputs.json, inputs.re = Path, '0.1.812', json, re
+    inputs.opt = types.SimpleNamespace(command='run', node_bin='node')
+    import common
+    common.EV.mkdir()
+    common.log = lambda *a: None
+    many.check, many.step = common.check, common.step
+    base = dict(wchar=100, cpu_s=1, rows=10, steal_pct=0, tests=0, edits=10)
+    over = dict(base, rows=16)
+    for edit in (base, over, {}, dict(over, oom=1), dict(over, edits=9), dict(over, wchar=None), over):
+        many.cost_per_edit({True:(base, base), False:(base, edit)})
+        row = common.results[-1]
+        print(row['result'], row['required'])
+        if row['result'] == 'FAIL':
+            assert 'rows' in row['detail'] and 'ratio' in row['detail']
+            many.LIMITS['block_edit'] = True
+`),
+  ).toBe("PASS True\nFAIL False\nERROR True\nERROR True\nERROR True\nERROR True\nFAIL True");
+});

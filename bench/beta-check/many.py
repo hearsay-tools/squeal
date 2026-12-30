@@ -1,10 +1,10 @@
 """Worktrees share one used store. Compare the same two edit rounds, then one edit at a time."""
 from concurrent.futures import ThreadPoolExecutor
-import shutil, threading
+import math, shutil, threading
 from observe import *
 
 LIMITS = dict(start=dict(rows=1.5, wchar=2.1, cpu_s=1.5, daemon_pss=1.5, total_pss=1.5, silent=1.1, answer_s=1.1),
-              edit=dict(rows=1.5, wchar=1.5, cpu_s=1.5))
+              edit=dict(rows=1.5, wchar=1.5, cpu_s=1.5), block_edit=False)
 STEAL = 5; DURATION = 1200
 
 def compare(stable, beta, note, other=(), phase='start'):
@@ -214,8 +214,7 @@ def many(mine):
     def setup(w):
         run(w, 'pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts')
     both = {}
-    def singles(): return sum(c.get('seconds', 0) for b, c in both.values())
-    with step('Many worktrees', duration=lambda elapsed: elapsed-singles()) as note, ThreadPoolExecutor(11) as pool:
+    with step('Many worktrees', duration=lambda elapsed: elapsed-singles(both)) as note, ThreadPoolExecutor(11) as pool:
         if STABLE != '0.1.812':
             raise ValueError('comparison needs stable 0.1.812')
         stable_root.mkdir()
@@ -248,8 +247,15 @@ def many(mine):
         base.rename(G)
         note.append(f'first {"stable" if next(iter(both)) else "beta"}')
         compare(both[True][0], both[False][0], note, (both[True][1], both[False][1]))
-    with step('Cost per edit', duration=lambda elapsed: singles()) as note:
-        if not all(both.get(i, ({}, {}))[1] for i in [True, False]):
-            raise ValueError('no paired measurements')
-        compare(both[True][1], both[False][1], note, (both[True][0], both[False][0]), phase='edit')
+    cost_per_edit(both)
     return not base.exists()
+
+def singles(both): return sum(c.get('seconds', 0) for b, c in both.values())
+
+def cost_per_edit(both):
+    with step('Cost per edit', duration=lambda _: singles(both), fail_required=LIMITS['block_edit']) as note:
+        for arm in [True, False]:
+            c = both.get(arm, ({}, {}))[1]
+            if c.get('edits') != 10 or any(c.get(k) is None or not math.isfinite(c[k]) or c[k] <= 0 for k in LIMITS['edit']):
+                raise ValueError(f'incomplete edit measurements: {both}')
+        compare(both[True][1], both[False][1], note, (both[True][0], both[False][0]), phase='edit')
