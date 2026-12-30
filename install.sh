@@ -1642,18 +1642,8 @@ async function stop(processes,scan=discover) {
     if (stat(path)?.isFile()) claim(path,by-Date.now());
   }
   const fresh = await scan();
-  // A live writer that disappeared from view makes the census unsafe. One that
-  // is ending has let go of its lock already, as the daemon of a deleted
-  // worktree does: wait for it, then list again (032-1236).
-  const unseen = processes.filter(p=>!fresh.some(item=>item.pid===p.pid) && alive(p.pid));
-  if (unseen.length) {
-    const end = Date.now()+5000;
-    while (unseen.some(p=>alive(p.pid))) {
-      check(Date.now()<end,changed.message);
-      await new Promise(done=>setTimeout(done,50));
-    }
-    throw changed;
-  }
+  // A live writer that disappeared from view makes the census unsafe.
+  for (const p of processes) check(fresh.some(item=>item.pid===p.pid) || !alive(p.pid), changed.message);
   if (performance.now()>=until || fresh.some(item=>!processes.some(p=>same(p,item))) ||
     [...pins.values()].some(p=>!p.here())) throw changed;
   // The checked shutdown and all replacements share one minute. Like
