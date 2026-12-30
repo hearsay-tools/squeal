@@ -1,0 +1,163 @@
+name: Random hunt
+
+# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
+on:
+  push:
+    branches: ['probe/independent-1214-r2-*']
+
+run-name: Random hunt on ${{ github.ref_name }}
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SEEDS: '6'
+  HUNT_STEPS: '40'
+  HEAD_UNDER_REVIEW: d6637fb04bb8046995358d75ad8870854de7a8fd
+  BASE: 43a43d66c53f2da8feb989107e82b793a4636f9f
+  TESTS: rust/crates/squeal-daemon/tests/hunt
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      builds: ${{ steps.plan.outputs.builds }}
+      hunts: ${{ steps.plan.outputs.hunts }}
+    steps:
+      - id: plan
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import os,json
+          name = os.environ['GITHUB_REF_NAME'].split('1214-r2-')[1]
+          pairs=['sibling','manifests','topology','pointer','hidden','subimport']
+          cases=pairs if name=='next' else [n for n in pairs if name.startswith(n)]
+          hunts=[{'build':b,'seed':'1','case':'extra::'+case} for b in ['clean','base'] for case in cases]
+          if name=='next' or name.startswith('seeds'):
+              seeds = range(31,37) if name=='next' else [int(n) for n in name.split('-')[1:]]
+              hunts += [{'build':'clean','seed':str(i),'case':'random_steps'} for i in seeds]
+          if name=='next' or name=='mutant':
+              hunts += [{'build':'readers','seed':'1','case':'random_steps'}]
+          print('builds='+json.dumps(sorted({h['build'] for h in hunts})))
+          print('hunts='+json.dumps(hunts))
+          PY
+
+  build:
+    name: Build ${{ matrix.build }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - name: Pin product and add only test modules
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          ref="$HEAD_UNDER_REVIEW"
+          if [ "$BUILD" = base ]; then ref="$BASE"; fi
+          git checkout --detach "$ref"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$ref"
+          git restore --source "$GITHUB_SHA" -- "$TESTS"
+          cat >> rust/crates/squeal-daemon/src/lib.rs <<'RS'
+          #[cfg(all(test, feature = "dev-harness"))]
+          #[path = "../tests/hunt/mod.rs"]
+          mod hunt;
+          #[cfg(all(test, feature = "dev-harness"))]
+          #[allow(dead_code, clippy::duplicate_mod)]
+          #[path = "../tests/common/engine/mod.rs"]
+          mod hunt_engine;
+          RS
+          git diff --stat
+      - name: Put the known fault in
+        if: matrix.build == 'readers'
+        env:
+          FAULT: ${{ matrix.build }}
+        run: git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build the test program
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hunt-${{ matrix.build }}
+          path: ${{ runner.temp }}/hunt
+          retention-days: 3
+
+  hunt:
+    name: ${{ matrix.build }} ${{ matrix.case }} ${{ matrix.seed }}
+    needs: [plan, build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.hunts) }}
+    env:
+      BUILD: ${{ matrix.build }}
+      SEED: ${{ matrix.seed }}
+      CASE: ${{ matrix.case }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - name: Pin runtime tree
+        run: |
+          ref="$HEAD_UNDER_REVIEW"
+          if [ "$BUILD" = base ]; then ref="$BASE"; fi
+          git checkout --detach "$ref"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$ref"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: hunt-${{ matrix.build }}
+          path: ${{ runner.temp }}/hunt
+      - name: Hunt
+        working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          set +e # Its red runs are what a fault is for.
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x "$RUNNER_TEMP/hunt/hunt"
+          export TMPDIR="$RUNNER_TEMP" HUNT_SEED="$SEED"
+          if [ "$BUILD" = readers ]; then export HUNT_ONLY=edit HUNT_STEPS=4; fi
+          "$RUNNER_TEMP/hunt/hunt" "hunt::$CASE" --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
+          result=${PIPESTATUS[0]}
+          if [ "$BUILD" = readers ]; then
+            test "$result" != 0 && grep -q 'HUNT FOUND OLD KEY' "$RUNNER_TEMP/said" || exit 1
+            echo 'Hunt caught reader fault.'
+          else
+            grep -q 'test result: ok. 1 passed' "$RUNNER_TEMP/said" || exit 1
+            exit "$result"
+          fi
