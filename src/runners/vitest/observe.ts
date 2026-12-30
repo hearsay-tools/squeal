@@ -133,22 +133,38 @@ export class VitestObserver {
   take(
     completed: readonly TestFileRef[],
     imported: ReadonlyMap<AbsolutePath, ImportReads> = new Map(),
+    sources?: ReadonlyMap<AbsolutePath, string | undefined>,
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
     const plain = plainModules(imported.keys(), this.paths);
+    // A cached transform shared by two writers does not prove which
+    // bytes the second writer would load in a run of its own.
+    const owners = new Map<AbsolutePath, AbsolutePath | null>();
     const only = new Map<AbsolutePath, Set<AbsolutePath>>();
-    for (const [file, { paths, missed, modules, other }] of imported) {
+    for (const [file, { paths, missed, modules, other, generated }] of imported) {
+      const worker = recorded.has(file);
       const entry = recordedFile(recorded, file);
       // Before unioning the recorder and Vite. A worker read, even of the
       // same module, has to survive a remote proof (026-38).
       const late = new Set<AbsolutePath>();
-      for (const path of modules) {
+      for (const path of [...modules, ...(generated ?? [])]) {
         if (!entry.paths.has(path) && !entry.missed.has(path) && !other.has(path) && plain(path))
           late.add(path);
       }
       if (late.size > 0) only.set(file, late);
       for (const path of paths) {
+        if (sources?.get(path)) owners.set(path, owners.has(path) ? null : file);
+        // A named import is already in the graph. Do not turn it into a
+        // worker read unless the worker wrote it, or no recorder ran (VM).
+        if (
+          worker &&
+          generated?.has(path) &&
+          !entry.written.has(path) &&
+          !modules.has(path) &&
+          !other.has(path)
+        )
+          continue;
         entry.paths.add(path);
         entry.used.add(path);
       }
@@ -156,9 +172,21 @@ export class VitestObserver {
       for (const path of modules) entry.modules.add(path);
     }
     return observedInputs(recorded, completed, this.paths).map((row) => {
-      const late = only.get(this.paths.toAbsolute(row.testFile.path));
+      const file = this.paths.toAbsolute(row.testFile.path);
+      const late = only.get(file);
       const computedOnly = row.modules?.filter((p) => late?.has(this.paths.toAbsolute(p)));
-      return computedOnly?.length ? { ...row, computedOnly } : row;
+      if (!late) return row;
+      const entries = [...row.paths, ...(row.rewritten ?? [])].flatMap((p) => {
+        const path = this.paths.toAbsolute(p);
+        if (!late.has(path) || owners.get(path) !== file) return [];
+        const hash = sources?.get(path);
+        return hash ? [[p, hash]] : [];
+      });
+      return {
+        ...row,
+        ...(computedOnly?.length ? { computedOnly } : {}),
+        ...(entries.length ? { moduleSources: Object.fromEntries(entries) } : {}),
+      };
     });
   }
 

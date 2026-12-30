@@ -429,9 +429,10 @@ impl Outcomes {
                         (s.inputs, s.listings) = before;
                         out = FileOutcome::new(&s, id.1);
                     }
-                } else if let Some(now) = now.filter(|now| now.key == s.key) {
+                } else if let Some(now) = now.as_ref() {
+                    let same = now.key == s.key;
                     if grown {
-                        s.grow(&now);
+                        s.grow(now);
                     }
                     // Only at the very same key, never for a grown one. A
                     // later disk movement than the ledger still vetoes it.
@@ -440,11 +441,36 @@ impl Outcomes {
                         !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
                     });
                     stable.extend(&now.loaded);
-                    out.decision = if certified && stood(&s.inputs, &s.absent(ledger), &stable) {
-                        reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
-                    } else {
-                        Decision::Unstable
-                    };
+                    if s.remote.is_none()
+                        && !s.outside
+                        && !outside
+                        && flight.words.runner == "vitest"
+                    {
+                        reply.reloaded(&mut s, ledger, &moved);
+                        stable.extend(&s.reloaded);
+                    }
+                    // If the module changes every run, tell the user what
+                    // actually ran at the repeat limit. Never key it.
+                    let moving = !same
+                        && !flight.words.starved
+                        && !s.reloaded.is_empty()
+                        && flight.rests.contains_key(&s.file)
+                        && s.grown(now)
+                            .is_some_and(|new| new.files.is_empty() && new.folders.is_empty());
+                    if (same || moving) && certified && stood(&s.inputs, &s.absent(ledger), &stable)
+                    {
+                        let decision =
+                            reply.decide(&mut out, &s, now, ledger, previous, &self.roots);
+                        if same {
+                            out.decision = decision;
+                        } else if decision == Decision::Accepted {
+                            out.decision = Decision::Seen;
+                        } else {
+                            out = FileOutcome::new(&s, id.1);
+                        }
+                    } else if same {
+                        out.decision = Decision::Unstable;
+                    }
                     // A failed runtime proof already has its per-file reason.
                     if out.decision != Decision::Unknown || out.states.is_empty() {
                         out.compare(previous, reply.failure.as_ref(), &self.roots);
@@ -469,11 +495,20 @@ impl Outcomes {
                     out.decision = Decision::Unstable;
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
-                if refused && let Some(rest) = flight.rests.get(&s.file) {
+                if (refused || out.decision == Decision::Seen)
+                    && let Some(rest) = flight.rests.get(&s.file)
+                {
                     let (reason, cause) =
                         reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
                     out.cause = cause;
-                    out.rest(previous, reason, &self.roots);
+                    if refused {
+                        out.rest(previous, reason, &self.roots);
+                    } else if let Some(now) = &now {
+                        out.unsaved = Some((
+                            now.key.clone(),
+                            format!("result not saved: {reason}").into(),
+                        ));
+                    }
                 }
             }
             if outside && out.decision == Decision::Accepted {

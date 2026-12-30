@@ -374,7 +374,12 @@ impl WorktreeEngine {
                 let is_code = |&p: &PathId| {
                     !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
                 };
-                work.edited = edits_of.iter().any(is_code);
+                work.edited = edits_of.iter().any(is_code)
+                    && !self.flights.iter().any(|f| {
+                        !f.routed
+                            && self.config.hosts[f.part].runner() == "vitest"
+                            && f.served(&self.ledger, &file, &edits_of)
+                    });
                 work.outside = !edited && self.linked.moved.contains(&id);
                 // The first part queued it for an edit that is told by now, and
                 // its own run moved the key. The entry must not keep the old one.

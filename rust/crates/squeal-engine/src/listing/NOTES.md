@@ -360,9 +360,28 @@ recorders, loads-only reports, routed runs and guests get no exception.
   other observations. The ignored check uses the existing git batch.
 - Limits: this does not prove that no unobserved native call ran, or that a
   future write will succeed under different filesystem permissions. No
-  exemption for a generated module, or for a numbered folder the run looked
-  for before creating it. Stable saves both. Repeated refusals on one key
-  get the scheduler's backoff, not a current result.
+  exemption for a numbered folder the run looked for before creating it.
+  Stable saves that case. Repeated refusals get the scheduler's backoff.
+
+**A generated module is an input, not scratch (032-1196).** A module load
+rules out `verifiedScratch`: the recorder did not see what Vite returned.
+Instead the local Vitest runner can send `moduleSources` on a file's
+observation. These are Git blob ids of the source strings Vite transformed
+for this run. They never enter the stored observations or the key format.
+A worker read of the same path, disagreeing fetches, or two test files
+sharing the transform bar the proof. A timestamp can select a candidate
+for hashing or eviction, never prove the bytes. A missing proof leaves
+the old refusal in place.
+
+- Keep the module in the next key, even beneath a folder the run created.
+  A first write can cost one more run. A later run needs the same key at
+  launch and settlement and a load matching the final bytes. A later edit
+  or any other input's movement still vetoes the result. See `outcomes` for
+  the keyless observation when a timestamp changes the module every run.
+- Vitest VM pools can hide ordinary file reads. Name a template read with
+  `fs` under `inputs` in those pools. In run 52709452681, changing only the
+  template left the old pass in `vmThreads` on both stable and the repair.
+  `forks` and `threads` saw the edit and reported the failure.
 
 **Still refused, on purpose, without this proof:**
 

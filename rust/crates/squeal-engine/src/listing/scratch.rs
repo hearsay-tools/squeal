@@ -146,6 +146,11 @@ impl Listing {
             let (loads, root) = project(&file);
             let verified: HashSet<_> = strings(row, "verifiedScratch").collect();
             let unlisted: HashSet<_> = strings(row, "unlisted").collect();
+            // A generated module left in place must enter the very next
+            // key, even beneath a folder the run made (032-1196).
+            if local && let Some(sources) = row["moduleSources"].as_object() {
+                seen.extend(sources.iter().filter_map(|(p, _)| p.as_str()));
+            }
             for p in strings(row, "rewritten") {
                 if seen.insert(p) {
                     let kind = Kind::Rewritten {

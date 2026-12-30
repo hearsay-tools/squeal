@@ -78,4 +78,36 @@ export const VITEST_COMPUTED_IMPORTS: readonly Case[] = [
       ],
     },
   },
+  {
+    kind: "adapter:vitest",
+    name: "a test rewrites and imports a module (032-1196)",
+    why: "The source proof distinguishes a named import from a computed one without changing the outcome of either.",
+    input: {
+      observe: true,
+      files: {
+        "package.json": '{"name":"regenerated","private":true,"type":"module"}',
+        "vitest.config.ts": 'export default { test: { globalSetup: "./boot.ts" } };',
+        "boot.ts": lines(
+          'import { writeFileSync } from "node:fs";',
+          'export default () => { writeFileSync(new URL("./boot.mjs", import.meta.url), "export default 1"); };',
+        ),
+        "a.test.ts": lines(
+          'import { expect, test } from "vitest";',
+          'import { writeFileSync } from "node:fs";',
+          'test("loads", async () => {',
+          '  writeFileSync(new URL("./built.mjs", import.meta.url), "export default 1");',
+          '  expect((await import("./boot.mjs")).default).toBe(1);',
+          '  expect((await import(/* @vite-ignore */ [".", "built.mjs"].join("/"))).default).toBe(1);',
+          "});",
+        ),
+        "held.test.ts": HELD,
+      },
+      runs: [
+        {
+          files: ["a.test.ts", "held.test.ts"].map((path) => ({ project: "", path })),
+          touched: [],
+        },
+      ],
+    },
+  },
 ];

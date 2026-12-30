@@ -652,6 +652,27 @@ impl WorktreeEngine {
                         affected.remove(&id);
                         continue;
                     }
+                    // A loaded module stays in the key. Defer the decision
+                    // about its bytes to the final read (032-1196).
+                    if named
+                        && !anew
+                        && !f.routed
+                        && files_only
+                        && self.config.hosts[f.part].runner() == "vitest"
+                    {
+                        if f.served(&self.ledger, file, &env) {
+                            continue;
+                        }
+                        if f.active()
+                            && self
+                                .generated
+                                .get(file)
+                                .is_some_and(|paths| env.iter().all(|p| paths.contains(p)))
+                        {
+                            f.rewrites.entry(id).or_default().extend(&env);
+                            continue;
+                        }
+                    }
                     if settings
                         && !f.routed
                         && files_only

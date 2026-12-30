@@ -59,6 +59,8 @@ pub(in crate::assembly) struct Flight {
     pub barred: HashSet<FileId>,
     /// A local run may still count if only its preloaded settings moved.
     pub env: HashMap<FileId, HashSet<PathId>>,
+    /// A watch pass preceded the reply. Require Vite's proof at settlement.
+    pub rewrites: HashMap<FileId, Vec<PathId>>,
     /// Linked folders that moved since it was sent (032-613).
     pub moved: folders::Moved,
     /// Those that refused runs before, while it can write there.
@@ -335,6 +337,34 @@ impl Flight {
     }
     pub fn lost_or_not_started(&self) -> bool {
         self.loss.is_some() || self.not_started
+    }
+    /// The module, not just its name, was seen loading in this local
+    /// run. Do not forgive repeated refusals as edits of the generator.
+    pub(in crate::assembly) fn served(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        paths: &[PathId],
+    ) -> bool {
+        let Some(rows) = self.valid_report().and_then(|r| r["observed"].as_array()) else {
+            return false;
+        };
+        rows.iter().any(|row| {
+            row.get("moduleSources").is_some()
+                && TestFileRef::from_json(&row["testFile"]).as_ref() == Some(file)
+                && paths.iter().all(|&id| {
+                    let Some(name) = ledger
+                        .paths()
+                        .resolve(id)
+                        .and_then(|p| str::from_utf8(p).ok())
+                    else {
+                        return false;
+                    };
+                    row["moduleSources"][name].as_str().is_some_and(|hash| {
+                        ledger.hash(id) == crate::revision::Content::Present(hash)
+                    })
+                })
+        })
     }
     /// Retain the raw reply through ack, not as publication or planning input.
     pub(in crate::assembly) fn valid_report(&self) -> Option<&Value> {

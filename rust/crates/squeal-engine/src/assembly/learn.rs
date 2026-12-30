@@ -400,6 +400,18 @@ impl WorktreeEngine {
             Some(&learned),
             &[],
         )?;
+        if local && let Some(rows) = learned["observed"].as_array() {
+            for row in rows {
+                if let Some(sources) = row["moduleSources"].as_object()
+                    && let Some(file) = TestFileRef::from_json(&row["testFile"])
+                {
+                    let ids = sources.iter().filter_map(|(name, _)| {
+                        self.ledger.paths().lookup(name.as_str()?.as_bytes())
+                    });
+                    self.generated.insert(file, ids.collect());
+                }
+            }
+        }
         let shared = growth.shared;
         let growth = growth.any() && !known;
         if growth {
