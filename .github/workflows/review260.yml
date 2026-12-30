@@ -1,0 +1,38 @@
+name: Review260
+on:
+  push:
+    branches: ['probe/review-260-vitkeys']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  PRODUCT: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - run: |
+          cp -r review "$RUNNER_TEMP/"
+          git checkout --detach "$PRODUCT"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli260
+          github-token: ${{ github.token }}
+          run-id: 52850076256
+          path: ${{ runner.temp }}
+      - run: |
+          chmod +x "$TMPDIR/squeal"
+          sha256sum "$TMPDIR/squeal"
+          python3 -uB "$TMPDIR/review/case.py"
