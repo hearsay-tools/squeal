@@ -1,0 +1,75 @@
+{
+ "name": "probe-1256",
+ "on": {
+  "push": {
+   "branches": [
+    "probe/1256-*"
+   ]
+  }
+ },
+ "permissions": {
+  "contents": "read",
+  "actions": "read"
+ },
+ "env": {
+  "GIT_NO_REPLACE_OBJECTS": "1"
+ },
+ "jobs": {
+  "m": {
+   "name": "${{ matrix.label }} ${{ matrix.n }}",
+   "runs-on": "ubuntu-24.04",
+   "timeout-minutes": 45,
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "label": [
+      "stable",
+      "beta"
+     ],
+     "n": [
+      1,
+      2
+     ]
+    }
+   },
+   "env": {
+    "GH_TOKEN": "${{ github.token }}",
+    "LABEL": "${{ matrix.label }}"
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@v4",
+     "with": {
+      "persist-credentials": false
+     }
+    },
+    {
+     "uses": "actions/setup-node@v4",
+     "with": {
+      "node-version-file": ".node-version"
+     }
+    },
+    {
+     "run": "command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)"
+    },
+    {
+     "name": "package",
+     "run": "set -euo pipefail\n[ \"$LABEL\" = stable ] && t=squeal--v0.1.812 || t=squeal--v0.2.0-beta.260\nbench/beta-check/load/package.sh $t \"$RUNNER_TEMP/$LABEL\""
+    },
+    {
+     "name": "measure",
+     "run": "python3 -uB .github/probe/big.py \"$LABEL\" \"$RUNNER_TEMP/$LABEL\" \"$RUNNER_TEMP/w\" \"$RUNNER_TEMP/result.json\""
+    },
+    {
+     "uses": "actions/upload-artifact@v4",
+     "if": "always()",
+     "with": {
+      "name": "result-${{ matrix.label }}-${{ matrix.n }}",
+      "path": "${{ runner.temp }}/result.json\n${{ runner.temp }}/w/out/hooks.txt\n${{ runner.temp }}/w/out/logs",
+      "if-no-files-found": "ignore"
+     }
+    }
+   ]
+  }
+ }
+}
