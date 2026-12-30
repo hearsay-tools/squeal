@@ -5,7 +5,8 @@ use squeal_presence::host::{HarnessProcess, harness_gone, pid_namespace};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    ops::ControlFlow::{self, Break, Continue},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     time::Instant,
 };
 
@@ -25,6 +26,41 @@ pub(super) fn print(repo: &Repo) -> Option<String> {
 }
 fn mark_path(repo: &Repo) -> std::path::PathBuf {
     repo.lock().with_extension("sqlite.stopped")
+}
+/// A hard stop excludes new hook registrations before it even reads the
+/// tree. Only the open descriptor holds them back: SIGKILL frees it too.
+pub(super) fn holding(repo: &Repo) -> Result<Option<fs::File>> {
+    if !repo.dir.join("store.sqlite").try_exists()?
+        && !repo.root.join("squeal.config.json").is_file()
+    {
+        return Ok(None);
+    }
+    let path = mark_path(repo).with_extension("stopping");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path.parent().unwrap())?;
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)?;
+    let m = lock.metadata()?;
+    if !m.is_file() || m.nlink() != 1 || m.mode() & 0o7777 != 0o600 || m.len() != 0 {
+        return Err("unsafe stop lock".into());
+    }
+    let end = Instant::now() + SOCKET;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < end => std::thread::sleep(POLL),
+            Err(e) => return Err(format!("cannot hold {}: {e}", repo.root.display()).into()),
+        }
+    }
+    Ok(Some(lock))
 }
 /// Whether a stop that ended this start leaves its mark, which it does once
 /// the daemon is gone. The start cleared every earlier one (032-595).
@@ -121,7 +157,7 @@ fn legacy_until(repo: &Repo) -> bool {
 /// whose stop ended this very registration came later, and stays.
 pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
     edit(repo, None, |db| {
-        let ours = native::registered(repo)?.as_deref() == Some(registration);
+        let ours = native::registered(repo)?.is_some_and(|(_, id)| id == registration);
         if ours {
             // The exclusive locking mode keeps the lock past this commit.
             db.execute_batch("CREATE TABLE IF NOT EXISTS served(id INTEGER PRIMARY KEY, v TEXT)")?;
@@ -132,7 +168,7 @@ pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
     })?;
     Ok(())
 }
-/// Whether the stop holds until a start. `None`: a daemon that came after its
+/// Whether the stop holds until a start. `Break`: a daemon that came after its
 /// target serves this root. A plain mark is void then. `--until-start` gives
 /// way only to a start (`served`), never to a hook. While nobody can say
 /// whether such a daemon serves, the lock is freed and the question put again.
@@ -142,10 +178,11 @@ pub(super) fn leave(
     tree: Option<String>,
     until: bool,
     at: i64,
-) -> Result<Option<bool>> {
+    native_end: Option<Instant>,
+) -> Result<ControlFlow<String, bool>> {
     if !repo.dir.join("store.sqlite").try_exists()? {
         if !until || !repo.root.join("squeal.config.json").is_file() {
-            return Ok(Some(until));
+            return Ok(Continue(until));
         }
         let scratch = Scratch::ensure_live(&repo.root)?;
         let _owner = ServerGuard::acquire(&scratch)?;
@@ -156,24 +193,49 @@ pub(super) fn leave(
         o.insert("untilStart", true);
     }
     let end = Instant::now() + SOCKET * 2;
+    let end = native_end.map_or(end, |limit| limit.min(end));
+    let mut again = native_end.is_some();
     loop {
-        let mut lost = false;
+        let mut successor = None;
+        let mut served = false;
         let mut unknown = None;
         let held = edit(repo, Some(mark.clone()), |db| {
-            let id = match native::registered(repo) {
-                Ok(Some(id)) => id,
+            let (owner, id) = match native::registered(repo) {
+                Ok(Some(pair)) => pair,
+                Ok(None) if until && native_end.is_some() && !store::free(repo)? => {
+                    unknown = Some("worktree lock still held".into());
+                    return Ok(false);
+                }
                 Ok(None) => return Ok(true),
                 Err(e) => {
                     unknown = Some(e);
                     return Ok(false);
                 }
             };
-            lost = true;
-            let start = db.query_row("SELECT v FROM served", [], |r| r.get::<_, String>(0));
-            Ok(until && start.ok() != Some(id))
+            served = until
+                && db.table_exists(None, "served")?
+                && db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM served WHERE v=?)",
+                    [&id],
+                    |r| r.get(0),
+                )?;
+            successor = Some((owner, id));
+            Ok(until && native_end.is_none() && !served)
         })?;
+        if let Some(pair) = successor {
+            let why = super::stop::overtaken(repo, until, served);
+            if until && !served && again {
+                again = false;
+                // No SQL lock across Unregister. Check the winner again after it.
+                if let Err(e) = native::again(repo, pair, end) {
+                    return Ok(Break(format!("{why} ({e})")));
+                }
+                continue;
+            }
+            return Ok(Break(why));
+        }
         match unknown {
-            None => return Ok((!lost).then_some(held)),
+            None => return Ok(Continue(held)),
             Some(e) if Instant::now() >= end => {
                 return Err(format!("cannot tell whether a new daemon serves here: {e}").into());
             }

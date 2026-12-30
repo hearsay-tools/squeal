@@ -14,7 +14,7 @@ const UNREGISTER: u8 = 6;
 const STATUS: u8 = 2;
 
 /// The inventory of `owner` with this root active under `letter`'s id.
-fn active(r: &Repo, owner: &Owner, letter: &str) -> String {
+pub(super) fn active(r: &Repo, owner: &Owner, letter: &str) -> String {
     format!(
         r#"{{"server":"{}","pid":{},"roots":[{{"worktree":"{}","phase":"active","registration":"{}","hostPids":[]}}]}}"#,
         owner.token,
@@ -34,7 +34,11 @@ pub(super) fn root_lock(r: &Repo) -> Connection {
 /// A real stop ends the stand-in `old`, which leaves. `between` runs before
 /// the stop hears that its target is gone. Its own lock on the root is handed
 /// over, so the stop knows that a native owner held it.
-fn stop_meets(r: &Repo, args: &[&str], between: impl FnOnce(Connection)) -> (Output, Duration) {
+pub(super) fn stop_meets(
+    r: &Repo,
+    args: &[&str],
+    between: impl FnOnce(Connection),
+) -> (Output, Duration) {
     r.run(&["stop", "--until-start"], 0);
     fs::remove_file(r.mark()).unwrap();
     let mut old = Owner::bound(r, 'a');
@@ -67,12 +71,10 @@ fn stop_meets(r: &Repo, args: &[&str], between: impl FnOnce(Connection)) -> (Out
 fn overtaken(r: &Repo, (out, took): &(Output, Duration)) {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        format!(
-            "squeal: Stop requested; a new daemon serves {}: it started while this stop ran; stop again to stop it\n",
-            r.root.display()
-        )
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(r.root.to_str().unwrap()) && err.contains("started again"),
+        "{err}"
     );
     assert!(*took < Duration::from_secs(5), "{took:?}");
 }
@@ -89,6 +91,13 @@ fn a_stop_that_lost_to_a_served_start_leaves_no_mark() {
             r.run(&["start"], 0);
         });
         overtaken(&r, &met);
+        if args.len() == 2 {
+            let err = String::from_utf8_lossy(&met.0.stderr);
+            assert!(
+                err.contains("squeal start") && !err.contains("--until-start"),
+                "{err}"
+            );
+        }
         assert!(!r.mark().exists(), "{args:?}");
         // The next stop has no rival: it stops that daemon and is marked.
         r.run(args, 0);
@@ -96,8 +105,8 @@ fn a_stop_that_lost_to_a_served_start_leaves_no_mark() {
     }
 }
 
-/// a, with a hook in place of the start. As in stable, its daemon voids a
-/// plain mark and never `--until-start`.
+/// 032-1191: one hook already past preflight can win a plain stop. A held
+/// stop retires that replacement once, never a served explicit start.
 #[test]
 fn a_hook_beside_a_stop_voids_only_a_plain_mark() {
     for args in STOPS {
@@ -108,13 +117,26 @@ fn a_hook_beside_a_stop_voids_only_a_plain_mark() {
             let row = active(&r, &owner, "2");
             new = Some(thread::spawn(move || {
                 // The holder of the lock is never waited for.
-                let _lock = lock;
                 owner.answers(STATS, &row);
-                owner
+                if args.len() == 2 {
+                    let (mut stream, tag) = owner.asked();
+                    assert_eq!(tag, UNREGISTER);
+                    drop(lock);
+                    let mut owner = owner;
+                    owner.leaves();
+                    send(&mut stream, &format!(r#"[1,"{}",true,{{}}]"#, owner.token));
+                } else {
+                    drop(lock);
+                }
             }));
         });
-        overtaken(&r, &met);
-        new.unwrap().join().unwrap().leaves();
+        new.unwrap().join().unwrap();
+        if args.len() == 2 {
+            assert!(met.0.status.success(), "{met:?}");
+        } else {
+            overtaken(&r, &met);
+            assert!(String::from_utf8_lossy(&met.0.stderr).contains("--until-start"));
+        }
         assert_eq!(r.mark().exists(), args.len() == 2, "{args:?}");
     }
 }

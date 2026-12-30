@@ -1,5 +1,5 @@
 //! 023 D7.7. A matching commit alone is not authority to delete a tree.
-use super::{Duration, Instant, Io, Repo, Result, now, retire, store};
+use super::{Duration, Instant, Io, Repo, Result, retire, store};
 use crate::lifecycle::{git, stat};
 use squeal_presence::host;
 use squeal_ps::model::{
@@ -86,7 +86,7 @@ pub(in crate::lifecycle) fn at(repo: &Repo, revision: &str, io: &mut Io<'_>) -> 
             continue;
         };
         request_lease_stop(repo, &item)?;
-        let stopped = retire(&Repo::resolve(c.tree.clone().into())?, now(io), || {})?;
+        let stopped = retire(&Repo::resolve(c.tree.clone().into())?, io, false, |_, _| {})?;
         let end = Instant::now() + Duration::from_secs(30);
         if let Some(daemon) = &m.daemon {
             // Its last runs are stored now: the lease proves them and ends (032-1058).
