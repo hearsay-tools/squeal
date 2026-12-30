@@ -160,6 +160,11 @@ fn historical_cache_launchers_round_trip_including_newly_discovered_versions() {
         );
     }
     ok(update(home).args(["--rollback", "--yes"]));
+    assert_eq!(
+        ok(isolated(home, home.join("bin/squeal")).arg("--version")),
+        "0.2.0\n"
+    );
+    ok(update(home).args(["--rollback", "--yes"]));
     for (path, script) in originals {
         assert_eq!(
             fs::read(home.join(path)).unwrap(),
