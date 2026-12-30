@@ -1,6 +1,7 @@
 //! One child's exit, report and observed JS reads. Timeouts of `inputs` retry here;
 //! timeouts of `lint` stay marked for the pass's same-key retry.
 use super::*;
+use crate::pass::pace::PART_FILES;
 use output::first_line;
 use spawn::Process;
 use std::collections::BTreeSet;
@@ -178,8 +179,12 @@ impl OxlintProvider {
             }
         }
         process.failure = failure(&process, observe, report.as_ref());
+        // The pass asks for the files of a larger lint call again in small parts,
+        // and those count: one bad file must not switch the tool off sooner.
+        let again = flags.contains(&"--format") && paths.len() > PART_FILES;
         if let Some(reason) = &process.failure
             && !process.timed_out
+            && !again
         {
             self.strike(reason, Instant::now())?;
         }
