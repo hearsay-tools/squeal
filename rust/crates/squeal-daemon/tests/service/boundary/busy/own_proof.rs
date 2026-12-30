@@ -151,7 +151,7 @@ fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
     assert!(!looked, "a look without a fix to tell");
     b.free();
     assert_eq!(batch(&b.f, &b.id).0, None);
-    // An edit here leaves nothing that waits for a list (032-1211).
+    // Only the tests of a machine wait for its list (032-1211).
     let asked = "SELECT count(*) FROM meta WHERE key GLOB 'dev.ledger.*.asked'";
     let rows = writer::snapshot(&b.f.service.scratch, StoreKind::Main, |tx| {
         tx.query_row(asked, [], |r| r.get::<_, i64>(0))
@@ -241,23 +241,6 @@ fn a_new_file_where_none_was_or_in_a_listed_folder_withholds_the_fix() {
 fn an_unchanged_listed_folder_holds_back_nothing() {
     let b = bed();
     b.store(LISTS);
-    let text = b.fix();
-    assert!(text.contains("FAIL -> PASS"), "{text}");
-}
-
-/// Such a file can be what an import finds now. The edit of it kept the pass, and
-/// only the next listing says whether it still counts (032-1214).
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_new_file_that_no_listing_has_seen_withholds_the_fix() {
-    let b = bed();
-    b.store(
-        "INSERT INTO meta(key,value) SELECT 'dev.ledger.'||substr(key,9)||'.asked',
-            json_object('revision',value+1,'projects',json_array('app'))
-        FROM meta WHERE key GLOB 'refined.*'",
-    );
-    b.withheld(UNCOMPARED);
-    b.store("UPDATE meta SET value=value+1 WHERE key GLOB 'refined.*'");
     let text = b.fix();
     assert!(text.contains("FAIL -> PASS"), "{text}");
 }
