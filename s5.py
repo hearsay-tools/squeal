@@ -4,7 +4,7 @@ from pathlib import Path
 stable,beta,case=sys.argv[1:]
 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
  for mode in ('smoke',case):
-  for side,entry in [('stable',stable),('beta',beta)]:
+  for side,entry in [('stable',stable),('candidate',beta)]:
    base=Path(work)/mode/side
    home,root,tmp=[base/x for x in ('home','repo','tmp')]
    for d in (root,home,tmp,home/'runtime'): d.mkdir(mode=0o700,parents=True)
@@ -33,13 +33,17 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
    if mode in ('smoke','notes'):
     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
     write('a.test.cjs',"require('node:test')('one',()=>{require('node:assert/strict').equal(1,"+('2' if mode=='smoke' else '1')+")});\n")
-   if mode in ['root','projects','shared','stop']:
+   if mode in ['root','projects','shared','stop','mixed','workspace']:
     (root/'node_modules').symlink_to(Path('stable/node_modules').resolve())
     write('package.json',json.dumps({'name':'probe','private':True,'devDependencies':{'vitest':json.loads(Path('stable/node_modules/vitest/package.json').read_text())['version']}}))
     write('a.test.mjs',"import {it} from 'vitest';it('one',()=>{})")
     settings={'globalSetup':['./setup.mjs']}
     if mode not in ('root','stop'):
      settings={'projects':[{'test':{'name':name,'include':['a.test.mjs' if name=='b' or mode=='shared' else 'none.test.mjs'],'globalSetup':['./setup.mjs']}} for name in ['a','b']]}
+    if mode in ('mixed','workspace'):
+     settings={'projects':[{'test':{'name':name,'include':['a.test.mjs']}} for name in ['a','b']]}
+     if mode=='mixed':settings['projects'][0]['test']['globalSetup']=['./setup.mjs']
+     else:settings['globalSetup']=['./setup.mjs']
     write('vitest.config.mjs','export default '+json.dumps({'test':settings}))
     write('setup.mjs',"import {appendFileSync,existsSync} from 'node:fs';export default function(){appendFileSync(%s,'1');if(!existsSync(%s))throw new Error('setup-A-failed')}"%(json.dumps(str(base/'count')),json.dumps(str(base/'ok'))))
    if mode=='node':
@@ -84,7 +88,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
       failure=hook('Stop','stop');hook('PostToolBatch','post-tool-batch')
      else:
       failure=hook('PostToolBatch','post-tool-batch');hook('Stop','stop')
-     if mode in ('root','projects','shared','stop'):
+     if mode in ('root','projects','shared','stop','mixed','workspace'):
       call('run','--all','--wait','12000');time.sleep(.8);repeat=hook('PostToolBatch','post-tool-batch');stores()
       if mode=='root': call('stop');call('start');time.sleep(.9);call('status','--notes')
       (base/'ok').touch();call(*(['retry','a.test.mjs'] if mode=='projects' else ['run','--all','--wait','12000']));time.sleep(3);call('status','--notes');summary=stores();recovery=hook('PostToolBatch','post-tool-batch')

@@ -7,6 +7,7 @@ fn only_a_completed_run_with_a_timed_rest_can_extend_it() {
     let selection = Selection::new(file.clone(), "key", vec![]);
     let ledger = Ledger::default();
     let mut report = Report {
+        setup_report: None,
         end: End::Completed,
         loaded: None,
         outage: false,

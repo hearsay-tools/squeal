@@ -229,30 +229,21 @@ jobs:
       - name: Build stable from the exact tag source
         working-directory: stable
         run: pnpm install --frozen-lockfile && pnpm run build
-      - name: Fetch and verify the published beta
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/s5-beta" "$RUNNER_TEMP/s5-tmp" "$RUNNER_TEMP/s5-out"
-          gh release download squeal--v0.2.0-beta.255 -R hearsay-tools/squeal -p squeal-linux-x64.tar.gz -O "$RUNNER_TEMP/s5-beta.tar.gz"
-          echo 'dcb2e99334222151be859da99049716fbebddfbb3b1baeb7c45c7e85a6adfdce  '"$RUNNER_TEMP/s5-beta.tar.gz" | sha256sum -c -
-          tar xzf "$RUNNER_TEMP/s5-beta.tar.gz" -C "$RUNNER_TEMP/s5-beta"
       - run: pnpm install --frozen-lockfile
       - name: Test setup and pair with stable
         shell: bash
         run: |
           set +e
-          export TMPDIR="$RUNNER_TEMP/s5-tmp"
+          export TMPDIR="$RUNNER_TEMP"
           node --version
           cd rust
           cargo test --locked -p squeal-cli --test cli -- run::rests::setup:: --ignored --nocapture
           code=$?
           echo "CLI_EXIT=$code"
           cargo build --locked -p squeal-cli || exit 2
-          ls -l "$RUNNER_TEMP/s5-beta/bin/"
-          cp target/debug/squeal "$RUNNER_TEMP/s5-beta/bin/squeal" || exit 2
           cd ..
-          for mode in root projects shared stop; do
-            python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/s5-beta/bin/squeal" "$mode"
+          for mode in root projects shared stop mixed workspace; do
+            python3 -u s5.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$PWD/rust/target/debug/squeal" "$mode"
             result=$?
             echo "PROBE_EXIT=$result"
             if [ "$result" != 0 ]; then code=1; fi
