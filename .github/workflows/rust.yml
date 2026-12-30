@@ -11,7 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04]
+        os: [macos-26]
+        profile: [dev, release]
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
@@ -30,24 +31,11 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
       - run: |
           cd rust
+          sed -i '' '/let elapsed = began.elapsed();/a\
+                  eprintln!("{h} first {elapsed:?}");
+          ' crates/squeal-cli/tests/daemon/mod.rs
+          cargo test --locked --profile ${{ matrix.profile }} -p squeal-cli --test cli --no-run
           set +e
-          if [ "$RUNNER_OS" = macOS ]; then
-            cargo test --locked -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture; echo first=$?
-            sed -i '' '/let elapsed = began.elapsed();/i\
-                    std::thread::sleep(Duration::from_millis(1801));
-            ' crates/squeal-cli/tests/daemon/mod.rs
-            cargo test --locked -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture; echo delayed=$?
-          else
-            cargo test --locked -p squeal-daemon --features dev-harness --lib -- publication:: declarations_cover --nocapture; echo original=$?
-            python3 - <<'PY'
-          from pathlib import Path
-          p=Path('crates/squeal-daemon/src/writer/transaction.rs')
-          s=p.read_text();i=s.index('        db.execute_batch("COMMIT")?;',s.index('impl Fence {'))
-          s=s[:i]+'''        let epoch = &mut state.2;
-                  *epoch = Arc::new(epoch.successor(root, effect));
-          '''+s[i:s.index('        if prior.is_some()',i)]+'''        state.1 = data_version(&state.0);
-          '''+s[s.index('        Ok(())\n    }',i):]
-          p.write_text(s)
-          PY
-            cargo test --locked -p squeal-daemon --features dev-harness --lib -- rejected_commit_never --nocapture; echo mutant=$?
-          fi
+          for i in 1 2 3; do
+            cargo test --locked --profile ${{ matrix.profile }} -p squeal-cli --test cli daemon::native_hooks_share_detached_clone -- --nocapture; echo first$i=$?
+          done
