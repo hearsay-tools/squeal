@@ -1,0 +1,170 @@
+name: Review1247
+on:
+  push:
+    branches: ['probe/review-1247-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  HEAD1247: 8b1d229fa9467d4a6159a4edf7286b6ec3782fef
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'base' && '13f98a4a1107336c13c6af50857f4c00741a635d' || env.HEAD1247 }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli --quiet
+          test -z "$(git status --porcelain)"
+          target/debug/squeal --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: rust/target/debug/squeal
+          retention-days: 2
+      - if: matrix.side == 'head'
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          node ../scripts/check-rust-shards.mjs engine
+          cargo test --locked --no-run --message-format=json -p squeal-engine --lib --test assembly --test keying --test outcomes --test live --test terminal --test peer > "$TMPDIR/targets"
+          mkdir -p "$TMPDIR/tests"
+          jq -r 'select(.profile.test and .executable!=null)|[.target.name,.executable]|@tsv' "$TMPDIR/targets" | while read -r name exe; do echo "BINARY $name $exe"; cp "$exe" "$TMPDIR/tests/$name"; done
+          ls -l "$TMPDIR/tests"
+          test -z "$(git status --porcelain)"
+      - if: matrix.side == 'head'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests
+          retention-days: 2
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD1247 }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          export TMPDIR="$RUNNER_TEMP"
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+  pair:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [files,rest,remote,live]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: |
+          cp .github/live.py "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD1247"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          mkdir -p rust/target/tmp
+          echo "TMPDIR=$PWD/rust/target/tmp" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$SQUEAL_NODE" -v
+      - if: matrix.part != 'live'
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: 0.12.2
+          enable-cache: true
+      - if: matrix.part != 'live'
+        run: uv python install 3.10 3.13
+      - uses: actions/download-artifact@v4
+        with:
+          name: head
+          path: rust/target/debug
+      - run: chmod 755 rust/target/debug/squeal
+      - if: matrix.part == 'live'
+        uses: actions/download-artifact@v4
+        with:
+          name: base
+          path: ${{ runner.temp }}/bins/base
+      - if: matrix.part == 'live'
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          mkdir -p "$TMPDIR/bins/head"
+          cp rust/target/debug/squeal "$TMPDIR/bins/head/"
+          chmod 755 "$TMPDIR/bins/base/squeal"
+          python3 -u "$TMPDIR/live.py"
+      - if: matrix.part != 'live'
+        uses: actions/download-artifact@v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests
+      - if: matrix.part != 'live'
+        working-directory: rust
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          export SQUEAL_BIN="$PWD/target/debug/squeal"
+          sed '/^if (mode === "--run"/,$d' ../scripts/check-rust-shards.mjs > "$TMPDIR/args.mjs"
+          echo 'console.log([...args.slice(args.indexOf("--")+1),...parts[part]].join("\n"))' >> "$TMPDIR/args.mjs"
+          node "$TMPDIR/args.mjs" engine --run "$PART" > "$TMPDIR/args"
+          mapfile -t argv < "$TMPDIR/args"
+          cat "$TMPDIR/args"
+          cd crates/squeal-engine
+          rc=0
+          for test in squeal_engine assembly keying outcomes live terminal peer; do
+            echo "TARGET $PART $test"
+            chmod 755 "$RUNNER_TEMP/tests/$test"
+            "$RUNNER_TEMP/tests/$test" "${argv[@]}" || rc=1
+          done
+          exit "$rc"
