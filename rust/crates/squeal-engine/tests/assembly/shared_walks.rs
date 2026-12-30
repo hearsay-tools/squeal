@@ -358,6 +358,45 @@ fn a_file_that_only_this_worktree_has_is_not_left_out() {
     said.has("walks of test files: 3 taken over from other worktrees");
 }
 
+/// The runner names the package `ui` of `ui?local/later`, and `kit` of
+/// `kit?later`. What the alias itself leads to tells of no file here.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_alias_with_a_query_is_not_left_out() {
+    for (n, find, to, from) in [
+        (0, "'ui?local'", "/src", "ui?local/later"),
+        (1, r"/^kit\?(.+)$/", "/src/$1.mjs", "kit?later"),
+    ] {
+        let gaps = |name: &str| {
+            let t = worktree(&format!("{name}{n}"));
+            let test = format!(
+                "import {{it}} from 'vitest';import('{from}').catch(()=>0);it('works',()=>{{}});"
+            );
+            t.write("t0.test.mjs", &test);
+            let config = format!(
+                "export default {{resolve:{{alias:[{{find:{find},replacement:import.meta.dirname+'{to}'}}]}},
+                  test:{{cache:false,include:['*.test.mjs'],maxWorkers:2}}}};"
+            );
+            t.write("vitest.config.mjs", &config);
+            t
+        };
+        let (a, store) = (gaps("query-lacks"), Arc::new(Store::default()));
+        let (mut e, said) = start(&a, Some(&store));
+        settled(&mut e);
+        until_in(10, || said.all().iter().any(|line| line.contains("stored")));
+        e.shutdown().unwrap();
+        let b = gaps("query-has");
+        b.write("src/later.mjs", "export default 1;");
+        let (mut e, said) = start(&b, Some(&store));
+        let keys = settled(&mut e);
+        e.shutdown().unwrap();
+        assert_eq!(keys, alone(&b), "{find}: {:?}", said.all());
+        // Not even until the confirmation finds that it is another one.
+        let corrected = |line: &String| line.contains("is another here");
+        assert!(!said.all().iter().any(corrected), "{find}: {:?}", said.all());
+    }
+}
+
 /// Vite writes the imports of these from the files that are there. No path of
 /// the walk names a file that only the other worktree has.
 #[test]
