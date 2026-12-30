@@ -289,6 +289,7 @@ impl WorktreeEngine {
             }
             pass => pass?,
         };
+        self.check_install(full)?;
         let quiet = self.state == State::Quiet;
         let moved = quiet && (full || hinted || pass.changed()) && self.environment_moved()?;
         if moved {
@@ -513,6 +514,7 @@ impl WorktreeEngine {
         // Accepting even an empty revision advances ledger.epoch(), expiring
         // the published index. Keep the existing epoch and any intervening
         // withdrawal or reconcile request instead.
+        self.gate.changed = false;
         if batch.preserve_index {
             return Ok(());
         }

@@ -9,6 +9,7 @@ pub struct Control<'a> {
     pub revision: i64,
     /// A named request can use this inventory. Not a currentness claim.
     pub ready: bool,
+    pub awaiting_install: bool,
     /// A hook can still compare the publication a finished run settles beside.
     pub standing: Standing,
     /// No edit is known since the last publication.
@@ -212,6 +213,7 @@ impl WorktreeEngine {
             edit_seq: self.edit_moves.seq,
             withdrawals: self.withdrawals,
             revision: self.ledger.number(),
+            awaiting_install: self.missing_install().is_some(),
             ready: self.published() && !self.inventory.partial && !self.asks_a_machine(),
             standing: self.standing(),
             no_edit: self.no_edit(),

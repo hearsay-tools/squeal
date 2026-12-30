@@ -38,6 +38,9 @@ impl WorktreeEngine {
         if self.lost_temp() {
             return Ok(now.saturating_add(1_000));
         }
+        if now >= self.gate.next && self.pending().is_none() {
+            self.watch.request_reconcile();
+        }
         let compare = self.compare_installs();
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
@@ -68,7 +71,8 @@ impl WorktreeEngine {
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake())
-            .min(compare))
+            .min(compare)
+            .min(self.gate.next.max(now.saturating_add(5))))
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail
     /// for that alone, so no reply counts from here and nothing starts. The
@@ -207,7 +211,7 @@ impl WorktreeEngine {
         }
         // An acknowledged conflict already barred the whole tier. Keep its
         // validated reads, but don't wait for a clean tree to reject its results.
-        if self.held()
+        if (self.held() || self.missing_install().is_some())
             && self
                 .flights
                 .first()
@@ -313,6 +317,12 @@ impl WorktreeEngine {
             .first()
             .is_some_and(|f| f.active() && f.cut_ends_soon(now));
         if busy || cutting && self.barred_repeat() {
+            return Ok(wake);
+        }
+        if self.missing_install().is_some() {
+            if self.flights.is_empty() {
+                self.retire_hosts()?;
+            }
             return Ok(wake);
         }
         if self.held() {

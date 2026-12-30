@@ -22,7 +22,9 @@ mod groups;
 mod host;
 use host::{Host, Spec};
 pub use host::{LocalCoverage, ProcessProject};
+mod install_wait;
 pub mod kit;
+pub use install_wait::MissingInstall;
 mod later;
 mod learn;
 mod logs;
@@ -233,6 +235,7 @@ pub struct WorktreeEngine {
     probe: Option<host::Probe>,
     /// For the runs that have ended.
     proving: Option<host::Proving>,
+    gate: install_wait::Gate,
     withdraw_next: bool,
     /// A forced pass took every key since the last publication.
     bare: bool,
@@ -425,6 +428,7 @@ impl WorktreeEngine {
             retiring: vec![],
             probe: None,
             proving: None,
+            gate: Default::default(),
             withdraw_next: false,
             bare: true,
             project_nodes: vec![],

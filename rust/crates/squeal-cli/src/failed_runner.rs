@@ -63,7 +63,9 @@ pub(crate) fn listed(
 ) -> io::Result<Value> {
     loop {
         let first = refresh()?;
-        if alone(observation(&first)) {
+        if alone(observation(&first))
+            || observation(&first)["awaitingInstall"].as_bool() == Some(true)
+        {
             return Ok(first);
         }
         let seen = retried(first, end, &observation, &mut look)?;

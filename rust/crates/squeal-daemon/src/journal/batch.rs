@@ -74,6 +74,8 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
+                let changed = engine.install_changed();
+                let missing = engine.missing_install().cloned();
                 let narrow = engine.pending_withdrawal();
                 let stamp = self.stamp;
                 // What it withdraws is no longer called current. Else each file
@@ -82,6 +84,9 @@ impl Journal {
                 let first = looked.then(|| self.incarnation.clone());
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
                     let cursor = ledger::apply(tx, &pass)?;
+                    if changed {
+                        super::install::record(tx, &id, missing.as_ref(), at)?;
+                    }
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;
                     }
@@ -106,6 +111,11 @@ impl Journal {
                         results::invalidate(tx, &id, None)?;
                         Effect::Worktree
                     };
+                    if missing.is_some() && revoke {
+                        tx.execute("UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND pending IS NOT NULL", [&id])?;
+                        let before = ledger::refined::applied(tx, &cursor)?;
+                        ledger::unanswered::note(tx, &cursor, before, true)?;
+                    }
                     Ok((
                         Commit {
                             cursor: Some(cursor),
@@ -117,7 +127,7 @@ impl Journal {
                 });
                 // Without a withdrawal, ledger delta or first look, apply only
                 // checks the cursor. Keep that read ordered with this root's other jobs.
-                if revoke || looked {
+                if revoke || looked || changed {
                     job
                 } else {
                     job.deferred()

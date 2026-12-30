@@ -9,6 +9,7 @@ pub struct Observation {
     pub at_ms: u64,
     pub revision: i64,
     pub ready: bool,
+    pub awaiting_install: bool,
     /// Not ready, but a hook read can still compare its last publication.
     pub stands: bool,
     /// Neither, but a hook can ask about files that a first part has.
@@ -52,6 +53,7 @@ impl Counters {
             at_ms,
             revision: c.revision,
             ready: c.ready,
+            awaiting_install: c.awaiting_install,
             stands: c.standing != Standing::No,
             first: c.first != Standing::No && !c.quiet,
             quiet: c.quiet,

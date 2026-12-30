@@ -73,6 +73,7 @@ const NAMED: usize = 10;
 impl Selection {
     pub fn new(plan: &Plan, live: &Live, first: &Value) -> io::Result<Self> {
         let revision = revision(first)?;
+        let waiting = first["observation"]["awaitingInstall"].as_bool() == Some(true);
         let mut selection = Self {
             revision,
             read: revision,
@@ -83,8 +84,11 @@ impl Selection {
             omitted: 0,
             failed: None,
             covered: HashSet::new(),
-            seen: print(first)?,
+            seen: if waiting { 0 } else { print(first)? },
         };
+        if waiting {
+            return Ok(selection);
+        }
         let mut inventory = vec![];
         for row in rows(first)? {
             let file = TestFileRef::from_json(row).ok_or(io::ErrorKind::InvalidData)?;
@@ -235,6 +239,9 @@ impl Selection {
                 }
                 Err(e) => return (format!("the daemon stopped or did not answer: {e}"), 3),
             };
+            if reply["observation"]["awaitingInstall"].as_bool() == Some(true) {
+                return ("no dependencies are installed in this worktree".into(), 3);
+            }
             if reply["observation"]["held"].as_bool() == Some(true) {
                 return (
                     "validation is on hold; queued files run when the hold ends".into(),

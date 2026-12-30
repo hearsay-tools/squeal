@@ -61,6 +61,10 @@ impl WorktreeEngine {
 
     /// `unmoved`: a full pass since the run found nothing to accept.
     pub(super) fn finish_after(&mut self, at: i64, unmoved: bool) -> io::Result<()> {
+        if self.gate.moved() {
+            self.invalidate_hosts();
+            self.reconcile();
+        }
         self.note_names();
         let again = self.judge_folders();
         let f = self.flights.first().unwrap();

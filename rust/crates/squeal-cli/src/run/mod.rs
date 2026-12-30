@@ -211,6 +211,15 @@ impl Plan {
         } else {
             live.queue(&selection.owed())?;
         }
+        if first["observation"]["awaitingInstall"].as_bool() == Some(true) {
+            let why = "no dependencies are installed in this worktree";
+            let reason = if full.is_some() {
+                format!("it was abandoned: {why}")
+            } else {
+                why.into()
+            };
+            return self.report(io, &selection, self.args.wait.map(|_| (reason, 3)), None);
+        }
         let mut verdict = None;
         let mut status = None;
         while self.args.wait.is_some() {

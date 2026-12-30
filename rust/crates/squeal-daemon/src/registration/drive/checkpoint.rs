@@ -157,7 +157,7 @@ impl Active {
     fn check(&mut self, e: &WorktreeEngine) -> Check {
         let view = e.status_view();
         let c = view.control();
-        if c.conflict || c.problem.is_some() {
+        if c.awaiting_install || c.conflict || c.problem.is_some() {
             return Check::End("abandoned");
         }
         // A result counts at a key that was made here (032-1082).
@@ -330,7 +330,9 @@ impl Tracker {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        if !c.ready || e.tentative_inventory() || view.omitted().is_none() {
+        if !(c.awaiting_install && !warm)
+            && (!c.ready || e.tentative_inventory() || view.omitted().is_none())
+        {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut covering = None;
@@ -371,7 +373,7 @@ impl Tracker {
             asks: vec![],
             confirms: false,
         };
-        for row in view.file_details() {
+        for row in view.file_details().take_while(|_| !c.awaiting_install) {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;
             }
