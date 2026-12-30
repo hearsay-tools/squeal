@@ -75,7 +75,7 @@ def setup():
     root=workspace/'repo'; root.mkdir(); git(root,'init','-q')
     git(root,'config','user.name','Probe'); git(root,'config','user.email','probe@example.invalid')
     (root/'node_modules').symlink_to(source/'node_modules',target_is_directory=True)
-    (root/'.gitignore').write_text('node_modules/\n')
+    (root/'.gitignore').write_text('node_modules\n')
     (root/'package.json').write_text('{"name":"inventory-probe","type":"module","private":true}')
     (root/'squeal.config.json').write_text(json.dumps({'coverage':{'enabled':False},'baseline':{'onStart':'lookup-then-run-missing'},'runner':{'tierSize':4}}))
     (root/'vitest.config.js').write_text("export default {test:{include:['*.test.js'],maxWorkers:2,isolate:false}};\n")
