@@ -72,16 +72,24 @@ fn cleanup_abort_keeps_retries_at_the_published_revision() {
         let mut pass = Pass::new("w", ObjectFormat::Sha1);
         let text = "function f(){ return 1 }";
         change(&mut pass, "foo.ts", text, 1);
+        // First fills stage states, not file rows. Give the failing read a
+        // sibling with a state so that cleanup really runs and can abort.
+        let sibling = "function g(){ return 2 }";
+        change(&mut pass, "ok.ts", sibling, 1);
         db.connection()
             .execute_batch(
-                "CREATE TEMP TRIGGER interrupt BEFORE DELETE ON files
+                "CREATE TEMP TRIGGER interrupt BEFORE DELETE ON states
                  WHEN OLD.worktree_id = 'w recount'
                  BEGIN SELECT RAISE(ABORT, 'cleanup interrupted'); END;",
             )
             .unwrap();
         let mut read = Some(read);
         let err = pass
-            .run(&db, &policy(), 1, 0, |_| read.take().unwrap())
+            .run(&db, &policy(), 1, 0, |path| match path {
+                "ok.ts" => Read::Bytes(sibling.as_bytes().into()),
+                "foo.ts" => read.take().unwrap(),
+                _ => panic!("unexpected path: {path}"),
+            })
             .unwrap_err();
         let RunError::Cleanup { report, source } = err else {
             panic!("expected a committed pass: {err}");
@@ -89,8 +97,11 @@ fn cleanup_abort_keeps_retries_at_the_published_revision() {
         assert_eq!(report.revision, 1);
         assert_eq!(report.retry_at, deadline);
         assert!(source.to_string().contains("cleanup interrupted"));
-        assert_eq!(db.files("w").unwrap().len(), 1);
-        assert_eq!(db.files("w recount").unwrap().len(), 1);
+        assert_eq!(db.files("w").unwrap().len(), 2);
+        assert!(db.files("w recount").unwrap().is_empty());
+        for tree in ["w", "w recount"] {
+            assert_eq!(db.states(tree, "ok.ts").unwrap().len(), 1);
+        }
         db.connection()
             .execute_batch("DROP TRIGGER interrupt")
             .unwrap();

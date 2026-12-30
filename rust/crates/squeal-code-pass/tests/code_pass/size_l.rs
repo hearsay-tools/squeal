@@ -200,3 +200,48 @@ fn exercise(pairs: usize) -> Duration {
     assert!(rows(db.connection()) == rows(expected.connection()));
     longest
 }
+
+#[test]
+fn first_fill_writes_each_file_only_at_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::create_scratch(dir.path()).unwrap();
+    let db = store.connection();
+    db.execute_batch(
+        "CREATE TEMP TABLE writes (worktree TEXT);
+         CREATE TEMP TRIGGER added AFTER INSERT ON files BEGIN
+             INSERT INTO writes VALUES(new.worktree_id); END;
+         CREATE TEMP TRIGGER changed AFTER UPDATE ON files BEGIN
+             INSERT INTO writes VALUES(new.worktree_id); END;",
+    )
+    .unwrap();
+    let mut pass = Pass::new(W, ObjectFormat::Sha1);
+    let text = "function a(){} function b(){} function c(){} function d(){}";
+    update(&mut pass, 0, text, 128);
+    let cursor = pass.read(&db.unchecked_transaction().unwrap()).unwrap();
+    let batch = pass
+        .plan(cursor, &Policy::default(), 0, 0)
+        .unwrap()
+        .read(&db.unchecked_transaction().unwrap())
+        .unwrap()
+        .compute(|_| Read::Bytes(text.as_bytes().into()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(batch.report().mode, "first");
+    let writes = || {
+        db.query_row(
+            "SELECT count(*), count(*) FILTER (WHERE worktree=?1) FROM writes",
+            [W],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .unwrap()
+    };
+    for i in 0..batch.stages() {
+        chunk(&store, |tx| batch.stage(tx, i));
+    }
+    assert_eq!(writes(), (0, 0));
+    hold(&store, |tx| batch.publish(tx), true);
+    assert_eq!(writes(), (0, 0));
+    hold(&store, |tx| batch.publish(tx), false);
+    cleanup(&store, batch.cleanups(), |tx| batch.cleanup(tx));
+    assert_eq!(writes(), (256, 256));
+}
