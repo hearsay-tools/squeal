@@ -27,6 +27,8 @@ struct Open {
 type Keys = BTreeMap<String, String>;
 
 fn start(t: &Scratch, noted: bool) -> WorktreeEngine {
+    // A file of so short before counts as one that came after the walks.
+    std::thread::sleep(Duration::from_millis(100));
     let mut reg = t.reg();
     if noted {
         let bundle = squeal_json::Value::from(reg.cli.to_str().unwrap());

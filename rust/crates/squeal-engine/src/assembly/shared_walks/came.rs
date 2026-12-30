@@ -248,10 +248,11 @@ impl Came {
         })
     }
 
-    /// A move is no change of what a folder holds, but it gives it a new time.
+    /// A move is no change of what a folder holds, but it gives it a new time. A
+    /// name that comes or goes in it gives both the same.
     fn is_moved(&self, meta: &fs::Metadata) -> bool {
         let names = i128::from(meta.mtime()) * 1_000_000_000 + i128::from(meta.mtime_nsec());
-        changed(meta) >= self.since && changed(meta) - names > STEP_NS
+        changed(meta) >= self.since && changed(meta) > names
     }
 
     /// Every name that comes or goes in a folder gives that a new time, so only
