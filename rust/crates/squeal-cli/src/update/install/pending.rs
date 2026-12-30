@@ -13,7 +13,11 @@ use std::{
 pub(super) const FILE: &str = "pending.json";
 
 /// `made` is the version folder that the switch publishes.
-pub(super) fn write(native: &Path, changes: &[Change], made: Option<&Path>) -> Result<()> {
+pub(super) fn write<'a>(
+    native: &Path,
+    changes: impl Iterator<Item = &'a Change>,
+    made: Option<&Path>,
+) -> Result<()> {
     let name = |path: &Path| Ok::<_, &str>(Value::from(path.to_str().ok_or("invalid path")?));
     let mut list = vec![];
     for c in changes {

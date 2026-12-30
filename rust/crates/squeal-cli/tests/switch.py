@@ -58,13 +58,45 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
             for t in threads:t.join()
         errors=[x.stderr for x in results if x.returncode]
         print('switch',p.returncode,len(results),'hooks',len(errors),'errors',errors[:1],p.stdout[-500:],p.stderr[-500:]);return p.returncode==0 and not errors
-    if os.environ['OLD']=='beta': print(run(*install).stdout)
+    kind=os.environ['OLD']
+    candidate=Path(os.environ['TMPDIR'])/'candidate'
+    ver='0.2.0-beta.999'
+    new=['sh',repo/'install.sh','--version',ver,'--yes','--claude','--release-source',candidate]
+    rollback=['sh',repo/'install.sh','--rollback','--yes']
+    rust=[candidate.parent/'squeal','update','--version',ver,'--source',candidate,'--yes']
+    if kind=='beta': print(run(*install).stdout)
     smoke()
+    if kind=='kill':
+        js=h/'kill.cjs'
+        js.write_text('''const fs=require('fs'); const rename=fs.renameSync; let step=-1;
+fs.renameSync=(a,b)=>{ const x=rename(a,b); if(b.endsWith('/pending.json')) step=0;
+if(step>=0 && step++===Number(process.env.AT)) { console.error('stage',b); process.kill(process.pid,'SIGKILL') } return x; }''')
+        for n in range(20):
+            env.update(NODE_OPTIONS='--require='+str(js),AT=str(n%10))
+            p=run(*new,check=False); print('killed',n,p.returncode,p.stderr[-200:]); assert p.returncode in [-9,137]
+            del env['NODE_OPTIONS'];del env['AT']
+            print('active',run(bin,'--version').stdout)
+            q=hook(r);print('after kill',q.returncode,q.stdout[:100],q.stderr[:200]);assert q.returncode==0
+            assert json.loads(run(bin,'status','--json').stdout)['daemon']['state']=='alive'
+            run(*new);run(*rollback)
+        print('20 kills OK')
+        js.write_text('''const fs=require('fs'), rename=fs.renameSync;
+fs.renameSync=(a,b)=>{let x=rename(a,b); if(b.endsWith('/native/current')) { fs.writeFileSync(process.env.HOME+'/here','');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000) } return x }''')
+        first=sp.Popen(new,env={**env,'NODE_OPTIONS':'--require='+str(js)},cwd=r)
+        for i in range(300):
+            if (h/'here').exists():break
+            time.sleep(.05)
+        assert (h/'here').exists()
+        before=time.monotonic();q=hook(r); print('exact',q.returncode,q.stdout[:100],q.stderr[:100],time.monotonic()-before);assert q.returncode==0
+        p=run(*new,check=False);print('second',p.returncode,p.stderr[:200]);assert p.returncode!=0
+        assert first.wait(timeout=15)==0;smoke();print('race OK');exit()
     count=0
     for n in range(10):
-        if not busy(install): break
+        if not busy(rust if kind=='rust' else new): break
         count+=1
         smoke()
+        if n<9:
+            run(*(install if kind=='beta' else rollback));smoke()
     print('first try successes',count)
     for w in roots:run(bin,'stop',cwd=w,check=False)
     assert count==10

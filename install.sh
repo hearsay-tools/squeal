@@ -1583,7 +1583,28 @@ async function shutdownNative(p,end,step) {
   }
 }
 
+// flock belongs to the open file description, not the helper. Node keeps
+// its descriptor through the switch; even SIGKILL releases it (032-1161).
+function claim(path,wait) {
+  const fd = fs.openSync(path,fs.constants.O_RDONLY|fs.constants.O_NONBLOCK|fs.constants.O_NOFOLLOW);
+  const until = Date.now()+wait;
+  for (;;) {
+    const [tool,...args] = available('flock') ? ['flock','-n','0'] :
+      ['/usr/bin/perl','-e','flock(STDIN,6) or exit 1'];
+    const r = require('node:child_process').spawnSync(tool,args,{stdio:[fd,'ignore','inherit']});
+    if (r.error) throw r.error;
+    if (r.status===0) return;
+    check(r.status===1 && Date.now()<until, path===home ? 'another update in progress' : 'busy: '+path);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+  }
+}
 async function stop(processes,scan=discover) {
+  // Already published native versions take this lock before every launch.
+  const by = Date.now()+20000;
+  for (const p of processes) if (p.kind==='Rust clone daemon') {
+    const path = join(p.common,'squeal/daemon-launch.lock');
+    if (stat(path)?.isFile()) claim(path,by-Date.now());
+  }
   const fresh = await scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
   const running = p => alive(p.pid);
@@ -1595,9 +1616,7 @@ async function stop(processes,scan=discover) {
   for (const stores of [false,true]) {
     await stopGroup(fresh.filter(p=>(p.kind==='TS store-process')===stores),deadline);
   }
-  // Unlike the native updater, Node cannot hold daemon-launch.lock. An
-  // open session can therefore restart a confirmed native clone. Stop it
-  // again only at the same executable, version and confirmed worktrees.
+  // Keep the final scan too: never stop an unconfirmed replacement.
   const native = processes.filter(p=>p.kind==='Rust clone daemon');
   const previous = stat(exe) ? fs.realpathSync.native(exe) : undefined;
   async function recheck(switched) {
@@ -1921,10 +1940,24 @@ function recover() {
   return true;
 }
 let recovered = false;
-try { recovered = recover(); }
+let locked = false;
+function ownSwitch(before) {
+  if (locked) return;
+  checkDirectory(home);
+  const bare = prune(pending);
+  claim(home,100);
+  locked = true;
+  process.on('exit',()=>{ if (stat(home)) bare(); });
+  if (before!==undefined) check(!stat(pending) && same(before,snapshot(history)) && same(owned,snapshot(OWNED)), 'installation changed; retry');
+}
+try {
+  if (stat(pending)) ownSwitch();
+  recovered = recover();
+}
 catch (e) { console.error('squeal install: '+e.message); process.exit(1); }
 if (recovered) console.log('Repaired an installation of Squeal that was interrupted.');
-const lines = stat(OWNED) ? text(OWNED).split('\n').filter(Boolean) : [];
+const owned = snapshot(OWNED);
+const lines = owned ? content(owned).split('\n').filter(Boolean) : [];
 const stable = lines.filter(l=>!l.startsWith('native '));
 const records = new Map(lines.filter(l=>l.startsWith('native ')).map(l=>{
   const r = JSON.parse(l.slice(7));
@@ -1968,15 +2001,42 @@ function prune(path) {
     }
   };
 }
-function replace(path,before,next) {
-  if (same(before,next)) return;
+// Both writes of each temporary entry point go in the normal journal.
+// A killed installer leaves shell callers on the side selected by current.
+const seals = [], finish = [];
+function seal(path,before,next) {
+  if (stat(current) || !before?.file || !next?.file) return;
+  const old = content(before), after = content(next);
+  if (old.startsWith('#!/bin/sh') && after.startsWith('#!/bin/sh')) {
+    const wait = path.endsWith('/hooks/run') ? 'exit 0' : "echo 'Squeal is switching versions; try again shortly.' >&2; exit 3";
+    return regular(`#!/bin/sh
+if kill -0 ${process.pid} 2>/dev/null && [ "$(date +%s)" -lt ${Math.floor(Date.now()/1000)+120} ]; then ${wait}; fi
+if [ -x ${quote(exe)} ]; then
+${after}
+exit
+fi
+${old}`,before.mode);
+  }
+  if (path.endsWith('.mjs') && after.includes('spawnSync')) {
+    return regular(`if (Date.now()<${Date.now()+120000}) try { globalThis.process.kill(${process.pid},0); globalThis.process.exit(0); } catch {}
+${old}`,before.mode);
+  }
+}
+function change(path,before,next) {
   planned.changes.push({path,before,after:next});
-  changes.push(()=>{
+  return ()=>{
     check(same(snapshot(path),before), 'changed during install: '+path);
     undo.push(prune(path));
     write(path,next);
     undo.push(()=>{ if (same(snapshot(path),next)) write(path,before); });
-  });
+  };
+}
+function replace(path,before,next) {
+  if (same(before,next)) return;
+  const held = seal(path,before,next);
+  if (held) seals.push(change(path,before,held));
+  const group = held && !path.endsWith('.mjs') ? finish : changes;
+  group.push(change(path,held || before,next));
 }
 function validOriginal(node) {
   if (node===null) return true;
@@ -2204,7 +2264,7 @@ function removeTree(record,matched) {
 }
 // A gate, when given, runs before the change at that index: after the
 // switched files are sealed, before native becomes usable (032-446).
-async function commit(gate,afterSwitch) {
+async function commit(gate,afterSwitch,processes) {
   const output = [...stable,...Array.from(records.values(),r=>{
     // Whole-config backups belong only to the shared, mode-0600 history.
     const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
@@ -2214,11 +2274,17 @@ async function commit(gate,afterSwitch) {
   const bare = prune(pending);
   write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned}),0o600));
   try {
+    for (const apply of seals) apply();
+    if (processes) {
+      if (processes.some(p=>p.kind==='TS daemon')) await drain(true,processes);
+      afterSwitch = await stop(processes);
+    }
     for (const [i,apply] of changes.entries()) {
       if (i===gate) await drain(false);
       apply();
     }
     if (gate>=changes.length) await drain(false);
+    for (const apply of finish) apply();
     if (afterSwitch) await afterSwitch();
   }
   catch (e) {
@@ -2828,8 +2894,10 @@ async function run() {
       const scan = v.uninstall ? async () => (await discover()).filter(p=>(p.exe || p.args).startsWith(home+'/versions/')) : discover;
       const processes = await scan();
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
+      ownSwitch(before);
       afterSwitch = await stop(processes,scan);
     }
+    ownSwitch(before);
     await commit(undefined,afterSwitch);
     return;
   }
@@ -2848,10 +2916,10 @@ async function run() {
     const usable = changes.length;
     manage(current,symlink('versions/'+version));
     const processes = await discover();
-    await drain(true,processes);
+    if (!processes.some(p=>p.kind==='TS daemon')) await drain(true,processes);
     confirm(processes,v.yes,'switch to native '+version);
-    const afterSwitch = await stop(processes);
-    await commit(usable,afterSwitch);
+    ownSwitch(before);
+    await commit(usable,undefined,processes);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
     if (codexApproval) console.log(approveCodex);
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }

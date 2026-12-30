@@ -29,7 +29,10 @@ fn records(home: &Path) -> Vec<Value> {
 }
 fn rollback(home: &Path) {
     let report = ok(isolated(home, BIN).args(["update", "--rollback", "--yes"]));
-    assert!(report.ends_with("Restart open harness sessions.\n"), "{report}");
+    assert!(
+        report.ends_with("Restart open harness sessions.\n"),
+        "{report}"
+    );
     let path = home.join("bin/squeal");
     assert_eq!(fs::read_to_string(&path).unwrap(), TS);
     assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o751);
