@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        kind: [cargo, old, new]
+        kind: [cargo, wal]
     defaults:
       run:
         working-directory: rust
@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.kind == 'floor' && '22.19.0' || '26' }}
+      - uses: actions/checkout@v4
+        if: matrix.kind == 'wal'
+        with:
+          ref: 1e9c26d68fe3132037c7b2177d9b22449e2b6d2f
+          path: reviewer
       - name: Measure
         env:
           OLD: ${{ matrix.kind }}
@@ -49,17 +54,13 @@ jobs:
               cargo clippy --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings; echo clippy=$?
               cargo test --locked -p squeal-daemon --features dev-harness --lib -- results::inventory::tests::upgrade socket::intake service::intake --nocapture; echo sql=$?
               cargo test --locked -p squeal-cli --test startup -- --nocapture; echo held=$? ;;
-            old|new)
-              if [[ $OLD == old ]]; then git restore --source=HEAD~1 -- . || exit 1; fi
-              sha256sum crates/squeal-daemon/src/results/upgrade.rs
-              sed -i 's/"version": "0.1.812"/"version": "0.2.0-beta.255"/' ../package.json
-              cargo build --locked --release -p squeal-cli && cp target/release/squeal "$OLD"
-              echo fixed=$?
-              sha256sum "$OLD" ;;
+            wal)
+              set -e
+              export TMPDIR="$RUNNER_TEMP/r1188"
+              mkdir -p "$TMPDIR/results"
+              ln -s "$GITHUB_WORKSPACE" "$TMPDIR/b"
+              cargo build --locked -p squeal-cli
+              cp target/debug/squeal "$TMPDIR/a-squeal"
+              sed '/# The fixed plugin seed/,$d' ../reviewer/.github/probes/wal1188.py >"$TMPDIR/wal.py"
+              PYTHONPATH="$GITHUB_WORKSPACE/reviewer/.github/probes" python3 -u "$TMPDIR/wal.py" ;;
           esac
-      - uses: actions/upload-artifact@v4
-        if: matrix.kind != 'cargo'
-        with:
-          name: cold-${{ matrix.kind }}
-          path: rust/${{ matrix.kind }}
-          retention-days: 1

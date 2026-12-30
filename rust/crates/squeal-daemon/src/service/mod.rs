@@ -491,13 +491,17 @@ pub fn serve_live_held(
 /// Test fixture: hold the one-time store reset rather than the bind.
 #[cfg(feature = "dev-harness")]
 pub fn serve_live_upgrading(
+    opening: bool,
     anchor: &Path,
     runtime: Option<PathBuf>,
     hold: &dyn Fn(),
 ) -> io::Result<()> {
     let scratch = Scratch::open_live_in(anchor, runtime)?;
     serve_layout(scratch, anchor, false, QUIET_AFTER, None, &|phase| {
-        if matches!(phase, Phase::Preparing) {
+        if matches!(
+            (phase, opening),
+            (Phase::Opening, true) | (Phase::Preparing, false)
+        ) {
             hold()
         }
     })
@@ -505,6 +509,7 @@ pub fn serve_live_upgrading(
 
 enum Phase {
     Bound,
+    Opening,
     Preparing,
 }
 
@@ -545,6 +550,7 @@ fn serve_layout(
     start.done("its lock, socket and folders");
     let end = Instant::now() + STORE_WAIT;
     let starting = || server.lifecycle() == Lifecycle::Starting && !server.finished();
+    at(Phase::Opening);
     let writers = match Writers::open_while(&scratch, || starting() && Instant::now() < end) {
         // Stopped while it waited.
         Err(_) if !starting() => {
