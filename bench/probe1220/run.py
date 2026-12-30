@@ -139,16 +139,27 @@ def measure(name, secs, perf=False):
     wall = time.time() - t0
     runs = sql("select w.root,json_array_length(r.test_files),r.started_at-?,r.ended_at-?,r.end_state from runs r join worktrees w on w.id=r.worktree_id where r.ended_at>? order by r.ended_at", ms, ms, ms)
     l1, e1 = learned(); i1 = io(); more = collections.Counter({f: n - l0.get(f, 0) for f, n in l1.items() if n > l0.get(f, 0)})
-    ran = collections.Counter((r[0], f) for r in sql("select worktree_id,test_files from runs where ended_at>?", ms) if r[0] != 'error' for f in map(str, json.loads(r[1])))
+    all_runs = [(r[0], r[1] - ms, [f['path'] if isinstance(f, dict) else f for f in json.loads(r[2])]) for r in sql("select worktree_id,ended_at,test_files from runs where ended_at>? order by ended_at", ms) if r[0] != 'error']
+    ran = collections.Counter((w, f) for w, _, fs in all_runs for f in fs)
     res = dict(label=label, names=e1, names_more=e1 - e0, made_up_more=sum(more.values()), made_up_top=more.most_common(12), file_runs=sum(ran.values()), distinct=len(ran), most_repeated=ran.most_common(5),
                read_mb=round(sum(i1[p]['rchar'] - i0[p]['rchar'] for p in i1 if p in i0) / 1e6), write_mb=round(sum(i1[p]['wchar'] - i0[p]['wchar'] for p in i1 if p in i0) / 1e6), name=name, seconds=round(wall), cpu={n: round(v, 1) for n, v in total.most_common(14)}, engines=round(sum(v for n, v in total.items() if n.startswith('engine-')), 1),
                daemon=round(sum(total.values()), 1), busy=round(100 - 100 * (d[3] + d[4]) / sum(d), 1), steal=round(100 * d[7] / sum(d), 1),
-               groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
-    say(json.dumps({k: v for k, v in res.items() if k != 'series'}))
+               all_runs=all_runs, per_minute=[[sum(len(fs) for _, at, fs in all_runs if at // 60000 == m), round(sum(v for at, c in series for n, v in c.items() if int((at - t0) // 60) == m), 1)] for m in range(int(secs // 60))], groups=len(runs), files=sum(r[1] for r in runs if isinstance(r[1], int)), keys=keys(), runs=runs, series=series)
+    say(json.dumps({k: v for k, v in res.items() if k not in ('series', 'all_runs')}))
     (out / f'{name}.json').write_text(json.dumps(res))
     if probe.exists():
         with open(probe) as f: f.seek(mark); (out / f'{name}.probe').write_text(f.read())
 measure('rest', 40)
+if os.environ.get('LOOP'):                      # test files that keep their scratch under random names in the project
+    names = [f'test/scheduler/{x}.test.ts' for x in 'scratch-inputs slow-tier slow-activity checkpoints held-heal observed-inputs backlog-tiers timed-out-tier'.split()]
+    names += [f'test/runners/vitest/{x}.test.ts' for x in 'reresolution affected observe sources run'.split()] + [f'test/daemon/{x}.test.ts' for x in 'handover died open'.split()] + ['test/integration/optimizer-off.test.ts']
+    for t in trees:
+        for f in names: (t / f).write_text((t / f).read_text() + f'// {t.name}\n')
+    measure('loop', seconds)
+    for l in sorted((state / 'logs').glob('*.log')): say(l.name, l.read_text()[-2500:])
+    say(run(trees[0], *sq, 'status', '--full', ok=False)[-1500:])
+    for t in trees: run(t, *sq, 'stop', ok=False)
+    raise SystemExit
 for t, f in zip(trees, ['src/core/fs/json.ts', 'src/core/keys/key-format.ts', 'src/core/status/format.ts']):
     p = t / f
     if not p.exists(): p = sorted((t / 'src/core/keys').glob('*.ts'))[int(t.name[1])]

@@ -11,8 +11,8 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { code: [base, head, stable], junk: [0], packages: [install], include: [{ code: base, junk: 460000, packages: install }, { code: head, junk: 460000, packages: install }] } }
-    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480" }
+    strategy: { fail-fast: false, matrix: { code: [base, head, stable], junk: [0], packages: [install] } }
+    env: { JUNK: "${{ matrix.junk }}", CODE: "${{ matrix.code }}", PACKAGES: "${{ matrix.packages }}", WAIT: "480", LOOP: "1" }
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
           if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
           else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
           touch /home/runner/probe.log
-          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 180 "$RUNNER_TEMP/out"
+          python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg 420 "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ matrix.code }}-${{ matrix.junk }}-${{ matrix.packages }}", path: "${{ runner.temp }}/out", retention-days: 7 }
