@@ -20,7 +20,7 @@ use std::{
 const UNREAD: Duration = Duration::from_secs(60);
 /// The checks of all copies together, two worktrees of that size: with five
 /// agents at work their copies took 350 MB. A larger worktree has its own alone.
-const TOGETHER: usize = 100_000;
+pub(super) const TOGETHER: usize = 100_000;
 /// No tool hook and no Stop lives longer, so none waits longer for a decode.
 const WAIT: Duration = Duration::from_millis(1800);
 
