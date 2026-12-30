@@ -265,10 +265,25 @@ jobs:
                   write(name+'.test.cjs',"require('node:test')('flips',async()=>{"+event.replace('NAME',repr(name))+body+"});\n")
               def vit(name,ms=0):
                   write(name+'.test.js',"import {test} from 'vitest';import fs from 'node:fs';import './dep.js';test('works',async()=>{fs.appendFileSync('../events','"+name+" '+Date.now()+'\\n'); await new Promise(r=>setTimeout(r,"+str(ms)+"))});\n")
-              if tag in ('manual','batch','low','normal','quiet','scratch','create','unmade','conflict','setup','randomv','rewrite','handover','add'):
+              if tag in ('manual','batch','low','normal','quiet','scratch','create','unmade','conflict','setup','randomv','rewrite','handover','add','rank','slow','load','direct','mixed','presence'):
                   pkg['devDependencies']={'vitest':'^4'}; (root/'node_modules').symlink_to(stable/'node_modules',target_is_directory=True)
                   write('dep.js','export const a=1;\n');write('vitest.config.mjs',"import fs from 'node:fs';fs.appendFileSync('../events','config '+Date.now()+'\\n');export default {test:{maxWorkers:2}};\n")
-                  if tag in ('scratch','create','unmade','conflict','setup','randomv','rewrite','add'):
+                  if tag in ('slow','rank','load'):
+                      cfg['baseline']['onStart']='lookup-then-run-missing';cfg['slow']={'include':['s*.test.js'],'maxParallel':4 if tag=='slow' else 1,'maxWorkers':1,'maxLoadPerCpu':0.01 if tag=='load' else 8,'maxDeferMs':3500,'quietMs':200,'rank':'tokens'}
+                      write('setup.js',"import fs from 'node:fs';export default function setup(){fs.appendFileSync('../events','setup\\n');return ()=>{fs.appendFileSync('../events','closed\\n')}}")
+                      write('vitest.config.mjs',"export default {test:{maxWorkers:2,globalSetup:['./setup.js']}}")
+                      for i in range(4):vit('s'+str(i),2000 if tag=='slow' else 350 if i==3 else 15)
+                      if tag=='slow':vit('fast',35)
+                      if tag=='rank':
+                          cfg['inputs']={'s*.test.js':['src/**']};(root/'src').mkdir();write('src/panel.js', 'export const panel=`data-slot="panel-body"`;');write('helper.js', 'export const panel=`.panel-body`;');write('s3.test.js',"import { panel } from './helper.js'; panel.trim();"+(root/'s3.test.js').read_text())
+                  elif tag in ('direct','mixed','presence'):
+                      cfg['observe']={'runtimeInputs':True};cfg['runner']={'tierSize':1};vit('a',550)
+                      if tag=='mixed':
+                          cfg['nodeTest']=[{'name':'other','include':['*.test.cjs']}];node('b');cfg['checks']=[{'name':'allv','runner':'vitest','at':'manual'},{'name':'nodes','runner':'nodeTest','at':'edit'}];cfg['baseline']['onStart']='lookup-then-run-missing'
+                      if tag=='direct':
+                          vit('b',10);write('child.cjs','module.exports=1;');write('a.test.js',"import {execFileSync} from 'node:child_process';"+(root/'a.test.js').read_text().replace('await new',"execFileSync(process.execPath,['-e',\"require('./child.cjs')\"]);await new"));write('b.test.js',(root/'b.test.js').read_text().replace('await new',"fs.readFileSync('child.cjs');await new"))
+                      if tag=='presence':write('a.test.js',(root/'a.test.js').read_text().replace('await new',"let ok=true;try{fs.readFileSync('data.txt')}catch{ok=false}if(ok)throw Error('appeared'); await new"))
+                  elif tag in ('scratch','create','unmade','conflict','setup','randomv','rewrite','add'):
                       cfg['observe']={'runtimeInputs':True};vit('a',2600 if tag=='scratch' else 0)
                       if tag=='setup':
                           write('setup.js',"export default function setup(){ throw Error('setup boom') }");write('vitest.config.mjs',"export default {test:{globalSetup:['./setup.js']}};")
@@ -290,7 +305,14 @@ jobs:
                       for i in range(7):vit('f'+str(i),3100 if i==0 else 850)
               else:
                   cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
-                  if tag in ('smoke','peer'):
+                  if tag in ('slot','merge','swap'):
+                      cfg['baseline']['onStart']='lookup-then-run-missing';node('a',"await new Promise(r=>setTimeout(r,2400));require('fs').appendFileSync('../events','end '+Date.now()+'\\n');")
+                      if tag=='merge':write('conflict.txt','initial')
+                      if tag=='swap':
+                          pkg['dependencies']={'example':'^1'};(root/'node_modules/example').mkdir(parents=True);write('node_modules/.package-lock.json','{}');write('node_modules/example/index.js','module.exports=1;');node('a',"await new Promise(r=>setTimeout(r,900));let err;try{require('example')}catch(e){err=e};require('fs').appendFileSync('../events',(err?'absent':'ok')+'\\n');await new Promise(r=>setTimeout(r,1000));if(err)throw err;")
+                  elif tag=='linkout':
+                      (root.parent/'docs').mkdir();write('../docs/a.md','a');(root/'alias').symlink_to('../docs',target_is_directory=True);node('a')
+                  elif tag in ('smoke','peer'):
                       flag.touch(); node('a',"if(require('fs').existsSync('../flag'))throw Error('flipped');")
                   elif tag in ('ancestor','declared','workspaces'):
                       pkg['dependencies']={'example':'^2'};node('a',"require('example')")
@@ -308,7 +330,35 @@ jobs:
                       cfg['observe']={'runtimeInputs':True};node('a',"try{require('fs').readFileSync('new-'+Math.random()+'.txt')}catch{}")
                   else:node('a')
               write('package.json',json.dumps(pkg));write('squeal.config.json',json.dumps(cfg));write('.gitignore','node_modules\n');git('init','-qb','main');git('add','.');git('-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','demo')
+              if tag=='merge':
+                  git('config','user.name','Probe');git('config','user.email','probe@example.invalid');git('checkout','-qb','change');write('conflict.txt','theirs');git('commit','-qam','change');git('checkout','-q','main');write('conflict.txt','ours');git('commit','-qam','ours')
               start=call('start')
+              if tag in ('slot','merge','swap'):
+                  for _ in range(80):
+                      if events.exists():break
+                      time.sleep(.05)
+                  runs();log('intervene',round(time.time()*1000))
+                  if tag=='slot':p=spawn('hold','--','sleep','3');time.sleep(2.7);runs();join(p)
+                  if tag=='merge':
+                      try:git('merge','change')
+                      except sp.CalledProcessError:log('conflict')
+                      time.sleep(3);call('status','--full');runs();git('merge','--abort')
+                  if tag=='swap':
+                      (root/'node_modules').rename(root.parent/'gone');time.sleep(1.25);(root.parent/'gone').rename(root/'node_modules');log('restored',round(time.time()*1000))
+                  time.sleep(4);call('status','--full');runs();meta()
+              if tag in ('rank','slow','load'):
+                  time.sleep(2.3);runs();call('status','--full');meta()
+                  if tag=='slow':vit('fast',125)
+                  time.sleep(6);runs();call('status','--full');meta()
+                  if tag=='rank':write('src/panel.js',(root/'src/panel.js').read_text()+' // edit');time.sleep(6);runs();call('status','--full')
+              if tag in ('mixed','presence','direct'):
+                  if tag=='mixed':time.sleep(3);runs();call('status','--full');run('allv');runs()
+                  else:
+                      run('--all');runs()
+                      if tag=='direct':call('stop');call('start');time.sleep(2);write('child.cjs','module.exports=2;')
+                      else:write('data.txt','hello')
+                      time.sleep(3);runs();call('status','--full');meta()
+              if tag=='linkout':run('--all');status();write('alias/a.md','edited');time.sleep(2);status()
               if tag in ('smoke','peer'):
                   q=run('--all');s=status('--full');snap=json.loads(s.stdout);assert start.returncode==0 and q.returncode==1 and snap['available'] and len(snap['knownFailures'])==1 and events.exists();log('SMOKE_EXECUTED')
                   flag.unlink()
@@ -348,7 +398,7 @@ jobs:
                       vit('f0',25);time.sleep(2);status('f6.test.js','f0.test.js');meta();time.sleep(1);call('status','--full');meta()
                   runs()
           try:
-              for tag in ('smoke','ancestor','workspaces','declared','linked','setup','create','unmade','conflict','rewrite','scratch','randomv','add','batch','handover'):
+              for tag in ('smoke','slot','merge','swap','linkout','presence','mixed','direct','slow','load','rank'):
                   root=base/tag/'project';home=base/tag/'home';tmp=base/tag/'tmp';events=base/tag/'events';flag=base/tag/'flag'
                   for path in (root,home,tmp,home/'runtime'):path.mkdir(mode=0o700,parents=True)
                   env={'PATH':os.environ['PATH'],'HOME':str(home),'TMPDIR':str(tmp),'XDG_CONFIG_HOME':str(home/'.config'),'XDG_CACHE_HOME':str(home/'.cache'),'XDG_DATA_HOME':str(home/'.local/share'),'XDG_RUNTIME_DIR':str(home/'runtime'),'GIT_CONFIG_NOSYSTEM':'1','GIT_NO_REPLACE_OBJECTS':'1','LANG':'C.UTF-8','CLAUDE_PLUGIN_ROOT':str(entry.parents[2 if side=='stable' else 1]),'CLAUDE_PLUGIN_DATA':str(home/'plugin-data')}
