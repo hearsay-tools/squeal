@@ -97,3 +97,8 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
       - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
       - run: pnpm exec vitest run ${{ inputs.vitest }}
+      - name: The two that ran out of time on macOS, with the installer before this change
+        if: always() && runner.os == 'macOS'
+        run: |
+          git show d317669293:install.sh >install.sh
+          pnpm exec vitest run test/cli/install-sh.test.ts test/cli/install-sh-rust.test.ts -t 'cut at any line|killed at any step'
