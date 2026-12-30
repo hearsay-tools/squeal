@@ -196,3 +196,24 @@ fn notes_cannot_certify_an_install_after_a_kill() {
     j.retire().unwrap();
     writers.close().unwrap();
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_attended_edit_publishes_attribution_without_a_seeded_row() {
+    let (mut j, repo) = start();
+    let id = j.engine().worktree().to_owned();
+    repo.fault_db().execute(
+        "INSERT INTO consumers VALUES (?,'session','main',100,100,NULL)", [&id],
+    ).unwrap();
+    fs::write(repo.root.join("x.test.mjs"), format!("{PASS}// attributed")).unwrap();
+    assert!(!j.engine_mut().confirm_inputs(1000).unwrap());
+    commit(&mut j);
+    ready(&mut j);
+    let row: String = repo.read(|tx| tx.query_row(
+        "SELECT value FROM meta WHERE key='rekeyed.'||?", [&id], |r| r.get(0),
+    ));
+    let row = squeal_json::parse(&row).unwrap();
+    assert_eq!(row["app\0x.test.mjs"][1], 1);
+    assert!(row["app\01.test.mjs"].is_null());
+    j.retire().unwrap();
+}
