@@ -64,7 +64,7 @@ jobs:
       - name: Build exact products
         shell: bash
         run: |
-          for label in c; do
+          for label in c base; do
             (cd "$TMPDIR/$label/rust" && rustup toolchain install && cargo build --locked -p squeal-cli)
             cp "$CARGO_TARGET_DIR/debug/squeal" "$TMPDIR/$label-squeal"
           done
@@ -72,37 +72,10 @@ jobs:
         run: ln -s "$TMPDIR/c/node_modules" "$TMPDIR/b/node_modules"
       - name: Base runner dependency
         run: ln -s "$TMPDIR/c/node_modules" "$TMPDIR/base/node_modules"
-      - name: Compare accepted startup through recovery on beta255 and B
-        shell: bash
-        run: |
-          for label in base b; do
-            cp "$TMPDIR/c/rust/crates/squeal-cli/tests/startup/first_edit.rs" "$TMPDIR/$label/rust/crates/squeal-cli/tests/startup/first_edit.rs"
-            cp "$TMPDIR/c/rust/crates/squeal-cli/tests/startup/cold.rs" "$TMPDIR/$label/rust/crates/squeal-cli/tests/startup/cold.rs"
-            cat .github/probes/window_c.rs >> "$TMPDIR/$label/rust/crates/squeal-cli/tests/startup/cold.rs"
-          done
-          python3 - <<'PYTEST'
-          import os,pathlib
-          t=pathlib.Path(os.environ['TMPDIR'])
-          for label in ['base','b']:
-              tests=t/label/'rust/crates/squeal-cli/tests'
-              p=tests/'startup.rs';p.write_text(p.read_text().replace('#[cfg(target_os = "linux")]\n#[path = "startup/first_edit.rs"]','#[cfg(unix)]\n#[path = "startup/first_edit.rs"]'))
-              p=tests/'startup/first_edit.rs';s=p.read_text().replace('tempfile::tempdir_in("/tmp")','tempfile::tempdir_in(std::env::temp_dir())')
-              if label=='base': s=s.replace('service::serve_live_upgrading(opening,','service::serve_live_held(')
-              else: s=s.replace('service::serve_live_upgrading(opening,','service::serve_live_upgrading(')
-              p.write_text(s)
-              p=tests/'startup/cold.rs';s=p.read_text().replace('String::from_utf8_lossy(&out.stdout).contains("Preparing the old store once")','(out.stdout.is_empty() || String::from_utf8_lossy(&out.stdout).contains("Preparing the old store once"))')
-              if label=='base': s=s.replace('service::serve_live_upgrading(true,','service::serve_live_held(')
-              else: s=s.replace('service::serve_live_upgrading(true,','service::serve_live_upgrading(')
-              p.write_text(s)
-          PYTEST
-          set +e
-          for label in base b; do
-            (cd "$TMPDIR/$label/rust" && cargo test --locked -p squeal-cli --test startup first_edit::cold::review_c::damaged_ -- --test-threads=1 --nocapture) > "$TMPDIR/results/$label-recovery.txt" 2>&1
-            echo "$?" > "$TMPDIR/results/$label-recovery.exit"
-            cat "$TMPDIR/results/$label-recovery.txt"
-          done
+      - name: Shipping damaged-code recovery after real crash WAL
+        run: python3 .github/probes/recovery_wal_c1188.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: recoverycontrols1188-${{ matrix.os }}-${{ matrix.node }}
+          name: recoverywal1188-${{ matrix.os }}-${{ matrix.node }}
           path: ${{ runner.temp }}/r1188/results
