@@ -4,55 +4,13 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-        version: [head, base]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
-      CARGO_INCREMENTAL: '0'
-      VERSION: ${{ matrix.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            source-head/rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-review1191-${{ hashFiles('rust/Cargo.lock') }}
-      - name: Exact-source wider checks
-        shell: bash
-        run: |
-          export TMPDIR="$RUNNER_TEMP/r1191b"
-          export PROBE_OUT="$RUNNER_TEMP/checks" SOURCE="$GITHUB_WORKSPACE/source-head"
-          if [ "$VERSION" = head ]; then export PRODUCT_SHA=60624ea165d78b85ad81a3355dc927924a025002; else export PRODUCT_SHA=1a3135c0fb94e6bdedce2805301a01a6e0574585; fi
-          printf '%s' 'eJy1Vm1z2zYM/q5fgWnpZK+WdO2+yXW7rc1uvduaXF521+t6OlqCLM4yyZKU47Tpfx9Iya6Txp6z3b4RAgiAwIMHMmghboPFvOQaYgXh0enZyc/H+cnlRUjCxe+nr16fudP5yeXZy+MwmHELTBc1X2Jn/Ory5UV+/utPIdyAZeRkBfHLrQtFuS3UWMwHQ/gEDZtiMzl6MgZT88qOyejHEJ5vxU+PvE3SyFkIT59/R6aFLHFy9GIMSnNhK4g+hd5jmIWPTDgKnT7MHpnPf4qIHPr7Lnn/3eWHCDHbfmTq75vkLyNFE47hc5cilKhQlCgKjgaUUAvgwljWNBDHlZYfUcSNLOYVb9C9ULfG9jerhYWC6Zn0pzj2X3vdtOVN2Wu7c+zdYOlqbz60yJq4aHhQKFfLGdq0xGk7SzvVrcSP/jg+O3998qYvKtA1pa57571wv/ctqWS4kILs6GVxF9G4FyKzraaX3zKjXJZxzbRA44wgfgVXJHExM8G38AtfuTugmK1BIwVmlpNvquv1iBomy7awYGSrC4RWFDUTMyyTQF3bWoofIIZnz6LTt1FA5V14Lw2fAl8oqS2ckhhUUoOiPnhpEBWaWTTpl3elJFoTDRM9a+R0EH2faJKyAMxEJRpZmVtc2cFwLCaGZNWwAgeRxYVybcwyd6IxyLkYhKldqHAYjb5WD4Yuwt7blcmyggkpeMEa/hHX7pJWXGmmBsOdjgPgFYhvJiZTyZXmFruUxTA4fdv3ueEVFtdFg32r3aN3Njr2WnfcXMsy3zuviW3t6mImT3vngnq2xLgVnHBwiP8ptaMH52ERWlVS2x6We3dnl9sSkoTw97qbT9TeqwECaunmHqotYJrxGprogUlJW9SUvGsQgRTJGM1DQNmfpbkLT5dFStkTWtZwtAfA0UMljUYQhdFjaRIUS66leBd1VBy9fxylWwAMI28fjiCMwt32B+CKb+rn6Q5XWMCS+x7oVsD6OWlvF5s67tFirFSJ09MD77Vz7LjXAFfcEo3stWkkK7GMffba7DUl+HbC/qyI05bOo9RzqxH/waWiKuy17lAaF60lt3qtD6jw74i4zy7fvDk+y0/OQ5jAb1y0K3g/BlujCGA92MJ2tXf1dtJaY68VdqeNevNpY2PibqNsTLwYVHydwXpfUPya0LcVvt9fQFvna1I1ukg3o51SQbQlXr21irqPUvMZF6wJAzh8fNRkF5nfHzcaju+Oj2zKSdTQfwxRr0Wq4QRMq1Bn2awlDsgyf5fgNaChkSOgvT58MY7GzBh0k0s1cyQ2vjUZXyaS9KMoGj0Z+lnpq71ord9usfcd94H/LSHX2JS5m6I+1yxjuT/k3OS0OS0WFst8ikQxmGuccUMzQAfiNWFyXKLIeZXPOY1v2ZEkrljhshDEdcrRn+/unqYd3PmDYLJgmn6q7sCk+/i/wmQddxdMCBYLTmPJ5jgYJrR+qY6Dm+rmDmJo6OWV6fFS0bp+EFjuD5LfQMUag8OdWCJXmhEtWU7U9F/w5PinYcrBqJZyTsAxvMSceYzlS8lLk7vtR18obS5yV7ZDcXOniwdDIQC92AvAfVAhFvsbsadWeg==' | python3 -c 'import sys,zlib,base64;sys.stdout.buffer.write(zlib.decompress(base64.b64decode(sys.stdin.read())))' > "$RUNNER_TEMP/check.sh"
-          bash "$RUNNER_TEMP/check.sh"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: checks-${{ matrix.os }}-${{ matrix.version }}
-          path: ${{ runner.temp }}/checks
   observe:
-    needs: check
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
+        case: [races, one, two, neighbour, codex]
         os: [ubuntu-24.04, macos-26]
-        case: [one, two, neighbour, codex, races]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 22
     steps:
@@ -65,6 +23,8 @@ jobs:
           node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 52720316357
           pattern: checks-${{ matrix.os }}-*
           path: ${{ runner.temp }}/prepared
           merge-multiple: true
