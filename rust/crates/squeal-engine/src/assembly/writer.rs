@@ -147,12 +147,7 @@ impl WorktreeEngine {
             })
     }
 
-    fn trace_1219(
-        &self,
-        batch: &PendingPass,
-        index: &Index,
-        impact: &crate::keying::index::Impact,
-    ) {
+    fn trace_1219(&self, batch: &PendingPass, index: &Index, impact: &Impact) {
         let stage = batch.pass.revision();
         let no = |name: &str, bad: bool| {
             if bad {
