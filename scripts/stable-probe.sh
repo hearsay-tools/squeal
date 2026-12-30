@@ -92,6 +92,11 @@ for row in subprocess.check_output(['ps','-axww','-o','pid=,command='],text=True
 assert len(found)==int(sys.argv[2]),found
 pid,cmd,locks=found[0]
 assert any(l.endswith('daemon-lifetime.lock') for l in locks)==(sys.argv[1]!='0.1.812'),found
+if sys.platform=='darwin':
+    paths=subprocess.check_output(['lsof','-nP','-a','-p',pid,'-d','txt','-Fn'],text=True).splitlines()
+    suffix='/versions/'+sys.argv[1]+'/bin/squeal' if sys.argv[1]!='0.1.812' else '/node'
+    assert any(p.endswith(suffix) for p in paths),paths[:5]
+    print('EXE',next(p for p in paths if p.endswith(suffix)))
 if os.path.exists('/proc/'+pid+'/exe'):
     exe=os.readlink('/proc/'+pid+'/exe'); print('EXE',exe)
     assert ('/versions/'+sys.argv[1]+'/bin/squeal' in exe if sys.argv[1]!='0.1.812' else exe.endswith('/node'))
@@ -104,7 +109,17 @@ conn=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True)
 print(conn.execute('select id from runs where ended_at is not null order by started_at limit 1').fetchone()[0])
 PYDB
 }
-users='claude codex' 
+users='claude codex'
+if [[ $ROUTE = beta.* ]]; then
+  beta=0.2.0-$ROUTE
+  pin "$src/stable" 0.1.812
+  sh "$src/stable/install.sh"
+  check_version 0.1.812
+  SQUEAL_RELEASE_SOURCE="$src/old/$beta" sh "$src/old/$beta/install.sh" --native --version "$beta" --yes --claude --codex
+  check_version "$beta"
+  squeal start; squeal status --wait 15000 a.test.mjs
+  owner "$beta"; first=$(history)
+fi
 if [[ $ROUTE = update || $ROUTE = refresh || $ROUTE = reinstall || $ROUTE = busy ]]; then
   pin "$src/stable" 0.1.812
   sh "$src/stable/install.sh"
@@ -142,6 +157,7 @@ export SQUEAL_INSTALL_SH=file://$w/latest/install.sh SQUEAL_RELEASE_SOURCE=http:
 case $ROUTE in
   fresh|reinstall|busy) curl -fsSL "$SQUEAL_INSTALL_SH" | sh;;
   update) squeal update;;
+  beta.*) squeal update --yes;;
   refresh) claude plugin marketplace update hearsay; claude plugin update squeal@hearsay; codex plugin marketplace upgrade hearsay;;
   plugin|offline) claude plugin marketplace add "$SQUEAL_MARKETPLACE"; claude plugin install squeal@hearsay; users=claude;;
 esac
@@ -188,10 +204,10 @@ for phase in fail pass; do
 done
 for h in $users; do
   echo "COUNTS $h: $(grep -o 'PASS -> FAIL' "$w/$h-fail"|wc -l) FAIL $(grep -o 'FAIL -> PASS' "$w/$h-pass"|wc -l) PASS"
-  test "$(grep -o 'PASS -> FAIL' "$w/$h-fail"|wc -l)" = 1
-  test "$(grep -o 'FAIL -> PASS' "$w/$h-pass"|wc -l)" = 1
-  test "$(grep -c 'FAIL  '  "$w/$h-fail")" = 1
-  test "$(grep -c 'PASS  ' "$w/$h-pass")" = 1
+  test "$(grep -o 'PASS -> FAIL' "$w/$h-fail"|wc -l)" -eq 1
+  test "$(grep -o 'FAIL -> PASS' "$w/$h-pass"|wc -l)" -eq 1
+  test "$(grep -c 'FAIL  '  "$w/$h-fail")" -eq 1
+  test "$(grep -c 'PASS  ' "$w/$h-pass")" -eq 1
 done
 
 if [[ $ROUTE = update || $ROUTE = refresh ]]; then
@@ -221,4 +237,18 @@ if [[ $ROUTE = update || $ROUTE = refresh ]]; then
   check_version 0.2.0
   hook claude SessionStart again
   sleep 2; owner 0.2.0
+fi
+
+if [[ $ROUTE = beta.* ]]; then
+  export SQUEAL_RELEASE_SOURCE="$w/gone" HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
+  squeal update --rollback |tee "$w/back"
+  grep -F "Activated $beta" "$w/back"
+  check_version "$beta"; squeal start; owner "$beta"
+  test "$first" = "$(history)"
+  unset HTTPS_PROXY https_proxy
+  export SQUEAL_RELEASE_SOURCE=http://127.0.0.1:8766
+  squeal update --yes; check_version 0.2.0
+  squeal start; owner 0.2.0
+  if squeal update --version "$beta" --yes --source "$src/old/$beta"; then echo 'failed negative control: accepted lower beta'; exit 1; fi
+  check_version 0.2.0; owner 0.2.0
 fi
