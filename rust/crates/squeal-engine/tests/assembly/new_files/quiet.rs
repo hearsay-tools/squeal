@@ -142,6 +142,8 @@ fn an_edit_during_a_long_listing_brings_it_out_too() {
             fs::write(o.t.0.join("hold"), "z.test.mjs").unwrap();
             // A name that ends every walk, so that the reading is long.
             o.t.write_deep(&format!("again/{at}.json"), "{}");
+            // Else the next change finds it as new as the one after it.
+            std::thread::sleep(Duration::from_millis(100));
             o.e.reconcile();
             until_in(30, || {
                 pump(&mut o.e, 0);
