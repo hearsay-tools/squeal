@@ -19,30 +19,47 @@ enum End {
     Nothing,
     Folder,
     Anything,
+    /// Anything, and it names a `:` after what this could read.
+    Scheme,
 }
 
 /// The names that the aliases of a project's settings take. None: any name.
-pub(super) struct Aliases(Option<Vec<Alias>>);
+pub(super) struct Aliases {
+    all: Option<Vec<Alias>>,
+    /// One of them can take a name that is none of a package: `.gen/a`, `#a`,
+    /// `/a`, `app:a`. Where that led nowhere, a walk has nothing of it.
+    pub untold: bool,
+}
 
 impl Aliases {
     /// Of `WalkSettings::settings`, as `src/runners/vitest/shared-walk.ts` makes it.
     pub fn of(settings: &str) -> Self {
         let all = squeal_json::parse(settings).ok();
-        Self(all.and_then(|all| aliases(&all)))
+        let all = all.and_then(|all| aliases(&all));
+        let untold = |Alias(start, end): &Alias| {
+            start.is_empty()
+                || start.starts_with(['.', '/', '\\', '#'])
+                || start.contains(':')
+                || matches!(end, End::Scheme)
+        };
+        Self {
+            untold: all.as_ref().is_none_or(|all| all.iter().any(untold)),
+            all,
+        }
     }
 
     /// Whether an import of this package can have gone through an alias. The
     /// package is whole parts of the import, from its first on.
     pub fn take(&self, package: &str) -> bool {
         let below = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
-        self.0.as_ref().is_none_or(|all| {
+        self.all.as_ref().is_none_or(|all| {
             all.iter().any(|Alias(start, end)| {
                 start == package
                     || below(start, package)
                     || match end {
                         End::Nothing => false,
                         End::Folder => below(package, start),
-                        End::Anything => package.starts_with(&**start),
+                        End::Anything | End::Scheme => package.starts_with(&**start),
                     }
             })
         })
@@ -98,7 +115,12 @@ fn start_of(expression: &str) -> Option<Alias> {
             c => start.push(c),
         }
     }
-    (!start.is_empty()).then_some(Alias(start, End::Anything))
+    let end = if text.replace("(?:", "(").contains(':') {
+        End::Scheme
+    } else {
+        End::Anything
+    };
+    (!start.is_empty()).then_some(Alias(start, end))
 }
 
 /// Has a `|` outside of all groups. Whatever is not clear counts as one.
@@ -152,6 +174,24 @@ mod tests {
             assert!(Aliases::of(any).take("react"), "{any}");
         }
         assert!(!Aliases::of(r#"[{"alias":[]}]"#).take("react"));
+    }
+
+    #[test]
+    fn an_alias_can_take_what_is_no_package() {
+        let one = |find: &str| {
+            let find = squeal_json::Value::from(find);
+            Aliases::of(&format!(r#"[{{"alias":[[{find},"src"]]}}]"#)).untold
+        };
+        let untold =
+            r"# #app /src .gen app:x node:fs /^#(.*)$/ /^\/src\// /^\.\/a/ /^app:/ /^app[:/]/ /a/";
+        for find in untold.split(' ').chain([""]) {
+            assert!(one(find), "{find}");
+        }
+        for find in r"@ ~/ @s/p path /^@\/(.*)$/ /^~\/(?:a|b)/".split(' ') {
+            assert!(!one(find), "{find}");
+        }
+        assert!(Aliases::of("{}").untold);
+        assert!(!Aliases::of(r#"[{"alias":[]}]"#).untold);
     }
 
     #[test]
