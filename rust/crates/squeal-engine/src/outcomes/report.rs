@@ -303,35 +303,41 @@ impl<'a> Report<'a> {
             .chain(reported("rewritten"))
             .chain(rest.outside.iter().cloned())
             .collect();
+        let head = row.and_then(|row| s.other_head(row));
         let unread: BTreeSet<_> = reported("paths")
             .filter(|p| {
                 let id = ledger.paths().lookup(p.as_bytes());
-                !row.is_some_and(|row| s.names_git(p, row))
+                !row.is_some_and(|row| s.names_git(p, row) || p == ".git" && head.is_some())
                     && id.is_none_or(|id| !s.inputs.contains(&id))
             })
             .collect();
-        let (cause, reason, paths) =
-            if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
-                let left = s.left.values();
-                let left = left.map(|own| own.top.to_string_lossy().into_owned());
-                (
-                    RestCause::LeftFiles,
-                    "left files behind that they had made",
-                    left.collect(),
-                )
-            } else if changed.is_empty() && !unread.is_empty() {
-                (
-                    RestCause::NewReads,
-                    "read paths no earlier run had read",
-                    unread,
-                )
-            } else {
-                (
-                    RestCause::ChangedInputs,
-                    "",
-                    changed.into_iter().chain(listed).collect(),
-                )
-            };
+        let (cause, reason, paths) = if let (true, true, Some(what), Some(row)) =
+            (changed.is_empty(), unread.is_empty(), head, row)
+        {
+            let looks = row["gitLook"]["looks"].as_array().into_iter().flatten();
+            let looks = looks.filter_map(|look| look.as_str().map(str::to_owned));
+            (RestCause::NewReads, what, looks.collect())
+        } else if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
+            let left = s.left.values();
+            let left = left.map(|own| own.top.to_string_lossy().into_owned());
+            (
+                RestCause::LeftFiles,
+                "left files behind that they had made",
+                left.collect(),
+            )
+        } else if changed.is_empty() && !unread.is_empty() {
+            (
+                RestCause::NewReads,
+                "read paths no earlier run had read",
+                unread,
+            )
+        } else {
+            (
+                RestCause::ChangedInputs,
+                "",
+                changed.into_iter().chain(listed).collect(),
+            )
+        };
         let reason = match (rest.runs, reason) {
             (runs, _) if rest.names => format!(
                 "files or folders came or went in the worktree's root, which this test lists, during {runs} runs in a row"
@@ -592,6 +598,11 @@ impl Evidence<'_> {
                 .listings
                 .covers_tree(&now.listings, ledger, start, dir)
         };
+        let looked = selected.saw_head(v);
+        if v.get("gitLook").is_some() && !looked {
+            return Some(false);
+        }
+        let git = |dir: &str| looked && dir == ".git";
         Some(
             v["paths"]
                 .as_array()?
@@ -599,10 +610,10 @@ impl Evidence<'_> {
                 .all(|p| named(p) || p.as_str().is_some_and(|p| selected.names_git(p, v)))
                 && optional(v, "modules")?.iter().all(named)
                 && optional(v, "direct")?.iter().all(named)
-                && v["directories"]
-                    .as_array()?
-                    .iter()
-                    .all(|read| read.as_str().is_some_and(|dir| own(dir) || held(dir)))
+                && v["directories"].as_array()?.iter().all(|read| {
+                    read.as_str()
+                        .is_some_and(|dir| own(dir) || git(dir) || held(dir))
+                })
                 && optional(v, "recursive")?
                     .iter()
                     .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))

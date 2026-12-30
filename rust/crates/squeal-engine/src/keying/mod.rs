@@ -19,8 +19,8 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub(crate) use index::Lazy;
 pub use index::{ClosureList, FileKey, Impact, Index, Pack, Packed, ProjectKey};
+pub(crate) use index::{Head, Lazy, NO_HEAD};
 pub use modules::Imports;
 pub(crate) use names::walks;
 pub use observed::GlobListings;
@@ -30,6 +30,11 @@ use squeal_json::Object;
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Closure, Environment};
 use std::{collections::BTreeSet, io, sync::Arc};
+
+/// What the worktree's `HEAD` says, as a key has it (032-1021).
+pub fn head_text(root: &std::path::Path) -> Arc<str> {
+    Head::read(root).text
+}
 
 /// One complete local observation. No stored or tentative walks.
 pub struct Observation<'a> {
@@ -214,7 +219,7 @@ impl Keying {
                     unobserved = true;
                     answered |= plan.answered.contains(input);
                 }
-            } else if name != ".git" {
+            } else if !reads::of_git(name) {
                 extras.insert(ledger.intern(name.as_bytes())?);
             }
         }

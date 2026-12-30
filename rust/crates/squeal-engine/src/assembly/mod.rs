@@ -299,6 +299,8 @@ pub struct WorktreeEngine {
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
     pass: Option<PendingPass>,
+    /// The last such pass that was accepted since the keys were published.
+    switched: Option<crate::keying::Head>,
     publishing: Option<Inventory>,
     token: u64,
     withdrawals: u64,
@@ -476,6 +478,7 @@ impl WorktreeEngine {
             flights: vec![],
             parked_beside: None,
             pass: None,
+            switched: None,
             publishing: None,
             token: 0,
             withdrawals: 0,

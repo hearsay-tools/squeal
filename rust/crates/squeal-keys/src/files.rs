@@ -104,6 +104,15 @@ pub fn git_entry_hash(entry: Option<GitEntry>) -> Option<String> {
     Some(sha1_hex(&[format!(".git {kind}").as_bytes()]))
 }
 
+/// The path that stands for what `HEAD` says, wherever the worktree has it.
+pub const GIT_HEAD_PATH: &str = ".git/HEAD";
+
+/// Its hash. `pointer` is the text of a `.git` that is a file, which names the
+/// worktree: a run that looked into `.git` may rest on it too (032-1021).
+pub fn git_head_hash(pointer: &str, head: &str) -> String {
+    sha1_hex(&[format!(".git HEAD {head}\0{pointer}").as_bytes()])
+}
+
 /// A worktree's id: the first 16 hex characters of sha256 over its real path.
 pub fn worktree_id(real_path: &str) -> String {
     first_16_of_sha256(real_path)

@@ -63,7 +63,8 @@ fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
 #[path = "remote/routing.rs"]
 mod routing;
 
-/// A `frames.sed` beside the repository edits what the real guest host sends.
+/// A `frames.sed` beside the repository edits what the real guest host sends. A
+/// `guest-head` there is what the `HEAD` of a repository on the guest says.
 pub(super) fn loopback(t: &Scratch, runner: &str, planning: &str) -> WorktreeEngine {
     loopback_with(t, runner, planning, Seed::default())
 }
@@ -102,7 +103,15 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
-case "$cmd" in *" runner-host "*) echo start >> "$HOME/../starts";; esac
+case "$cmd" in *" runner-host "*)
+  echo start >> "$HOME/../starts"
+  if [ -f "$HOME/../guest-head" ]; then
+    tree=$(printf '%s' "$cmd" | tr -d "'" | sed -n 's/.* runner-host \([^ ]*\) .*/\1/p')
+    echo "$tree" > "$HOME/../guest-tree"
+    mkdir -p "$tree/.git"
+    cp "$HOME/../guest-head" "$tree/.git/HEAD"
+  fi;;
+esac
 [ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
 sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,

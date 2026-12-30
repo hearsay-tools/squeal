@@ -37,8 +37,7 @@ pub(crate) struct Launch {
     pub(super) read: Vec<Folder>,
     /// Names an overlapping run says it wrote.
     shared: BTreeSet<PathBuf>,
-    /// The worktree's `.git`, if it is a file that had settled.
-    pub(crate) git: Option<Stamp>,
+    pub(crate) git: Option<Git>,
     /// See `Launch::watched`.
     pub(super) never: HashSet<String>,
     /// Flat listings from the selected revision still held through every pass.
@@ -305,7 +304,7 @@ impl Listing {
             names: self.names.clone()?,
             read: vec![],
             shared: BTreeSet::new(),
-            git: None,
+            git: Some(Git::There),
             never: HashSet::new(),
             views: if epoch == ledger.epoch() {
                 self.guest_views(ledger).unwrap_or_default()
@@ -351,7 +350,7 @@ impl Listing {
             return Ok(None);
         };
         let root = Root::open(&self.repo.root)?;
-        let git = Stamp::settled_pointer(&root);
+        let git = Git::settled(&self.repo.root);
         let mut walk = Walk {
             opaque: &names.opaque,
             left: total,

@@ -2,7 +2,7 @@
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
     FileKey, Index, ProjectKey, directory,
-    index::ClosurePath,
+    index::{ClosurePath, Head},
     invalid,
     names::{Each, Name, Names},
     plan::{File, Plan, Project},
@@ -17,7 +17,9 @@ use squeal_json::{array, to_string};
 use squeal_keys::{
     check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
     environment::{KEY_FORMAT_VERSION, environment_record},
-    files::{ABSENT_LISTING, GitEntry, git_entry_hash},
+    files::{
+        ABSENT_LISTING, GIT_ENTRY_PATH, GIT_HEAD_PATH, GitEntry, git_entry_hash, git_head_hash,
+    },
     js::sort_utf16,
     packages::{EntryKind, InstallSource, ReadLinked, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
@@ -48,6 +50,7 @@ struct Inputs<'a> {
     /// `.git` is a directory. Read once, so that each key and `Index::stands`
     /// speak of the same moment.
     git: Option<bool>,
+    head: Head,
     sums: &'a Sums,
     /// Files on disk that git does not describe.
     beyond: HashSet<PathId>,
@@ -57,6 +60,11 @@ struct Fact {
     segment: Option<Arc<str>>,
     entry: ClosurePath,
     unlisted: bool,
+}
+/// The worktree's own `.git`, or what its `HEAD` says: neither is a file that
+/// the ledger holds.
+pub(super) fn of_git(name: &str) -> bool {
+    matches!(name, GIT_ENTRY_PATH | GIT_HEAD_PATH)
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
@@ -84,8 +92,10 @@ impl Inputs<'_> {
     fn walk_path(&self, p: &str) -> io::Result<ClosurePath> {
         if p.ends_with('/') {
             Ok(ClosurePath::Listing(directory(self.ledger, p)?))
-        } else if p == ".git" {
+        } else if p == GIT_ENTRY_PATH {
             Ok(ClosurePath::Git)
+        } else if p == GIT_HEAD_PATH {
+            Ok(ClosurePath::Head)
         } else {
             self.id(p).map(ClosurePath::File)
         }
@@ -98,7 +108,10 @@ impl Inputs<'_> {
                 .map(|h| Some(h.into()))
                 .ok_or_else(|| invalid(format!("unknown listing {p}")));
         }
-        if p == ".git" {
+        if p == GIT_HEAD_PATH {
+            return Ok(Some(git_head_hash(&self.head.pointer, &self.head.text)));
+        }
+        if p == GIT_ENTRY_PATH {
             let directory = self
                 .git
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, ".git is missing"))?;
@@ -247,7 +260,7 @@ impl Inputs<'_> {
                 ClosurePath::File(id) => {
                     inputs.insert(id);
                 }
-                ClosurePath::Git => loose.push_str(&segment),
+                ClosurePath::Git | ClosurePath::Head => loose.push_str(&segment),
                 ClosurePath::Top => top = Some((segments.len(), fact.segment.clone())),
             }
             segments.push(segment);
@@ -339,6 +352,7 @@ impl Inputs<'_> {
         });
         Ok(FileKey {
             git: closure.contains(&ClosurePath::Git),
+            head: (closure.contains(&ClosurePath::Head)).then(|| self.head.text.clone()),
             closure: closure.into(),
             key,
             inputs: inputs.into_iter().collect(),

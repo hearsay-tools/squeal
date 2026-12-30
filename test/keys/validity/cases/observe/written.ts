@@ -164,6 +164,24 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
   },
   {
     kind: "observe",
+    name: "a look into a .git that has no HEAD",
+    why: "032-1021: the recorder also tells what HEAD said when a test looked into .git, here that there is none; the paths, listings and directories written are kept as before",
+    input: {
+      files: {
+        ".git/config": "",
+        "src/value.txt": "3\n",
+        "test/look.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/look.test.js",
+      script: [
+        'const fs = require("node:fs");',
+        'fs.readFileSync("src/value.txt");',
+        'fs.readFileSync(".git/config");',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
     name: "a directory and a file with a name from crypto.randomUUID",
     why: "032-784: the recorder also tells which paths hold a value that this process got from randomUUID; the paths, listings and directories written are kept as before, also of a name that only looks random",
     input: {

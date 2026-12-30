@@ -1,12 +1,13 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
-    keying::FileKey,
+    keying::{FileKey, NO_HEAD},
     listing::{Own, Stamp, Unmoved},
     revision::Content,
 };
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
 };
 
 type ListingRead = (Option<PathId>, String);
@@ -114,6 +115,12 @@ pub(super) struct Runtime {
     pub created: Vec<PathId>,
 }
 
+/// What `HEAD` said where the run took place, each time that it looked.
+fn heads(row: &Value) -> impl Iterator<Item = &str> {
+    let heads = row["gitLook"]["heads"].as_array();
+    heads.into_iter().flatten().filter_map(Value::as_str)
+}
+
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
@@ -137,6 +144,8 @@ pub struct Selection {
     pub(super) never: HashSet<PathId>,
     /// The key names the worktree's `.git`.
     git: bool,
+    /// What `HEAD` says, if the key has that too.
+    head: Option<Arc<str>>,
 }
 
 impl Selection {
@@ -180,12 +189,43 @@ impl Selection {
     }
 
     /// `path` is the worktree's `.git`, and the run that reports `row` asked for
-    /// no more than the key says of it: that it is there, and its kind. No path
-    /// id stands for it. A row that does not say so may have read its text. That
-    /// is well if it is a file that nobody wrote while the run lasted.
+    /// no more than the key says of it: that it is there, and its kind, or also
+    /// what is in it (`saw_head`). No path id stands for it.
     pub(super) fn names_git(&self, path: &str, row: &Value) -> bool {
         let kind = row["gitKind"].as_bool() == Some(true);
-        self.git && path == ".git" && (kind || self.unmoved.git.is_some())
+        self.git && path == ".git" && (kind || self.saw_head(row))
+    }
+
+    /// The run looked into `.git`, and the `HEAD` that stood there was all the
+    /// time the one of the key (032-1021).
+    pub(super) fn saw_head(&self, row: &Value) -> bool {
+        let mut heads = heads(row).peekable();
+        self.unmoved.git.is_some()
+            && self.head.is_some()
+            && heads.peek().is_some()
+            && heads.all(|head| Some(head) == self.head.as_deref())
+    }
+
+    /// Why that is not so, though the key has it.
+    pub(super) fn other_head(&self, row: &Value) -> Option<&'static str> {
+        let own = self.head.as_deref()?;
+        if row.get("gitLook").is_none() || self.saw_head(row) {
+            return None;
+        }
+        let heads: Vec<_> = heads(row).collect();
+        let branch = |head: &str| head.starts_with("ref:");
+        Some(match heads[..] {
+            [there] if there != own && self.remote.is_some() => {
+                if there == NO_HEAD {
+                    "looked into .git, and the test machine has no repository there"
+                } else if branch(there) || branch(own) {
+                    "looked into .git, and the test machine has another branch checked out"
+                } else {
+                    "looked into .git, and the test machine has another commit checked out"
+                }
+            }
+            _ => "looked into .git while HEAD moved",
+        })
     }
 
     /// What `now` holds beyond this selection, if the two keys can differ only
@@ -247,12 +287,14 @@ impl Selection {
             unmoved: Unmoved::default(),
             never: HashSet::new(),
             git: false,
+            head: None,
         }
     }
 
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
+        self.head.clone_from(&key.head);
         self.facts = facts(environment, key);
         self.runtime.excluded.clone_from(&key.excluded);
         self.runtime.created.clone_from(&key.created);

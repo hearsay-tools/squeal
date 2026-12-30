@@ -38,7 +38,8 @@
 // for it (each also in `f`), what puts the test file in `direct` (spec 016 D4,
 // row 016-22). Its file reads are no import, so they stay `f` alone. `g` holds the
 // worktree's `.git` when more than its presence or kind was asked for: its key says
-// no more (032-787). A name below `.git` counts, and so does a link to it. `n` holds
+// no more (032-787). A name below `.git` counts, and so does a link to it. `k` names the
+// first such looks, `h` holds what `HEAD` said then (032-1021). `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
 // this process got from `randomUUID` (032-784). `a` holds a name that was not there when
 // Node looked for it, and is in `f` only if another read asked for it too. Not only at
@@ -70,9 +71,11 @@ const VARIABLE = "SQUEAL_OBSERVE";
 // from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
 const SHARED = "squeal.observe.settings";
 const SELF = __filename;
+/** The looks into `.git` that a test file's lines name. */
+const LOOKS = 3;
 /** Squeal's own runtimes, beside this file's folder. */
 const OWN = path.dirname(__dirname) + path.sep;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o", "v", "x"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "k", "h", "n", "a", "o", "v", "x"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -130,7 +133,7 @@ if (settings !== null && !workerThreads.isInternalThread && !globalThis.__squeal
 }
 
 function install(settings) {
-  const { appendFileSync, statSync } = fs;
+  const { appendFileSync, readFileSync, statSync } = fs;
   const realpath = fs.realpathSync.native;
   const realSetImmediate = setImmediate;
   const root = settings.root.endsWith(path.sep) ? settings.root : settings.root + path.sep;
@@ -179,10 +182,12 @@ function install(settings) {
       !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix));
   const scoped = (p) => {
     const abs = toPath(p);
-    if (abs?.startsWith(gitDir)) usesGit();
+    if (abs?.startsWith(gitDir)) usesGit(abs);
     return abs !== null && kept(abs) ? abs : null;
   };
 
+  /** The call that a wrapper is about to record. */
+  const calls = { name: "import" };
   const branched = new Set();
   const flush = () => {
     scheduled = false;
@@ -214,6 +219,8 @@ function install(settings) {
         d: new Set(),
         m: new Set(),
         g: new Set(),
+        k: new Set(),
+        h: new Set(),
         n: new Set(),
         a: new Set(),
         o: new Set(),
@@ -233,7 +240,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [], v: [], x: [] };
+      sets = Object.fromEntries(KINDS.map((each) => [each, []]));
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -244,10 +251,34 @@ function install(settings) {
     return true;
   };
 
-  /** The current file used more of `.git` than its kind. */
-  const usesGit = () => {
+  /** What the worktree's `HEAD` says now, `none` where there is none to read. */
+  const headNow = () => {
+    let dir = gitEntry;
+    try {
+      dir = path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(gitEntry, "utf8"))[1]);
+    } catch {
+      // a folder
+    }
+    try {
+      return readFileSync(path.join(dir, "HEAD"), "utf8").trim();
+    } catch {
+      return "none";
+    }
+  };
+  /**
+   * The current file used more of `.git` than its kind: `abs`, which is it or below it. The
+   * first few say what the call was, for the text that tells why no result was saved.
+   */
+  const usesGit = (abs) => {
     const file = current();
-    if (typeof file === "string") add(file, "g", gitEntry);
+    if (typeof file !== "string") return;
+    add(file, "g", gitEntry);
+    const looks = [...seen.get(file).k];
+    const name = ` ${path.relative(top, abs).split(path.sep).join("/")}`;
+    // Node calls `openSync` in its own `readFileSync`: name a path once.
+    if (looks.length >= LOOKS || looks.some((look) => look.endsWith(name))) return;
+    add(file, "k", calls.name + name);
+    add(file, "h", headNow());
   };
 
   const randomPart = watchRandom(current);
@@ -266,7 +297,7 @@ function install(settings) {
       if (typeof file !== "string") return;
       const abs = scoped(p);
       if (abs === null) return;
-      if (abs === gitEntry && !asked) usesGit();
+      if (abs === gitEntry && !asked) usesGit(abs);
       const added = [];
       for (const kind of kinds) if (add(file, kind, abs)) added.push(kind);
       if (added.length === 0) return;
@@ -278,7 +309,7 @@ function install(settings) {
         target = path.join(top, target.slice(realRoot.length));
       }
       // Asked through a link too: a later read through it adds nothing new and would go unseen.
-      if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit();
+      if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit(target);
       if (target !== abs && kept(target)) {
         for (const kind of added) add(file, kind, target);
       }
@@ -378,8 +409,10 @@ function install(settings) {
   };
 
   /** A module load or the entry point: in a process the test file started, `d` too. */
-  const load = (p, real = false) =>
+  const load = (p, real = false) => {
+    calls.name = "import";
     recordKinds(settings.started ? ["f", "m", "d"] : ["f", "m"], p, real);
+  };
 
   /** A module from outside the worktree, by its real path (032-880). Its packages have a key. */
   const outside = (abs) => {
@@ -389,7 +422,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof });
+  wrapFs({ scoped, record, proof, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
@@ -399,7 +432,15 @@ function install(settings) {
     }
     return file;
   };
-  wrapChildren({ current: starting, record, scoped, self: SELF, variable: VARIABLE, settings });
+  wrapChildren({
+    current: starting,
+    record,
+    scoped,
+    calls,
+    self: SELF,
+    variable: VARIABLE,
+    settings,
+  });
 
   module_.syncBuiltinESMExports();
 

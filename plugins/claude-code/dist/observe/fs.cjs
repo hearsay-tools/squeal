@@ -72,9 +72,11 @@ const replace = (target, name, make) => {
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
  * folder with a name that the system made up (also `w`). `proof`, when
  * present, records a candidate call and may return a success observer.
+ * `calls`, when present, gets the name of the function being recorded.
  */
 function wrapFs(api) {
   const { lstatSync } = fs;
+  const { calls = {} } = api;
   const promises = fs.promises;
   /** Descriptors and FileHandles opened on a recordable path. */
   const fds = new Map();
@@ -101,6 +103,7 @@ function wrapFs(api) {
       name,
       (original) =>
         function (...args) {
+          calls.name = name;
           const done = record(kind, args[index], proof);
           const result = original.apply(this, args);
           if (done) {
@@ -120,6 +123,7 @@ function wrapFs(api) {
       name,
       (original) =>
         function (...args) {
+          calls.name = name;
           record("l", args[0]);
           const options = args[1];
           if (options !== null && typeof options === "object" && options.recursive === true) {
@@ -190,6 +194,7 @@ function wrapFs(api) {
       (original) =>
         function (p, ...rest) {
           let abs = null;
+          calls.name = name;
           try {
             abs = api.scoped(p);
             if (abs !== null) opening(abs, rest[0]);

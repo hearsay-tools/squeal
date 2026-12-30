@@ -592,6 +592,13 @@ export interface ObservedInputs {
    */
   readonly gitKind?: boolean;
   /**
+   * Row 032-1021: the run asked for more of `.git` than `gitKind` says. `looks` names the first
+   * such calls, a function and a path (`readFileSync .git/HEAD`). `heads` holds what the
+   * worktree's `HEAD` said where the run took place, at those calls and after the run: one text
+   * when it did not move, `none` where there is no repository. Absent: no such call was seen.
+   */
+  readonly gitLook?: { readonly looks: readonly string[]; readonly heads: readonly string[] };
+  /**
    * Row 032-880: the modules the run loaded from outside the worktree, by
    * their real paths, installed packages left out. No key holds them. The Rust
    * core saves no result of a file that has one behind a link of the project.
