@@ -296,3 +296,66 @@ fn a_chain_longer_than_the_store_keeps_or_with_a_gap_proves_nothing() {
         Ok(())
     });
 }
+
+/// 032-1232: a start on its way looks once. The end that a hook tells counts
+/// from then on, registered or not. What only a sweep took does not.
+#[test]
+fn an_end_since_a_look_counts_and_a_sweep_does_not() {
+    use consumers::{Cleanup, end_session};
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    owner.write(|tx, key| {
+        let wt = key.identity().worktree_id.as_str();
+        // From the first state of the store, then from a later one.
+        for _ in 0..2 {
+            let (look, prior) = (key.look(tx)?, key.absence(tx)?.unwrap());
+            let peer = Key::new(wt, "a", "main")?;
+            opens(tx, wt, "a", false)?;
+            assert_eq!(end_session(tx, &peer, None, 1)?.unwrap().len(), 1);
+            assert!(end_session(tx, &peer, None, 1)?.unwrap().is_empty());
+            assert!(peer.ended_since(tx, &look)?);
+            assert!(!key.ended_since(tx, &look)? && prior.current(tx, key)?);
+
+            opens(tx, wt, "session", false)?;
+            let old = 1 << 52;
+            let pin = key.resolve(tx)?.unwrap();
+            assert!(pin.expire(tx, old, &Cleanup::default())?);
+            assert!(!key.ended_since(tx, &look)?);
+
+            // Nothing is registered now, and the daemon refuses the prior.
+            let prior = key.absence(tx)?.unwrap();
+            assert!(end_session(tx, key, None, 1)?.unwrap().is_empty());
+            assert!(key.ended_since(tx, &look)? && !prior.current(tx, key)?);
+            // Resumed after that end, from its own look.
+            let look = key.look(tx)?;
+            opens(tx, wt, "session", false)?;
+            assert!(!key.ended_since(tx, &look)?);
+            assert_eq!(end_session(tx, key, None, 1)?.unwrap().len(), 1);
+            assert!(key.ended_since(tx, &look)?);
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn an_end_counts_in_each_worktree_of_the_session_and_beside_a_damaged_mark() {
+    use consumers::end_session;
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    owner.write(|tx, key| {
+        let peer = Key::new("0123456789abcdef", "session", "main")?;
+        let look = peer.look(tx)?;
+        opens(tx, &peer.identity().worktree_id, "session", false)?;
+        assert_eq!(end_session(tx, key, None, 1)?.unwrap().len(), 1);
+        assert!(peer.ended_since(tx, &look)?);
+
+        opens(tx, &key.identity().worktree_id, "session", false)?;
+        tx.execute(
+            "UPDATE meta SET value='{' WHERE key='dev.consumer-replacement:'||?",
+            [&key.identity().worktree_id],
+        )?;
+        assert_eq!(end_session(tx, key, None, 1)?.unwrap().len(), 1);
+        assert_eq!(fence(tx, key)?, "{");
+        Ok(())
+    });
+}
