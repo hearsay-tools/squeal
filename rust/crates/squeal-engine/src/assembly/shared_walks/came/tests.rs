@@ -69,10 +69,14 @@ fn environment(targets: &[&str], folders: &[&str]) -> Environment {
     squeal_wire::runner::environment_entry(&text, &Default::default()).unwrap()
 }
 
-/// A file made from here on is newer: the clock of a file system has steps.
+/// A file made after this is newer, and one made before it is older: the clock of
+/// a file system has steps, and is behind.
 fn later() -> i128 {
-    std::thread::sleep(Duration::from_millis(20));
-    now()
+    let step = || std::thread::sleep(Duration::from_millis(20));
+    step();
+    let now = now();
+    step();
+    now
 }
 
 /// Whether these new files end the walk of before `since`. None: any walk.
@@ -252,7 +256,8 @@ fn a_walk_that_does_not_say_what_led_it_is_never_kept() {
 /// Git ignores them, so nobody says that they came or went.
 #[test]
 fn what_nobody_announced_ends_the_walk_too() {
-    let cases: &[(&str, fn(&Repo), Option<bool>)] = &[
+    type Case = (&'static str, fn(&Repo), Option<bool>);
+    let cases: &[Case] = &[
         ("nothing", |_| (), Some(false)),
         (
             "a folder with the name of a module",
