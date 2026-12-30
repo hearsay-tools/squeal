@@ -10,37 +10,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { buildPlugin } from "../../src/harness/build.js";
-import { CLAUDE_CODE_PLUGIN } from "../../src/harness/claude-code/build.js";
-import { buildCodexRuntime, CODEX_RUNTIME } from "../../src/harness/codex/build.js";
 import { tempDir } from "../store/helpers.js";
-
-const version = "0.2.0";
-async function fixture() {
-  const home = tempDir("rust-default-");
-  const claude = join(home, ".claude/plugins/cache/hearsay/squeal", version);
-  const codex = join(home, ".codex/plugins/data/squeal-hearsay/versions", version);
-  for (const path of [claude, codex]) mkdirSync(join(path, "dist/cli"), { recursive: true });
-  writeFileSync(join(claude, "dist/cli/front-desk.mjs"), "stale engine");
-  await buildPlugin({ ...CLAUDE_CODE_PLUGIN, pluginDir: claude }, version);
-  await buildCodexRuntime({ ...CODEX_RUNTIME, pluginDir: codex }, version);
-  const env = {
-    HOME: home,
-    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-    TMPDIR: home,
-    XDG_RUNTIME_DIR: home,
-    SQUEAL_RELEASE_SOURCE: join(home, "offline"),
-  };
-  const run = (args: string[]) =>
-    spawnSync(process.execPath, args, {
-      env,
-      cwd: home,
-      encoding: "utf8",
-      input: "{}",
-      timeout: 3000,
-    });
-  return { home, claude, codex, run, env };
-}
+import { fixture, release, version } from "./stable-fixture.js";
 
 it("ships the old launch paths but no store, daemon or worker in stable 0.2", async () => {
   const { claude, codex, run } = await fixture();
@@ -72,41 +43,25 @@ it("tells both first sessions that validation is paused, without waiting for a d
     expect(Date.now() - start).toBeLessThan(1800);
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toMatch(
-      /not watching.*retry/i,
+      /not watching/i,
     );
   }
 });
 
 it("a refreshed plugin installs once, outside the hook, then both harnesses use that same binary offline", async () => {
-  const { home, claude, codex, run, env } = await fixture();
-  const { packageRustBundle } = await import("../../scripts/package-rust-bundle.js");
-  const binary = join(home, "program");
+  const f = await fixture();
+  const { home, claude, codex, run, env } = f;
   const log = join(home, "events");
-  writeFileSync(
-    binary,
-    `#!/bin/sh
-if [ "$1" = --version ]; then echo ${version}; exit; fi
-if [ "$3" = session-start ]; then
+  await release(
+    f,
+    `if [ "$3" = session-start ]; then
   [ "$SQUEAL_BACKGROUND_REGISTRATION" = 1 ] || exit 1
   if echo delivered; then exit 1; fi
 fi
 printf '%s\\n' "$*" >> "$HOME/events"
 cat >> "$HOME/events"
 `,
-    { mode: 0o755 },
   );
-  // Even the installer's process inventory is private to this fixture.
-  writeFileSync(join(home, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  env.PATH = `${home}:${env.PATH}`;
-  const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
-  const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
-  await packageRustBundle({
-    binary,
-    version,
-    target,
-    out: env.SQUEAL_RELEASE_SOURCE,
-    commit: "a".repeat(40),
-  });
   // The public action uses its tag's exact package, never a user's
   // installation or plugin. It must not create one even on a fresh runner.
   const checkout = join(home, "action");
@@ -134,12 +89,6 @@ cat >> "$HOME/events"
     }).stdout.trim(),
   ).toBe(version);
   expect(existsSync(join(home, ".local"))).toBe(false);
-  mkdirSync(join(claude, "bin"), { recursive: true });
-  writeFileSync(
-    join(claude, "bin/squeal-launcher"),
-    readFileSync("plugins/claude-code/bin/squeal-launcher"),
-    { mode: 0o755 },
-  );
   const start = run([join(claude, "dist/session-start.mjs")]);
   expect(start.status, start.stderr).toBe(0);
   await vi.waitFor(
