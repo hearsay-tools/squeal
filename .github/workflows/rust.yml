@@ -196,7 +196,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [notes, priority, python, setup]
+      max-parallel: 4
+        case: [groups, skip, graph, plugin, settle, absent, churn, listing]
     if: github.ref == 'refs/heads/probe/s5-6524.180'
     runs-on: ubuntu-24.04
     timeout-minutes: 12

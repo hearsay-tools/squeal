@@ -33,42 +33,61 @@ with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as work:
    if mode in ('smoke','notes'):
     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
     write('a.test.cjs',"require('node:test')('one',()=>{require('node:assert/strict').equal(1,"+('2' if mode=='smoke' else '1')+")});\n")
-   if mode=='notes':
-    cfg['requires']={'commands':{'*':['git','s5-no-tool']}}
-    write('node_modules/.package-lock.json','{"lockfileVersion":3,"packages":{"":{"name":"probe"}}}')
-    write('node_modules/sideloaded/package.json','{"name":"sideloaded","version":"1.0.0"}')
-    write('node_modules/sideloaded/index.js','exports.side=1;')
-   if mode in ('priority','setup'):
-    (root/'node_modules').symlink_to(Path('stable/node_modules').resolve())
-    write('package.json',json.dumps({'name':'probe','private':True,'devDependencies':{'vitest':json.loads(Path('stable/node_modules/vitest/package.json').read_text())['version']}}))
-   if mode=='setup':
-    write('vitest.config.mjs',"export default {test:{globalSetup:['./setup.mjs']}}")
-    write('setup.mjs',"export default function(){throw new Error('setup-A-failed')}")
-    write('a.test.mjs',"import {it} from 'vitest';it('one',()=>{})")
-   if mode=='priority':
-    env['VITEST_MAX_WORKERS']='many'
-    cfg['runner']={'nice':11};cfg['checks']=[{'name':'low-group','runner':'vitest','at':'edit','tests':['low.test.mjs'],'limits':{'priority':'low'}}]
-    def record(name):
-     write(name+'.test.mjs',"""import {it} from 'vitest'; import {writeFileSync} from 'node:fs'; import {execFileSync} from 'node:child_process'; import {getPriority} from 'node:os';
-it('records',()=>writeFileSync(%s, JSON.stringify({ppid:process.ppid,io:execFileSync('ionice',['-p',String(process.pid)],{encoding:'utf8'}).trim(),nice:getPriority(),cap:process.env.SQUEAL_VITEST_MAX_WORKERS??null,user:process.env.VITEST_MAX_WORKERS??null})));""" % json.dumps(str(base/(name+'.json'))))
-    for name in ['fast','low']: record(name)
-   if mode=='python':
-    cfg['pytest']=[{'name':'small','include':['test_*.py'],'python':'.venv'}]
-    write('test_a.py','def test_one(): assert True\n')
-   config();run('git','add','.');run('git','-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','fixture')
-   for iteration in range(2 if mode in ['notes','python','priority'] else 1):
-    if iteration and mode=='python':
+   import threading
+   cfg['pytest']=[{'name':'small','include':['**/test_*.py'],'python':'.venv'}] if mode!='smoke' else []
+   if mode!='smoke':
+    write('tests/test_a.py','def test_one(): assert True\n')
+    if mode!='listing':
      run('python3','-m','venv','.venv');run('.venv/bin/python','-m','pip','install','pytest==8.4.2')
-    try:
-     start=call('start'); result=call('run','--all','--wait','12000')
-     if mode=='smoke':
-      snap=json.loads(call('status','--full','--json').stdout)
-      assert start.returncode==0 and result.returncode==1 and snap['available'] and len(snap['knownFailures'])==1
-      print('SMOKE_EXECUTED',side)
-     else: call('status','--notes')
-     if mode=='priority' and not iteration:
-      cfg['runner']['nice']=15;config();record('third');time.sleep(2);call('run','--all','--wait','12000')
-     if mode=='priority':
-      for f in base.glob('*.json'): print(side,iteration,f.name,f.read_text());f.unlink()
-     if mode=='setup': call('status','--full','--json')
-    finally: call('stop')
+     site=next((root/'.venv/lib').glob('python*/site-packages'))
+    if mode=='groups':
+     cfg['nodeTest']=[{'name':'unit','include':['*.test.cjs']}]
+     cfg['checks']=[{'name':'low-'+runner,'runner':runner,'at':'edit','tests':[path],'limits':{'priority':'low'}} for runner,path in [('nodeTest','low.test.cjs'),('pytest','tests/test_a.py')]]
+     write('tests/test_a.py',"import os,subprocess,pathlib\ndef test_io(): pathlib.Path(%r).write_bytes(subprocess.check_output(['ionice','-p',str(os.getpid())]))\n"%str(base/'pytest.io'))
+     for name in ['fast','low']:
+      write(name+'.test.cjs',"require('node:test')('io',()=>{require('fs').writeFileSync(%s,require('child_process').execFileSync('ionice',['-p',String(process.pid)]))})"%json.dumps(str(base/(name+'.io'))))
+    if mode=='skip':
+     write('tests/test_a.py',"import pytest\npytest.skip('no server',allow_module_level=True)\ndef test_one(): assert False\nclass TestGroup:\n def test_two(self): assert False\n@pytest.mark.parametrize('x',[1,2])\ndef test_p(x): assert x>0\n")
+     write('tests/build/test_b.py','def test_build(): assert False\n')
+    if mode=='listing':
+     write('pytest.ini','[pytest]\nnorecursedirs =\n');write('.venv/test_env.py','def test_env(): assert False\n');write('tests/build/test_b.py','def test_build(): assert True\n')
+    if mode=='plugin':
+     write('tests/conftest.py',"def make(): return ['plug']\npytest_plugins=make()\n");write('plug.py','import pytest\n@pytest.fixture\ndef number(): return 42\n');write('tests/test_a.py','def test_one(number): assert number==42\n')
+    if mode=='graph':
+     write('pytest.ini','[pytest]\npythonpath = . src\n');write('tests/test_a.py',"from typing import Any, TYPE_CHECKING\nif TYPE_CHECKING:\n import types_only\nimport app\ndef test_one(): assert app.n==1\n")
+     write('app.py','n=1\n');extras=['types_only.py','src/app.py','tests/typing/Any.py']
+     for name in extras: write(name,'n=2\n')
+    if mode in ('settle','absent'): (site/'pytest').rename(base/'aside')
+    if mode=='churn':
+     def churn():
+      for i in range(106):
+       (site/'review.pth').write_text('# %d\n'%i);time.sleep(.2)
+   def stores():
+    p=run('python3','-c',"import sqlite3; c=sqlite3.connect('file:.git/squeal/store.sqlite?mode=ro',uri=True); print(c.execute('select test_path,kind,full_name,outcome from results join checks on check_id=id').fetchall())",check=False)
+    print(mode,side,'RESULTS',p.stdout,p.stderr)
+   config();run('git','add','.');run('git','-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','fixture')
+   thread=None
+   try:
+    if mode=='settle': thread=threading.Timer(1.7,lambda:(base/'aside').rename(site/'pytest'))
+    if mode=='churn': thread=threading.Thread(target=churn)
+    if thread: thread.start()
+    begin=time.monotonic();start=call('start');result=call('run','--all','--wait','27000')
+    print(mode,side,'elapsed',round(time.monotonic()-begin,3))
+    if mode=='smoke':
+     snap=json.loads(call('status','--full','--json').stdout)
+     assert start.returncode==0 and result.returncode==1 and snap['available'] and len(snap['knownFailures'])==1
+     print('SMOKE_EXECUTED',side)
+    else:
+     call('status','--notes');stores()
+     if mode=='groups':
+      for f in base.glob('*.io'): print(side,f.name,f.read_text())
+     if mode=='graph':
+      for name in extras:
+       print(side,'EDIT',name);write(name,'n=3\n');time.sleep(1.2);call('run','--all','--wait','6000');stores()
+     if mode=='listing':
+      write('pytest.ini','[pytest]\nnorecursedirs = build\n');time.sleep(1.5);call('status','--notes')
+     if mode=='settle':
+      time.sleep(2);call('status','--notes')
+   finally:
+    if thread: thread.join()
+    call('stop')
