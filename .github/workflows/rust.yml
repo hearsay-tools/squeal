@@ -45,7 +45,7 @@ jobs:
           cd rust
           cargo test --locked -p squeal-daemon --features daemon-allocator --lib registration::drive::first_edit -- --include-ignored --nocapture > "$RUNNER_TEMP/late/green-live.log" 2>&1
           first=$?
-          cargo test --locked -p squeal-daemon --features daemon-allocator --lib context::news -- --nocapture > "$RUNNER_TEMP/late/green-context.log" 2>&1
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news -- --nocapture > "$RUNNER_TEMP/late/green-context.log" 2>&1
           second=$?
           cargo test --locked -p squeal-daemon --features daemon-allocator --lib hook_read::quiet -- --nocapture > "$RUNNER_TEMP/late/green-quiet.log" 2>&1
           third=$?
@@ -84,6 +84,11 @@ jobs:
           export TMPDIR="$RUNNER_TEMP/late"
           python3 -u docs/specifications/032-rust-core/research/probes/late-1176/paired.py "$PWD/stable/plugins/claude-code/dist/cli/squeal.mjs" "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/paired.log" 2>&1
           cat "$RUNNER_TEMP/late/paired.log"
+      - name: Bounded edit publication and silent-hook CPU
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late"
+          python3 -u docs/specifications/032-rust-core/research/probes/late-1176/cost.py "$RUNNER_TEMP/beta/bin/squeal" "$PWD/rust/target/release/squeal" "$RUNNER_TEMP/late" > "$RUNNER_TEMP/late/cost.log" 2>&1
+          cat "$RUNNER_TEMP/late/cost.log"
       - name: Per-call work contract
         run: pnpm exec vitest run test/harness/work-per-call.test.ts
       - uses: actions/cache/save@v4

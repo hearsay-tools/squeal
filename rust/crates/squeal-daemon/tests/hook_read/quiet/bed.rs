@@ -351,3 +351,62 @@ impl Bed {
         }
     }
 }
+
+/// The ordinary read proved a native edit's deadline and close sequence. A
+/// silent hook must not reopen the file map, but expiry, a result or a restart
+/// must send it back to the full proof. The malformed map detects that read.
+#[test]
+fn native_progress_skips_the_file_map_only_until_its_proof_changes() {
+    let mut bed = Bed::new();
+    bed.answers = true;
+    bed.revise("watch", &["src.js"]);
+    bed.list(&mut Random::seeded(3), &FILES);
+    let pin = bed.agents[0].consumer.clone();
+    let revision = bed.revision;
+    bed.r.write(move |tx| {
+        let patches = [
+            pin.patch(
+                tx,
+                consumers::Change::Edits {
+                    since: 1,
+                    said: true,
+                },
+            )?,
+            pin.patch(
+                tx,
+                consumers::Change::EditProgress(object! {
+                    "engine"=>"native", "revision"=>revision, "closed"=>7, "next"=>2000
+                }),
+            )?,
+        ];
+        assert!(consumers::apply(tx, &patches)?);
+        Ok(())
+    });
+    bed.meta("rekeyed.", Some("must not be read".into()));
+    let quiet = |at, engine: &str, closed| {
+        let external = bed.r.inputs(at, true);
+        bed.r.read(|tx| {
+            external.quiet(
+                tx,
+                &bed.agents[0].consumer,
+                false,
+                true,
+                Some((engine, closed)),
+            )
+        })
+    };
+    assert!(quiet(1999, "native", 7).unwrap().is_ok());
+    assert!(quiet(2000, "native", 7).unwrap().is_ok());
+    assert!(quiet(2001, "native", 7).is_err());
+    assert!(quiet(1999, "restarted", 7).is_err());
+    assert!(quiet(1999, "native", 8).is_err());
+    let pin = bed.agents[0].consumer.clone();
+    bed.r.write(move |tx| {
+        let patch = pin.patch(tx, consumers::Change::Late(revision))?;
+        assert!(consumers::apply(tx, &[patch])?);
+        Ok(())
+    });
+    assert!(quiet(9000, "native", 7).unwrap().is_ok());
+    assert!(quiet(9000, "native", 8).is_err());
+    bed.r.writers.close().unwrap();
+}
