@@ -5,44 +5,33 @@ permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
-  GH_TOKEN: "${{ github.token }}"
-  TARGET: x86_64-unknown-linux-musl
 jobs:
-  probe:
-    name: ${{ matrix.part }}
-    strategy: {fail-fast: false, max-parallel: 5, matrix: {part: [late-a, late-b, late-c]}}
+  remote:
+    name: ${{ matrix.arm.label }}
+    strategy: {fail-fast: false, matrix: {arm: [{label: base, sha: 43af037644}, {label: new, sha: 2be1db656dc997b29c8543ef67f98aaedfe2da6d}, {label: plant, sha: 2be1db656dc997b29c8543ef67f98aaedfe2da6d}]}}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
+      - run: git checkout -q -f ${{ matrix.arm.sha }}
+      - if: matrix.arm.label == 'plant'
+        run: |
+          python3 - <<'P'
+          from pathlib import Path
+          p = Path('rust/crates/squeal-daemon/src/inventory/mod.rs'); t = p.read_text(); a = 'self.partial || entry.key.is_none() || entry.pending.is_some()'
+          assert t.count(a) == 1; p.write_text(t.replace(a, 'self.partial || entry.pending.is_some()'))
+          P
+          git diff
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version, cache: pnpm}
-      - run: pnpm install --frozen-lockfile >/dev/null
-      - run: |
-          P="$RUNNER_TEMP/packages"; mkdir -p "$P"
-          get() { mkdir -p "$P/$3"; gh run download $1 -n package-$2 -D in-$3; tar xzf in-$3/squeal-linux-x64.tar.gz -C "$P/$3"; }
-          get 52831603874 base base; get 52831603874 head old
-          for v in new oracle oldoracle plant; do get 52840184290 $v $v; done
-          if [ ${{ matrix.part }} = ways ]; then bench/beta-check/load/package.sh squeal--v0.2.0-beta.259 "$P/b259"; bench/beta-check/load/package.sh squeal--v0.1.812 "$P/stable"; fi
-          for l in "$P"/*/bundle.json; do python3 -c 'import json,sys;print("PACKAGE",sys.argv[1],json.load(open(sys.argv[1]))["commit"])' "$l"; done
-      - name: Probe
+        with: {node-version: '22.19.0', cache: pnpm}
+      - run: pnpm install --frozen-lockfile >/dev/null && echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - working-directory: rust
         run: |
-          set +e
-          P="$RUNNER_TEMP/packages" W="$RUNNER_TEMP/w"; mkdir "$W"; cp -r probe1233 "$RUNNER_TEMP/p"; export VITEST=$PWD/node_modules/vitest; cd "$RUNNER_TEMP/p"
-          part=${{ matrix.part }} mode=${part#gap-}; export P W mode
-          stuck() { timeout 300 python3 -uB stuck.py "$P/$1" "$W/s-$1-$2" $2 plain > "$W/stuck-$1-$2.log" 2>&1 || echo "exit $?" >> "$W/stuck-$1-$2.log"; }
-          gap() { timeout 400 python3 -uB gap.py "$W/g-$1" $1 $mode base="$P/base" new="$P/new" oracle="$P/oracle" old="$P/old" > "$W/gap-$1.log" 2>&1 || echo "exit $?" >> "$W/gap-$1.log"; }
-          lock() { timeout 1200 python3 -uB lock.py "$W/l-$1-$2" $1 base="$P/base" $2="$P/$2" > "$W/lock-$2-$1.log" 2>&1 || echo "exit $?" >> "$W/lock-$2-$1.log"; }
-          model() { timeout 1500 python3 -uB model.py "$W/$1-$2" $1 $2 $2="$P/$2" stable="$P/stable" b259="$P/b259" > "$W/ways-$1-$2.log" 2>&1 || echo "exit $?" >> "$W/ways-$1-$2.log"; }
-          export -f stuck gap lock model
-          mode=lookup-then-run-missing
-          case $part in
-            late-a) printf 'late-%s\n' restart restart-at-once twice while-stopped edit-stopped | xargs -P 2 -I{} bash -c "gap {}" ;;
-            late-b) printf 'late-%s\n' wait peer-withdrawn peer-stopped peer-runner-killed retry | xargs -P 2 -I{} bash -c "gap {}" ;;
-            late-c) printf 'late-%s\n' there-and-back run kill no-restart | xargs -P 2 -I{} bash -c "gap {}" ;;
-          esac
-          for f in "$W"/*.log; do echo "######## $(basename "$f")"; cat "$f"; done
-          echo "######## ORACLE"; [ ! -f /tmp/oracle1233.log ] || { cut -d' ' -f1-3 /tmp/oracle1233.log | sort | uniq -c; grep MISS /tmp/oracle1233.log | head -20; }
-          echo "######## SUMMARY"; grep -hE "^(SUM|FINAL|RESULT|exit)" "$W"/*.log; true
+          export SQUEAL_NODE=$(command -v node) TMPDIR=$RUNNER_TEMP
+          git log --oneline -1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness -- whose_runtime_file_is_not_here ends_a_queue --include-ignored --test-threads=1 --nocapture 2>&1 | grep -vE '^ +(Compiling|Downloaded)|running 0 tests|0 passed; 0 failed' | tee "$RUNNER_TEMP/out"
+          echo "RAN $(grep -c '^test .*whose_runtime_file' "$RUNNER_TEMP/out") FAILED $(grep -cE 'FAILED|panicked' "$RUNNER_TEMP/out")"
