@@ -318,13 +318,11 @@ impl Store {
                 } else if own {
                     p == path
                 } else {
-                    reads.get(path).is_some_and(|hits| hits.contains(&i))
+                    reads.names(path, i)
                         || declared.as_ref().is_some_and(|tests| tests(p))
                         || live.get(path).is_some_and(|reply| {
                             list(&reply["tests"]).iter().any(|v| *v == p.as_str())
-                                && !reads.get(path).is_some_and(|hits| {
-                                    hits.iter().any(|&j| rows[j].test_file.path == *p)
-                                })
+                                && !reads.another_reads(path, i, &rows)
                         })
                 };
                 if !hit {

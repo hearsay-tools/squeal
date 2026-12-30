@@ -28,7 +28,10 @@ A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes su
 checkpoint before and after the status read, the revision and the store's state
 marker guard against a verdict across publications. `selection` uses exact
 project/path pairs, and `walks` reads the frozen closures and compressed walks
-when the daemon cannot name a source's readers unambiguously. A stopped store
+when the daemon cannot name a source's readers unambiguously. The daemon names
+paths. A file of several projects is left out for one of them only if that one's
+own list is there and lacks the source: another worktree with other content can
+have written it (032-1221). A stopped store
 can show old results, not give a passing verdict. JSON selection aliases are
 kept: `named` for a snapshot, `wait` for a wait.
 
