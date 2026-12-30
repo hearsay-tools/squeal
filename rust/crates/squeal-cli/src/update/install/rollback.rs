@@ -12,7 +12,7 @@ const TS: &str = "0.1.812";
 pub(in crate::update) struct Rollback {
     current: Node,
     pub version: String,
-    hash: Option<String>,
+    proof: String,
 }
 
 fn text(value: &str) -> Node {
@@ -37,14 +37,16 @@ impl Paths {
             return Ok(None);
         }
         let record = Node::read(&self.native.join(TARGET))?;
-        let (version, hash) = match &record {
+        let (version, proof) = match &record {
             Missing => {
                 let Some((v, h)) = self.beta_backup()? else {
                     return Ok(None);
                 };
-                (v, Some(h))
+                (v, h)
             }
-            File(bytes, _) if bytes == TS.as_bytes() => (TS.to_owned(), None),
+            File(bytes, _) if bytes == b"none" => {
+                return Err("no retained previous Squeal installation".into());
+            }
             File(bytes, _) => {
                 let (version, hash) = std::str::from_utf8(bytes)?
                     .split_once(' ')
@@ -53,14 +55,14 @@ impl Paths {
                     return Err("invalid rollback version".into());
                 }
                 release::forward(&Path::new("versions").join(version), from)?;
-                (version.to_owned(), Some(hash.to_owned()))
+                (version.to_owned(), hash.to_owned())
             }
             Link(_) => return Err("invalid rollback record".into()),
         };
         Ok(Some(Rollback {
             current,
             version,
-            hash,
+            proof,
         }))
     }
 
@@ -128,6 +130,9 @@ impl Paths {
                 return Err("rollback target changed during update".into());
             }
             put(PIN, text(&target.version))?;
+            if target.version == TS {
+                return Ok(());
+            }
             return put(TARGET, Missing);
         }
         put(PIN, Missing)?;
@@ -152,15 +157,19 @@ impl Rollback {
         paths: &Paths,
         source: &release::Source,
     ) -> Result<Option<Bundle>> {
-        match &self.hash {
-            Some(hash) => Bundle::retained(
-                &paths.native.join("versions").join(&self.version),
-                &self.version,
-                hash,
-                source,
-            )
-            .map(Some),
-            None => Ok(None),
+        if self.version == TS {
+            self.launcher(paths)?;
+            return Ok(None);
         }
+        Bundle::retained(
+            &paths.native.join("versions").join(&self.version),
+            &self.version,
+            &self.proof,
+            source,
+        )
+        .map(Some)
+    }
+    pub(super) fn launcher(&self, paths: &Paths) -> Result<Node> {
+        paths.retained_launcher(&self.proof, &self.current)
     }
 }
