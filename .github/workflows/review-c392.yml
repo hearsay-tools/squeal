@@ -1,0 +1,47 @@
+name: Review first copy 1216
+on:
+  push:
+    branches: ['probe/1216-c392-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PIN: fa6f335c15873aafa3e5683a5bfebaab9e1d2fe2
+      BEFORE: d586f9388de660b85e16a24ea261fe8653981b37
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Pin reviewed source
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/fixture"
+          echo "TMPDIR=$RUNNER_TEMP/fixture" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fixture/target" >> "$GITHUB_ENV"
+          echo "CASE=${GITHUB_REF_NAME##*-}" >> "$GITHUB_ENV"
+          cp -r review-driver "$RUNNER_TEMP/fixture/driver"
+          git checkout --detach "$PIN"
+          test "$(git rev-parse HEAD)" = "$PIN"
+          test "$(git rev-parse HEAD^)" = "$BEFORE"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD
+          cd rust && rustup toolchain install && rustc --version
+      - name: Exercise copy
+        if: env.CASE != 'crates'
+        working-directory: rust
+        run: bash "$TMPDIR/driver/run.sh"
+      - name: Crate checks
+        if: env.CASE == 'crates'
+        working-directory: rust
+        run: |
+          cargo fmt --check -p squeal-remote -p squeal-ps
+          cargo clippy --locked -p squeal-remote -p squeal-ps --all-targets -- -D warnings
+          cargo test --locked -p squeal-remote
+          cargo test --locked -p squeal-ps

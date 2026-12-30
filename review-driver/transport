@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+cmd=${!#}
+if [[ $cmd == *'git bundle unbundle'* ]]; then
+  echo send >> "$OUT/count"
+  n=$(wc -l < "$OUT/count")
+  if [[ ${CUT:-} == yes && $n == 2 ]]; then
+    touch "$OUT/killed"
+    kill -KILL $$
+  fi
+  if [[ ${RACE:-} == yes && $n == 1 ]]; then
+    touch "$OUT/ready"
+    for i in {1..300}; do [[ -f $D/release ]] && break; sleep .1; done
+    test -f "$D/release"
+  fi
+  cat > "$OUT/wire$n"
+  sed -n '1,/^\.$/p; /^\.$/q' "$OUT/wire$n" > "$OUT/refs$n"
+  if [[ ${PART:-} == yes && $n == 1 ]]; then
+    truncate -s -33 "$OUT/wire$n"
+  fi
+  exec sh -c "$cmd" < "$OUT/wire$n"
+fi
+exec sh -c "$cmd"
