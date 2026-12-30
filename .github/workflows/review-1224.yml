@@ -1,0 +1,174 @@
+name: Review 1224
+on:
+  push:
+    branches: ['probe/review-1224-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b21928cbe680a9d6f5a47a2c2bfdd9f8aee7e397
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: |
+          git rev-parse HEAD
+          git -C stable rev-parse HEAD
+          mv stable "$RUNNER_TEMP/stable"
+          (cd "$RUNNER_TEMP/stable" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
+          git status --short
+      - name: live clones and cutover
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -u - <<'PY'
+          import gzip, hashlib, io, json, os, pty, re, select, shutil, signal, sqlite3, subprocess, tarfile, tempfile, time
+          from pathlib import Path
+          base=Path.cwd()
+          bin=base/'rust/target/debug/squeal'
+          plugin=Path(os.environ['TMPDIR'])/'stable/plugins/claude-code/dist/cli/squeal.mjs'
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          def release(ver):
+              info=dict(schemaVersion=1,version=ver,platform=platform,target=target,commit='a'*40)
+              bodies={p:p.encode() for p in (base/'rust/crates/squeal-cli/src/update/inventory.txt').read_text().split() if p!='bundle.json'}
+              exe=bodies['bin/squeal']=f'#!/bin/sh\necho {ver}\n'.encode()
+              mode=lambda p:0o755 if p=='bin/squeal' else 0o644
+              manifest=dict(**info,files=[dict(path=p,sha256=sha(b),size=len(b),mode=mode(p)) for p,b in bodies.items()]); bodies['bundle.json']=(json.dumps(manifest,indent=2)+'\n').encode()
+              buf=io.BytesIO()
+              for p,b in sorted(bodies.items()):
+                  x=tarfile.TarInfo(p); x.mode=mode(p); x.size=len(b); buf.write(x.tobuf(format=tarfile.USTAR_FORMAT)); buf.write(b); buf.write(bytes(-len(b)%512))
+              ar=gzip.compress(buf.getvalue()+bytes(1024)); asset=f'squeal-{platform}.tar.gz'
+              desc=dict(**info,tag='squeal--v'+ver,asset=asset,size=len(ar),sha256=sha(ar),binarySize=len(exe),binarySha256=sha(exe))
+              (home/'assets'/asset).write_bytes(ar); (home/'assets/squeal-linux-x64.sha256.json').write_text(json.dumps(desc))
+          def run(*args,wd=None,check=True):
+              o=subprocess.run(args,cwd=wd or home,env=env,capture_output=True,text=True,timeout=85)
+              if check: assert not o.returncode, (args,o.stdout,o.stderr)
+              return o
+          def repo(root):
+              root.mkdir(); (root/'a.test.mjs').write_text("import test from 'node:test'; test('review',()=>{});")
+              (root/'squeal.config.json').write_text('{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false}}')
+              run('git','init','-q',wd=root); run('git','add','.',wd=root); run('git','-c','user.name=Tester','-c','user.email=test@example.org','commit','-qm',root.name,wd=root)
+          def alive():
+              try: return (Path('/proc')/str(pid)/'stat').read_text().split(') ')[1][0]!='Z'
+              except FileNotFoundError: return False
+          def wait_end():
+              end=time.monotonic()+18
+              while alive():
+                  assert time.monotonic()<end, 'still alive'
+                  time.sleep(.05)
+          def erase(d):
+              assert d.parent==home and d.name in ['clone','work']
+              shutil.rmtree(d)
+          def observed():
+              paths=[]
+              for fd in (Path('/proc')/str(pid)/'fd').iterdir():
+                  try: p=os.readlink(fd)
+                  except FileNotFoundError: continue
+                  if p.endswith(('daemon-lifetime.lock','store.sqlite','daemon-lifetime.lock (deleted)','store.sqlite (deleted)')): paths.append(p.replace(str(home),'$HOME'))
+              return sorted(set(paths))
+          def interact(args,act):
+              m,s=pty.openpty()
+              with subprocess.Popen(args,stdin=s,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,cwd=home) as proc:
+                  err=b''
+                  while b'[y/N]' not in err:
+                      assert select.select([proc.stderr],[],[],10)[0],err
+                      got=os.read(proc.stderr.fileno(),4096); assert got,err; err+=got
+                  act(); os.write(m,b'y\n'); out,tail=proc.communicate(timeout=80); os.close(s); os.close(m)
+                  return subprocess.CompletedProcess(args,proc.returncode,out.decode(),(err+tail).decode())
+          def exercise(action,case):
+              global home,env,pid,plugin
+              print('CASE',action,case)
+              home=Path(tempfile.mkdtemp(dir=os.environ['TMPDIR'])); root=home/'clone'; other=home/'replacement'; moved=home/'moved'; linked=home/'work'
+              env=dict(PATH=os.environ['PATH'],HOME=str(home),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RUNNER_HOST=str(plugin))
+              for k,d in dict(XDG_DATA_HOME='data',XDG_CONFIG_HOME='.config',XDG_STATE_HOME='state',XDG_CACHE_HOME='cache',XDG_RUNTIME_DIR='run',TMPDIR='tmp',CODEX_HOME='codex',CLAUDE_CONFIG_DIR='claude',SQUEAL_BIN_DIR='bin',SQUEAL_NATIVE_HOME='native',SQUEAL_RELEASE_SOURCE='assets').items():
+                  env[k]=str(home/d); (home/d).mkdir(mode=0o700)
+              stable=Path(os.environ['TMPDIR'])/'stable'
+              folder=home/'claude/plugins/cache/hearsay/squeal/0.1.812'
+              shutil.copytree(stable/'plugins/claude-code',folder,symlinks=True)
+              plugin=folder/'dist/cli/squeal.mjs'; env['SQUEAL_RUNNER_HOST']=str(plugin)
+              release('0.2.0-beta.104'); repo(root); (root/'node_modules').mkdir()
+              print('stable:',run('node',plugin,'--version',wd=root).stdout)
+              run('node',plugin,'start',wd=root)
+              def processes():
+                  found={}
+                  for p in Path('/proc').iterdir():
+                      if not p.name.isdigit(): continue
+                      try: words=(p/'cmdline').read_bytes().split(bytes(1))
+                      except OSError: continue
+                      if bytes(plugin) not in words: continue
+                      for role in ['daemon','store-process']:
+                          if role.encode() in words: found[role]=int(p.name)
+                  return found
+              db=root/'.git/squeal'; locks=db/'locks'
+              def fds(p):
+                  a=set()
+                  for f in (Path('/proc')/str(p)/'fd').iterdir():
+                      try: name=os.readlink(f)
+                      except OSError: continue
+                      if '/squeal/' in name and '.sqlite' in name and '-wal' not in name and '-shm' not in name: a.add(name.replace(str(home),'$HOME'))
+                  return sorted(a)
+              end=time.monotonic()+8
+              while True:
+                  ps=processes()
+                  if 'daemon' in ps and any('/locks/' in f for f in fds(ps['daemon'])) and 'store-process' in ps and any('/locks/store-code.sqlite' in f for f in fds(ps['store-process'])): break
+                  if time.monotonic()>=end: break
+                  time.sleep(.1)
+              assert 'daemon' in ps,ps
+              time.sleep(.3); ps=processes()
+              def show(): return {p:fds(p) for p in ps.values() if (Path('/proc')/str(p)/'fd').exists()}
+              print('initial:',ps,show())
+              assert 'daemon' in ps
+              pause=case in ['deleted','lock-replaced','renamed-lock-unlinked']
+              if pause:
+                  for pid in ps.values(): os.kill(pid,signal.SIGSTOP)
+              try:
+                  if case=='deleted': erase(root)
+                  if case=='renamed': root.rename(moved)
+                  if case in ['lock-replaced','renamed-lock-unlinked','locks-relocated','store-moved']:
+                      if case=='locks-relocated':
+                          archive=home/'archive/squeal'; archive.mkdir(parents=True)
+                          locks.rename(archive/'locks'); locks.mkdir(); locks=archive/'locks'
+                      for f in locks.glob('*.sqlite'):
+                          if f.name=='store-code.sqlite' or re.fullmatch('[a-f0-9]{16}.sqlite',f.name):
+                              f.unlink(); (db/'locks'/f.name).touch()
+                      if case=='renamed-lock-unlinked': root.rename(moved)
+                      if case=='store-moved':
+                          moved.mkdir()
+                          for f in db.glob('store.sqlite*'): f.rename(moved/f.name)
+                  print('before install:',show())
+                  start=time.monotonic(); out=run('sh',base/'install.sh','--prerelease','--yes','--claude-code',check=False)
+                  switched=(home/'native/current').is_symlink()
+                  print('rc:',out.returncode,'installed:',switched,'seconds:',round(time.monotonic()-start,2),(out.stdout+out.stderr).replace(str(home),'$HOME'))
+                  active={pid:fds(pid) for pid in ps.values() if (Path('/proc')/str(pid)/'cmdline').exists() and (Path('/proc')/str(pid)/'cmdline').read_bytes()}
+                  print('after install:',active)
+                  print('store at original location:',(db/'store.sqlite').is_file(), 'code:',(db/'code.sqlite').is_file())
+                  if case=='deleted': assert switched and out.returncode==0
+                  elif switched and active:
+                      time.sleep(.25); print('still present:',show())
+                      assert not switched,'switched while live stable writers still held databases'
+                  elif case in ['lock-replaced','renamed-lock-unlinked']: assert not switched and 'Squeal 0.1 processes are still running' in out.stderr
+              finally:
+                  if pause:
+                      for pid in ps.values(): os.kill(pid,signal.SIGCONT)
+                  for pid in ps.values():
+                      try:
+                          if bytes(plugin) in (Path('/proc')/str(pid)/'cmdline').read_bytes(): os.kill(pid,signal.SIGTERM)
+                      except (FileNotFoundError,ProcessLookupError): pass
+          platform,target='linux-x64','x86_64-unknown-linux-musl'
+          for case in ['deleted','renamed','lock-replaced','renamed-lock-unlinked','store-moved','locks-relocated']:
+              exercise('install',case)
+          PY
