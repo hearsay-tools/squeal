@@ -59,4 +59,4 @@ jobs:
           chmod +x bins/*; sha256sum bins/*; ls stable/plugins/claude-code/dist/cli | head -3
           export BINS=$PWD/bins STABLE=$PWD/stable TREE=$PWD/tree HOOK=$PWD/tree/.github/probe/hook.cjs WORK=$HOME/w; mkdir -p "$WORK"
           read -r what rest <<< "${{ matrix.job }}"
-          cd tree/.github/probe; python3 -u $what.py $rest | tee "$RUNNER_TEMP/log"; ! grep -q BROKEN "$RUNNER_TEMP/log"
+          cd tree/.github/probe; python3 -u $what.py $rest | tee "$RUNNER_TEMP/log"; ! grep -qE "^(BROKEN|WRONG)" "$RUNNER_TEMP/log"
