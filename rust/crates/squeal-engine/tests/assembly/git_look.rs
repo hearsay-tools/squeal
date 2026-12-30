@@ -505,6 +505,18 @@ fn told(e: &mut WorktreeEngine) -> Decision {
     file.decision
 }
 
+/// The settings that `git init` writes on a machine with Linux, here and there. On a
+/// Mac it adds `ignorecase` and `precomposeunicode`, and such a text is refused.
+fn plain_settings(t: &Scratch) {
+    const PLAIN: &str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
+    let ours = t.0.join("repo/.git/config");
+    if cfg!(target_os = "linux") {
+        assert_eq!(fs::read_to_string(&ours).unwrap(), PLAIN);
+    }
+    fs::write(ours, PLAIN).unwrap();
+    fs::write(t.0.join("guest-config"), PLAIN).unwrap();
+}
+
 /// The three files of the issue ask for all that `TOOL` does. On the machine is the
 /// plain repository that Squeal makes there, with our branch and our commit.
 #[test]
@@ -533,7 +545,8 @@ fn a_tool_that_reads_the_repository_is_saved_from_a_machine() {
             let repo = |name: &str| fs::read_to_string(t.0.join("repo/.git").join(name)).unwrap();
             let put = |name: &str, text: String| fs::write(t.0.join(name), text).unwrap();
             put("guest-head", ONE.into());
-            // What `git init` wrote here, before we have settings of our own.
+            // Before we have settings of our own.
+            plain_settings(&t);
             put("guest-config", repo("config") + config);
             put(
                 "guest-ref",
@@ -620,7 +633,7 @@ if(fs.readFileSync('.git/config','utf8').includes('secret'))throw Error('ours');
             fs::copy(t.0.join("repo/.git").join(from), t.0.join(to)).unwrap();
         };
         copy("HEAD", "guest-head");
-        copy("config", "guest-config");
+        plain_settings(&t);
         copy("refs/heads/one", "guest-ref");
         git(&t, &["config", "test.secret", "ours"]);
         if packed {

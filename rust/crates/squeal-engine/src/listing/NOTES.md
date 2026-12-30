@@ -331,7 +331,8 @@ So:
   they are the same as ours: nothing here tells when they change there. So a test
   that reads `.git/config` gets that text there, and its pass is about that text:
   no remote, no branch. A test that asserts something about remotes has to run
-  here.
+  here. The text is that of Linux: on a Mac `git init` adds `ignorecase` and
+  `precomposeunicode`, so there such a run is refused.
 - The key says when the repository looks different on a machine (032-1252). For a
   project that runs there (`Environment::elsewhere`, as with an env file that git
   ignores) `Inputs::hash` marks the kind and `HEAD` in a linked worktree, the
