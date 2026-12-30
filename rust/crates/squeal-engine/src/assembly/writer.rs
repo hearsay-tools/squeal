@@ -120,6 +120,26 @@ impl WorktreeEngine {
         }))
     }
 
+    /// `impact` includes the readers of each touch. Do not treat a seed,
+    /// a directory in place of a file, or a replacement as an in-place write.
+    fn same_bytes(&self, pass: &Pass, index: &Index) -> bool {
+        let stage = pass.revision();
+        self.no_edit()
+            && !stage.touched().is_empty()
+            && self.listing.same_scope(pass)
+            && stage.touched().iter().all(|id| !index.shared.contains(id))
+            && stage.updates().iter().all(|u| {
+                self.ledger
+                    .record(u.path)
+                    .zip(u.record.as_ref())
+                    .is_some_and(|(old, new)| {
+                        old.stat.inode != 0
+                            && old.stat.inode == new.stat.inode
+                            && old.hash == new.hash
+                    })
+            })
+    }
+
     fn subset(&self, missing: &mut Vec<String>) -> Option<Vec<TestFileRef>> {
         let batch = self.pass.as_ref()?;
         let stage = batch.pass.revision();
@@ -142,8 +162,11 @@ impl WorktreeEngine {
             || self.ledger.head()?.head != stage.head().head
             || !stage.head().unmerged.as_ref().is_some_and(Vec::is_empty)
             || !batch.pass.moved().is_empty()
-            || !stage.touched().is_empty()
-            || stage.changes().is_empty()
+            || if stage.changes().is_empty() {
+                !self.same_bytes(&batch.pass, index)
+            } else {
+                !stage.touched().is_empty()
+            }
             || stage
                 .changes()
                 .iter()
@@ -159,6 +182,7 @@ impl WorktreeEngine {
         let mut files: HashSet<_> = impact.affected.iter().cloned().collect();
         for (id, _, key) in self.inventory.rows() {
             if key.unproven_globs
+                || (stage.number().is_none() && (!key.loose.is_empty() || key.outside.is_some()))
                 || !key.unmade.is_empty()
                 || self.inventory.gap(id).is_some()
                 || !lazy.all_inputs(key)
@@ -384,7 +408,7 @@ impl WorktreeEngine {
     // so only a complete local JS inventory is eligible for this shortcut.
     fn observe_change(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let mut check = self.observe(batch, at)?;
-        if check.pass.revision().number().is_some()
+        if (check.pass.revision().number().is_some() || !check.pass.revision().touched().is_empty())
             && self.can_confirm_refresh()
             && self
                 .inventory

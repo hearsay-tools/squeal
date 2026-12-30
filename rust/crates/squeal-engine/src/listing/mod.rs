@@ -44,8 +44,10 @@ enum Scope {
     CheckIgnore,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 struct Rules {
+    /// A link below an ignored directory is not a Git member.
+    unlisted_links: BTreeSet<PathId>,
     links: BTreeMap<PathId, u64>,
     /// Links and submodules that are listed. To Git both are entries.
     leading: BTreeSet<PathId>,
@@ -349,6 +351,11 @@ impl Listing {
                 rules.outside.remove(&id);
             }
             rules.links.remove(&id);
+            if scope != Scope::Listed && matches!(entry, Entry::Link(_)) {
+                rules.unlisted_links.insert(id);
+            } else {
+                rules.unlisted_links.remove(&id);
+            }
             if scope == Scope::Listed
                 && (matches!(entry, Entry::Link(_)) || !nested && !matches!(entry, Entry::File(..)))
             {
