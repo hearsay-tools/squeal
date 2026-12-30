@@ -80,7 +80,7 @@ def five():
     hooks(w, 'new', 'rust 0.2.0'); antigravity(w, 'new'); real(w, 'new'); expect(w.hook_files() == files and files, 'the Codex hook definitions did not change')
     r = w.squeal('update', '--rollback', env=OFF); expect(r.returncode == 0, 'offline way back'); shaped(w, '0.1.812', 'BACK')
     hooks(w, 'back', 'ts'); antigravity(w, 'back'); real(w, 'back')
-    r = again(w, 'five'); expect(r.returncode == 0, 'forward again'); shaped(w, NEW, 'AGAIN'); hooks(w, 'again', 'rust 0.2.0'); w.close()
+    r = again(w, 'five'); expect(r.returncode == 0, 'forward again'); s = shape(w); say('AGAIN', s); expect(s['squeal'] == NEW and len(s['pi']) == len(s['opencode']) == 1, 'AGAIN: the command is at 0.2.0, Pi and OpenCode have Squeal once'); hooks(w, 'again', 'rust 0.2.0'); antigravity(w, 'again'); real(w, 'again'); w.close()
 def fresh():
     """The normal installer on a machine that never had Squeal."""
     w = World('fresh install in five harnesses'); tools(w); w.pin(SRC, NEW)
@@ -132,6 +132,14 @@ def goneold(linked=False):
     os.makedirs(other + '/node_modules', exist_ok=True)
     for tree in (w.p, other): w.squeal('start', cwd=tree, env=OFF); w.squeal('status', '--wait', '20000', cwd=tree, env=OFF)
     w.owners(); w.pin(SRC, NEW); shutil.rmtree(other); t = time.time(); r = again(w, f'0.1.812, deleted {what}')
-    expect(r.returncode == 0 and w.version(env=OFF) == NEW, f'squeal update beside a deleted {what} within {time.time()-t:.0f}s'); w.squeal('status', '--wait', '20000'); w.one_owner('rust 0.2.0'); w.close()
+    # The plugins are new now. The first command or session installs the native program.
+    first = None
+    while time.time() - t < 120:
+        s = w.squeal('status', '--wait', '20000'); done = 'Squeal 0.1 processes' not in s.stdout and 'failed' not in s.stdout.split('Revision')[0]
+        first = done if first is None else first
+        if done: break
+        time.sleep(1)
+    say(f'0.1.812, deleted {what}: first command installs: {first}; installed after {time.time()-t:.1f}s', w.state())
+    expect(r.returncode == 0 and first, f'the first command beside a deleted {what} installs 0.2.0'); w.squeal('start'); w.squeal('status', '--wait', '20000'); expect(w.version(env=OFF) == NEW, 'at 0.2.0'); w.one_owner('rust 0.2.0'); w.close()
 def goneoldtree(): goneold(True)
 FIVE = {f.__name__: f for f in (five, fresh, freshno, betaupdate, gone, goneold, goneoldtree)}
