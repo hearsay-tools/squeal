@@ -115,7 +115,7 @@ pub(super) fn ensure_or_intend(
         hook: hook.clone(),
     };
     match socket::intend(s, &owner, &intent, end) {
-        Ok(Ok(Intended::Accepted)) => Ok(Started::Intended(owner)),
+        Ok(Ok(Intended::Accepted | Intended::Preparing)) => Ok(Started::Intended(owner)),
         Ok(Ok(Intended::Ready)) => Ok(Started::Ready(Pong {
             lifecycle: Lifecycle::Ready,
             ..owner

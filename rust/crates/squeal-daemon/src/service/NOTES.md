@@ -444,8 +444,11 @@ clone, so a Preflight that another worktree reads at that moment ends in
   start has lasted 1 s, since a normal one takes about 0.1 s and is then stopped
   as before. It ends the start for every worktree of the clone: no worktree is
   registered yet. Their next hook launches a daemon again.
-- An intent lives 30 s. After a longer wait the worktree registers at its next
-  hook.
+- An intent has 30 s **from Ready** (032-1188). The same owner holds it
+  while opening its stores. A shell SessionEnd during that wait withdraws
+  its own wish, not another session's for the same worktree. Only the first
+  remaining wish per root goes to Preflight. It starts validation only. The
+  session's next hook still opens its consumer and delivers its first report.
 
 ## A session that starts beside another process that writes (032-595)
 

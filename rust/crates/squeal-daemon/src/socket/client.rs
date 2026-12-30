@@ -171,6 +171,8 @@ pub enum Intended {
     /// Bounded intent kept by this incarnation. Not a registration, watch,
     /// consumer or delivery.
     Accepted,
+    /// Accepted while preparing the old store. Still no consumer.
+    Preparing,
     /// Confirmed nonacceptance: this same incarnation is already Ready.
     Ready,
 }
@@ -210,6 +212,7 @@ pub fn intend(
     )?;
     Ok(match reply {
         Ok(v) if v == squeal_json::object! {"intent" => "accepted"} => Ok(Intended::Accepted),
+        Ok(v) if v == squeal_json::object! {"intent" => "preparing"} => Ok(Intended::Preparing),
         Ok(v) if v == squeal_json::object! {"intent" => "ready"} => Ok(Intended::Ready),
         Ok(_) => return Err(invalid()),
         Err(why) => Err(why),
@@ -233,7 +236,7 @@ pub(super) fn checked_exchange(
     let asks = match current.lifecycle {
         Lifecycle::Ready => true,
         // A stop ends a start that waits for a store (032-592).
-        Lifecycle::Starting => matches!(request, Request::Abandon),
+        Lifecycle::Starting => matches!(request, Request::Abandon) || request.shell_end().is_some(),
         Lifecycle::Stopping => false,
     };
     if !asks {

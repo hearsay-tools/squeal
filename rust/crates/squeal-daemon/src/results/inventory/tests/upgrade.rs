@@ -333,3 +333,6 @@ fn a_guest_omission_is_recorded_beside_the_set_and_does_not_change_its_digest() 
         c.file.json()
     );
 }
+
+#[path = "reset.rs"]
+mod reset;
