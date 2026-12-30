@@ -10,12 +10,15 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { code: [lint, plain, live] } }
+    timeout-minutes: 75
+    strategy: { fail-fast: false, matrix: { code: [state, registration, rest], pair: [floor-first], include: [{ code: state, pair: dev-first }] } }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version, cache: pnpm }
       - uses: actions/cache@v4
@@ -24,21 +27,20 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             rust/target
-          key: tests1220e-${{ matrix.code }}-${{ github.sha }}
+          key: tests1220e-live-${{ github.sha }}
           restore-keys: |
-            tests1220e-${{ matrix.code }}-
+            tests1220e-live-
             tests1220d-
       - run: pnpm install --frozen-lockfile
       - uses: astral-sh/setup-uv@v10.3.0
         with: { version: "0.12.2" }
       - run: uv python install 3.10 3.13
-      - run: cd rust && rustup toolchain install
-      - name: Lint
-        if: matrix.code == 'lint'
-        run: cd rust && cargo clippy --locked -p squeal-daemon --features dev-harness --all-targets -- -D warnings
-      - name: Plain
-        if: matrix.code == 'plain'
-        run: cd rust && cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness
+      - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+      - name: Node pair
+        run: |
+          dev=$(command -v node)
+          if [ "${{ matrix.pair }}" = floor-first ]; then a=$FLOOR_NODE b=$dev; else a=$dev b=$FLOOR_NODE; fi
+          echo "SQUEAL_NODE=$a" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$b" >> "$GITHUB_ENV"
       - name: Live
-        if: matrix.code == 'live'
-        run: cd rust && cargo build --locked -p squeal-cli && SQUEAL_BIN="$PWD/target/debug/squeal" SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine -- --ignored --test-threads=2 journal growth kit
+        timeout-minutes: 45
+        run: cd rust && node ../scripts/check-rust-shards.mjs clone-daemon --run "${{ matrix.code }}"
