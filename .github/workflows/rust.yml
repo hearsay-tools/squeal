@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          git fetch --no-tags --depth=1 origin d75ddf31bdfbeb50db0427f3c97990e7206f891f
+          git fetch --no-tags --depth=1 origin c9f65b51253766db53e5015f638ff5156fd65de1
           git diff --exit-code FETCH_HEAD -- rust
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -57,11 +57,13 @@ jobs:
           quiet=$?
           cargo test --locked -p squeal-daemon --features dev-harness --lib fast::live::readers -- --include-ignored --nocapture > "$RUNNER_TEMP/late-pair-data/readers.log" 2>&1
           readers=$?
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news -- --include-ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/late-pair-data/context.log" 2>&1
+          context=$?
           cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement --test store_and_engine --no-fail-fast -- --nocapture > "$RUNNER_TEMP/late-pair-data/integration.log" 2>&1
           integration=$?
-          cat "$RUNNER_TEMP/late-pair-data/first-edit.log" "$RUNNER_TEMP/late-pair-data/quiet.log" "$RUNNER_TEMP/late-pair-data/readers.log" "$RUNNER_TEMP/late-pair-data/integration.log"
-          echo "OWN_EXITS=$first,$quiet,$readers,$integration"
-          test "$first$quiet$readers$integration" = 0000
+          cat "$RUNNER_TEMP/late-pair-data/first-edit.log" "$RUNNER_TEMP/late-pair-data/quiet.log" "$RUNNER_TEMP/late-pair-data/readers.log" "$RUNNER_TEMP/late-pair-data/integration.log" "$RUNNER_TEMP/late-pair-data/context.log"
+          echo "OWN_EXITS=$first,$quiet,$readers,$context,$integration"
+          test "$first$quiet$readers$context$integration" = 00000
       - name: Same-machine five paired repetitions and 240 hook samples
         if: always()
         run: |
@@ -75,6 +77,18 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/late-pair-data/probe-head.txt"
           git -C base rev-parse HEAD > "$RUNNER_TEMP/late-pair-data/base.txt"
           python3 -u docs/specifications/032-rust-core/research/probes/late-1176/compare-boundary.py "$PWD" "$PWD/base" "$RUNNER_TEMP/late-pair-data"
+      - name: Diagnose unrelated producer-budget deadline on both products
+        if: always()
+        run: |
+          export TMPDIR="$RUNNER_TEMP/late-pair-tmp"
+          set +e
+          for side in base head; do
+            if [ "$side" = base ]; then tree="$PWD/base"; else tree="$PWD"; fi
+            (cd "$tree/rust" && cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine the_new_crossing_lookup_is_bounded_before_copying_counts -- --nocapture) > "$RUNNER_TEMP/late-pair-data/deadline-$side.log" 2>&1
+            result=$?
+            cat "$RUNNER_TEMP/late-pair-data/deadline-$side.log"
+            echo "DEADLINE_CONTROL=$side,$result"
+          done
       - name: Per-call work contract
         if: always()
         run: timeout 60s pnpm exec vitest run test/harness/work-per-call.test.ts

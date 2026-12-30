@@ -7,7 +7,7 @@ import sys
 import time
 
 BASE = '53a04aa2f034fd6202e29e8ad9ab3deab02c5ea5'
-HEAD = 'd75ddf31bdfbeb50db0427f3c97990e7206f891f'
+HEAD = 'c9f65b51253766db53e5015f638ff5156fd65de1'
 TESTS = {
     'held-before': 'late::an_edit_begins_while_the_store_is_held',
     'busy-first-failure': 'busy::own_proof::after_edit::a_first_pass_beside_the_fix_is_marked_and_its_failure_is_told_once',
