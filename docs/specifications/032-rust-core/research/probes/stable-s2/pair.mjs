@@ -33,8 +33,8 @@ async function fixture(name,opts={}){
  const mark=path.join(dir,'events');
  const body=(name,after='')=>`import {it} from 'vitest';import fs from 'node:fs';it('where',()=>{fs.appendFileSync(${JSON.stringify(mark)},JSON.stringify(['${name}',process.cwd(),process.pid,process.ppid])+'\\n');${after}});`;
  const events=()=>fs.existsSync(mark)?fs.readFileSync(mark,'utf8').trim().split('\n').map(l=>JSON.parse(l)):[];
- write(path.join(repo,'a.test.mjs'),body('a'));
- write(path.join(repo,'b.test.mjs'),body('b'));
+ if(name==='route')write(path.join(repo,'a.test.mjs'),body('a'));
+ write(path.join(repo,'b.test.mjs'),body('b',name==='cpu'?`if(process.cwd()!==${JSON.stringify(repo)})throw new Error('fatal: not a git repository');`:''));
  const git=(...args)=>execFileSync('git',args,{cwd:repo,stdio:'pipe'});
  git('init','-q');git('add','.');for(const p of opts.force??[])git('add','-f',p);git('-c','user.name=probe','-c','user.email=probe@example.invalid','commit','-qm','fixture');
  const cache=path.join(base,'guest','cache-'+path.basename(dir));
@@ -42,7 +42,12 @@ async function fixture(name,opts={}){
  const remoteNode=path.join(dir,'remote-node');
  write(remoteNode,`#!/bin/sh\nexport TMPDIR=${JSON.stringify(guestTmp)}\nexec ${JSON.stringify(process.execPath)} \"$@\"\n`);fs.chmodSync(remoteNode,0o755);
  const lane={provider:'ssh',providerConfig:{target:'127.0.0.1',args:['-p',String(sshd.port),'-i',sshd.key,'-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','LogLevel=ERROR'],node:remoteNode,cache},runners:['vitest'],lanes:'all',planning:'remote',environmentMode:'remote-key',start:'on-demand',whenLost:'not-run',diskCheck:{enabled:false}};
- write(path.join(env.XDG_CONFIG_HOME,'squeal/pools.json'),JSON.stringify({repositories:{[repo]:lane}}));
+ let settings={repositories:{[repo]:lane}};
+ if(name==='cpu'){
+ lane.whenLost='local';write(path.join(env.XDG_CONFIG_HOME,'squeal/config.json'),JSON.stringify({capacity:{hostSlots:1}}));
+ }
+ if(opts.full){delete lane.start;lane.maxLeases=1;settings={pools:{box:lane},repositories:{[repo]:{stack:['box'],whenFull:opts.full,start:'on-demand'}}};}
+ write(path.join(env.XDG_CONFIG_HOME,'squeal/pools.json'),JSON.stringify(settings));
  const call=async(...args)=>{const r=await command([...cli,...args],repo,env);return r;};
  const snapshot=async(label)=>{let r=await call('status','--json');const st=JSON.parse(r.stdout); const procs=[];for(const p of processIds()){try{const argv=fs.readFileSync('/proc/'+p+'/cmdline','utf8').split('\0');if(argv.includes('runner-host')&&argv.includes(bundle))procs.push(p)}catch{}}
  emit(label,{listed:st.testFilesListed,counts:st.testFileCounts,remote:st.remote,events:events(),localHosts:procs});return st;};
@@ -61,4 +66,31 @@ try{
  await f.snapshot('idle');
  }
  }finally{await f.cleanup()}
+ if(group==='compare'){
+ const cpu=await fixture('cpu');
+ try{
+ const gate=path.join(cpu.dir,'gate');fs.mkdirSync(gate);execFileSync('git',['init','-q'],{cwd:gate});
+ const hold=command([...cli,'hold','--','sh','-c','touch got; sleep 13'],gate,cpu.env);
+ await pause(1200);emit('gate',fs.existsSync(path.join(gate,'got')));
+ const asked=cpu.call('run','--all','--force','--wait','30000');await pause(6000);
+ const text=await cpu.call('status','--full');emit('cpu',text.stdout.slice(0,2000),cpu.events());
+ emit('hold',await hold);const r=await asked;emit('fallback',r.code,r.stdout.slice(0,500));await cpu.snapshot('returned');
+ }finally{await cpu.cleanup()}
+ for(const full of ['wait','not-run']){
+ const x=await fixture(full,{full}); const other=path.join(x.dir,'other');
+ const b=(...a)=>command([...cli,...a],other,x.env);
+ try{
+ execFileSync('git',['worktree','add','--detach',other],{cwd:x.repo});
+ fs.cpSync(path.join(x.repo,'node_modules'),path.join(other,'node_modules'),{recursive:true,verbatimSymlinks:true});
+ const first=await x.call('run','tests','--wait','20000');emit(full,'first',first.code);await x.snapshot('holder');
+ emit('startB',(await b('start')).code);await pause(2300);
+ fs.appendFileSync(path.join(other,'b.test.mjs'),'\n// changed on B\n');await pause(1500);
+ for(const req of [['status','--wait','7000','b.test.mjs'],['run','--all','--wait','7000']]){
+ const then=Date.now();const r=await b(...req);emit(full,req[0],r.code,Date.now()-then,r.stdout.slice(0,1050),r.stderr.slice(0,500));}
+ async function state(label){const s=JSON.parse((await b('status','--json')).stdout);emit(full,label,s.remote??null,s.testFileCounts??null,s.fullSuite??null,x.events())}
+ await state('blocked');emit('stopA',(await x.call('stop','--until-start')).code);
+ await pause(12500);await state('after');
+ }finally{await b('stop','--until-start');await x.cleanup()}
+ }
+ }
 }finally{sshd.stop();removeScratch(base,before)}
