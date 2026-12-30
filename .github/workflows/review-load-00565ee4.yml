@@ -1,0 +1,62 @@
+name: Review load judge 00565ee4
+on:
+  push:
+    branches: [cez/00565ee4-probe-load]
+permissions:
+  contents: read
+jobs:
+  judge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b200be691841dbdf43aed9827077b13c43ab73a6
+          persist-credentials: false
+      - name: Damage only temporary copies
+        working-directory: bench/beta-check/load
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -B - <<'PY'
+          import os, json, subprocess, tempfile, copy
+          from pathlib import Path
+          stable = json.loads(Path('recorded/stable.json').read_text())
+          cases = ['control','recorded-red','drop-break','no-steps','zero-rows','no-break-news','unsettled','both-unsettled','one-unsettled-of-three','half-json','no-candidate','crash','previous-crash','lost-replica','over-three-below-floor','unpaired-medians']
+          bad = []
+          def step(r, name): return next(s for s in r['steps'] if s['name']==name)
+          for case in cases:
+              root = Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
+              a = copy.deepcopy(stable)
+              b = dict(copy.deepcopy(stable), label='candidate')
+              runs = [a,b]
+              if case == 'recorded-red': runs[1] = json.loads(Path('recorded/candidate.json').read_text())
+              if case == 'drop-break': b['steps'].remove(step(b,'break'))
+              if case == 'no-steps': a['steps'] = b['steps'] = []
+              if case == 'zero-rows':
+                  for s in b['steps']: s.update(rows=0, tables={}, log_bytes=0)
+              if case == 'no-break-news': step(b,'break')['told'] = {}
+              if case == 'unsettled': step(b,'edit')['settled'] = False
+              if case == 'both-unsettled':
+                  for r in runs: step(r,'edit')['settled'] = False
+              if case in ('one-unsettled-of-three','lost-replica','unpaired-medians'):
+                  runs += copy.deepcopy(runs) + copy.deepcopy(runs)
+                  if case == 'one-unsettled-of-three': step(b,'edit')['settled'] = False
+                  if case == 'lost-replica': runs.pop()
+                  if case == 'unpaired-medians':
+                      for r,n in zip(runs, [858,4000,2000,4000,2100,4000]): step(r,'edit')['rows']=n
+              if case == 'over-three-below-floor': step(b,'repair').update(rows=600, children=30)
+              if case == 'no-candidate': runs.pop()
+              if case == 'crash': b['error'] = 'crashed'
+              if case == 'previous-crash': runs.append(dict(a,label='previous',error='crashed',steps=[]))
+              for i,r in enumerate(runs):
+                  text = json.dumps(r)
+                  if case=='half-json' and i==1: text=text[:len(text)//2]
+                  (root/f'{i}.json').write_text(text)
+              p = subprocess.run(['python3','-B','judge.py',str(root)], capture_output=True,text=True)
+              print('PROBE',case,'exit',p.returncode,(p.stdout or p.stderr).splitlines()[0])
+              if (p.returncode == 0) != (case=='control'): bad.append(case)
+          print('Unexpected verdicts:', bad)
+          raise SystemExit(bool(bad))
+          PY
