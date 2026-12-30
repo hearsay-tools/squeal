@@ -205,6 +205,7 @@ impl Part {
             }
             Self::Itself => {
                 tx.execute("DELETE FROM worktrees WHERE id=?", [&w.id])?;
+                crate::inventory::gone(&w.id);
             }
         }
         Ok(true)

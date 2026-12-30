@@ -182,6 +182,25 @@ loses it, and the next publication looks at every row.
   edit hint until the next publication for that file. There is no time bound.
   A hook without an engine can hold a pass for proof. Neither the list nor its
   producer proves a result or carries a running claim.
+- A worktree leaves a list to another one at another key too, when it says
+  nothing new of the file (`own.rs`, 032-1221): the same key, environment, walk
+  and list digest as when the stored list last counted for it. The stored list
+  must be the exact bound write of a peer that holds the key in this
+  transaction. An unbound row, a row without a writer and a row of its own are
+  written as before. Without this, worktrees at different commits took all lists
+  from each other at each listing.
+- That costs proof, never a wrong one: no reader trusts a list whose writer has
+  another key. `own_proof.rs`, `status --wait`, `why` and `impact` then have no
+  list for this file and say less. A file with a new key, walk or list is taken
+  at once, so an edit has its list as fast as before. A worktree in use (a
+  revision, a hook of a session or a move of HEAD since) takes all of its lists
+  back once in ten minutes at most, when it lists.
+- The hint that no test reads an edit, and the answer that a command is not
+  needed, need the lists of all files. They read no more than `HOOKS_READ` of
+  them. A worktree whose lists fit in that takes all at each listing, as before.
+- `own.rs` keeps this in the memory of the writer thread, for each worktree. A
+  restart and stable lose it, and each worktree takes all lists once more. What
+  the last transaction said counts after the next one on the same connection.
 - Only another list writes its text. The engine thread keeps a digest for each
   ordered list of path ids (`made.rs`). A key is no proof of its list: an
   absent path is not in the key.

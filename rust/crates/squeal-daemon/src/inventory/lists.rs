@@ -6,6 +6,8 @@ pub(super) struct Lists<'a> {
     put: Statement<'a>,
     producer: Statement<'a>,
     claim: Statement<'a>,
+    bound: Statement<'a>,
+    peer: Statement<'a>,
     package: Statement<'a>,
     unpack: Statement<'a>,
     has_packages: bool,
@@ -39,6 +41,20 @@ impl<'a> Lists<'a> {
             claim: tx.prepare(
                 "UPDATE test_files SET complete=0,method='static imports plus declared inputs',
                  updated_at=?3,updated_by=?4 WHERE project=?1 AND path=?2",
+            )?,
+            bound: tx.prepare(
+                "SELECT 1 FROM test_file_list_walks w JOIN test_file_keys k
+                     ON k.worktree_id=w.list_updated_by AND k.project=w.project AND k.path=w.path
+                 WHERE w.project=?1 AND w.path=?2 AND w.list_updated_by<>?3 AND w.key=k.key",
+            )?,
+            peer: tx.prepare(
+                "SELECT 1 FROM test_files t JOIN test_file_list_walks w USING(project,path)
+                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 WHERE t.project=?1 AND t.path=?2 AND t.updated_by<>?3
+                   AND t.complete=0 AND t.method='static imports plus declared inputs'
+                   AND w.key=k.key AND w.list_updated_by=t.updated_by
+                   AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
+                   AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)",
             )?,
             // No package proof is captured. Only invalidate actual rows, not every
             // fresh file, and never rely on local membership to infer shared absence.
@@ -78,6 +94,18 @@ impl<'a> Lists<'a> {
         };
         let id = params![file.project, file.path, walk.key, walk.hash];
         self.producer.query_row(id, |r| r.get(0)).optional()
+    }
+
+    /// `of_a_peer` as far as the binding tells it. The writer of a row is behind
+    /// its long text, so SQLite reads all of that to find it.
+    pub fn bound_to_a_peer(&mut self, file: &TestFileRef) -> Result<bool> {
+        self.bound.exists([&file.project, &file.path, self.by])
+    }
+
+    /// Whether another worktree wrote the stored list, at the key that it has
+    /// in this transaction. Only the exact bound write counts.
+    pub fn of_a_peer(&mut self, file: &TestFileRef) -> Result<bool> {
+        self.peer.exists([&file.project, &file.path, self.by])
     }
 
     /// Become the producer of the stored list, without its text. False if the
