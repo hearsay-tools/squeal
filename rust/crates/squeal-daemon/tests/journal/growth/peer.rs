@@ -83,3 +83,57 @@ fn peer_first_unseen_read() {
 fn peer_first_config_read() {
     first(".hidden/vitest.config.cjs", true, false);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn peer_inventory_waiting_to_publish_misses_two_reads() {
+    let repo = repo();
+    let peer = repo.linked();
+    fs::write(peer.join("m1.cjs"), "module.exports = 2;").unwrap();
+    let mut idle = Tree {
+        repo: &repo,
+        root: &peer,
+        j: repo.at(&peer, "idle"),
+    };
+    let mut producer = Tree {
+        repo: &repo,
+        root: &repo.root,
+        j: repo.start("producer"),
+    };
+    idle.current();
+    producer.current();
+    idle.j.engine_mut().reconcile();
+    drive(&mut idle.j, |j| {
+        matches!(j.engine().pending(), Some((_, Write::Inventory(_))))
+    });
+    producer.turn(1);
+    producer.edit("2.test.mjs", &reads(2));
+    producer.current();
+    let missing = ["2.test.mjs", "x.test.mjs"];
+    assert_eq!(idle.without_key(), missing);
+    let before = classified(&idle.id());
+    let rows = repo.writer.stats().committed_changes;
+    commit(&mut idle.j);
+    let changed = repo.writer.stats().committed_changes - rows;
+    assert_eq!(idle.without_key(), missing, "{changed} rows written");
+    assert_eq!(classified(&idle.id()) - before, 2, "{changed} rows");
+    assert!(changed < 40, "{changed} rows");
+    idle.proven();
+    assert!(!idle.j.engine().control().ready); // ack has already merged the reads
+    drive(&mut idle.j, |j| {
+        matches!(j.engine().pending(), Some((_, Write::Inventory(_))))
+    });
+    commit(&mut idle.j);
+    idle.proven();
+    let x = idle
+        .j
+        .engine()
+        .status()
+        .files
+        .into_iter()
+        .find(|f| f.file.path == "x.test.mjs")
+        .unwrap();
+    assert!(!x.current);
+    producer.j.retire().unwrap();
+    idle.j.retire().unwrap();
+}
