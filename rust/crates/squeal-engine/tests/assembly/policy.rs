@@ -231,6 +231,7 @@ fn estimate_counts_acknowledged_whole_file_or_cases_once() {
     let mut cases = 0.;
     for s in &known.states {
         match s.check {
+            Check::Setup => unreachable!("setup in file results"),
             Check::File => whole = s.duration_ms.unwrap(),
             Check::Test(_) => cases += s.duration_ms.unwrap(),
         }

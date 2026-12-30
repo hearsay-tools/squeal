@@ -69,7 +69,10 @@ impl Scope {
             let current = snapshot
                 .states
                 .iter()
-                .filter(|s| s.validity == Validity::Current)
+                // Setup is current on its own evidence, not a file witness.
+                .filter(|s| {
+                    s.validity == Validity::Current && !matches!(s.check, CheckId::Setup { .. })
+                })
                 .count();
             if current
                 != f.files

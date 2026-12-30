@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Report<'a> {
     pub end: End,
+    pub setup_report: Option<&'a Value>,
     loaded: Option<&'a Value>,
     pub outage: bool,
     splits: bool,
@@ -59,6 +60,14 @@ impl<'a> Report<'a> {
         };
         let mut reply = Self {
             end,
+            setup_report: match completion {
+                Completion::Report(v) | Completion::TimedOut(Some(v))
+                    if flight.words.runner == "vitest" && v.get("notRun").is_none() =>
+                {
+                    Some(v)
+                }
+                _ => None,
+            },
             loaded: report.and_then(|r| r.get("envLoaded")),
             outage: false,
             splits: false,
@@ -256,6 +265,9 @@ impl<'a> Report<'a> {
 
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
+            || self.setup_report.is_some_and(|v| {
+                v.get("startupFailure").is_some() || v.get("startedProjects").is_some()
+            })
     }
 
     /// Why so many runs in a row gave no result, with the files this run knows

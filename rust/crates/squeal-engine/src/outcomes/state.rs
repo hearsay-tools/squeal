@@ -23,6 +23,8 @@ pub struct Provenance {
 pub enum Check {
     Test(JsString),
     File,
+    /// A worktree check, never in a file's keyed state set.
+    Setup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,7 @@ pub(super) fn distinct_checks(states: &[State]) -> bool {
     let mut seen = HashSet::new();
     states.iter().all(|s| {
         seen.insert(match &s.check {
+            Check::Setup => return false,
             Check::File => None,
             Check::Test(name) => Some(name.to_string_lossy()),
         })
@@ -158,6 +161,7 @@ pub struct ResultBatch {
     pub end: End,
     pub failure: Option<JsString>,
     pub files: Vec<FileOutcome>,
+    pub setups: super::Setups,
 }
 
 #[derive(Debug, Clone)]

@@ -198,6 +198,7 @@ fn observed(
         let project = file.project.clone();
         let test_path = file.path.clone();
         let check = match &row.check {
+            Check::Setup => return None,
             Check::File => CheckId::File { project, test_path },
             Check::Test(n) => CheckId::Test {
                 project,

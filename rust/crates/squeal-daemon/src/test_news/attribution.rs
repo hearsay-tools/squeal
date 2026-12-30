@@ -221,6 +221,7 @@ pub(super) fn witnessed_frame(
     b: &mut Budget,
 ) -> Result<Option<Frame>> {
     let (kind, full_name) = match check {
+        Check::Setup => return Err(Error::InvalidQuery),
         Check::File => (Kind::File, None),
         Check::Test(n) => (
             Kind::Test,

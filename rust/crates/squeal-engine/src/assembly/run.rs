@@ -253,7 +253,7 @@ impl WorktreeEngine {
             self.remote.inputs.lock().unwrap().release(&f.run);
             self.remote.remember(f.valid_report(), batch);
         }
-        let end = f.end(batch.end);
+        let end = f.end(batch);
         let outdated = self.outdated(&f, batch);
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {

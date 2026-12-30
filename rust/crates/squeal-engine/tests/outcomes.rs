@@ -4,6 +4,8 @@ mod bundle;
 mod fixture;
 #[path = "outcomes/reports.rs"]
 mod reports;
+#[path = "outcomes/setup.rs"]
+mod setup;
 #[path = "outcomes/states.rs"]
 mod states;
 

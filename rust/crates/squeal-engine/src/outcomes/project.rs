@@ -7,14 +7,14 @@ use super::{
 use squeal_keys::failure::{SourceLocation, describe_runner_failure, failure_text};
 use std::sync::Arc;
 
-fn location(v: &Value) -> Option<Option<SourceLocation>> {
+pub(super) fn location(v: &Value) -> Option<Option<SourceLocation>> {
     match v.get("location")? {
         Value::Null => Some(None),
         value => Some(Some(SourceLocation::from_json(value)?)),
     }
 }
 
-fn error(v: &Value) -> Option<()> {
+pub(super) fn error(v: &Value) -> Option<()> {
     v["name"].as_js_str()?;
     v["message"].as_js_str()?;
     location(v)?;
