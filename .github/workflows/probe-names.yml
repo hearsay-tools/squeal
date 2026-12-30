@@ -1,0 +1,58 @@
+name: Probe 1216 names
+on:
+  push:
+    branches: [probe/1216-names]
+permissions:
+  contents: read
+concurrency: { group: probe-1216-names, cancel-in-progress: true }
+env:
+  BASE: d586f9388de660b85e16a24ea261fe8653981b37
+  OLD: fa6f335c15873aafa3e5683a5bfebaab9e1d2fe2
+  FIX: 57f2de3b720c694fd3fa52c42a5dc1cac4b3a6bb
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  test:
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+        part: [lint, remote, red, twice, reviewer]
+        include:
+          - { os: macos-26, part: remote }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cd rust && rustup toolchain install
+      - working-directory: rust
+        shell: bash
+        env: { PART: "${{ matrix.part }}" }
+        run: |
+          case $PART in
+            lint) cargo fmt --check && cargo clippy --locked -p squeal-remote -p squeal-ps --all-targets -- -D warnings ;;
+            remote) cargo test --locked --no-fail-fast -p squeal-remote ;;
+            red)
+              git checkout -q $OLD -- crates/squeal-remote/src
+              cargo test --locked --no-fail-fast -p squeal-remote --test remote -- first_copy 2>&1 | tee out || true
+              grep "^test .*FAILED" out ;;
+            twice)
+              git checkout -q $BASE -- crates/squeal-remote/src
+              cargo build --locked -p squeal-remote --example first_copy
+              bash ../.github/probe-twice.sh "$PWD/target/debug/examples/first_copy" ;;
+            reviewer)
+              export TMPDIR=$RUNNER_TEMP/fixture; mkdir $TMPDIR; cp -r ../review-driver $TMPDIR/driver
+              export CARGO_TARGET_DIR=$TMPDIR/target BEFORE=$BASE PIN=$FIX CASE=refs
+              git checkout -q --detach $FIX && bash $TMPDIR/driver/run.sh ;;
+          esac
