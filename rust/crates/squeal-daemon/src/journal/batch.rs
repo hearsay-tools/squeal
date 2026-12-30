@@ -74,6 +74,7 @@ impl Journal {
                         "revision"=>engine.ledger().number()
                     })
                 });
+                let revision = stage.number().unwrap_or(engine.ledger().number());
                 let changed = engine.install_changed();
                 let missing = engine.missing_install().cloned();
                 let narrow = engine.pending_withdrawal();
@@ -85,7 +86,7 @@ impl Journal {
                 let job = Job::journal(id.clone(), Priority::Ledger, move |tx, verified| {
                     let cursor = ledger::apply(tx, &pass)?;
                     if changed {
-                        super::install::record(tx, &id, missing.as_ref(), at)?;
+                        super::install::record(tx, &id, missing.as_ref(), revision, at)?;
                     }
                     if let Some(owner) = &first {
                         ledger::unlooked::looked(tx, &id, owner)?;

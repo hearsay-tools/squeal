@@ -1,12 +1,14 @@
 //! The same two header fields as stable, atomically with the key withdrawal.
-use crate::registration::notes;
+use crate::{registration::notes, results::unresolved};
 use rusqlite::{Result, Transaction};
 use squeal_engine::assembly::MissingInstall;
+use squeal_store::repos::TestFileRef;
 
 pub(super) fn record(
     tx: &Transaction<'_>,
     id: &str,
     wait: Option<&MissingInstall>,
+    revision: i64,
     at: i64,
 ) -> Result<()> {
     let key = format!("awaiting-install.{id}");
@@ -17,6 +19,18 @@ pub(super) fn record(
         )?;
         return Ok(());
     };
+    // A previous listing is still visible, but none of its files has a key.
+    let mut q = tx.prepare("SELECT project,path FROM test_file_keys WHERE worktree_id=?")?;
+    let file = |r: &rusqlite::Row<'_>| {
+        Ok(TestFileRef {
+            project: r.get(0)?,
+            path: r.get(1)?,
+        })
+    };
+    let files = q.query_map([id], file)?.collect::<Result<Vec<_>>>()?;
+    let reason = "no dependencies are installed in this worktree";
+    let rows = files.iter().map(|f| (f, false, Some(reason)));
+    unresolved::listed(tx, id, (revision, at), Some("install"), rows)?;
     let paths = &wait.workspaces;
     let value = if paths.is_empty() {
         "true".into()

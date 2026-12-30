@@ -89,6 +89,15 @@ impl Live {
         Ok(rows.any(|row| row["rests"].as_bool() == Some(true)))
     }
 
+    pub(in crate::run) fn install_command(&self) -> Option<String> {
+        let db = self.layout.database(StoreKind::Main).ok()?;
+        let id = worktree_id_for(&self.root).ok()?;
+        read_with(&db, StoreKind::Main, ReadOptions::default(), |s| {
+            s.meta(&format!("install-command.{id}"))
+        })
+        .ok()?
+    }
+
     /// Why a file has no result, as its last run left it in the store.
     pub(in crate::run) fn reason(&self, file: &TestFileRef) -> Option<String> {
         let db = self.layout.database(StoreKind::Main).ok()?;

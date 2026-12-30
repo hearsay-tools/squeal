@@ -24,6 +24,7 @@ pub(super) struct Gate {
     // install is not back when only .vite and the hidden lock remain.
     populated: BTreeSet<PathBuf>,
     missing: Option<MissingInstall>,
+    workspace_install: bool,
     pub next: u64,
     pub changed: bool,
 }
@@ -42,14 +43,7 @@ impl Gate {
             Ok(bytes) => {
                 Ok(squeal_json::parse(&String::from_utf8_lossy(&bytes)).unwrap_or(Value::Null))
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-                ) =>
-            {
-                Ok(Value::Null)
-            }
+            Err(e) if absent(&e) => Ok(Value::Null),
             Err(e) => Err(io::Error::new(e.kind(), format!("{}: {e}", path.display()))),
         }
     }
@@ -80,6 +74,7 @@ impl Gate {
     }
     fn read(&mut self, root: &Path) -> io::Result<Option<MissingInstall>> {
         self.paths.clear();
+        self.workspace_install = false;
         let manifest = self.manifest(root)?;
         let ws = &manifest["workspaces"];
         let patterns: Vec<_> = ws
@@ -93,11 +88,13 @@ impl Gate {
         if !declares(&manifest) && patterns.is_empty() || self.installed(root) {
             return Ok(None);
         }
+        self.workspace_install = true;
         let mut dirs = BTreeSet::new();
         for exclude in [false, true] {
             for pattern in patterns.iter().filter(|s| s.starts_with('!') == exclude) {
                 let parts: Vec<_> = pattern
-                    .trim_start_matches('!')
+                    .strip_prefix('!')
+                    .unwrap_or(pattern)
                     .split('/')
                     .filter(|s| !matches!(*s, "" | "."))
                     .collect();
@@ -129,6 +126,13 @@ impl Gate {
             command: squeal_remote::tree_install::install_command(root, &manifest)?,
         }))
     }
+}
+
+fn absent(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
 }
 
 fn declares(v: &Value) -> bool {
@@ -166,14 +170,7 @@ fn expand(
     }
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            return Ok(());
-        }
+        Err(e) if absent(&e) => return Ok(()),
         Err(e) => return Err(e),
     };
     let pattern = squeal_policy::InputMatcher::new([&name.into()])
@@ -206,10 +203,14 @@ impl WorktreeEngine {
     pub(super) fn check_install(&mut self, full: bool) -> io::Result<()> {
         let first = self.gate.paths.is_empty();
         let moved = !first && self.gate.moved();
-        if !first && !moved && self.gate.missing.is_none() && !(full && self.gate.paths.len() > 3) {
+        let expand = full && self.gate.workspace_install;
+        if !(first || moved || expand || self.gate.missing.is_some()) {
             return Ok(());
         }
-        let missing = self.gate.read(self.reg.env.root())?;
+        let missing = self.gate.read(self.reg.env.root()).inspect_err(|_| {
+            // Never reuse a partial set of stamps after an I/O failure.
+            self.gate.paths.clear();
+        })?;
         self.gate.changed = first || missing != self.gate.missing;
         if moved || !first && self.gate.changed {
             self.invalidate_hosts();
@@ -226,9 +227,6 @@ impl WorktreeEngine {
             self.withdraw_next |= self.gate.changed;
             self.state = State::Dirty;
             self.problem = None;
-            if self.flights.is_empty() {
-                self.retire_hosts()?;
-            }
         }
         Ok(())
     }
