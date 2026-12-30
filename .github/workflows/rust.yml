@@ -2,7 +2,8 @@ name: Rust
 on:
   workflow_dispatch:
     inputs:
-      commands: {type: string, required: true}
+      commands: {type: string, default: ''}
+      vitest: {type: string, default: ''}
       lint: {type: boolean, default: false}
       oses: {type: string, default: '["ubuntu-24.04","macos-26"]'}
 permissions: {contents: read}
@@ -12,6 +13,7 @@ env:
 jobs:
   deleted:
     name: Deleted (${{ matrix.os }})
+    if: inputs.commands != ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -69,3 +71,29 @@ jobs:
           exit $code
       - if: always() && inputs.lint && runner.os == 'Linux'
         run: cd rust && cargo fmt --check && cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+  installer:
+    name: Installer (${{ matrix.os }})
+    if: inputs.vitest != ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {os: "${{ fromJSON(inputs.oses) }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+      - run: pnpm exec vitest run ${{ inputs.vitest }}
