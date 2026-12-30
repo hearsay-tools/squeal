@@ -39,7 +39,7 @@ impl Host<'_> {
         input.insert("cwd", at.to_str().unwrap());
         input.insert("session_id", "session");
         input.insert(
-            "transcript_path",
+            stringify!(transcript_path),
             format!("rollout-{}.jsonl", agent.unwrap_or("session")),
         );
         if let Some(id) = agent {
