@@ -24,6 +24,7 @@ pub(super) struct Evidence<'a> {
     returned: bool,
     focused: bool,
     unproved: bool,
+    unmade: Option<&'a [Value]>,
     remote: Option<&'a str>,
     observed: Option<&'a Value>,
     pub skipped: bool,
@@ -200,7 +201,11 @@ impl<'a> Report<'a> {
         for r in optional(v, "remoteRuntimeUnmade")? {
             let row = self.row(r)?;
             // Even an empty list is evidence of execution on a remote.
-            if row.remote.is_none() || !r["paths"].as_array()?.is_empty() {
+            let paths = r["paths"].as_array()?;
+            if row.unmade.replace(paths).is_some() || paths.iter().any(|p| p.as_str().is_none()) {
+                return None;
+            }
+            if row.remote.is_none() || !paths.is_empty() {
                 row.unproved = true;
             }
         }
@@ -414,6 +419,37 @@ impl<'a> Report<'a> {
         never.filter(absent).collect()
     }
 
+    /// 026-111/113. A completed guest file needs its own positive proof,
+    /// including when this worktree already has a regular file there.
+    fn unmade(&self, s: &Selection, now: &Current, ledger: &Ledger) -> Option<String> {
+        let row = self.files.get(&s.file)?;
+        if s.created.is_empty()
+            || row.remote != s.remote.as_deref()
+            || now.remote != s.remote
+            || row.unmade.is_some() && !now.guest
+        {
+            return None;
+        }
+        let missing: Vec<_> = s
+            .created
+            .iter()
+            .filter_map(|id| {
+                let name = str::from_utf8(ledger.paths().resolve(*id)?).ok()?;
+                let missing = match row.unmade {
+                    Some(paths) => paths.iter().any(|p| p.as_str() == Some(name)),
+                    None => now.guest || now.unmade.contains(id),
+                };
+                missing.then_some(name)
+            })
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "runtime files declared createdByRun were missing or not regular files when the run ended ({})",
+                missing.join(", ")
+            )
+        })
+    }
+
     pub fn decide(
         &self,
         out: &mut FileOutcome,
@@ -447,6 +483,10 @@ impl<'a> Report<'a> {
         };
         if row.focused {
             return Decision::Focused;
+        }
+        if let Some(reason) = self.unmade(s, now, ledger) {
+            out.rest(previous, reason, roots);
+            return Decision::Unknown;
         }
         if row.unproved || row.remote != s.remote.as_deref() || now.remote != s.remote {
             return Decision::UnprovedRemote;
@@ -541,7 +581,13 @@ impl Evidence<'_> {
                     .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))
                 && optional(v, "rewritten")?.iter().all(|v| {
                     let folder = |p: &str| selected.unmoved.folders.contains(p) && named(v);
-                    v.as_str().is_some_and(|p| own(p) || folder(p))
+                    let output = |p: &str| {
+                        ledger
+                            .paths()
+                            .lookup(p.as_bytes())
+                            .is_some_and(|id| selected.created.contains(&id))
+                    };
+                    v.as_str().is_some_and(|p| own(p) || folder(p) || output(p))
                 }),
         )
     }

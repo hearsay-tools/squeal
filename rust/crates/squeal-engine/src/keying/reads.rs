@@ -263,12 +263,11 @@ impl Inputs<'_> {
         for name in &paths {
             let id = self.id(name)?;
             inputs.insert(id);
-            if self.verify_runtime(source, name)? {
-                continue;
-            }
             if file.runtime[name] {
-                unmade.push(id);
-            } else {
+                if !source.regular(name)? {
+                    unmade.push(id);
+                }
+            } else if !self.verify_runtime(source, name)? {
                 missing.push(name.clone());
             }
         }

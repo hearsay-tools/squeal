@@ -94,6 +94,14 @@ impl Lane {
             if run.interrupted() || self.ending() {
                 return Ok(cancelled());
             }
+            if !local
+                && !tally.refused.is_empty()
+                && tally.completed_refusals == tally.refused.len()
+            {
+                let mut declined = refused(self.target(), &reason);
+                set(&mut declined, "end", "completed");
+                return Ok(declined);
+            }
             return self.instead(
                 &tally.refused,
                 run,

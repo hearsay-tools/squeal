@@ -220,7 +220,10 @@ impl Lane {
 }
 
 pub(super) fn runtime(reply: &Value, files: &[Value], need: &[Vec<JsString>]) -> Vec<Value> {
-    let unmade = reply.get("unmadeRuntime").and_then(Value::as_array);
+    let unmade = reply
+        .get("unmadeRuntime")
+        .and_then(Value::as_array)
+        .filter(|paths| paths.iter().all(|v| v.as_js_str().is_some()));
     list(&reply["completedFiles"])
         .iter()
         .filter_map(|file| {

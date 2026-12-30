@@ -329,7 +329,15 @@ impl Index {
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        self.is_current(ledger, key).then(|| {
+        self.is_current(ledger, key).then_some(())?;
+        self.finishing(ledger, file)
+    }
+
+    /// Only for judging a run. Even a failed proof needs the fresh key to
+    /// record why it failed. `Report` checks the outputs before acceptance.
+    pub(crate) fn finishing(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
+        let key = self.get(ledger, file)?;
+        self.fresh(ledger).then(|| {
             let environment = &self.projects[&file.project].environment.hash;
             Current::local(&key.key)
                 .with_key(self.epoch, environment, key)
