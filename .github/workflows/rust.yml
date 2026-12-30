@@ -43,11 +43,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - run: cargo fmt --check && cargo clippy --locked -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
+      - run: |
+          cargo fmt --check && cargo clippy --locked -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings
         working-directory: rust
       - run: |
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- test_news:: writer:: --test-threads=4
+      - run: |
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib -- test_news:: writer:: --test-threads=4
         working-directory: rust
         if: success() || failure()
   memory:
