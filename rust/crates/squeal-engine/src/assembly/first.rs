@@ -143,6 +143,10 @@ impl First {
         }
         self.left_out |= scan.left_out;
     }
+    /// Edits that wait here to be told again with the whole listing.
+    pub fn owes_edits(&self) -> bool {
+        !self.invalidations.is_empty()
+    }
     pub fn aside(&mut self) -> &mut scan::Cache {
         &mut self.aside
     }
@@ -183,9 +187,10 @@ impl WorktreeEngine {
         if self.first.left_out && self.scan.pick.is_none() {
             // An edit may have interrupted a first part and made another
             // impossible (e.g. more tests than a tier). Its cached lists are
-            // subsets. Restore the edits, but ask for the whole lists anew.
-            self.restore_first();
-            self.scan.cache.clear();
+            // subsets. Restore the edits, and go on from what was put aside:
+            // else each such edit begins the whole reading anew (032-1227).
+            let aside = self.restore_first();
+            self.admit_walks(aside);
         }
     }
 
