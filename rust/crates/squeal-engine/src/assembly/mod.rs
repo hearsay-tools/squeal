@@ -206,6 +206,9 @@ pub struct Seed {
 pub enum Write<'a> {
     Revision(&'a Staged),
     Inventory(&'a Index),
+    /// The published keys of these files stand. The store took them for names
+    /// that are nowhere here (`Keying::nowhere`), and is to hold them again.
+    Kept(&'a Index, &'a [TestFileRef]),
     Results(&'a ResultBatch),
 }
 
@@ -300,6 +303,8 @@ pub struct WorktreeEngine {
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
     pass: Option<PendingPass>,
     publishing: Option<Inventory>,
+    /// See `Write::Kept`.
+    kept: Option<learn::Kept>,
     token: u64,
     withdrawals: u64,
     /// `withdrawals` at the last publication, until its keys are in doubt.
@@ -477,6 +482,7 @@ impl WorktreeEngine {
             parked_beside: None,
             pass: None,
             publishing: None,
+            kept: None,
             token: 0,
             withdrawals: 0,
             stands: None,

@@ -112,6 +112,7 @@ impl<'a> Rows<'a> {
             hash: packed.hash.clone(),
         };
         let known = old.is_some_and(|s| s.walk.as_ref() == Some(&walk));
-        Ok((known || self.walks.store(self.inventory, file, key, packed)?).then_some(walk))
+        let from = (walk.environment.as_str(), self.inventory.at);
+        Ok((known || self.walks.store(from, file, key, packed)?).then_some(walk))
     }
 }

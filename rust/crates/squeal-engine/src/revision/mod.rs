@@ -151,6 +151,29 @@ impl Ledger {
         }
     }
 
+    /// The caller found none of these names on disk, and the ledger has no file
+    /// at them. It is a first look like that of a pass, so it comes after each
+    /// run of before. No pass may be under way (032-1220).
+    pub(crate) fn note_absent(&mut self, names: &[PathId]) -> io::Result<()> {
+        let next = self.epoch.checked_add(1);
+        let next = next.ok_or_else(|| io::Error::other("epochs exhausted"))?;
+        for &path in names {
+            if self.hash(path) != Content::Unknown {
+                continue;
+            }
+            let entry = Entry {
+                record: None,
+                verified: true,
+                racy: false,
+                moved_at: next,
+            };
+            let old = self.entries.insert(path, entry);
+            debug_assert!(old.is_none_or(|e| e.record.is_none()));
+        }
+        self.epoch = next;
+        Ok(())
+    }
+
     /// Capture once per run. Compare only the ids of its inputs with `moved_at`.
     pub fn epoch(&self) -> u64 {
         self.epoch

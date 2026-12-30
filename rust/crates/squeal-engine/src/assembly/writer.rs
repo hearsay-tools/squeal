@@ -51,6 +51,8 @@ impl WorktreeEngine {
             Write::Revision(batch.pass.revision())
         } else if let Some(next) = &self.publishing {
             Write::Inventory(next.index.as_ref().unwrap())
+        } else if let Some(kept) = &self.kept {
+            Write::Kept(self.inventory.index.as_ref().unwrap(), &kept.files)
         } else {
             Write::Results(self.outcomes.pending()?)
         };
@@ -210,8 +212,9 @@ impl WorktreeEngine {
 
     /// Copy alongside the pending inventory. Only use after committing that
     /// inventory, with the corresponding complete set of file_hashes rows.
+    /// Kept keys rest on more names than the last inventory did.
     pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {
-        if self.publishing.is_none() {
+        if self.publishing.is_none() && self.kept.is_none() {
             return Err(io::Error::other("no pending inventory"));
         }
         let names = self
@@ -307,6 +310,9 @@ impl WorktreeEngine {
                 self.problem = None;
                 self.failures = 0;
             }
+            return Ok(());
+        }
+        if self.kept.take().is_some() {
             return Ok(());
         }
         // Completion rechecks can install a fresh index without another publication.

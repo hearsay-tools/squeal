@@ -333,7 +333,7 @@ fn follow(e: &mut WorktreeEngine) -> Seen {
                         seen.early.clone_from(&seen.ran);
                     }
                 }
-                Write::Revision(_) => (),
+                Write::Revision(_) | Write::Kept(..) => (),
             }
             e.ack(token).unwrap();
         }
