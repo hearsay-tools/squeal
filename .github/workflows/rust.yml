@@ -6,44 +6,17 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  checks:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        node:
-        - 22.19.0
-        - '26'
-        group:
-        - vitest-0
-        - vitest-1
-        - vitest-2
-        - vitest-3
-        - vitest-4
-        - vitest-5
-        - vitest-6
-        - vitest-7
-        - keys-0
-        - keys-1
-        - keys-2
-        - keys-3
-        - rust-assembly
-        - rust-outcomes
-        - rust-listing
+    timeout-minutes: 35
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: 5410a07274706fb4af30c050d05775e8617ccd4f
+        ref: 52a57d0154b40a0c2b629d3748ececb413965bc7
         path: head
-    - uses: actions/checkout@v4
-      with:
-        ref: 9ccf0532af1b804653e4665a830b75d497a20989
-        path: base
     - uses: actions/setup-node@v4
       with:
-        node-version: ${{ matrix.node }}
+        node-version: '26'
     - uses: pnpm/action-setup@v6.1.0
       with:
         package_json_file: head/package.json
@@ -53,27 +26,54 @@ jobs:
 
           ~/.cargo/git'
         key: independent-1196-cargo-registry-v1
-    - name: Paired existing targets on exact source
-      env:
-        GROUP: ${{ matrix.group }}
-      run: "set -euo pipefail\nexport TMPDIR=\"$RUNNER_TEMP/1196-checks\" SQUEAL_NODE=\"$(command -v node)\"\nmkdir -p \"$TMPDIR\" \"$RUNNER_TEMP/result\"\nfor kind in head base; do mv \"$kind\" \"$TMPDIR/$kind\"; done\nfor kind in base head; do\n  cd \"$TMPDIR/$kind\"\n  git rev-parse HEAD\n  pnpm install --frozen-lockfile\n  pnpm run build > \"$RUNNER_TEMP/result/$kind-build.log\" 2>&1\n  set +e\n  if [[ \"$GROUP\" == rust-* ]]; then\n    export CARGO_TARGET_DIR=\"$TMPDIR/target-$kind\"\n    cd rust\n    cargo test --locked -p squeal-engine --test \"${GROUP#rust-}\" -- --include-ignored --test-threads=2 > \"$RUNNER_TEMP/result/$kind-tests.log\" 2>&1\n    code=$?\n  else\n    GROUP=\"$GROUP\" node --input-type=module -e 'import fs from \"node:fs\";import path from \"node:path\";const walk=p=>fs.readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?walk(path.join(p,x.name)):[path.join(p,x.name)]);const [kind,index]=process.env.GROUP.split(\"-\");const dir=kind===\"vitest\"?\"test/runners/vitest\"\
-        :\"test/keys\";const width=kind===\"vitest\"?8:4;const rows=walk(dir).filter(x=>x.endsWith(\".test.ts\")).sort().filter((_,i)=>i%width===+index);fs.writeFileSync(process.env.RUNNER_TEMP+\"/paths\",rows.join(\"\\n\"));' \n    mapfile -t paths < \"$RUNNER_TEMP/paths\"\n    pnpm exec vitest run \"${paths[@]}\" --maxWorkers 2 > \"$RUNNER_TEMP/result/$kind-tests.log\" 2>&1\n    code=$?\n  fi\n  set -e\n  echo \"$code\" > \"$RUNNER_TEMP/result/$kind-exit\"\n  tail -n 18 \"$RUNNER_TEMP/result/$kind-tests.log\"\ndone\npython3 - <<'CHECK'\nimport os,pathlib,json\np=pathlib.Path(os.environ['RUNNER_TEMP'])/'result';r={k:int((p/(k+'-exit')).read_text()) for k in ['base','head']};(p/'summary.json').write_text(json.dumps(r));assert r['head']==0,r\nCHECK\n"
-    - uses: actions/upload-artifact@v4
-      if: always()
-      with:
-        name: existing-${{ matrix.node }}-${{ matrix.group }}
-        path: ${{ runner.temp }}/result
-        retention-days: 7
-    - name: Remove own test checkouts
-      if: always()
-      run: 'python3 - <<''PY''
+    - name: Build exact new head and independent background driver
+      run: 'set -euo pipefail
 
-        import os,pathlib,shutil
+        export TMPDIR="$RUNNER_TEMP/1196-new" CARGO_TARGET_DIR="$RUNNER_TEMP/1196-new/target-head"
 
-        p=pathlib.Path(os.environ["RUNNER_TEMP"])/"1196-checks"
+        mkdir -p "$TMPDIR" "$RUNNER_TEMP/bins/head"
 
-        if p.exists():shutil.rmtree(p)
+        mv head "$TMPDIR/head"
 
-        PY
+        cd "$TMPDIR/head"
+
+        git rev-parse HEAD
+
+        pnpm install --frozen-lockfile
+
+        pnpm run build
+
+        cp -a plugins/claude-code/dist/. "$RUNNER_TEMP/bins/head/"
+
+        cd rust
+
+        cargo fmt --check
+
+        cargo clippy --locked -p squeal-engine -p squeal-states --all-targets -- -D warnings
+
+        cargo build --locked --release -p squeal-cli
+
+        cp "$CARGO_TARGET_DIR/release/squeal" "$RUNNER_TEMP/bins/head/squeal"
+
+        python3 - <<''DRIVER''
+
+        import pathlib,base64
+
+        p=pathlib.Path(''crates/squeal-engine/examples'');p.mkdir(exist_ok=True)
+
+        (p/''independent_background.rs'').write_bytes(base64.b64decode(''dXNlIHN0ZDo6e2VudixmcyxwYXRoOjpQYXRoQnVmLHRpbWU6OntEdXJhdGlvbixJbnN0YW50fX07CnVzZSBzcXVlYWxfZW5naW5lOjp7YXNzZW1ibHk6OntSZWdpc3RyYXRpb24sU2VlZCxXb3JrdHJlZUVuZ2luZSxXcml0ZX0sb3V0Y29tZXM6OkVuZH07CnVzZSBzcXVlYWxfd29ya3RyZWU6Oldvcmt0cmVlRW52OwpmbiB0aWNrKGU6Jm11dCBXb3JrdHJlZUVuZ2luZSxzdGFydDpJbnN0YW50KS0+Ym9vbHsKIGxldCBub3c9c3RhcnQuZWxhcHNlZCgpLmFzX21pbGxpcygpIGFzIHU2NDtlLnN0ZXAobm93LDFfMDAwK25vdyBhcyBpNjQpLnVud3JhcCgpOwogbGV0IG11dCBjYW5jZWxsZWQ9ZmFsc2U7CiBpZiBsZXQgU29tZSgodG9rZW4sdykpPWUucGVuZGluZygpewogIGlmIGxldCBXcml0ZTo6UmVzdWx0cyhiKT13IHtwcmludGxuISgiUkVTVUxUIHs6P30gezo/fSIsYi5lbmQsYi5maWxlcy5pdGVyKCkubWFwKHxmfCgmZi5maWxlLnBhdGgsZi5kZWNpc2lvbikpLmNvbGxlY3Q6OjxWZWM8Xz4+KCkpO2NhbmNlbGxlZD1iLmVuZD09RW5kOjpDYW5jZWxsZWQ7fQogIGUuYWNrKHRva2VuKS51bndyYXAoKTsKIH0KIHN0ZDo6dGhyZWFkOjpzbGVlcChEdXJhdGlvbjo6ZnJvbV9taWxsaXMoNCkpO2NhbmNlbGxlZAp9CmZuIG1haW4oKXsKIGxldCBhcmdzPWVudjo6YXJncygpLmNvbGxlY3Q6OjxWZWM8Xz4+KCk7bGV0IHJvb3Q9UGF0aEJ1Zjo6ZnJvbSgmYXJnc1sxXSk7bGV0IGNsaT1QYXRoQnVmOjpmcm9tKCZhcmdzWzJdKTtsZXQgcGFyZW50PXJvb3QucGFyZW50KCkudW53cmFwKCk7bGV0IG5vZGU9UGF0aEJ1Zjo6ZnJvbShlbnY6OnZhcl9vcygiU1FVRUFMX05PREUiKS51bndyYXAoKSk7bGV0IGdpdD1QYXRoQnVmOjpmcm9tKCIvdXNyL2Jpbi9naXQiKTsKIGxldCB0bXA9cGFyZW50LmpvaW4oImVuZ2luZS10bXAiKTtmczo6Y3JlYXRlX2Rpcl9hbGwoJnRtcCkudW53cmFwKCk7CiBsZXQgdmFycz1bKCJQQVRIIi5pbnRvKCksZW52Ojp2YXIoIlBBVEgiKS51bndyYXAoKS5pbnRvKCkpLCgiSE9NRSIuaW50bygpLHBhcmVudC5hc19vc19zdHIoKS50b19vd25lZCgpKSwoIlRNUERJUiIuaW50bygpLHRtcC5hc19vc19zdHIoKS50b19vd25lZCgpKV0uaW50b19pdGVyKCkuY29sbGVjdCgpOwogbGV0IHdvcms9V29ya3RyZWVFbnY6Om5ldyhyb290LmNsb25lKCksdG1wLHBhcmVudC50b19wYXRoX2J1ZigpLGdpdCxTb21lKG5vZGUpLHZhcnMpLnVud3JhcCgpO2xldCBtdXQgcmVnPVJlZ2lzdHJhdGlvbjo6bmV3KHdvcmssY2xpLCJpbmRlcGVuZGVudCIuaW50bygpKTtyZWcuZ2l0X3RpbWVvdXQ9RHVyYXRpb246OmZyb21fc2VjcygyMCk7CiBsZXQgc3RhcnQ9SW5zdGFudDo6bm93KCk7bGV0IG11dCBlPVdvcmt0cmVlRW5naW5lOjpzdGFydChyZWcsU2VlZDo6ZGVmYXVsdCgpLDApLnVud3JhcCgpOwogd2hpbGUgc3RhcnQuZWxhcHNlZCgpPER1cmF0aW9uOjpmcm9tX3NlY3MoMjApe3RpY2soJm11dCBlLHN0YXJ0KTtpZiBlLmNvbnRyb2woKS5yZWFkeSAmJiAhZS5jb250cm9sKCkuZXhlY3V0aW5nICYmICFlLnN0YXR1cygpLmZpbGVzLmlzX2VtcHR5KCl7YnJlYWs7fX0KIHByaW50bG4hKCJXQVJNIHs6P30iLGUuc3RhdHVzKCkuZmlsZXMuaXRlcigpLm1hcCh8ZnwoJmYuZmlsZS5wYXRoLGYuY3VycmVudCxmLnBoYXNlKSkuY29sbGVjdDo6PFZlYzxfPj4oKSk7CiBsZXQgZ2F0ZT1wYXJlbnQuam9pbigiZ2F0ZSIpO2ZzOjp3cml0ZSgmZ2F0ZSwiIikudW53cmFwKCk7bGV0IGVudGVyZWQ9cGFyZW50LmpvaW4oImVudGVyZWQiKTtpZiBlbnRlcmVkLmV4aXN0cygpe2ZzOjpyZW1vdmVfZmlsZSgmZW50ZXJlZCkudW53cmFwKCk7fQogbGV0IGZpbGVzPWUuc3RhdHVzKCkuZmlsZXMuaW50b19pdGVyKCkubWFwKHxmfGYuZmlsZSkuY29sbGVjdDo6PFZlYzxfPj4oKTtlLnJlcXVlc3RfYmFja2xvZygmZmlsZXMpLnVud3JhcCgpO2xldCB3YWl0PUluc3RhbnQ6Om5vdygpOwogd2hpbGUgd2FpdC5lbGFwc2VkKCk8RHVyYXRpb246OmZyb21fc2VjcygyMCl7dGljaygmbXV0IGUsc3RhcnQpO2lmIGVudGVyZWQuZXhpc3RzKCkgJiYgZS5hY3RpdmVfdGllcigpLmlzX3NvbWUoKXticmVhazt9fQogcHJpbnRsbiEoIkJBQ0tMT0cgezo/fSBlbnRlcmVkPXt9IixlLmFjdGl2ZV90aWVyKCksZW50ZXJlZC5leGlzdHMoKSk7YXNzZXJ0IShlbnRlcmVkLmV4aXN0cygpLCJuZXZlciBlbnRlcmVkIGJhY2tncm91bmQgdGVzdCIpOwogbGV0IHBhdGg9aWYgYXJnc1szXT09Im1vZHVsZSJ7cm9vdC5qb2luKCJnZW4vYnVpbHQubWpzIil9ZWxzZXtyb290LmpvaW4oImEudGVzdC5tanMiKX07CiBpZiBhcmdzWzNdPT0ibW9kdWxlIntmczo6d3JpdGUocGF0aCwiZXhwb3J0IGRlZmF1bHQgMyIpLnVud3JhcCgpO31lbHNle2xldCBtdXQgYm9keT1mczo6cmVhZF90b19zdHJpbmcoJnBhdGgpLnVud3JhcCgpO2JvZHkucHVzaF9zdHIoIlxuLy8gZ2VudWluZSBnZW5lcmF0b3IgZWRpdFxuIik7ZnM6OndyaXRlKHBhdGgsYm9keSkudW53cmFwKCk7fQogZS5yZWNvbmNpbGUoKTtsZXQgd2FpdD1JbnN0YW50Ojpub3coKTtsZXQgbXV0IGNhbmNlbGxlZD1mYWxzZTsKIHdoaWxlIHdhaXQuZWxhcHNlZCgpPER1cmF0aW9uOjpmcm9tX3NlY3MoOCl7Y2FuY2VsbGVkfD10aWNrKCZtdXQgZSxzdGFydCk7aWYgY2FuY2VsbGVke2JyZWFrO319CiBwcmludGxuISgiRUFSTFkgY3V0X3doaWxlX2dhdGU9e30gZWxhcHNlZF9tcz17fSBjb250cm9sPXs6P30iLGNhbmNlbGxlZCx3YWl0LmVsYXBzZWQoKS5hc19taWxsaXMoKSxlLmNvbnRyb2woKSk7CiBmczo6cmVtb3ZlX2ZpbGUoZ2F0ZSkudW53cmFwKCk7bGV0IHdhaXQ9SW5zdGFudDo6bm93KCk7d2hpbGUgd2FpdC5lbGFwc2VkKCk8RHVyYXRpb246OmZyb21fc2Vjcyg0KXt0aWNrKCZtdXQgZSxzdGFydCk7fQogZS5zaHV0ZG93bigpLnVud3JhcCgpOwp9Cg==''))
+
+        DRIVER
+
+        cargo build --locked --release -p squeal-engine --example independent_background
+
+        cp "$CARGO_TARGET_DIR/release/examples/independent_background" "$RUNNER_TEMP/bins/head/background-driver"
+
+        tar -czf "$RUNNER_TEMP/head-1196.tar.gz" -C "$RUNNER_TEMP/bins" .
 
         '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: head-1196-new
+        path: ${{ runner.temp }}/head-1196.tar.gz
+        retention-days: 7
