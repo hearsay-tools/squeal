@@ -1,0 +1,52 @@
+name: Probe came
+on:
+  push:
+    branches: ["probe/late-shfuzz*-1227"]
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    name: ${{ matrix.rule }} ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [whole, ending, index]
+        seed: [31, 32]
+    env: { CARGO_INCREMENTAL: 0, RULE: "${{ matrix.rule }}", SEED0: "${{ matrix.seed }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - name: The rule, or a copy with one part taken out
+        run: |
+          pnpm install --frozen-lockfile > install.txt &
+          cd rust; rustup toolchain install > /dev/null
+          if [ "$RULE" != whole ]; then
+            grep "^$RULE~" ../test/probe/planted.txt > /tmp/line; IFS='~' read -r name FILE FROM TO < /tmp/line; export FROM TO
+            F=crates/squeal-engine/src/assembly/shared_walks/$FILE
+            node -e 'const f=process.argv[1],fs=require("fs");const [a,b]=[process.env.FROM,process.env.TO];const t=fs.readFileSync(f,"utf8");if(t.split(a).length!==2){console.error("not once:",a);process.exit(1)}fs.writeFileSync(f,t.replace(a,()=>b))' $F
+            git diff $F
+          fi
+          cargo test --locked -p squeal-engine --lib --no-run --message-format=json > /tmp/build.json
+          node -e 'const l=require("fs").readFileSync("/tmp/build.json","utf8").split("\n").filter(x=>x.startsWith("{")).map(JSON.parse).filter(x=>x.executable&&x.target.name==="squeal_engine");process.stdout.write(l.at(-1).executable)' > /tmp/bin
+          wait
+      - name: Compare
+        run: |
+          export JUDGE="$(cat /tmp/bin)" FUZZ_SECONDS=300
+          for n in 1 2 3; do
+            SEED=$((SEED0 * 10 + n)) FUZZ_OUT="$RUNNER_TEMP/out$n" pnpm exec vitest run test/probe/share.test.ts > log$n.txt 2>&1 || tail -30 log$n.txt &
+          done; wait
+          grep -h "NO SCOPE" log*.txt | sort | uniq -c | sort -rn | head -5
+          cut -c1-4000 "$RUNNER_TEMP"/out*
