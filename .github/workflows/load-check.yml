@@ -1,0 +1,194 @@
+name: Load check
+
+# Row 032-1162: what one candidate costs in use, beside the beta before it and stable. bench/beta-check/load/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA of the candidate, or a beta's tag
+        type: string
+        required: true
+      previous:
+        description: Tag of the beta before it (default, the newest published beta of another commit)
+        type: string
+        default: ""
+      stable:
+        description: Tag of the stable release to compare with
+        type: string
+        default: squeal--v0.1.812
+      runs:
+        description: Runs of each version; processor time is judged from three on
+        type: choice
+        options: ["1", "3"]
+        default: "1"
+      expect:
+        description: Only to prove the check itself, the steps that must be red (edit,lint)
+        type: string
+        default: ""
+
+run-name: Load check ${{ inputs.commit }}
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  package:
+    name: Packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    env:
+      COMMIT: ${{ inputs.commit }}
+      PREVIOUS: ${{ inputs.previous }}
+      STABLE: ${{ inputs.stable }}
+      RUNS: ${{ inputs.runs }}
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: runs
+        run: |
+          [ "$RUNS" = 3 ] && runs='[1,2,3]' || runs='[1]'
+          echo "runs=$runs" >> "$GITHUB_OUTPUT"
+      - name: Take the three packages
+        id: take
+        run: |
+          set -euo pipefail
+          p=bench/beta-check/load/package.sh
+          mkdir "$RUNNER_TEMP/packages"
+          if [ -z "$PREVIOUS" ]; then
+            for tag in $(gh release list --limit 40 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName' | grep -E -- '-beta\.[0-9]+$'); do
+              sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+              if [ "$tag" != "$COMMIT" ] && [ "$sha" != "$COMMIT" ]; then PREVIOUS=$tag; break; fi
+            done
+          fi
+          echo "candidate $COMMIT, previous $PREVIOUS, stable $STABLE" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$p" "$STABLE" "$RUNNER_TEMP/packages/stable"
+          "$p" "$PREVIOUS" "$RUNNER_TEMP/packages/previous"
+          rc=0
+          "$p" "$COMMIT" "$RUNNER_TEMP/packages/candidate" || rc=$?
+          if [ "$rc" = 9 ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" != 0 ]; then
+            exit "$rc"
+          fi
+      # Only when rust-release.yml never built this commit; the same steps.
+      - uses: actions/checkout@v4
+        if: steps.take.outputs.build
+        with:
+          ref: ${{ inputs.commit }}
+          path: candidate
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+        if: steps.take.outputs.build
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@v4
+        if: steps.take.outputs.build
+        with:
+          node-version-file: candidate/.node-version
+      - name: Build the candidate
+        if: steps.take.outputs.build
+        working-directory: candidate
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles \
+            --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir "$RUNNER_TEMP/packages/candidate"
+          tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/packages/candidate"
+      - run: tar cf packages.tar -C "$RUNNER_TEMP" packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages.tar
+          retention-days: 3
+
+  measure:
+    name: ${{ matrix.label }} ${{ matrix.run }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [stable, previous, candidate]
+        run: ${{ fromJSON(needs.package.outputs.runs) }}
+    env:
+      LABEL: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Measure
+        run: |
+          set -euo pipefail
+          tar xf packages.tar -C "$RUNNER_TEMP"
+          python3 -uB bench/beta-check/load/run.py "$LABEL" "$RUNNER_TEMP/packages/$LABEL" "$PWD" "$RUNNER_TEMP/w" "$RUNNER_TEMP/$LABEL.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.label }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/${{ matrix.label }}.json
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.label }}-${{ matrix.run }}
+          path: |
+            ${{ runner.temp }}/w/out/*.txt
+            ${{ runner.temp }}/w/out/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verdict:
+    name: Verdict
+    needs: measure
+    if: always() && needs.measure.result != 'cancelled' && needs.measure.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      EXPECT: ${{ inputs.expect }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          path: results
+      - name: Compare with stable
+        run: |
+          rc=0
+          python3 -B bench/beta-check/load/judge.py results --expect "$EXPECT" > verdict.md || rc=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < verdict.md
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verdict
+          path: verdict.md
