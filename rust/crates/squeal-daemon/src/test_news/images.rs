@@ -32,8 +32,11 @@ pub(crate) struct Images(Mutex<HashMap<Arc<str>, Line>>, Condvar);
 struct Line {
     image: Option<Image>,
     counts: Option<Counted>,
-    /// The checks of the last image, also when it is gone.
+    /// The checks of the last image, also when it is gone, or those counted
+    /// for the next one. None are known before the first count.
     checks: usize,
+    /// When a decode ahead of a Stop was for nothing: no other for a minute.
+    thrown: Option<Instant>,
     /// Older images and counts are of no use: what came after them may be gone.
     since: u64,
     /// The same of `revisions`, which only an image needs.
@@ -79,6 +82,7 @@ impl Line {
         *self = Self {
             since: commit,
             checks: self.checks,
+            thrown: self.thrown,
             ..Self::default()
         };
     }
@@ -87,6 +91,12 @@ impl Line {
     fn image(&self) -> Option<(Instant, usize)> {
         let image = self.image.as_ref()?;
         Some((image.read, image.base.records.len()))
+    }
+
+    /// Whether a hook may still need the image: one read it in the last minute.
+    fn used(&self) -> bool {
+        self.image()
+            .is_some_and(|(read, _)| read.elapsed() <= UNREAD)
     }
 
     /// Without what neither the image nor the counts still have to read. A read
@@ -136,24 +146,46 @@ impl Images {
     }
 
     fn free(lines: &HashMap<Arc<str>, Line>, wt: &str) -> bool {
-        let used = |l: &Line| {
-            l.decoding.is_some() || l.image().is_some_and(|(read, _)| read.elapsed() <= UNREAD)
-        };
-        let others = (lines.iter()).filter(|(other, line)| &***other != wt && used(line));
-        let taken: Vec<_> = others
-            .map(|(_, line)| Self::size(lines, Some(line)))
-            .collect();
-        // Beside the very first decode no size is known yet: one at a time.
-        let own = Self::size(lines, lines.get(wt));
-        taken.is_empty() || own > 0 && own + taken.iter().sum::<usize>() <= TOGETHER
+        let line = lines.get(wt);
+        let thrown = line.and_then(|l| l.thrown);
+        let coming = |l: &Line| l.decoding.is_some() || l.used();
+        thrown.is_none_or(|at| at.elapsed() > UNREAD)
+            && Self::beside(lines, wt, line.map_or(0, |l| l.checks), coming)
     }
 
-    /// The first image of a worktree is taken for as large as the largest here.
-    fn size(lines: &HashMap<Arc<str>, Line>, line: Option<&Line>) -> usize {
-        let largest = || lines.values().map(|l| l.checks).max().unwrap_or(0);
-        line.map(|l| l.checks)
-            .filter(|n| *n > 0)
-            .unwrap_or_else(largest)
+    /// One of any size where no other counts, else as many as fit together.
+    fn beside(
+        lines: &HashMap<Arc<str>, Line>,
+        wt: &str,
+        own: usize,
+        counts: impl Fn(&Line) -> bool,
+    ) -> bool {
+        let others = (lines.iter()).filter(|(other, line)| &***other != wt && counts(line));
+        let taken: usize = others.map(|(_, line)| line.checks).sum();
+        taken == 0 || own + taken <= TOGETHER
+    }
+
+    /// `fits` for the counted checks of a decode ahead of its Stop, which then
+    /// has its room. The number stays known where it does not fit.
+    pub fn admit(&self, wt: &str, checks: usize) -> bool {
+        let mut lines = self.0.lock().unwrap();
+        lines.entry(wt.into()).or_default().checks = checks;
+        let fits = Self::free(&lines, wt);
+        if fits {
+            Self::clear(&mut lines, checks);
+        }
+        fits
+    }
+
+    /// Keeps what `admit` let in, unless the image of another's Stop has come
+    /// meanwhile. That one is of use, and each tool call would try again.
+    pub fn keep_ahead(&self, wt: &str, commit: u64, base: &Arc<Base>) {
+        let mut lines = self.0.lock().unwrap();
+        if Self::beside(&lines, wt, base.records.len(), Line::used) {
+            Self::put(&mut lines, wt, commit, base);
+        } else if let Some(line) = lines.get_mut(wt) {
+            line.thrown = Some(Instant::now());
+        }
     }
 
     /// The image as of `commit`. A file that a later commit touched too is
@@ -192,22 +224,27 @@ impl Images {
         }
     }
 
-    /// Before a whole read: what cannot stay beside its image goes now, so that
-    /// a decode never comes on top of all that may be kept.
-    pub fn room(&self, wt: &str) {
+    /// Before a whole read of so many checks: what cannot stay beside its image
+    /// goes now, so that a decode never comes on top of all that may be kept.
+    pub fn room(&self, wt: &str, checks: usize) {
         let mut lines = self.0.lock().unwrap();
         // An image that is newer than this read stays, and so do the others.
-        if lines.get(wt).is_some_and(|l| l.image.is_some()) {
-            return;
+        if lines.get(wt).is_none_or(|l| l.image.is_none()) {
+            Self::clear(&mut lines, checks);
         }
-        let coming = Self::size(&lines, lines.get(wt));
-        for wt in Self::excess(&lines, Line::image, coming, TOGETHER) {
+    }
+
+    fn clear(lines: &mut HashMap<Arc<str>, Line>, coming: usize) {
+        for wt in Self::excess(lines, Line::image, coming, TOGETHER) {
             lines.get_mut(&wt).unwrap().image = None;
         }
     }
 
     pub fn keep(&self, wt: &str, commit: u64, base: &Arc<Base>) {
-        let mut lines = self.0.lock().unwrap();
+        Self::put(&mut self.0.lock().unwrap(), wt, commit, base);
+    }
+
+    fn put(lines: &mut HashMap<Arc<str>, Line>, wt: &str, commit: u64, base: &Arc<Base>) {
         let line = lines.entry(wt.into()).or_default();
         if commit < line.since.max(line.revised) {
             return;
@@ -220,7 +257,7 @@ impl Images {
         });
         line.checks = base.records.len();
         line.settle();
-        Self::bound(&mut lines, TOGETHER);
+        Self::bound(lines, TOGETHER);
     }
 
     /// The kept counts for `commit`, and the files to read again for it.
@@ -307,6 +344,7 @@ impl Images {
     #[cfg(test)]
     pub fn older(&self) {
         for line in self.0.lock().unwrap().values_mut() {
+            line.thrown = line.thrown.map(|at| at - UNREAD);
             let image = line.image.iter_mut().map(|i| &mut i.read);
             image
                 .chain(line.counts.iter_mut().map(|c| &mut c.read))
