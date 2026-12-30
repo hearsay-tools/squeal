@@ -132,11 +132,7 @@ pub fn run_pytest(
     let scratch = Scratch::new(tree)?;
     let dir = &scratch.0;
     let runtime = scratch.materialize(opts.computed_plugins)?;
-    // Installed plugin source can change without a new environment. The
-    // shared cache could then serve yesterday's same-size, same-mtime code.
-    if !opts.computed_plugins {
-        bytecode::prepare(env, dir)?;
-    }
+    bytecode::prepare(env, dir, opts.computed_plugins)?;
     let command = command::Command {
         env,
         opts,

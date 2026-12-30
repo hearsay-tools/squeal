@@ -43,6 +43,7 @@ for mode in ('venv','uv'):
    good='import pytest\n@pytest.fixture\ndef number(): return 42\n'
    bad=good.replace('42','100')
    write(conf,"def make(): return ['plug']\npytest_plugins=make()\n");write(plugin,good);write('tests/test_a.py','def test_one(number): assert number==42\n')
+   if mode=='uv': write('tests/conftest.py','# Child replaces parent in sys.modules\n')
    write('squeal.config.json',json.dumps(cfg));run('git','add','.');run('git','-c','user.name=Probe','-c','user.email=probe@example.invalid','commit','-qm','fixture')
    try:
     call('--version');call('start');call('run','--all','--wait','27000');call('status','--notes');stores('first')
@@ -50,6 +51,6 @@ for mode in ('venv','uv'):
      print('STEP',mode,step)
      if src is None: where.unlink()
      else: write(where,src)
-     time.sleep(1.4);call('status','tests/test_a.py');call('run','--all','--wait','12000');stores(step)
+     time.sleep(1.4);call('status','--wait','12000','tests/test_a.py');call('run','--all','--wait','12000');stores(step)
      if step in ('edit','raise'): call('status','--notes')
    finally: call('stop')

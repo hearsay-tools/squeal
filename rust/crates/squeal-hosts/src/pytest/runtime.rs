@@ -1,7 +1,7 @@
 //! No global temp root. Each run owns a private directory, including on early returns.
 use squeal_worktree::WorktreeEnv;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,14 +46,10 @@ impl Scratch {
     pub fn materialize(&self, computed_plugins: bool) -> io::Result<PathBuf> {
         let dir = self.0.join("runtime");
         fs::create_dir(&dir)?;
-        let reporter = dir.join("squeal_pytest.py");
-        fs::write(&reporter, REPORTER)?;
+        let mut reporter = fs::File::create(dir.join("squeal_pytest.py"))?;
+        reporter.write_all(REPORTER.as_bytes())?;
         if computed_plugins {
-            use std::io::Write;
-            fs::OpenOptions::new()
-                .append(true)
-                .open(reporter)?
-                .write_all(include_bytes!("plugins.py"))?;
+            reporter.write_all(include_bytes!("plugins.py"))?;
         }
         fs::write(dir.join("sitecustomize.py"), SITE)?;
         fs::write(self.0.join("pytest.ini"), "[pytest]\n")?;
