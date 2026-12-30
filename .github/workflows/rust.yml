@@ -5,7 +5,7 @@ permissions:
   actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
-  STAMP: c204b786f4340a2790524d6372934335b4914019
+  STAMP: 343c7abd7ab417d25dff3ba47a2f6b194d1aa65f
 jobs:
   routes:
     name: Routes (${{ matrix.platform }})
@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {platform: linux-x64, os: ubuntu-24.04, routes: goneold goneoldtree five}
-          - {platform: darwin-arm64, os: macos-26, routes: goneold goneoldtree five}
+          - {platform: linux-x64, os: ubuntu-24.04, routes: gone goneold goneoldtree five}
+          - {platform: darwin-arm64, os: macos-26, routes: gone goneold goneoldtree five}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -31,7 +31,7 @@ jobs:
           printf 'stable\nstage\nold\n' >> .git/info/exclude
           git diff --exit-code --stat "$STAMP" HEAD -- plugins install.sh package.json src
       - uses: actions/download-artifact@v4
-        with: {name: stable-release, path: stage, run-id: "52778257373", github-token: "${{ github.token }}"}
+        with: {name: stable-release, path: stage, run-id: "52799573453", github-token: "${{ github.token }}"}
       - name: The eleven files of the release build
         run: |
           ls -l stage; test "$(ls stage | wc -l)" -eq 11; cmp install.sh stage/install.sh; shasum -a 256 stage/*
@@ -44,17 +44,5 @@ jobs:
           v=0.2.0-beta.257; mkdir -p "old/$v"
           curl -fsSL "https://raw.githubusercontent.com/hearsay-tools/squeal/squeal--v$v/install.sh" -o "old/$v/install.sh"
           for ext in sha256.json tar.gz; do curl -fsSL "https://github.com/hearsay-tools/squeal/releases/download/squeal--v$v/squeal-${{ matrix.platform }}.$ext" -o "old/$v/squeal-${{ matrix.platform }}.$ext"; done
-      - name: What OpenCode says of a plugin that it cannot install
-        if: runner.os == 'macOS'
-        run: |
-          oc=$(ls node_modules/.pnpm/opencode-ai@*/node_modules/opencode-*/bin/opencode | grep -v 'opencode-ai/bin\|musl\|baseline' | head -1); echo "$oc"; oc=$PWD/$oc
-          for where in "$RUNNER_TEMP" /private/tmp; do for kind in dir link; do for net in as-is; do
-            d=$(mktemp -d "$where/oc.XXXX"); mkdir -p "$d/proj" "$d/home" "$d/tmp" "$d/share"; cp -R plugins/opencode "$d/share/0.2.0"; ln -s 0.2.0 "$d/share/current"; git -C "$d/proj" init -q
-            p=$d/share/current; [ $kind = link ] || p=$d/share/0.2.0
-            echo "== $where $kind"
-            (cd "$d/proj"; env -i PATH="$PATH" HOME="$d/home" TMPDIR="$d/tmp" XDG_CONFIG_HOME="$d/c" XDG_DATA_HOME="$d/d" XDG_CACHE_HOME="$d/k" XDG_STATE_HOME="$d/s" OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1 "$oc" plugin "file:$p" -g --print-logs --log-level DEBUG 2>&1 | tail -40 | cut -c1-900) || true
-            find "$d" -name '*.log' | while read -r l; do echo "-- $l"; tail -40 "$l" | cut -c1-900; done
-          done; done; done
-          TMPDIR=$RUNNER_TEMP pnpm exec vitest run test/e2e/opencode.test.ts 2>&1 | tail -60 | cut -c1-300 || true
       - run: PYTHONPATH=scripts/r1170 python3 -u scripts/r1170/routes.py ${{ matrix.routes }}
 
