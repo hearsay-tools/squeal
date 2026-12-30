@@ -186,8 +186,11 @@ loses it, and the next publication looks at every row.
   nothing new of the file (`own.rs`, 032-1221): the same key, environment, walk
   and list digest as when the stored list last counted for it. The stored list
   must be the exact bound write of a peer that holds the key in this
-  transaction. An unbound row, a row without a writer and a row of its own are
-  written as before. Without this, worktrees at different commits took all lists
+  transaction. A list that no binding tells of has to be the very write that
+  this process remembers, of a writer that has the same key as then, or none as
+  then. Where the first graph at a key is another worktree's, a quarter of the
+  lists of a large project had no binding. A row without a writer and a row of
+  its own are written as before. Without this, worktrees at different commits took all lists
   from each other at each listing.
 - That costs proof, never a wrong one: no reader trusts a list whose writer has
   another key. `own_proof.rs`, `status --wait`, `why` and `impact` then have no

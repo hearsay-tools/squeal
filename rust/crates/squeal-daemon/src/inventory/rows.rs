@@ -43,7 +43,12 @@ impl<'a> Rows<'a> {
             return Ok(());
         }
         // Only `last` decides: until then the peer can lose its key.
-        if self.stands(file, row, walk.as_ref()) && self.lists.bound_to_a_peer(file)? {
+        if self.published.stands(file, &said(row, walk.as_ref()))
+            && match self.published.unbound(file) {
+                Some(write) => self.lists.has_key(file, &write)?,
+                None => self.lists.bound_to_a_peer(file)?,
+            }
+        {
             return Ok(());
         }
         let by = if same {
@@ -99,7 +104,12 @@ impl<'a> Rows<'a> {
         }
         // Nothing of this file is new here since this worktree's own list was in
         // the store, and a peer needs the one that is there now (032-1221).
-        if self.stands(file, row, shared.walk.as_ref()) && self.lists.of_a_peer(file)? {
+        if self.published.stands(file, &said)
+            && match self.published.unbound(file) {
+                Some(write) => self.lists.is_unbound(file, &write)?,
+                None => self.lists.of_a_peer(file)?,
+            }
+        {
             return Ok(());
         }
         if !(same && self.lists.claim(file)?) {
@@ -107,6 +117,8 @@ impl<'a> Rows<'a> {
         }
         let walk = shared.walk.as_ref().filter(|_| shared.bound);
         self.walks.bind(self.inventory, file, walk)?;
+        self.published
+            .wrote(file, walk.is_some(), row.key.as_deref());
         mirror.files.insert(file.clone(), shared);
         self.published.counts(file, said);
         Ok(())
@@ -114,10 +126,6 @@ impl<'a> Rows<'a> {
 
     pub fn whole(self) {
         self.published.whole(&self.inventory.files);
-    }
-
-    fn stands(&self, file: &TestFileRef, row: &File, walk: Option<&Walk>) -> bool {
-        row.key.is_some() && self.published.stands(file, &said(row, walk))
     }
 
     /// The walk of this row, if the store has exactly that one at its key.

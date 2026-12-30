@@ -19,6 +19,24 @@ const AGAIN_MS: i64 = 10 * 60 * 1000;
 
 thread_local! {
     static OWN: RefCell<HashMap<String, Rc<RefCell<Own>>>> = RefCell::default();
+    static UNBOUND: RefCell<Unbound> = RefCell::default();
+}
+
+/// The last write of a list that is bound to no walk, or of a file without a
+/// key. The binding tells the key of every other write, so only these are here.
+#[derive(Clone, Debug)]
+pub(super) struct Write {
+    pub by: Rc<str>,
+    pub at: i64,
+    /// Of its writer, as it said with that list.
+    pub key: Option<String>,
+}
+
+/// `fresh`: of the last transaction, as in `Own`.
+#[derive(Default)]
+struct Unbound {
+    files: HashMap<TestFileRef, Write>,
+    fresh: Vec<(TestFileRef, Write)>,
 }
 #[cfg(test)]
 thread_local! {
@@ -46,6 +64,7 @@ pub(super) struct Own {
 
 /// One publication's view of it.
 pub(super) struct Published {
+    by: Rc<str>,
     own: Rc<RefCell<Own>>,
     at: i64,
     work: Work,
@@ -62,6 +81,7 @@ pub(super) fn forget() {
             own.fresh_all = None;
         }
     });
+    UNBOUND.with_borrow_mut(|unbound| unbound.fresh.clear());
 }
 
 /// A removed worktree. Another one can come to the same path.
@@ -72,6 +92,7 @@ pub(crate) fn gone(worktree: &str) {
 #[cfg(test)]
 pub(super) fn clear() {
     OWN.take();
+    UNBOUND.take();
 }
 
 impl Published {
@@ -84,6 +105,10 @@ impl Published {
             |r| Ok(Work(inv.revision, r.get(0)?, r.get(1)?)),
         )?;
         let own = OWN.with_borrow_mut(|all| all.entry(inv.worktree.clone()).or_default().clone());
+        UNBOUND.with_borrow_mut(|unbound| {
+            let fresh = std::mem::take(&mut unbound.fresh);
+            unbound.files.extend(fresh);
+        });
         let all = {
             let mut own = own.borrow_mut();
             let fresh = std::mem::take(&mut own.fresh);
@@ -98,6 +123,7 @@ impl Published {
                 })
         };
         Ok(Self {
+            by: inv.worktree.as_str().into(),
             own,
             at: inv.at,
             work,
@@ -108,6 +134,23 @@ impl Published {
     /// It has nothing new to say of this file, and may leave it to a peer.
     pub fn stands(&self, file: &TestFileRef, said: &Said) -> bool {
         !self.all && self.own.borrow().files.get(file) == Some(said)
+    }
+
+    /// The last write that no binding tells of. The stored list can be that one
+    /// still, of a peer or of this worktree.
+    pub fn unbound(&self, file: &TestFileRef) -> Option<Write> {
+        UNBOUND.with_borrow(|unbound| unbound.files.get(file).cloned())
+    }
+
+    /// This worktree wrote the list now, bound to a walk or not.
+    pub fn wrote(&self, file: &TestFileRef, bound: bool, key: Option<&str>) {
+        UNBOUND.with_borrow_mut(|unbound| {
+            unbound.files.remove(file);
+            if !bound {
+                let (by, at, key) = (self.by.clone(), self.at, key.map(str::to_owned));
+                unbound.fresh.push((file.clone(), Write { by, at, key }));
+            }
+        });
     }
 
     /// The stored list counts for this worktree at its key.
