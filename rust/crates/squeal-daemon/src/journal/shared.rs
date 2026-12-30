@@ -10,6 +10,26 @@ use crate::{
 use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_store::repos::TestFileRef;
 
+/// The necessary first row of dormant::lookup, not evidence for adoption.
+/// Read alongside the import mark and the full observation snapshot. The
+/// caller must still merge that snapshot and discard this hint on growth.
+pub(super) fn candidate(
+    tx: &Transaction<'_>,
+    engine: &squeal_engine::assembly::WorktreeEngine,
+) -> Result<bool> {
+    let c = engine.control();
+    if !c.ready || !c.no_edit || c.running || c.failed_runners != 0 {
+        return Ok(true);
+    }
+    let mut at = tx.prepare("SELECT 1 FROM results WHERE key=? LIMIT 1")?;
+    for file in engine.status_view().files() {
+        if !file.current && (file.unconfirmed || at.exists([file.key])?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 const GET: &str = "SELECT value FROM meta WHERE key=?";
 
 /// Reach keys by the (worktree_id, project) prefix. The directory also keeps
