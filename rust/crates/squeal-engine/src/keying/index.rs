@@ -1,12 +1,16 @@
 use super::{Directory, Id, Imports, directory, invalid, path};
 use crate::{
-    listing::Pass,
+    listing::{Listing, Pass},
     outcomes::{Current, Selection},
     paths::PathId,
-    revision::{Ledger, Staged},
+    revision::{Ledger, Staged, hash_outside},
 };
 use squeal_json::JsString;
-use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
+use squeal_keys::{
+    environment::EnvironmentRecord,
+    files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH},
+    js::compare_utf16,
+};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
@@ -54,9 +58,13 @@ pub struct ProjectKey {
     pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
+    /// `Environment::observed_loads`.
+    pub(super) observed_loads: bool,
     /// `Environment::optional_files`. The runner reads them once, as it starts.
     pub(crate) optional: Box<[PathId]>,
     pub installed: String,
+    /// `Project::outside`, with what the key has of each file.
+    pub(crate) outside: Vec<(String, Option<String>)>,
     /// The folders outside the worktree that `installed` follows (032-613).
     pub(crate) folders: crate::install::Folders,
     pub note: Option<JsString>,
@@ -77,6 +85,12 @@ pub(super) enum ClosurePath {
     /// The worktree itself, as a test lists it.
     Top,
     Git,
+    /// What `HEAD` says, for a test that looks into `.git`.
+    Head,
+    /// The repository's settings, for one that reads them there.
+    Config,
+    /// The commit of the branch, for one that reads the branch's ref file.
+    Commit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -87,7 +101,8 @@ pub struct FileKey {
     pub runtime: String,
     /// The segments that stand for neither a file nor one of `listings`.
     pub(crate) loose: String,
-    pub inputs: Vec<PathId>,
+    /// One list for the kept key, the index and each run (032-1247).
+    pub inputs: Arc<[PathId]>,
     pub listings: Vec<(Option<PathId>, String)>,
     /// The names in the worktree itself, if a run of the test listed it.
     pub top: Option<Arc<str>>,
@@ -104,6 +119,9 @@ pub struct FileKey {
     /// It says what kind of entry the worktree's `.git` is. No path id stands
     /// for that one.
     pub(crate) git: bool,
+    /// What it has of the repository, if `HEAD` is an input (032-1021). Nor for
+    /// this one.
+    pub(crate) head: Option<Arc<Head>>,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub created: Vec<PathId>,
@@ -119,13 +137,29 @@ impl ClosureList {
         self.0.iter().map(|p| match *p {
             ClosurePath::Git => 0,
             ClosurePath::Listing(None) | ClosurePath::Top => 1,
-            ClosurePath::File(id) => 2 + 2 * id.slot() as usize,
-            ClosurePath::Listing(Some(id)) => 3 + 2 * id.slot() as usize,
+            ClosurePath::Head => 2,
+            ClosurePath::Config => 3,
+            ClosurePath::Commit => 4,
+            ClosurePath::File(id) => 5 + 2 * id.slot() as usize,
+            ClosurePath::Listing(Some(id)) => 6 + 2 * id.slot() as usize,
         })
     }
     /// The name of the entry at this position.
     pub fn name(&self, ledger: &Ledger, at: usize) -> io::Result<String> {
         name(ledger, &self.0[at])
+    }
+    /// With these files too, in the order that a plan gives them.
+    pub fn with(&self, ledger: &Ledger, files: &[PathId]) -> io::Result<Self> {
+        let mut paths = self.0.to_vec();
+        let mut names = resolve(ledger, &paths)?;
+        for &id in files {
+            let new = path(ledger, id)?;
+            if let Err(at) = names.binary_search_by(|old| compare_utf16(old, new)) {
+                names.insert(at, new.into());
+                paths.insert(at, ClosurePath::File(id));
+            }
+        }
+        Ok(Self(paths.into()))
     }
 }
 
@@ -147,7 +181,7 @@ impl Lazy {
             return true;
         }
         self.key += 1;
-        for id in &key.inputs {
+        for id in key.inputs.iter() {
             let slot = id.slot() as usize;
             if self.seen.len() <= slot {
                 self.seen.resize(slot + 1, 0);
@@ -177,6 +211,12 @@ impl FileKey {
 }
 
 impl ProjectKey {
+    /// The files outside the worktree are as the keys have them. No watch tells
+    /// of a change there.
+    pub(crate) fn outside_stands(&self, listing: &Listing) -> bool {
+        let now = |name: &str| hash_outside(listing.root(), name, listing.format());
+        self.outside.iter().all(|(name, hash)| now(name) == *hash)
+    }
     /// Resolve environment_walks.files before inventory ack, not the sorted D3 descriptor.
     pub fn walk_files(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         let files = self
@@ -202,7 +242,10 @@ fn name(ledger: &Ledger, entry: &ClosurePath) -> io::Result<String> {
         ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
         ClosurePath::Listing(dir) => super::marker(ledger, dir),
         ClosurePath::Top => super::marker(ledger, None),
-        ClosurePath::Git => Ok(".git".into()),
+        ClosurePath::Git => Ok(GIT_ENTRY_PATH.into()),
+        ClosurePath::Head => Ok(GIT_HEAD_PATH.into()),
+        ClosurePath::Config => Ok(GIT_CONFIG_PATH.into()),
+        ClosurePath::Commit => Ok(GIT_COMMIT_PATH.into()),
     }
 }
 
@@ -218,6 +261,8 @@ mod first;
 mod patch;
 mod stands;
 use patch::PatchDelta;
+pub use stands::KeyedGit;
+pub(crate) use stands::{Commit, Head, NO_HEAD, Wants};
 
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
@@ -237,6 +282,10 @@ pub struct Index {
     pub(crate) unmatched: Vec<String>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
+    head: Head,
+    /// The files whose key has what `HEAD` says, and what else these have.
+    heads: Vec<u32>,
+    wants: Wants,
     /// Inputs that are known to be there, though the ledger has them absent.
     pub(super) beyond: HashSet<PathId>,
 }
@@ -258,6 +307,9 @@ impl Index {
             declared,
             unmatched: vec![],
             git: None,
+            head: Head::default(),
+            heads: vec![],
+            wants: Wants::default(),
             beyond: HashSet::new(),
             projects: HashMap::new(),
             runtime_notes: vec![],
@@ -275,7 +327,7 @@ impl Index {
         if self.slots.insert(id.clone(), slot).is_some() {
             return Err(invalid("duplicate test closure"));
         }
-        for &input in &entry.inputs {
+        for &input in entry.inputs.iter() {
             self.readers.entry(input).or_default().push(slot);
         }
         for (dir, _) in &entry.listings {
@@ -284,8 +336,41 @@ impl Index {
         if entry.top.is_some() {
             self.tops.push(slot);
         }
+        if let Some(head) = &entry.head {
+            self.heads.push(slot);
+            self.wants = self.wants.and(head.wants());
+        }
         self.files.push((id, entry));
         Ok(())
+    }
+    /// The files whose key has something that is not so `now`.
+    pub(crate) fn head_readers(&self, ledger: &Ledger, now: &Head) -> io::Result<Vec<TestFileRef>> {
+        let moved = |slot: &u32| {
+            let head = self.files[*slot as usize].1.head.as_ref();
+            head.is_some_and(|head| **head != now.of(head.wants()))
+        };
+        self.refs(ledger, self.heads.iter().copied().filter(moved).collect())
+    }
+    pub(super) fn of(&self, id: &Id) -> Option<&FileKey> {
+        Some(&self.files[*self.slots.get(id)? as usize].1)
+    }
+    /// The keys rest on the absence of these names too (`nowhere.rs`). Only on
+    /// a fresh index, right after the ledger took them.
+    pub(super) fn hold(&mut self, ledger: &Ledger, found: &super::News) {
+        self.epoch = ledger.epoch();
+        for (file, names) in found {
+            let slot = self.slots[file];
+            let key = &mut self.files[slot as usize].1;
+            // Others hold the list as it was (032-1247).
+            let mut inputs = key.inputs.to_vec();
+            for id in names {
+                if let Err(at) = inputs.binary_search(id) {
+                    inputs.insert(at, *id);
+                    self.readers.entry(*id).or_default().push(slot);
+                }
+            }
+            key.inputs = inputs.into();
+        }
     }
     /// Snapshot lookup, including old keys for diffing. Not a currentness claim.
     pub fn get(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&FileKey> {
@@ -511,7 +596,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         dependencies: String::new(),
         runtime: String::new(),
         loose: String::new(),
-        inputs: inputs.to_vec(),
+        inputs: inputs.into(),
         listings: vec![],
         top: None,
         bare: None,
@@ -531,6 +616,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         view: None,
         unproven_globs: false,
         git: false,
+        head: None,
         unmade: vec![],
         declared: vec![],
         created: vec![],

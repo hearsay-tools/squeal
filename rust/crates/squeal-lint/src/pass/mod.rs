@@ -17,6 +17,7 @@ mod types;
 pub use keys::{environment_of, key_basis};
 pub use moment::{release, release_lint_group, release_request};
 pub use records::lint_scope;
+pub(crate) use state::settings;
 pub use types::*;
 
 use crate::{core::*, provider::*, store::*};
@@ -210,6 +211,8 @@ impl<P: LintProvider> LintPass<P> {
         loop {
             round.report = report;
             if !round.ready(&mut self.provider)? {
+                let report = &mut round.report;
+                report.untaken = report.off.is_none() && report.failed.is_none();
                 return Ok(round.report);
             }
             let mut keys = Keys::new(&round);
@@ -303,6 +306,34 @@ impl<'a> Round<'a> {
             .get(id)
             .copied()
             .or_else(|| self.outside.get(id)?.as_deref())
+    }
+    /// Commits what stays true as long as nothing it depends on changes, also
+    /// when the revision moved meanwhile. `linted`: the files of a finished call.
+    /// Without the paths the owner refuses it then: for ESLint, and for a rule
+    /// that follows imports, any source can be an input.
+    fn commit(&self, mut batch: LintBatch, linted: &[Id]) -> Result<()> {
+        let snapshot = self.session.snapshot.as_ref();
+        let known = snapshot
+            .filter(|_| self.o.tool == LintTool::Oxlint && self.records.whole.is_empty())
+            .map(|s| {
+                let env = &s.environment;
+                let mut paths: HashSet<_> = (s.declaration.config_files.iter())
+                    .chain(&env.closure)
+                    .chain(env.held.keys())
+                    .chain(&self.session.asked)
+                    .cloned()
+                    .collect();
+                paths.extend(linted.iter().map(|&id| self.paths.name(id).to_owned()));
+                LintNeeds(paths)
+            });
+        batch.depends(known);
+        self.store.commit(batch)
+    }
+    /// Asks again after a call whose input was written meanwhile and is as before.
+    /// Something can write it all the time, so each pause is longer, up to 32 s.
+    fn again(&mut self) {
+        self.wake(1000 << self.session.written.min(5));
+        self.session.written += 1;
     }
     fn wake(&mut self, ms: i64) {
         let at = self.source.now.saturating_add(ms);

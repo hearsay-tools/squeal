@@ -1,6 +1,9 @@
 //! The same long sequence in two stores: one forgets the mirror before every
 //! job, so each publication there is a full one.
-use super::{super::super::mirror, *};
+use super::{
+    super::super::{mirror, own},
+    *,
+};
 use rusqlite::types::Value as Sql;
 
 /// A small xorshift. The seed names a failure.
@@ -116,13 +119,87 @@ fn check_producers(store: &Store, inv: &Inventory, step: &str) {
 #[test]
 fn a_long_sequence_leaves_what_full_publications_leave() {
     for seed in 1..=12 {
-        run(seed);
+        run(seed, false);
     }
 }
 
-fn run(seed: u64) {
+/// 032-1221. Which worktree wrote a list differs from a full publication then,
+/// so compare each list with the key that a reader trusts it for.
+#[test]
+fn a_long_sequence_never_shows_the_list_of_another_key() {
+    let left: usize = (1..=24).map(|seed| run(seed, true)).sum();
+    assert!(left > 2000, "only {left} lists were left to a peer");
+}
+
+/// The key of a file names its content, and so its list.
+fn list_at(key: &str) -> String {
+    let (i, content) = key.split_once('f').unwrap().1.split_once('c').unwrap();
+    let content: usize = content.parse().unwrap();
+    format!(r#"["dep{}","t{i}"]"#, content / 3)
+}
+
+/// As the readers do it: own write, or the writer has the same key now. A
+/// tentative publication moves keys ahead of the lists, as before.
+fn check_lists(store: &Store, tentative: &[&str], step: &str) {
+    let trusted = "SELECT k.worktree_id,k.path,k.key,t.closure_paths,t.updated_by
+        FROM test_file_keys k JOIN test_files t USING(project,path)
+        LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+        WHERE k.key IS NOT NULL AND (t.updated_by=k.worktree_id OR p.key=k.key)";
+    for row in rows(&store.db, trusted) {
+        let [
+            Sql::Text(id),
+            _,
+            Sql::Text(key),
+            Sql::Text(list),
+            Sql::Text(by),
+        ] = &row[..]
+        else {
+            panic!("{step}: {row:?}");
+        };
+        if !tentative.contains(&by.as_str()) {
+            assert_eq!(*list, list_at(key), "{step}: {id} trusts {by}");
+        }
+    }
+}
+
+/// Every file with something new to say counts at once, whoever had the list.
+fn check_edits(
+    store: &Store,
+    inv: &Inventory,
+    said: &mut HashMap<TestFileRef, own::Said>,
+    step: &str,
+) -> usize {
+    if inv.tentative {
+        return 0;
+    }
+    let mut owner = (store.db)
+        .prepare(
+            "SELECT updated_by=?3 OR EXISTS (SELECT 1 FROM test_file_keys p WHERE
+                p.worktree_id=t.updated_by AND p.project=?1 AND p.path=?2 AND p.key=?4)
+             FROM test_files t WHERE project=?1 AND path=?2",
+        )
+        .unwrap();
+    let mut left = 0;
+    for (f, row) in &inv.files {
+        let args = params![f.project, f.path, inv.worktree, row.key];
+        let counts: Option<bool> = owner.query_row(args, |r| r.get(0)).unwrap();
+        let now = own::said(row, None);
+        let new = said.insert(f.clone(), now) != Some(now);
+        assert!(
+            !new || row.key.is_none() || counts == Some(true),
+            "{step}: {f:?}"
+        );
+        left += usize::from(counts != Some(true));
+    }
+    left
+}
+
+fn run(seed: u64, leave: bool) -> usize {
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let (mut full, mut narrow) = (Store::new(), Store::new());
+    if leave {
+        own::LIMITS.set((0, 0));
+    }
     for store in [&full, &narrow] {
         store.db.execute_batch("CREATE TEMP TRIGGER protect_named BEFORE DELETE ON main.test_file_imports
         WHEN EXISTS (SELECT 1 FROM test_file_keys WHERE key=OLD.key AND project=OLD.project AND path=OLD.path)
@@ -136,7 +213,9 @@ fn run(seed: u64) {
     };
     let mut trees = [tree("a"), tree("b"), tree("c")];
     let mut old = trees.clone();
-    let (mut skipped, mut silent) = (0, 0);
+    let (mut skipped, mut silent, mut left) = (0, 0, 0);
+    let mut said = BTreeMap::<_, HashMap<_, _>>::new();
+    let mut tentative_now = vec![];
     for step in 0..160 {
         let who = dice.roll(3);
         let at = 1000 + step;
@@ -200,6 +279,12 @@ fn run(seed: u64) {
         }
         let withdraw = dice.roll(4);
         let label = format!("seed {seed} step {step} event {event} of {}", tree.name);
+        if !inventory.partial {
+            tentative_now.retain(|name| *name != inventory.worktree);
+        }
+        if tentative {
+            tentative_now.push(tree.name);
+        }
         // The mirror is this thread's: give each store its turn alone.
         let mut kept = None;
         for store in [&mut full, &mut narrow] {
@@ -208,6 +293,12 @@ fn run(seed: u64) {
                 kept = Some(mirror::swap(Default::default()));
             } else {
                 mirror::swap(kept.take().unwrap());
+            }
+            if whole && leave {
+                continue;
+            }
+            if !leave {
+                own::clear();
             }
             if let Some(sql) = &sql {
                 store.other.execute_batch(sql).unwrap();
@@ -231,8 +322,17 @@ fn run(seed: u64) {
             }
             LOOKED.take();
             TEXTS.take();
+            if leave && step % 2 == 0 {
+                writers::prepare(store, &inventory);
+            }
             store.publish(&inventory);
-            check_producers(store, &inventory, &label);
+            if leave {
+                check_lists(store, &tentative_now, &label);
+                let said = said.entry(tree.name).or_default();
+                left += check_edits(store, &inventory, said, &label);
+            } else {
+                check_producers(store, &inventory, &label);
+            }
             silent += usize::from(!whole && TEXTS.take() == 0);
             if whole {
                 forget();
@@ -240,7 +340,12 @@ fn run(seed: u64) {
                 skipped += 1;
             }
         }
-        compare(&full, &narrow, &label);
+        if !leave {
+            compare(&full, &narrow, &label);
+        }
+    }
+    if leave {
+        return left;
     }
     assert!(silent > 20, "{silent} of 160 publications wrote no text");
     assert!(skipped > 40, "{skipped} of 160 sweeps were not whole");
@@ -267,4 +372,5 @@ fn run(seed: u64) {
         rows(&full.db, ORPHANS),
         "seed {seed}"
     );
+    left
 }

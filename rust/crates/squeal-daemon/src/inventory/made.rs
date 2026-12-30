@@ -4,6 +4,7 @@
 use super::{Packed, TestFileRef, capture::pack};
 use squeal_engine::{
     keying::{ClosureList, Imports},
+    paths::PathId,
     revision::Ledger,
 };
 use squeal_json::quote;
@@ -19,7 +20,7 @@ thread_local! {
 #[derive(Default)]
 pub(crate) struct Made {
     names: Arc<Names>,
-    lists: HashMap<TestFileRef, (ClosureList, [u8; 32])>,
+    lists: HashMap<TestFileRef, (ClosureList, Text)>,
     graphs: HashMap<String, (Vec<Arc<Imports>>, Arc<Packed>)>,
     /// Names resolved and graphs packed, so far.
     pub counts: (usize, usize),
@@ -32,9 +33,16 @@ pub(crate) struct Names(Vec<Option<Arc<str>>>);
 /// The JSON text of a list. 2,500 lists of 570 names each are 50 MB, so the
 /// store writer makes one text at a time.
 pub(super) enum Paths {
-    List(ClosureList, Arc<Names>, [u8; 32]),
+    List(ClosureList, Arc<Names>, Text),
     #[cfg(test)]
     Text(String),
+}
+
+/// What is known of a text that is not kept.
+#[derive(Clone, Copy)]
+pub(super) struct Text {
+    sum: [u8; 32],
+    bytes: usize,
 }
 
 impl Made {
@@ -65,15 +73,35 @@ impl Made {
             names[slot] = Some(name);
             self.counts.0 += 1;
         }
-        let sum = sha256(&[self.names.text(&list).as_bytes()]);
-        self.lists.insert(file.clone(), (list, sum));
+        let text = self.names.text(&list);
+        let text = Text {
+            sum: sha256(&[text.as_bytes()]),
+            bytes: text.len(),
+        };
+        self.lists.insert(file.clone(), (list, text));
         Ok(())
     }
 
-    /// Of a file that this capture did `learn`, once all are.
+    /// Its list has these files too now, and its key is the same.
+    pub(super) fn grow(
+        &mut self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        names: &[PathId],
+    ) -> io::Result<()> {
+        let old = self.lists.get(file);
+        let (old, _) = old.ok_or_else(|| io::Error::other(format!("missing list for {file:?}")))?;
+        if names.is_empty() {
+            return Ok(());
+        }
+        let list = old.with(ledger, names)?;
+        self.learn(ledger, file, list)
+    }
+
+    /// Of a file that this capture did `learn` or `grow`, once all are.
     pub(super) fn paths(&self, file: &TestFileRef) -> Paths {
-        let (list, sum) = &self.lists[file];
-        Paths::List(list.clone(), self.names.clone(), *sum)
+        let (list, text) = &self.lists[file];
+        Paths::List(list.clone(), self.names.clone(), *text)
     }
 
     pub(super) fn keep(&mut self, files: &HashMap<TestFileRef, super::File>) {
@@ -123,16 +151,28 @@ impl Paths {
     /// SHA-256 of the text.
     pub fn sum(&self) -> [u8; 32] {
         match self {
-            Self::List(.., sum) => *sum,
+            Self::List(.., text) => text.sum,
             #[cfg(test)]
             Self::Text(text) => sha256(&[text.as_bytes()]),
+        }
+    }
+    /// Of the text, and the names in it.
+    pub fn size(&self) -> (usize, usize) {
+        match self {
+            Self::List(list, _, text) => (text.bytes, list.slots().count()),
+            #[cfg(test)]
+            Self::Text(text) => (text.len(), text.matches("\",\"").count() + 1),
         }
     }
     pub fn text(&self) -> String {
         #[cfg(test)]
         TEXTS.set(TEXTS.get() + 1);
         match self {
-            Self::List(list, names, _) => names.text(list),
+            Self::List(list, names, text) => {
+                let made = names.text(list);
+                debug_assert_eq!(made.len(), text.bytes);
+                made
+            }
             #[cfg(test)]
             Self::Text(text) => text.clone(),
         }

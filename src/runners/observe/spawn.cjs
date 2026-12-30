@@ -85,7 +85,7 @@ function optionsAt(name, args) {
 /**
  * Wraps child processes and Workers for `api`: `current()` the test file,
  * `record(kind, p)`, `scoped(p)`, `self` the recorder's path, `variable` the
- * settings' env name, `settings`.
+ * settings' env name, `settings`, `calls` what `record` is called for.
  */
 /** Whether `value`, a child's settings, names a recorder output other than `out`: `UNOBSERVED`'s empty one too. */
 function foreign(value, out) {
@@ -155,6 +155,7 @@ function wrapChildren(api) {
     return out;
   };
   const recordArguments = (command, args, cwd) => {
+    Object.assign(api.calls, { name: "a command with", kind: "c" });
     try {
       const base = typeof cwd === "string" ? cwd : process.cwd();
       for (const arg of [command, ...(Array.isArray(args) ? args : [])]) {
@@ -256,6 +257,7 @@ function wrapChildren(api) {
             next = [withOwn(options, "env", env_), ...rest.slice(1)];
           }
         }
+        Object.assign(api.calls, { name: "Worker", kind: "m" });
         if (typeof filename === "string" && options?.eval !== true) api.record("f", filename);
         else if (filename instanceof URL) api.record("f", filename);
       } catch {

@@ -20,6 +20,7 @@ pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
 mod host;
+mod in_place;
 use host::{Host, Spec};
 pub use host::{LocalCoverage, ProcessProject};
 mod install_wait;
@@ -27,6 +28,7 @@ pub mod kit;
 pub use install_wait::MissingInstall;
 mod later;
 mod learn;
+pub use learn::Stands;
 mod logs;
 pub use logs::RunArchive;
 mod look;
@@ -206,6 +208,10 @@ pub struct Seed {
 pub enum Write<'a> {
     Revision(&'a Staged),
     Inventory(&'a Index),
+    /// The published keys of these files stand. The store took them for names
+    /// that are nowhere here (`Keying::nowhere`), and is to hold them again.
+    /// No list of the index has those names: every copy of one takes them now.
+    Kept(&'a Index, &'a [Stands]),
     Results(&'a ResultBatch),
 }
 
@@ -299,7 +305,11 @@ pub struct WorktreeEngine {
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
     pass: Option<PendingPass>,
+    /// The last such pass that was accepted since the keys were published.
+    switched: Option<crate::keying::Head>,
     publishing: Option<Inventory>,
+    /// See `Write::Kept`.
+    kept: Option<learn::Kept>,
     token: u64,
     withdrawals: u64,
     /// `withdrawals` at the last publication, until its keys are in doubt.
@@ -476,7 +486,9 @@ impl WorktreeEngine {
             flights: vec![],
             parked_beside: None,
             pass: None,
+            switched: None,
             publishing: None,
+            kept: None,
             token: 0,
             withdrawals: 0,
             stands: None,

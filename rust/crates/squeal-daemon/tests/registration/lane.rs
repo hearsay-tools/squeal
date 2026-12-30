@@ -2,8 +2,12 @@ use super::*;
 use crate::writer::Writers;
 use std::os::unix::fs::DirBuilderExt;
 
+#[path = "lane_moved.rs"]
+mod moved;
 #[path = "lane_permits.rs"]
 mod permits;
+#[path = "lane_taken.rs"]
+mod taken;
 
 #[test]
 fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {

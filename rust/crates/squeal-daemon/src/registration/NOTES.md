@@ -334,6 +334,46 @@ A runner without records (`records_coverage`: pytest) changes no score with a
 result. `publish` leaves its results, times and keys out of the lane's input,
 so its runs start no pass. A changed import list still does.
 
+### What lint keeps when files are written meanwhile (032-1225)
+
+An oxlint call with a plugin of the project takes seconds. Until 032-1225 any
+write in the worktree threw its answers away, so an agent that went on writing
+got none. Now a finished call may be stored although the revision moved:
+
+- Every path that changed since the call began is known, and each is a file that
+  existed before and still does (`WorktreeEngine::pending_writes`). A save by a
+  rename onto the file is such a write. A new, deleted or renamed file, a link, a
+  folder, another HEAD, policy or environment and lost events refuse the call.
+- None of them is an input of the call (`LintNeeds`): a config or what it
+  extends, a module of the plugin, a file that the plugin was seen to read or to
+  look up (`ASKED` in `oxlint/spawn.rs`), or by its name a dot file, a package
+  file, a lockfile, a `tsconfig` or a tool's config.
+- A linted file that was written loses only its own answer. The others do not
+  depend on it, unless the plugin was seen to read it: then all are lost.
+- A linted file or a config that was written during the call and has its old text
+  again counts as written. Its stamp shows it (`source::stamp`: ctime, inode and
+  size), for its bytes do not.
+  Such a file or call is asked again after 1 s, without a new revision: Git may
+  ignore the file. Something can write it all the time, so each pause in a row is
+  twice as long, up to 32 s. A call in which nothing was written ends the row.
+
+ESLint and oxlint's `import` plugin can read any source, so for them every write
+still refuses the call.
+
+Limits, which stable has too:
+
+- **State of a plugin between the files of one call.** oxlint loads a plugin once
+  for a call. A rule that remembers something of one file and uses it for the next
+  gives answers that depend on which files share the call. Squeal sees no read
+  there and no key names it. When such a file is written during the call, the
+  answers of the others are kept, though they can rest on its old text. A rule
+  that reads the other file from the disk is seen.
+- A plugin that uses only the size, the existence or the folder list of a file:
+  no key names that. An edit during the call refuses its answers, but a file that
+  is as before again, or that changes later, does not lead to a new call.
+- Two writes within one tick of the file system's clock have one stamp.
+- What the watcher has not reported yet is not known.
+
 ### The legacy lock of a live root (032-436)
 
 Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)

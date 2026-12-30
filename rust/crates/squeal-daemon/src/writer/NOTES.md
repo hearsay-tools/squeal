@@ -133,7 +133,8 @@ stopped, not necessarily drained.
 
 After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting for
 readers, then `shrink_memory`. That drops what hooks read, so Main waits 30 s
-while it keeps a hook's read (032-549). The trust in the rows stays: a quiet
+while it keeps a hook's read (032-549), and each commit looks for reads that no
+hook used for 60 s (032-1245). The trust in the rows stays: a quiet
 edit after a pause withdraws only its own files (032-616). It ends when the
 writer's own `data_version` moved during the clean-up, when the observer's moved
 after it, or when the store's file is not the one the writer left (inode, size

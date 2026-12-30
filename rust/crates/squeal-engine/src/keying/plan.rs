@@ -36,6 +36,9 @@ pub(super) struct Project<'a> {
     pub producer: &'a Producer,
     /// Without the `optional_files`: `build` adds those that are there.
     pub runner: RunnerEnvironment,
+    /// Files of the runner that are not in the worktree, by their relative
+    /// name: a preload that `NODE_OPTIONS` has by an absolute path (032-1248).
+    pub outside: Vec<String>,
     pub locks: Vec<String>,
     pub imports: Option<Vec<Arc<Imports>>>,
     /// The inputs that are not paths of one file, each once.
@@ -131,6 +134,9 @@ impl<'a> Plan<'a> {
             }
             let mut runner = source.runner.clone();
             (runner.files).retain(|file| !source.optional_files.contains(file));
+            // The ledger holds no such name, and one alone would end each listing.
+            let outside = runner.files.extract_if(.., |f| f.starts_with("../"));
+            let outside = outside.collect();
             // WorktreeKeys.#withStartup preserves duplicates only when startup is empty.
             if let Some(startup) = observed.startup.get(&runner.project)
                 && !startup.is_empty()
@@ -161,6 +167,7 @@ impl<'a> Plan<'a> {
                     source,
                     producer,
                     runner,
+                    outside,
                     locks,
                     imports,
                     shared: vec![],

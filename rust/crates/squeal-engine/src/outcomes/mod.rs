@@ -245,7 +245,7 @@ impl Outcomes {
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
             selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
-            selected.unmoved.git = launch.as_ref().and_then(|launch| launch.git);
+            selected.unmoved.git = launch.as_ref().and_then(|launch| launch.git.clone());
         }
         if let Some(launch) = &launch {
             flight.root.clone_from(&launch.root);
@@ -333,8 +333,8 @@ impl Outcomes {
         reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
         let moved = if reply.has_results() {
-            let selected = flight.files.iter().flat_map(|s| &s.inputs);
-            let held = now.iter().flatten().flat_map(|now| &now.inputs);
+            let selected = flight.files.iter().flat_map(|s| s.inputs.iter());
+            let held = now.iter().flatten().flat_map(|now| now.inputs.iter());
             let beyond = now.iter().flatten().flat_map(|now| &now.beyond);
             let mut inputs: HashSet<_> = selected.chain(held).copied().collect();
             for path in beyond {

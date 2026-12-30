@@ -1,6 +1,6 @@
 //! Exercise the private completion entry point with and without a remote key.
-use super::{Index, Inputs, Names};
-use crate::keying::{Identity, Keying, Observation, OtherMachine, Others, Producer};
+use super::{Index, Inputs, Names, Wants};
+use crate::keying::{Head, Identity, Keying, Observation, OtherMachine, Others, Producer};
 use crate::{listing::Listing, revision::Ledger};
 use squeal_keys::environment::RunnerEnvironment;
 use squeal_store::repos::TestFileRef;
@@ -208,6 +208,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
 
 mod guards;
 mod partial;
+mod segments;
 
 /// `.git` can change while keys are made. A key and the comparison after the
 /// run must then speak of the same moment (032-559).
@@ -236,7 +237,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
     let listing = Listing::new(&env, Duration::from_secs(5))?;
     let (ledger, names) = (Ledger::default(), Default::default());
     let mut index = Index::new(Default::default(), 0, Default::default());
-    let read = |git| {
+    let read = |(git, head): (Option<bool>, Head), name: &str| {
         let facts = Names::each(&names);
         Inputs {
             beyond: Default::default(),
@@ -245,17 +246,30 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
             names: &names,
             facts,
             git,
+            head,
             sums: &Default::default(),
         }
-        .hash(".git")
+        .hash(name)
     };
-    let git = index.observe_git(&root);
-    let before = read(git)?;
+    let wants = Wants {
+        config: true,
+        commit: true,
+    };
+    let git = index.observe_git(&root, wants);
+    let before = read(git.clone(), ".git")?;
+    let main = read(git.clone(), ".git/HEAD")?;
     fs::rename(root.join(".git"), tmp.join("metadata"))?;
     fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
-    assert_eq!(read(git)?, before, "a key took a later kind");
-    assert_ne!(read(index.observe_git(&root))?, before);
+    assert_eq!(read(git, ".git")?, before, "a key took a later kind");
+    let linked = index.observe_git(&root, wants);
+    assert_ne!(read(linked.clone(), ".git")?, before);
+    // The same branch, but another way to it, and then another branch.
+    let there = read(linked, ".git/HEAD")?;
+    assert_ne!(there, main);
+    fs::write(tmp.join("metadata/HEAD"), "ref: refs/heads/other\n")?;
+    assert_ne!(read(index.observe_git(&root, wants), ".git/HEAD")?, there);
     fs::remove_file(root.join(".git"))?;
-    assert!(read(index.observe_git(&root)).is_err());
+    assert!(read(index.observe_git(&root, wants), ".git").is_err());
+    assert!(read(index.observe_git(&root, wants), ".git/HEAD")?.is_some());
     fs::remove_dir_all(tmp)
 }

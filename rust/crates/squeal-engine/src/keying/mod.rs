@@ -8,6 +8,7 @@ mod led;
 mod linked;
 mod modules;
 mod names;
+mod nowhere;
 mod observed;
 mod plan;
 mod policy;
@@ -19,11 +20,14 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub(crate) use index::Lazy;
+pub use index::KeyedGit;
 pub use index::{ClosureList, FileKey, Impact, Index, Pack, Packed, ProjectKey};
+pub(crate) use index::{Commit, Head, Lazy, NO_HEAD};
 pub use modules::Imports;
 pub(crate) use names::walks;
+pub(crate) use nowhere::News;
 pub use observed::GlobListings;
+pub(crate) use observed::Growth;
 use observed::Observed;
 use plan::Plan;
 use squeal_json::Object;
@@ -180,7 +184,8 @@ impl Keying {
             let (name, held) = self.names.of(ledger, id)?;
             let text = self.names.text(name);
             // As the plan leaves them out.
-            if held && text != ".git" && (!self.names.package(name) || listing.ignores(text)) {
+            let file = held && !reads::of_git(text);
+            if file && (!self.names.package(name) || listing.ignores(text)) {
                 extras.insert(id);
             }
         }
@@ -244,7 +249,7 @@ impl Keying {
                     unobserved = true;
                     answered |= plan.answered.contains(input);
                 }
-            } else if name != ".git" {
+            } else if !reads::of_git(name) {
                 extras.insert(ledger.intern(name.as_bytes())?);
             }
         }

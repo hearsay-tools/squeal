@@ -55,7 +55,7 @@ fn acknowledge(
             let next = replace_exact(&tx, &inputs)?;
             (tx, next)
         }
-        Write::Results(_) => panic!("no run before inventory acknowledgement"),
+        Write::Results(_) | Write::Kept(..) => panic!("no run before inventory acknowledgement"),
     };
     tx.commit()?;
     *cursor = next;

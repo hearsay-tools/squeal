@@ -21,7 +21,11 @@ impl LintBackend for Backend {
         self.read(read).map_err(sql)
     }
     fn commit(&self, batch: LintBatch) -> rusqlite::Result<()> {
-        self.write(move |tx| batch.apply(tx)).map_err(sql)
+        self.write_with(batch.needs(), move |tx| batch.apply(tx))
+            .map_err(sql)
+    }
+    fn written(&self) -> HashSet<String> {
+        Backend::written(self)
     }
 }
 
@@ -209,7 +213,7 @@ impl Consumer for Lint {
             LintPart::Backlog => permits.backlog(generation),
         };
         let mut status = Progress::default();
-        let (mut missing, mut linted) = (vec![], false);
+        let (mut missing, mut linted, mut taken) = (vec![], false, true);
         for tool in [LintTool::Oxlint, LintTool::Eslint] {
             if db.stale() {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -254,6 +258,7 @@ impl Consumer for Lint {
                 (None, None) => linted |= policy.tools.contains(&tool),
                 _ => status.problem = true,
             }
+            taken &= !report.untaken;
             if let Some(at) = report.wake_at {
                 status.wake_at = Some(status.wake_at.map_or(at, |w| w.min(at)));
             }
@@ -275,7 +280,7 @@ impl Consumer for Lint {
             Ok((Progress::lint(tx, &db.id)?, left))
         })?;
         status.problem |= left;
-        if !status.problem {
+        if !status.problem && taken {
             self.sources.ack();
         }
         Ok(Progress {

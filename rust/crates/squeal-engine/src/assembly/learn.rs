@@ -1,7 +1,29 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
-use crate::listing::Scratch;
-use std::collections::BTreeSet;
+use crate::{keying::Growth, listing::Scratch};
+use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH};
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+/// A file whose published key stands.
+pub struct Stands {
+    pub file: TestFileRef,
+    /// Its new inputs. Each is a file that is nowhere here.
+    pub names: Vec<PathId>,
+}
+
+/// `Write::Kept`, and what it rests on.
+pub(super) struct Kept {
+    pub files: Vec<Stands>,
+    names: BTreeSet<Vec<u8>>,
+    /// The watch told of an edit since.
+    pub edited: Arc<AtomicBool>,
+}
 
 /// The row as evidence of inputs: without the paths that are the run's own,
 /// but with what must stay absent for them (`Own::input`).
@@ -29,6 +51,36 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
         (name, v)
     });
     Value::Object(fields.collect())
+}
+
+/// Whoever looked into `.git` has what `HEAD` says as an input, and what else of
+/// it was read and a key can hold. No list has the names in there.
+fn with_head(row: &mut Value) {
+    let Some(mut fields) = row
+        .as_object()
+        .filter(|_| row.get("gitLook").is_some())
+        .cloned()
+    else {
+        return;
+    };
+    let mut set = |field: &str, change: &dyn Fn(&mut Vec<Value>)| {
+        if let Some(mut paths) = row[field].as_array().cloned() {
+            change(&mut paths);
+            fields.insert(field, paths);
+        }
+    };
+    set("paths", &|paths| {
+        paths.push(GIT_HEAD_PATH.into());
+        for (field, path) in [("configs", GIT_CONFIG_PATH), ("commits", GIT_COMMIT_PATH)] {
+            if row["gitLook"].get(field).is_some() {
+                paths.push(path.into());
+            }
+        }
+    });
+    set("directories", &|dirs| {
+        dirs.retain(|dir| *dir != GIT_ENTRY_PATH)
+    });
+    *row = Value::Object(fields);
 }
 
 /// The files that the run of this one read, and if it loaded them. Nothing else:
@@ -114,6 +166,140 @@ impl WorktreeEngine {
         observed: Option<&Value>,
         globs: &[GlobListings],
     ) -> io::Result<bool> {
+        let growth = self.merge(observed, globs)?;
+        self.grow(growth)
+    }
+
+    /// All of `news` came to the store since the last call, one report after the
+    /// other, and it took the keys of `withdrawn` from this worktree. True if
+    /// there is more to do. `listed`: a listing may follow in any case.
+    pub fn take_news(
+        &mut self,
+        news: &[(Option<&Value>, &[GlobListings])],
+        withdrawn: Option<&[TestFileRef]>,
+        listed: bool,
+    ) -> io::Result<bool> {
+        let mut changed = false;
+        // Keys were taken, but not which: `restore_keys` then lists.
+        let named = withdrawn.is_none_or(|files| !files.is_empty());
+        if !listed && named && self.keeps_keys() {
+            // The index stays the published one meanwhile, so each report is
+            // merged as it would be after the one before.
+            let grown = news.iter().map(|(o, g)| self.merge(*o, g));
+            let grown = grown.collect::<io::Result<Vec<_>>>()?;
+            if self.keep_keys(&grown, withdrawn.unwrap_or_default())? {
+                return Ok(self.kept.is_some());
+            }
+            for growth in grown {
+                changed |= self.grow(growth)?;
+            }
+        } else {
+            for (observed, globs) in news {
+                changed |= self.merge_shared(*observed, globs)?;
+            }
+        }
+        // Both roots can independently learn the same paths. An unchanged
+        // in-memory union does not restore withdrawn durable keys.
+        if let Some(files) = withdrawn {
+            self.restore_keys(files, changed)?;
+        }
+        Ok(changed)
+    }
+
+    /// The published keys are those of now, and nothing is under way for new ones.
+    /// After a checkout that nobody has seen yet they are not (032-1021).
+    fn keeps_keys(&self) -> bool {
+        self.pending().is_none()
+            && self.settled_inventory()
+            && self.can_grow_files()
+            && self.grown.is_empty()
+            && !self.inventory.partial
+            && self.missing_install().is_none()
+            && (self.inventory.index.as_ref())
+                .is_some_and(|i| i.switched(self.listing.root()).is_none())
+            && (self.config.loaded.policy.get("observe"))
+                .is_some_and(|o| o["runtimeInputs"] == Value::Bool(true))
+    }
+
+    /// Without a listing, a plan or a key step, if every new name is a file that
+    /// is nowhere here (032-1220). The store then only has to hold the keys again.
+    fn keep_keys(&mut self, news: &[Growth], withdrawn: &[TestFileRef]) -> io::Result<bool> {
+        if news.iter().any(|g| g.shared || g.other) {
+            return Ok(false);
+        }
+        let index = self.inventory.index.as_mut().unwrap();
+        let names = news.iter().flat_map(|g| g.names.iter().cloned()).collect();
+        let (ledger, listing, watch) = (&mut self.ledger, &mut self.listing, &mut self.watch);
+        let Some(found) = (self.keying).nowhere(ledger, listing, watch, index, &names)? else {
+            return Ok(false);
+        };
+        (self.keying).hold(ledger, listing, watch, index, &found)?;
+        let names = found.iter().flat_map(|(_, names)| names);
+        let names = names.map(|&id| self.ledger.paths().require(id).map(<[u8]>::to_vec));
+        let names = names.collect::<io::Result<_>>()?;
+        let mut files = BTreeMap::<_, Vec<_>>::new();
+        for (id, new) in found {
+            if let Some(id) = self.inventory.listed(&id) {
+                files.entry(id).or_default().extend(new);
+            }
+        }
+        for file in withdrawn {
+            if let Some(id) = self.inventory.id(&self.ledger, file) {
+                files.entry(id).or_default();
+            }
+        }
+        // One that the store never had a key of was not taken now, but its list
+        // grows as well.
+        let index = self.inventory.index.as_ref().unwrap();
+        let files = files.into_iter().map(|(id, names)| Stands {
+            file: self.inventory.file(&self.ledger, id),
+            names,
+        });
+        let mut files: Vec<_> = files
+            .filter(|s| {
+                let key = index.get(&self.ledger, &s.file);
+                key.is_some_and(|key| !s.names.is_empty() || self.keyed(&s.file, key))
+            })
+            .collect();
+        files.sort_unstable_by(|Stands { file: a, .. }, Stands { file: b, .. }| {
+            (&a.project, &a.path).cmp(&(&b.project, &b.path))
+        });
+        if !files.is_empty() {
+            self.kept = Some(Kept {
+                files,
+                names,
+                edited: Arc::default(),
+            });
+            self.submit()?;
+        }
+        Ok(true)
+    }
+
+    /// For the writer to ask inside the transaction, also on a retry: are the
+    /// names of `Write::Kept` still nowhere, and does no edit wait for the end
+    /// of this write? It would take the keys again at once. And does `.git` say
+    /// what it said when the keys were made? No event tells of a checkout
+    /// (032-1021).
+    pub fn kept_stands(&self) -> impl Fn() -> bool + use<> {
+        let kept = self.kept.as_ref();
+        let kept = kept.map(|k| (k.names.clone(), k.edited.clone()));
+        let (root, format) = (self.listing.root().to_owned(), self.listing.format());
+        let index = self.inventory.index.as_ref();
+        let same_git = index.map(|i| i.same_git(&root));
+        move || {
+            let edited = (kept.iter()).any(|(_, edited)| edited.load(Ordering::Acquire));
+            if edited || same_git.as_ref().is_some_and(|same| !same()) {
+                return false;
+            }
+            let disk = crate::revision::Disk::new(&root, format, || 0);
+            disk.is_ok_and(|d| {
+                let mut names = kept.iter().flat_map(|(names, _)| names);
+                names.all(|n| str::from_utf8(n).is_ok_and(|n| d.missing(n)))
+            })
+        }
+    }
+
+    fn merge(&mut self, observed: Option<&Value>, globs: &[GlobListings]) -> io::Result<Growth> {
         if self.pending().is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -133,13 +319,17 @@ impl WorktreeEngine {
             Some(index) => index.projects.contains_key(name),
             None => cold.as_ref().is_none_or(|projects| projects.contains(name)),
         };
-        let growth = self.keying.merge_shared(
+        self.keying.merge_shared(
             &mut self.ledger,
             selected,
             led(&self.listing),
             observed,
             globs,
-        )?;
+        )
+    }
+
+    /// New keys for all that grew.
+    fn grow(&mut self, growth: Growth) -> io::Result<bool> {
         if !growth.any() {
             return Ok(false);
         }
@@ -398,6 +588,7 @@ impl WorktreeEngine {
                     }
                     let mut row = without(row, &scratch);
                     if field == "observed" {
+                        with_head(&mut row);
                         let inputs = self.outcomes.inputs(f.sequence, &row["testFile"]);
                         let ledger = &mut self.ledger;
                         self.keying.bound(ledger, &mut row, &f.run, inputs)?;

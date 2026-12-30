@@ -1,4 +1,5 @@
 use super::*;
+use crate::revision::hash_outside;
 use squeal_keys::files::blob_hash;
 pub(in crate::keying) fn build(
     ledger: &mut Ledger,
@@ -18,7 +19,12 @@ pub(in crate::keying) fn build(
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
-    let git = index.observe_git(listing.root());
+    let named = |path| names.find(path).is_some();
+    let wants = Wants {
+        config: named(GIT_CONFIG_PATH),
+        commit: named(GIT_COMMIT_PATH),
+    };
+    let (git, head) = index.observe_git(listing.root(), wants);
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
     let (mut beyond, mut boundaries) = (HashSet::new(), BTreeMap::new());
@@ -29,6 +35,7 @@ pub(in crate::keying) fn build(
             names,
             facts: names.each(),
             git,
+            head: head.clone(),
             sums: &sums,
             beyond: std::mem::take(&mut beyond),
         };
@@ -38,7 +45,7 @@ pub(in crate::keying) fn build(
         let mut holds = source.absence_checks();
         for name in project_plan.inputs(names) {
             let p = names.text(name);
-            if p == ".git" {
+            if of_git(p) {
                 continue;
             }
             let known = if names.is_top(name) {
@@ -68,6 +75,7 @@ pub(in crate::keying) fn build(
             source: host,
             producer,
             mut runner,
+            outside,
             files,
             locks,
             imports,
@@ -115,18 +123,34 @@ pub(in crate::keying) fn build(
         };
         // The key of a worktree that has the same environment in a folder.
         let linked = producer.identity.linked.as_ref().map(|(name, text)| {
-            let mut runner = runner.clone();
-            runner.files.push(name.clone());
             let hash = text
                 .as_ref()
                 .map(|text| blob_hash(text.as_bytes(), listing.format()));
-            (runner, name.as_str(), hash)
+            (name.as_str(), hash)
         });
+        let outside: Vec<_> = (outside.into_iter())
+            .map(|name| {
+                let hash = hash_outside(listing.root(), &name, listing.format());
+                (name, hash)
+            })
+            .collect();
+        // The key has them as 0.1.812 has it: the name with the bytes.
+        let hash_of = |p: &str| match outside.iter().find(|(name, _)| name == p) {
+            Some((_, hash)) => Some(hash.clone()),
+            None => hash_of(p),
+        };
+        let mut named = runner.clone();
+        named
+            .files
+            .extend(outside.iter().map(|(name, _)| name.clone()));
+        let mut own = named.clone();
+        own.files
+            .extend(linked.iter().map(|(name, _)| (*name).into()));
         let environment = environment_record(
             &core,
-            linked.as_ref().map_or(&runner, |(runner, ..)| runner),
+            &own,
             |p| match &linked {
-                Some((_, name, hash)) if *name == p => Some(hash.clone()),
+                Some((name, hash)) if *name == p => Some(hash.clone()),
                 _ => hash_of(p),
             },
             producer.ci(),
@@ -156,6 +180,7 @@ pub(in crate::keying) fn build(
             replay,
             walk_files: Some(walk_files),
             installed_inputs: source.installed_inputs(&locks),
+            observed_loads: host.observed_loads,
             optional: optional.into(),
             patch_components: BTreeSet::new(),
             patch_subtrees: BTreeSet::new(),
@@ -171,6 +196,7 @@ pub(in crate::keying) fn build(
                 None
             },
             installed,
+            outside: outside.clone(),
             folders: Default::default(),
             note,
             patches,
@@ -181,7 +207,7 @@ pub(in crate::keying) fn build(
             .files
             .iter()
             .chain(&locks)
-            .filter(|p| p.as_str() != ".git" && !p.ends_with('/'))
+            .filter(|p| !of_git(p) && !p.ends_with('/'))
             .map(|p| inputs.id(p))
             .chain(project.optional.iter().map(|&id| Ok(id)))
             .collect::<io::Result<Vec<_>>>()?;
@@ -229,7 +255,7 @@ pub(in crate::keying) fn build(
                 }
                 let env = environment_record(
                     &squeal_remote::remote_key::on_machine(&core, &other.actual),
-                    &runner,
+                    &named,
                     hash_of,
                     producer.ci(),
                     KEY_FORMAT_VERSION,

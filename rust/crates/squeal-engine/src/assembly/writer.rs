@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     install::lockfile,
-    keying::{Impact, Lazy},
+    keying::{Head, Impact, Lazy},
     revision::FileStat,
 };
 use squeal_watch::Batch;
@@ -15,6 +15,8 @@ pub(super) struct PendingPass {
     reached_aside: Option<Vec<TestFileRef>>,
     lost: bool,
     revealed: bool,
+    /// Another branch is checked out, or what else a key has of `.git` moved.
+    switched: Option<Head>,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
     preserve_index: bool,
@@ -36,8 +38,13 @@ impl PendingPass {
             || (!self.pass.moved().is_empty() && !self.first)
             || self.lost
             || self.revealed
+            || self.switched.is_some()
     }
 
+    /// No listing, no lost event and nothing that only a new look explains.
+    pub(super) fn only_files(&self) -> bool {
+        self.pass.moved().is_empty() && !self.lost && !self.revealed && !self.force_withdrawal
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
@@ -57,6 +64,8 @@ impl WorktreeEngine {
             Write::Revision(batch.pass.revision())
         } else if let Some(next) = &self.publishing {
             Write::Inventory(next.index.as_ref().unwrap())
+        } else if let Some(kept) = &self.kept {
+            Write::Kept(self.inventory.index.as_ref().unwrap(), &kept.files)
         } else {
             Write::Results(self.outcomes.pending()?)
         };
@@ -133,6 +142,7 @@ impl WorktreeEngine {
         let stage = pass.revision();
         self.no_edit()
             && (batch.head_moved(&self.ledger)
+                || batch.switched.is_some()
                 || !stage.touched().is_empty() && self.listing.same_scope(pass))
             && stage.touched().iter().all(|id| !index.shared.contains(id))
             && stage.updates().iter().all(|u| {
@@ -221,8 +231,9 @@ impl WorktreeEngine {
 
     /// Copy alongside the pending inventory. Only use after committing that
     /// inventory, with the corresponding complete set of file_hashes rows.
+    /// Kept keys rest on more names than the last inventory did.
     pub fn inventory_inputs(&self) -> io::Result<ExactInputs> {
-        if self.publishing.is_none() {
+        if self.publishing.is_none() && self.kept.is_none() {
             return Err(io::Error::other("no pending inventory"));
         }
         let names = self
@@ -297,6 +308,7 @@ impl WorktreeEngine {
                 }
             }
             next.index.as_mut().unwrap().release_closures();
+            self.switched = None;
             self.publish(next)?;
             if !self.inventory.partial {
                 self.before = None;
@@ -318,6 +330,9 @@ impl WorktreeEngine {
                 self.problem = None;
                 self.failures = 0;
             }
+            return Ok(());
+        }
+        if self.kept.take().is_some() {
             return Ok(());
         }
         // Completion rechecks can install a fresh index without another publication.
@@ -360,6 +375,7 @@ impl WorktreeEngine {
             && (moved
                 || hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
+                || pass.switched.is_some()
                 || pass.force_withdrawal)
         {
             pass.force_withdrawal = true;
@@ -421,6 +437,7 @@ impl WorktreeEngine {
         let mut check = self.observe(batch, at)?;
         if (check.pass.revision().number().is_some()
             || !check.pass.revision().touched().is_empty()
+            || check.switched.is_some()
             || check.head_moved(&self.ledger))
             && self.can_name_readers()
             && self
@@ -499,6 +516,17 @@ impl WorktreeEngine {
                 impact = None;
             }
         }
+        // Its folder is not watched, and its commit can be the same. The keys
+        // that follow say this one, so a pass until then has no news.
+        let index = self.inventory.index.as_ref();
+        let switched = index.and_then(|i| i.switched(self.reg.env.root()));
+        let switched = switched.filter(|head| self.switched.as_ref() != Some(head));
+        if let (Some(now), Some(impact), Some(index)) = (&switched, &mut impact, index) {
+            let readers = index.head_readers(&self.ledger, now)?;
+            let new = readers.into_iter().filter(|f| !impact.affected.contains(f));
+            let new: Vec<_> = new.collect();
+            impact.affected.extend(new);
+        }
         // A prepared guest need not have an opaque member. When an exact
         // input first reaches it, even a seed (no revision) needs a new tree.
         let revealed = self.remote.handle.is_some() && self.listing.revealed(&pass);
@@ -530,6 +558,7 @@ impl WorktreeEngine {
             impact,
             lost: batch.lost.is_some(),
             revealed,
+            switched,
             preserve_index: false,
             environment_confirmed: false,
             force_withdrawal,
@@ -584,6 +613,9 @@ impl WorktreeEngine {
         }
         let rev = batch.pass.revision();
         let changed = batch.changed();
+        if batch.switched.is_some() {
+            self.switched.clone_from(&batch.switched);
+        }
         if batch.withdraws(&self.ledger) {
             self.regrown = false;
             self.note_withdrawal()?;

@@ -38,6 +38,8 @@ pub(super) struct Commit {
     pub looked: bool,
     /// New failures to look at again, by the key they failed at.
     pub looks: Vec<(TestFileRef, String)>,
+    /// What `Write::Kept` did not write.
+    pub left: Option<super::kept::Left>,
 }
 
 impl Journal {
@@ -206,11 +208,15 @@ impl Journal {
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
                         dirty.extend(removed);
                         if partial {
+                            // Its rows alone have the new revision (032-1235).
+                            dirty.extend(inventory.listed().cloned());
+                        }
+                        if partial && dirty.is_empty() {
                             Effect::Verified
                         } else {
                             Effect::Files {
                                 dirty,
-                                inventory: Some(revision),
+                                inventory: (!partial).then_some(revision),
                             }
                         }
                     } else if partial && known && retained.is_empty() && removed.is_empty() {
@@ -279,6 +285,7 @@ impl Journal {
                 parts = Some(next);
                 first
             }
+            Write::Kept(index, files) => self.keep(index, files, at)?,
             Write::Results(batch) => {
                 let claims: Vec<_> = batch
                     .files

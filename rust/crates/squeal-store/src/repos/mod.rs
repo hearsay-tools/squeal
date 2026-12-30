@@ -21,6 +21,8 @@ pub use liveness::{DaemonLiveness, HEARTBEAT_GRACE_INTERVALS, daemon_liveness, w
 pub use registered::{Registration, registered_meta_key, registration, slot};
 pub use revisions::{Revision, Trigger, latest_revision, revision};
 pub use shell::{ShellSession, wait_consumer};
-pub use test_files::{PendingPhase, TestFileKey, TestFileRef, test_file_id, test_file_keys};
+pub use test_files::{
+    KEY_REVISION, PendingPhase, TestFileKey, TestFileRef, test_file_id, test_file_keys,
+};
 pub use unlooked::{unlooked, unlooked_meta_key};
 pub use worktrees::{DaemonRecord, DaemonToken, WorktreeRecord, worktree};

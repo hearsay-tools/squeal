@@ -91,6 +91,22 @@ pub(super) const SELECT: &str =
     LEFT JOIN state_born b ON b.worktree_id=?1 AND b.check_id=i.id
     ORDER BY c.project,c.test_path,c.kind,c.full_name";
 
+/// What the consumer was told of checks that its worktree no longer has.
+const RETIRED: &str = "SELECT v.check_id FROM consumer_views v
+    WHERE v.worktree_id=?1 AND session_id=?2 AND agent_id=?3
+    AND NOT EXISTS (SELECT 1 FROM known_states s WHERE s.worktree_id=?1 AND s.check_id=v.check_id)";
+
+/// The checks that a whole `load` reads.
+pub(super) fn count(tx: &Transaction<'_>, key: &crate::consumers::Key) -> Result<usize> {
+    let c = key.identity();
+    let sql = format!(
+        "SELECT (SELECT count(*) FROM known_states WHERE worktree_id=?1)
+            + (SELECT count(*) FROM ({RETIRED}))"
+    );
+    let key = params![c.worktree_id, c.session_id, c.agent_id];
+    Ok(tx.query_row(&sql, key, |r| r.get::<_, i64>(0))? as usize)
+}
+
 pub(super) fn load(
     tx: &Transaction<'_>,
     key: &crate::consumers::Key,
@@ -118,7 +134,7 @@ pub(super) fn load(
         ))?;
         append(&mut q.query([wt])?)?;
     }
-    let mut retired=tx.prepare(&format!("WITH ids(id) AS (SELECT v.check_id FROM consumer_views v WHERE v.worktree_id=?1 AND session_id=?2 AND agent_id=?3 AND NOT EXISTS (SELECT 1 FROM known_states s WHERE s.worktree_id=?1 AND s.check_id=v.check_id)) {SELECT}"))?;
+    let mut retired = tx.prepare(&format!("WITH ids(id) AS ({RETIRED}) {SELECT}"))?;
     append(&mut retired.query(params![wt, c.session_id, c.agent_id])?)?;
     if let Some(seed) = seed {
         // In file order: ask once for each file.

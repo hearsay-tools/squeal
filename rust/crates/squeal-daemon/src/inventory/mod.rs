@@ -2,10 +2,13 @@
 mod capture;
 mod handover;
 pub(crate) use handover::Handover;
+pub(crate) mod kept;
 mod lists;
 pub(crate) mod made;
 pub(crate) mod made_up;
 mod mirror;
+mod own;
+pub(crate) use own::gone;
 pub(crate) mod parts;
 pub(crate) mod replay;
 mod rows;
@@ -206,7 +209,11 @@ impl Inventory {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
                 }
-                if row.get::<_, i64>(3)? != self.revision {
+                // Else `listed` below gives it this revision. What settles a row
+                // that waits for a key or a result looks for the row's own
+                // (`results::apply_with_looks`, `dormant::adopt_inventory`).
+                let open = self.partial || entry.key.is_none() || entry.pending.is_some();
+                if open && row.get::<_, i64>(3)? != self.revision {
                     changed.push((file, entry));
                 }
             }
@@ -233,6 +240,9 @@ impl Inventory {
                 row.pending
             ])?;
         }
+        if !self.partial {
+            crate::ledger::listed(tx, &self.worktree, self.revision)?;
+        }
         handover.finish_into(tx, mirror)?;
         Ok(removed)
     }
@@ -257,9 +267,12 @@ impl Inventory {
                 [&self.worktree],
             )?;
         }
-        let mut rows = rows::Rows::new(tx, self)?;
+        let mut rows = rows::Rows::new(tx, self.source(), own::Published::of(tx, self)?)?;
         for &(file, row) in files {
             rows.last(mirror, file, row)?;
+        }
+        if !self.partial {
+            rows.whole(&self.files);
         }
         Ok(())
     }

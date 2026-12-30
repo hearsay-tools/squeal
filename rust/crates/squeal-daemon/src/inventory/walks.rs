@@ -1,6 +1,6 @@
 //! The first graph at a digest wins. Only bind the list to that graph if
 //! the captured environment and raw walk bytes actually agree.
-use super::{Inventory, Packed, TestFileRef, mirror::Walk};
+use super::{Packed, TestFileRef, mirror::Walk};
 use miniz_oxide::inflate::{
     TINFLStatus,
     core::{DecompressorOxide, decompress, inflate_flags},
@@ -65,8 +65,13 @@ impl<'a> Writer<'a> {
         })
     }
 
-    /// Bind the list just written to this stored walk, or to none.
-    pub fn bind(&mut self, inv: &Inventory, file: &TestFileRef, walk: Option<&Walk>) -> Result<()> {
+    /// Bind the list that `by` just wrote to this stored walk, or to none.
+    pub fn bind(
+        &mut self,
+        (by, at): (&str, i64),
+        file: &TestFileRef,
+        walk: Option<&Walk>,
+    ) -> Result<()> {
         let id = [&file.project, &file.path];
         if let Some(walk) = walk {
             self.bind.execute(params![
@@ -74,8 +79,8 @@ impl<'a> Writer<'a> {
                 file.path,
                 walk.key,
                 walk.hash,
-                inv.at,
-                inv.worktree
+                at,
+                by
             ])?;
         } else if self.bound.exists(id)? {
             self.unbind.execute(id)?;
@@ -86,12 +91,11 @@ impl<'a> Writer<'a> {
     /// Whether the store has exactly this walk at this key now.
     pub fn store(
         &mut self,
-        inv: &Inventory,
+        (env, at): (&str, i64),
         file: &TestFileRef,
         key: &str,
         walk: &Packed,
     ) -> Result<bool> {
-        let env = &inv.projects[&file.project].hash;
         let mut matches = None;
         if !self.fresh {
             let mut rows = self.prior.query([&file.project, &file.path, key])?;
@@ -102,14 +106,8 @@ impl<'a> Writer<'a> {
             }
         }
         if matches.is_none() {
-            self.insert.execute(params![
-                file.project,
-                file.path,
-                key,
-                env,
-                walk.bytes,
-                inv.at
-            ])?;
+            self.insert
+                .execute(params![file.project, file.path, key, env, walk.bytes, at])?;
         }
         Ok(matches.unwrap_or(true))
     }

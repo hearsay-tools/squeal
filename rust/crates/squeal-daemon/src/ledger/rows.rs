@@ -2,7 +2,7 @@
 //! separately, with lossless float bits and integers in scratch metadata.
 use super::{Record, evidence::unhex, invalid, key, put};
 use rusqlite::{Result, Transaction, params};
-use squeal_engine::revision::FileStat;
+use squeal_engine::{paths::validate, revision::FileStat};
 use squeal_keys::digest::hex;
 
 pub(super) type Update = (Vec<u8>, Option<Record>);
@@ -51,6 +51,9 @@ pub(super) fn write(tx: &Transaction<'_>, id: &str, updates: &[Update]) -> Resul
     Ok(())
 }
 
+/// Without the names that no worktree has. 0.1.812 kept a preload from outside
+/// as `../boot.cjs` (032-1253): its row stays for a way back to that release,
+/// and what was keyed with it runs once more.
 pub(super) fn load(tx: &Transaction<'_>, id: &str) -> Result<Vec<(Vec<u8>, Record)>> {
     let mut files = tx.prepare(
         "SELECT path,mtime_ms,ctime_ms,size,inode,hash
@@ -87,6 +90,7 @@ pub(super) fn load(tx: &Transaction<'_>, id: &str) -> Result<Vec<(Vec<u8>, Recor
             .ok_or_else(|| invalid(format!("bad raw ledger row {key}")))?;
         rows.push(decoded);
     }
+    rows.retain(|(name, _)| validate(name).is_ok());
     Ok(rows)
 }
 
