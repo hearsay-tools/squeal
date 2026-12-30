@@ -30,12 +30,17 @@ use squeal_keys::failure::SourceLocation;
 pub(super) fn recorded<'a>(
     file: &TestFileRef,
     sets: impl Iterator<Item = (&'a str, &'a [State])>,
+    ignored_computed: bool,
 ) -> Value {
     let sets: Vec<_> = sets.map(|(k, s)| Value::from(digest(k, s))).collect();
     if sets.is_empty() {
         return file.json();
     }
-    object! { "project" => &file.project, "path" => &file.path, "sets" => sets }
+    let mut row = object! { "project" => &file.project, "path" => &file.path, "sets" => sets };
+    if ignored_computed && let Value::Object(o) = &mut row {
+        o.insert("ignoredComputed", true);
+    }
+    row
 }
 
 fn digest(key: &str, states: &[State]) -> String {
