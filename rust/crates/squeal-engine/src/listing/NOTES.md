@@ -89,6 +89,14 @@
   git opened it, or a link came above a path of `check-ignore`) the failure counts
   as one of ours (032-573), and after three in a row git's list without the folder
   that is gone is taken: whatever comes back is news for the next look.
+- A folder that this user may not open (`Entry::Closed`, 032-1321), as one that a
+  container made as root, stops nothing. Git warns of it and names the tracked
+  files in it, so it names only what it did not see (`tree::Answer::closed`). Those
+  members, and what a test reads there, count as absent and stand in
+  `Rules::closed`: the key plan refuses the results of their readers, as no key can
+  tell "may not read" from "is not there". The folder above has a watch, so a
+  `chmod` is a hint. Status gets one note for each such folder. A folder that may be
+  listed but not searched, or a file alone that may not be read, still fails the look.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
 - One look does not ask git for the files, only what HEAD is (`known`, 032-1220): the one that closes a listing
   after a run. It takes the list of files from the last accepted look if no event

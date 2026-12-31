@@ -124,8 +124,14 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             }
         } else {
             let mut dirs = Vec::new();
-            self.walk(parent, &mut dirs, &mut 40)
-                .and_then(|()| read(dirs.last().unwrap_or(&self.fd), leaf))
+            match self.walk(parent, &mut dirs, &mut 40) {
+                // The listing holds a file in a folder that nobody may open as
+                // absent too, and refuses its readers (032-1321).
+                Err(e) if e.raw_os_error() == Some(Errno::ACCESS.raw_os_error()) => {
+                    return Ok(None);
+                }
+                way => way.and_then(|()| read(dirs.last().unwrap_or(&self.fd), leaf)),
+            }
         };
         match result {
             Err(e)

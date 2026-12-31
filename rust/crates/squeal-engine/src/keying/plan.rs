@@ -395,6 +395,12 @@ impl<'a> Plan<'a> {
             names.sort_unstable();
             names.dedup();
             names.retain(|&name| !table.package(name) || listing.ignores(table.text(name)));
+            let outside = outside.or_else(|| {
+                let name = listing.closed(ledger, names.iter().map(|&name| table.text(name)))?;
+                Some(format!(
+                    "it reads {name}, and Squeal may not open a folder on the way (permission denied)"
+                ))
+            });
             let refused = refused
                 .into_iter()
                 .map(|p| (validate(p.as_bytes()).is_ok(), p))

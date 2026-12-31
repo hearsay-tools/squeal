@@ -27,15 +27,45 @@ impl NoAnswer {
     }
 }
 
-/// Nothing but folders that went away between git's look at the name and the
-/// one into the folder. What git left out is not there.
-fn only_gone(said: &[u8]) -> bool {
-    said.strip_suffix(b"\n").is_some_and(|said| {
-        said.split(|&b| b == b'\n').all(|line| {
-            line.starts_with(b"warning: could not open directory '")
-                && line.ends_with(b"': No such file or directory")
-        })
-    })
+/// What git says, and the folders that it may not open: whoever runs git and
+/// the tests may not read in there. The names of tracked files there are in it.
+pub struct Answer {
+    pub out: Vec<u8>,
+    pub closed: Vec<Vec<u8>>,
+}
+
+/// All that git left out of an answer, if it was nothing but folders.
+#[derive(Debug, Default, PartialEq)]
+struct Skipped {
+    /// Some went away between git's look at the name and the one into the
+    /// folder. What git left out is not there.
+    gone: bool,
+    /// By name, with a slash. They stay closed until somebody opens them.
+    closed: Vec<Vec<u8>>,
+}
+impl Skipped {
+    fn read(said: &[u8]) -> Option<Self> {
+        const DENIED: &[u8] = b": Permission denied";
+        let mut skipped = Self::default();
+        let mut files = vec![];
+        for line in said.strip_suffix(b"\n")?.split(|&b| b == b'\n') {
+            let folder = line.strip_prefix(b"warning: could not open directory '");
+            if let Some(folder) = folder {
+                if folder.ends_with(b"': No such file or directory") {
+                    skipped.gone = true;
+                } else {
+                    let name = folder.strip_suffix(DENIED)?.strip_suffix(b"'")?;
+                    skipped.closed.push(name.to_vec());
+                }
+            } else {
+                // A tracked file that git may not look at.
+                files.push(line.strip_suffix(DENIED)?);
+            }
+        }
+        let below = |file: &&[u8]| skipped.closed.iter().any(|dir| file.starts_with(dir));
+        let named = |dir: &Vec<u8>| dir.len() > 1 && dir.ends_with(b"/");
+        (files.iter().all(below) && skipped.closed.iter().all(named)).then_some(skipped)
+    }
 }
 
 /// Git refuses all the paths of a question for one behind a link. Who asks
@@ -65,18 +95,23 @@ impl Tree<'_> {
     }
 
     pub(super) fn observe(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
-        self.observe_moving(args, input, false)
+        let answer = self.observe_moving(args, input, false)?;
+        if answer.closed.is_empty() {
+            return Ok(answer.out);
+        }
+        Err(self.no_answer(args[0], io::ErrorKind::PermissionDenied.into()))
     }
 
     // Git can exit successfully after skipping unreadable directories or
     // ignore files. Such an answer cannot certify engine membership. `moving`:
-    // but for the folders that were gone when git opened them.
+    // but for the folders that were gone when git opened them. The ones that
+    // this user may not open are named beside the answer.
     pub(super) fn observe_moving(
         &self,
         args: &[&str],
         input: &[u8],
         moving: bool,
-    ) -> io::Result<Vec<u8>> {
+    ) -> io::Result<Answer> {
         let output = self
             .command(args, input, 128 * 1024 * 1024)
             .map_err(|e| self.no_answer(args[0], e))?;
@@ -84,21 +119,31 @@ impl Tree<'_> {
             && output.status.code() == Some(1)
             && output.stdout.is_empty();
         if output.stderr.is_empty() && (output.status.success() || empty) {
-            return Ok(output.stdout);
+            return Ok(Answer {
+                out: output.stdout,
+                closed: vec![],
+            });
         }
-        let gone = output.status.success() && only_gone(&output.stderr);
-        if gone && moving {
-            return Ok(output.stdout);
-        }
-        let kind = if gone || beyond_link(&output) {
-            ErrorKind::WouldBlock
-        } else {
-            ErrorKind::Other
+        let skipped = (output.status.success())
+            .then(|| Skipped::read(&output.stderr))
+            .flatten();
+        let kind = match skipped {
+            Some(Skipped { gone, closed }) if moving || !gone => {
+                return Ok(Answer {
+                    out: output.stdout,
+                    closed,
+                });
+            }
+            Some(_) => ErrorKind::WouldBlock,
+            None if beyond_link(&output) => ErrorKind::WouldBlock,
+            None => ErrorKind::Other,
         };
+        // A folder that nobody may open names each tracked file in it.
+        let said = &output.stderr[..output.stderr.len().min(4096)];
         let said = format!(
             "{}: {:?}",
             output.status,
-            std::ffi::OsStr::from_bytes(&output.stderr)
+            std::ffi::OsStr::from_bytes(said)
         );
         Err(self.no_answer(args[0], io::Error::new(kind, said)))
     }
@@ -256,7 +301,7 @@ fn collect(
             }
         }
         if pipes[2].revents != 0 {
-            receive(&mut stderr, &mut err, 8192)?;
+            receive(&mut stderr, &mut err, 1 << 20)?;
         }
     }
 }
@@ -269,22 +314,33 @@ mod tests {
     #[test]
     fn only_folders_that_went_away_leave_an_answer() {
         const GONE: &str = "warning: could not open directory 'a b/': No such file or directory\n";
+        const SHUT: &str = "warning: could not open directory 'db/': Permission denied\n";
+        const FILE: &str = "db/in/x: Permission denied\n";        let skipped = |gone, closed: &[&str]| {
+            Some(Skipped {
+                gone,
+                closed: closed.iter().map(|d| d.as_bytes().to_vec()).collect(),
+            })
+        };
         for (said, is) in [
-            (GONE.to_owned(), true),
-            (GONE.repeat(2), true),
-            (String::new(), false),
+            (GONE.to_owned(), skipped(true, &[])),
+            (GONE.repeat(2), skipped(true, &[])),
+            (SHUT.to_owned(), skipped(false, &["db/"])),
+            (format!("{FILE}{SHUT}"), skipped(false, &["db/"])),
+            (format!("{SHUT}{GONE}"), skipped(true, &["db/"])),
+            (String::new(), None),
             // Cut at the limit.
-            (GONE.trim_end().to_owned(), false),
+            (GONE.trim_end().to_owned(), None),
+            // Of a folder that git could open.
+            (FILE.to_owned(), None),
+            (format!("other{FILE}{SHUT}"), None),
+            (SHUT.replace("db/", ""), None),
             (
-                format!("{GONE}warning: unable to access '.gitignore': Permission denied\n"),
-                false,
+                "warning: unable to access 'a/.gitignore': Permission denied\n".into(),
+                None,
             ),
-            (
-                GONE.replace("No such file or directory", "Too many open files"),
-                false,
-            ),
+            (GONE.replace("No such file or directory", "Too many open files"), None),
         ] {
-            assert_eq!(only_gone(said.as_bytes()), is, "{said}");
+            assert_eq!(Skipped::read(said.as_bytes()), is, "{said}");
         }
     }
 

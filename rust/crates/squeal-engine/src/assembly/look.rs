@@ -113,6 +113,19 @@ impl WorktreeEngine {
             failed => failed,
         }
     }
+    /// Once for each folder. It costs only the tests that read there their
+    /// result, and nobody else would say why git shows nothing of it.
+    pub(super) fn name_shut_folders(&mut self) {
+        for dir in self.listing.shut() {
+            if self.shut.insert(dir.clone()) {
+                self.remarks.push(format!(
+                    "Squeal may not open the folder {} (permission denied): it sees no file in it, \
+                     and saves no result of a test that reads one",
+                    String::from_utf8_lossy(dir)
+                ));
+            }
+        }
+    }
     /// Asked before keys are made: after a few tries without the folders that
     /// go away meanwhile.
     pub(super) fn keys_move(&self) -> bool {

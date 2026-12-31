@@ -90,7 +90,7 @@ fn one_by_one(root: &Root, name: &Path) -> Option<There> {
     Some(match entry {
         Entry::Missing => There::Nothing,
         Entry::File(..) => There::File,
-        Entry::Outside | Entry::Other => There::Other,
+        Entry::Outside | Entry::Closed | Entry::Other => There::Other,
         Entry::Link(_) => There::Link(
             statat(&root.fd, name, AtFlags::empty())
                 .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir()),

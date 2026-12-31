@@ -151,7 +151,9 @@ fn body(t: &Scratch, n: u32) {
 fn one_call(there: bool) {
     let mut lost = vec![];
     for how in ["slow", "fail", "gone"] {
-        for call in ["status", "ls-files"] {
+        // The machine has no part in the look.
+        let calls = ["status", "ls-files"];
+        for call in &calls[..if there { 1 } else { 2 }] {
             let what = format!("{call} {how}");
             let mut bed = Bed::new(&format!("git-{call}-{how}"), there);
             let (run, hosts) = (bed.run(), bed.e.status().hosts);

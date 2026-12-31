@@ -63,6 +63,12 @@ struct Rules {
     outside: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
+    /// Members and exact inputs in a folder that this user may not open, and
+    /// such a folder itself: a remote machine does not get it. They
+    /// count as absent, and `closed` says why no result may rest on that.
+    closed: BTreeSet<PathId>,
+    /// Those folders, as git names them.
+    shut: Vec<Vec<u8>>,
     /// Exact inputs in a nested repository, and the folders named there.
     nested: BTreeSet<PathId>,
     folders: BTreeSet<PathId>,
@@ -211,12 +217,34 @@ impl Listing {
     /// Declared input membership uses the registration, not any runner's PATH.
     /// First what git lists, then what `inputs` name beside it: from there on.
     pub(crate) fn raw_paths(&self) -> io::Result<(Vec<u8>, usize)> {
-        let mut raw = self.repo.tree()?.raw_paths(self.moving)?;
+        let mut raw = self.repo.tree()?.raw_paths(self.moving)?.out;
         let listed = raw.len();
         for name in self.ignored() {
             raw.extend(name.bytes().chain([0]));
         }
         Ok((raw, listed))
+    }
+
+    /// The folders that git may not open.
+    pub(crate) fn shut(&self) -> &[Vec<u8>] {
+        &self.rules.shut
+    }
+    /// The first of these names, inputs of one test file, that is in a folder
+    /// this user may not open, or is such a folder that a test lists.
+    pub(crate) fn closed<'a>(
+        &self,
+        ledger: &Ledger,
+        mut names: impl Iterator<Item = &'a str>,
+    ) -> Option<&'a str> {
+        if self.rules.closed.is_empty() && self.rules.shut.is_empty() {
+            return None;
+        }
+        names.find(|name| {
+            let id = ledger.paths().lookup(name.as_bytes());
+            let shut = |dir: &Vec<u8>| name.as_bytes().starts_with(dir);
+            id.is_some_and(|id| self.rules.closed.contains(&id))
+                || name.ends_with('/') && self.rules.shut.iter().any(shut)
+        })
     }
 
     /// A positive Git answer, never inferred from a missing ledger entry.
@@ -342,6 +370,8 @@ impl Listing {
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
+        (rules.closed).retain(|id| self.exact(*id) || membership.ids.binary_search(id).is_ok());
+        rules.shut = std::mem::take(&mut status.closed);
         let mut candidates = Vec::with_capacity(selection.len());
         let threads = split::Threads::new(self.threads);
         let mut inner = inspect::Walk::into_nested();
@@ -369,7 +399,9 @@ impl Listing {
                 None => walk.inspect(&root, rel)?,
             };
             // Git never classified a path hidden by a boundary at preflight.
-            if preflight && outside.contains(&id) && !matches!(entry, Entry::Outside) {
+            let closed = matches!(entry, Entry::Closed);
+            let beyond = matches!(entry, Entry::Outside | Entry::Closed);
+            if preflight && outside.contains(&id) && !beyond {
                 return Err(inspect::moved());
             }
             // Git does not describe a nested repository, but a file there that
@@ -394,7 +426,7 @@ impl Listing {
             }
             // Not a held temporary, an uninspected member or a deferred
             // restart row. Remember this exception until a look reaches it.
-            if matches!(entry, Entry::Outside) && !self.exact(id) {
+            if beyond && !self.exact(id) {
                 if scope == Scope::Listed {
                     rules.outside.insert(id);
                 }
@@ -427,6 +459,12 @@ impl Listing {
             } else {
                 rules.standing.remove(&id)
             };
+            let turned = turned
+                | if closed {
+                    rules.closed.insert(id)
+                } else {
+                    rules.closed.remove(&id)
+                };
             // Git exclusion alone cannot retire a restored input before
             // discovery. Leave it unverified through the host scan fence.
             if excluded && self.extras.is_none() && exists && ledger.hash(id) == Content::Unknown {
@@ -434,16 +472,14 @@ impl Listing {
             }
             // A removal hint is not proof: let the ledger stat the path again.
             // Only a scope boundary proves absence without touching the file.
-            if matches!(entry, Entry::Outside)
-                || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
-            {
+            if beyond || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id))) {
                 // An exact input needs an answer even beyond a boundary.
                 let exact = self.extras.as_ref().is_some_and(|ids| ids.contains(&id));
                 if exact || ledger.record(id).is_some() {
                     let candidate = Candidate::absent(id).ignored(excluded);
                     candidates.push(candidate.turned(turned));
                 }
-                if exact {
+                if exact && matches!(entry, Entry::Outside) {
                     unseen.push(id);
                 }
                 continue;

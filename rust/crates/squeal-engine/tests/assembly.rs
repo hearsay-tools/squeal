@@ -498,6 +498,8 @@ mod stopping;
 #[path = "assembly/twice.rs"]
 mod twice;
 use python::python;
+#[path = "assembly/closed_folders.rs"]
+mod closed_folders;
 #[path = "assembly/container.rs"]
 mod container;
 #[path = "assembly/contract.rs"]

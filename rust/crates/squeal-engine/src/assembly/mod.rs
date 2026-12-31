@@ -336,6 +336,8 @@ pub struct WorktreeEngine {
     hold: Option<u64>,
     last_loss: Option<String>,
     remarks: Vec<String>,
+    /// The folders that `remarks` named.
+    shut: HashSet<Vec<u8>>,
     problem: Option<String>,
     /// `Control::look_failed`: from the first that fails until one is taken in.
     look_failed: bool,
@@ -520,6 +522,7 @@ impl WorktreeEngine {
             hold: None,
             last_loss: None,
             remarks: vec![],
+            shut: HashSet::new(),
             problem: None,
             look_failed: false,
             gaps: BTreeMap::new(),

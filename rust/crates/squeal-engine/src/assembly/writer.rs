@@ -709,6 +709,7 @@ impl WorktreeEngine {
             }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
+        self.name_shut_folders();
         self.look_failed = false;
         if batch.revealed && !self.hosts.is_empty() {
             self.invalidate_hosts();

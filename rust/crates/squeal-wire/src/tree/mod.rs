@@ -5,7 +5,7 @@ mod git;
 mod index;
 
 pub use entries::{TreeEntry, TreeMode};
-pub use git::NoAnswer;
+pub use git::{Answer, NoAnswer};
 
 use squeal_json::JsString;
 use squeal_keys::js::sorted_unique;
@@ -106,13 +106,13 @@ impl Tree<'_> {
     /// NUL-delimited cached and non-ignored untracked names. Unlike the JS
     /// tree request, native reconciliation must keep non-Unicode names too.
     /// `moving`: without the folders that go away meanwhile (`NoAnswer`).
-    pub fn raw_paths(&self, moving: bool) -> io::Result<Vec<u8>> {
+    pub fn raw_paths(&self, moving: bool) -> io::Result<Answer> {
         self.observe_moving(LIST, &[], moving)
     }
 
     /// One status supplies HEAD (including unborn), conflicts, ignored paths
     /// and nested checkouts. Never open an optional index lock or count commits.
-    pub fn raw_status(&self, moving: bool) -> io::Result<Vec<u8>> {
+    pub fn raw_status(&self, moving: bool) -> io::Result<Answer> {
         self.observe_moving(
             &[
                 "status",

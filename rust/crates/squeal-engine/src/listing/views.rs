@@ -249,7 +249,9 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
     }
     let dir = match entry {
         Entry::Directory(fd) => fd,
-        Entry::Link(_) | Entry::Outside => return Ok((Read::unlisted(), vec![])),
+        Entry::Link(_) | Entry::Outside | Entry::Closed => {
+            return Ok((Read::unlisted(), vec![]));
+        }
         entry => {
             let kind = match entry {
                 Entry::Missing => "-",
