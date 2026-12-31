@@ -3,10 +3,21 @@ use super::{
     faults::fixture::{Repo, journal::PASS, wait},
 };
 use squeal_engine::assembly::{Seed, WorktreeEngine};
+use squeal_watch::{RECONCILE, Watch, WatchSpec};
 use std::{
     fs,
+    path::Path,
     time::{Duration, Instant},
 };
+
+/// What the engine asks before it leaves out a look: not on every system, nor
+/// on every disk, does an event tell of each change (032-1220).
+fn looks_may_wait(root: &Path) -> bool {
+    let mut watch = Watch::start(root, WatchSpec::default(), 0).unwrap();
+    watch.drain(0).unwrap();
+    watch.drain(RECONCILE).unwrap();
+    watch.may_wait()
+}
 
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -20,6 +31,7 @@ fn watch_reconciliation_preserves_host_idle_but_an_edit_restarts_it() {
             1,
         );
         fs::write(config, text).unwrap();
+        let may_wait = looks_may_wait(&repo.root);
         let reg = repo.registration(&repo.root, "watch-idle");
         let mut engine = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
         let mut driver = Driver::default();
@@ -44,7 +56,8 @@ fn watch_reconciliation_preserves_host_idle_but_an_edit_restarts_it() {
                 engine.control().ready
             });
             // Each look that finds nothing doubles the time to the next one.
-            assert_eq!(scanned, !matches!(seconds, 90 | 150), "{seconds}");
+            let waits = may_wait && matches!(seconds, 90 | 150);
+            assert_eq!(scanned, !waits, "{seconds}");
             let c = engine.control();
             assert_eq!(c.revision, i64::from(seconds >= 30));
             assert_eq!(c.quiet, seconds == 30 + bound, "{seconds}s: {c:?}");
