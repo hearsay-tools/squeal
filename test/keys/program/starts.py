@@ -126,6 +126,23 @@ def steps(side, s, tests, hand):
     side.stop()
 
 
+def verdict(name, answers, table, logs):
+    """The answers of both programs beside the right ones. Red: a wrong one of Rust that is not known, or a known one that is right."""
+    said, wrong = [], 0
+    for (step, stable, truth), (_, rust, again) in zip(answers['stable'], answers['rust'], strict=True):
+        right = rust == truth == again
+        known = next((why for part, at, why in table if part in name and step in at), None)
+        wrong += right == bool(known)
+        words = [WORD.get(x, x if isinstance(x, str) else f'exit {x}') for x in (truth, stable, rust)]
+        note = '' if right and not known else f'  known, {known}' if not right and known else \
+            f'  <- RIGHT now, take it out of KNOWN: {known}' if known else '  <- WRONG'
+        said.append('    %-42s right %-6s stable %-6s rust %-6s%s' % (step, *words, note))
+    truths = [t for _, _, t in answers['rust']]
+    if truths[:3] != [0, 1, 0]:
+        said.append('  RED: by hand the edit does not fail and pass, so this proves nothing')
+    return [f'{"RED" if wrong else "as known"}: {name}', *said, *([f'    | {x}' for x in logs] if wrong else [])]
+
+
 def start(name, sides, place, python, cases):
     s = dict(STARTS[name])
     if 'case' in s:
@@ -151,16 +168,4 @@ def start(name, sides, place, python, cases):
         finally:
             side.stop()
         logs += side.log
-    said, wrong = [], 0
-    for (step, stable, truth), (_, rust, again) in zip(answers['stable'], answers['rust'], strict=True):
-        right = rust == truth == again
-        known = next((why for part, at, why in KNOWN if part in name and step in at), None)
-        wrong += right == bool(known)
-        words = [WORD.get(x, f'exit {x}') for x in (truth, stable, rust)]
-        note = '' if right and not known else f'  known, {known}' if not right and known else \
-            f'  <- RIGHT now, take it out of KNOWN: {known}' if known else '  <- WRONG'
-        said.append('    %-42s right %-6s stable %-6s rust %-6s%s' % (step, *words, note))
-    truths = [t for _, _, t in answers['rust']]
-    if truths[:3] != [0, 1, 0]:
-        said.append('  RED: by hand the edit does not fail and pass, so this start proves nothing')
-    return [f'{"RED" if wrong else "as known"}: start {name}', *said, *([f'    | {x}' for x in logs] if wrong else [])]
+    return verdict(f'start {name}', answers, KNOWN, logs)

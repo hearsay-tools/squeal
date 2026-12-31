@@ -79,3 +79,6 @@ NO_RESULT = {
     'no Python environment': 'both refuse the project',
     'is refused': 'both refuse the project',
 }
+
+# Jest cases of jest_cases.py whose answer is wrong and known: part of the name, steps, row or reason.
+JEST = []
