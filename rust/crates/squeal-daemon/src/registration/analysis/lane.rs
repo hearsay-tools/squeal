@@ -213,6 +213,8 @@ impl Drop for Lane {
 thread_local! {
     /// How far back the lane's next clock reads are set; the last one stays.
     pub(super) static BACK: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(vec![]) };
+    /// Called after each late write of this thread.
+    static WROTE: std::cell::RefCell<Option<Box<dyn FnMut()>>> = const { std::cell::RefCell::new(None) };
 }
 fn now() -> io::Result<i64> {
     let at = epoch()?;
@@ -379,6 +381,18 @@ impl Backend {
         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
     ) -> io::Result<()> {
         self.write_with(None, apply)
+    }
+    /// What an edit of a file does not make wrong, as a count of all files at the
+    /// revision the pass began with. The next pass goes on from there. Whatever
+    /// `replace` tells of still ends it (032-1261).
+    pub fn write_late(
+        &self,
+        apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) -> io::Result<()> {
+        let written = self.write_with(Some(Arc::new(LintNeeds([].into()))), apply);
+        #[cfg(test)]
+        WROTE.with_borrow_mut(|f| f.as_mut().map(|f| f()));
+        written
     }
     /// A superseded pass still stores what depends on nothing that moved.
     pub fn write_with(
