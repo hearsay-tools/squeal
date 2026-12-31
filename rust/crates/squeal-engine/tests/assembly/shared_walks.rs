@@ -359,13 +359,21 @@ fn a_file_that_only_this_worktree_has_is_not_left_out() {
 }
 
 /// The runner names the package `ui` of `ui?local/later`, and `kit` of
-/// `kit?later`. What the alias itself leads to tells of no file here.
+/// `kit?later`. What the alias itself leads to tells of no file here. The others
+/// it tells as a module of Node, as paths that the alias has nothing to do with,
+/// and not at all.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn an_alias_with_a_query_is_not_left_out() {
+fn an_alias_that_reads_as_something_else_is_not_left_out() {
+    let mut wrong = vec![];
     for (n, find, to, from) in [
         (0, "'ui?local'", "/src", "ui?local/later"),
         (1, r"/^kit\?(.+)$/", "/src/$1.mjs", "kit?later"),
+        (2, "'util'", "/src", "util/later"),
+        (3, r"/^\.\/virt-(.*)$/", "/src/$1.mjs", "./virt-later"),
+        (4, r"/^\/app\/(.*)$/", "/src/$1.mjs", "/app/later"),
+        (5, r"/^app:(.*)$/", "/src/$1.mjs", "app:later"),
+        (6, r"/^\/@app\/(.*)$/", "/src/$1.mjs", "/@app/later"),
     ] {
         let gaps = |name: &str| {
             let t = worktree(&format!("{name}{n}"));
@@ -390,15 +398,15 @@ fn an_alias_with_a_query_is_not_left_out() {
         let (mut e, said) = start(&b, Some(&store));
         let keys = settled(&mut e);
         e.shutdown().unwrap();
-        assert_eq!(keys, alone(&b), "{find}: {:?}", said.all());
+        // Only the walk that can lack the file is made here.
+        said.has("walks of test files: 5 taken over from other worktrees");
         // Not even until the confirmation finds that it is another one.
         let corrected = |line: &String| line.contains("is another here");
-        assert!(
-            !said.all().iter().any(corrected),
-            "{find}: {:?}",
-            said.all()
-        );
+        if keys != alone(&b) || said.all().iter().any(corrected) {
+            wrong.push(find);
+        }
     }
+    assert_eq!(wrong, [""; 0]);
 }
 
 /// Vite writes the imports of these from the files that are there. No path of

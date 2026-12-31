@@ -245,8 +245,12 @@ function aliasTarget(
   return path === null || !paths.isProjectFile(file) ? undefined : { text: path, path };
 }
 
-/** Whether a walk went through a file that no list names: outside the worktree and no package. */
+/**
+ * Whether a walk went through a file that no list names: outside the worktree and
+ * no package. Or it has an import that led nowhere, and no list says so.
+ */
 export function leftWorktree(graph: ImportClosure, paths: WorktreePaths): boolean {
+  if (graph.untold) return true;
   for (const file of [...graph.files, ...graph.missing]) {
     if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return true;
   }

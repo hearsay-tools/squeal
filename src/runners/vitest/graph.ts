@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
-import type { DevEnvironment } from "vite";
+import type { Alias, DevEnvironment } from "vite";
 import type { TestProject } from "vitest/node";
 import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -36,6 +36,11 @@ export interface ImportClosure {
   readonly rooted: ReadonlySet<string>;
   readonly root: AbsolutePath;
   /**
+   * Row 032-1244: an import led nowhere, and these lists do not say so
+   * (`isUntold`). `importClosure` gives it; a one-hop read does not.
+   */
+  readonly untold?: boolean;
+  /**
    * Spec 015 D11: each walked file outside `node_modules` with a transform,
    * and its targets. `importClosure` gives them; a one-hop read does not.
    */
@@ -55,6 +60,7 @@ interface ImportTargets {
   readonly targets: readonly AbsolutePath[];
   readonly bare: readonly string[];
   readonly builtins: readonly string[];
+  readonly untold: boolean;
   /** The package of the environment the file's docblock names. */
   readonly environment: string | null;
   /** IDs of the virtual modules it imports statically. */
@@ -93,13 +99,17 @@ export async function importClosure(
   const edges = new Map<AbsolutePath, ImportEdges>();
   const entrySet = new Set(entries);
   const virtual = new Set<string>();
+  let untold = false;
 
   const through = async (id: string): Promise<void> => {
     if (virtual.has(id)) return;
     virtual.add(id);
     const code = await transformOf(project, id);
     if (code === null) return;
-    const files = (code.deps ?? []).flatMap((dep) => depPaths(dep, id, project));
+    const deps = (code.deps ?? []).map((dep) => [dep, depPaths(dep, id, project)] as const);
+    // The packages and builtins of a virtual module are in no list.
+    untold ||= deps.some(([dep, paths]) => isUntold(dep, paths.length > 0, aliasesOf(project)));
+    const files = deps.flatMap(([, paths]) => paths);
     await Promise.all([...files.map(visit), ...virtualDeps(code).map(through)]);
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
@@ -113,13 +123,14 @@ export async function importClosure(
     const hop = await importTargets(project, file);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
+    untold ||= hop.untold;
     if (hop.environment !== null && entrySet.has(file)) rooted.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
     await Promise.all([...hop.targets.map(visit), ...hop.virtual.map(through)]);
   };
 
   await Promise.all(entries.map(visit));
-  return { files, missing, bare, builtins, rooted, root: project.config.root, edges };
+  return { files, missing, bare, builtins, rooted, root: project.config.root, untold, edges };
 }
 
 /**
@@ -179,22 +190,27 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   const edges = { static: [] as AbsolutePath[], dynamic: [] as AbsolutePath[] };
   const bare: string[] = [];
   const builtins: string[] = [];
-  const add = (specifier: string): void => {
+  // Whether a list has its name now.
+  const add = (specifier: string): boolean => {
     const builtin = builtinOf(specifier);
     if (builtin !== null) builtins.push(builtin);
     else {
       const name = packageName(specifier);
-      if (name !== null) bare.push(isManifest(specifier, name) ? specifier : name);
+      if (name === null) return false;
+      bare.push(isManifest(specifier, name) ? specifier : name);
     }
+    return true;
   };
   // Kept apart before they are joined: Vite lists a literal `import()` only in `dynamicDeps`.
   const deps = [
     ...(transformed.deps ?? []).map((dep) => [dep, edges.static] as const),
     ...(transformed.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic] as const),
   ];
+  let untold = false;
   for (const [dep, kind] of deps) {
     const paths = depPaths(dep, file, project);
-    if (paths.length === 0) add(dep);
+    const told = paths.length > 0 || add(dep);
+    untold ||= isUntold(dep, told, aliasesOf(project));
     targets.push(...paths);
     kind.push(...paths);
   }
@@ -218,7 +234,8 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   // A relative `require` resolved here loads its target as an import does.
   edges.static.push(...targets.slice(fromDeps));
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
-  return { targets, bare, builtins, environment: named, virtual: virtualDeps(transformed), edges };
+  const virtual = virtualDeps(transformed);
+  return { targets, bare, builtins, untold, environment: named, virtual, edges };
 }
 
 /**
@@ -241,6 +258,7 @@ const NO_TARGETS: ImportTargets = {
   targets: [],
   bare: [],
   builtins: [],
+  untold: false,
   environment: null,
   virtual: [],
   edges: null,
@@ -383,6 +401,26 @@ export function packageName(specifier: string): string | null {
   if (path === "" || /^[./\\\0#]/.test(path) || path.includes(":")) return null;
   const match = /^(?:@[^/]+\/)?[^/]+/.exec(path);
   return match?.[0] ?? null;
+}
+
+const aliasesOf = (project: TestProject): readonly Alias[] => project.vite.config.resolve.alias;
+
+/**
+ * Whether a transform dependency led nowhere and the walk does not say so (row
+ * 032-1244): it can lead to a file in another worktree. Vite leaves such a name as
+ * written; one that it found has its URL, or `/@id/` before a virtual module's ID.
+ * `told`: a path, a package or a builtin of the walk stands for it.
+ *
+ * An alias can have led any name, also one that reads as an address or as a file
+ * beside the importer. Without one these lead where they say, as `/@` names do.
+ */
+export function isUntold(dep: string, told: boolean, aliases: readonly Alias[]): boolean {
+  if (told && !isRelative(dep)) return false;
+  // As Vite's alias plugin compares them.
+  const leads = ({ find }: Alias): boolean =>
+    typeof find === "string" ? dep === find || dep.startsWith(`${find}/`) : dep.search(find) >= 0;
+  if (aliases.some(leads)) return true;
+  return !told && builtinOf(dep) === null && !/^(?:\/@|\0|data:|https?:)/.test(dep);
 }
 
 /** A transform dependency as a filesystem path, or `null` for virtual and bare ids. */

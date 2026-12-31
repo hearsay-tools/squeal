@@ -205,11 +205,22 @@ fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Dige
     let packages = walk.packages.iter().flat_map(|all| &all.imports);
     let packages = packages.filter_map(|i| Some((&*i.from, i.name.as_str()?)));
     // It may be a file here that is not there, and no path tells.
-    if packages.clone().any(|(_, name)| p.aliases.take(name)) {
+    let mut builtins = walk.packages.iter().flat_map(|all| &all.builtins);
+    if packages.clone().any(|(_, name)| p.aliases.take(name))
+        || builtins.any(|name| p.aliases.take_builtin(name))
+        || p.aliases.take_paths() && led_nowhere(tree, walk)
+    {
         return Err(print::Undecided);
     }
     let paths = walk.paths.iter().map(|p| &**p);
     tree.print(paths, packages, &p.walks.targets)
+}
+
+/// It has an import of a path where nothing is.
+fn led_nowhere(tree: &Tree, walk: &Closure) -> bool {
+    let imports = walk.imports.iter().flatten();
+    let mut to = imports.flat_map(|i| i.static_paths.iter().chain(&i.dynamic));
+    to.any(|to| tree.is_free(to))
 }
 
 /// It read something that its lists do not name. An import that led nowhere is

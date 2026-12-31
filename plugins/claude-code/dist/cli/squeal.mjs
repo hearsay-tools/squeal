@@ -45296,12 +45296,15 @@ async function importClosure(project, entries3) {
   const edges = /* @__PURE__ */ new Map();
   const entrySet = new Set(entries3);
   const virtual = /* @__PURE__ */ new Set();
+  let untold = false;
   const through = async (id) => {
     if (virtual.has(id)) return;
     virtual.add(id);
     const code = await transformOf(project, id);
     if (code === null) return;
-    const files8 = (code.deps ?? []).flatMap((dep) => depPaths(dep, id, project));
+    const deps = (code.deps ?? []).map((dep) => [dep, depPaths(dep, id, project)]);
+    untold ||= deps.some(([dep, paths]) => isUntold(dep, paths.length > 0, aliasesOf(project)));
+    const files8 = deps.flatMap(([, paths]) => paths);
     await Promise.all([...files8.map(visit3), ...virtualDeps(code).map(through)]);
   };
   const visit3 = async (file) => {
@@ -45315,12 +45318,13 @@ async function importClosure(project, entries3) {
     const hop = await importTargets(project, file);
     if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
+    untold ||= hop.untold;
     if (hop.environment !== null && entrySet.has(file)) rooted2.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
     await Promise.all([...hop.targets.map(visit3), ...hop.virtual.map(through)]);
   };
   await Promise.all(entries3.map(visit3));
-  return { files: files7, missing: missing2, bare: bare3, builtins, rooted: rooted2, root: project.config.root, edges };
+  return { files: files7, missing: missing2, bare: bare3, builtins, rooted: rooted2, root: project.config.root, untold, edges };
 }
 async function directImports(project, file) {
   const files7 = /* @__PURE__ */ new Set();
@@ -45364,16 +45368,20 @@ async function importTargets(project, file) {
     if (builtin !== null) builtins.push(builtin);
     else {
       const name3 = packageName(specifier);
-      if (name3 !== null) bare3.push(isManifest2(specifier, name3) ? specifier : name3);
+      if (name3 === null) return false;
+      bare3.push(isManifest2(specifier, name3) ? specifier : name3);
     }
+    return true;
   };
   const deps = [
     ...(transformed.deps ?? []).map((dep) => [dep, edges.static]),
     ...(transformed.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic])
   ];
+  let untold = false;
   for (const [dep, kind] of deps) {
     const paths = depPaths(dep, file, project);
-    if (paths.length === 0) add4(dep);
+    const told2 = paths.length > 0 || add4(dep);
+    untold ||= isUntold(dep, told2, aliasesOf(project));
     targets3.push(...paths);
     kind.push(...paths);
   }
@@ -45392,7 +45400,8 @@ async function importTargets(project, file) {
   if (loads2.unnamed) builtins.push("module");
   edges.static.push(...targets3.slice(fromDeps));
   const named5 = loads2.environment === null ? null : environmentPackage(loads2.environment);
-  return { targets: targets3, bare: bare3, builtins, environment: named5, virtual: virtualDeps(transformed), edges };
+  const virtual = virtualDeps(transformed);
+  return { targets: targets3, bare: bare3, builtins, untold, environment: named5, virtual, edges };
 }
 async function urlOf(environment, file) {
   const resolved2 = await environment.pluginContainer.resolveId(file);
@@ -45475,6 +45484,12 @@ function packageName(specifier) {
   const match2 = /^(?:@[^/]+\/)?[^/]+/.exec(path);
   return match2?.[0] ?? null;
 }
+function isUntold(dep, told2, aliases) {
+  if (told2 && !isRelative(dep)) return false;
+  const leads2 = ({ find }) => typeof find === "string" ? dep === find || dep.startsWith(`${find}/`) : dep.search(find) >= 0;
+  if (aliases.some(leads2)) return true;
+  return !told2 && builtinOf(dep) === null && !/^(?:\/@|\0|data:|https?:)/.test(dep);
+}
 function depToPath(dep, importer, root) {
   if (dep.startsWith("\0") || dep.includes(":")) return null;
   const path = dep.split("?")[0] ?? dep;
@@ -45530,7 +45545,7 @@ function isMissingTarget(closure, path, extensions) {
   if (ext !== "" && closure.missing.has(path.slice(0, -ext.length))) return true;
   return resolutionBases(path, extensions).some((base) => closure.missing.has(base));
 }
-var BUILTINS, NO_TARGETS, MADE_FROM, REQUIRE_EXTENSIONS, virtualDeps, TYPESCRIPT_TWINS;
+var BUILTINS, NO_TARGETS, MADE_FROM, REQUIRE_EXTENSIONS, aliasesOf, virtualDeps, TYPESCRIPT_TWINS;
 var init_graph = __esm({
   "src/runners/vitest/graph.ts"() {
     "use strict";
@@ -45543,12 +45558,14 @@ var init_graph = __esm({
       targets: [],
       bare: [],
       builtins: [],
+      untold: false,
       environment: null,
       virtual: [],
       edges: null
     };
     MADE_FROM = /* @__PURE__ */ new WeakMap();
     REQUIRE_EXTENSIONS = [".js", ".json", ".node"];
+    aliasesOf = (project) => project.vite.config.resolve.alias;
     virtualDeps = (code) => (code.deps ?? []).filter((dep) => dep.startsWith("/@id/")).map((dep) => dep.slice("/@id/".length).replace("__x00__", "\0"));
     TYPESCRIPT_TWINS = {
       ".js": [".ts", ".tsx"],
@@ -65174,7 +65191,7 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
   let realpaths = /* @__PURE__ */ new Map();
   let resolutions = /* @__PURE__ */ new Map();
   let tsconfigPaths = /* @__PURE__ */ new Map();
-  const aliasesOf = /* @__PURE__ */ new WeakMap();
+  const aliasesOf2 = /* @__PURE__ */ new WeakMap();
   let scopes2 = /* @__PURE__ */ new Map();
   const tsx2 = chain.rules === "tsx";
   const alias = rules.extensionAlias ?? TSX_ALIAS;
@@ -65248,9 +65265,9 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
     if (read8 === void 0) {
       read8 = readTsconfigPaths(file, readText3);
       tsconfigPaths.set(file, read8);
-      aliasesOf.set(read8, compileAliases(read8, readText3));
+      aliasesOf2.set(read8, compileAliases(read8, readText3));
     }
-    return { chain: read8, aliases: aliasesOf.get(read8) ?? null };
+    return { chain: read8, aliases: aliasesOf2.get(read8) ?? null };
   };
   const resolverFor = (kind) => {
     let resolver = resolvers.get(kind);
@@ -68807,6 +68824,7 @@ function aliasTarget(replacement2, paths) {
   return path === null || !paths.isProjectFile(file) ? void 0 : { text: path, path };
 }
 function leftWorktree(graph, paths) {
+  if (graph.untold) return true;
   for (const file of [...graph.files, ...graph.missing]) {
     if (!paths.isProjectFile(file) && !file.includes("/node_modules/")) return true;
   }

@@ -22,7 +22,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const FORMAT: &[u8] = b"squeal walks 1\n";
+/// Another number whenever what the runner says of a walk decides more than
+/// before whether it may be shared: what an older one stored is then walked
+/// again. Of 1 a list can lack an import that led nowhere (032-1244).
+const FORMAT: &[u8] = b"squeal walks 2\n";
 /// Of each test file: the states that branches switch between.
 const PER_FILE: usize = 4;
 /// Beyond these the files that were longest not written go.
@@ -410,6 +413,27 @@ mod tests {
             .write(&[([1; 32], [4; 32], walk("a.ts", &["4.ts"]))])
             .unwrap();
         assert_eq!(prints(&store), [4, 6, 5, 3]);
+    }
+
+    /// Whole and under the right scope, but by the rules of an older one.
+    #[test]
+    fn a_walk_that_an_older_version_stored_is_not_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = walks(dir.path());
+        let one = |file: &str| [([1; 32], [7; 32], walk(file, &[file]))];
+        store.write(&one("a.ts")).unwrap();
+        let path = store.path(&[1; 32]);
+        let mut old = fs::read(&path).unwrap();
+        old[FORMAT.len() - 2] = b'1';
+        let end = old.len() - 32;
+        let digest = sha256(&[&old[..end]]);
+        old[end..].copy_from_slice(&digest);
+        fs::write(&path, old).unwrap();
+        assert_eq!(read(&store, 1, "a.ts"), []);
+        // Nor does it come back with the next one.
+        store.write(&one("b.ts")).unwrap();
+        assert_eq!(read(&store, 1, "a.ts"), []);
+        assert_eq!(read(&store, 1, "b.ts").len(), 1);
     }
 
     /// Two worktrees that store at once lose nothing, and a reader never sees
