@@ -22,7 +22,7 @@ fn install(home: &Path) -> Command {
 
 /// The installer brings a beta, then the update this version.
 fn update(home: &Path) {
-    fixture::release(home, "0.2.0-beta.104");
+    fixture::release(home, "0.2.0-beta.262");
     let first = ["--prerelease", "--yes", "--pi", "--opencode"];
     ok(&mut installer(home, &first));
     update_alone(home);
