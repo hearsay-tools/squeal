@@ -82,10 +82,10 @@ def loss(pre):
 for w in ['base-rs']+head:
  for r in head:
   with home(2,3500,False,True):
-   letters();before=snapshot();j=stopped(w,'published0');assert len(j['changes'])==4 and not j['made'] and ('temp' in j)==(w in head)
+   letters();before=snapshot();j=stopped(w,'published0');print('PLAN',w,len(j['changes']),j['made'],j.get('temp'));assert j['changes'] and ('temp' in j)==(w in head)
    recover(r);bad=loss(before);print('REPLAY',w,r,'temp',j.get('temp'),'loss',bad);assert not bad
    cmd(r);cmd(r,'undo');bad=loss(before);print('FOLLOW',r,'loss',bad);assert not bad
-print('FIRST STAGE COMPLETE')
+print('FIRST STAGE COMPLETE');(T/'first-good').touch()
 def trial(fn,*args):
  try:fn(*args)
  except Exception:

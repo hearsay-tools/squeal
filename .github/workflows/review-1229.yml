@@ -66,7 +66,12 @@ jobs:
           git rev-parse HEAD
           test -z "$(git status --porcelain)"
           python3 -u "$TMPDIR/review1229.py"
+      - name: Check replay gate
+        id: replay
+        if: always()
+        run: test -f "$TMPDIR/first-good"
       - name: Candidate checks
+        if: always() && steps.replay.outcome == 'success'
         run: |
           export GIT_NO_REPLACE_OBJECTS=1
           test "$(git rev-parse HEAD)" = "$HEADSHA"
@@ -76,7 +81,7 @@ jobs:
           test -z "$(git status --porcelain)"
           exit "$failed"
       - name: Node floor installer tests
-        if: always() && steps.pair.outcome == 'success'
+        if: always() && steps.replay.outcome == 'success'
         run: |
           set -eu
           test "$(node -v)" = v22.19.0
