@@ -131,7 +131,7 @@ impl Analysis {
     }
     fn withdraw(&mut self) {
         if !self.dirty {
-            self.code.replace(None);
+            self.code.follow(None);
             self.lint.follow(None);
             self.dirty = true;
         }
@@ -156,6 +156,7 @@ impl Analysis {
                 .as_ref()
                 .is_some_and(|snapshot| !Arc::ptr_eq(&snapshot.policy, &e.status_view().policy()))
         {
+            self.code.moved(None);
             self.lint.moved(None);
             self.withdraw();
         }
@@ -190,7 +191,7 @@ impl Analysis {
                     .map(|(name, key)| Ok((name.as_str(), key.walk_list()?)))
                     .collect::<io::Result<HashMap<_, _>>>()?;
                 if self.walks.stage(e.ledger(), files, &before)? {
-                    self.code.replace(None);
+                    self.code.follow(None);
                     self.rejudge = true;
                 }
             }
@@ -411,17 +412,20 @@ impl Analysis {
                 });
                 self.coverage.take();
                 self.passes += 1;
-                self.code.replace(Some(input.clone()));
+                let same = old.is_some_and(|o| {
+                    o.format == format
+                        && Arc::ptr_eq(&o.env, &input.env)
+                        && Arc::ptr_eq(&o.policy, &input.policy)
+                });
+                if !same {
+                    self.code.moved(None);
+                }
+                self.code.follow(Some(input.clone()));
                 if changed {
                     self.releases.lock().unwrap().revalidate(&input)?;
                     // What no revision told of can reach any answer.
-                    let told = self.noted == revision
-                        && old.is_some_and(|o| {
-                            o.head == input.head
-                                && o.format == format
-                                && Arc::ptr_eq(&o.env, &input.env)
-                                && Arc::ptr_eq(&o.policy, &input.policy)
-                        });
+                    let told =
+                        self.noted == revision && same && old.is_some_and(|o| o.head == input.head);
                     if !told {
                         self.lint.moved(None);
                     }
@@ -449,7 +453,7 @@ impl Analysis {
         {
             self.pace.passes();
             self.passes += 1;
-            self.code.replace(Some(input.clone()));
+            self.code.follow(Some(input.clone()));
             code = self.code.status()?;
         }
         self.pace.waits = paused && (self.refresh || self.coverage.newer());
