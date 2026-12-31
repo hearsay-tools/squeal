@@ -209,3 +209,60 @@ fn a_beta_without_an_inventory_is_not_permission_to_restore_older_launchers() {
         Path::new("versions/0.2.0")
     );
 }
+
+// A released beta's updater does not know rollback-target and rollback-pin,
+// so both stay as the rollback to that beta left them.
+#[test]
+fn a_beta_that_writes_no_target_is_rolled_back_to_each_time() {
+    let tmp = temp();
+    let home = tmp.path();
+    install(home, false);
+    let update = |args: &[&str]| {
+        let mut cmd = isolated(home, BIN);
+        cmd.arg("update").args(args).output().unwrap()
+    };
+    let beta_updates_to = |version: &str| {
+        let records = ["target", "pin"].map(|n| home.join(format!("native/rollback-{n}")));
+        let left = records.each_ref().map(|path| fs::read(path).ok());
+        fixture::release(home, version);
+        let out = update(&["--yes", "--version", version]);
+        assert!(out.status.success(), "{out:?}");
+        for (path, bytes) in records.iter().zip(left) {
+            match bytes {
+                Some(bytes) => fs::write(path, bytes).unwrap(),
+                None => drop(fs::remove_file(path)),
+            }
+        }
+    };
+    let refused = |why: &str| {
+        let before = home.join("native/current").read_link().unwrap();
+        let out = update(&["--rollback", "--yes"]);
+        assert!(!out.status.success(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(why),
+            "{out:?}"
+        );
+        assert_eq!(home.join("native/current").read_link().unwrap(), before);
+    };
+    for round in 1..=3 {
+        beta_updates_to("0.2.0");
+        let out = update(&["--rollback", "--yes"]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("Activated 0.2.0-beta.104"),
+            "{round}: {out:?}"
+        );
+        refused("no TypeScript launcher backup");
+    }
+    beta_updates_to("0.2.0");
+    let program = home.join("native/versions/0.2.0-beta.104/bin/squeal");
+    let bytes = fs::read(&program).unwrap();
+    fs::write(&program, "changed").unwrap();
+    refused("");
+    fs::write(&program, bytes).unwrap();
+    assert!(update(&["--rollback", "--yes"]).status.success());
+    // That beta went to another one first: the record names the wrong one.
+    beta_updates_to("0.2.0-beta.105");
+    beta_updates_to("0.2.0");
+    refused("cannot identify the previous beta");
+}
