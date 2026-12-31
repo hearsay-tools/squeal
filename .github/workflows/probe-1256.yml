@@ -1,0 +1,25 @@
+name: Build dist (032-1263)
+on:
+  push:
+    branches: ["probe/1263-*"]
+permissions:
+  contents: read
+jobs:
+  dist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run typecheck
+      - run: pnpm run lint
+      - if: always()
+        run: git add -A && git diff --cached --binary HEAD > dist.patch && git diff --cached --stat HEAD
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist.patch }
