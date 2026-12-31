@@ -7,6 +7,7 @@ mod env_files;
 mod lifecycle;
 mod outcome;
 mod placement;
+mod places;
 mod planning;
 mod proof;
 mod reports;
@@ -246,6 +247,9 @@ pub struct LaneOptions {
     pub slot: Option<Arc<RouterSlot>>,
     pub hooks: Hooks,
     pub verified: Arc<dyn Fn(&MachineCore) + Send + Sync>,
+    /// `places::text`, across lanes and daemons.
+    pub keep_places: Arc<dyn Fn(String) + Send + Sync>,
+    pub kept_places: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub listed: Listed,
     pub log: Log,
     pub note: Say,
@@ -279,6 +283,8 @@ impl LaneOptions {
             slot: None,
             hooks: Hooks::default(),
             verified: Arc::new(|_| {}),
+            keep_places: Arc::new(|_| {}),
+            kept_places: Arc::new(|| None),
             listed: Arc::new(|_| {}),
             log: Arc::new(|_| {}),
             note: Arc::new(|_, _| {}),
@@ -316,6 +322,8 @@ struct State {
     said: Option<JsString>,
     pending: Vec<Value>,
     failed: Vec<Value>,
+    also_here: Vec<Value>,
+    placed: Option<String>,
     since: i64,
     retry: i64,
     waiting_for_wake: bool,

@@ -2,7 +2,7 @@
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
     FileKey, Index, ProjectKey, directory,
-    index::{ClosurePath, Head, Wants},
+    index::{ClosurePath, Config, Head, Settings, Wants},
     invalid,
     names::{Each, Name, Names, nameable},
     plan::{File, Plan, Project},
@@ -27,9 +27,11 @@ use squeal_keys::{
 };
 mod imports;
 mod memo;
+mod place;
 mod sums;
 use memo::Graphs;
 pub(super) use memo::Memo;
+use place::Sides;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -52,8 +54,8 @@ struct Inputs<'a> {
     /// speak of the same moment.
     git: Option<bool>,
     head: Head,
-    /// The project runs on a machine, with the repository that Squeal makes there.
-    elsewhere: bool,
+    /// Of a project that a machine runs, with the repository that Squeal makes there.
+    sides: Option<Sides>,
     sums: &'a Sums,
     /// Files on disk that git does not describe.
     beyond: HashSet<PathId>,
@@ -114,15 +116,13 @@ impl Inputs<'_> {
             false => hash,
         })
     }
-    /// A machine has a folder `.git` with plain settings and the branch in a file
-    /// of its own. Where that is not so here, what passed there is no result for a
+    /// A machine has a folder `.git` and the branch in a file of its own. Where that is not so here, what passed there is no result for a
     /// worktree that runs its tests here, nor the other way round (032-1252).
     fn other_there(&self, p: &str) -> bool {
-        self.elsewhere
+        self.sides.is_some()
             && match p {
                 GIT_ENTRY_PATH => self.git == Some(false),
                 GIT_HEAD_PATH => !self.head.pointer.is_empty(),
-                GIT_CONFIG_PATH => true,
                 GIT_COMMIT_PATH => self.head.commit.as_ref().is_some_and(|c| !c.loose),
                 _ => false,
             }
@@ -139,8 +139,7 @@ impl Inputs<'_> {
             return Ok(Some(git_head_hash(&self.head.pointer, &self.head.text)));
         }
         if p == GIT_CONFIG_PATH {
-            let config = self.head.config.as_ref();
-            return Ok(Some(git_config_hash(config.map_or("", |c| &c.hash))));
+            return Ok(Some(self.settings(None).segment));
         }
         if p == GIT_COMMIT_PATH {
             let commit = self.head.commit.as_ref();
@@ -271,6 +270,7 @@ impl Inputs<'_> {
     ) -> io::Result<FileKey> {
         let text = |name: &Name| self.names.text(*name);
         let test = &file.closure.test_file;
+        let settings = self.settings(Some(&test.path));
         let mut inputs = BTreeSet::from_iter(shared.iter().copied());
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
@@ -288,7 +288,11 @@ impl Inputs<'_> {
         }
         for name in &file.paths {
             let fact = self.fact(*name)?;
-            let segment = encode_segment(text(name), fact.segment.as_deref());
+            let content = match fact.entry {
+                ClosurePath::Config => Some(&*settings.segment),
+                _ => fact.segment.as_deref(),
+            };
+            let segment = encode_segment(text(name), content);
             let entry = fact.entry.clone();
             match entry {
                 ClosurePath::Listing(_) if fact.unlisted => loose.push_str(&segment),
@@ -368,7 +372,10 @@ impl Inputs<'_> {
             #[cfg(test)]
             VIEWS.set(VIEWS.get() + 1);
             walk_view(env, &project.installed, &paths, |_| {
-                names.next().map_or(ViewRead::Unknown, |&n| self.view_of(n))
+                names.next().map_or(ViewRead::Unknown, |n| match text(n) {
+                    GIT_CONFIG_PATH => ViewRead::Hash(settings.segment.clone()),
+                    _ => self.view_of(*n),
+                })
             })
         };
 
@@ -392,11 +399,15 @@ impl Inputs<'_> {
                 })
         });
         Ok(FileKey {
+            there: settings.there.clone(),
             git: closure.contains(&ClosurePath::Git),
             head: (closure.contains(&ClosurePath::Head)).then(|| {
                 let has = |path| closure.contains(&path);
                 let wants = Wants {
-                    config: has(ClosurePath::Config),
+                    config: match has(ClosurePath::Config) {
+                        false => Settings::None,
+                        true => settings.wants,
+                    },
                     commit: has(ClosurePath::Commit),
                 };
                 self.head.of(wants).into()

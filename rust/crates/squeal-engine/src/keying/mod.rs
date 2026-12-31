@@ -22,7 +22,7 @@ use crate::{
 pub use identity::{Identity, Producer, ci_mode};
 pub use index::KeyedGit;
 pub use index::{ClosureList, FileKey, Impact, Index, Pack, Packed, ProjectKey};
-pub(crate) use index::{Commit, Head, Lazy, NO_HEAD};
+pub(crate) use index::{Commit, Config, Head, Lazy, NO_HEAD};
 pub use modules::Imports;
 pub(crate) use names::walks;
 pub(crate) use nowhere::News;

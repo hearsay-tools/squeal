@@ -409,3 +409,14 @@ Even growth for an unlisted file conservatively requests one reconciliation.
   A crash leaves either the earlier revision or the withdrawal with the new
   revision. A fresh owner cannot inherit this in-memory proof. No persisted
   key, schema, stamp or result format changes.
+
+## Whose Git settings (032-1263)
+
+A test that reads `.git/config` has its hash in the key, and what it finds depends
+on the side where it runs. Planning on a machine says nothing of that: a single file
+can still run here. So the lane says it for each file (`squeal_remote::places`), next
+to the settings that stand in the tree there, and `reads/place.rs` makes the segment:
+ours, those there, or both. `FileKey::there` is what a run on the machine must have
+found. A run here of a file that only runs there is told and not saved
+(`Selection::runs_there_only`). What is not known is `None` in the segment, and no
+run there matches it.
