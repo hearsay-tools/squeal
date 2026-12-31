@@ -43,3 +43,42 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+  compare83:
+    name: Review 1283 Linux
+    needs: private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Pinned Linux hook comparison
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r8"
+          mkdir -m700 "$TMPDIR"
+          cp .github/trace83.py .github/p83.py "$TMPDIR/"
+          node -v; pnpm -v
+          (cd rust; rustup toolchain install; rustc -V)
+          git switch --detach 8e5c523f13c067bbb12f5dd1f29f39f8baf3688b
+          pnpm install --frozen-lockfile
+          pnpm run build
+          test -z "$(git status --porcelain)"
+          python3 "$TMPDIR/trace83.py"
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          python3 -u "$TMPDIR/p83.py" head
+          git restore -- rust/crates/squeal-daemon/src/context/quiet.rs rust/crates/squeal-daemon/src/context/warning.rs
+          git switch --detach d3bd53d16cc33ca0f1239de46e3c6c6548f22e3f
+          test -z "$(git status --porcelain)"
+          python3 "$TMPDIR/trace83.py"
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          python3 -u "$TMPDIR/p83.py" base
