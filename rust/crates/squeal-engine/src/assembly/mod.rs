@@ -15,6 +15,7 @@ mod first_look;
 mod folders;
 mod gap;
 mod gather;
+pub use crate::listing::Folders;
 pub use earlier::Unanswered;
 pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
@@ -354,6 +355,8 @@ pub struct WorktreeEngine {
     began: Option<first_look::Began>,
     /// What the keys were made with that a start found, until it has its own.
     before: Option<Installs>,
+    /// The same of the folders whose names they have (032-1272).
+    listed_before: Option<Folders>,
     /// When to compare that again, and after what pause (`installs_stand`).
     compared: std::cell::Cell<Option<(u64, u64)>>,
     /// Ends what a killed daemon left in this worktree. The first run waits.
@@ -524,6 +527,7 @@ impl WorktreeEngine {
             restart: false,
             began: None,
             before: None,
+            listed_before: None,
             compared: Default::default(),
             remains: Some(remains),
         })

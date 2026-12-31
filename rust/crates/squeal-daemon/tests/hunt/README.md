@@ -77,10 +77,10 @@ If a patch no longer applies, make it again from the code of today.
 
 A new name in an ignored folder that an import takes before its present one (`vx.mjs` beside
 `vx.js`) gives a wrong pass, in stable too: the key is taken away at once, and comes back with the next
-listing until the daemon starts again. The repair waits until after stable, so the hunt leaves out the
+listing until a daemon has started again and made its first inventory. The repair waits until after stable, so the hunt leaves out the
 step `shadow`. With `-f shadow=true`, or `only=shadow`, it takes the step, counts that fault
 (`ROW 032-1208 seen`) and goes on. It excuses one test only, only in a worktree where the step came
-since its daemon started, and only when the key is exactly what a second cold engine makes from the
+since the first inventory of its daemon, and only when the key is exactly what a second cold engine makes from the
 same disk with the folder as it was before the step. (A run under such a key saves a result that
 stays wrong; the hunt remembers those keys.) All else is found as always, also a key that stays
 directly after the step. Turn it on for a change to what a new name in a listed folder does. The

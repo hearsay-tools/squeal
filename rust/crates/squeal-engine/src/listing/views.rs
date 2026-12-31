@@ -61,6 +61,9 @@ impl Read {
     pub fn listed(&self) -> bool {
         self.names.is_some()
     }
+    pub(super) fn names(&self) -> Option<&str> {
+        self.names.as_deref()
+    }
     pub fn absent(&self) -> bool {
         self.names.as_deref() == Some(ABSENT_LISTING)
     }
