@@ -35,6 +35,8 @@ permissions:
   contents: read
 
 env:
+  HEAD_SHA: dbf85962d5c0e728473feb696d4f78ec8ef4fafb
+  CARGO_PROFILE_DEV_DEBUG: "0"
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -75,11 +77,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dbf85962d5c0e728473feb696d4f78ec8ef4fafb
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -114,6 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
@@ -122,6 +128,8 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dbf85962d5c0e728473feb696d4f78ec8ef4fafb
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:

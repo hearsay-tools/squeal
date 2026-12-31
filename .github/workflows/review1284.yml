@@ -1,0 +1,75 @@
+name: Two look changes 1284
+on:
+  push:
+    branches: ['probe/review-1284-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: dbf85962d5c0e728473feb696d4f78ec8ef4fafb
+  BASE_SHA: da5176cce9d0328eb1faf4093e3690369be93fac
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 7
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          cp .github/{seam4b.py,measure4.rs,window4.rs,phase4.rs} "$RUNNER_TEMP/r/"
+          git checkout --detach "$HEAD_SHA"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - name: Listing gaps and counts
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          cp crates/squeal-engine/tests/assembly/seldom.rs "$TMPDIR/helper"
+          fail=0
+          t=crates/squeal-engine/tests/assembly/seldom.rs
+          sed 's/grants:0}/grants:0,looks:0}/' "$TMPDIR/phase4.rs" >> "$t"
+          cargo test --locked -p squeal-engine --test assembly -- seldom::review_phase --nocapture || fail=1
+          git restore -- "$t"
+          original=1b57221637c24a75315337719f6792ada4cb08a6
+          for SIDE in head base original; do
+            export SIDE
+            case $SIDE in head) ref=$HEAD_SHA;; base) ref=$BASE_SHA;; original) ref=$original;; esac
+            git checkout --detach "$ref"
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            echo "SIDE $SIDE clean"
+            python3 "$TMPDIR/seam4b.py"
+            if [ "$SIDE" = head ]; then
+              cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$TMPDIR/built"
+              exe=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$TMPDIR/built" | tail -1)
+              sudo -n unshare --mount --propagation private -- sudo -n -u "$(id -un)" env PATH="$PATH" TMPDIR="$TMPDIR" SQUEAL_NODE="$SQUEAL_NODE" "$exe" extra4::review_mount extra4::review_unmount --nocapture --test-threads=1 || fail=1
+              "$exe" extra4:: --skip extra4::review_mount --skip extra4::review_unmount --nocapture --test-threads=3 || fail=1
+            else
+              cargo test --locked -p squeal-engine --test assembly -- extra4::review_twenty --nocapture --test-threads=2 || fail=1
+            fi
+            git restore -- crates/squeal-{engine,watch}
+            mv crates/squeal-engine/tests/assembly/extra4.rs "$TMPDIR/$SIDE-only.rs"
+            test -z "$(git status --porcelain)"
+          done
+          exit "$fail"
