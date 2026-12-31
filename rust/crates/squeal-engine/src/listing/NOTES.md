@@ -467,7 +467,12 @@ it ends it, if the test looked for a name in there that it did not write. The
 recorder says it only if
 
 - the `mkdir` succeeded: without `recursive` it made the folder, with it Node
-  gives the first one made. A failed call or an existing folder is no word.
+  gives the first one made. A failed call or an existing folder is no word. With
+  an object as options and no name as the answer it can have stood there: no word,
+  as a look at the object could run the test's code.
+- it was `mkdirSync` or `mkdir` with a callback. The end of a promise cannot be
+  seen without a trace in the test: a handler hides a failure that it forgot to
+  await, and a promise after it comes a turn later.
 - the test had not written, moved or removed anything at or below the name before,
   nor looked there before it started a process: what stood there can have been
   seen and then taken away.

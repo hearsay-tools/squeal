@@ -260,7 +260,7 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
     name: "directories that mkdir made new, found, or could not make",
-    why: "032-1308: the recorder also tells which directories a mkdir of the test's own process made new; the paths, listings and directories written are kept as before, by a call, a callback and a promise",
+    why: "032-1308: the recorder also tells which directories a mkdir of the test's own process made new, by a call or a callback; the paths, listings and directories written are kept as before, by a promise too",
     input: {
       files: {
         "old/f": "1\n",
@@ -298,7 +298,7 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         '  fill("e");',
         // Another test file of the run looks into one of them.
         '  globalThis[Symbol.for("squeal.currentTestFile")] = path.resolve("test/other.test.js");',
-        '  fs.readFileSync("c/value.txt");',
+        '  fs.readFileSync("d/value.txt");',
         "})();",
       ].join("\n"),
     },

@@ -9,6 +9,7 @@ function made(body: readonly string[], files: Readonly<Record<string, string>> =
     "main.mjs": [
       'import * as fs from "node:fs";',
       'import { execFileSync } from "node:child_process";',
+      'import { promisify } from "node:util";',
       "const node = (code) => execFileSync(process.execPath, ['-e', code]);",
       ...body,
     ].join("\n"),
@@ -22,10 +23,9 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     'fs.mkdirSync("new");',
     'fs.mkdirSync("new", { recursive: true });',
     'fs.mkdirSync("new", 0o755);',
-    'await fs.promises.mkdir("new");',
-    'await fs.promises.mkdir("new", { recursive: true });',
     'await new Promise((r) => fs.mkdir("new", r));',
     'await new Promise((r) => fs.mkdir("new", { recursive: true }, r));',
+    'await promisify(fs.mkdir)("new", { recursive: true });',
     // Looked for and not there, before anything else can have taken it away.
     'if (!fs.existsSync("new")) fs.mkdirSync("new");',
     // The run's own folder, once more.
@@ -74,6 +74,18 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     expect(made(body)).toBeUndefined();
   });
 
+  // Only the options say if it can have been there, and a look at them is the test's. So is a
+  // promise: nothing shows its end without a trace in the test.
+  it.each([
+    'fs.mkdirSync("new", { mode: 0o755 });',
+    'fs.mkdirSync("new", {});',
+    'await fs.promises.mkdir("new");',
+    'await fs.promises.mkdir("new", { recursive: true });',
+    'await new Promise((r) => fs.mkdir("new", { recursive: false }, r));',
+  ])("not told: %s", (make) => {
+    expect(made([make, 'fs.existsSync("new/f");'])).toBeUndefined();
+  });
+
   it("not one that a link leads to", () => {
     const body = ['fs.symlinkSync("old", "link");', 'fs.mkdirSync("link/new");'];
     expect(made([...body, 'fs.existsSync("link/new/f");'])).toBeUndefined();
@@ -119,5 +131,50 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     ].join("\n");
     const files = { "main.mjs": main };
     expect(observe(files).stdout).toBe(observe(files, "main.mjs", { off: true }).stdout);
+  });
+
+  // Each `log` ends as without the recorder: the order, the errors nobody handles, the reads.
+  it.each([
+    [
+      "a mode that is none",
+      'fs.promises.mkdir("new", { mode: -1 }).catch((e) => log.push(e.code)); tick();',
+    ],
+    [
+      "options that are none",
+      'fs.promises.mkdir("new", { recursive: 1 }).catch((e) => log.push(e.code)); tick();',
+    ],
+    ["a failure that nobody awaits", 'fs.promises.mkdir("old");'],
+    ["a failure that is awaited", 'await fs.promises.mkdir("old").catch((e) => log.push(e.code));'],
+    [
+      "a success",
+      'log.push(await fs.promises.mkdir("a/b", { recursive: true })); fs.existsSync("a/b/f");',
+    ],
+    ["the reads of its options", "for (const call of CALLS) await call(counted());"],
+    ["options that answer once", "for (const call of CALLS) await call(once());"],
+  ])("the test sees no difference: %s", (_, body) => {
+    const main = [
+      'import * as fs from "node:fs";',
+      'import { promisify } from "node:util";',
+      "const log = [];",
+      'const tick = () => queueMicrotask(() => log.push("tick"));',
+      'process.on("unhandledRejection", (e) => log.push("unhandled " + e.code));',
+      "const failed = (e) => log.push(e.code);",
+      "let n = 0;",
+      "const CALLS = [",
+      "  (o) => { try { log.push(fs.mkdirSync('s' + n++ + '/d', o)); } catch (e) { failed(e); } },",
+      "  (o) => fs.promises.mkdir('p' + n++ + '/d', o).then((v) => log.push(v), failed),",
+      "  (o) => promisify(fs.mkdir)('y' + n++ + '/d', o).then((v) => log.push(v), failed),",
+      "  (o) => new Promise((r) => { try { fs.mkdir('c' + n++ + '/d', o, (e, v) => r(log.push(e?.code ?? v))); } catch (e) { r(failed(e)); } }),",
+      "];",
+      'const counted = () => ({ get recursive() { log.push("recursive"); return true; }, get mode() { log.push("mode"); } });',
+      "const once = () => { let first = true; return { get recursive() { const was = first; first = false; return was; } }; };",
+      body,
+      "await new Promise((r) => setTimeout(r, 50));",
+      "process.stdout.write(JSON.stringify(log).replaceAll(process.cwd(), ''));",
+    ].join("\n");
+    const files = { "main.mjs": main, "old/f": "" };
+    const plain = observe(files, "main.mjs", { off: true }).stdout;
+    expect(plain).not.toBe("[]");
+    expect(observe(files).stdout).toBe(plain);
   });
 });

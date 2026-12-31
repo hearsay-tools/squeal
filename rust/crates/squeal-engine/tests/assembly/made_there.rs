@@ -20,7 +20,7 @@ fs.readdirSync(d);fs.rmSync(d,{{recursive:true}});"
 fn a_new_folder_of_any_name_costs_a_remote_run_no_second_one() {
     for (n, make) in [
         "const d='fix/.tmp/s-'+Date.now();fs.mkdirSync(d,{recursive:true})",
-        "const d='fix/.tmp/s-'+Math.random();await fs.promises.mkdir(d+'/in',{recursive:true})",
+        "const d='fix/.tmp/s-'+Math.random();await new Promise((r)=>fs.mkdir(d+'/in',{recursive:true},r))",
         "const d='fix/.tmp/fixed';fs.mkdirSync('fix/.tmp',{recursive:true});fs.mkdirSync(d)",
     ]
     .into_iter()
