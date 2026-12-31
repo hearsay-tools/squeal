@@ -190,7 +190,7 @@ impl Inventory {
             while let Some(pair) = next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) < id)
             {
                 dirty.push(pair.0.clone());
-                changed.push(pair);
+                changed.push((pair, None));
             }
             let Some((file, entry)) =
                 next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) == id)
@@ -212,7 +212,7 @@ impl Inventory {
                     mirror.moved(file, old, entry.key.as_deref());
                 }
                 dirty.push(file.clone());
-                changed.push((file, entry));
+                changed.push(((file, entry), None));
             } else {
                 if entry.key.is_none() {
                     dirty.push(file.clone());
@@ -221,8 +221,9 @@ impl Inventory {
                 // that waits for a key or a result looks for the row's own
                 // (`results::apply_with_looks`, `dormant::adopt_inventory`).
                 let open = self.partial || entry.key.is_none() || entry.pending.is_some();
-                if open && row.get::<_, i64>(3)? != self.revision {
-                    changed.push((file, entry));
+                let revision = row.get::<_, i64>(3)?;
+                if open && revision != self.revision {
+                    changed.push(((file, entry), Some(revision)));
                 }
             }
         }
@@ -238,8 +239,29 @@ impl Inventory {
             VALUES (?,?,?,?,?,?) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
             key=excluded.key,revision=excluded.revision,pending=excluded.pending",
         )?;
-        changed.extend(next.inspect(|(file, _)| dirty.push((*file).clone())));
-        for (file, row) in changed {
+        changed.extend(next.map(|pair| {
+            dirty.push(pair.0.clone());
+            (pair, None)
+        }));
+        // Only the revision moved: the index of the keys stays as it is.
+        let mut revise = tx.prepare(
+            "UPDATE main.test_file_keys SET revision=? WHERE worktree_id=? AND project=?
+             AND path=? AND revision=? AND key IS ? AND pending IS ?",
+        )?;
+        for ((file, row), previous) in changed {
+            if let Some(revision) = previous
+                && revise.execute(params![
+                    self.revision,
+                    self.worktree,
+                    file.project,
+                    file.path,
+                    revision,
+                    row.key,
+                    row.pending
+                ])? == 1
+            {
+                continue;
+            }
             upsert.execute(params![
                 self.worktree,
                 file.project,
