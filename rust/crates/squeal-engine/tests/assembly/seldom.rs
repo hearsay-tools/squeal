@@ -5,6 +5,7 @@ use super::linked_folders::{npm, package, write};
 use super::linked_modules::node_test;
 use super::scratch::git;
 use super::*;
+use squeal_scheduler::{Ask, Grant};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
