@@ -62,11 +62,11 @@ Counts are from `runs.test_files`. Each peer had at most two selections per step
 | From | Candidate selections | Results on candidate | Back on original |
 | --- | --- | --- | --- |
 | beta.260 | **2**: pending reader and reader that also called `statSync('.git')`, once each. **0/200** ordinary. Walk format 1 to 2. | Stored FAIL preserved, pending became FAIL, stat reader FAIL. Direct reader incorrectly PASS. | Two selections, pending reader and stat reader. Pending recovered, stored FAIL and stat FAIL retained, direct reader still wrong. Walk format 1. |
-| stable | **209**: 200 ordinary once, each git reader three times, pending twice, stored once. Old results marked stale or pending. No walks to format 2. | All four FAIL. | Two selections, both git readers. Both FAIL, pending recovered, stored FAIL retained. Format 2 file still present. |
+| stable | **209**: 200 ordinary once, each git reader three times, pending twice, stored once. Old results marked stale or pending. No prior walk file. Candidate wrote format 2. | All four FAIL. | Two selections, both git readers. Both FAIL, pending recovered, stored FAIL retained. Format 2 file still present. |
 
 **Known 872 limit, proven wrong pass.** The direct reader throws if `fs.readFileSync('.git/HEAD','utf8').includes('broken')`. The wait after beta.260 exited **0**, `pass settled` in 120 ms. With all 204 files current the pass remained. HEAD said `ref: refs/heads/broken`; plain Vitest exited 1. Beta.260 never reported this direct read (`src/runners/observe/inputs.ts:114-119` on the base). The new `looked` condition at lines 86-92 needs an actual run. Replacing the shared walk (`squeal-daemon/src/walks.rs:28`) cannot recreate an unobserved runtime input. A safe migration without prior reader information would have to distrust ordinary passes too. Warn beta users to force a run of such tests.
 
-**Workaround confirmed, 52880838798.** Both versions kept the old PASS on `broken`. On the candidate one `run --all --force --wait 30000` in the one-test project gave FAIL (two more selections), then switching trunk/broken/trunk/broken gave PASS/FAIL/PASS/FAIL both immediately and 700 ms later. Beta.260 stayed FAIL on all four switches after forcing. This is a known limitation, not a new wrong pass under process 6d.
+**Workaround confirmed, 52880838798.** Both versions kept the old PASS on `broken`. On the candidate one `run --all --force --wait 30000` in the one-test project gave FAIL (two more selections), then switching trunk/broken/trunk/broken gave PASS/FAIL/PASS/FAIL both immediately and 700 ms later. Beta.260 stayed FAIL on all four switches after forcing. This is a known limitation (`squeal-engine/src/listing/NOTES.md:366-370`), not a new wrong pass under process 6d. Stable has the one-time adapter invalidation (`src/runners/vitest/version.ts:7-12`).
 
 ## 5. Paired edit cost
 
@@ -82,6 +82,8 @@ Counts are from `runs.test_files`. Each peer had at most two selections per step
 
 Both had 400 current passing states before and after. Identical counts down to each table and each edit (1,226 then nine times 1,227). High write volume even without adding files, but no increase. One pair is not a timing benchmark. Earlier probes **52879082942** and **52880776701** stopped during the base build: my sparse checkout omitted the embedded pytest sources and then `schema.sql`. No measurements from those.
 
-## Not tested yet
+## Cross-check and limits
 
-Additional timing hunt in progress.
+Read the individual records after the combined probes: `row-872.md` (including 1252), `row-1244.md`, `row-1220-first-listing.md`, `row-1232-1238-1248.md`, `row-1255.md`. Their reruns replace the early rejections of the first recursive relaxation and the retry before Open. The old direct-reader case here fills one explicit gap in the 872 review. The earlier visibility finding is consistent with the distinction between status/registration and delivery. Keep 1255's separate pacing follow-up: a writer synchronized to each look bypasses pacing, unlike the bounded listing retries here. First recheck immediately, then pace repeated movement without a committed ask. These are separate reviews, not more measurements on the combined source.
+
+**Not tested here:** full CI or parity, separate lint/typecheck, release packages, installers, non-Linux systems, production remote execution, or a full benchmark. No live user store or daemon, simultaneous versions writing one store, malformed synthetic runner records, forced lockstep key churn, real harness UI or all daemon death points. No local Squeal status used for this unrelated checkout. `git diff --check` from base to candidate printed nothing.
