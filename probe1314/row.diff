@@ -19,7 +19,7 @@ index d9f37ccc34..93f2c8e511 100644
 +    text.split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000
 +}
 diff --git a/rust/crates/squeal-code-pass/src/pass/shelf.rs b/rust/crates/squeal-code-pass/src/pass/shelf.rs
-index 1e3e6d95ac..634a14e381 100644
+index 75f3681583..595116e4bc 100644
 --- a/rust/crates/squeal-code-pass/src/pass/shelf.rs
 +++ b/rust/crates/squeal-code-pass/src/pass/shelf.rs
 @@ -17,6 +17,7 @@ impl Shelved {
@@ -43,7 +43,7 @@ index 504bd9d404..b04cd740f4 100644
                  db.insert_count(count, self.at)?;
              }
 diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
-index f1c067edf9..5671d4eff4 100644
+index f1c067edf9..a8f195137d 100644
 --- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 +++ b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 @@ -312,8 +312,16 @@ impl Backend {
@@ -64,29 +64,56 @@ index f1c067edf9..5671d4eff4 100644
              if let Some(p) = &self.permits {
                  p.end(generation);
              }
-@@ -372,7 +380,12 @@ impl Backend {
+@@ -368,12 +376,20 @@ impl Backend {
+         let since = moved.writes.iter().filter(|(_, at)| **at > active);
+         since.map(|(path, _)| path.clone()).collect()
+     }
++    #[track_caller]
+     pub fn read<T>(
          &self,
          f: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
      ) -> io::Result<T> {
 -        writer::snapshot(&self.scratch, self.kind, f)
++        let at = std::panic::Location::caller();
 +        let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
 +        let done = writer::snapshot(&self.scratch, self.kind, f);
 +        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow read {} {}", began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
++            squeal_code_pass::probe(&format!("slow read:{} {} {}", at.line(), began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
 +        }
 +        done
      }
++    #[track_caller]
      pub fn write(
          &self,
-@@ -419,7 +432,12 @@ impl Backend {
+         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+@@ -381,6 +397,7 @@ impl Backend {
+         self.write_with(None, apply)
+     }
+     /// A superseded pass still stores what depends on nothing that moved.
++    #[track_caller]
+     pub fn write_with(
+         &self,
+         needs: Option<Arc<LintNeeds>>,
+@@ -409,6 +426,7 @@ impl Backend {
+     }
+     /// Also when the pass is superseded: only for rows that are true of every
+     /// worktree and every revision.
++    #[track_caller]
+     pub fn write_always(
+         &self,
+         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+@@ -418,8 +436,15 @@ impl Backend {
+         }
          self.commit(Job::new(self.id.clone(), Priority::Reconcile, apply))
      }
++    #[track_caller]
      fn commit(&self, job: Job<()>) -> io::Result<()> {
 -        match Request::new(job).wait(&self.writer) {
++        let at = std::panic::Location::caller();
 +        let began = Instant::now();
 +        let done = Request::new(job).wait(&self.writer);
 +        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow write {} 0", began.elapsed().as_micros()));
++            squeal_code_pass::probe(&format!("slow write:{} {} 0", at.line(), began.elapsed().as_micros()));
 +        }
 +        match done {
              Ok(()) => Ok(()),

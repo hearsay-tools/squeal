@@ -31,7 +31,7 @@ index 845df3a128..6a70a3091c 100644
                  db.insert_count(count, self.at)?;
              }
 diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
-index 566537a202..3b4a2320f4 100644
+index 566537a202..e9def7cf3b 100644
 --- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 +++ b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 @@ -312,8 +312,16 @@ impl Backend {
@@ -52,29 +52,46 @@ index 566537a202..3b4a2320f4 100644
              if let Some(p) = &self.permits {
                  p.end(generation);
              }
-@@ -372,7 +380,12 @@ impl Backend {
+@@ -368,12 +376,20 @@ impl Backend {
+         let since = moved.writes.iter().filter(|(_, at)| **at > active);
+         since.map(|(path, _)| path.clone()).collect()
+     }
++    #[track_caller]
+     pub fn read<T>(
          &self,
          f: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
      ) -> io::Result<T> {
 -        writer::snapshot(&self.scratch, self.kind, f)
++        let at = std::panic::Location::caller();
 +        let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
 +        let done = writer::snapshot(&self.scratch, self.kind, f);
 +        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow read {} {}", began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
++            squeal_code_pass::probe(&format!("slow read:{} {} {}", at.line(), began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
 +        }
 +        done
      }
++    #[track_caller]
      pub fn write(
          &self,
-@@ -405,7 +418,12 @@ impl Backend {
+         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+@@ -381,6 +397,7 @@ impl Backend {
+         self.write_with(None, apply)
+     }
+     /// A superseded pass still stores what depends on nothing that moved.
++    #[track_caller]
+     pub fn write_with(
+         &self,
+         needs: Option<Arc<LintNeeds>>,
+@@ -405,7 +422,13 @@ impl Backend {
              apply(tx)?;
              Ok(shared.stands(active, needs.as_deref()).then_some(()))
          });
 -        match Request::new(job).wait(&self.writer) {
++        let at = std::panic::Location::caller();
 +        let began = Instant::now();
 +        let done = Request::new(job).wait(&self.writer);
 +        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow write {} 0", began.elapsed().as_micros()));
++            squeal_code_pass::probe(&format!("slow write:{} {} 0", at.line(), began.elapsed().as_micros()));
 +        }
 +        match done {
              Ok(()) => Ok(()),

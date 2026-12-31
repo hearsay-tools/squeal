@@ -60,8 +60,10 @@ fn a_superseded_count_is_stored_and_the_next_pass_goes_on_from_there() {
         (read, batch.is_ok())
     };
     assert_eq!(run(Some(CUT)), (CUT, false));
-    let stored = db.read(|tx| tx.query_row("SELECT count(*) FROM counts", [], |r| r.get(0)));
-    assert_eq!(stored.unwrap(), CUT as i64);
+    let stored = |tx: &rusqlite::Transaction| {
+        tx.query_row("SELECT count(*) FROM counts", [], |r| r.get::<_, i64>(0))
+    };
+    assert_eq!(db.read(stored).unwrap(), CUT as i64);
     db.active.store(1, Ordering::Release);
     assert_eq!(run(None), (FILES - CUT, true));
     assert!(!db.broken.load(Ordering::Acquire));

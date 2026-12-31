@@ -1,7 +1,7 @@
 name: Rust
 on: {workflow_dispatch: {}}
 permissions: {contents: read}
-env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", LINE: c50defd223, ROW: b1613b115da30f9e63720767a5c67b123bf0763f}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", LINE: c50defd223, ROW: 3530a3ed246e69a87ae2dcdfa6b8f7a4e90188c4, BOTH: 7c027f0fb84e60ca9ac5b79b9e36955718689ebc}
 jobs:
   measure:
     runs-on: ubuntu-24.04
@@ -16,9 +16,9 @@ jobs:
         run: |
           set -euo pipefail
           B=$PWD/rust/target; mkdir -p "$RUNNER_TEMP/t"; HERE=$PWD
-          build() { git worktree add -q --detach "$RUNNER_TEMP/$1" $2; cd "$RUNNER_TEMP/$1"; git apply "$HERE/probe1314/$1.diff"; (cd rust && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build -q --locked --release -p squeal-cli); mkdir -p "$B/$1"; cp "$RUNNER_TEMP/target/release/squeal" "$B/$1/squeal"; cd "$HERE"; }
-          build line $LINE; build row $ROW; cmp $B/line/squeal $B/row/squeal && exit 1
-          CORPUS=$RUNNER_TEMP/line ROUNDS=3 TMPDIR=$RUNNER_TEMP/t python3 -u probe1314/rig.py line=$B/line/squeal row=$B/row/squeal
+          build() { git worktree add -q --detach "$RUNNER_TEMP/$1" $2; cd "$RUNNER_TEMP/$1"; git apply "$HERE/probe1314/$3.diff"; (cd rust && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo build -q --locked --release -p squeal-cli); mkdir -p "$B/$1"; cp "$RUNNER_TEMP/target/release/squeal" "$B/$1/squeal"; cd "$HERE"; }
+          build line $LINE line; build row $ROW row; build both $BOTH row; cmp $B/line/squeal $B/row/squeal && exit 1
+          CORPUS=$RUNNER_TEMP/line ROUNDS=3 TMPDIR=$RUNNER_TEMP/t python3 -u probe1314/rig.py line=$B/line/squeal row=$B/row/squeal both=$B/both/squeal
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -48,5 +48,5 @@ jobs:
           echo "=== PLANT a replaced pass forgets that it counted"; sed -i 's/c.p.shelved = true/c.p.shelved = false/' $P/blobs.rs; red t $S
           echo "=== PLANT a gone count is not made again"; sed -i 's/None => rest.push(group),/None => drop(group),/' $P/blobs.rs; red t $S
           echo "=== PLANT counts of a replaced pass are refused"; sed -i 's/\.write_always(move/.write(move/' crates/squeal-daemon/src/registration/analysis/code.rs; red t $L -- lane::tests::counts
-          t -p squeal-daemon --features dev-harness --test store_and_engine -- registration::analysis:: registration::first_ registration::quiet registration::warm --ignored --test-threads=1 || rc=1
+          t -p squeal-daemon --features dev-harness --test store_and_engine -- registration:: --ignored --test-threads=1 || rc=1
           exit $rc

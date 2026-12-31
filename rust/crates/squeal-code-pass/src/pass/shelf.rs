@@ -36,13 +36,11 @@ impl Shelved {
     }
     pub(super) fn rows(shelf: &mut dyn Shelf, keys: &[Key]) -> Result<HashMap<Key, CountRow>> {
         let mut rows = HashMap::new();
-        if !keys.is_empty() {
-            let blobs = keys.iter().map(|(blob, _)| blob.as_str());
-            shelf.read(&mut |tx| {
-                rows = StoreTx::new(tx).counts_of(blobs.clone())?;
-                Ok(())
-            })?;
-        }
+        let blobs: Vec<_> = keys.iter().map(|(blob, _)| blob.as_str()).collect();
+        shelf.read(&mut |tx| {
+            rows = StoreTx::new(tx).counts_of(&blobs)?;
+            Ok(())
+        })?;
         Ok(rows)
     }
 }
