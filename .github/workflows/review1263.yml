@@ -1,0 +1,67 @@
+name: Review1263WithoutTimer
+on:
+  push:
+    branches: ['probe/review-1263-second-*']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 8}
+      - run: |
+          cp idle.py request.py "$RUNNER_TEMP/"
+          git switch --detach 7a58cff5f6583dee3f40252945a9ff4d84e78ed3
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build pinned replacement
+        working-directory: rust
+        run: |
+          test -z "$(git status --porcelain)"
+          cargo build -q --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/head"
+          sha256sum "$TMPDIR/head"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replacement
+          retention-days: 1
+          path: ${{ runner.temp }}/head
+      - name: Idle then explicit recovery
+        run: |
+          sed "s/^ for tag in .*/ for tag in ['head']:/" "$TMPDIR/idle.py" > "$TMPDIR/idle-new.py"
+          sed -e "s/^ for tag in .*/ for tag in ['head']:/" -e 's/^for run in .*/for run in [fallback]:/' "$TMPDIR/request.py" > "$TMPDIR/return-new.py"
+          python3 -u "$TMPDIR/idle-new.py"
+          python3 -u "$TMPDIR/return-new.py"
+      - name: Checks
+        run: |
+          node -v
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code --stat
+          test -z "$(git status --porcelain)"
+          pnpm exec vitest run test/runner-host/remote/git-settings.test.ts
+          cd rust
+          cargo fmt --check
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN="$PWD/target/debug/squeal"
+          cargo test --locked -q -p squeal-engine --test assembly -- git_places:: --include-ignored --test-threads=2
+          git status --porcelain
