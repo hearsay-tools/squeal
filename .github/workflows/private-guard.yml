@@ -43,3 +43,71 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+
+  review1285:
+    needs: private
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1285: 689e40c539ed6ee1cac36a551d4638409220f1e0
+      BASE1285: dbf85962d5c0e728473feb696d4f78ec8ef4fafb
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1285, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: '689e40c539ed6ee1cac36a551d4638409220f1e0', fetch-depth: 6, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$HEAD1285"
+          git diff --exit-code "$BASE1285" "$HEAD1285" -- plugins/claude-code/dist
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('tree/rust/rust-toolchain.toml', 'tree/rust/Cargo.lock') }}
+      - working-directory: tree/rust
+        run: |
+          set -euxo pipefail
+          rustup toolchain install
+          export SQUEAL_NODE="$N26" SQUEAL_PEER_NODE="$N22"
+          mkdir "$TMPDIR/out"
+          mkdir "$TMPDIR/ram" "$TMPDIR/slow"; sudo -n mount -t tmpfs -o size=96M tmpfs "$TMPDIR/ram" || true
+          truncate -s 96M "$TMPDIR/img"
+          mkfs.ext4 -F -I 128 -N 36000 "$TMPDIR/img" && sudo -n mount -o loop "$TMPDIR/img" "$TMPDIR/slow" || echo no-coarse-times
+          sudo -n chown "$(id -u)" "$TMPDIR/slow" "$TMPDIR/ram"
+          for side in head base; do
+            rev=$HEAD1285; if [ "$side" = base ]; then rev=$BASE1285; fi
+            git checkout --detach "$rev"; git rev-parse HEAD; test -z "$(git status --porcelain)"
+            git -C .. archive "$rev" rust package.json src test/contracts plugins/claude-code/dist | tar -xf - -C "$TMPDIR"
+            (cd "$TMPDIR/rust"; python3 "$GITHUB_WORKSPACE/probe/review1285/overlay.py" "$side"
+             for crate in engine remote; do
+               log="$TMPDIR/out/$side-$crate.log"
+               timeout 430 cargo test --locked -p "squeal-$crate" --lib review1285_ -- --nocapture > "$log" 2>&1 || echo "PROBE-ERROR $side-$crate"
+               tail -44 "$log"
+             done
+             log="$TMPDIR/out/$side-burst.log"
+             timeout 240 cargo test --locked -p squeal-engine --test assembly review1285_burst -- --nocapture > "$log" 2>&1 || echo "PROBE-ERROR $side-burst"
+             tail -44 "$log")
+          done
+          sudo -n umount "$TMPDIR/slow" || true; sudo -n umount "$TMPDIR/ram" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: forced, path: '${{ runner.temp }}/out/', retention-days: 1}
