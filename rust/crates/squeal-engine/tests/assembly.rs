@@ -283,6 +283,8 @@ mod beside_hung;
 mod beyond_boundary;
 #[path = "assembly/cancel.rs"]
 mod cancel;
+#[path = "assembly/closing_look.rs"]
+mod closing_look;
 #[path = "assembly/edit_first.rs"]
 mod edit_first;
 #[path = "assembly/empty_files.rs"]
