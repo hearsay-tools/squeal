@@ -5,10 +5,12 @@ use std::{collections::BTreeMap, fs, path::Path};
 /// Reads of rows as they are. Each is safe for one of these reasons:
 /// - a list of inputs belongs to its producer's key, and the row of the reader is
 ///   asked by the bare name beside it (`list`);
+/// - it only keeps an import from moving a key (`kept`);
 /// - it reads an outcome only, or keeps more than it has to (`index`): a key or a
 ///   named index is not searched through a view;
 /// - it copies what an older version saved, at its key (`copy`).
 const READS: &[(&str, usize, &str)] = &[
+    ("squeal-ci/src/transfer/lists.rs", 3, "kept"),
     ("squeal-cli/src/status_at/inputs.rs", 1, "list"),
     ("squeal-cli/src/status_wait/one_run.rs", 1, "index"),
     ("squeal-cli/src/status_wait/walks.rs", 1, "list"),
