@@ -1,0 +1,56 @@
+name: Real pause review
+on:
+  push:
+    branches: ['probe/review-idle-382b81bf-*']
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0' }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 5, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build each CLI
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cd rust
+          rustup toolchain install
+          for side in base head; do
+            if [[ "$side" == base ]]; then src=e33e32e0183bfba429ee4fe4d2be26fa885dd7e8; else src=33b838b7281962ac48bcb89e53108be067111ac3; fi
+            git restore --source="$src" --worktree -- .
+            git diff --exit-code "$src" -- . ../plugins
+            cargo build --locked -p squeal-cli
+            mkdir -p "$TMPDIR/bins/$side"
+            strip --strip-debug -o "$TMPDIR/bins/$side/squeal" target/debug/squeal
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/', retention-days: 1 }
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+        held: ['yes','no']
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/' }
+      - name: SIGSTOP with and without a session
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SIDE="${{ matrix.side }}" HELD="${{ matrix.held }}"
+          chmod +x "$TMPDIR/bins/$SIDE/squeal"
+          python3 -u pause.py
