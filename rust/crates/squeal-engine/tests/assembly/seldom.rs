@@ -5,6 +5,7 @@ use super::linked_folders::{npm, package, write};
 use super::linked_modules::node_test;
 use super::scratch::git;
 use super::*;
+use squeal_scheduler::{Ask, Grant};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -16,6 +17,8 @@ struct Idle {
     now: u64,
     /// How far the clock of the wall is ahead of the other one.
     ahead: i64,
+    /// How many runs may still begin.
+    grants: usize,
 }
 
 impl Idle {
@@ -45,16 +48,71 @@ impl Idle {
             e,
             now: 0,
             ahead: 1_000,
+            grants: usize::MAX,
         };
         idle.settle();
         idle
+    }
+    /// Tests of which none may run yet. Each has `body` in it.
+    fn held(t: Scratch, body: &str) -> Self {
+        t.write(".gitignore", "made/\n");
+        t.write(
+            "squeal.config.json",
+            r#"{"nodeTest":[{"name":"p","include":["*.test.mjs"]}],"runner":{"tierSize":1},
+            "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+        );
+        fs::create_dir(t.0.join("repo/made")).unwrap();
+        for n in ["a", "b", "c"] {
+            t.write(&format!("late-{n}.mjs"), "export default 1;");
+            let test = format!(
+                "import test from 'node:test';import fs from 'node:fs';const n='{n}';
+                 test('works',async()=>{{{body}}});"
+            );
+            t.write(&format!("{n}.test.mjs"), &test);
+        }
+        commit(&t);
+        let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let mut idle = Self {
+            t,
+            e,
+            now: 0,
+            ahead: 1_000,
+            grants: 0,
+        };
+        idle.settle();
+        // What changed just now has no times to compare.
+        std::thread::sleep(Duration::from_millis(100));
+        idle
+    }
+    /// One of them runs, and all that follows from it is done.
+    #[track_caller]
+    fn run(&mut self) {
+        let left = |idle: &Self| idle.e.status().files.iter().filter(|f| !f.current).count();
+        let before = left(self);
+        self.grants = 1;
+        until(|| {
+            self.now += 25;
+            self.settle();
+            left(self) < before
+        });
+        for _ in 0..20 {
+            self.now += 25;
+            self.settle();
+        }
+        assert_eq!(left(self), before - 1);
     }
     /// All that there is to do at this moment. True: with a look at the tree.
     #[track_caller]
     fn settle(&mut self) -> bool {
         let mut looked = false;
         until(|| {
-            self.e.step(self.now, self.now as i64 + self.ahead).unwrap();
+            let grants = &mut self.grants;
+            let grant = |ask: Ask| {
+                *grants = grants.checked_sub(1)?;
+                Some(Grant::local(ask.want))
+            };
+            let at = self.now as i64 + self.ahead;
+            self.e.step_with(self.now, at, grant, |_| {}).unwrap();
             if let Some((token, write)) = self.e.pending() {
                 looked |= matches!(write, Write::Revision(_));
                 self.e.ack(token).unwrap();
@@ -124,6 +182,44 @@ fn each_look_that_finds_nothing_doubles_the_pause() {
         assert_eq!(idle.e.control().quiet, quiet);
         assert_eq!(idle.e.status().hosts, host);
         idle.e.shutdown().unwrap();
+    }
+}
+
+/// A run that ended is no reason to look for edits more often (032-1284).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
+    let mut seen = vec![];
+    for (what, body) in [
+        ("nothing", ""),
+        (
+            "a module",
+            "await import(['.','late-'+n+'.mjs'].join('/'));",
+        ),
+        ("a folder", "fs.readdirSync('made');"),
+    ] {
+        let mut idle = Idle::held(Scratch::new("runs"), body);
+        idle.sleep();
+        let looks = |idle: &mut Idle, ticks: usize| {
+            let looks = (1..=ticks).filter(|_| idle.tick());
+            looks.collect::<Vec<_>>()
+        };
+        let mut after = vec![];
+        for _ in 0..2 {
+            idle.run();
+            after.push(looks(&mut idle, 8));
+        }
+        idle.t.write("extra", "");
+        idle.told();
+        idle.run();
+        let edited = looks(&mut idle, 8);
+        idle.e.shutdown().unwrap();
+        seen.push((what, after, edited));
+    }
+    println!("looks at rest: {seen:?}");
+    for (what, after, edited) in seen {
+        assert_eq!(after, [vec![], vec![]], "{what}");
+        assert_eq!(edited, [1, 3, 7], "{what}");
     }
 }
 

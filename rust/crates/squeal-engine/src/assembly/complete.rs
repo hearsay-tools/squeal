@@ -239,7 +239,7 @@ impl WorktreeEngine {
             self.submit()?;
         } else {
             self.listing.watch_extras(&self.ledger, &mut self.watch)?;
-            self.watch.request_reconcile();
+            self.watch.look_after_run();
         }
         Ok(())
     }
@@ -402,7 +402,7 @@ impl WorktreeEngine {
     /// False: the producers have not answered yet.
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<bool> {
         if !self.can_verify_tier() {
-            self.reconcile();
+            self.reconcile_for_run();
             self.relist_run();
             return Ok(true);
         }
