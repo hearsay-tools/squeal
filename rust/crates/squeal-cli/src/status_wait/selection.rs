@@ -54,7 +54,8 @@ pub(super) struct Selection {
     /// The sources that this is so for.
     pub unanswered: Vec<String>,
     /// Whether the daemon said in this look that its list of the tests holds.
-    /// `None`: no look, or an edit came after it.
+    /// `None`: an edit came after the look, or this daemon has not compared the
+    /// files since its start or gets no events, so there can be one.
     pub ready: Option<bool>,
     /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,

@@ -8,7 +8,7 @@ use squeal_text::{
 
 const NOT_LISTED: &str = "not a test file any runner here lists";
 
-/// What an answer without proof waits for, if that is not an edit (032-1264).
+/// What an answer without proof waits for, if it names no edit (032-1264).
 /// A caller cannot tell it from the files: each can have its result.
 fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
     let sel = &a.selected;
@@ -21,7 +21,10 @@ fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
         0 => String::new(),
         k => format!(" ({} running)", plural(k as f64, "test file")),
     };
-    if !sel.ready? {
+    let Some(ready) = sel.ready else {
+        return Some((what("comparison"), look::UNSYNCED.into()));
+    };
+    if !ready {
         let text = "the daemon has not confirmed its list of test files yet; it looks again after each edit and each run";
         return Some((what("listing"), format!("{text}{runs}")));
     }

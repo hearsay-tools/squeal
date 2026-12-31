@@ -519,12 +519,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if opts.paths.is_empty() {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
-                let ready = selected.ready.filter(|_| !gone);
                 match reread(&store, &readers, &mut asks, (opts, told), io) {
-                    Ok(read) => {
-                        (status, selected) = read;
-                        selected.ready = ready;
-                    }
+                    Ok(read) => (status, selected) = read,
                     // The whole cut that was proved, and when that was.
                     Err(_) if gone => {
                         as_of = Some(looked.duration_since(start));
