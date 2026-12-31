@@ -6,6 +6,7 @@ use rustix::{
     process::{Pid, Signal, kill_process_group},
 };
 use std::{
+    fs::File,
     io::{self, Read, Write},
     os::{fd::AsFd, unix::process::CommandExt},
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
@@ -155,11 +156,38 @@ pub(crate) fn run(
 ) -> io::Result<Output> {
     run_with(cmd, input, ms, cancel, limit, AfterSpawn::Cancellable)
 }
+/// As `run`, but `file` gets the output and memory holds none of it.
+pub(crate) fn run_into(
+    cmd: &mut Command,
+    file: File,
+    input: &[u8],
+    ms: u64,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<Output> {
+    spawn(
+        cmd.stdout(file),
+        input,
+        ms,
+        cancel,
+        0,
+        AfterSpawn::Cancellable,
+    )
+}
 pub(crate) enum AfterSpawn {
     Cancellable,
     DrainAnswer,
 }
 pub(crate) fn run_with(
+    cmd: &mut Command,
+    input: &[u8],
+    ms: u64,
+    cancel: Option<&AtomicBool>,
+    limit: usize,
+    after: AfterSpawn,
+) -> io::Result<Output> {
+    spawn(cmd.stdout(Stdio::piped()), input, ms, cancel, limit, after)
+}
+fn spawn(
     cmd: &mut Command,
     input: &[u8],
     ms: u64,
@@ -173,7 +201,6 @@ pub(crate) fn run_with(
     let mut child = cmd
         .process_group(0)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| io::Error::new(e.kind(), format!("could not start: {e}")))?;
