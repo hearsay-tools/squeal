@@ -20,6 +20,7 @@ pub(super) struct Listings {
     unmoved: bool,
     reads: Vec<ListingRead>,
     trees: Vec<Option<PathId>>,
+    linked: Vec<Option<PathId>>,
     /// The names in the worktree itself, whether or not the key has them.
     pub top: Stamp,
     topped: bool,
@@ -32,6 +33,7 @@ impl Listings {
             unmoved: false,
             reads: key.listings.clone(),
             trees: key.trees.clone(),
+            linked: key.linked.clone(),
             top: Stamp::default(),
             topped: key.top.is_some(),
         }
@@ -301,11 +303,16 @@ impl Selection {
 
     /// Judge the run as one of the key of `now`. Returns what it was before.
     pub(super) fn grow(&mut self, now: &Current) -> (Arc<[PathId]>, Listings) {
+        // A link below a new recursive walk can have led to another directory at
+        // launch. Node lists its names too, and no listing says so (032-1220).
+        let mut trees = now.listings.trees.clone();
+        trees.retain(|dir| self.listings.trees.contains(dir) || !now.listings.linked.contains(dir));
         let listings = Listings {
             epoch: self.listings.epoch,
             unmoved: self.listings.unmoved,
             reads: now.listings.reads.clone(),
-            trees: now.listings.trees.clone(),
+            trees,
+            linked: now.listings.linked.clone(),
             top: self.listings.top.clone(),
             topped: now.listings.topped,
         };

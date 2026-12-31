@@ -286,6 +286,8 @@ fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
         }
     }
 }
+#[path = "keying/first_walk.rs"]
+mod first_walk;
 #[path = "keying/same_trees.rs"]
 mod same_trees;
 #[path = "keying/trees.rs"]

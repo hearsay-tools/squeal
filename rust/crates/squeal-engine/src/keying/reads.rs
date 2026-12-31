@@ -389,6 +389,7 @@ impl Inputs<'_> {
             top,
             bare,
             trees: vec![],
+            linked: vec![],
             outside: file.outside,
             imports,
             pack: Default::default(),

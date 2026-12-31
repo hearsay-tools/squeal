@@ -110,6 +110,8 @@ pub struct FileKey {
     pub(crate) bare: Option<String>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
+    /// Those of them with a link below.
+    pub(crate) linked: Vec<Option<PathId>>,
     /// Why it can keep no result, though its walk is whole (032-767).
     pub outside: Option<String>,
     pub imports: Option<Arc<[Arc<Imports>]>>,
@@ -601,6 +603,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         top: None,
         bare: None,
         trees: vec![],
+        linked: vec![],
         outside: None,
         imports: dynamic.map(|targets| {
             let row = |dynamic: Vec<_>| {
