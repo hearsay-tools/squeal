@@ -203,9 +203,10 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
     results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]
     said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results, {more} inputs only in Rust)']
     said += [f'    {d}' for d in bad[:40]] + ([f'    and {len(bad) - 40} more'] if len(bad) > 40 else [])
-    said += [f'    | {line}' for line in logs] if bad else []
     if not results and not any(part in name for part in NO_RESULT):
-        said.append('  RED: nothing was stored, so nothing was compared')
+        bad.append('  RED: nothing was stored, so nothing was compared')
+        said.append(bad[-1])
+    said += [f'    | {line}' for line in logs] if bad else []
     return said + (planted(side) if plant else [])
 
 
