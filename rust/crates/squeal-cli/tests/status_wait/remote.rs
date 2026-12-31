@@ -118,7 +118,8 @@ exec sh -c "$cmd"
 #[test]
 #[ignore = "requires pnpm install"]
 fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
-    for when_lost in ["local", "not-run"] {
+    // Beside a lost machine that also lists the files, `not-run` has no file to ask for.
+    for (when_lost, planning) in [("local", "remote"), ("not-run", "local")] {
         println!("whenLost {when_lost}");
         let r = Repo::new();
         let at = |name: &str| r.home.join(name);
@@ -168,7 +169,7 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         fs::set_permissions(at("bin/ssh"), all).unwrap();
         let pool = squeal_json::object! {
             "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
-            "lanes"=>"all", "planning"=>"remote", "environmentMode"=>"remote-key",
+            "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
             "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
         };
         let root = r.root.to_str().unwrap();
