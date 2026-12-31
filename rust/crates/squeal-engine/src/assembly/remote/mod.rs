@@ -32,8 +32,6 @@ pub(super) struct Remote {
     pub handoff: Option<Handoff>,
     resume: Arc<AtomicBool>,
     pub retry: HashSet<TestFileRef>,
-    /// Some of `retry` ran here for a machine that was lost (`Decision::Seen`).
-    unsaved: bool,
     pub retry_discovery: bool,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
     pub listing: Option<ListingFailure>,
@@ -272,7 +270,6 @@ impl WorktreeEngine {
         }
         if self.remote.resume.swap(false, Ordering::AcqRel) {
             let retries = std::mem::take(&mut self.remote.retry);
-            self.remote.unsaved = false;
             for f in retries {
                 if let Some(id) = self.inventory.id(&self.ledger, &f)
                     && self
@@ -290,17 +287,6 @@ impl WorktreeEngine {
             }
         }
         Ok(())
-    }
-    /// Nobody else asks a lost machine anew before the next edit or request. When
-    /// to look again; the lane keeps its pauses, and a sleeping machine sleeps on.
-    pub(super) fn reach_lost_machine(&self) -> u64 {
-        let owed = self.remote.unsaved && !self.remote.retry.is_empty();
-        let remote = self.remote().filter(|r| owed && !r.dormant());
-        let due = remote.and_then(|r| {
-            let permit = retry_permit(r);
-            permit.map_or(Some(1_000), |_permit| r.reach_when_due())
-        });
-        due.map_or(u64::MAX, |ms| self.now.saturating_add(ms))
     }
     pub(super) fn refresh_routes(&mut self) {
         if self.remote.handle.is_none() {
@@ -383,7 +369,6 @@ impl Remote {
         for file in &batch.files {
             // What a machine has to say, and a run here could not (032-1263).
             let not_kept = file.decision == crate::outcomes::Decision::Seen;
-            self.unsaved |= not_kept;
             if not_kept || recover && file.decision != crate::outcomes::Decision::Accepted {
                 self.retry.insert(file.file.clone());
             } else {

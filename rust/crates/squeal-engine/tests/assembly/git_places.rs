@@ -152,8 +152,13 @@ fn a_pass_from_a_machine_is_one_of_the_settings_that_stand_there() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_run_that_a_lost_machine_leaves_to_us_is_told_and_not_saved() {
-    for (ours, linked) in [(true, false), (false, false), (true, true)] {
-        println!("ours {ours} linked {linked}");
+    for (ours, linked, by_edit) in [
+        (true, false, true),
+        (true, false, false),
+        (false, false, true),
+        (true, true, false),
+    ] {
+        println!("ours {ours} linked {linked} by an edit {by_edit}");
         // The host that started the worker of this test.
         let t = Scratch::new("git-lost");
         let host = t.0.join("host");
@@ -188,19 +193,34 @@ fn a_run_that_a_lost_machine_leaves_to_us_is_told_and_not_saved() {
         let file = &e.status().files[0];
         assert!(!file.current);
         assert!(file.known.as_ref().unwrap().key.is_none());
-        if fails {
-            // It comes back, and nobody edits anything. The first pause is 30 s.
-            fs::remove_file(t.0.join("lost")).unwrap();
-            let mut last = None;
-            until_in(60, || {
-                last = pump(&mut e, 0).or(last.take());
-                last.is_some()
-            });
-            let file = last.unwrap().files.remove(0);
-            assert_eq!(file.decision, Decision::Accepted);
-            assert_eq!(file.remote.as_deref(), Some("fake"));
-            assert!(e.status().files[0].current);
+        fs::remove_file(t.0.join("lost")).unwrap();
+        // Nothing asks the machine again on its own, as that would keep it awake
+        // (`idleSleepMinutes`), also once the pause of 30 s is over.
+        let starts = || fs::read_to_string(t.0.join("starts")).unwrap().len();
+        let before = starts();
+        if by_edit {
+            fs::write(t.0.join("ahead"), "31000").unwrap();
         }
+        rests(&mut e);
+        assert_eq!(starts(), before);
+        assert!(!e.status().files[0].current);
+        if by_edit {
+            spec(&t, "a.test.mjs", &format!("{host_of}//more\n"));
+            e.reconcile();
+        } else {
+            // As a named `status --wait` or `run` asks. It waits for no pause.
+            let file = e.status().files[0].file.clone();
+            e.request(&[file], 60_000).unwrap();
+        }
+        // The first one can still be of a run here, beside the new connection.
+        let mut last = None;
+        until_in(30, || {
+            last = pump(&mut e, 0).or(last.take());
+            e.status().files[0].current
+        });
+        let file = last.unwrap().files.remove(0);
+        assert_eq!(file.decision, Decision::Accepted);
+        assert_eq!(file.remote.as_deref(), Some("fake"));
         e.shutdown().unwrap();
     }
 }
