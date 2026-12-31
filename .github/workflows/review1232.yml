@@ -1,0 +1,59 @@
+name: Joined review
+on:
+  push:
+    branches: ['probe/review-1232-second-dir*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 279ec82ba6afd52b4f9bc488b807ae29000189c0
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {side: head, probe: vitest}
+          - {side: base, probe: nodes}
+          - {side: head, probe: nodes}
+          - {side: base, probe: vitest}
+    env:
+      WH: ${{ matrix.side }}
+      REV: ${{ matrix.side == 'head' && '279ec82ba6afd52b4f9bc488b807ae29000189c0' || 'e33e32e0183bfba429ee4fe4d2be26fa885dd7e8' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 28
+          persist-credentials: false
+      - run: |
+          cp .github/${{ matrix.probe }}.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          github-token: ${{ github.token }}
+          run-id: 52867018075
+          path: ${{ runner.temp }}
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$PWD/rust/target/debug/squeal" --out "$TMPDIR/assets" --version 0.1.812
+          python3 -u "$TMPDIR/${{ matrix.probe }}.py"
