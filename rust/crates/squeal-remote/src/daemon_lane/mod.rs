@@ -112,6 +112,16 @@ impl DaemonOptions {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// A lane is connecting.
+    Trying,
+    /// The last try of a lane failed, and none goes on.
+    Lost,
+    /// Connected, or asleep and not asked yet.
+    Open,
+}
+
 pub enum DaemonRemote {
     Legacy(Arc<Pool>),
     Stack(PoolRouter<Pool>),
@@ -184,6 +194,13 @@ impl DaemonRemote {
         match self {
             Self::Legacy(p) => p.reach_now(),
             Self::Stack(r) => r.reach_now(),
+        }
+    }
+    /// What a run would meet there now.
+    pub fn reach(&self) -> Reach {
+        match self {
+            Self::Legacy(p) => p.reach(),
+            Self::Stack(r) => r.remote().map_or(Reach::Open, |p| p.reach()),
         }
     }
     fn shared_machine(&self) -> Option<Arc<SharedMachine>> {

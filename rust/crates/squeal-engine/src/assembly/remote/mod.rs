@@ -31,7 +31,8 @@ pub(super) struct Remote {
     pub inputs: Arc<Mutex<Inputs>>,
     pub handoff: Option<Handoff>,
     resume: Arc<AtomicBool>,
-    pub retry: HashSet<TestFileRef>,
+    /// What a run there can still tell, with the key of the last run.
+    pub retry: HashMap<TestFileRef, String>,
     pub retry_discovery: bool,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
     pub listing: Option<ListingFailure>,
@@ -179,7 +180,13 @@ impl WorktreeEngine {
         self.remote.listing.clone()
     }
     pub fn retry_outages(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
-        self.remote.retry.extend(files);
+        let unkeyed = files.into_iter().map(|f| (f, String::new()));
+        self.remote.retry.extend(unkeyed);
+    }
+    /// The last run of this file at this key told us nothing to save, for want
+    /// of the machine. Another run here would say the same (032-1278).
+    pub fn awaits_machine(&self, file: &TestFileRef, key: &str) -> bool {
+        self.remote().is_some() && self.remote.retry.get(file).is_some_and(|at| at == key)
     }
     /// An explicit wake only starts the walk (032-431). What it finds, also why
     /// no pool is free, is `settled_cut`'s, for a caller that may wait and that
@@ -270,7 +277,7 @@ impl WorktreeEngine {
         }
         if self.remote.resume.swap(false, Ordering::AcqRel) {
             let retries = std::mem::take(&mut self.remote.retry);
-            for f in retries {
+            for f in retries.into_keys() {
                 if let Some(id) = self.inventory.id(&self.ledger, &f)
                     && self
                         .scheduler
@@ -364,13 +371,19 @@ impl Remote {
             .filter(|_| self.retry_discovery || timed_gap)
             .map_or(Ok(None), |r| retry_permit(r))
     }
-    pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
+    /// `keys`: those that the files of the batch were sent with.
+    pub(super) fn remember(
+        &mut self,
+        report: Option<&Value>,
+        batch: &ResultBatch,
+        keys: Vec<String>,
+    ) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
-        for file in &batch.files {
+        for (file, key) in batch.files.iter().zip(keys) {
             // What a machine has to say, and a run here could not (032-1263).
             let not_kept = file.decision == crate::outcomes::Decision::Seen;
             if not_kept || recover && file.decision != crate::outcomes::Decision::Accepted {
-                self.retry.insert(file.file.clone());
+                self.retry.insert(file.file.clone(), key);
             } else {
                 self.retry.remove(&file.file);
             }

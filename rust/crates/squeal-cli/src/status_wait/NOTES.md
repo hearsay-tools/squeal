@@ -374,7 +374,10 @@ and nobody can tell before the 5 s that git has (032-1267).
   for these files (`Explicit::Stored`), and only what it cannot take is
   asked here. A request that ended bars the next one only if no result was
   saved at the key since: a file that never gets one is run once, not by
-  each wait. Waits that start together all look before one of them writes.
+  each wait. One that ended as `lost` bars none (032-1278): the run here told
+  what it saw, and only a machine that was not reached can give a result. For
+  the next wait (`"wait"` in its row) the daemon asks that machine and runs
+  nothing here again while it stays lost. Waits that start together all look before one of them writes.
   The transaction returns the files that another wait was faster at, and
   this one holds for them as above. It returns those whose row moved since the
   look too: a daemon that lists again takes the key away for a moment, and a
