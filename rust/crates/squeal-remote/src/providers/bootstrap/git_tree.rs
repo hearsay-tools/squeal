@@ -13,7 +13,7 @@ use squeal_worktree::WorktreeEnv;
 use std::{
     fs::File,
     io::{BufReader, Read},
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::AtomicBool,
 };
 
@@ -88,7 +88,7 @@ struct Payload {
     script: &'static str,
     arg: &'static str,
     header: String,
-    file: Option<PathBuf>,
+    file: Option<File>,
     what: &'static str,
 }
 fn send(
@@ -104,7 +104,7 @@ fn send(
         &[tree, payload.arg],
     );
     let file: Box<dyn Read> = match payload.file {
-        Some(path) => Box::new(File::open(path)?),
+        Some(file) => Box::new(file),
         None => Box::new(std::io::empty()),
     };
     let input = payload.header.as_bytes().chain(file);
@@ -162,7 +162,8 @@ pub fn send_git(
         let args = ["HEAD", "--tags", &format!("^{base}")];
         let file = create_git_bundle(env, &path, &args, ms, cancel)
             .ok()
-            .map(|_| path);
+            .map(|_| File::open(path))
+            .transpose()?;
         return sync(file);
     }
     let failed = |e| match check(cancel) {
@@ -173,13 +174,14 @@ pub fn send_git(
     let Some(since) = copy.since else {
         return sync(Some(copy.full));
     };
+    let bundle = since.bundle.map(File::open).transpose()?;
     // The objects of an earlier commit's history, which no ref there names, then
     // the local HEAD. A connection lost in between leaves HEAD and refs as they
     // were, in a new repository none, and the next copy starts again.
     if matches!(
         step(scripts::FIRST, "", &since.refs, Some(copy.full))?,
         Sent::State(_)
-    ) && let sent @ Sent::State(_) = step(scripts::SYNC, "first", &local.refs, since.bundle)?
+    ) && let sent @ Sent::State(_) = step(scripts::SYNC, "first", &local.refs, bundle)?
     {
         return Ok(sent);
     }
@@ -202,7 +204,7 @@ pub fn send_index(
             script: scripts::INDEX_SCRIPT,
             arg: "",
             header: format!("{}.\n{}.\n", staged.lines, staged.intent),
-            file: staged.pack,
+            file: staged.pack.map(File::open).transpose()?,
             what: "set the git index",
         },
     )

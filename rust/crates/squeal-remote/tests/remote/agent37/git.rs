@@ -12,7 +12,7 @@ use squeal_remote::{
     },
 };
 use squeal_worktree::WorktreeEnv;
-use std::{ffi::OsStr, fs, path::Path, sync::atomic::AtomicBool, time::Duration};
+use std::{ffi::OsStr, fs, io::Read, path::Path, sync::atomic::AtomicBool, time::Duration};
 
 fn git(e: &WorktreeEnv, args: &[&str]) -> String {
     let args = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
@@ -184,7 +184,7 @@ fn cache_shared_across_branches_never_publishes_changed_head_under_old_key() {
     git(&e, &["commit", "--allow-empty", "-qm", "new"]);
     let scratch = tempfile::tempdir_in(root).unwrap();
     let file = shared_full_bundle(&e, &first, scratch.path(), 5000, None).unwrap();
-    assert!(file.is_file());
+    assert!(file.metadata().unwrap().len() > 0);
     let cache = root.join(".git/squeal/remote-bundles");
     assert!(
         !cache
@@ -193,15 +193,18 @@ fn cache_shared_across_branches_never_publishes_changed_head_under_old_key() {
     );
     let next = state();
     assert_ne!(full_bundle_key(&next), full_bundle_key(&first));
-    let pinned = shared_full_bundle(&e, &next, scratch.path(), 5000, None).unwrap();
-    assert!(fs::read(&pinned).unwrap().starts_with(b"# v2 git bundle"));
-    let content = fs::read(&pinned).unwrap();
+    let bundle = || shared_full_bundle(&e, &next, scratch.path(), 5000, None).unwrap();
+    let (mut held, mut content) = (bundle(), Vec::new());
+    bundle().read_to_end(&mut content).unwrap();
+    assert!(content.starts_with(b"# v2 git bundle"));
     for tag in ["a", "b", "c"] {
         git(&e, &["tag", tag]);
         let other = tempfile::tempdir_in(root).unwrap();
         shared_full_bundle(&e, &state(), other.path(), 5000, None).unwrap();
     }
-    assert_eq!(fs::read(pinned).unwrap(), content);
+    let mut read = Vec::new();
+    held.read_to_end(&mut read).unwrap();
+    assert_eq!(read, content);
 }
 #[test]
 fn a_first_copy_cut_between_its_steps_gives_no_machine_to_run_on() {

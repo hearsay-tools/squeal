@@ -2,14 +2,14 @@
 //! and a small bundle with what came after it (032-1216).
 use super::{
     GitState,
-    bundle_cache::{Cache, create_git_bundle, pack, repository},
+    bundle_cache::{Cache, pack, private_bundle, repository},
     check, full_bundle_key, git,
 };
 use crate::provider::MachineResult;
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::HashSet,
-    fs,
+    fs::{self, File},
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
@@ -24,7 +24,8 @@ pub struct Since {
     pub bundle: Option<PathBuf>,
 }
 pub struct FirstCopy {
-    pub full: PathBuf,
+    /// Open at its start, and read once: each copy opens its own.
+    pub full: File,
     /// None: `full` is of the local HEAD and tags.
     pub since: Option<Since>,
 }
@@ -36,41 +37,38 @@ pub fn first_copy(
     cancel: Option<&AtomicBool>,
 ) -> MachineResult<FirstCopy> {
     check(cancel)?;
-    let full = dir.join("full.bundle");
-    // The cache is optional, including on read-only repositories and when busy.
-    let since = cached(env, local, &full, ms, cancel).or_else(|_| {
-        check(cancel)?;
-        create_git_bundle(env, &full, &["HEAD", "--tags"], ms, cancel)?;
-        MachineResult::Ok(None)
+    let copy = cached(env, local, dir, ms, cancel).or_else(|_| {
+        let full = private_bundle(env, dir, ms, cancel)?;
+        MachineResult::Ok(FirstCopy { full, since: None })
     })?;
     check(cancel)?;
-    Ok(FirstCopy { full, since })
+    Ok(copy)
 }
 fn cached(
     env: &WorktreeEnv,
     local: &GitState,
-    full: &Path,
+    dir: &Path,
     ms: u64,
     cancel: Option<&AtomicBool>,
-) -> MachineResult<Option<Since>> {
+) -> MachineResult<FirstCopy> {
     let cache = Cache::open(env, local, ms, cancel)?;
     let mut refused = Vec::new();
     loop {
-        let held = cache.fill(full, Some(&refused))?;
+        let (held, full) = cache.fill(Some(&refused))?;
         if full_bundle_key(&held) == full_bundle_key(local) {
-            return Ok(None);
+            return Ok(FirstCopy { full, since: None });
         }
-        if let Ok(since) = since(&cache, &held, full) {
-            return Ok(Some(since));
+        if let Ok(since) = since(&cache, &held, &full, dir) {
+            let since = Some(since);
+            return Ok(FirstCopy { full, since });
         }
         check(cancel)?;
         refused.push(held.refs);
-        fs::remove_file(full)?;
     }
 }
 /// The base's HEAD and its tags that are also names here, and what the machine
 /// then lacks. An error means that the base is not usable.
-fn since(cache: &Cache<'_>, base: &GitState, full: &Path) -> MachineResult<Since> {
+fn since(cache: &Cache<'_>, base: &GitState, full: &File, dir: &Path) -> MachineResult<Since> {
     let names = tags(&cache.local.refs).map(|t| t.1).collect::<HashSet<_>>();
     let kept = tags(&base.refs).filter(|(_, name)| names.contains(name));
     let (mut refs, mut not) = (format!("head {}", base.head), format!("^{}\n", base.head));
@@ -78,12 +76,12 @@ fn since(cache: &Cache<'_>, base: &GitState, full: &Path) -> MachineResult<Since
         refs.push_str(&format!("\ntag {id} {name}"));
         not.push_str(&format!("^{id}\n"));
     }
-    let path = full.with_file_name("since.bundle");
+    let path = dir.join("since.bundle");
     let args = ["--ignore-missing", "HEAD", "--tags", "--stdin"];
     let bundle = match pack(cache.env, &path, &args, &not, cache.ms, cache.cancel) {
         Ok(()) => {
             let len = fs::metadata(&path)?.len();
-            if len > STALE_BYTES && len > fs::metadata(full)?.len() / 2 {
+            if len > STALE_BYTES && len > full.metadata()?.len() / 2 {
                 return Err("the base is far behind".into());
             }
             Some(path)
