@@ -348,3 +348,31 @@ fn s4_a_destination_clamp_below_least_runs_the_batch_at_its_grant() {
     assert!(!calls(&t).contains("cancel"), "{}", calls(&t));
     e.shutdown().unwrap();
 }
+
+/// 032-1310: an edit's run that comes back from its machine has no grant here
+/// either. On the machine it has the grant of that machine.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_that_comes_back_leaves_the_number_to_its_runner() {
+    let t = Scratch::new("width-edit");
+    fs::write(t.0.join("local-peer"), "").unwrap();
+    let mut e = setup(&t, entry("local", "local"), peer(&t, 4, table(APP, 4, 1)));
+    e.wake_remote(true).unwrap();
+    all(&t, &mut e, 4);
+    let first = runs(&t);
+    t.write("a.test.mjs", "export default 2;");
+    e.reconcile();
+    all(&t, &mut e, 1);
+    assert_eq!(runs(&t)[first.len()..], ["fast workers=1"], "{}", calls(&t));
+    fs::write(t.0.join("lose-admit"), "").unwrap();
+    t.write("a.test.mjs", "export default 3;");
+    e.reconcile();
+    all(&t, &mut e, 1);
+    assert_eq!(
+        runs(&t)[first.len() + 1..],
+        ["fast workers=-"],
+        "{}",
+        calls(&t)
+    );
+    e.shutdown().unwrap();
+}

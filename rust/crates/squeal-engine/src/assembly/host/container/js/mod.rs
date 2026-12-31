@@ -88,10 +88,14 @@ fn whole(tree: &WorktreeEnv, started: &HostStarted) -> io::Result<()> {
 }
 
 fn run_options(logs: &Path, job: &Job) -> io::Result<Value> {
-    Ok(object! {
+    let mut options = object! {
         "runId"=>&job.run_id,"logDir"=>text(logs)?,"timeoutMs"=>job.timeout as i64,
-        "workers"=>job.workers as i64,"beforeForce"=>false
-    })
+        "beforeForce"=>false
+    };
+    if let (Value::Object(o), Some(workers)) = (&mut options, job.workers) {
+        o.insert("workers", workers as i64);
+    }
+    Ok(options)
 }
 
 /// Whether this host has the Node that the listing was read with.
@@ -256,5 +260,26 @@ impl Target {
             lost,
             ready: beside.ready,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_without_a_grant_leaves_the_number_to_the_runner_in_the_container() {
+        let mut job = Job {
+            files: vec![TestFileRef::new("app", "a"), TestFileRef::new("app", "b")],
+            logs: "/logs".into(),
+            run_id: "r".into(),
+            timeout: 1,
+            workers: None,
+            cancel: Arc::default(),
+        };
+        let told = |job: &Job| run_options(Path::new("/logs"), job).unwrap()["workers"].as_i64();
+        assert_eq!((told(&job), job.width()), (None, 2));
+        job.workers = Some(1);
+        assert_eq!((told(&job), job.width()), (Some(1), 1));
     }
 }

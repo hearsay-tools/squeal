@@ -432,6 +432,8 @@ mod reverted_inputs;
 mod root_entries;
 #[path = "assembly/root_names.rs"]
 mod root_names;
+#[path = "assembly/run_workers.rs"]
+mod run_workers;
 #[path = "assembly/scratch.rs"]
 mod scratch;
 #[path = "assembly/seldom.rs"]

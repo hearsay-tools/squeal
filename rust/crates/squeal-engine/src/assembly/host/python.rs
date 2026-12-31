@@ -163,7 +163,7 @@ pub(super) fn serve(
                         let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
                         let mut pool = job.pool();
                         if let Some(max) = p.slot_max {
-                            pool.concurrency = Some(job.workers.min(max));
+                            pool.concurrency = Some(job.width().min(max));
                         }
                         let mark = Mark::of_run(tree.root(), "pytest", &job.run_id);
                         let output = logs::directory(&job, &p.name);

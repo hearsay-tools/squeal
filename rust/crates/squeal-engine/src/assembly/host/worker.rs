@@ -49,14 +49,19 @@ pub(super) struct Job {
     pub logs: PathBuf,
     pub run_id: String,
     pub timeout: u64,
-    pub workers: usize,
+    /// None: no grant names one, so each file may have its own.
+    pub workers: Option<usize>,
     pub cancel: Arc<AtomicBool>,
 }
 impl Job {
+    /// The processes it may have at once.
+    pub fn width(&self) -> usize {
+        self.workers.unwrap_or(self.files.len())
+    }
     pub fn pool<U>(&self) -> ProcessPoolOptions<'_, U> {
         ProcessPoolOptions {
             timeout_ms: Some(self.timeout),
-            concurrency: Some(self.workers),
+            concurrency: Some(self.width()),
             cancel: Some(&self.cancel),
             kill_grace_ms: 250,
             ..Default::default()
@@ -179,7 +184,7 @@ impl Worker {
             run_id: options["runId"].as_str().unwrap().into(),
             logs: options["logDir"].as_str().unwrap().into(),
             timeout: options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64,
-            workers: options["workers"].as_i64().unwrap() as usize,
+            workers: options["workers"].as_i64().map(|n| n as usize),
             cancel: cancel.clone(),
         };
         Ok(Run::Native(
