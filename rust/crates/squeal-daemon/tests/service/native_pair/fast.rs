@@ -246,7 +246,8 @@ exec /usr/bin/git "$@"
     }
 }
 
-const PENDING: &str = "INSERT INTO test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
+const PENDING: &str =
+    "INSERT INTO main.test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
 
 #[path = "child.rs"]
 mod child;

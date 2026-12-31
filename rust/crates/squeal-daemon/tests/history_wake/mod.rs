@@ -19,14 +19,14 @@ fn pending_regression_survives_rejection_and_only_the_displayed_patch_lands() {
     let r = Rig::new();
     let p = r.end(at_k());
     r.quiet(&p); // A down header alone cannot wake a consumer.
-    r.sql("UPDATE known_states SET outcome='fail', validity='pending', fingerprint='A', summary='broken A'");
+    r.sql("UPDATE main.known_states SET outcome='fail', validity='pending', fingerprint='A', summary='broken A'");
     for accepted in [false, true] {
         let lease = r.book.reserve(&p, by()).unwrap();
         let delta = r.read_then(|| {
             if accepted {
                 // Move both inventory and result after releasing Main, before rendering.
-                r.sql("UPDATE test_file_keys SET key='L';
-                       UPDATE known_states SET outcome='pass', validity='current', fingerprint=NULL, summary=NULL");
+                r.sql("UPDATE main.test_file_keys SET key='L';
+                       UPDATE main.known_states SET outcome='pass', validity='current', fingerprint=NULL, summary=NULL");
             }
         }).unwrap();
         assert_eq!(r.inspect(|tx| delta.guard.revalidate(tx)), !accepted);
@@ -55,7 +55,7 @@ fn pending_regression_survives_rejection_and_only_the_displayed_patch_lands() {
     r.close();
 }
 
-const FAIL: &str = "UPDATE known_states SET outcome='fail',fingerprint='A',summary='broken A'";
+const FAIL: &str = "UPDATE main.known_states SET outcome='fail',fingerprint='A',summary='broken A'";
 
 #[test]
 fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_current() {
@@ -68,10 +68,10 @@ fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_cu
     let p = r.accept(&p, "PASS -> FAIL");
     let p = r.end_on(&p, at_k());
     r.quiet(&p);
-    r.sql("UPDATE known_states SET fingerprint='B',summary='broken B'");
+    r.sql("UPDATE main.known_states SET fingerprint='B',summary='broken B'");
     let p = r.accept(&p, "FAIL -> FAIL");
     let p = r.end_on(&p, at_k());
-    r.sql("UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL");
+    r.sql("UPDATE main.known_states SET outcome='pass',fingerprint=NULL,summary=NULL");
     r.accept(&p, "FAIL -> PASS");
     r.close();
 }
@@ -82,12 +82,12 @@ fn missing_inventory_does_not_match_saved_null_but_a_legacy_turn_needs_no_key() 
     let p = r.end(owed(Saved::Key(None)));
     r.sql(FAIL);
     r.quiet(&p); // K is not null.
-    r.sql("DELETE FROM test_file_keys");
+    r.sql("DELETE FROM main.test_file_keys");
     r.quiet(&p);
-    r.sql("INSERT INTO test_file_keys VALUES('@wt','app','x',NULL,1,NULL)");
+    r.sql("INSERT INTO main.test_file_keys VALUES('@wt','app','x',NULL,1,NULL)");
     let p = r.accept(&p, "PASS -> FAIL");
     let p = r.end_on(&p, owed(Saved::Legacy));
-    r.sql("DELETE FROM test_file_keys; UPDATE known_states SET fingerprint='B'");
+    r.sql("DELETE FROM main.test_file_keys; UPDATE main.known_states SET fingerprint='B'");
     r.accept(&p, "FAIL -> FAIL");
     r.close();
 }
@@ -97,12 +97,12 @@ const NEW: &str =
     (2,'test','app','at','at cut',0,2), (3,'test','app','late','later',0,2),
     (4,'test','app','prior','from pass',0,2), (5,'test','app','pass','quiet',0,2),
     (6,'test','app','moved','new key',0,2);
-    INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES
+    INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES
     ('@wt',2,'fail','stale',1,'at'), ('@wt',3,'fail','stale',2,'late'),
     ('@wt',4,'fail','stale',1,'history'), ('@wt',5,'pass','stale',1,NULL),
     ('@wt',6,'fail','stale',1,'moved');
     INSERT INTO transitions VALUES(1,'@wt',4,'pass-to-fail','pass','fail',NULL,'history',1,1);
-    INSERT INTO test_file_keys VALUES('@wt','app','moved','L',2,NULL);
+    INSERT INTO main.test_file_keys VALUES('@wt','app','moved','L',2,NULL);
     INSERT INTO revisions VALUES('@wt',2,2,NULL,0,'watch','[]');";
 
 #[test]
@@ -148,7 +148,7 @@ fn rekey_and_unlisted_birth_without_refinement_are_silent() {
     let r = Rig::new();
     let p = r.end(at_k());
     r.sql(FAIL);
-    r.sql("UPDATE test_file_keys SET key='L'");
+    r.sql("UPDATE main.test_file_keys SET key='L'");
     r.sql(NEW);
     r.quiet(&p);
     r.close();
@@ -162,10 +162,10 @@ fn torn_identity_or_inventory_overflow_refuses_the_whole_read() {
     let lease = r.book.reserve(&p, by()).unwrap();
     r.unproved(
         "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32768)
-           INSERT INTO test_file_keys SELECT '@wt','other',cast(i AS TEXT),NULL,1,NULL FROM n",
+           INSERT INTO main.test_file_keys SELECT '@wt','other',cast(i AS TEXT),NULL,1,NULL FROM n",
     );
     assert!(r.read().is_err());
-    r.unproved("DELETE FROM test_file_keys WHERE project='other' AND path='32768'");
+    r.unproved("DELETE FROM main.test_file_keys WHERE project='other' AND path='32768'");
     assert!(r.read().unwrap().prepared.vote);
     r.unproved("DELETE FROM checks WHERE id=1");
     assert!(r.read().is_err());
@@ -187,7 +187,7 @@ fn a_retired_failure_is_not_a_first_observation() {
             ..Default::default()
         },
     );
-    r.sql("DELETE FROM known_states");
+    r.sql("DELETE FROM main.known_states");
     r.quiet(&p);
     let p = r.end_on(&p, at_k());
     let lease = r.book.reserve(&p, by()).unwrap();

@@ -49,7 +49,7 @@ fn write_unknown(db: &Connection, wt: &str, holder: &str) {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO test_file_keys VALUES
+        "INSERT INTO main.test_file_keys VALUES
          (?1, '', 'other.ts', 'other', 2, NULL),
          (?1, '', 'shared.ts', 'shared', 2, NULL),
          (?2, '', 'shared.ts', 'shared', 1, 'running')",
@@ -57,7 +57,7 @@ fn write_unknown(db: &Connection, wt: &str, holder: &str) {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO known_states(worktree_id, check_id, outcome, validity, summary)
+        "INSERT INTO main.known_states(worktree_id, check_id, outcome, validity, summary)
          VALUES (?1, 1, 'unknown', 'unknown', 'second attempt')",
         [wt],
     )

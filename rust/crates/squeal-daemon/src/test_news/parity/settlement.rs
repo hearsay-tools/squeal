@@ -51,13 +51,13 @@ impl Case {
         )
         .unwrap();
         tx.execute(
-            "INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES
+            "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES
             (?1,1,'pass','stale'), (?1,2,'fail','current')",
             [wt],
         )
         .unwrap();
         tx.execute(
-            "INSERT INTO test_file_keys VALUES
+            "INSERT INTO main.test_file_keys VALUES
             (?1,'p','x.js','A',1,NULL), (?1,'p','y.js','B',1,NULL)",
             [wt],
         )

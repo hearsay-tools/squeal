@@ -62,8 +62,8 @@ fn settlement_guards_reuse_the_epoch_in_main() {
 const INSERT: &str =
     "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2) RETURNING check_id";
 const WRITES: [&str; 3] = [
-    "UPDATE test_file_keys SET key=NULL",
-    "DELETE FROM known_states",
+    "UPDATE main.test_file_keys SET key=NULL",
+    "DELETE FROM main.known_states",
     "CREATE TABLE unexpected(id)",
 ];
 

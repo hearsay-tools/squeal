@@ -67,7 +67,7 @@ fn recorded_matches_and_a_same_key_retry_do_not_prove_the_files_now() {
     let r = failures(1);
     r.sql(
         Main,
-        "UPDATE test_file_keys SET pending='queued' WHERE path='b'",
+        "UPDATE main.test_file_keys SET pending='queued' WHERE path='b'",
     );
     r.recorded(false, |s| {
         let f = s.facts.as_ref().unwrap();
@@ -144,8 +144,8 @@ fn recorded_matches_and_a_same_key_retry_do_not_prove_the_files_now() {
 #[test]
 fn mixed_pending_stale_and_matches_keep_observations_and_only_untold_hold() {
     let r = failures(2);
-    r.sql(Main,"UPDATE known_states SET validity='pending',pending_phase='running' WHERE check_id IN (SELECT id FROM checks WHERE full_name='red0' AND test_path='a');
-        UPDATE known_states SET validity='stale' WHERE check_id IN (SELECT id FROM checks WHERE full_name='red0' AND test_path='b');
+    r.sql(Main,"UPDATE main.known_states SET validity='pending',pending_phase='running' WHERE check_id IN (SELECT id FROM checks WHERE full_name='red0' AND test_path='a');
+        UPDATE main.known_states SET validity='stale' WHERE check_id IN (SELECT id FROM checks WHERE full_name='red0' AND test_path='b');
         INSERT OR REPLACE INTO consumer_views(worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at)
         SELECT '@id','s','main',check_id,'fail',fingerprint,45 FROM known_states WHERE check_id IN (SELECT id FROM checks WHERE full_name='red1' AND test_path='b')");
     let pin = r.pin.clone();
@@ -260,8 +260,8 @@ fn withdrawn_keys_no_longer_match_but_keep_observation_and_slow_advice() {
         r#"{"slow":{"include":["**/a","**/b"]},"stop":{"requireSlowSuite":true,"blockOnKnownFailures":true}}"#).unwrap();
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=NULL;
-        UPDATE known_states SET validity='stale'",
+        "UPDATE main.test_file_keys SET key=NULL;
+        UPDATE main.known_states SET validity='stale'",
     );
     r.recorded(false, |s| {
         let t = fast(&s);

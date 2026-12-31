@@ -286,7 +286,7 @@ fn an_edit_that_hides_a_failure_ends_no_turn() {
             e.is_ok_and(|e| !e.no_edit || e.revision > old)
         });
         b.store(
-            "UPDATE test_file_keys SET key=NULL;
+            "UPDATE main.test_file_keys SET key=NULL;
              DELETE FROM consumer_views",
         );
     });

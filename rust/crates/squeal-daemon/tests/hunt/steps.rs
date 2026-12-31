@@ -188,7 +188,7 @@ fn foreign_writer(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     }
     let (path, key) = &rows[r.below(rows.len())];
     let set = |key: Option<&str>| {
-        let sql = "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path=?";
+        let sql = "UPDATE main.test_file_keys SET key=? WHERE worktree_id=? AND path=?";
         assert_eq!(db.execute(sql, (key, &id, path)).unwrap(), 1);
     };
     h.news("before another process writes");

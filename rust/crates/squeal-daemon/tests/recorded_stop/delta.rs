@@ -95,9 +95,9 @@ fn mixed_classes_keep_raw_stop_presence_without_promoting_history() {
     )));
     r.sql(
         Main,
-        "UPDATE known_states SET validity='pending',pending_phase='running'
+        "UPDATE main.known_states SET validity='pending',pending_phase='running'
          WHERE check_id IN (SELECT id FROM checks WHERE full_name='red');
-         UPDATE known_states SET validity='stale'
+         UPDATE main.known_states SET validity='stale'
          WHERE check_id IN (SELECT id FROM checks WHERE full_name='second')",
     );
     let (text, id) = offer(&r, &p, &c);
@@ -121,7 +121,7 @@ fn mixed_classes_keep_raw_stop_presence_without_promoting_history() {
 #[ignore = "requires paired Node executables"]
 fn changed_group_and_side_only_news_share_the_same_recorded_cut() {
     let (r, p, c) = recorded(RED);
-    r.sql(Main, "UPDATE test_file_keys SET pending='queued'");
+    r.sql(Main, "UPDATE main.test_file_keys SET pending='queued'");
     let (text, id) = offer(&r, &p, &c);
     assert!(
         text.contains("Checks (excluding setup): 2 matched")
@@ -136,7 +136,7 @@ fn changed_group_and_side_only_news_share_the_same_recorded_cut() {
         .pin;
     let queued = group_mark(&r, &c);
     assert_eq!(queued.as_deref(), Some(r#"[["suite","waiting"]]"#));
-    r.sql(Main, "UPDATE test_file_keys SET pending=NULL");
+    r.sql(Main, "UPDATE main.test_file_keys SET pending=NULL");
     let path = r.env.root().join("squeal.config.json");
     let policy = fs::read_to_string(&path).unwrap();
     fs::write(
@@ -189,15 +189,15 @@ fn stale_failure() -> (Rig, Pin, consumers::Pin) {
         "INSERT INTO revisions VALUES('@wt',1,5,NULL,0,'watch','[]');
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
         VALUES(1,'test','app','x','case',0,1);
-        INSERT INTO test_file_keys VALUES('@wt','app','x',NULL,1,NULL);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at)
+        INSERT INTO main.test_file_keys VALUES('@wt','app','x',NULL,1,NULL);
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at)
         VALUES('@wt',1,'pass','stale',1)",
     );
     let (p, c) = r.start("s", Harness::Codex, "startup");
     r.header(&p, &c, Harness::Codex, true);
     r.sql(
         Main,
-        "UPDATE known_states SET outcome='fail',fingerprint='A',summary='broken 💡'",
+        "UPDATE main.known_states SET outcome='fail',fingerprint='A',summary='broken 💡'",
     );
     let wt = c.key().identity().worktree_id.clone();
     r.write(move |tx| crate::prove::prove(tx, &wt));
@@ -237,7 +237,7 @@ fn a_missed_prior_pays_nothing_and_a_recovery_during_output_is_still_owed() {
     assert_eq!(retry, text);
     r.sql(
         Main,
-        "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL",
+        "UPDATE main.known_states SET outcome='pass',fingerprint=NULL,summary=NULL",
     );
     let wt = c.key().identity().worktree_id.clone();
     r.write(move |tx| crate::prove::prove(tx, &wt));

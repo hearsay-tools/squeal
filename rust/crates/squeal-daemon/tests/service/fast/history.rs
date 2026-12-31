@@ -155,7 +155,8 @@ fn ordinary_history_refuses_launch_eligible_without_consuming_the_turn() {
     assert!(turn(&f, &h).unwrap().idle.is_none());
 }
 
-const PENDING: &str = "INSERT INTO test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
+const PENDING: &str =
+    "INSERT INTO main.test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
 
 #[test]
 fn requested_stop_delay_is_effect_free_and_rechecks_the_durable_turn() {

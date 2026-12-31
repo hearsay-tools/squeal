@@ -56,7 +56,7 @@ fn a_pass_closes_even_on_retry_but_does_not_clear_idle_debt_or_prove_an_install(
         ('lane','@wt',0,'run-all','[]',1,3,'completed'),
         ('running','@wt',0,'run-all','[]',1,NULL,NULL);
         INSERT INTO meta VALUES('checkpoint-lanes.@wt','{{"lane":"fast"}}');
-        UPDATE test_file_keys SET pending='queued';"#,
+        UPDATE main.test_file_keys SET pending='queued';"#,
             rev - 1
         ),
     );
@@ -102,7 +102,7 @@ fn a_pass_closes_even_on_retry_but_does_not_clear_idle_debt_or_prove_an_install(
     r.facts(&c, down(), |s| assert!(!s.facts.unwrap().fast.fast_pending));
     r.sql(
         Main,
-        "UPDATE known_states SET validity='pending',pending_phase='queued'",
+        "UPDATE main.known_states SET validity='pending',pending_phase='queued'",
     );
     r.facts(&c, down(), |s| assert!(s.facts.unwrap().fast.fast_pending));
 }
@@ -126,8 +126,8 @@ fn mixed_file_holds_only_for_its_matching_failure_and_raw_stopped_excuses_only_o
     });
     r.sql(
         Main,
-        "UPDATE test_file_keys SET pending='running';
-        UPDATE known_states SET validity='pending',pending_phase='running'
+        "UPDATE main.test_file_keys SET pending='running';
+        UPDATE main.known_states SET validity='pending',pending_phase='running'
         WHERE check_id IN (SELECT id FROM checks WHERE full_name='red')",
     );
     for (mark, daemon) in [
@@ -163,7 +163,7 @@ fn mixed_file_holds_only_for_its_matching_failure_and_raw_stopped_excuses_only_o
     });
     r.sql(
         Main,
-        "UPDATE known_states SET validity='current',pending_phase=NULL",
+        "UPDATE main.known_states SET validity='current',pending_phase=NULL",
     );
     r.facts(&c, down(), |s| {
         assert_eq!(slow(&s), "failure");
@@ -193,32 +193,32 @@ fn conflicting_key_and_unwitnessed_setup_refuse_only_the_recorded_decision() {
         Main,
         "INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at)
         VALUES('setup','app','x.test.mjs','',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at)
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at)
         VALUES('@wt',last_insert_rowid(),'pass','current',0)",
     );
     refuse();
     r.sql(
         Main,
-        "UPDATE known_states SET validity='stale'
+        "UPDATE main.known_states SET validity='stale'
         WHERE check_id IN (SELECT id FROM checks WHERE kind='setup')",
     );
     r.facts(&c, down(), |s| assert_eq!(slow(&s), "pending"));
     r.sql(
         Main,
-        "DELETE FROM known_states WHERE check_id IN (SELECT id FROM checks WHERE kind='setup');
-        UPDATE test_file_keys SET key='L',pending='queued'",
+        "DELETE FROM main.known_states WHERE check_id IN (SELECT id FROM checks WHERE kind='setup');
+        UPDATE main.test_file_keys SET key='L',pending='queued'",
     );
     refuse();
     r.sql(
         Main,
-        "UPDATE known_states SET validity='pending',pending_phase='queued'",
+        "UPDATE main.known_states SET validity='pending',pending_phase='queued'",
     );
     r.facts(&c, down(), |s| assert_eq!(slow(&s), "pending"));
     r.facts(&c, stopped(), |s| assert_eq!(slow(&s), "silent"));
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=NULL,pending=NULL;
-        UPDATE known_states SET validity='stale',pending_phase=NULL",
+        "UPDATE main.test_file_keys SET key=NULL,pending=NULL;
+        UPDATE main.known_states SET validity='stale',pending_phase=NULL",
     );
     r.facts(&c, stopped(), |s| {
         assert_eq!(slow(&s), "silent");
@@ -229,8 +229,8 @@ fn conflicting_key_and_unwitnessed_setup_refuse_only_the_recorded_decision() {
     });
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=(SELECT key FROM results LIMIT 1);
-        UPDATE known_states SET validity='current';
+        "UPDATE main.test_file_keys SET key=(SELECT key FROM results LIMIT 1);
+        UPDATE main.known_states SET validity='current';
         DELETE FROM meta WHERE key LIKE 'dev.results.%'",
     );
     // A missing witness is no refusal, but neither a hold nor a pass (032-545).

@@ -21,7 +21,7 @@ fn seed(store: &mut Store, a: &Inventory, peers: usize) {
         )
         .unwrap();
         tx.execute(
-            "INSERT INTO test_file_keys SELECT ?1,project,path,key||?1,revision,pending
+            "INSERT INTO main.test_file_keys SELECT ?1,project,path,key||?1,revision,pending
             FROM test_file_keys WHERE worktree_id='a'",
             [format!("/{i}")],
         )
@@ -56,7 +56,7 @@ fn edits(n: usize, peers: usize, change: Change, edits: usize) -> usize {
                     store
                         .db
                         .execute(
-                            "UPDATE test_file_keys SET key=NULL WHERE worktree_id='a'",
+                            "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='a'",
                             [],
                         )
                         .unwrap();
@@ -119,7 +119,7 @@ fn a_stable_peer_can_name_the_old_walk_after_a_sweep_is_queued() {
         store
             .other
             .execute(
-                "INSERT INTO test_file_keys VALUES ('stable','app','t3','k3',1,NULL)",
+                "INSERT INTO main.test_file_keys VALUES ('stable','app','t3','k3',1,NULL)",
                 [],
             )
             .unwrap();
@@ -131,7 +131,7 @@ fn a_stable_peer_can_name_the_old_walk_after_a_sweep_is_queued() {
 }
 
 #[test]
-fn two_hundred_edits_leave_only_keys_lost_with_the_mirror() {
+fn two_hundred_edits_leave_no_unused_walk() {
     let mut store = Store::new();
     let mut a = listing("a", 10);
     seed(&mut store, &a, 9);
@@ -147,12 +147,10 @@ fn two_hundred_edits_leave_only_keys_lost_with_the_mirror() {
         a.replace(&tx).unwrap();
         passes += usize::from(LOOKED.take().0 > 0);
         tx.commit().unwrap();
-        assert_eq!(store.count(WALKS), 100 + (i + 1) / 10);
+        // The row names the old key up to here, also when the mirror is gone.
+        assert_eq!(store.count(WALKS), 100);
     }
     assert_eq!(passes, 1);
-    let bytes = store.count("SELECT sum(length(imports)) FROM test_file_imports i WHERE NOT EXISTS
-        (SELECT 1 FROM test_file_keys k WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)");
-    eprintln!("200 edits: {passes} whole pass, 20 unused walks ({bytes} bytes)");
     mirror::age();
     store.publish(&a);
     assert_eq!(store.count(WALKS), 100);

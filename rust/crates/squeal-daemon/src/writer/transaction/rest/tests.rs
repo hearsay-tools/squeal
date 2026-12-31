@@ -26,7 +26,7 @@ fn trusted(meanwhile: impl Fn(Step, &Path) + 'static) -> bool {
     let path = scratch.database(StoreKind::Main).unwrap();
     let queue = Arc::new(Queue::default());
     let worker = Worker {
-        db: Some(store.writer(true).unwrap()),
+        db: Some(store.jobs(true).unwrap()),
         fence: Fence::register(&scratch, &store).unwrap(),
         store,
         queue: &queue,

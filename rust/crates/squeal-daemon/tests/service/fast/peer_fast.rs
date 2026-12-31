@@ -69,7 +69,7 @@ fn cancelled_after_delay_never_reserves_or_ends() {
         action: Action::Cancel(id),
         ..h.clone()
     };
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     let before = f.service.writers[0].stats().submitted;
     let result = f.service.peer_fast(
         &f.settings,

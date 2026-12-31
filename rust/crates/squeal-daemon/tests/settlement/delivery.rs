@@ -23,7 +23,7 @@ impl Rig {
                  VALUES(1,'test','app','x','one',0,1)", [],
             )?;
             tx.execute(
-                "INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint)
+                "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,fingerprint)
                  VALUES(?1,1,?2,'current',CASE WHEN ?2='fail' THEN 'F' END)
                  ON CONFLICT(worktree_id,check_id) DO UPDATE SET
                  outcome=excluded.outcome,fingerprint=excluded.fingerprint",

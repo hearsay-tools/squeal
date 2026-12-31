@@ -255,7 +255,7 @@ fn run(seed: u64, leave: bool) -> usize {
             // Stable names a live walk or withdraws its key on another connection.
             12 => {
                 sql = Some(format!(
-                    "INSERT OR REPLACE INTO test_file_keys
+                    "INSERT OR REPLACE INTO main.test_file_keys
                 SELECT 'stable',project,path,key,1,NULL FROM test_file_keys
                 WHERE path='t{i}' AND key IS NOT NULL AND worktree_id<>'stable'
                 ORDER BY worktree_id LIMIT 1"
@@ -263,7 +263,7 @@ fn run(seed: u64, leave: bool) -> usize {
             }
             13 => {
                 sql = Some(format!(
-                    "DELETE FROM test_file_keys WHERE worktree_id='stable' AND path='t{i}'"
+                    "DELETE FROM main.test_file_keys WHERE worktree_id='stable' AND path='t{i}'"
                 ))
             }
             _ => (),

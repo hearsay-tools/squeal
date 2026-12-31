@@ -92,7 +92,7 @@ pub(in crate::registration) fn aged(repo: &Repo, ms: i64) {
         assert!(main.execute(sql, [at]).unwrap() > 0);
     }
     // With another time, the last state proves nothing. The result does.
-    main.execute("DELETE FROM known_states", []).unwrap();
+    main.execute("DELETE FROM main.known_states", []).unwrap();
 }
 pub(in crate::registration) fn unknown(repo: &Repo) -> bool {
     writer::snapshot(&repo.scratch, StoreKind::Code, |tx| {

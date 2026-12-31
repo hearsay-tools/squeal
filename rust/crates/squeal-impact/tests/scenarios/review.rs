@@ -76,7 +76,7 @@ fn manual_stale_coverage_is_visible_before_closures_and_walks_are_promoted() {
     r.walk("b.ts", r#"[["b.ts",["x.ts"],[]]]"#);
     r.db.execute_batch(
         "UPDATE test_files SET updated_by='peer' WHERE path='b.ts';
-        UPDATE test_file_keys SET key='other' WHERE path='b.ts'",
+        UPDATE main.test_file_keys SET key='other' WHERE path='b.ts'",
     )
     .unwrap();
     let code = database(r.root.path(), "code.sqlite");

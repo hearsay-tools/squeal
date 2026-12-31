@@ -589,7 +589,7 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
     use super::Priority;
     let (_tmp, scratch, store) = store();
     let mut worker = Worker {
-        db: Some(store.writer(true).unwrap()),
+        db: Some(store.jobs(true).unwrap()),
         fence: Fence::register(&scratch, &store).unwrap(),
         store,
         queue: &Queue::default(),

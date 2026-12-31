@@ -9,7 +9,7 @@ fn edit_warning_needs_existence_and_every_closure_but_down_needs_neither() {
     write(&w, move |tx| {
         tx.execute(r#"INSERT INTO revisions VALUES(?,1,4,NULL,0,'watch','[{"path":"x.ts"},{"path":"other.ts"},{"path":"gone.ts"}]')"#,[&id])?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x.ts','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x.ts','K',1,NULL)",
             [&id],
         )?;
         Ok(())

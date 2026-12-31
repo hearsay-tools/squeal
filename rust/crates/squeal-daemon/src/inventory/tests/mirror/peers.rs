@@ -259,10 +259,10 @@ fn a_worktree_in_use_takes_all_lists_back_every_ten_minutes_at_most() {
 #[test]
 fn a_peer_that_lost_the_key_of_its_list_loses_the_list() {
     for loss in [
-        "UPDATE test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t2'",
-        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t2'",
+        "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t2'",
+        "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t2'",
         // The cleaner takes away a removed worktree.
-        "DELETE FROM test_file_keys WHERE worktree_id='b' AND path='t2'",
+        "DELETE FROM main.test_file_keys WHERE worktree_id='b' AND path='t2'",
     ] {
         let (mut store, mut a, _) = pair(5);
         a.at += 1;
@@ -313,9 +313,9 @@ fn a_list_that_is_not_bound_to_its_peer_is_repaired() {
 #[test]
 fn a_list_without_a_binding_is_taken_when_its_writer_moves_or_goes() {
     for damage in [
-        "UPDATE test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t1'",
-        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t1'",
-        "DELETE FROM test_file_keys WHERE worktree_id='b' AND path='t1'",
+        "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id='b' AND path='t1'",
+        "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='b' AND path='t1'",
+        "DELETE FROM main.test_file_keys WHERE worktree_id='b' AND path='t1'",
         "UPDATE test_files SET updated_at=1 WHERE path='t1'",
         "UPDATE test_files SET updated_by='c' WHERE path='t1'",
         "UPDATE test_files SET complete=1 WHERE path='t1'",

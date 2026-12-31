@@ -86,7 +86,7 @@ impl Repo {
     fn test(&self, path: &str, ms: i64, paths: &[&str]) {
         self.db
             .execute(
-                "INSERT INTO test_file_keys VALUES (?, '', ?, ?, 1, NULL)",
+                "INSERT INTO main.test_file_keys VALUES (?, '', ?, ?, 1, NULL)",
                 params![self.id, path, path],
             )
             .unwrap();
@@ -184,8 +184,11 @@ fn mixed_coverage_uses_newest_stored_record_and_preserves_uncertainty() {
     let r = Repo::new();
     r.test("t", 1000, &["a.ts", "b.ts", "c.ts"]);
     r.test("u", 2000, &["a.ts", "b.ts", "c.ts"]);
-    r.db.execute("UPDATE test_file_keys SET key='new' WHERE path='u'", [])
-        .unwrap();
+    r.db.execute(
+        "UPDATE main.test_file_keys SET key='new' WHERE path='u'",
+        [],
+    )
+    .unwrap();
     let db = database(r.root.path(), "code.sqlite");
     let record = blob(
         r#"{"v":1,"sources":[{"path":"a.ts","functions":[[1,0,1,20,1],[1,0,2,2,1]],"lines":"Aw=="},{"path":"b.ts","functions":[[1,0,2,2,1]],"lines":"Aw=="}],"unread":[]}"#,

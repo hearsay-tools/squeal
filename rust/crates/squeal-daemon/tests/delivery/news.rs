@@ -60,9 +60,9 @@ fn quiet(r: &Rig, p: &Pin, c: &consumers::Pin, event: Event) -> Pin {
         .pin
 }
 const M: StoreKind = StoreKind::Main;
-const PASS: &str = "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1); INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current')";
-const FAIL: &str = "UPDATE known_states SET outcome='fail',fingerprint='A',summary='broken A'";
-const RECOVER: &str = "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL";
+const PASS: &str = "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1); INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current')";
+const FAIL: &str = "UPDATE main.known_states SET outcome='fail',fingerprint='A',summary='broken A'";
+const RECOVER: &str = "UPDATE main.known_states SET outcome='pass',fingerprint=NULL,summary=NULL";
 #[test]
 fn reverse_votes_keep_siblings_and_a_held_change_leaves_recovery_owed() {
     let r = Rig::new();
@@ -89,7 +89,7 @@ fn reverse_votes_keep_siblings_and_a_held_change_leaves_recovery_owed() {
     quiet(&r, &a, &c, Event::Tool);
     r.sql(
         M,
-        "UPDATE known_states SET fingerprint='B',summary='broken B'",
+        "UPDATE main.known_states SET fingerprint='B',summary='broken B'",
     );
     let (text, id) = report(&r, &a, &c, Event::Tool);
     assert!(

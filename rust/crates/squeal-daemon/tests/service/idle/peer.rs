@@ -34,7 +34,7 @@ fn cancellation_wins_before_rekey_trim() {
     let s = seed(&f, Harness::ClaudeCode, Some(at_k()));
     let hook = s.hook(s.wait());
     let state = delayed(&s, &hook, start(&s, &hook));
-    sql(&f, "UPDATE test_file_keys SET key='L'");
+    sql(&f, "UPDATE main.test_file_keys SET key='L'");
     let result = f.service.peer_idle(
         &f.settings,
         &hook,
@@ -64,7 +64,7 @@ fn claim_rereads_before_wake_and_a_witnessed_rekey_cannot_revive() {
             None,
             end(),
             || {
-                sql(&f, "UPDATE test_file_keys SET key='L'");
+                sql(&f, "UPDATE main.test_file_keys SET key='L'");
                 true
             },
             |_, _| unreachable!(),
@@ -74,7 +74,7 @@ fn claim_rereads_before_wake_and_a_witnessed_rekey_cannot_revive() {
         panic!()
     };
     assert!(s.idle().unwrap().owed.is_empty());
-    sql(&f, "UPDATE test_file_keys SET key='K'");
+    sql(&f, "UPDATE main.test_file_keys SET key='K'");
     delayed(&s, &hook, IdleInput::Resume(state));
 }
 

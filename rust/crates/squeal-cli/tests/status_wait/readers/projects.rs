@@ -44,7 +44,7 @@ fn taken(r: &Repo, project: &str) {
         "BEGIN IMMEDIATE;
         INSERT INTO worktrees SELECT 'second',root||'-second',common_dir,0,registered_at,
             'socket',0,unixepoch()*1000,60000,'1' FROM worktrees LIMIT 1;
-        INSERT INTO test_file_keys SELECT 'second',project,path,'other',revision,NULL
+        INSERT INTO main.test_file_keys SELECT 'second',project,path,'other',revision,NULL
             FROM test_file_keys WHERE project='{project}';
         UPDATE test_files SET updated_by='second' WHERE project='{project}';
         COMMIT;"

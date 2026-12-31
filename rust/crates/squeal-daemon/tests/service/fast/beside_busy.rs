@@ -233,9 +233,9 @@ fn a_failure_from_before_an_edit_of_its_files_is_not_told() {
 #[ignore = "requires paired Node executables"]
 fn a_failure_without_a_key_of_now_is_not_told() {
     for sql in [
-        "UPDATE test_file_keys SET key=NULL",
-        "UPDATE test_file_keys SET pending='queued'",
-        "UPDATE test_file_keys SET key='~'||key",
+        "UPDATE main.test_file_keys SET key=NULL",
+        "UPDATE main.test_file_keys SET pending='queued'",
+        "UPDATE main.test_file_keys SET key='~'||key",
     ] {
         let b = red(Harness::ClaudeCode);
         b.hold();

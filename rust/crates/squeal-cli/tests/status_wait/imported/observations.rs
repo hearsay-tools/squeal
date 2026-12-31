@@ -179,7 +179,7 @@ fn a_later_import_can_fill_a_gap_when_the_run_is_no_longer_current() {
     r.run(&["import", file.to_str().unwrap()], 0);
     assert_eq!(r.count(read), 0);
     r.store()
-        .execute("UPDATE known_states SET validity='stale'", [])
+        .execute("UPDATE main.known_states SET validity='stale'", [])
         .unwrap();
     r.run(&["import", file.to_str().unwrap()], 0);
     assert_eq!(r.count(read), 1);

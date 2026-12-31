@@ -12,7 +12,7 @@ use crate::{consumers::Turn, settlement::Action as Write};
 use squeal_hooks::stop::{Idle, Saved};
 use squeal_hooks::{Answer, Generation, Reply as Hooked};
 
-const RED: &str = "UPDATE known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken' WHERE check_id=1";
+const RED: &str = "UPDATE main.known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken' WHERE check_id=1";
 
 /// As the Claude History idle tests: one passing check on `x` at key K,
 /// and an idle End that owes `x` at K.

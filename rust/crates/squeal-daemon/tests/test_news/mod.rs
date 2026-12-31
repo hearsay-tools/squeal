@@ -62,7 +62,7 @@ fn pass(tx: &Transaction<'_>, id: i64) -> Result<()> {
         [id],
     )?;
     tx.execute(
-        "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
                 VALUES('root',?1,'pass','stale')",
         [id],
     )?;
@@ -109,21 +109,21 @@ fn inherited_baseline_reads_registration_key_closure_frame_and_history() {
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         tx.execute_batch(r#"INSERT INTO revisions VALUES ('root',1,10,'old',0,'start','[]');
-        INSERT INTO test_file_keys VALUES ('root','app','x','A',1,NULL);
+        INSERT INTO main.test_file_keys VALUES ('root','app','x','A',1,NULL);
         INSERT INTO worktrees(id,root,common_dir,is_main,registered_at) VALUES ('peer','/peer','/git',0,1);
         INSERT INTO meta VALUES('runners:root','[{"project":"app","runner":"vitest"}]');
         INSERT INTO file_hashes VALUES('root','app/node_modules/.pnpm/lock.yaml',0,0,1,1,'h');"#)?;
         let c = register(tx, "a")?;
         pass(tx, 1)?;
         tx.execute_batch(r#"INSERT INTO revisions VALUES ('root',2,20,NULL,1,'watch','[{"path":"src"}]');
-        UPDATE test_file_keys SET key='K';
+        UPDATE main.test_file_keys SET key='K';
         INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at)
             VALUES(1,'A','pass',1,'peer',1,0,'prior',1,1);
         INSERT INTO test_files VALUES('app','x','["src","x"]',1,'static',1,'root');
         INSERT INTO failure_texts VALUES('id',NULL,'[{"loadAverage":3.25,"location":{"path":"src","line":1,"column":2},"stack":"at src:1:2\nat x:3:4"}]');
         INSERT INTO results(check_id,key,outcome,duration_ms,fingerprint,failure_id,worktree_id,revision,dirty,run_id,recorded_at,last_used_at)
             VALUES(1,'K','fail',1,'B','id','peer',2,0,'later',2,2);
-        UPDATE known_states SET outcome='fail',origin_kind='inherited',origin_worktree='peer',origin_commit='commit',
+        UPDATE main.known_states SET outcome='fail',origin_kind='inherited',origin_worktree='peer',origin_commit='commit',
             fingerprint='B',summary='timed out in 10ms',location_path='src',location_line=1,location_column=2;
         INSERT INTO meta VALUES('failure-keys:root','{"test\u0000app\u0000x\u00001":"K"}');
         INSERT INTO meta VALUES('state.baseline-findings.root','{"checkpointId":"id","entries":["test\u0000app\u0000x\u00001\u0000B"]}');"#)?;
@@ -162,7 +162,10 @@ fn the_old_steps_of_a_told_failure_are_not_read() {
     let writers = Writers::open(&scratch).unwrap();
     let c = write(&writers, |tx| {
         pass(tx, 1)?;
-        tx.execute("UPDATE known_states SET outcome='fail',fingerprint='F'", [])?;
+        tx.execute(
+            "UPDATE main.known_states SET outcome='fail',fingerprint='F'",
+            [],
+        )?;
         register(tx, "s")
     });
     let mut db = rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
@@ -201,15 +204,18 @@ fn overflow_and_missing_identity_never_retire_a_failure() {
     let w = Writers::open(&scratch).unwrap();
     write(&w, |tx| {
         pass(tx, 1)?;
-        tx.execute("UPDATE known_states SET outcome='fail',fingerprint='F'", [])?;
+        tx.execute(
+            "UPDATE main.known_states SET outcome='fail',fingerprint='F'",
+            [],
+        )?;
         let c = register(tx, "s")?;
-        tx.execute("DELETE FROM known_states", [])?;
+        tx.execute("DELETE FROM main.known_states", [])?;
         tx.execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<32768)
-            INSERT INTO test_file_keys SELECT 'root','p',cast(i AS TEXT),NULL,1,NULL FROM n;",
+            INSERT INTO main.test_file_keys SELECT 'root','p',cast(i AS TEXT),NULL,1,NULL FROM n;",
         )?;
         assert!(test_news::read(tx, &c, 2, None).is_err());
-        tx.execute("DELETE FROM test_file_keys WHERE path='32768'", [])?;
+        tx.execute("DELETE FROM main.test_file_keys WHERE path='32768'", [])?;
         assert!(test_news::read(tx, &c, 2, None).is_ok());
         tx.execute(
             "INSERT INTO meta VALUES('retries',printf('%*s',134217729,'[]'))",

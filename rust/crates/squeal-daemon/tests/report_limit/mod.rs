@@ -50,7 +50,7 @@ fn pass(r: &Rig, n: usize) {
             "WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<{n})
          INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
          SELECT i,'test','app','x',printf('case %02d %s',i,'{name}'),0,1 FROM seq;
-         INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+         INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
          SELECT '@wt',id,'pass','current' FROM checks;"
         ),
     );
@@ -62,7 +62,7 @@ fn fail(r: &Rig) {
     r.sql(
         MAIN,
         &format!(
-            "UPDATE known_states SET outcome='fail',observed_at=1,fingerprint='A'||check_id,
+            "UPDATE main.known_states SET outcome='fail',observed_at=1,fingerprint='A'||check_id,
          summary=printf('%02d 💡%s',check_id,'{summary}')"
         ),
     );

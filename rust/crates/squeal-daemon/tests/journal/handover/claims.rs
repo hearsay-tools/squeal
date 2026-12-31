@@ -24,7 +24,7 @@ fn killed_claim(repo: &Repo, hold: &Path) -> (String, Option<String>) {
     assert_eq!(
         repo.fault_db()
             .execute(
-                "UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND key=?",
+                "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=? AND key=?",
                 (&wt, &key),
             )
             .unwrap(),
@@ -127,7 +127,7 @@ fn a_sibling_worktrees_claim_is_never_owed_here() {
         let (key, _) = row(&repo, &wt);
         repo.fault_db()
             .execute(
-                "UPDATE test_file_keys SET pending='running' WHERE worktree_id=?",
+                "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=?",
                 [&wt],
             )
             .unwrap();

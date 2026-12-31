@@ -260,10 +260,9 @@ pub(super) fn exercise(pairs: usize) -> Duration {
         publish(&mut db, &inv, Some(&exact), true);
         assert!(snapshot(&db) == before);
         longest = longest.max(publish(&mut db, &inv, Some(&exact), false));
-        // The rollback loses the old walk of the withdrawn key. It is the
-        // only orphan, and a whole sweep must leave exactly the new rows.
+        // The row kept its old key to the listing, so its walk went with it.
         if rev == 2 {
-            assert_eq!(snapshot(&db)["test_file_imports"].len(), pairs + 1);
+            assert_eq!(snapshot(&db)["test_file_imports"].len(), pairs);
             super::super::mirror::age();
             let tx = db.transaction().unwrap();
             inv.sweep_all(&tx).unwrap();
@@ -298,8 +297,8 @@ fn bulk_restore_uses_exact_sqlite_ids_and_rejects_a_damaged_sibling() {
     .unwrap();
     seed_history(&mut db, &inv);
     db.execute_batch(
-        "UPDATE known_states SET validity='stale';
-        UPDATE known_states SET duration_ms=42 WHERE check_id=9007199254741001;",
+        "UPDATE main.known_states SET validity='stale';
+        UPDATE main.known_states SET duration_ms=42 WHERE check_id=9007199254741001;",
     )
     .unwrap();
     publish(&mut db, &inv, None, false);
@@ -324,7 +323,7 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
     let renamed = inv.files.remove(&file(2)).unwrap();
     inv.files.insert(file(13), renamed);
     db.execute(
-        "UPDATE test_file_keys SET pending='queued' WHERE path='test/0003.test.ts'",
+        "UPDATE main.test_file_keys SET pending='queued' WHERE path='test/0003.test.ts'",
         [],
     )
     .unwrap();
@@ -355,10 +354,23 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         forget();
         let tx = db.transaction().unwrap();
         results::invalidate(&tx, ROOT, None).unwrap();
+        assert!(results::settle(&tx, ROOT).unwrap());
         let removed = inv.replace(&tx).unwrap();
         results::reclassify(&tx, ROOT, &removed).unwrap();
         checked(&tx)
     };
+    {
+        // Rows that kept what they held come to the same (032-1256).
+        forget();
+        let tx = db.transaction().unwrap();
+        results::invalidate(&tx, ROOT, None).unwrap();
+        let removed = inv.replace(&tx).unwrap();
+        results::reclassify(&tx, ROOT, &removed).unwrap();
+        let kept = snapshot(&tx);
+        for table in ["test_file_keys", "known_states", "checks", "test_files"] {
+            assert_eq!(kept[table], expected[table], "{table}");
+        }
+    }
     for commit in [false, true] {
         assert_eq!(snapshot(&db), before);
         forget();

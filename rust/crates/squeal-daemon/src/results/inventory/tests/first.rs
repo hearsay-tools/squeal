@@ -77,12 +77,12 @@ fn a_withdrawn_key_keeps_debt_but_never_proves_a_result() {
     // unknown must be classified even though neither can prove a key.
     apply(&tx, &late("idle.js")).unwrap();
     tx.execute(
-        "UPDATE test_file_keys SET pending='queued' WHERE path='unkeyed.js'",
+        "UPDATE main.test_file_keys SET pending='queued' WHERE path='unkeyed.js'",
         [],
     )
     .unwrap();
     tx.execute(
-        "UPDATE known_states SET validity='current' WHERE worktree_id=?",
+        "UPDATE main.known_states SET validity='current' WHERE worktree_id=?",
         [ROOT],
     )
     .unwrap();
@@ -97,7 +97,7 @@ fn every_surviving_key_needs_its_own_witness() {
     let tx = db.transaction().unwrap();
     apply(&tx, &late("idle.js")).unwrap();
     tx.execute(
-        "UPDATE known_states SET validity='unknown' WHERE worktree_id=?",
+        "UPDATE main.known_states SET validity='unknown' WHERE worktree_id=?",
         [ROOT],
     )
     .unwrap();
@@ -108,7 +108,7 @@ fn every_surviving_key_needs_its_own_witness() {
             .any(|(p, v, _)| p == "idle.js" && v == "current")
     );
     tx.execute(
-        "UPDATE known_states SET summary='foreign' WHERE worktree_id=?",
+        "UPDATE main.known_states SET summary='foreign' WHERE worktree_id=?",
         [ROOT],
     )
     .unwrap();
@@ -122,13 +122,13 @@ fn inherit(tx: &Transaction<'_>, imported: bool, run: &str) {
     peer.run.worktree = PEER.into();
     apply(tx, &peer).unwrap();
     tx.execute(
-        "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
+        "DELETE FROM main.known_states WHERE worktree_id=? AND check_id IN
         (SELECT id FROM checks WHERE test_path='idle.js')",
         [ROOT],
     )
     .unwrap();
     tx.execute(
-        "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path='idle.js'",
+        "UPDATE main.test_file_keys SET key=? WHERE worktree_id=? AND path='idle.js'",
         [K, ROOT],
     )
     .unwrap();
@@ -185,7 +185,7 @@ fn ten_adoptions_touch_each_result_once_after_the_hour_and_only_on_a_hit() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
         [ROOT, K],
     )
     .unwrap();
@@ -214,7 +214,7 @@ fn ten_adoptions_touch_each_result_once_after_the_hour_and_only_on_a_hit() {
         );
         assert_eq!(used().0, if i < 2 { 50 } else { hour + 1 });
         tx.execute(
-            "INSERT INTO test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
             [peer.as_str(), K],
         )
         .unwrap();

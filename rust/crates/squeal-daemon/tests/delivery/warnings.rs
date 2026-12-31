@@ -8,7 +8,7 @@ fn a_standalone_uncovered_edit_is_held_with_the_handed_clear_until_accepted() {
     let (p, c) = r.start("a", h, "startup");
     let text = r.header(&p, &c, h, false);
     assert!(!text.contains("Complexity: counting") && !text.contains("Lint: linting"));
-    r.sql(StoreKind::Main,r#"INSERT INTO revisions VALUES('@wt',1,10,NULL,0,'watch','[{"path":"other.ts"}]'); INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL)"#);
+    r.sql(StoreKind::Main,r#"INSERT INTO revisions VALUES('@wt',1,10,NULL,0,'watch','[{"path":"other.ts"}]'); INSERT INTO main.test_file_keys VALUES('@wt','app','x','K',1,NULL)"#);
     fs::write(r.env.root().join("other.ts"), "const n = 1").unwrap();
     let fresh = snapshot_data(
         &r.root,

@@ -54,7 +54,7 @@ fn a_newer_stable_failure_over_a_pass_proof() {
             inputs::session_start("session", pair.roots[0].name(), "startup"),
         );
         pair.shutdown(d);
-        stable_records(pair, "UPDATE known_states SET outcome='fail',fingerprint='stable',
+        stable_records(pair, "UPDATE main.known_states SET outcome='fail',fingerprint='stable',
             summary='stable failure',origin_kind='own' WHERE check_id=(SELECT id FROM checks WHERE full_name='linked')");
         let (d, text) = restart(pair, 2, "later", 0, 0);
         assert!(!text.contains("all 1 test file is current"), "{text}");
@@ -82,7 +82,7 @@ fn a_newer_stable_pass_over_a_failure_proof() {
         pair.shutdown(d);
         stable_records(
             pair,
-            "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL",
+            "UPDATE main.known_states SET outcome='pass',fingerprint=NULL,summary=NULL",
         );
         let (d, text) = restart(pair, 2, "later", 1, 1);
         assert!(text.contains("0 of 1 test file is current"), "{text}");

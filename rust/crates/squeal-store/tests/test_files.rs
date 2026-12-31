@@ -10,7 +10,7 @@ fn bad_pending_is_a_codec_error_only_for_the_selected_worktree() {
     let dir = common::TempDir::new("bad-pending");
     let path = dir.path().join("store.sqlite");
     let db = common::load_section(&common::section(StoreKind::Main), "", &path);
-    db.execute_batch("INSERT INTO test_file_keys VALUES ('peer', '', 'a', 'key', 1, 'stuck')")
+    db.execute_batch("INSERT INTO main.test_file_keys VALUES ('peer', '', 'a', 'key', 1, 'stuck')")
         .unwrap();
     let error = read(&path, StoreKind::Main, |s| {
         assert!(test_file_keys(s, "own")?.is_empty());
@@ -28,7 +28,7 @@ fn list_keeps_sqlite_order_identity_and_independent_nulls() {
     let db = common::load_section(&common::section(StoreKind::Main), "", &path);
     // SQLite puts the private-use character before the astral one, unlike a JS string sort.
     db.execute_batch(
-        "INSERT INTO test_file_keys VALUES
+        "INSERT INTO main.test_file_keys VALUES
          ('w', 'b', 'a', NULL, 4, NULL),
          ('w', 'a', '😀', 'k', 3, 'running'),
          ('w', 'a', '\u{e000}', NULL, 2, 'queued'),
@@ -59,7 +59,7 @@ fn a_row_that_the_last_whole_listing_left_has_its_revision() {
     let path = dir.path().join("store.sqlite");
     let db = common::load_section(&common::section(StoreKind::Main), "", &path);
     db.execute_batch(
-        "INSERT INTO test_file_keys VALUES
+        "INSERT INTO main.test_file_keys VALUES
          ('w', 'a', 'left', 'k', 2, NULL), ('w', 'a', 'moved', 'k', 7, NULL),
          ('w', 'a', 'withdrawn', NULL, 3, 'queued'), ('peer', 'a', 'left', 'k', 2, NULL);
          INSERT INTO revisions VALUES ('w', 6, 1, NULL, 0, 'watch', '[]'),

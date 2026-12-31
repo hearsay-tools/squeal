@@ -108,9 +108,9 @@ fn a_run_that_starts_later_begins_its_own_time() {
 #[test]
 fn wrong_keys_and_results_are_damage_at_once() {
     for sql in [
-        "UPDATE test_file_keys SET key='other' WHERE worktree_id=?",
-        "DELETE FROM test_file_keys WHERE path='a.js' AND worktree_id=?",
-        "INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,999,'pass','current')",
+        "UPDATE main.test_file_keys SET key='other' WHERE worktree_id=?",
+        "DELETE FROM main.test_file_keys WHERE path='a.js' AND worktree_id=?",
+        "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES(?,999,'pass','current')",
     ] {
         let (bed, before) = queued();
         engine_writes(&bed, sql, claimed);

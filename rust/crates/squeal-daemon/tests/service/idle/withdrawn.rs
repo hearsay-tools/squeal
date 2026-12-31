@@ -6,7 +6,7 @@ use super::*;
 
 const U: &str = "app\0u.test.mjs";
 const V: &str = "app\0v.test.mjs";
-const NULL: &str = "UPDATE test_file_keys SET key=NULL,pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'";
+const NULL: &str = "UPDATE main.test_file_keys SET key=NULL,pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'";
 
 fn sql(l: &Live, text: &str) {
     write(l, text, false)
@@ -39,7 +39,7 @@ fn fail(l: &Live, path: &str) {
         &format!(
             "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                VALUES(9001,'test','app','{path}','first error',0,2);
-             INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint,summary)
+             INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint,summary)
                VALUES('@wt',9001,'fail','stale',2,'F','broken')"
         ),
         true,
@@ -49,7 +49,7 @@ fn fail(l: &Live, path: &str) {
 fn row(l: &Live, path: &str, key: &str) {
     sql(
         l,
-        &format!("INSERT INTO test_file_keys VALUES('@wt','app','{path}',{key},1,NULL)"),
+        &format!("INSERT INTO main.test_file_keys VALUES('@wt','app','{path}',{key},1,NULL)"),
     );
 }
 
@@ -103,7 +103,7 @@ fn a_withdrawn_key_keeps_the_owed_file_and_its_result_still_wakes() {
     sql(
         &l,
         &format!(
-            "UPDATE test_file_keys SET key='{key}',pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'"
+            "UPDATE main.test_file_keys SET key='{key}',pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'"
         ),
     );
     l.release();
@@ -132,7 +132,7 @@ fn an_old_failure_wakes_neither_at_null_nor_at_the_next_key() {
         sql(
             &l,
             &format!(
-                "UPDATE test_file_keys SET key={k} WHERE worktree_id='@wt' AND path='v.test.mjs'"
+                "UPDATE main.test_file_keys SET key={k} WHERE worktree_id='@wt' AND path='v.test.mjs'"
             ),
         )
     };
@@ -162,14 +162,14 @@ fn a_file_that_never_gets_a_key_does_not_delay_another_files_failure() {
     });
     sql(
         &l,
-        "UPDATE test_file_keys SET pending='queued' WHERE worktree_id='@wt' AND path='v.test.mjs'",
+        "UPDATE main.test_file_keys SET pending='queued' WHERE worktree_id='@wt' AND path='v.test.mjs'",
     );
     let w = s.park();
     let w = pending(s.call(Action::Poll(w)).unwrap());
     assert_eq!(s.idle().unwrap().owed.len(), 2);
     sql(
         &l,
-        "UPDATE test_file_keys SET pending=NULL WHERE worktree_id='@wt' AND path='v.test.mjs'",
+        "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id='@wt' AND path='v.test.mjs'",
     );
     fail(&l, "v.test.mjs");
     // The very next Poll, not one after u is keyed.
