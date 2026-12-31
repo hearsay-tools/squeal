@@ -1,7 +1,7 @@
 name: Compare CI import 1261
 on:
   push:
-    branches: ['probe/review-1261-b01115bc*']
+    branches: ['probe/1261-one-moment']
 permissions:
   contents: read
 jobs:
@@ -13,11 +13,11 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       BASE: e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
-      HEAD_SHA: fe90a72131a0021ccfc86ce78764e3a0d7f6e28f
+      HEAD_SHA: 8d0cc6466d93cf2ffe3b5f5e44aa417ba9e535b3
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 9
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
