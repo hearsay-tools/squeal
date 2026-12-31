@@ -258,6 +258,10 @@ or somebody asks.
 
 - A name counts if this file read and wrote it, or if it is below a folder that this
   file wrote and that its run before did not. Nothing may be there here.
+- It counts only if no other test file ran on another machine meanwhile, in this run or
+  in one beside it (`Flight::alone`). Two files can write into the new folders of each
+  other, and a report does not name a folder in which its file only wrote. With others
+  the tries go on as before. Two such files that rest alike meet again each time.
 - One run is not enough: a name that is the same each time is an input of the
   second, which is saved.
 - A new name that another test made does not count. A later run can find it gone, so

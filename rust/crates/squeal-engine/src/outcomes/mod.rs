@@ -35,6 +35,8 @@ struct Flight {
     launch: Option<Launch>,
     /// Files whose next run waits if this one is refused.
     rests: HashMap<TestFileRef, Rest>,
+    /// No other test file ran on another machine meanwhile (032-1262).
+    alone: bool,
     words: Words,
 }
 
@@ -201,6 +203,15 @@ impl Outcomes {
         };
         self.running.extend(seen.into_iter().map(|id| (id, seq)));
         self.last = Some(seq);
+        let there = |f: &[Selection]| f.iter().any(|s| s.remote.is_some());
+        let mut alone = files.len() == 1;
+        if there(&files) {
+            let others = self.active.values_mut();
+            for other in others.filter(|f| there(&f.files)) {
+                other.alone = false;
+                alone = false;
+            }
+        }
         self.active.insert(
             seq,
             Flight {
@@ -210,6 +221,7 @@ impl Outcomes {
                 root: PathBuf::new(),
                 launch: None,
                 rests: HashMap::new(),
+                alone,
                 words: Words::default(),
             },
         );
@@ -458,7 +470,9 @@ impl Outcomes {
                         && s.remote.is_some()
                         && stood(&s.inputs, &s.absent(ledger), &stable)
                     {
-                        let wrote = wrote.filter(|(key, _)| *key == s.key);
+                        // The report of a file names no folder in which it only
+                        // wrote. So beside others a name can be one of theirs.
+                        let wrote = wrote.filter(|(key, _)| flight.alone && *key == s.key);
                         let now_wrote = reply.make(&s.file, ledger, wrote.map(|(_, names)| names));
                         let mut told = FileOutcome::new(&s, id.1);
                         let as_if =
