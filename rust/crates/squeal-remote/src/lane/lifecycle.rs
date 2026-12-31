@@ -25,6 +25,8 @@ impl Lane {
             plans: 0,
             sleeping: false,
             sleeping_core: None,
+            also_here: vec![],
+            placed: None,
             connecting: false,
         };
         let lane = Arc::new(Self {

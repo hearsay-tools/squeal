@@ -1,7 +1,7 @@
 //! Runner-side key inputs. No hashing or inference of missing evidence here.
 use super::shared::{FileImports, Shared};
 use crate::{WireError, WireError::Invalid, text};
-use squeal_json::Value;
+use squeal_json::{JsString, Value};
 use squeal_keys::environment::RunnerEnvironment;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_store::repos::TestFileRef;
@@ -19,12 +19,48 @@ pub struct Environment {
     /// hash input. When one comes, goes or changes, the host starts anew.
     pub optional_files: Vec<String>,
     /// Another machine may run the tests, and it gets no file that git ignores.
-    pub elsewhere: bool,
+    pub elsewhere: Option<Places>,
     pub packages: Option<RunnerPackages>,
     pub imports: Option<Vec<Arc<FileImports>>>,
     pub roots: Option<Vec<String>>,
     /// Never a hash input. None: every file is walked here (032-1082).
     pub walks: Option<WalkSettings>,
+}
+
+/// Which files of a project a machine runs, and what stands there that ours do not
+/// say (032-1263). Its lane knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    /// The recorder's word for the settings of the repository there (`configNow`).
+    /// None: not known, or more than a key can hold.
+    pub settings: Option<String>,
+    /// Globs of the files that only run here.
+    pub here: Vec<JsString>,
+    /// Globs of those that can run on either side, and the paths of more of them.
+    pub either: Vec<JsString>,
+    pub files: Vec<JsString>,
+}
+impl Places {
+    pub fn json(&self) -> Value {
+        squeal_json::object! {
+            "settings" => self.settings.as_deref(),
+            "here" => self.here.clone(),
+            "either" => self.either.clone(),
+            "files" => self.files.clone(),
+        }
+    }
+    pub fn read(v: &Value) -> Self {
+        let names = |field: &str| {
+            let names = v[field].as_array().into_iter().flatten();
+            names.filter_map(Value::as_js_str).cloned().collect()
+        };
+        Self {
+            settings: v["settings"].as_str().map(Into::into),
+            here: names("here"),
+            either: names("either"),
+            files: names("files"),
+        }
+    }
 }
 
 /// What leads the imports of a project, as far as only the runner knows.
@@ -163,7 +199,7 @@ pub fn environment_entry(item: &Value, shared: &Shared) -> Result<Environment, W
             .map(|f| strings(f, "environment.optionalFiles"))
             .transpose()?
             .unwrap_or_default(),
-        elsewhere: false,
+        elsewhere: None,
         roots: item
             .get("roots")
             .map(|r| strings(r, "environment.roots"))

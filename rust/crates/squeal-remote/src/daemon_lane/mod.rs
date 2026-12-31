@@ -17,7 +17,7 @@ use crate::{
     policy_remote::*,
     pool_router::*,
     pools::{LanePool, RemotePool},
-    registry::{record_verified_machine, verified_reader},
+    registry::{places_meta_key, record_verified_machine, verified_reader},
     remote_key::{self, MachineCore},
     settings::*,
     summary::*,

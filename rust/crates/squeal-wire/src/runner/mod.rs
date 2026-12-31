@@ -6,6 +6,7 @@ mod run;
 mod shared;
 
 pub use observations::{
+    Places,
     Affected, Closure, Environment, Invalidation, ModuleGlobs, WalkSettings, affected, closure,
     environment_entry, environments, files, invalidation,
 };

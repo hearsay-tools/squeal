@@ -1,0 +1,54 @@
+//! Which files of a project a machine runs, and what git, setup and install left
+//! there. The key of a test that reads the settings of the repository has them from
+//! the place where it runs (032-1263).
+use crate::{settings::RemoteTier, tree_install::LOCKFILES};
+use squeal_json::{JsString, Value, object, parse, to_string};
+use squeal_keys::digest::{sha256_hex, sha256_text};
+use squeal_policy::LoadedPolicy;
+pub use squeal_wire::runner::Places;
+use std::path::Path;
+
+/// While these are the same, the machine is as its last session left it.
+fn made(root: &Path, policy: &LoadedPolicy) -> String {
+    let setup = policy.policy.get("remote");
+    let setup = setup.and_then(|remote| remote["setup"].as_str());
+    let hash = |name: &str| match std::fs::read(root.join(name)) {
+        Ok(bytes) => sha256_hex(&[&bytes]),
+        Err(_) => "none".into(),
+    };
+    let files = setup.into_iter().chain(LOCKFILES);
+    let text: Vec<_> = files.map(|f| format!("{f}\0{}", hash(f))).collect();
+    sha256_text(&text.join("\0"))
+}
+
+/// What the policy and the lane say needs no machine, so it is never an old answer.
+pub(crate) fn placed(mut places: Places, lanes: &[RemoteTier], policy: &LoadedPolicy) -> Places {
+    places.here = globs(policy, "alwaysLocal");
+    if !RemoteTier::ALL.iter().all(|tier| lanes.contains(tier)) {
+        places.either = vec!["**".into()];
+    }
+    places
+}
+pub(crate) fn globs(policy: &LoadedPolicy, name: &str) -> Vec<JsString> {
+    let remote = policy.policy.get("remote").expect("settled remote policy");
+    let globs = remote[name].as_array().into_iter().flatten();
+    globs.filter_map(Value::as_js_str).cloned().collect()
+}
+
+/// The text that `known` takes.
+pub(crate) fn text(places: &Places, root: &Path, policy: &LoadedPolicy) -> String {
+    to_string(&object! {"made" => made(root, policy), "places" => places.json()})
+}
+/// While the machine sleeps or is lost. Without what a session left, or with another
+/// setup, its settings are not known.
+pub fn known(
+    kept: Option<&str>,
+    root: &Path,
+    lanes: &[RemoteTier],
+    policy: &LoadedPolicy,
+) -> Places {
+    let row = kept.and_then(|text| parse(text).ok());
+    let row = row.filter(|row| row["made"].as_str() == Some(&made(root, policy)));
+    let places = row.map_or_else(Places::default, |row| Places::read(&row["places"]));
+    placed(places, lanes, policy)
+}
