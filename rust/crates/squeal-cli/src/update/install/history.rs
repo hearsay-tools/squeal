@@ -1,6 +1,6 @@
 //! previous.json stores byte-exact originals and fingerprints. The shell's
 //! installed file also tracks trees, config edits and non-native installs.
-use super::{Change, Node, Node::*, Paths, Result, settings};
+use super::{Change, Node, Node::*, Paths, Result, pending::length, settings};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -147,6 +147,17 @@ pub(super) fn recognized(path: &Path, node: &Node) -> bool {
 pub(super) type Originals = BTreeMap<PathBuf, (Node, Node)>;
 
 pub(super) fn record(originals: Originals, changes: &[Change], version: &str) -> Result<Node> {
+    // As install.sh, which could not read more in one text (032-1229).
+    let size = originals.values().map(|(o, _)| length(o)).sum::<usize>();
+    if size > 360 << 20 {
+        let versions = originals.keys().find_map(|path| {
+            let dir = path.to_str()?.strip_suffix("/dist/runtime.mjs")?;
+            Path::new(dir).parent()
+        });
+        let hint = versions.map_or_else(String::new, |dir| format!(" Close Codex, delete the folders of the oldest versions in {} and try again. Only a Codex conversation that began with one of them must then be started anew.", dir.display()));
+        let size = size.div_ceil(1 << 20);
+        return Err(format!("the old files that a rollback needs take {size} MB, and Squeal can keep 360 MB. No installed files were changed.{hint}").into());
+    }
     let mut records = vec![];
     for (path, (value, now)) in originals {
         let installed = match changes.iter().find(|c| c.path == path) {

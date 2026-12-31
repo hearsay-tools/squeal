@@ -322,7 +322,17 @@ impl Service {
                 root,
                 registration,
                 files,
+                rest,
             } => self.pinned(&root, &registration, end, |h| {
+                // At rest it asks first whether the disk is as it was. What
+                // that refuses is listed again, in the same call.
+                let rests = || h.last().is_ok_and(|o| o.quiet && !o.missed);
+                if rest
+                    && rests()
+                    && let Ok(reply) = h.rest(end)
+                {
+                    return output::snapshot(&registration, true, reply);
+                }
                 let reply = h.projected_refresh(files, end).map_err(unavailable)?;
                 // Not ready: every runner failed to list (003-52).
                 output::snapshot(&registration, reply.observation.ready, reply)
@@ -332,8 +342,13 @@ impl Service {
                 registration,
                 action,
             } => self.pinned(&root, &registration, end, |h| {
-                if let crate::socket::Explicit::Page { revision, offset } = action {
-                    let page = h.page(revision, offset, end).map_err(unavailable)?;
+                if let crate::socket::Explicit::Page {
+                    revision,
+                    offset,
+                    rest,
+                } = action
+                {
+                    let page = h.page(revision, offset, rest, end).map_err(unavailable)?;
                     let withdrawals = page
                         .detail
                         .as_ref()

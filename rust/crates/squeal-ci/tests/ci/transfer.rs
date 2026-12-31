@@ -1,5 +1,6 @@
 //! D11: proof uses CI's inputs, placement uses the importing worktree's.
 mod admission;
+mod git_looks;
 mod moved;
 mod parity;
 
@@ -70,7 +71,7 @@ fn bundle(commit: &str, paths: &[&str], key: &str) -> Value {
     object! {"format"=>"squeal-results/1","header"=>header(commit),
     "environments"=>array![object!{"project"=>"unit","hash"=>"ci","descriptor"=>descriptor(false)}],
     "testFiles"=>array![object!{"project"=>"unit","path"=>FILE,"key"=>key,
-        "closure"=>object!{"paths"=>paths.to_vec(),"method"=>METHOD,"complete"=>true},
+        "closure"=>object!{"paths"=>paths.to_vec(),"method"=>METHOD,"complete"=>true},"gitKind"=>true,
         "observed"=>object!{},"keyParts"=>object!{"dependencies"=>"deps-a","runtime"=>"run-a"}}],
     "results"=>array![object!{"project"=>"unit","testPath"=>FILE,"kind"=>"test","fullName"=>"passes",
         "key"=>key,"location"=>Value::Null,"durationMs"=>1.5,"outcome"=>"pass"}],"observedStartup"=>array![]}

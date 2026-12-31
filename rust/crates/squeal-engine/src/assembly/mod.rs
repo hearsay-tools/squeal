@@ -15,6 +15,7 @@ mod first_look;
 mod folders;
 mod gap;
 mod gather;
+pub use crate::listing::Folders;
 pub use earlier::Unanswered;
 pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
@@ -313,6 +314,10 @@ pub struct WorktreeEngine {
     kept: Option<learn::Kept>,
     token: u64,
     withdrawals: u64,
+    /// The numbers of the comparisons in this rest, each with `withdrawals` then.
+    rest_numbers: Vec<(i64, u64)>,
+    /// The Node that the JS hosts were, when one last rested.
+    program: Option<executable::Stamp>,
     /// `withdrawals` at the last publication, until its keys are in doubt.
     stands: Option<u64>,
     /// Files whose inputs another worktree extended since that publication.
@@ -354,6 +359,8 @@ pub struct WorktreeEngine {
     began: Option<first_look::Began>,
     /// What the keys were made with that a start found, until it has its own.
     before: Option<Installs>,
+    /// The same of the folders whose names they have (032-1272).
+    listed_before: Option<Folders>,
     /// When to compare that again, and after what pause (`installs_stand`).
     compared: std::cell::Cell<Option<(u64, u64)>>,
     /// Ends what a killed daemon left in this worktree. The first run waits.
@@ -495,6 +502,8 @@ impl WorktreeEngine {
             kept: None,
             token: 0,
             withdrawals: 0,
+            rest_numbers: vec![],
+            program: None,
             stands: None,
             grown: HashSet::new(),
             peer_growth: HashSet::new(),
@@ -524,6 +533,7 @@ impl WorktreeEngine {
             restart: false,
             began: None,
             before: None,
+            listed_before: None,
             compared: Default::default(),
             remains: Some(remains),
         })

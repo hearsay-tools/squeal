@@ -13,6 +13,9 @@ mod held;
 #[path = "later.rs"]
 mod later;
 #[cfg(feature = "daemon-allocator")]
+#[path = "moved_node.rs"]
+mod moved_node;
+#[cfg(feature = "daemon-allocator")]
 #[path = "moves.rs"]
 mod moves;
 #[path = "panicked.rs"]

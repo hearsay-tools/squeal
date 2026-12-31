@@ -9,6 +9,8 @@ use std::{
 };
 
 mod asleep;
+mod moved_node;
+mod status;
 
 pub(crate) fn configure(root: &Path, home: &Path, planning: &str) -> std::ffi::OsString {
     let config = home.join(".config/squeal");

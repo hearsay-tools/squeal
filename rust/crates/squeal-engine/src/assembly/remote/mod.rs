@@ -14,6 +14,8 @@ use squeal_remote::{
     daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
     machine_share::ListingRetry,
     pool_router::WalkCut,
+    pools::RemotePool,
+    registry::verified_reader,
     remote_key::MachineCore,
     settings::{self, RemoteTier},
 };
@@ -43,6 +45,27 @@ pub(super) struct Remote {
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
     pub prepared: HashMap<usize, Host>,
+    /// What each machine was when any worktree of this clone connected last.
+    records: Option<Box<dyn Fn() -> Vec<Option<MachineCore>> + Send>>,
+}
+impl Remote {
+    /// Each project that a machine listed was listed on a machine as all of
+    /// them are now, as far as known. What is not known does not stand.
+    pub fn machines_stand(&self, index: &crate::keying::Index) -> bool {
+        let there = |p: &&crate::keying::ProjectKey| p.elsewhere.is_some();
+        let mut listed = index.projects.values().filter(there).peekable();
+        if listed.peek().is_none() {
+            return true;
+        }
+        let known = self.records.as_ref().map(|read| read()).unwrap_or_default();
+        let same = |p: &crate::keying::ProjectKey| {
+            let d = &p.environment.descriptor;
+            let listed = (&d.node_version, &d.platform, &d.arch);
+            let is = |m: &MachineCore| (&m.node_version, &m.platform, &m.arch) == listed;
+            known.iter().all(|m| m.as_ref().is_some_and(is))
+        };
+        !known.is_empty() && listed.all(same)
+    }
 }
 
 fn start_background(remote: &DaemonRemote) {
@@ -118,6 +141,8 @@ impl WorktreeEngine {
             .map_err(io::Error::other)?;
             machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;
             self.remote.identity = Some(crate::keying::Identity::host(probe.started())?);
+            // With a machine, perhaps no other Node ever starts here.
+            self.program = executable::running(probe.started().host.pid);
             probe
                 .close(self.reg.close_timeout)
                 .map_err(io::Error::other)?;
@@ -128,6 +153,15 @@ impl WorktreeEngine {
         configure(&mut options);
         if let Some((key, stack)) = &stack {
             self.remote.lookup.configure(&options, key, stack);
+            let (get, key, stack) = (options.get_meta.clone(), key.clone(), stack.clone());
+            self.remote.records = Some(Box::new(move || {
+                let read = verified_reader(|k| get(k));
+                let of = |pool: &RemotePool| match pool {
+                    RemotePool::Remote(lane) => Some(read(&key, lane)),
+                    RemotePool::Local { .. } => None,
+                };
+                stack.pools.iter().filter_map(of).collect()
+            }));
         }
         let bound = options.on_bound.clone();
         let flag = self.remote.resume.clone();

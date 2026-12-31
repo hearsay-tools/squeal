@@ -1,5 +1,6 @@
 //! The node:test adapter remembers its first good project probe for the life
-//! of the host. These observations bound that lifetime; none enter a key.
+//! of the host, and a Vitest or a Jest host is a process of the session's Node
+//! (032-1274). These observations bound that lifetime; none enter a key.
 use super::*;
 use rustix::fs::{Access, Mode, OFlags, access, open};
 use std::{
@@ -23,7 +24,7 @@ struct Entry {
 }
 
 #[derive(PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     dev: u64,
     inode: u64,
     size: u64,
@@ -39,6 +40,18 @@ fn stamp(m: &Metadata) -> Stamp {
         modified: (m.mtime(), m.mtime_nsec()),
         changed: (m.ctime(), m.ctime_nsec()),
     }
+}
+
+/// The file that a Node runs which told its own id. The command that started it
+/// can be a starter, which chooses anew each time and looks the same
+/// (032-1264). None for a host without a process, which has the id of this one,
+/// and where the system does not say it.
+pub(super) fn running(pid: i64) -> Option<Stamp> {
+    if pid == i64::from(std::process::id()) {
+        return None;
+    }
+    let file = std::fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    Some(stamp(&file))
 }
 
 fn executable(command: &Path) -> io::Result<Entry> {
@@ -111,13 +124,10 @@ fn interpreter(command: &Path, target: &Stamp) -> io::Result<Option<PathBuf>> {
 fn capture(nodes: &mut Vec<Executable>, cwd: &Path, mut command: PathBuf) -> io::Result<bool> {
     for _ in 0..=5 {
         let entry = candidate(&command)?;
-        let next = match &entry {
-            Some(e) => interpreter(&command, &e.target)?,
-            None => None,
-        };
+        let next = entry.as_ref().map(|e| interpreter(&command, &e.target));
         let available = entry.is_some();
         nodes.push(Executable { command, entry });
-        let Some(next) = next else {
+        let Some(next) = next.transpose()?.flatten() else {
             return Ok(available);
         };
         command = cwd.join(next);
@@ -197,7 +207,31 @@ impl Config {
                 Err(e) => bad.push((project["name"].as_str().unwrap_or_default().into(), e)),
             }
         }
+        if self.hosts.iter().any(|spec| matches!(spec, Spec::Js(..)))
+            && let Some(node) = self.effective.session_node()
+        {
+            // Watched as far as it can be read. A host that does not start on
+            // it says so itself.
+            let _ = capture(&mut nodes, self.effective.root(), node.into());
+        }
         (nodes, bad)
+    }
+    /// Is each `node` that a JS project starts now `program` itself?
+    pub(super) fn nodes_are(&self, program: &Stamp) -> bool {
+        let is = |nodes: &[Executable]| {
+            let first = nodes.iter().find_map(|node| node.entry.as_ref());
+            first.is_some_and(|entry| entry.target == *program)
+        };
+        let mut own = vec![];
+        let session = self.effective.session_node().is_some_and(|node| {
+            capture(&mut own, self.effective.root(), node.into()).is_ok() && is(&own)
+        });
+        let projects = self.loaded.policy.get("nodeTest").unwrap();
+        session
+            && projects.as_array().unwrap().iter().all(|project| {
+                let mut own = vec![];
+                self.project_node(project, &mut own).is_ok() && is(&own)
+            })
     }
     pub(super) fn project_node(
         &self,
@@ -223,6 +257,12 @@ impl WorktreeEngine {
             .all(|node| candidate(&node.command).is_ok_and(|entry| entry == node.entry))
         {
             return true;
+        }
+        // Once for each move, and before the next listing: what is stored
+        // stands no longer, also for a command that asks no engine.
+        if !self.restart {
+            self.withdraw_next = true;
+            self.reconcile();
         }
         self.invalidate_hosts();
         false

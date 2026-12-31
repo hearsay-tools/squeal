@@ -151,6 +151,7 @@ fn saturated_refreshes_fail_fast_without_taking_the_status_or_shutdown_lanes() {
         registration: "cd".repeat(16),
         root: "/root".into(),
         files: false,
+        rest: false,
     };
     thread::scope(|scope| {
         let pending: Vec<_> = (0..8)

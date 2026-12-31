@@ -420,6 +420,8 @@ mod random_there;
 mod recovery;
 #[path = "assembly/reloaded.rs"]
 mod reloaded;
+#[path = "assembly/rest_program.rs"]
+mod rest_program;
 #[path = "assembly/rests.rs"]
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]
@@ -432,8 +434,12 @@ mod root_names;
 mod scratch;
 #[path = "assembly/seldom.rs"]
 mod seldom;
+#[path = "assembly/session_node.rs"]
+mod session_node;
 #[path = "assembly/start_cut.rs"]
 mod start_cut;
+#[path = "assembly/start_folders.rs"]
+mod start_folders;
 #[path = "assembly/times.rs"]
 mod times;
 #[path = "assembly/unanswered.rs"]

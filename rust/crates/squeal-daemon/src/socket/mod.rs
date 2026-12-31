@@ -98,6 +98,9 @@ pub struct Checkpoint {
     pub analysis: bool,
     /// Also the keys of its queued and running files, for a status report.
     pub queue: bool,
+    /// The number that `Request::Refresh` gave this caller for a comparison at
+    /// rest. Only a read with it sees those results, until something moves.
+    pub rest: Option<i64>,
 }
 
 impl Checkpoint {
@@ -136,6 +139,8 @@ pub enum Explicit {
     Page {
         revision: i64,
         offset: u32,
+        /// As in `Checkpoint`.
+        rest: Option<i64>,
     },
     /// An independent all-files checkpoint with ignored-read observation.
     Warmup(i64),
@@ -195,6 +200,9 @@ pub enum Request {
         root: PathBuf,
         registration: String,
         files: bool,
+        /// A worktree at rest compares with the disk and wakes nothing, if that
+        /// is proof (032-1264). The observation then has `rest`.
+        rest: bool,
     },
     Run {
         root: PathBuf,

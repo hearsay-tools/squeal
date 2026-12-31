@@ -15,6 +15,7 @@ pub enum Language {
     Python,
 }
 impl Language {
+    pub(crate) const ALL: [Self; 3] = [Self::Typescript, Self::Javascript, Self::Python];
     pub fn of(path: &str) -> Option<Self> {
         match std::path::Path::new(path).extension()?.to_str()? {
             "ts" | "tsx" | "mts" | "cts" => Some(Self::Typescript),

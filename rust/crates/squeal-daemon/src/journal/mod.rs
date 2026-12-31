@@ -124,7 +124,9 @@ impl Journal {
             // 032-393: the serving registration's own time. Written first, so
             // any later failure in this job rolls it back with the rest.
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
-            let installs = ledger::unlooked::installs(tx, &squeal_keys::files::worktree_id(&root))?;
+            let known = squeal_keys::files::worktree_id(&root);
+            let installs = ledger::unlooked::installs(tx, &known)?;
+            let folders = ledger::unlooked::folders(tx, &known)?;
             let id = ledger::register(tx, &root, &common, main, at)?;
             // A predecessor may have died while held. Only our own first
             // comparison may publish a hold, even at the same revision.
@@ -134,12 +136,12 @@ impl Journal {
             let owed = results::owe_legacy(tx, &id)?;
             let unlooked = ledger::unlooked::owe(tx, &id, &owner, owed)?;
             let awaiting_install = install::waiting(tx, &id)?;
-            Ok((id, owed, unlooked, installs, awaiting_install))
+            Ok((id, owed, unlooked, (installs, folders), awaiting_install))
         })
         // The worktrees row and all markers above belong to this root.
         // Forget its predecessor, not the proof of every served neighbour.
         .declared(|| writer::Effect::Worktree);
-        let (id, owed, unlooked, installs, awaiting_install) =
+        let (id, owed, unlooked, (installs, folders), awaiting_install) =
             Request::new(register).wait(writer)?;
         start.done("recording the worktree");
         if owed {
@@ -213,7 +215,7 @@ impl Journal {
             engine.alone();
         }
         engine.owe(owed);
-        engine.made_with(installs);
+        engine.made_with(installs, folders);
         engine.unanswered(unanswered)?;
         engine.owe_second_looks(looks);
         let mut journal = Self {

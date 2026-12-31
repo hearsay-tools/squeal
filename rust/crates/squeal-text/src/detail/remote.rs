@@ -49,6 +49,12 @@ pub fn remote_lost(line: &JsString) -> bool {
         .contains("; Squeal tries again by itself from ")
 }
 
+/// The state of the summary, before its reason: no lane reached the machine, and none was refused.
+pub fn unreachable(line: &str) -> bool {
+    let state = line.split(['(', ';']).next().unwrap_or_default();
+    state.trim_end().ends_with(": unreachable")
+}
+
 /// `containerLines(s)`: `Containers: <line>` while the daemon keeps one.
 pub fn container_lines(containers: Option<&JsString>) -> Vec<JsString> {
     containers
@@ -156,6 +162,14 @@ fn a_lost_machine_is_one_that_its_lane_tries_again() {
     let line = "pool a: ssh a: unreachable (x); Squeal tries again by itself from 2026-11-24T12:00:00.000Z; edit runs of node-test";
     assert!(remote_lost(&line.into()));
     assert!(!remote_lost(&"pool a: ssh a: awake".into()));
+    assert!(unreachable(line) && unreachable("ssh a: unreachable"));
+    for line in [
+        "ssh a: refused (disk of b: unreachable (x)); edit runs of vitest",
+        "stack dormant: waiting for lease: a unreachable (x)",
+        "ssh a: awake; edit runs of vitest",
+    ] {
+        assert!(!unreachable(line), "{line}");
+    }
 }
 
 #[test]

@@ -209,6 +209,13 @@ impl Driver {
             return Ok(true);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
+        if let (Command::Rest, Response::Projected(s)) = (&call.command, &mut snapshot) {
+            s.observation.rest = j.engine_mut().rest_compared();
+            if s.observation.rest.is_none() {
+                self.refuse_comparison(j);
+                return Ok(true);
+            }
+        }
         // An answer by name is no mark of the store: its caller compares the rows.
         if let Response::Evidence(Ok(proof)) = &mut snapshot
             && !named

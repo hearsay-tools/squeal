@@ -62,7 +62,11 @@ can know some readers, such as those of an env file (032-1096).
 tests, `readers` with `paths` for sources whose readers it did not tell in time,
 `results` when they moved during the look, and `comparison` when there can be an
 edit that no look has seen: one came after it, or the daemon is new or gets no
-events. `running` counts the files that run. A snapshot asks for a source again
+events. `listing` has `remote`, the line of the remote and its state, as a
+machine can take longer to wake than the wait lasts: ask again then. After a
+start of the daemon it always has to wake, since no runner has checked the list
+before that; a worktree at rest needs no machine for results that stand. `complete` is no proof: it only says that no test is missing from
+the answer. `running` counts the files that run. A snapshot asks for a source again
 while it has time. One such source makes the whole answer `complete: false`,
 though each named test can have its result. So that question must stay cheap:
 while it compared names as text, 40 sources never fitted into the 750 ms in a
@@ -377,7 +381,11 @@ and nobody can tell before the 5 s that git has (032-1267).
   each wait. One that ended as `lost` bars none (032-1278): the run here told
   what it saw, and only a machine that was not reached can give a result. For
   the next wait (`"wait"` in its row) the daemon asks that machine and runs
-  nothing here again while it stays lost. Waits that start together all look before one of them writes.
+  nothing here again while it stays lost. A machine that answers and does not
+  take the file, with another Node for example, is not lost (`lost` false, and
+  `away` says why). Such a request bars the next ones as before, or each wait
+  would start a host there, unless the machine is lost by now. Waits that start
+  together all look before one of them writes.
   The transaction returns the files that another wait was faster at, and
   this one holds for them as above. It returns those whose row moved since the
   look too: a daemon that lists again takes the key away for a moment, and a

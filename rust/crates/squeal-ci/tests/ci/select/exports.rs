@@ -1,4 +1,5 @@
 use super::*;
+use squeal_ci::{codec::read_bundle, export};
 
 #[test]
 fn discovers_nearest_remote_export_without_writing_a_ref_or_fetch_head() {
@@ -129,4 +130,49 @@ fn carry_and_base_prove_a_union_only_with_known_blobs_and_listings() {
     );
     r.export(&bundle(&"0".repeat(40), vec![]));
     assert_eq!(r.plan(&[])["reasons"], array!["shallow-history"]);
+}
+
+/// 032-1270. A name in `.git` is in no commit, so a job in CI goes by the rest, as
+/// before. The row says it on, also to those who would take the result over.
+#[test]
+fn a_look_into_git_keeps_no_file_from_being_kept_and_carried() {
+    let r = Repo::new(&[("a.test.ts", ""), ("b.test.ts", "")]);
+    let looked = file("a.test.ts", &[".git/HEAD", ".git/config"]);
+    let mut asked = file("b.test.ts", &[".git"]);
+    set(&mut asked, "gitKind", true);
+    r.export(&bundle(&r.base, vec![looked, asked]));
+    r.commit(&[("other", "1")]);
+    let plan = r.plan(&[]);
+    assert_eq!(plan["projects"][0]["keptCount"], 2, "{plan}");
+    fs::write(r.root.join("../plan.json"), squeal_json::to_string(&plan)).unwrap();
+    let argv = [
+        "--select=../plan.json",
+        "--carry=../export.gz",
+        "--out=../out.gz",
+    ];
+    let (code, _, err) = export::run_cli(&argv.map(String::from), &r.root);
+    assert_eq!(code, 0, "{err}");
+    let carried = read_bundle(&fs::read(r.root.join("../out.gz")).unwrap()).unwrap();
+    let rows = carried["testFiles"].as_array().unwrap();
+    let of = |path: &str| rows.iter().find(|f| f["path"] == path).unwrap();
+    assert_eq!(
+        of("a.test.ts")["closure"]["paths"],
+        array![".git/HEAD", ".git/config"]
+    );
+    assert_eq!(of("b.test.ts")["gitKind"], Value::Bool(true));
+    // Its commit is not here, so the state it carries has to prove the files.
+    let mut carried = carried;
+    let mut h = header(&"0".repeat(40));
+    set(&mut h, "carry", true);
+    set(&mut carried, "header", h);
+    r.write("../carry.gz", &carried);
+    r.export(&bundle(&r.base, vec![]));
+    r.commit(&[("other", "2")]);
+    let plan = r.plan(&["--export=../carry.gz"]);
+    assert_eq!(
+        plan["exports"][1]["viaCarryState"],
+        Value::Bool(true),
+        "{plan}"
+    );
+    assert_eq!(plan["projects"][0]["keptCount"], 2, "{plan}");
 }

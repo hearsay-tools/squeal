@@ -7,6 +7,7 @@ use super::{
 };
 use crate::store::{CodeFile, CodeState, CountRow, Measure, Recount, StoreTx};
 use rusqlite::{Result, Transaction};
+use squeal_json::{Value, to_string};
 use squeal_keys::js::compare_utf16;
 use std::collections::{HashMap, HashSet, hash_map};
 
@@ -27,6 +28,27 @@ impl Rows {
     fn load(&mut self, db: &StoreTx, blob: &str, lang: Language) -> Result<()> {
         if let hash_map::Entry::Vacant(slot) = self.counts.entry((blob.into(), lang)) {
             slot.insert(db.count_row(blob, lang.as_str(), COUNTER_VERSION)?);
+        }
+        Ok(())
+    }
+    /// The counts of all these files at once, and which of them have none.
+    fn load_all<'a>(
+        &mut self,
+        db: &StoreTx,
+        files: impl Iterator<Item = (&'a CodeFile, Language)>,
+    ) -> Result<()> {
+        let mut blobs = Vec::new();
+        for (file, lang) in files {
+            blobs.push(file.blob.as_str().into());
+            self.counts.insert((file.blob.clone(), lang), None);
+        }
+        for row in db.count_rows(&to_string(&Value::Array(blobs)), COUNTER_VERSION)? {
+            let lang = Language::ALL
+                .into_iter()
+                .find(|l| l.as_str() == row.language);
+            if let Some(slot) = lang.and_then(|l| self.counts.get_mut(&(row.blob.clone(), l))) {
+                *slot = Some(row);
+            }
         }
         Ok(())
     }
@@ -121,6 +143,11 @@ impl<'a> Plan<'a> {
                 }
                 rows.files.insert(f.path.clone(), f);
             }
+        }
+        if !edit {
+            let files = self.entries.iter().filter_map(|e| e.file.as_ref());
+            let counted = files.filter(|f| !f.too_big);
+            rows.load_all(&db, counted.map(|f| (f, Language::of(&f.path).unwrap())))?;
         }
         for entry in &self.entries {
             let path = p.paths.get(entry.id);

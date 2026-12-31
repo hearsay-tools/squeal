@@ -133,6 +133,7 @@ impl Pair {
                     root: self.peer.clone(),
                     registration: self.peer_id.clone(),
                     files: true,
+                    rest: false,
                 },
                 end(),
             )

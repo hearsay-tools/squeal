@@ -86,7 +86,8 @@ impl WorktreeEngine {
     /// leaves what the ledger knows of it unverified (032-1051). Whether each
     /// such file is as it was recorded, by its stat alone. An error is no yes.
     /// The listing never finds the lockfile of a linked install, so there the
-    /// packages are compared with those that the keys were made with.
+    /// packages are compared with those that the keys were made with. The pass
+    /// has compared the folders whose names the keys have, if they are known.
     pub fn unlisted_stand(&self) -> bool {
         let Some(batch) = &self.pass else {
             return false;
@@ -110,7 +111,7 @@ impl WorktreeEngine {
             linked |= hidden;
             hidden || now == last
         });
-        stand && (!linked || self.installs_stand())
+        stand && self.listed_before.is_some() && (!linked || self.installs_stand())
     }
 
     fn is_lockfile(&self, id: PathId) -> bool {
@@ -315,6 +316,7 @@ impl WorktreeEngine {
             self.publish(next)?;
             if !self.inventory.partial {
                 self.before = None;
+                self.listed_before = None;
                 self.compared.set(None);
                 self.later.published(self.now);
             } else {
@@ -565,7 +567,8 @@ impl WorktreeEngine {
             self.ledger.hash(*id) == crate::revision::Content::Unknown && !self.is_lockfile(*id)
         };
         let appeared = self.absent_input_appeared(&pass)?;
-        let force_withdrawal = pass.unseen().iter().any(unproven) || appeared;
+        let force_withdrawal =
+            pass.unseen().iter().any(unproven) || appeared || self.listed_moved();
         Ok(PendingPass {
             reached_aside: self.reaches_aside(&pass),
             first: first && !appeared,
@@ -634,6 +637,9 @@ impl WorktreeEngine {
         if batch.withdraws(&self.ledger) {
             self.regrown = false;
             self.note_withdrawal()?;
+        }
+        if batch.force_withdrawal {
+            self.listed_before = None; // No stored key is left to compare.
         }
         // A first look can leave keys behind. Keep checking published absences.
         self.bare |= batch.force_withdrawal && !batch.first;

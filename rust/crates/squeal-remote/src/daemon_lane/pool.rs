@@ -127,12 +127,18 @@ impl Pool {
     }
     pub(super) fn reach(&self) -> Reach {
         let lanes = self.own_lanes();
-        let states: Vec<_> = lanes.iter().map(|l| l.report().state).collect();
-        let lost = |s: &LaneState| matches!(s, LaneState::Unreachable | LaneState::Refused);
-        if states.contains(&LaneState::Connecting) {
+        let reports: Vec<_> = lanes.iter().map(|l| (l.target(), l.report())).collect();
+        let of = |state, word: &str| {
+            let (target, report) = reports.iter().find(|(_, r)| r.state == state)?;
+            let why = report.reason.as_deref().map(|why| format!(" ({why})"));
+            Some(format!("remote {target} {word}{}", why.unwrap_or_default()))
+        };
+        if of(LaneState::Connecting, "").is_some() {
             Reach::Trying
-        } else if states.iter().any(lost) {
-            Reach::Lost
+        } else if let Some(why) = of(LaneState::Unreachable, "unreachable") {
+            Reach::Lost(why)
+        } else if let Some(why) = of(LaneState::Refused, "refused") {
+            Reach::Refused(why)
         } else {
             Reach::Open
         }

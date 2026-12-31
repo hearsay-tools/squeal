@@ -94,7 +94,7 @@ impl Refresh {
         self.flight_withdrawals.is_some()
             || matches!(
                 self.call.command,
-                Command::Confirm { .. } | Command::Named(_)
+                Command::Confirm { .. } | Command::Named(_) | Command::Rest
             )
     }
 }
@@ -427,6 +427,10 @@ impl Driver {
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
+            // A result that was stored since comes with a listing alone.
+            Command::Rest if e.control().missed || !e.can_compare_asleep() => {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
             Command::Refresh(_)
                 if self.refresh.as_ref().is_some_and(|r| r.since.is_some())
                     && self.askers.len() < ASKERS =>
@@ -440,6 +444,7 @@ impl Driver {
             | Command::Fresh { .. }
             | Command::Confirm { .. }
             | Command::Named(_)
+            | Command::Rest
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -449,7 +454,8 @@ impl Driver {
             | Command::Evidence
             | Command::Fresh { .. }
             | Command::Confirm { .. }
-            | Command::Named(_) => {
+            | Command::Named(_)
+            | Command::Rest => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -563,8 +569,12 @@ impl Driver {
             Command::Explicit(Explicit::Keep(request)) => {
                 self.kept.keep(e, request).map(Response::Checkpoint)
             }
-            Command::Explicit(Explicit::Page { revision, offset }) => {
-                let view = e.standing_view();
+            Command::Explicit(Explicit::Page {
+                revision,
+                offset,
+                rest,
+            }) => {
+                let view = e.standing_view(*rest);
                 let c = view.control();
                 if c.revision != *revision || *offset as usize > c.files {
                     Err(io::ErrorKind::InvalidInput.into())
@@ -671,7 +681,7 @@ impl Driver {
         let view = match &call.command {
             command if command.hook() => e.hook_view(),
             // Compared before this answer (`finish_refresh`).
-            Command::Refresh(false) => e.standing_view(),
+            Command::Refresh(false) => e.standing_view(None),
             _ => e.status_view(),
         };
         if matches!(

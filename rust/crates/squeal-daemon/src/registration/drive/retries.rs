@@ -10,7 +10,8 @@
 //!
 //! A wait's request for a file that only a lost machine can answer asks the
 //! machine and not for another run here. If that fails, the request ends as
-//! `lost`, so the next wait may ask again (032-1278).
+//! `lost`, so the next wait may ask again. A machine that answers and refuses
+//! is not lost. `away` says what it was (032-1278).
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
@@ -180,10 +181,17 @@ impl Drain {
                     }
                 }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
-                if e.awaits_machine(&key.0, &key.1)
-                    && let Value::Object(o) = &mut end
-                {
-                    o.insert("lost", true);
+                let away = match awaited(e, &key) {
+                    None | Some(Reach::Open) => None,
+                    Some(Reach::Trying) => {
+                        Some((true, "the machine that runs it was not reached".into()))
+                    }
+                    Some(Reach::Lost(why)) => Some((true, why)),
+                    Some(Reach::Refused(why)) => Some((false, why)),
+                };
+                if let (Some((lost, why)), Value::Object(o)) = (away, &mut end) {
+                    o.insert("lost", lost);
+                    o.insert("away", why);
                 }
                 if let Some(k) = f.known.filter(|k| {
                     f.current
@@ -238,7 +246,8 @@ impl Drain {
                 waits = true;
             } else if claimed && !gated {
                 let idle = f.phase.is_none_or(|p| p == Phase::Unknown);
-                if idle && indices.iter().all(wait) && e.awaits_machine(&key.0, &key.1) {
+                let away = || awaited(e, &key).is_some_and(|at| !matches!(at, Reach::Refused(_)));
+                if idle && indices.iter().all(wait) && away() {
                     reach.push((key, run));
                 } else {
                     dispatch.push((key, run));
@@ -285,6 +294,12 @@ impl Drain {
         }
         Ok(())
     }
+}
+
+/// What the machine that has the last word on this file did at the last try.
+fn awaited(e: &WorktreeEngine, (file, key): &(TestFileRef, String)) -> Option<Reach> {
+    let remote = e.remote().filter(|_| e.awaits_machine(file, key))?;
+    Some(remote.reach())
 }
 
 fn active(

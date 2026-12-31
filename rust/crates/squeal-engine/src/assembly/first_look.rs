@@ -70,8 +70,29 @@ impl WorktreeEngine {
     }
 
     /// Before the first step: what the stored keys were made with.
-    pub fn made_with(&mut self, installs: Option<Installs>) {
+    pub fn made_with(&mut self, installs: Option<Installs>, folders: Option<Folders>) {
         self.before = installs;
+        self.listed_before = folders;
+    }
+
+    /// The folders whose names the keys of the pending inventory have. None if
+    /// others in the store can have more of them (032-1272).
+    pub fn inventory_folders(&self) -> io::Result<Option<Folders>> {
+        let Some(next) = &self.publishing else {
+            return Err(io::Error::other("no pending inventory"));
+        };
+        if next.partial {
+            return Ok(None);
+        }
+        let (dirs, top) = next.index.as_ref().unwrap().listed();
+        self.listing.folders(&self.ledger, dirs, top).map(Some)
+    }
+
+    /// No look before the first inventory knows these folders, and no event
+    /// tells of a name in one that git ignores. So each look compares them.
+    pub(super) fn listed_moved(&self) -> bool {
+        let before = self.listed_before.as_ref();
+        before.is_some_and(|before| !self.listing.folders_stand(before))
     }
 
     /// A linked install is as the stored keys have it (032-1051). An error is

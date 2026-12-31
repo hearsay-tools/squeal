@@ -81,6 +81,10 @@ impl WorktreeEngine {
         self.rest_later();
         self.keying.invalidate();
         self.state = State::Quiet;
+        self.rest_numbers.clear();
+        // A machine's local host may have ended long ago.
+        let node = (self.hosts.iter()).find_map(|h| executable::running(h.pid()));
+        self.program = node.or(self.program.take());
         self.keep_walks_for_others();
         // The next hosts go on from these walks (032-550).
         let mut cache = std::mem::take(&mut self.cache);

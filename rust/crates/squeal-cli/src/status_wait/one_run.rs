@@ -5,7 +5,8 @@
 //! here (001-170), or one that the daemon cannot take. Only a request that gave
 //! no result stays the last one, or each wait would run such a file again.
 //! One that ended as `lost` met no machine, and bars none either: the daemon
-//! asks the machine again, and runs nothing here for it (032-1278).
+//! asks the machine again, and runs nothing here for it. One that a machine
+//! refused bars the others as before, until that machine is lost (032-1278).
 use super::{ask::Ask, *};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use squeal_states::{
@@ -13,7 +14,7 @@ use squeal_states::{
     states::{Tally, class_of},
 };
 use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind, repos::TestFileRef};
-use std::io;
+use std::{collections::HashMap, io};
 
 /// What a wait may do for a file without a result.
 pub(super) enum Turn {
@@ -36,14 +37,22 @@ fn budget(end: Instant) -> io::Result<Duration> {
 struct Kept {
     rows: Vec<Value>,
     facts: Vec<Value>,
+    away: HashMap<(TestFileRef, String), records::Away>,
+    /// The machine of this worktree is not reached now.
+    unreachable: bool,
 }
 
 impl Kept {
-    fn read(db: &Snapshot<'_>) -> Result<Self, StoreError> {
+    fn read(db: &Snapshot<'_>, wt: &str) -> Result<Self, StoreError> {
         let read = |name| records::read(db.connection(), name).map_err(|e| db.error(e));
+        let rows = read("retries")?;
         Ok(Self {
-            rows: read("retries")?,
+            away: records::away(&rows),
+            rows,
             facts: read("retries-asked")?,
+            unreachable: db
+                .meta(&format!("remote-summary:{wt}"))?
+                .is_some_and(|line| squeal_text::detail::remote::unreachable(&line)),
         })
     }
     fn at<'a>(&'a self, file: &'a TestFileRef, key: &'a str) -> impl Iterator<Item = &'a Value> {
@@ -62,7 +71,8 @@ impl Kept {
         let facts = facts.map(|r| r[3].as_i64());
         let rows = self.at(file, key).map(|r| r["askedAt"].as_i64());
         let last = facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max();
-        last.filter(|_| !records::lost(&self.rows, file, key))
+        let away = self.away.get(&(file.clone(), key.to_owned()));
+        last.filter(|_| !away.is_some_and(|a| a.lost || self.unreachable))
     }
 }
 
@@ -81,7 +91,7 @@ pub(super) fn turns(
     };
     let now = crate::status::wall_ms() as i64;
     let turns = squeal_store::read_with(&live.database()?, StoreKind::Main, options, |db| {
-        let kept = Kept::read(db)?;
+        let kept = Kept::read(db, &store.id)?;
         let turn = |f: &&selection::File| turn(db, &store.id, f, &kept, now, &stats);
         candidates.iter().map(turn).collect()
     })?;
@@ -128,7 +138,7 @@ pub(super) fn record(
     }
     let snapshot = Snapshot::borrowed(&tx, StoreKind::Main);
     let now = crate::status::wall_ms() as i64;
-    let mut kept = Kept::read(&snapshot)?;
+    let mut kept = Kept::read(&snapshot, &store.id)?;
     let mut done = Recorded::default();
     let mut backfill = false;
     for &candidate in candidates {

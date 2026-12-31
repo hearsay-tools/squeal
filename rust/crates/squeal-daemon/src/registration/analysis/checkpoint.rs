@@ -124,7 +124,7 @@ struct Counts {
 
 impl Analysis {
     fn select(&self, e: &WorktreeEngine, query: &Checkpoint) -> io::Result<Counts> {
-        let view = e.standing_view();
+        let view = e.standing_view(query.rest);
         let names = &query.files;
         let own: HashSet<_> = if names.is_empty() {
             HashSet::new()
@@ -284,7 +284,7 @@ impl Analysis {
         // count as running (032-1264). A request needs a listing of its own.
         let view = match q.wait {
             true => e.status_view(),
-            false => e.standing_view(),
+            false => e.standing_view(q.rest),
         };
         let (c, listed) = (view.control(), view.omitted().is_some());
         let stands = c.ready && c.standing == Standing::Yes;

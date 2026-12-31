@@ -88,7 +88,7 @@ for(let i=0;i<6000&&fs.existsSync(__dirname+'/../gate');++i)await new Promise(r=
         format!("{:?}", file.failures)
     }
 }
-fn kit() -> (Scratch, PathBuf) {
+pub(super) fn kit() -> (Scratch, PathBuf) {
     let home = Scratch::new("jest-looks-kit");
     let install =
         "import {installJest} from './test/helpers/jest-env.ts'; console.log(installJest(30));";

@@ -1,7 +1,7 @@
 use super::*;
 use std::{os::unix::fs::symlink, path::Path};
 
-fn nodes() -> [PathBuf; 2] {
+pub(super) fn nodes() -> [PathBuf; 2] {
     static PAIR: std::sync::OnceLock<[PathBuf; 2]> = std::sync::OnceLock::new();
     PAIR.get_or_init(ci_nodes).clone()
 }
@@ -37,7 +37,7 @@ if(n===2&&!process.version.startsWith('v26'))throw Error('wrong Node')});"#,
     );
 }
 
-fn point(path: &Path, node: &Path) {
+pub(super) fn point(path: &Path, node: &Path) {
     let next = path.with_extension("next");
     symlink(node, &next).unwrap();
     fs::rename(next, path).unwrap();
@@ -188,6 +188,11 @@ fn missing_then_replaced_external_target_cannot_reuse_probe() {
     fs::remove_file(&target).unwrap();
     pump(&mut e, 1);
     assert!(!e.status().files[0].current);
+    // The stored results are withdrawn before the runner is asked.
+    until(|| {
+        assert!(pump(&mut e, 1).is_none());
+        e.status().problem.is_some()
+    });
     assert!(e.status().problem.unwrap().contains("Node executable"));
     point(&target, &b);
     // The error is sticky until the replacement inventory is acknowledged.

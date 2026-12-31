@@ -97,11 +97,15 @@ fn a_pathless_wait_beside_a_dormant_remote_is_quiet() {
     assert!(v["queueUnknown"].is_null(), "{v}");
 }
 
-/// Commands reach a stand-in machine, unless the file `lost` is there.
+/// Commands reach a stand-in machine, unless the file `lost` is there. The file `node`
+/// names the folder of another Node that it has.
 const SSH: &str = r#"#!/bin/sh
 set -eu
+echo >> "$HOME/asked"
 [ ! -f "$HOME/lost" ] || exit 255
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo >> "$HOME/hosts" ;; esac
+[ ! -f "$HOME/node" ] || export PATH="$(cat "$HOME/node"):$PATH"
 export HOME="$HOME/there"
 mkdir -p "$HOME"
 cd "$HOME"
@@ -113,54 +117,97 @@ esac
 exec sh -c "$cmd"
 "#;
 
-/// A Vitest project whose tests all run on the stand-in machine.
-fn stand_in(r: &Repo, when_lost: &str, planning: &str) {
-    let at = |name: &str| r.home.join(name);
-    for (name, text) in [
-        (".gitignore", "node_modules/\n.tmp/\n"),
-        ("package.json", r#"{"type":"module"}"#),
-        (
-            "vitest.config.mjs",
-            "export default {test:{cache:false,include:['*.test.mjs']}};",
-        ),
-        (
-            "squeal.config.json",
-            r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
-        ),
-    ] {
-        fs::write(r.root.join(name), text).unwrap();
+/// A repository with a machine for its tests, before the daemon starts. `a.test.mjs`
+/// reads the Git settings, so it has its result only from there.
+struct Away(Repo);
+impl std::ops::Deref for Away {
+    type Target = Repo;
+    fn deref(&self) -> &Repo {
+        &self.0
     }
-    for of in [&r.root, &r.home] {
-        fs::create_dir_all(of.join("node_modules")).unwrap();
-        let vitest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
-        let _ = std::os::unix::fs::symlink(vitest, of.join("node_modules/vitest"));
+}
+impl Away {
+    fn new(when_lost: &str, planning: &str) -> Self {
+        println!("whenLost {when_lost}");
+        let r = Self(Repo::new());
+        fs::remove_file(r.root.join("x.test.mjs")).unwrap();
+        r.body("");
+        for (name, text) in [
+            (".gitignore", "node_modules/\n"),
+            ("package.json", r#"{"type":"module"}"#),
+            (
+                "vitest.config.mjs",
+                "export default {test:{cache:false,include:['*.test.mjs']}};",
+            ),
+            (
+                "squeal.config.json",
+                r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
+            ),
+        ] {
+            fs::write(r.root.join(name), text).unwrap();
+        }
+        for of in [&r.root, &r.home] {
+            fs::create_dir_all(of.join("node_modules")).unwrap();
+            let vitest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
+            let _ = std::os::unix::fs::symlink(vitest, of.join("node_modules/vitest"));
+        }
+        let git = |args: &[&str]| {
+            let id = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+            let out = r.cmd("git").args(id).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            out.stdout
+        };
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "files"]);
+        fs::write(r.at("branch"), git(&["branch", "--show-current"])).unwrap();
+        fs::create_dir_all(r.at("bin")).unwrap();
+        fs::write(r.at("bin/ssh"), SSH).unwrap();
+        let all = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(r.at("bin/ssh"), all).unwrap();
+        let pool = squeal_json::object! {
+            "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
+            "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
+            "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
+        };
+        let root = r.root.to_str().unwrap();
+        let pools = squeal_json::object! {"repositories"=>squeal_json::object!{root=>pool}};
+        fs::create_dir_all(r.at(".config/squeal")).unwrap();
+        fs::write(
+            r.at(".config/squeal/pools.json"),
+            squeal_json::to_string(&pools),
+        )
+        .unwrap();
+        r
     }
-    let git = |args: &[&str]| {
-        let id = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
-        let out = r.cmd("git").args(id).args(args).output().unwrap();
-        assert!(out.status.success(), "{out:?}");
-        out.stdout
-    };
-    git(&["add", "-A"]);
-    git(&["commit", "-qm", "files"]);
-    fs::write(at("branch"), git(&["branch", "--show-current"])).unwrap();
-    fs::create_dir_all(at("bin")).unwrap();
-    fs::write(at("bin/ssh"), SSH).unwrap();
-    let all = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    fs::set_permissions(at("bin/ssh"), all).unwrap();
-    let pool = squeal_json::object! {
-        "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
-        "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
-        "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
-    };
-    let root = r.root.to_str().unwrap();
-    let pools = squeal_json::object! {"repositories"=>squeal_json::object!{root=>pool}};
-    fs::create_dir_all(at(".config/squeal")).unwrap();
-    fs::write(
-        at(".config/squeal/pools.json"),
-        squeal_json::to_string(&pools),
-    )
-    .unwrap();
+    fn at(&self, name: &str) -> PathBuf {
+        self.home.join(name)
+    }
+    fn body(&self, edit: &str) {
+        let text = format!(
+            "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.readFileSync('.git/config');\
+             const here=process.cwd()==='{root}';if(!here)fs.writeFileSync('{home}/host',String(process.ppid));\
+             fs.appendFileSync('{home}/runs',here?'here ':'away ')}});//{edit}\n",
+            root = self.root.display(),
+            home = self.home.display()
+        );
+        fs::write(self.root.join("a.test.mjs"), text).unwrap();
+    }
+    /// The connection ends, and an edit follows.
+    fn cut(&self, edit: &str) {
+        let host = fs::read_to_string(self.at("host")).unwrap();
+        let killed = Command::new("/bin/kill").args(["-9", &host]).status();
+        assert!(killed.unwrap().success());
+        self.body(edit);
+    }
+    fn wait(&self, code: i32) -> Value {
+        let start = Instant::now();
+        let v = self.status(&["--wait=30000", "a.test.mjs"], code);
+        println!("{:?} {}", start.elapsed(), v["selection"]);
+        v["selection"]["testFiles"][0].clone()
+    }
+    fn runs(&self) -> String {
+        fs::read_to_string(self.at("runs")).unwrap_or_default()
+    }
 }
 
 /// 032-1278: a test that reads the Git settings has its result only from the
@@ -170,55 +217,29 @@ fn stand_in(r: &Repo, when_lost: &str, planning: &str) {
 fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
     // Beside a lost machine that also lists the files, `not-run` has no file to ask for.
     for (when_lost, planning) in [("local", "remote"), ("not-run", "local")] {
-        println!("whenLost {when_lost}");
-        let r = Repo::new();
-        let at = |name: &str| r.home.join(name);
-        let body = |edit: &str| {
-            let text = format!(
-                "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.readFileSync('.git/config');\
-                 const here=process.cwd()==='{root}';if(!here)fs.writeFileSync('{home}/host',String(process.ppid));\
-                 fs.appendFileSync('{home}/runs',here?'here ':'away ')}});//{edit}\n",
-                root = r.root.display(),
-                home = r.home.display()
-            );
-            fs::write(r.root.join("a.test.mjs"), text).unwrap();
-        };
-        fs::remove_file(r.root.join("x.test.mjs")).unwrap();
-        body("");
-        stand_in(&r, when_lost, planning);
+        let r = Away::new(when_lost, planning);
         r.run(&["start"], 0);
 
-        let wait = |code| {
-            let start = Instant::now();
-            let v = r.status(&["--wait=30000", "a.test.mjs"], code);
-            println!("{:?} {}", start.elapsed(), v["selection"]);
-            v["selection"]["testFiles"][0].clone()
-        };
-        let runs = || fs::read_to_string(at("runs")).unwrap();
-        wait(0);
+        r.wait(0);
         // The first run shows what the test looks at, so a second one can follow.
-        let before = runs();
+        let before = r.runs();
         assert!(!before.contains("here "), "{before}");
 
-        // The connection ends, and an edit follows.
         let lose = |edit: &str| {
-            fs::write(at("lost"), "").unwrap();
-            let host = fs::read_to_string(at("host")).unwrap();
-            let killed = Command::new("/bin/kill").args(["-9", &host]).status();
-            assert!(killed.unwrap().success());
-            body(edit);
+            fs::write(r.at("lost"), "").unwrap();
+            r.cut(edit);
         };
         lose("edit");
         let local = when_lost == "local";
         let mut told = String::new();
         for i in 0..4 {
-            let file = wait(3);
+            let file = r.wait(3);
             if i == 0 {
-                told = runs();
+                told = r.runs();
                 assert_eq!(told.contains("here "), local, "{told}");
             }
             // No other run here, however often somebody waits.
-            assert_eq!(runs(), told, "wait {i}: {file}");
+            assert_eq!(r.runs(), told, "wait {i}: {file}");
             let reason = file["reason"].as_str().unwrap();
             // The first wait can find the run of the edit done, and ask nobody.
             let why = match i {
@@ -228,26 +249,99 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             assert_eq!(reason.contains(why), local, "{reason}");
         }
         // It is back, and the next wait has its verdict from there.
-        fs::remove_file(at("lost")).unwrap();
-        let file = wait(0);
+        fs::remove_file(r.at("lost")).unwrap();
+        let file = r.wait(0);
         assert_eq!(file["state"], "current", "{file}");
-        let after = runs();
+        let after = r.runs();
         let new = after.strip_prefix(&told).unwrap();
         assert!(new.starts_with("away ") && !new.contains("here "), "{new}");
 
         // Somebody who asks for a run gets one, also here.
         if local {
             lose("edit again");
-            wait(3);
-            let told = runs();
+            r.wait(3);
+            let told = r.runs();
             assert!(told.ends_with("here "), "{told}");
             r.run(&["retry", "a.test.mjs"], 0);
             let end = Instant::now() + Duration::from_secs(20);
-            while runs() != format!("{told}here ") {
-                assert!(Instant::now() < end, "{}", runs());
+            while r.runs() != format!("{told}here ") {
+                assert!(Instant::now() < end, "{}", r.runs());
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+    }
+}
+
+/// A machine that answers and does not take the file is not lost: no wait asks it again.
+#[test]
+#[ignore = "requires pnpm install and SQUEAL_PEER_NODE"]
+fn waits_leave_a_machine_that_refuses_alone() {
+    let peer = PathBuf::from(std::env::var_os("SQUEAL_PEER_NODE").unwrap());
+    for (when_lost, planning) in [("local", "remote"), ("not-run", "local")] {
+        let r = Away::new(when_lost, planning);
+        fs::write(
+            r.root.join("b.test.mjs"),
+            "import {it} from 'vitest';it('b',()=>{});",
+        )
+        .unwrap();
+        r.run(&["start"], 0);
+        let count = |name: &str| fs::read_to_string(r.at(name)).unwrap().len();
+        let asked = || count("asked");
+        let refuses = |file: &Value| {
+            let reason = file["reason"].as_str().unwrap();
+            assert!(reason.contains("remote fake refused (Node v"), "{reason}");
+            assert!(!reason.contains("reach"), "{reason}");
+        };
+        r.wait(0);
+
+        // It gets another Node. The first wait can find the run of the edit done.
+        let node = peer.parent().unwrap().to_str().unwrap();
+        fs::write(r.at("node"), node).unwrap();
+        r.cut("edit");
+        r.wait(3);
+        r.wait(3);
+        let line = r.status(&[], 0)["remote"].to_string();
+        assert!(line.contains(": refused (Node v"), "{line}");
+        let told = (asked(), r.runs());
+        assert_eq!(told.1.contains("here "), when_lost == "local", "{told:?}");
+        for i in 0..3 {
+            let file = r.wait(3);
+            assert_eq!((asked(), r.runs()), told, "wait {i}: {file}");
+            refuses(&file);
+        }
+
+        // Lost since then, as a request for another file finds. Now each wait asks.
+        fs::write(r.at("lost"), "").unwrap();
+        r.run(&["retry", "b.test.mjs"], 0);
+        let end = Instant::now() + Duration::from_secs(20);
+        while !(r.status(&[], 0)["remote"].to_string()).contains(": unreachable") {
+            assert!(Instant::now() < end, "{}", r.status(&[], 0)["remote"]);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for i in 0..2 {
+            let before = asked();
+            let file = r.wait(3);
+            assert!(asked() > before, "wait {i}: {file}");
+            assert_eq!(r.runs(), told.1, "wait {i}: {file}");
+        }
+
+        // It is back with its Node: one more try, and that is an answer.
+        fs::remove_file(r.at("lost")).unwrap();
+        let hosts = count("hosts");
+        refuses(&r.wait(3));
+        assert_eq!(count("hosts"), hosts + 1);
+        let before = asked();
+        for i in 0..2 {
+            let file = r.wait(3);
+            assert_eq!(asked(), before, "wait {i}: {file}");
+            refuses(&file);
+        }
+        assert_eq!(r.runs(), told.1);
+
+        // With ours, it takes the file once somebody asks.
+        fs::remove_file(r.at("node")).unwrap();
+        r.run(&["retry", "a.test.mjs"], 0);
+        assert_eq!(r.wait(0)["state"], "current");
     }
 }
 
@@ -256,29 +350,24 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_wait_says_what_a_run_saw_that_no_key_can_hold() {
-    let r = Repo::new();
-    fs::remove_file(r.root.join("x.test.mjs")).unwrap();
-    let runs = r.home.join("runs");
+    let r = Away::new("not-run", "remote");
+    fs::write(r.root.join(".gitignore"), "node_modules/\n.tmp/\n").unwrap();
     let text = format!(
         "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.appendFileSync('{}','x');\
          const d='.tmp/s-'+Math.random();if(fs.existsSync(d))throw Error('found');\
          fs.mkdirSync(d,{{recursive:true}});fs.rmdirSync(d)}});\n",
-        runs.display()
+        r.at("runs").display()
     );
     fs::write(r.root.join("a.test.mjs"), text).unwrap();
-    stand_in(&r, "not-run", "remote");
     r.run(&["start"], 0);
-    let count = || fs::read(&runs).map_or(0, |b| b.len());
     let wait = || {
-        let v = r.status(&["--wait=30000", "a.test.mjs"], 3);
-        println!("{}", v["selection"]);
-        let file = &v["selection"]["testFiles"][0];
+        let file = r.wait(3);
         assert_eq!(file["lastRun"]["result"], "passed", "{file}");
         assert_eq!(file["lastRun"]["saved"].as_bool(), Some(false), "{file}");
         file["reason"].as_str().unwrap().to_owned()
     };
     let first = wait();
-    assert_eq!(count(), 2);
+    assert_eq!(r.runs(), "xx");
     assert!(
         first.ends_with(", passed, which is not a saved result"),
         "{first}"
@@ -286,14 +375,14 @@ fn a_wait_says_what_a_run_saw_that_no_key_can_hold() {
     for _ in 0..2 {
         assert_eq!(wait(), first);
     }
-    assert_eq!(count(), 2);
+    assert_eq!(r.runs(), "xx");
     // Somebody who asks for a run gets one.
     r.run(&["retry", "a.test.mjs"], 0);
     let end = Instant::now() + Duration::from_secs(20);
-    while count() < 3 {
+    while r.runs().len() < 3 {
         assert!(Instant::now() < end, "no run");
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(wait(), first);
-    assert_eq!(count(), 3);
+    assert_eq!(r.runs(), "xxx");
 }

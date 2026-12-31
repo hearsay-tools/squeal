@@ -5,6 +5,8 @@ use super::no_watcher::{DOUBT, doubted, project, say, write};
 use super::*;
 use std::{fs, path::Path, process::Child, process::Stdio, thread};
 
+mod folders;
+
 /// Holds a call that has the word in `<git>.armed`, until that file is gone.
 const GIT: &str = r#"#!/bin/sh
 if read -r word 2>/dev/null <"$0.armed"; then

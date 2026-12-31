@@ -13,20 +13,14 @@ use squeal_store::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// What a run told that is not saved.
-#[derive(Clone, Copy)]
-pub(super) struct Seen {
-    pub outcome: Outcome,
-    pub revision: i64,
-    /// It ran here, for want of the machine that has the last word.
-    pub lost: bool,
-}
-
 pub(super) struct File {
     pub row: KeyRow,
     pub state: Validity,
     pub verdict: Option<&'static str>,
-    pub seen: Option<Seen>,
+    /// What its last run saw, and at which revision, if that is not saved.
+    pub seen: Option<(Outcome, i64)>,
+    /// Why the last request at its key had no result of its machine.
+    pub away: Option<records::Away>,
     /// Why its own runs gave no result. The status lists only the first files.
     pub why: Option<String>,
     pub named: bool,
@@ -205,30 +199,6 @@ impl Store {
         self.now(|db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
     }
-    fn seen(
-        &self,
-        db: &Snapshot<'_>,
-        row: &KeyRow,
-        outcome: Outcome,
-        asked: &mut Option<Vec<Value>>,
-    ) -> Result<Option<Seen>, StoreError> {
-        let file = &row.test_file;
-        let Some(revision) = unsaved_run(db, &self.id, file)? else {
-            return Ok(None);
-        };
-        let rows = match asked.take() {
-            Some(rows) => rows,
-            None => records::read(db.connection(), "retries").map_err(|e| db.error(e))?,
-        };
-        let key = row.key.as_ref();
-        let lost = key.is_some_and(|key| records::lost(&rows, file, key));
-        *asked = Some(rows);
-        Ok(Some(Seen {
-            outcome,
-            revision,
-            lost,
-        }))
-    }
     fn now<T>(
         &self,
         f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
@@ -310,7 +280,7 @@ impl Store {
             .collect();
         let reads = walks::readers(db, &self.id, &rows, &sources)?;
         let mut files = vec![];
-        let mut asked = None;
+        let mut away_at = None;
         let mut paths = vec![];
         let mut hits = vec![];
         let mut unmatched = vec![];
@@ -402,7 +372,19 @@ impl Store {
                             .find(|o| c.outcome[o.index()] > 0)
                     });
                 let last = match seen_outcome {
-                    Some(outcome) => self.seen(db, row, outcome, &mut asked)?,
+                    Some(o) => unsaved_run(db, &self.id, &row.test_file)?.map(|at| (o, at)),
+                    None => None,
+                };
+                let open = matches!(state, Validity::Stale | Validity::Unknown);
+                let away = match row.key.as_ref().filter(|_| open) {
+                    Some(key) => {
+                        if away_at.is_none() {
+                            let rows = records::read(db.connection(), "retries");
+                            away_at = Some(records::away(&rows.map_err(|e| db.error(e))?));
+                        }
+                        let at = (row.test_file.clone(), key.clone());
+                        away_at.as_ref().and_then(|all| all.get(&at).cloned())
+                    }
                     None => None,
                 };
                 files.push(File {
@@ -410,6 +392,7 @@ impl Store {
                     state,
                     verdict,
                     seen: last,
+                    away,
                     why: whys.get(&row.id()).map(|why| why.to_string()),
                     named: self.names.iter().any(|(n, d)| !*d && n == p),
                     source,

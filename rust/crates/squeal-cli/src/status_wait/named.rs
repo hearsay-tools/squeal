@@ -25,8 +25,16 @@ fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
         return Some((what("comparison"), look::UNSYNCED.into()));
     };
     if !ready {
-        let text = "the daemon has not confirmed its list of test files yet; it looks again after each edit and each run";
-        return Some((what("listing"), format!("{text}{runs}")));
+        let mut value = what("listing");
+        let mut text = "the daemon has not confirmed its list of test files yet; it looks again after each edit and each run".to_owned();
+        // A machine that sleeps can take longer to wake than a wait lasts.
+        if let Some(remote) = a.status["remote"].as_str() {
+            text = format!(
+                "the daemon has not confirmed its list of test files yet; its remote: {remote}"
+            );
+            insert(&mut value, "remote", remote);
+        }
+        return Some((value, format!("{text}{runs}")));
     }
     let Some(first) = sel.unanswered.first() else {
         let text = "the daemon has not confirmed the results during this look";
