@@ -203,3 +203,43 @@ fn an_edit_during_the_second_run_leaves_nothing_to_tell() {
     });
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn dbg_what_happens() {
+    let fixed = "fs.mkdirSync('fix/.tmp',{recursive:true});";
+    let asks = |n: &str| format!("fs.existsSync('fix/.tmp/s-'+{n}+'/v');");
+    let hr = "process.hrtime.bigint()";
+    for (what, body) in [
+        ("makes", None),
+        ("asks", Some(asks("Math.random()"))),
+        ("asks hr", Some(format!("{fixed}{}", asks(hr)))),
+        ("child", Some("execFileSync('node',['-e','const d=`fix/.tmp/s-`+Math.random();const f=require(`fs`);f.mkdirSync(d,{recursive:true});f.existsSync(d+`/none`);f.rmdirSync(d)']);".into())),
+        ("lists", Some(format!("{fixed}const d=fs.mkdtempSync('fix/.tmp/x');fs.readdirSync('fix/.tmp');fs.rmdirSync(d);"))),
+    ] {
+        println!("##### {what}");
+        let t = Scratch::new("dbg");
+        let body = body.unwrap_or_else(|| makes(&t, NEW));
+        repo(&t, IGNORE, &body);
+        let mut e = there(&t);
+        for step in 0..4 {
+            println!("### step {step}");
+            for n in 0..2 {
+                let start = std::time::Instant::now();
+                while start.elapsed() < Duration::from_millis(2500) {
+                    for f in pump(&mut e, 0).into_iter().flat_map(|b| b.files) {
+                        println!("RESULT {n} {} {:?}", f.file.path, f.decision);
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+            let name = ["lib/load.mjs", "lib/load.mjs", FILES[0], ""][step];
+            if !name.is_empty() {
+                let text = fs::read_to_string(t.0.join("repo").join(name)).unwrap();
+                t.write(name, &format!("{text}//{step}\n"));
+                e.reconcile();
+            }
+        }
+        e.shutdown().unwrap();
+    }
+}

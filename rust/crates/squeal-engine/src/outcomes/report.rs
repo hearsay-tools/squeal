@@ -422,6 +422,13 @@ impl<'a> Report<'a> {
                 .all(|(dir, _)| dir.is_some_and(|id| dirs.contains(&id)))
     }
 
+    pub fn seen(&self, file: &TestFileRef) -> String {
+        self.files
+            .get(file)
+            .and_then(|r| r.observed)
+            .map_or("none".into(), |v| v.to_string())
+    }
+
     /// The names that this file asked for and that never came while the run
     /// lasted, as the watch says (032-1013). So any reader saw what the key says.
     pub fn never(

@@ -420,6 +420,45 @@ impl Outcomes {
                             reply.names(&s, now, ledger, &new) && kept(&new, &own, &s, now)
                         })
                 });
+                {
+                    let n = |p: &PathId| {
+                        let name = String::from_utf8_lossy(ledger.paths().require(*p).unwrap())
+                            .into_owned();
+                        format!(
+                            "{name}:{:?}@{:?}",
+                            matches!(ledger.hash(*p), Content::Present(_)),
+                            ledger.moved_at(*p)
+                        )
+                    };
+                    println!(
+                        "DBG {} epoch {} remote {:?} now {:?} same {:?} grown {grown}",
+                        s.file.path,
+                        flight.epoch,
+                        s.remote,
+                        now.is_some(),
+                        now.as_ref().map(|k| k.key == s.key)
+                    );
+                    println!(
+                        "DBG   held {:?}",
+                        s.inputs.iter().map(n).collect::<Vec<_>>()
+                    );
+                    if let Some(k) = &now {
+                        println!(
+                            "DBG   new {:?}",
+                            k.inputs
+                                .iter()
+                                .filter(|p| !s.inputs.contains(p))
+                                .map(n)
+                                .collect::<Vec<_>>()
+                        );
+                        println!(
+                            "DBG   scratch {:?} own {:?}",
+                            s.scratch,
+                            own.iter().map(n).collect::<Vec<_>>()
+                        );
+                    }
+                    println!("DBG   row {}", reply.seen(&s.file));
+                }
                 if let Some(now) = &now
                     && now.key != s.key
                     && grown
