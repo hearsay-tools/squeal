@@ -20,6 +20,7 @@ pub use crate::listing::Folders;
 pub use earlier::Unanswered;
 pub use first_look::Installs;
 pub use gap::{FailedRunner, NoRunner, Withheld};
+pub use gather::Haste;
 mod groups;
 mod host;
 mod in_place;

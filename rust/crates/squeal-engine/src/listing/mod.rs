@@ -7,7 +7,7 @@ mod inspect;
 mod leads;
 mod missing;
 mod recorded;
-pub(crate) use leads::{Inside, Leads, Loaded, Place};
+pub(crate) use leads::{Inside, Leads, Loaded, Place, within};
 pub use recorded::Folders;
 mod scratch;
 mod split;

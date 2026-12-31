@@ -1,14 +1,16 @@
 //! One attempt's transient paths, never kept in a running selection.
 use super::{
     Directory, Imports, Observation, Producer,
+    ids::IdMap,
     instead::Instead,
     invalid,
     linked::{Input, Linked},
-    modules::Modules,
+    modules::{First, Graph, Known, Modules},
     names::{Marks, Name, Names, nameable, normal},
     observed::{Folders, Observed},
     path,
     policy::{Policy, Selection},
+    reads::Memo,
 };
 use crate::{
     install::Boundary,
@@ -51,7 +53,9 @@ pub(super) struct File<'a> {
     pub declared: Vec<Name>,
     /// What its runs loaded as a module, by a name that no walk could know.
     loaded: Vec<Name>,
-    pub imports: Option<Vec<Arc<Imports>>>,
+    pub imports: Option<Graph>,
+    /// The modules in `imports` that no file of the project had before it.
+    pub first: First<'a>,
     pub runtime: BTreeMap<String, bool>,
     pub conflicts: Vec<(String, &'static str)>,
     /// Observed reads that no closure can hold, which its key names instead
@@ -116,7 +120,7 @@ impl<'a> Plan<'a> {
         observed: &mut Observed,
         table: &mut Names,
         selection: &mut Selection,
-        modules: &mut Modules,
+        (modules, memo): (&mut Modules, &Memo),
     ) -> io::Result<Self> {
         let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;
@@ -128,7 +132,7 @@ impl<'a> Plan<'a> {
                 .remove(name)
                 .ok_or_else(|| invalid(format!("missing or reused producer for {name}")))?;
             producer.identity.check(&source.runner.runner_name)?;
-            let imports = rows.graph(ledger, &source.imports)?;
+            let imports = rows.graph(ledger, &source.imports, None, &mut Known::default())?;
             for name in source.roots.iter().flatten().filter(|name| nameable(name)) {
                 ledger.intern(name.as_bytes())?;
             }
@@ -177,7 +181,7 @@ impl<'a> Plan<'a> {
                     runner,
                     outside,
                     locks,
-                    imports,
+                    imports: imports.0.map(|rows| rows.to_vec()),
                     shared: vec![],
                     files: vec![],
                 },
@@ -199,9 +203,10 @@ impl<'a> Plan<'a> {
         }
         let selected = policy.names(|name| table.add(name))?;
         let mut answered = table.marks();
-        let mut seen = HashMap::<String, Marks>::new();
+        let mut seen = HashMap::<String, (Marks, Known)>::new();
         for (name, project) in &mut projects {
-            let seen = seen.entry(name.clone()).or_insert_with(|| table.marks());
+            let new = || (table.marks(), Known::default());
+            let (seen, _) = seen.entry(name.clone()).or_insert_with(new);
             for name in &project.runner.files {
                 let name = table.add(name)?;
                 if table.listing(name) {
@@ -222,35 +227,66 @@ impl<'a> Plan<'a> {
         let mut instead = Instead::new(leads.get_or_init(see));
         let mut linked = Linked::new(leads.get_or_init(see));
         observed.marked |= leads.get_or_init(see).any();
+        let (stands_in, leads_on) = (instead.any(listing), linked.any());
+        let mut mine = table.mine();
+        // By the address of the runner's text, which its walks share.
+        let mut reported = IdMap::<*const u8, Name>::default();
         for closure in read.closures {
-            let imports = rows.graph(ledger, &closure.imports)?;
             let file = &closure.test_file;
+            let known = seen.get_mut(&file.project).map(|seen| &mut seen.1);
+            let (imports, first) = rows.graph(
+                ledger,
+                &closure.imports,
+                memo.graph(file),
+                known.unwrap_or(&mut Known::default()),
+            )?;
             let project = projects
                 .get_mut(&file.project)
                 .ok_or_else(|| invalid(format!("no environment for {}", file.project)))?;
             let test = ledger.intern(file.path.as_bytes())?;
             let path = table.add(&file.path)?;
             let applicable = policy.applicable(path, table, selection);
-            let mut names = vec![path];
+            // Each name once, in the order in which they come.
+            mine.next();
+            mine.insert(path);
+            let mut names = Vec::with_capacity(1 + closure.paths.len());
+            names.push(path);
             let mut behind = None;
-            for name in &closure.paths {
-                let Ok(name) = table.reported(name) else {
-                    let why = || format!("it imports {name:?}, which is no file of the worktree");
-                    behind.get_or_insert_with(why);
-                    continue;
+            for text in &closure.paths {
+                let name = match reported.get(&text.as_ptr()) {
+                    Some(&name) => name,
+                    None => {
+                        let Ok(name) = table.reported(text) else {
+                            let why =
+                                || format!("it imports {text:?}, which is no file of the worktree");
+                            behind.get_or_insert_with(why);
+                            continue;
+                        };
+                        reported.insert(text.as_ptr(), name);
+                        name
+                    }
                 };
-                names.push(name);
-                if let Input::Outside(why) = linked.of(table, name)? {
+                if mine.insert(name) {
+                    names.push(name);
+                }
+                if leads_on && let Input::Outside(why) = linked.of(table, name)? {
                     behind.get_or_insert_with(|| why.clone());
                 }
             }
-            for i in 0..names.len() {
-                names.extend(instead.of(ledger, listing, table, names[i])?);
+            if stands_in {
+                for i in 0..names.len() {
+                    for &name in instead.of(ledger, listing, table, names[i])? {
+                        if mine.insert(name) {
+                            names.push(name);
+                        }
+                    }
+                }
             }
-            names.sort_unstable();
-            names.dedup();
-            let walk = observed.marked.then(|| names.clone());
-            let holds = |names: &[Name], name| names.binary_search_by(|n| n.cmp(&name)).is_ok();
+            let walk = observed.marked.then(|| {
+                let mut walk = names.clone();
+                walk.sort_unstable();
+                walk
+            });
             let mut runtime = policy.runtime(file);
             let reader = (file.project.clone(), test);
             let held = observed.files.get_mut(&reader);
@@ -271,7 +307,7 @@ impl<'a> Plan<'a> {
                     "package manifest"
                 } else if applicable.iter().any(|&i| policy.rules[i].matches(p)) {
                     "declared input"
-                } else if table.find(p).is_some_and(|p| holds(&names, p)) {
+                } else if table.find(p).is_some_and(|p| mine.contains(p)) {
                     "runner import, snapshot or unresolved candidate"
                 } else if project.runner.files.contains(p)
                     || project.source.optional_files.contains(p)
@@ -303,7 +339,7 @@ impl<'a> Plan<'a> {
             let mut top = false;
             let (mut loaded, mut aliases) = (vec![], vec![]);
             for &(name, module) in globs.get(&file.project).into_iter().flatten() {
-                if !holds(&names, name) {
+                if !mine.contains(name) {
                     continue;
                 }
                 let id = (file.project.clone(), module);
@@ -311,8 +347,8 @@ impl<'a> Plan<'a> {
                     if expanded.insert(id) {
                         glob.expand(ledger, &mut folders)?;
                     }
-                    for marker in glob.markers(ledger)? {
-                        extra.push(table.add(&marker)?);
+                    for dir in glob.directories() {
+                        extra.push(table.folder(ledger, dir)?);
                     }
                 }
             }
@@ -322,23 +358,35 @@ impl<'a> Plan<'a> {
             if (policy.observe || project.source.observed_loads)
                 && let Some(reads) = held
             {
+                // Both in the order of the ids.
+                let mut modules = reads.modules.iter().peekable();
                 for &id in &reads.paths {
+                    while modules.next_if(|&&module| module < id).is_some() {}
+                    let module = modules.peek() == Some(&&id);
                     let (name, held) = table.of(ledger, id)?;
                     if !held {
                         refused.push(table.text(name).to_owned());
                     } else if runtime.is_empty() || !runtime.contains_key(table.text(name)) {
-                        let there = match linked.of(table, name)? {
+                        let linked = match leads_on {
+                            true => linked.of(table, name)?,
+                            false => &Input::Plain,
+                        };
+                        let there = match linked {
                             Input::Linked(inputs) => {
                                 aliases.push(name);
-                                inputs.to_vec()
+                                &inputs[..]
                             }
-                            _ => vec![name],
+                            _ => std::slice::from_ref(&name),
                         };
-                        for name in there {
-                            extra.push(name);
-                            if project.source.observed_loads || reads.modules.contains(&id) {
+                        for &name in there {
+                            if !mine.contains(name) {
+                                extra.push(name);
+                            }
+                            if project.source.observed_loads || module {
                                 loaded.push(name);
-                                extra.extend(instead.of(ledger, listing, table, name)?);
+                                if stands_in {
+                                    extra.extend(instead.of(ledger, listing, table, name)?);
+                                }
                             }
                         }
                     }
@@ -354,10 +402,8 @@ impl<'a> Plan<'a> {
                     (observed.expansions.entry(reader.clone()).or_default()).extend(added);
                 }
                 expanded?;
-                for marker in reads.directories.markers(ledger)? {
-                    if marker != "./" {
-                        extra.push(table.add(&marker)?);
-                    }
+                for dir in reads.directories.iter().filter(Option::is_some) {
+                    extra.push(table.folder(ledger, dir)?);
                 }
                 top = reads.directories.has_top();
                 // Only while they are on disk: neither kept nor shared, or
@@ -369,8 +415,11 @@ impl<'a> Plan<'a> {
                     }
                 }
             }
-            let modules = names.iter().chain(&loaded);
-            let mut led: Vec<_> = modules.flat_map(|&m| instead.links(m)).copied().collect();
+            let mut led = vec![];
+            if instead.linked() {
+                let modules = names.iter().chain(&loaded);
+                led.extend(modules.flat_map(|&m| instead.links(m)));
+            }
             led.sort_unstable();
             led.dedup();
             if !led.is_empty() || observed.files.contains_key(&reader) {
@@ -382,25 +431,23 @@ impl<'a> Plan<'a> {
                     observed.expansions.entry(reader).or_default().extend(added);
                 }
             }
-            names.extend(extra);
+            names.extend(extra.into_iter().filter(|&name| mine.insert(name)));
             // A glob, or a walk, that lists it too holds more names.
-            if top && !table.find("./").is_some_and(|p| names.contains(&p)) {
+            if top && !table.find("./").is_some_and(|p| mine.contains(p)) {
                 names.push(table.top()?);
             }
             let declared = applicable
                 .iter()
                 .flat_map(|&i| selected[i].iter().copied())
                 .collect::<Vec<_>>();
-            names.extend(&declared);
-            names.sort_unstable();
-            names.dedup();
+            names.extend(declared.iter().filter(|&&name| mine.insert(name)));
             names.retain(|&name| !table.package(name) || listing.ignores(table.text(name)));
             let refused = refused
                 .into_iter()
                 .map(|p| (validate(p.as_bytes()).is_ok(), p))
                 .map(|(watched, p)| (p, watched))
                 .collect::<Vec<_>>();
-            let seen = seen.get_mut(&file.project).unwrap();
+            let seen = &mut seen.get_mut(&file.project).unwrap().0;
             for name in runtime.keys() {
                 share(seen, &mut project.shared, table.add(name)?);
             }
@@ -408,8 +455,8 @@ impl<'a> Plan<'a> {
             for (name, _) in refused.iter().filter(|r| r.1) {
                 table.add(name)?;
             }
-            for i in imports.iter().flatten() {
-                share(seen, &mut project.shared, table.of(ledger, i.path)?.0);
+            for &(_, path) in &first {
+                share(seen, &mut project.shared, table.of(ledger, path)?.0);
             }
             project.files.push(File {
                 closure,
@@ -419,6 +466,7 @@ impl<'a> Plan<'a> {
                 aliases,
                 walk,
                 imports,
+                first,
                 runtime,
                 conflicts,
                 refused,
@@ -429,8 +477,9 @@ impl<'a> Plan<'a> {
             });
         }
         table.rank();
+        let mut bits = vec![];
         for file in projects.values_mut().flat_map(|p| &mut p.files) {
-            table.sort(&mut file.paths);
+            table.sort(&mut file.paths, &mut bits);
         }
         Ok(Self {
             projects,

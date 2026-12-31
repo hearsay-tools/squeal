@@ -179,7 +179,7 @@ impl Work<'_> {
                 Ok(fresh.then_some(()))
             })
             .declared(admission)
-            .signal_commit(&self.ctx.writer.stored().imports);
+            .signal_commit(self.ctx.writer.stored().imports.clone());
             // Interrupted means a proven rollback of our superseded plan
             // (or a stopped reader). Never replay an ambiguous write.
             match self.write(job) {
@@ -277,7 +277,7 @@ impl Work<'_> {
                 notes::set(tx, &refusal, "")
             })
             .declared(placement)
-            .signal_commit(signal),
+            .signal_commit(signal.clone()),
         )?;
         self.served(id);
         Ok(())

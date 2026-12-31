@@ -226,8 +226,13 @@ describe.each(JEST_MAJORS)("observe-runtime.cjs on Jest %i", (major) => {
   });
 
   it("tells the folders that a file's own `mkdir` made, and reads its options no more than Node", () => {
-    // Row 032-1308. Node reads `recursive` twice.
-    expect(readFileSync(join(root, "reads.txt"), "utf8")).toBe("2 made");
+    // Row 032-1308. Node reads `recursive` twice, and a `squeal ci record` around this file, as
+    // in CI, once more: so ask a process that has only what surrounds this file.
+    const alone = `let reads = 0;
+      require("fs").mkdirSync("alone/sub", { get recursive() { reads++; return true; } });
+      process.stdout.write(String(reads));`;
+    const reads = execFileSync(process.execPath, ["-e", alone], { cwd: root, encoding: "utf8" });
+    expect(readFileSync(join(root, "reads.txt"), "utf8")).toBe(`${reads} made`);
     const made = [...observed.recorded].flatMap(([file, { made }]) =>
       [...(made ?? [])].map((p) => [rel(root, file), rel(root, p)]),
     );

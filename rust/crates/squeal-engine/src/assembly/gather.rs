@@ -16,6 +16,18 @@ const AWAITED_MS: u64 = 3_000;
 /// What all of them may keep, in memory and in their log folders.
 const BYTES: usize = 32 << 20;
 
+/// How long what follows from a saved run may wait for other runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Haste {
+    /// One of many, and nobody waits for it.
+    #[default]
+    None,
+    /// It failed, or an edit reached it with very many others.
+    Soon,
+    /// An edit's own, or the last one that a wait asked for.
+    Now,
+}
+
 pub(super) struct Gather {
     least: Duration,
     bytes: usize,
@@ -101,11 +113,18 @@ impl WorktreeEngine {
     pub fn gather_for(&mut self, least: Duration, bytes: usize) {
         (self.gather.least, self.gather.bytes) = (least, bytes);
     }
-    /// The run that is being saved is none of those that wait for each other:
-    /// an edit's, a failed one, one that somebody waits for.
-    pub fn pending_hurries(&self) -> bool {
-        let first = self.flights.first();
-        first.is_some_and(|f| !self.can_wait(|other| other.tier.id == f.tier.id))
+    /// Of the run that is being saved.
+    pub fn pending_haste(&self) -> Haste {
+        let Some(id) = self.flights.first().map(|f| f.tier.id) else {
+            return Haste::None;
+        };
+        if self.can_wait(|f| f.tier.id == id) {
+            Haste::None
+        } else if self.scheduler.is_own_edit(id) || self.ends_a_wait(|f| f.tier.id == id) {
+            Haste::Now
+        } else {
+            Haste::Soon
+        }
     }
     /// Files run, or more are due for the slots.
     pub fn goes_on(&self) -> bool {
@@ -177,9 +196,24 @@ impl WorktreeEngine {
 
     /// The same, asked of these runs only. The others count as ended.
     fn can_wait(&self, asked: impl Fn(&Flight) -> bool) -> bool {
+        self.ended().filter(|f| asked(f)).all(|f| {
+            let id = f.tier.id;
+            f.waits
+                && !f.routed
+                && !f.bar_all
+                && f.barred.is_empty()
+                && f.by_run.is_empty()
+                && self.scheduler.in_slot(id)
+                && !self.scheduler.is_edit(id)
+        }) && !self.ends_a_wait(asked)
+    }
+
+    /// One of these runs has the last file that somebody waits for. The others
+    /// count as ended.
+    fn ends_a_wait(&self, asked: impl Fn(&Flight) -> bool) -> bool {
         let ids: Vec<_> = self.ended().map(|f| f.tier.id).collect();
         if ids.is_empty() {
-            return true;
+            return false;
         }
         let batches = self.scheduler.batches_that_go_on(&ids);
         let goes_on = |file: &TestFileRef| {
@@ -191,17 +225,9 @@ impl WorktreeEngine {
             .filter(|(files, end)| *end > self.now && !files.iter().any(goes_on))
             .flat_map(|(files, _)| files)
             .collect();
-        self.ended().filter(|f| asked(f)).all(|f| {
-            let id = f.tier.id;
-            f.waits
-                && !f.routed
-                && !f.bar_all
-                && f.barred.is_empty()
-                && f.by_run.is_empty()
-                && self.scheduler.in_slot(id)
-                && !self.scheduler.is_edit(id)
-                && self.scheduler.batches_of(id).all(|b| batches.contains(&b))
-                && !f.files.iter().any(|file| answered.contains(&file))
+        self.ended().filter(|f| asked(f)).any(|f| {
+            let mut of = self.scheduler.batches_of(f.tier.id);
+            of.any(|b| !batches.contains(&b)) || f.files.iter().any(|f| answered.contains(&f))
         })
     }
 }

@@ -126,7 +126,7 @@ impl Root {
     }
 }
 
-fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
+pub(super) fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
     if part == ".git" {
         return Ok(Entry::Outside);
     }
@@ -379,7 +379,7 @@ impl Walk {
             // its parent pinned; the other edges can be checked by name.
             let from = prefix.parent().unwrap();
             if self.dirs.len() == MAX_PARENTS {
-                self.spill_except(Some(from));
+                self.make_room(root, from);
             }
             let dir = if from.as_os_str().is_empty() {
                 &root.fd
@@ -402,15 +402,23 @@ impl Walk {
         Ok(None)
     }
 
-    fn spill_except(&mut self, keep: Option<&Path>) {
-        for (path, (_, stat)) in self.dirs.extract_if(|p, _| Some(p.as_path()) != keep) {
+    /// The way to `from` stays open too: the next names are often below it,
+    /// and `verify` compares each folder on it (032-1306). Without that, or on
+    /// a way that takes all the room, only `from` stays.
+    fn make_room(&mut self, root: &Root, from: &Path) {
+        let way = !root.moving && from.iter().count() < MAX_PARENTS;
+        self.spill_except(|p| p == from || way && from.starts_with(p));
+    }
+
+    fn spill_except(&mut self, keep: impl Fn(&Path) -> bool) {
+        for (path, (_, stat)) in self.dirs.extract_if(|p, _| !keep(p)) {
             self.closed.insert(path, stat);
         }
     }
 
     pub fn spill(&mut self) {
         self.gone.clear();
-        self.spill_except(None);
+        self.spill_except(|_| false);
     }
 
     /// Only a parent already opened in this pass on the worktree device.
@@ -465,5 +473,78 @@ mod tests {
         let entry = walk.inspect(&root, &snap(7));
         assert!(!matches!(entry, Ok(Entry::Missing)));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Sixty folders, four steps down, and the names in the order of git.
+    fn wide(name: &str) -> (PathBuf, Vec<PathBuf>) {
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let dir = tmp.join(format!("squeal-{name}-walk-{}", std::process::id()));
+        let file = |i: usize| PathBuf::from(format!("a/b/c{}/d{i:02}/file", i / 20));
+        let files: Vec<_> = (0..60).map(file).collect();
+        for file in &files {
+            std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), "").unwrap();
+        }
+        // A folder that changes right after it was made could keep its times.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        (dir, files)
+    }
+
+    /// 032-1306: with fifteen of them open, all but one were closed, and the
+    /// way to the next name was opened again.
+    #[test]
+    fn a_walk_in_order_opens_each_folder_once() {
+        let (dir, files) = wide("once");
+        let root = Root::open(&dir).unwrap();
+        let mut walk = Walk::default();
+        let before = OPENS.get();
+        for file in &files {
+            assert!(matches!(walk.inspect(&root, file), Ok(Entry::File(..))));
+            assert!(walk.dirs.len() <= MAX_PARENTS);
+        }
+        // Sixty, and a, a/b and the three above them.
+        assert_eq!(OPENS.get() - before, 65);
+        walk.verify(Threads::new(1), &root).unwrap();
+        // A way that is as long as there is room for.
+        let deep: PathBuf = (0..40).map(|i| i.to_string()).collect();
+        std::fs::create_dir_all(dir.join(&deep)).unwrap();
+        let mut walk = Walk::default();
+        for at in [&deep, &deep.join("x"), &files[0], &deep] {
+            walk.inspect(&root, at).unwrap();
+            assert!(walk.dirs.len() <= MAX_PARENTS);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The names after the change are asked in the folder that stayed open.
+    #[test]
+    fn a_way_that_is_swapped_during_the_walk_is_noticed_at_its_end() {
+        for at in ["a", "a/b", "a/b/c1", "a/b/c1/d30"] {
+            for what in ["moved away", "another one", "a repository"] {
+                let (dir, files) = wide("swap");
+                let (from, aside) = (dir.join(at), dir.join("aside"));
+                let root = Root::open(&dir).unwrap();
+                let mut walk = Walk::default();
+                let seen = files.iter().enumerate().try_for_each(|(i, file)| {
+                    if i == 31 && what == "a repository" {
+                        std::fs::create_dir(from.join(".git")).unwrap();
+                    } else if i == 31 {
+                        std::fs::rename(&from, &aside).unwrap();
+                    }
+                    if i == 31 && what == "another one" {
+                        std::fs::create_dir(&from).unwrap();
+                        for entry in std::fs::read_dir(&aside).unwrap() {
+                            let name = entry.unwrap().file_name();
+                            std::fs::rename(aside.join(&name), from.join(&name)).unwrap();
+                        }
+                    }
+                    walk.inspect(&root, file).map(drop)
+                });
+                let end = seen.and_then(|()| walk.verify(Threads::new(1), &root));
+                let kind = end.map_err(|e| e.kind());
+                assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "{at}: {what}");
+                std::fs::remove_dir_all(&dir).unwrap();
+            }
+        }
     }
 }

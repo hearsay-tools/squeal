@@ -44,7 +44,7 @@ use std::{
     io,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::AtomicU64},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -62,7 +62,7 @@ struct Pool {
     scratch: Scratch,
     writer: Writer,
     code: Writer,
-    coverage_generation: Arc<AtomicU64>,
+    saved_records: Arc<coverage::Saved>,
     lint: Writer,
     capacity: Capacity,
     temp_parent: PathBuf,
@@ -108,7 +108,7 @@ impl Owners {
             shared: Default::default(),
             slots: Default::default(),
             prune: Default::default(),
-            coverage_generation: Arc::default(),
+            saved_records: Arc::default(),
             scratch,
             code: main.code().ok_or(io::ErrorKind::BrokenPipe)?,
             lint: main.lint().ok_or(io::ErrorKind::BrokenPipe)?,
@@ -323,7 +323,7 @@ impl Owner {
             }
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
-            j.coverage_generation = self.pool.coverage_generation.clone();
+            j.saved_records = self.pool.saved_records.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
             let analysis = analysis::Analysis::start(
                 &self,

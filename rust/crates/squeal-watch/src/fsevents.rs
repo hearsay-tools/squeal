@@ -223,6 +223,11 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// Here the rules need another subscription.
+    pub fn add(&mut self, _: &[PathBuf], _: &Rules, _: u64) -> io::Result<bool> {
+        Ok(false)
+    }
+
     /// Its events come on a thread of the system, which rings here for them.
     pub fn input(&self) -> Option<BorrowedFd<'_>> {
         Some(self.inbox.kq.as_fd())

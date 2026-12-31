@@ -77,13 +77,15 @@ fn run(t: &mut Fixture, paths: &[&str], during: fn(&Path)) -> Decision {
 
 fn quiet(_: &Path) {}
 
-/// Known without a second run only if it read a file too that no key held.
+/// The key held every folder below `dir` already, so nothing can have been there
+/// that the run did not tell: no second run (032-1309), also when it read a file
+/// that no key held (032-1220).
 #[test]
-fn a_first_walk_counts_only_with_a_file_that_grew_the_key() {
-    for (paths, counts) in [(&[][..], false), (&["other"], true)] {
+fn a_first_walk_counts_when_the_key_held_every_folder() {
+    for paths in [&[][..], &["other"]] {
         let mut t = tree();
         let decision = first(&mut t, paths, quiet);
-        assert_eq!(decision == Decision::Accepted, counts, "{paths:?}");
+        assert_eq!(decision, Decision::Accepted, "{paths:?}");
         assert_eq!(run(&mut t, paths, quiet), Decision::Accepted, "{paths:?}");
     }
 }
@@ -91,11 +93,13 @@ fn a_first_walk_counts_only_with_a_file_that_grew_the_key() {
 /// Node lists what is behind a link too. The listing of `dir` has only its name.
 #[test]
 fn a_link_that_led_to_a_folder_needs_a_second_run() {
-    let mut t = tree();
-    symlink("../far", t.env.root().join("dir/link")).unwrap();
-    let gone = |root: &Path| fs::remove_dir_all(root.join("far")).unwrap();
-    let decision = first(&mut t, &["other"], gone);
-    assert_ne!(decision, Decision::Accepted);
-    // Now it leads nowhere, before the run and after it.
-    assert_eq!(run(&mut t, &["other"], quiet), Decision::Accepted);
+    for paths in [&[][..], &["other"]] {
+        let mut t = tree();
+        symlink("../far", t.env.root().join("dir/link")).unwrap();
+        let gone = |root: &Path| fs::remove_dir_all(root.join("far")).unwrap();
+        let decision = first(&mut t, paths, gone);
+        assert_ne!(decision, Decision::Accepted, "{paths:?}");
+        // Now it leads nowhere, before the run and after it.
+        assert_eq!(run(&mut t, paths, quiet), Decision::Accepted, "{paths:?}");
+    }
 }

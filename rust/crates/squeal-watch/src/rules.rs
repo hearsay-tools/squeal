@@ -53,6 +53,30 @@ impl Rules {
         Ok(rules)
     }
 
+    /// The exact inputs that `next` has beside these, if nothing else is new
+    /// there and nothing is gone (032-1312). None: another watch is needed.
+    pub fn more(&self, next: &Self) -> Option<Vec<PathBuf>> {
+        let mut old = self.names.iter().peekable();
+        let mut more = vec![];
+        for (path, id) in &next.names {
+            let now = next.flags[*id as usize];
+            let before = old.next_if(|(name, _)| *name == path);
+            let before = before.map_or(Flags::default(), |(_, id)| self.flags[*id as usize]);
+            let gone = before.extra && !now.extra || before.has_extra && !now.has_extra;
+            if gone || before.excluded != now.excluded || before.inode != now.inode {
+                return None;
+            }
+            if now.extra && !before.extra {
+                // A file with links has a watch of its own, if the rules let it in.
+                if now.inode.is_some() {
+                    return None;
+                }
+                more.push(path.clone());
+            }
+        }
+        old.next().is_none().then_some(more)
+    }
+
     /// One more exact input.
     pub fn expect(&mut self, path: &Path) -> io::Result<()> {
         for parent in path

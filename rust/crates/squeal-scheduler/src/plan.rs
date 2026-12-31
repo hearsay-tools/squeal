@@ -262,6 +262,13 @@ impl Scheduler {
         self.files_of(id).any(|e| e.origin == Origin::Edit)
     }
 
+    /// Whether an edit gave this run a place of its own, not one beside very
+    /// many others (`Work::many`).
+    pub fn is_own_edit(&self, id: RunId) -> bool {
+        self.files_of(id)
+            .any(|e| e.origin == Origin::Edit && !e.work.many)
+    }
+
     /// The named waits that this run is for: each asked for all its files at once.
     pub fn batches_of(&self, id: RunId) -> impl Iterator<Item = u64> {
         self.files_of(id).filter_map(|e| e.batch)
