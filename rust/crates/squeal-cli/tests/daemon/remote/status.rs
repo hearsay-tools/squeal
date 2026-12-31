@@ -104,7 +104,9 @@ fn a_named_wait_after_a_start_names_the_remote_that_it_waits_for() {
     assert_eq!(code, Some(0), "{selection}");
 }
 
-/// Its hosts are closed after a minute without work.
+/// Its hosts are closed after a minute without work. Elsewhere than on Linux a
+/// status lists first, because nothing says which program a host runs.
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "waits a minute until the worktree rests"]
 fn a_named_status_at_rest_confirms_a_pass_and_wakes_no_machine() {
