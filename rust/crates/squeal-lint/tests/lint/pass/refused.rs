@@ -332,6 +332,59 @@ fn answers_that_waited_for_another_config_are_there_again_with_the_old_one() {
     }
 }
 
+/// While all wait, whoever reads the store sees a full re-lint. The files that
+/// really waited in the backlog stand in the cursor, also after more refusals and
+/// a restart, and are the quiet list again after the retry.
+#[test]
+fn the_files_that_wait_for_the_retry_are_on_the_quiet_list_and_the_real_list_comes_back() {
+    let gate = LintGate {
+        pending: false,
+        busy: None,
+        limit: 1.0,
+        cause: LintWaitCause::Queue,
+    };
+    for anew in [false, true] {
+        let mut t = asking("config");
+        let asking = t.dir.path().join("asking");
+        let list = |t: &Tree, name: &str| {
+            let raw = (t.db.lock().unwrap()).meta(&format!("lint-{name}:w:oxlint"));
+            let raw = raw.unwrap().unwrap_or("null".into());
+            squeal_json::parse(&raw).unwrap()
+        };
+        let all = squeal_json::Value::from(names());
+        // The backlog has no room: only the edited files get an answer.
+        let run = |t: &mut Tree, n: i64, changed: &[&str]| {
+            let mut source = t.revision(n, changed);
+            source.refused = Some(gate);
+            t.pass.run(&source, &every()).unwrap()
+        };
+        run(&mut t, 1, &[CONFIG]);
+        assert_eq!(list(&t, "quiet"), all);
+        run(&mut t, 2, &["f003.js", "f004.js"]);
+        let real = list(&t, "quiet");
+        assert_eq!(real.as_array().unwrap().len(), 18);
+
+        fs::write(&asking, &there_and_back("base.json")[1]).unwrap();
+        for n in 3..6 {
+            put(&t, "base.json", n);
+            if anew {
+                restart(&mut t);
+            }
+            assert!(run(&mut t, n, &["base.json", "f004.js"]).untaken);
+            assert_eq!(outcomes(&t.db, LintOutcome::Pending), names());
+            assert_eq!(list(&t, "quiet"), all, "{n}");
+            assert_eq!(list(&t, "cursor")["refused"]["quiet"], real, "{n}");
+        }
+        fs::remove_file(&asking).unwrap();
+        put(&t, "base.json", 0);
+        assert!(!run(&mut t, 6, &["base.json"]).untaken);
+        assert_eq!(list(&t, "quiet"), real);
+        assert!(list(&t, "cursor")["refused"].is_null());
+        assert_eq!(outcomes(&t.db, LintOutcome::Pass), ["f003.js", "f004.js"]);
+        assert!(t.db.lock().unwrap().after("w", 0).unwrap().is_empty());
+    }
+}
+
 /// The news of any row of edits, refusals and restarts add up to the findings
 /// that are there: none is missing, and none is told twice.
 #[test]

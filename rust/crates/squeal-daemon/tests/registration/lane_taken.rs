@@ -4,9 +4,9 @@ use squeal_keys::files::blob_hash;
 use squeal_scheduler::capacity::Capacity;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
-const CONFIG: &str = ".oxlintrc.json";
+pub(super) const CONFIG: &str = ".oxlintrc.json";
 /// Stands for Node and oxlint, and finds nothing.
-const TOOL: &str = r#"#!/bin/sh
+pub(super) const TOOL: &str = r#"#!/bin/sh
 kind=lint
 for a; do case $a in --version) echo v26.0.0; exit ;; --print-config) kind=config ;; --debug) kind=debug ;; esac; done
 while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
@@ -23,17 +23,17 @@ fn blob(text: &str) -> String {
     blob_hash(text.as_bytes(), ObjectFormat::Sha1)
 }
 
-struct Tree {
-    root: PathBuf,
-    db: Arc<Backend>,
-    lint: lint::Lint,
-    input: Input,
+pub(super) struct Tree {
+    pub root: PathBuf,
+    pub db: Arc<Backend>,
+    pub lint: lint::Lint,
+    pub input: Input,
     _writers: Writers,
     _admission: squeal_scheduler::capacity::Admission,
     _tmp: tempfile::TempDir,
 }
 impl Tree {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap().join("repo");
         let mut dir = fs::DirBuilder::new();
@@ -106,11 +106,11 @@ impl Tree {
         );
         Arc::new(env.unwrap())
     }
-    fn write(&self, path: &str, text: &str) {
+    pub fn write(&self, path: &str, text: &str) {
         fs::write(self.root.join(path), text).unwrap();
     }
     /// The next revision has these texts.
-    fn revision(&mut self, files: &[(&str, &str)]) {
+    pub fn revision(&mut self, files: &[(&str, &str)]) {
         self.input.revision += 1;
         let files = files.iter().map(|(path, text)| {
             let file = sources::File {
@@ -123,7 +123,7 @@ impl Tree {
         self.input.files = Arc::new(files.collect());
         self.input.scope = Default::default();
     }
-    fn pass(&mut self) -> Progress {
+    pub fn pass(&mut self) -> Progress {
         let progress = self.lint.run(&self.db, &self.input).unwrap();
         assert!(!progress.problem, "{progress:?}");
         progress

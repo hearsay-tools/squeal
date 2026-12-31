@@ -365,6 +365,11 @@ got none. Now a finished call may be stored although the revision moved:
   still holds comes from the store. The same follows whether the file was deleted
   or repaired meanwhile (`refused.rs` in the tests of `squeal-lint`). A daemon that
   starts anew on an edit that is not keyed yet tells a count, as without a refusal.
+  Until the next pass the store looks like a full re-lint: every file is on the
+  quiet list, no group holds one, and the cursor's environment is empty, so an
+  older version keys all anew. `refused` has the real environment and quiet list.
+  So a session that starts then is told "linting, 0 of 8 files" and later a count
+  (`lane_refused.rs`).
 
 ESLint and oxlint's `import` plugin can read any source, so for them every write
 still refuses the call.
