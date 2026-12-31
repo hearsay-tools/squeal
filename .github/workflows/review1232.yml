@@ -1,0 +1,85 @@
+name: Joined targets
+on:
+  push:
+    branches: ['probe/review-1232-second-cold*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  REV: 02e282718353accb58c182aa91c678f86ac35abf
+jobs:
+  targeted:
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+        part: [base, start]
+    env:
+      REV: ${{ matrix.part == 'base' && 'e33e32e0183bfba429ee4fe4d2be26fa885dd7e8' || '02e282718353accb58c182aa91c678f86ac35abf' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: probe-script
+          sparse-checkout: .github
+          persist-credentials: false
+      - run: |
+          cp probe-script/.github/cold.py "$RUNNER_TEMP/"
+          mv probe-script "$RUNNER_TEMP/"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node == '26.13.0' && '22.19.0' || '26.13.0' }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.part }}
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 52867018075
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          export WH=${{ matrix.part }}
+          python3 -u "$TMPDIR/cold.py"
+          mkdir -m 700 "$TMPDIR/fixtures" "$TMPDIR/cargo-tests"
+          cat > "$TMPDIR/tests" <<'END'
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN=$PWD/rust/target/debug/squeal
+          "$SQUEAL_NODE" --version
+          "$SQUEAL_PEER_NODE" --version
+          fail=0
+          run() { echo "RUN: $*"; "$@" || fail=1; }
+          cd rust/crates/squeal-cli
+          run ../../target/review/cli daemon::restart::terminals:: --include-ignored --test-threads=2
+          echo "OUTCOME $1 $fail"
+          exit "$fail"
+          END
+          sudo unshare --mount --propagation private bash -ec '
+            chown root:root "$1/fixtures"
+            chmod 1777 "$1/fixtures"
+            mount --bind "$1/fixtures" /tmp
+            mount --bind "$1/cargo-tests" rust/target/tmp
+            test "$1/fixtures" -ef /tmp
+            exec runuser -u "$2" -- env PATH="$3" TMPDIR="$1" SQUEAL_PEER_NODE="$4" GIT_NO_REPLACE_OBJECTS=1 CI=true bash "$1/tests" "$5"
+          ' _ "$TMPDIR" "$(id -un)" "$PATH" "$SQUEAL_PEER_NODE" '${{ matrix.part }}'
+      - if: always()
+        run: git status --short
