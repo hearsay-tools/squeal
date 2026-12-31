@@ -143,6 +143,55 @@ fn no_watch_left_for_one_more_input_is_a_limit_as_before() {
     }
 }
 
+/// The limit came with a new folder, and no batch has said so yet.
+#[test]
+fn a_limit_that_was_only_read_so_far_replaces_the_watch() {
+    let tmp = tree();
+    let root = tmp.path();
+    let mut watch = start(root, spec(&["out"], &[]));
+    left(9, 0);
+    fs::create_dir(root.join("late")).unwrap();
+    watch.entries(); // reads all events
+    assert_eq!(watch.limit(), None);
+    left(9, 1_000);
+    watch.update(spec(&["out"], &["out/a/in"])).unwrap();
+    assert!((900..970).contains(&folders_left()), "{}", folders_left());
+    assert!(watch.drain(0).unwrap().reconcile);
+    for name in ["late/file", "out/a/in"] {
+        fs::write(root.join(name), "").unwrap();
+    }
+    let told = ["late/file", "out/a/in"].map(PathBuf::from);
+    assert_eq!(news(&mut watch, &mut 0), told.into());
+}
+
+/// Events are lost, and then a new input comes before a batch says so.
+#[test]
+fn a_loss_before_one_more_input_is_still_told_and_replaces_the_watch() {
+    let tmp = tree();
+    let root = tmp.path();
+    let mut watch = start(root, spec(&["out"], &[]));
+    let most = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap();
+    let most: usize = most.trim().parse().unwrap();
+    assert!(most < 100_000, "{most}");
+    // Each opened, written and closed, and two in turn are never one event.
+    let files = ["d1/a", "d1/b"].map(|f| root.join(f));
+    for n in 0..most {
+        fs::write(&files[n % 2], "").unwrap();
+    }
+    fs::create_dir(root.join("d1/unseen")).unwrap();
+    let new = spec(&["out"], &["out/a/in"]);
+    left(9, 1_000);
+    watch.update(new.clone()).unwrap();
+    let lost = (0..99).any(|_| watch.drain(0).is_some_and(|batch| batch.lost.is_some()));
+    assert!(lost && !watch.may_wait());
+    // The pass that follows brings the same rules.
+    watch.update(new).unwrap();
+    assert!((900..970).contains(&folders_left()), "{}", folders_left());
+    assert!(watch.drain(0).unwrap().reconcile);
+    fs::write(root.join("d1/unseen/file"), "").unwrap();
+    assert!(news(&mut watch, &mut 0).contains(Path::new("d1/unseen/file")));
+}
+
 #[test]
 fn a_tree_that_stands_elsewhere_is_no_longer_the_one_to_add_to() {
     let tmp = tempfile::tempdir().unwrap();
@@ -265,8 +314,72 @@ fn a_folder_that_came_behind_a_link_is_watched_with_the_next_input() {
     assert_eq!(told, names.map(PathBuf::from).into());
 }
 
+/// No event tells that another folder is behind the link now. With each new
+/// input the next one is watched, as a whole new watch did it.
+#[test]
+fn a_folder_that_was_replaced_behind_a_link_is_watched_with_any_new_input() {
+    for later in [false, true] {
+        let tmp = tree();
+        let (root, far) = (tmp.path().join("work"), tmp.path().join("far"));
+        for dir in ["work/d1", "far/in", "next/in"] {
+            fs::create_dir_all(tmp.path().join(dir)).unwrap();
+        }
+        symlink(&far, root.join("node_modules")).unwrap();
+        let names = ["node_modules/state", "node_modules/in/state"];
+        let two = [names[0], names[1], "d1/two"];
+        let three = [names[0], names[1], "d1/two", "d1/three"];
+        let mut watch = start(&root, spec(&["node_modules"], &names));
+        let mut now = 0;
+        fs::rename(&far, tmp.path().join("aside")).unwrap();
+        if later {
+            // An input that comes while nothing is there.
+            watch.update(spec(&["node_modules"], &two)).unwrap();
+            assert!(watch.drain(now).unwrap().reconcile);
+        }
+        fs::rename(tmp.path().join("next"), &far).unwrap();
+        left(0, 9);
+        watch.update(spec(&["node_modules"], &three)).unwrap();
+        assert_eq!(watch.limit(), None);
+        assert!(watch.drain(now).unwrap().reconcile);
+        for name in names {
+            fs::write(root.join(name), "").unwrap();
+        }
+        // The one before says nothing any more.
+        fs::write(tmp.path().join("aside/in/state"), "").unwrap();
+        let told = news(&mut watch, &mut now);
+        assert_eq!(told, names.map(PathBuf::from).into(), "{later}");
+        assert!(watch.native.as_ref().unwrap().astray().is_empty());
+    }
+}
+
+#[test]
+fn a_link_that_became_a_folder_is_one_of_the_tree() {
+    let tmp = tree();
+    let (root, far) = (tmp.path().join("work"), tmp.path().join("far"));
+    let real = root.join("node_modules");
+    for dir in [&root, &far] {
+        fs::create_dir(dir).unwrap();
+    }
+    symlink(&far, &real).unwrap();
+    // Git does not ignore it here, so each file in it is news.
+    let mut watch = start(&root, spec(&[], &["node_modules/in"]));
+    fs::remove_file(&real).unwrap();
+    fs::create_dir(&real).unwrap();
+    watch.entries(); // reads all events
+    let names = ["node_modules/in", "other"];
+    watch.update(spec(&[], &names)).unwrap();
+    assert!(watch.drain(0).unwrap().reconcile);
+    for name in ["in", "file"] {
+        fs::write(real.join(name), "").unwrap();
+        fs::write(far.join(name), "").unwrap();
+    }
+    let told = ["node_modules/file", "node_modules/in"].map(PathBuf::from);
+    assert_eq!(news(&mut watch, &mut 0), told.into());
+}
+
 /// Small trees of all that the rules treat apart. The watch that got more names
-/// has the same folders as one that starts with them, now and after edits.
+/// has the same folders as one that starts with them, now and after edits. So
+/// it has after edits that it lived through, also in what a link leads to.
 #[test]
 fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
     const PARTS: [&str; 5] = ["a", "b", "out", "node_modules", "nest"];
@@ -277,8 +390,12 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
         seed ^= seed << 17;
         (seed >> 20) as usize % most
     };
+    fn name(next: &mut impl FnMut(usize) -> usize, deep: usize) -> String {
+        let parts = (0..=next(deep)).map(|_| PARTS[next(5)]);
+        parts.collect::<Vec<_>>().join("/")
+    }
     let (mut grown, mut own) = (0, 0);
-    for round in 0..400 {
+    for round in 0..600 {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("work");
         let far = tmp.path().join("far");
@@ -286,10 +403,6 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
             fs::create_dir_all(root.join(dir)).unwrap();
             fs::create_dir_all(far.join(dir)).unwrap();
         }
-        let mut name = |deep: usize| {
-            let parts = (0..=next(deep)).map(|_| PARTS[next(5)]);
-            parts.collect::<Vec<_>>().join("/")
-        };
         let change = |kind: usize, path: &Path| {
             let _ = fs::create_dir_all(path.parent().unwrap());
             // Any of them may fail: then the tree is another one.
@@ -302,9 +415,13 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
                 _ => fs::create_dir_all(path),
             };
         };
-        let steps: Vec<_> = (0..24).map(|n| (n % 8, name(4))).collect();
-        let inputs: Vec<_> = (0..6).map(|_| name(4)).collect();
-        let excluded = [name(2), name(3), "node_modules".into()];
+        let steps: Vec<_> = (0..24).map(|n| (n % 8, name(&mut next, 4))).collect();
+        let inputs: Vec<_> = (0..6).map(|_| name(&mut next, 4)).collect();
+        let excluded = [
+            name(&mut next, 2),
+            name(&mut next, 3),
+            "node_modules".into(),
+        ];
         for (kind, path) in &steps[..16] {
             change(*kind, &root.join(path));
         }
@@ -316,6 +433,26 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
             )
         };
         let mut watch = start(&root, of(&inputs[..3]));
+        let between: Vec<_> = (0..next(5))
+            .map(|_| (next(9), next(2) == 0, name(&mut next, 3)))
+            .collect();
+        for (kind, beyond, path) in &between {
+            let path = if *beyond { &far } else { &root }.join(path);
+            match kind {
+                // No event tells of these if it is behind a link.
+                8 => {
+                    let _ = fs::rename(&far, tmp.path().join("aside"));
+                    let _ = fs::create_dir_all(far.join("node_modules/a"));
+                    let _ = fs::create_dir_all(far.join("b"));
+                }
+                _ => change(*kind, &path),
+            }
+            if next(2) == 0 {
+                watch.entries(); // reads all events
+            }
+        }
+        // As before an update: all that was told is followed.
+        watch.entries();
         left(0, 1_000);
         watch.update(of(&inputs)).unwrap();
         if watch.limit().is_some() {
@@ -328,7 +465,13 @@ fn a_watch_that_grew_is_the_one_that_starts_with_all_names() {
         assert_eq!(
             told(&watch),
             told(&whole),
-            "{round} {steps:?} {inputs:?} {excluded:?}"
+            "{round} {steps:?} {between:?} {inputs:?} {excluded:?}"
+        );
+        let astray = watch.native.as_ref().unwrap().astray();
+        assert_eq!(
+            astray,
+            [] as [PathBuf; 0],
+            "{round} {steps:?} {between:?} {inputs:?}"
         );
         for (kind, path) in &steps[16..] {
             change(*kind, &root.join(path));
