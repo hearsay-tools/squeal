@@ -11,7 +11,6 @@ use squeal_json::{array, object, parse, to_string};
 use squeal_keys::{
     digest::{sha256_hex, sha256_text},
     environment::KEY_FORMAT_VERSION,
-    js::sorted_unique,
 };
 use squeal_store::repos::TestFileRef;
 use std::{collections::HashSet, fs};
@@ -101,7 +100,7 @@ impl Work<'_> {
             for own in [id, &hash[..16]] {
                 let mut rows = stmt.query([self.input.id.as_str(), own])?;
                 let mut mine = false;
-                let mut due = HashSet::new();
+                let mut compared = HashMap::new();
                 while let Some(row) = rows.next()? {
                     mine = true;
                     if row
@@ -111,16 +110,13 @@ impl Work<'_> {
                         continue;
                     }
                     let f = TestFileRef::new(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
-                    if let Some(paths) = self.input.lists.paths(&f) {
-                        let list = sha256_text(&to_string(&sorted_unique(&paths).into()));
-                        if row.get::<_, String>(2)? != list[..32] {
-                            due.insert(f);
-                        }
-                    }
+                    compared.insert(f, row.get::<_, String>(2)?);
                 }
                 if mine {
                     // Never start a new environment-specific id with a partial
                     // export when only the file-only CLI id had a comparison.
+                    let lists = &self.input.lists;
+                    let due = transfer::moved(tx, compared, |f| lists.paths(f)).map_err(sql)?;
                     return Ok((own == id || due.is_empty()).then_some(due));
                 }
             }

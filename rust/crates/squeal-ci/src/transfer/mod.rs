@@ -9,6 +9,7 @@ mod lists;
 pub use kept::keep;
 mod queued;
 use lists::current_files;
+pub use lists::moved;
 pub use queued::*;
 mod rows;
 
