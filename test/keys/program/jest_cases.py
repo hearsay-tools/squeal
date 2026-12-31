@@ -98,7 +98,7 @@ CASES = {
         files=check('require("lib")') | {'packages/lib/package.json': '{"name":"lib","main":"v.js"}', 'packages/lib/v.js': ONE},
         links={'node_modules/lib': '../packages/lib'}, bad={'packages/lib/v.js': TWO}, keep=B),
     'an installed package and the lockfile': dict(
-        files=check('require("dep")') | package('dep', '1.0.0', ONE), bad=package('dep', '2.0.0', TWO), keep=B),
+        files=check('require("dep")') | package('dep', '1.0.0', ONE), bad=package('dep', '2.0.0', TWO)),  # With Jest the whole install is in the key of each test file.
     'a new file that takes over an import': dict(
         files=REQUIRED | {'src/v.json': '1'}, bad={'src/v.js': TWO}, keep=B),
     'a new file in moduleDirectories': dict(
