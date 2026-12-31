@@ -149,7 +149,7 @@ fn whoever_opens_a_store_hides_them() {
     let opens = ["Connection::open(", "Connection::open_with_flags("];
     let found: Vec<_> = (files.iter())
         .filter(|(_, text)| opens.iter().any(|o| text.contains(o)))
-        .map(|(file, text)| (file.as_str(), text.contains("withdrawn::hide(")))
+        .map(|(file, text)| (file.as_str(), text.contains("withdrawn::hide")))
         .collect();
     let mut allowed = OPENS.to_vec();
     allowed.sort_unstable();

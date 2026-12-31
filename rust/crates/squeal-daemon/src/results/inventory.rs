@@ -97,7 +97,7 @@ pub(crate) fn invalidate(
 
 /// Before a write that lifts only some files, and before another version may
 /// read the store: it knows only the rows (032-1256).
-pub(crate) fn settle(tx: &Transaction<'_>, worktree: &str) -> Result<bool> {
+pub fn settle(tx: &Transaction<'_>, worktree: &str) -> Result<bool> {
     if !withdrawn::end(tx, worktree)? {
         return Ok(false);
     }

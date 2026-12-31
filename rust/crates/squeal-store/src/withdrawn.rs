@@ -13,8 +13,7 @@ pub const KEY: &str = "dev.withdrawn.";
 /// `PRAGMA temp.schema_version` of a connection with these views and nothing else.
 pub const VIEWS: i64 = 2;
 
-/// The first half is asked once for a statement, the second one for each row. Most
-/// of the time there is no such worktree, and then a view costs next to nothing.
+/// The first half is asked once for a statement, the second one for each row.
 const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
         WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')
     AND worktree_id IN (SELECT substr(key,15) FROM main.meta
@@ -23,8 +22,19 @@ const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
 const OF_A_FILE: &str = "EXISTS (SELECT 1 FROM main.checks c
     WHERE c.id=check_id AND c.kind IN ('test','file'))";
 
-/// Before the first read of a main store. `unsynced`: see `crate::unsynced`.
-/// It writes nothing to the store.
+/// For a connection that reads one snapshot and is closed, once the snapshot is
+/// taken. Without a hidden row the bare names are the tables, at no cost.
+pub fn hide_in_snapshot(db: &Connection, unsynced: bool) -> Result<()> {
+    let any = "SELECT EXISTS (SELECT 1 FROM main.meta
+        WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
+    if unsynced || db.table_exists(Some("main"), "meta")? && db.query_row(any, [], |r| r.get(0))? {
+        hide(db, unsynced)?;
+    }
+    Ok(())
+}
+
+/// For any other connection, before its first read of a main store. `unsynced`: see
+/// `crate::unsynced`. It writes nothing to the store.
 pub fn hide(db: &Connection, unsynced: bool) -> Result<()> {
     let lost = format!(
         "{HIDDEN} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)

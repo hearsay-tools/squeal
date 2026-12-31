@@ -248,7 +248,8 @@ fn failure_after_state_update_rolls_back_the_whole_revision() {
         .writer
         .submit(Job::new(id.clone(), Priority::Ledger, |tx| {
             tx.execute_batch(
-                "CREATE TEMP TRIGGER fault AFTER UPDATE ON main.known_states
+                "CREATE TEMP TRIGGER fault AFTER INSERT ON main.meta
+             WHEN NEW.key GLOB 'dev.withdrawn.*'
              BEGIN SELECT RAISE(ABORT,'revocation failed'); END;",
             )
         }))

@@ -176,7 +176,7 @@ fn read_once<T>(
         });
     }
     if kind == StoreKind::Main {
-        withdrawn::hide(&conn, UNSYNCED.load(Ordering::Relaxed)).map_err(&sqlite)?;
+        withdrawn::hide_in_snapshot(&conn, UNSYNCED.load(Ordering::Relaxed)).map_err(&sqlite)?;
     }
     let snapshot = Snapshot {
         conn: &conn,

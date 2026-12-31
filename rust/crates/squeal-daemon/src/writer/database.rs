@@ -420,7 +420,7 @@ fn snapshot_with<T>(
             .map_err(|e| ("connect", e))?;
         halting(&mut db, halt.take())?;
         let tx = store.pin(&mut db)?;
-        withdrawn::hide(&tx, false).map_err(|e| ("hide", io::Error::other(e)))?;
+        withdrawn::hide_in_snapshot(&tx, false).map_err(|e| ("hide", io::Error::other(e)))?;
         admit()?;
         // The inner result is final, even a 261 from read or COMMIT.
         let result = read.take().unwrap()(&tx).and_then(|value| {
