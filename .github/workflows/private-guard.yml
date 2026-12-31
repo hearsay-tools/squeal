@@ -43,3 +43,68 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+
+  review1274:
+    needs: private
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {side: [base, head]}
+    timeout-minutes: 22
+    env:
+      SIDE: ${{ matrix.side }}
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1274: 4eb8517ecb385caf1f7a2c20885856a3df331aab
+      BASE1274: abc9f77e295cdd1b49eca53debcd62b749bb44f8
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1274, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: '4eb8517ecb385caf1f7a2c20885856a3df331aab', fetch-depth: 2, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$HEAD1274"
+          git diff --exit-code "$BASE1274" "$HEAD1274" -- plugins/claude-code/dist
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: 'binaries-${{ matrix.side }}'
+          run-id: 52969494096
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - working-directory: tree
+        run: |
+          if [ "$SIDE" = base ]; then git checkout --detach "$BASE1274"; fi
+          cd "$TMPDIR"; tar xf binaries.tar
+          if [ "$SIDE" = base ]; then
+            echo '7363cec58ea8c6b958349818b71a0b9cb52644025cd450440df0e71df46f915f  bins/base' | sha256sum -c -
+          else
+            echo 'af53527f6d390852705653f40fc80d2a153aceb0097b3ae5258106ada3b2f472  bins/head' | sha256sum -c -
+          fi
+      - working-directory: tree
+        run: |
+          set -o pipefail
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          python3 -uB ../probe/review1274/probe.py | tee "$TMPDIR/overview.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'results-${{ matrix.side }}'
+          path: |
+            ${{ runner.temp }}/observations.jsonl
+            ${{ runner.temp }}/overview.log
+          retention-days: 1
