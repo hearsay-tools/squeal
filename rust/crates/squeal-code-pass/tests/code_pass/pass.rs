@@ -328,10 +328,13 @@ fn borrowed_pass_replays_staged_edits_head_removals_and_retries() {
         tx.commit().unwrap();
         let batch = Arc::new(
             inputs
-                .compute(|_| {
-                    assert!(reader.is_autocommit() && db.connection().is_autocommit());
-                    read()
-                })
+                .compute(
+                    |_| {
+                        assert!(reader.is_autocommit() && db.connection().is_autocommit());
+                        read()
+                    },
+                    &mut &db,
+                )
                 .unwrap()
                 .unwrap(),
         );

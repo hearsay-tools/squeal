@@ -44,6 +44,25 @@ fn a_first_pass_counts_what_has_no_count_in_its_language_only() {
     assert_eq!((report.files, report.counted), (5, 3));
 }
 
+/// All that a worktree has, except where its counts came from.
+pub(super) fn rows_of(db: &Store, w: &str) -> Vec<String> {
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT path||' '||qualified_name||' '||occurrence||' '||measure||' '||outcome||' '||
+         coalesce(value,'-')||' '||threshold||' '||blob||' '||counted_at||' '||changed_at
+         FROM states JOIN checks ON check_id=id WHERE worktree_id=? ORDER BY 1",
+        "SELECT path||' '||blob||' '||language||' '||size||' '||revision||' '||too_big
+         FROM files WHERE worktree_id=? ORDER BY 1",
+        "SELECT value FROM meta, (SELECT ? AS w)
+         WHERE key IN ('pass:'||w,'uncountable:'||w) ORDER BY key",
+    ] {
+        let mut stmt = db.connection().prepare(sql).unwrap();
+        let read = stmt.query_map([w], |r| r.get::<_, String>(0)).unwrap();
+        rows.extend(read.map(Result::unwrap));
+    }
+    rows
+}
+
 #[test]
 fn a_worktree_filled_from_the_counts_of_another_has_the_same_rows() {
     let text = |n: usize| match n % 4 {
@@ -73,19 +92,7 @@ fn a_worktree_filled_from_the_counts_of_another_has_the_same_rows() {
             let report = pass.run(&db, &policy, 0, 0, read).unwrap().unwrap();
             counted.push(report.counted);
         }
-        let mut rows = Vec::new();
-        for sql in [
-            "SELECT path||' '||qualified_name||' '||occurrence||' '||measure||' '||outcome||' '||
-             coalesce(value,'-')||' '||threshold||' '||blob||' '||counted_at||' '||changed_at
-             FROM states JOIN checks ON check_id=id WHERE worktree_id='w' ORDER BY 1",
-            "SELECT path||' '||blob||' '||language||' '||size||' '||revision||' '||too_big
-             FROM files WHERE worktree_id='w' ORDER BY 1",
-            "SELECT value FROM meta WHERE key IN ('pass:w','uncountable:w') ORDER BY key",
-        ] {
-            let mut stmt = db.connection().prepare(sql).unwrap();
-            let read = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
-            rows.extend(read.map(Result::unwrap));
-        }
+        let rows = rows_of(&db, "w");
         (counted, rows)
     };
     let (itself, expected) = fill(false);

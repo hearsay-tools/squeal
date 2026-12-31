@@ -3,11 +3,11 @@
 use super::{
     COUNTER_VERSION, Entry, Id, Language, Pass, Policy, Read, Round, blobs, judge,
     meta::{self, Meta},
+    shelf::Shelf,
     stage::Batch,
 };
 use crate::store::{CodeFile, CodeState, CountRow, Measure, Recount, StoreTx};
 use rusqlite::{Result, Transaction};
-use squeal_json::{Value, to_string};
 use squeal_keys::js::compare_utf16;
 use std::collections::{HashMap, HashSet, hash_map};
 
@@ -39,14 +39,11 @@ impl Rows {
     ) -> Result<()> {
         let mut blobs = Vec::new();
         for (file, lang) in files {
-            blobs.push(file.blob.as_str().into());
+            blobs.push(file.blob.as_str());
             self.counts.insert((file.blob.clone(), lang), None);
         }
-        for row in db.count_rows(&to_string(&Value::Array(blobs)), COUNTER_VERSION)? {
-            let lang = Language::ALL
-                .into_iter()
-                .find(|l| l.as_str() == row.language);
-            if let Some(slot) = lang.and_then(|l| self.counts.get_mut(&(row.blob.clone(), l))) {
+        for (key, row) in db.counts_of(blobs.into_iter())? {
+            if let Some(slot) = self.counts.get_mut(&key) {
                 *slot = Some(row);
             }
         }
@@ -182,7 +179,11 @@ impl<'a> Plan<'a> {
 impl Snapshot<'_> {
     /// Release the read transaction first. The reader must not follow symlinks.
     /// No in-memory cursor advances until Pass::ack, even on a failed apply.
-    pub fn compute(self, read: impl FnMut(&str) -> Read) -> Result<Option<Batch>> {
+    pub fn compute(
+        self,
+        read: impl FnMut(&str) -> Read,
+        shelf: &mut dyn Shelf,
+    ) -> Result<Option<Batch>> {
         let Plan {
             pass: p,
             round: r,
@@ -223,7 +224,8 @@ impl Snapshot<'_> {
         entries.sort_by(|a, b| compare_utf16(p.paths.get(a.id), p.paths.get(b.id)));
         meta.big_files(p, &r, &entries, since);
         let mut retry = HashSet::new();
-        let counts = blobs::count_missing(p, &r, &mut entries, &mut meta, &mut retry, read)?;
+        let (all, wait) = (&mut entries, &mut retry);
+        let counts = blobs::count_missing(p, &r, all, &mut meta, wait, read, shelf)?;
         let files = entries.iter().filter_map(|e| e.file.clone()).collect();
         let size = entries.len();
         entries.retain(|e| !e.skipped);

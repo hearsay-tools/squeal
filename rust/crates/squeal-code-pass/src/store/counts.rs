@@ -1,8 +1,9 @@
 //! Immutable shared counts and the worktree-local file index.
 use super::{CodeFile, Store};
-use crate::count::{CodeRange, FileCount, FunctionCount, Language};
+use crate::count::{COUNTER_VERSION, CodeRange, FileCount, FunctionCount, Language};
 use rusqlite::{Error, OptionalExtension, Result, Row, params};
 use squeal_json::{Value, parse, to_string};
+use std::collections::HashMap;
 
 fn file(r: &Row) -> Result<CodeFile> {
     Ok(CodeFile {
@@ -113,7 +114,7 @@ impl<C: super::Database> Store<C> {
     /// Those of many blobs, in one walk. In a search by key SQLite takes each
     /// record that it passes with all its text: 591 MB for 5,462 files with
     /// 24 MB of it (032-1271). The `+` keeps the planner from that search.
-    pub(crate) fn count_rows(&self, blobs: &str, version: i64) -> Result<Vec<CountRow>> {
+    fn count_rows(&self, blobs: &str, version: i64) -> Result<Vec<CountRow>> {
         self.db
             .prepare(
                 "SELECT blob, language, functions, errors FROM counts NOT INDEXED
@@ -129,6 +130,28 @@ impl<C: super::Database> Store<C> {
                 })
             })?
             .collect()
+    }
+    /// Whether there is one, without a look at its text.
+    pub(crate) fn counted(&self, blob: &str, language: &str, version: i64) -> Result<bool> {
+        let sql = "SELECT 1 FROM counts INDEXED BY counts_keys
+            WHERE blob=? AND language=? AND counter_version=?";
+        let row = params![blob, language, version];
+        let found = self.db.query_cached(sql, row, |_| Ok(())).optional()?;
+        Ok(found.is_some())
+    }
+    /// By blob and language, those of this counter.
+    pub(crate) fn counts_of<'a>(
+        &self,
+        blobs: impl Iterator<Item = &'a str>,
+    ) -> Result<HashMap<(String, Language), CountRow>> {
+        let blobs = Value::Array(blobs.map(Into::into).collect());
+        let rows = self.count_rows(&to_string(&blobs), COUNTER_VERSION)?;
+        let keyed = rows.into_iter().filter_map(|row| {
+            let mut all = Language::ALL.into_iter();
+            let lang = all.find(|l| l.as_str() == row.language)?;
+            Some(((row.blob.clone(), lang), row))
+        });
+        Ok(keyed.collect())
     }
     pub(crate) fn insert_count(&self, count: &CountRow, at: i64) -> Result<()> {
         let sql =

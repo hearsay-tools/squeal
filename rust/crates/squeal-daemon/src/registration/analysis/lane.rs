@@ -405,6 +405,20 @@ impl Backend {
             apply(tx)?;
             Ok(shared.stands(active, needs.as_deref()).then_some(()))
         });
+        self.commit(job)
+    }
+    /// Also when the pass is superseded: only for rows that are true of every
+    /// worktree and every revision.
+    pub fn write_always(
+        &self,
+        apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) -> io::Result<()> {
+        if self.broken.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.commit(Job::new(self.id.clone(), Priority::Reconcile, apply))
+    }
+    fn commit(&self, job: Job<()>) -> io::Result<()> {
         match Request::new(job).wait(&self.writer) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),

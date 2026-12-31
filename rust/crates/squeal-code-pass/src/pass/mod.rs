@@ -4,6 +4,7 @@ mod blobs;
 mod judge;
 pub use judge::overlaps;
 mod meta;
+mod shelf;
 mod snapshot;
 mod stage;
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     store::{CodeCheck, CodeFile, Store},
 };
 use rusqlite::{Error, Result};
+pub use shelf::{Shelf, Shelved};
 pub use snapshot::{Cursor, Plan, Snapshot};
 use squeal_json::{JsString, Value, object};
 use squeal_keys::files::{ObjectFormat, blob_hash};
@@ -74,6 +76,7 @@ pub struct Report {
     pub revision: i64,
     pub mode: &'static str,
     pub files: usize,
+    /// Had no count when the pass began and has one now.
     pub counted: usize,
     pub transitions: usize,
     pub moves: Vec<(CodeCheck, CodeCheck)>,
@@ -148,6 +151,8 @@ pub struct Pass {
     committed: HashSet<Id>,
     retry: HashSet<Id>,
     started: bool,
+    /// Counts were stored that no published pass has told of.
+    shelved: bool,
     pub part_files: usize,
     pub switched_on: bool,
 }
@@ -191,6 +196,7 @@ impl Pass {
             committed: HashSet::new(),
             retry: HashSet::new(),
             started: false,
+            shelved: false,
             part_files: 32,
             switched_on: false,
         }
@@ -221,7 +227,7 @@ impl Pass {
         let cursor = db.snapshot(|tx| self.read(tx))?;
         let plan = self.plan(cursor, policy, revision, at)?;
         let inputs = db.snapshot(|tx| plan.read(tx))?;
-        let Some(batch) = inputs.compute(read)? else {
+        let Some(batch) = inputs.compute(read, &mut &*db)? else {
             return Ok(None);
         };
         batch.commit_publication(db)?;
@@ -239,6 +245,7 @@ impl Pass {
     pub fn ack(&mut self, batch: &Batch) {
         self.retry.clone_from(&batch.retry);
         self.started = true;
+        self.shelved = false;
         self.switched_on = false;
         self.changed.retain(|_, rev| *rev > batch.report.revision);
         self.committed.retain(|id| self.changed.contains_key(id));

@@ -100,6 +100,28 @@ fn read(root: &Path, path: &str, limit: i64) -> Read {
         Err(e) => Read::Failed(e.to_string()),
     }
 }
+/// The clone's counts, which the pass shares with the other worktrees.
+pub(super) struct Counts<'a>(pub &'a Backend);
+impl pass::Shelf for Counts<'_> {
+    fn read(
+        &mut self,
+        look: &mut dyn FnMut(&rusqlite::Transaction<'_>) -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<()> {
+        // What it counted is stored. The next pass goes on from there.
+        if self.0.stale() {
+            return Err(shelf(io::ErrorKind::Interrupted.into()));
+        }
+        self.0.read(|tx| look(tx)).map_err(shelf)
+    }
+    fn write(&mut self, counts: pass::Shelved) -> rusqlite::Result<()> {
+        self.0
+            .write_always(move |tx| counts.apply(tx))
+            .map_err(shelf)
+    }
+}
+fn shelf(e: io::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(e))
+}
 fn patterns(v: &Value) -> Vec<JsString> {
     v.as_array()
         .unwrap()
@@ -156,13 +178,16 @@ impl Consumer for Code {
             .map_err(io::Error::other)?;
         let snapshot = db.read(|tx| plan.read(tx))?;
         let batch = snapshot
-            .compute(|name| {
-                if db.stale() {
-                    Read::Moved
-                } else {
-                    read(input.env.root(), name, policy.max_file_bytes)
-                }
-            })
+            .compute(
+                |name| {
+                    if db.stale() {
+                        Read::Moved
+                    } else {
+                        read(input.env.root(), name, policy.max_file_bytes)
+                    }
+                },
+                &mut Counts(db),
+            )
             .map_err(io::Error::other)?;
         if let Some(batch) = batch {
             let batch = Arc::new(batch);
@@ -364,11 +389,14 @@ fn replacement_at_cleanup_keeps_the_same_revision_wake() {
         tx.commit().unwrap();
         let mut read = Some(read);
         let batch = snapshot
-            .compute(|path| match path {
-                "foo.ts" => read.take().unwrap(),
-                "ok.ts" => Read::Bytes(sibling.to_vec()),
-                _ => panic!("unexpected path: {path}"),
-            })
+            .compute(
+                |path| match path {
+                    "foo.ts" => read.take().unwrap(),
+                    "ok.ts" => Read::Bytes(sibling.to_vec()),
+                    _ => panic!("unexpected path: {path}"),
+                },
+                &mut &db,
+            )
             .unwrap()
             .unwrap();
         let tx = db.connection().unchecked_transaction().unwrap();

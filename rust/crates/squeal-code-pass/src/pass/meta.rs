@@ -215,7 +215,7 @@ impl Meta {
             self.pulled.remove(&e.id);
         }
     }
-    pub fn finish(&self, p: &Pass, r: &Round, counted: usize) -> (Metadata, Option<String>) {
+    pub fn finish(&self, p: &Pass, r: &Round, counted: bool) -> (Metadata, Option<String>) {
         let mut writes = Metadata::default();
         let w = &p.w;
         let failures: Object = self
@@ -234,7 +234,7 @@ impl Meta {
             let record = to_string(
                 &object! {"revision"=>r.revision,"at"=>r.at,"reason"=>r.mode,"threshold"=>r.policy.threshold},
             );
-            if r.mode == "first" && counted == 0 && !p.switched_on {
+            if r.mode == "first" && !counted && !p.switched_on {
                 return (writes, Some(record));
             }
             writes.set(format!("recount:{w}"), Some(record));
