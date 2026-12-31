@@ -15,63 +15,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from known import CHOSEN, DRIVEN, INNER, LEFT_OUT, NO_RESULT, WANTED  # noqa: E402
 from side import WAIT, Side, write  # noqa: E402
 from starts import START_NAMES, start  # noqa: E402
-
-# A field of a case that no project or command can express: the case is left out.
-CALLBACK = 'a callback of the harness, no output of a program'
-MOMENT = 'a run is stopped at a moment only the harness knows'
-INNER = {
-    'gate': 'the slots of the gate are an option of the adapter',
-    'storeGone': 'a run whose store is gone is started by a host whose daemon died',
-    'removeTempDir': 'the harness removes the folder of an open instance',
-    'timeoutMs': 'the time limit waits for a sign of the harness',
-    'together': 'closures are asked for at one time',
-    'stop': MOMENT, 'cancel': MOMENT, 'cancelBefore': MOMENT,
-    'fileEndedThrows': CALLBACK, 'fileStarted': CALLBACK, 'teardown': CALLBACK,
-}
-# Cases left out by name.
-LEFT_OUT = {
-    'whose log folder goes': 'the test removes the log folder of the harness, not that of a program',
-    'reports from two reporters': 'its conftest plays the reports of the plugin of stable, in which Rust has other fields',
-    'cannot load the coverage provider': 'the harness hands over a provider that cannot be loaded',
-}
-# What the program decides by itself, or what the harness asks and the store shows; the case runs without.
-CHOSEN = {'lane', 'priority', 'workers', 'concurrency', 'checks', 'affected', 'unwaited', 'environment', 'globalSetups',
-          'listing', 'observe'}
-DRIVEN = {'files', 'runs', 'include', 'argv', 'env', 'cwd', 'inherited', 'linkedOutside', 'coverage', 'outside', 'python',
-          'venv', 'project', 'edits', 'named', 'touched', 'closures', 'closuresAfter', 'thereAndBack', 'exclude',
-          'excludeProjects', 'install', 'linkedInstall', 'linkedPackages', 'hostWithDeniedEnv'}
-
-# Differences that are right as they are, or known: pattern of the case's kind and name,
-# of the fact and of what Rust has there (as JSON), reason.
-WANTED = [
-    ('', r' has ', r'^"not there"$', 'a name that was looked for and is not there is an input too (032-909; pytest: squeal-graph, python/graph.rs)'),
-    ('^node-test', r': environment validity adapterVersion$', r'.', 'raised for these names, so no key is the same as in stable'),
-    ('^pytest', r': environment validity (config hash|installedDependencies)$', r'^"[0-9a-f]{64}"$', 'the installed packages are in the key'),
-    ('^pytest', r': environment validity nodeVersion$', r'^"native"$', 'no Node takes part in a run of pytest'),
-    ('no (Python )?environment|is refused', r': environment ', r'^null$', 'a project that cannot run is not keyed at all'),
-    ('PDM', r'^answer|test_project.py .*(state|stored)$', r'^[01]$|"pass"|import file mismatch',
-     'three files of one name: which of them pytest cannot import depends on the files it gets in one run'),
-    ('a rooted PDM include', r'build/.*test_hidden.py', r'.',
-     'a broad include and one inside of a skipped folder: Rust lists what the second one names, stable does not'),
-    ('a folder require is recorded', r'^answer|(state|stored)$', r'^0$|^\["pass"',
-     'the test fails in stable, whose recorder loses the request (032-909)'),
-    ('through a link that leads outside', r'^answer|key|(state|stored)$|list has src/', r'^3$|^true$|^"|^\[null|"stale"',
-     'no result is saved of a file behind a link that leads outside; stable saves it and hears of no edit there (032-880)'),
-    ('git metadata cannot be read', r'^answer: status,', r'^3$', 'stable ends with a stack trace, Rust with a sentence'),
-]
-# Cases in which neither program stores a result.
-NO_RESULT = {
-    'runs in the test process': 'node --test gives no report for a file with --test-isolation=none; both say so and exit 3',
-    'git metadata cannot be read': 'neither program starts there',
-    'through a link that leads outside': 'Rust saves none, see above',
-    'whose cwd is missing': 'it has no test file',
-    'runs nothing': 'both refuse the project',
-    'no Python environment': 'both refuse the project',
-    'is refused': 'both refuse the project',
-}
-
 
 def left_out(name, case):
     """Why this case cannot be driven, or None. A field nobody knows ends the run."""
@@ -87,15 +33,19 @@ def left_out(name, case):
 
 
 def differences(name, stable, rust):
-    """Every fact the two do not share, but for those wanted."""
-    found = []
+    """Every fact the two do not share, but for those wanted, and how many inputs only Rust has:
+    names that were looked for and are not there (032-909), files that ran, fields of the
+    environment. Such an input costs a run at most; one that is missing would be a fault."""
+    found, more = [], 0
     for fact in sorted(stable.keys() | rust.keys()):
         a, b = stable.get(fact), rust.get(fact)
-        wanted = (re.search(of, name) and re.search(p, fact) and re.search(there, json.dumps(b)) for of, p, there, _ in WANTED)
-        if a == b or any(wanted):
+        if a == b:
             continue
-        found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
-    return found
+        if a is None and re.search(r' has |: environment ', fact):
+            more += 1
+        elif not any(re.search(of, name) and re.search(p, fact) and re.search(there, json.dumps(b)) for of, p, there, _ in WANTED):
+            found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
+    return found, more
 
 
 def edit(side, edits):
@@ -179,7 +129,7 @@ def planted(side):
         before = {f'again: {k}': v for k, v in side.facts().items()}
         side.rows(query, change=True)
         after = {f'again: {k}': v for k, v in side.facts().items()}
-        seen = len(differences('', before, after))
+        seen = len(differences('', before, after)[0])
         said.append(f'  planted, {what}: {seen} differences')
         if not seen:
             said.append('  RED: a planted fault was not seen')
@@ -229,7 +179,8 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
         if isinstance(entries, list):
             entries[0]['name'] = 'validity'
     if case.get('coverage') is True:
-        config['coverage'] = {'enabled': True}
+        # Stable collects none without the complexity check.
+        config |= {'coverage': {'enabled': True}, 'complexity': {'enabled': True}}
     shell = case.get('inherited', {}) | ({'SQUEAL_OWN_COMPILE_CACHE': '1', 'NODE_COMPILE_CACHE': ''} if cached else {})
     fill = {'<outside>': str(place / 'outside'), '$STARTED': json.dumps(f'{place}/started'), '$HOLD': json.dumps(f'{place}/hold')}
     files = dict(case['files'])
@@ -243,9 +194,9 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
             (side.root / case['hostWithDeniedEnv']).chmod(0)
         found[which] = through(side, case, kind == 'vitest')
         logs += side.log
-    bad = differences(f'{kind}: {name}', found['stable'], found['rust'])
+    bad, more = differences(f'{kind}: {name}', found['stable'], found['rust'])
     results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]
-    said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results)']
+    said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results, {more} inputs only in Rust)']
     said += [f'    {d}' for d in bad[:14]] + ([f'    and {len(bad) - 14} more'] if len(bad) > 14 else [])
     said += [f'    | {line}' for line in logs] if bad else []
     if not results and not any(part in name for part in NO_RESULT):
@@ -260,7 +211,7 @@ def main():
     p.add_argument('--stable', required=True)
     p.add_argument('--pythons')
     p.add_argument('--only', default='')
-    p.add_argument('--at-once', type=int, default=3)
+    p.add_argument('--at-once', type=int, default=5)
     a = p.parse_args()
     sides = {'stable': [f'{a.stable}/bin/squeal'], 'rust': [a.rust]}
     # Beside the folder for temporary files, never in it: what a test makes there is no input.
@@ -288,11 +239,12 @@ def main():
             plant = False
 
     def run(job):
+        began = time.monotonic()
         try:
             said = job[1]()
         except Exception as e:  # noqa: BLE001 (one broken case must not hide the others)
             said = [f'RED: {job[0]}: broke with {e!r}'[:600]]
-        print('\n'.join(said), flush=True)
+        print('\n'.join([f'{said[0]} {time.monotonic() - began:.0f} s', *said[1:]]), flush=True)
         return any(line.lstrip().startswith('RED') for line in said)
 
     with ThreadPoolExecutor(a.at_once) as pool:
