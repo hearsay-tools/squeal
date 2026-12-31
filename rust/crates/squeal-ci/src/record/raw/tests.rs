@@ -91,9 +91,9 @@ fn a_look_into_git_is_an_input_and_a_question_for_its_kind_is_said() {
     "patterns"=>object!{"root"=>abs(""),"include"=>array![],"exclude"=>array![]}};
     let raw = object! {"state"=>"ended","vitest"=>"4","projects"=>array![project],"node"=>object!{},"unhandled"=>array![],"modules"=>modules};
     fs::write(root.join("raw/1.json"), to_string(&raw)).unwrap();
-    let bodies = runs(root, root, &object! {}).unwrap();
-    let files = bodies[0]["testFiles"].as_array().unwrap();
     let of = |name: &str| {
+        let bodies = runs(root, root, &object! {}).unwrap();
+        let files = bodies[0]["testFiles"].as_array().unwrap();
         let path = format!("{name}.test.ts");
         let file = files.iter().find(|f| f["path"] == path.as_str()).unwrap();
         (
@@ -109,6 +109,9 @@ fn a_look_into_git_is_an_input_and_a_question_for_its_kind_is_said() {
         (array![".git/HEAD", ".git/HEAD^{commit}"], None)
     );
     assert_eq!(of("never"), (array!["a"], None));
+    // A linked worktree, where the question can be for the size of that file.
+    fs::write(root.join(".git"), "gitdir: /elsewhere\n").unwrap();
+    assert_eq!(of("kind"), (array![".git"], None));
 }
 
 #[test]
