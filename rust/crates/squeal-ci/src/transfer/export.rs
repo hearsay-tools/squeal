@@ -55,6 +55,19 @@ fn rows(db: &Connection, worktree: &str) -> Result<HashMap<TestFileRef, Vec<Valu
     Ok(by_file)
 }
 
+/// Whether an import gave a result of this key. A run of our own is only saved
+/// if the key has all that it asked of `.git`.
+fn imported(db: &Connection, file: &Value) -> Result<bool> {
+    let given = "SELECT 1 FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?
+        WHERE c.project=? AND c.test_path=? AND r.run_id LIKE 'import:%'";
+    let at = [
+        text(&file["key"]),
+        text(&file["project"]),
+        text(&file["path"]),
+    ];
+    Ok(db.prepare(given)?.exists(at)?)
+}
+
 /// Whether the stored sets are whole: as their run recorded them, or as an
 /// import gave them. Nothing is known of a run without a record, such as a
 /// stable daemon's.
@@ -190,8 +203,11 @@ pub(super) fn from_connection(
             failed += 1;
             continue;
         }
-        let file = object! {"project"=>&id.project,"path"=>&id.path,"key"=>key,
+        let mut file = object! {"project"=>&id.project,"path"=>&id.path,"key"=>key,
         "closure"=>lists::stored(&db,&id)?,"observed"=>shared.observed(&db,&id)?};
+        if git_looks::unsaid(&file) && !imported(&db, &file)? {
+            say_git_kind(&mut file);
+        }
         if let Some(path) = absolute_in(&file, &rows) {
             omitted.push(object! {"testFile"=>id.json(),"path"=>path});
         } else {

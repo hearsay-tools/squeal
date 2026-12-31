@@ -45,6 +45,72 @@ fn vitest_keeps_completed_modules_and_shared_names_and_observations() {
     assert_eq!(f["observed"]["rewritten"], array!["output"]);
 }
 
+/// 032-1270. The recorder says it, and the daemon has the same names as inputs.
+#[test]
+fn a_look_into_git_is_an_input_and_a_question_for_its_kind_is_said() {
+    let dir = fixture();
+    let root = dir.path();
+    let abs = |name: &str| root.join(name).display().to_string();
+    let names = ["config", "head", "kind", "commit", "never"];
+    let git = array![abs(".git")];
+    let line = |name: &str, more: Value| {
+        let mut line = object! {"t"=>abs(&format!("{name}.test.ts"))};
+        for (k, v) in more.as_object().unwrap().iter() {
+            set(&mut line, k.as_str().unwrap(), v.clone());
+        }
+        to_string(&line)
+    };
+    let lines = [
+        // Only a name below it, as `readFileSync('.git/config')` leaves it.
+        line(
+            "config",
+            object! {"g"=>&git,"k"=>array!["readFileSync .git/config"],"h"=>array!["ref: x"],"c"=>array!["1"]},
+        ),
+        line(
+            "head",
+            object! {"f"=>&git,"g"=>&git,"k"=>array!["readdirSync .git"],"h"=>array!["ref: x"]},
+        ),
+        line("kind", object! {"f"=>&git}),
+        line(
+            "commit",
+            object! {"g"=>&git,"k"=>array!["readFileSync .git/refs/heads/x"],"e"=>array!["1"]},
+        ),
+        // The command that got the name may never look.
+        line(
+            "never",
+            object! {"f"=>array![abs("a")],"g"=>&git,"k"=>array!["spawnSync .git"]},
+        ),
+    ];
+    fs::write(root.join("observe/1.ndjson"), lines.join("\n")).unwrap();
+    let module = |name: &str| {
+        let file = abs(&format!("{name}.test.ts"));
+        object! {"project"=>"app","state"=>"passed","moduleId"=>file,"tests"=>array![]}
+    };
+    let modules: Vec<Value> = names.iter().map(|name| module(name)).collect();
+    let project = object! {"name"=>"app","globalSetup"=>array![],"config"=>object!{},
+    "patterns"=>object!{"root"=>abs(""),"include"=>array![],"exclude"=>array![]}};
+    let raw = object! {"state"=>"ended","vitest"=>"4","projects"=>array![project],"node"=>object!{},"unhandled"=>array![],"modules"=>modules};
+    fs::write(root.join("raw/1.json"), to_string(&raw)).unwrap();
+    let bodies = runs(root, root, &object! {}).unwrap();
+    let files = bodies[0]["testFiles"].as_array().unwrap();
+    let of = |name: &str| {
+        let path = format!("{name}.test.ts");
+        let file = files.iter().find(|f| f["path"] == path.as_str()).unwrap();
+        (
+            file["observed"]["paths"].clone(),
+            file["observed"]["gitKind"].as_bool(),
+        )
+    };
+    assert_eq!(of("config"), (array![".git/HEAD", ".git/config"], None));
+    assert_eq!(of("head"), (array![".git", ".git/HEAD"], None));
+    assert_eq!(of("kind"), (array![".git"], Some(true)));
+    assert_eq!(
+        of("commit"),
+        (array![".git/HEAD", ".git/HEAD^{commit}"], None)
+    );
+    assert_eq!(of("never"), (array!["a"], None));
+}
+
 #[test]
 fn node_tests_need_reporter_summary_wrapper_and_module_graph() {
     let dir = fixture();

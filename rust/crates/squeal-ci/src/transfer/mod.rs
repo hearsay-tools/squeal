@@ -3,11 +3,13 @@ mod repository;
 pub use repository::{environments_at, export_at, export_header, import_at};
 mod environment;
 mod export;
+mod git_looks;
 mod kept;
 mod keys;
 mod lists;
 pub use kept::keep;
 mod queued;
+pub(crate) use git_looks::say_git_kind;
 use lists::current_files;
 pub use lists::moved;
 pub use queued::*;
@@ -137,6 +139,8 @@ fn import_slices(
     here: Option<&Rekeying<'_>>,
     clock: &dyn Fn() -> i64,
 ) -> Result<ImportCounts> {
+    let said = git_looks::without_unsaid(bundle);
+    let bundle = said.as_ref().unwrap_or(bundle);
     let dry = options.dry_run.then(|| repository::begin(db)).transpose()?;
     let mut counts = ImportCounts::default();
     lists::add_missing(
