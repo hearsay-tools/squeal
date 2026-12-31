@@ -1,0 +1,39 @@
+name: Probe busy worktrees
+on:
+  push:
+    branches: ["probe/busy-cpu-1261"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+  HEAD: 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - name: Build as the release does
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          (cd rust && rustup toolchain install && rustup target add "$TARGET")
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/verify-rust-binary.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --check-tree
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$HEAD"
+          ls -l bundles; cat bundles/*.json
+      - uses: actions/upload-artifact@v4
+        with: { name: pkg-264, path: bundles, retention-days: 5 }
