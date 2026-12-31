@@ -1,0 +1,56 @@
+name: Regular look review 1284
+on:
+  push:
+    branches: ['probe/review-1284-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 2f6ce276ad9cb8d99ee1970ac2e498a2e390f2a2
+  BASE_SHA: 85833525add211aeded15ee10b6dc380acc0f0a6
+jobs:
+  phase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          cp .github/{phase4.rs,clock4.rs,feed4.rs,seam4.py,machine4.rs} "$RUNNER_TEMP/r/"
+          git checkout --detach 2f6ce276ad9cb8d99ee1970ac2e498a2e390f2a2
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - name: Watch tick versus run-end phase
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          sed '/^#\[test\]/,$d' crates/squeal-engine/tests/assembly/seldom.rs > "$TMPDIR/helper"
+          fail=0
+          for side in 2f6ce276ad9cb8d99ee1970ac2e498a2e390f2a2 85833525add211aeded15ee10b6dc380acc0f0a6; do
+            git checkout --detach "$side"
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            cat "$TMPDIR/helper" "$TMPDIR/phase4.rs" > crates/squeal-engine/tests/assembly/phase4.rs
+            echo '#[path="assembly/phase4.rs"] mod phase4;' >> crates/squeal-engine/tests/assembly.rs
+            cat "$TMPDIR/machine4.rs" >> crates/squeal-engine/tests/assembly/remote/routing/listings.rs
+            cargo test --locked -p squeal-engine --test assembly -- phase4:: review_machine_loss --nocapture || fail=1
+            export SIDE=clock
+            python3 "$TMPDIR/seam4.py"
+            cargo test --locked -p squeal-engine --test assembly -- clock4::review_twenty --nocapture || fail=1
+            git restore -- crates/squeal-{engine,watch}
+            mv crates/squeal-engine/tests/assembly/phase4.rs "$TMPDIR/$side.rs"
+            mv crates/squeal-engine/tests/assembly/clock4.rs "$TMPDIR/$side-clock.rs"
+          done
+          exit "$fail"
