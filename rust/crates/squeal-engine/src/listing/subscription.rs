@@ -70,7 +70,8 @@ impl Listing {
         }
         let spec = self.spec(ledger, &old.excluded, &self.rules)?;
         let mut synced = self.synced.take().unwrap();
-        watch.update(spec).inspect_err(|_| failed(watch))?;
+        let done = watch.update_for_run(spec);
+        done.inspect_err(|_| failed(watch))?;
         synced.registration = self.registration.clone();
         self.synced = Some(synced);
         Ok(())

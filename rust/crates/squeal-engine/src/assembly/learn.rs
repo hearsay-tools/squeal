@@ -493,7 +493,7 @@ impl WorktreeEngine {
             && self.keying.foresee(&self.ledger, &mut self.listing)?;
         if new {
             self.listing.watch_extras(&self.ledger, &mut self.watch)?;
-            self.watch.request_reconcile();
+            self.watch.look_after_run();
         }
         Ok(new)
     }
@@ -628,7 +628,7 @@ impl WorktreeEngine {
         self.watch.forget(oldest);
         self.outcomes.own_scratch(sequence, scratch, launch);
         if growth && self.state == State::Ready {
-            self.regrow();
+            self.regrow_for_run();
         }
         Ok(())
     }

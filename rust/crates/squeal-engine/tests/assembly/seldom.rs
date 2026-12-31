@@ -5,10 +5,18 @@ use super::linked_folders::{npm, package, write};
 use super::linked_modules::node_test;
 use super::scratch::git;
 use super::*;
+use squeal_scheduler::{Ask, Grant};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+#[path = "seldom/latest.rs"]
+mod latest;
+
 const TICK: u64 = 30_000;
+/// Loads a module that nobody knew of, and ends when the gate is gone.
+const GATED: &str = "await import(['.','late-'+n+'.mjs'].join('/'));\
+    fs.writeFileSync('../entered','');\
+    while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,5));";
 
 struct Idle {
     t: Scratch,
@@ -16,6 +24,10 @@ struct Idle {
     now: u64,
     /// How far the clock of the wall is ahead of the other one.
     ahead: i64,
+    /// How many runs may still begin.
+    grants: usize,
+    /// The looks that were written down. One that judges a run is not.
+    looks: usize,
 }
 
 impl Idle {
@@ -45,25 +57,124 @@ impl Idle {
             e,
             now: 0,
             ahead: 1_000,
+            grants: usize::MAX,
+            looks: 0,
         };
         idle.settle();
         idle
     }
+    /// Tests of which none may run yet. Each has `body` in it. `lists`: and all
+    /// of them list the folder `made`, which git ignores. A run of node:test
+    /// says nothing of folders, so the store does.
+    fn held(t: Scratch, body: &str, lists: bool) -> Self {
+        t.write(".gitignore", "made/\n");
+        t.write(
+            "squeal.config.json",
+            r#"{"nodeTest":[{"name":"p","include":["*.test.mjs"]}],"runner":{"tierSize":1},
+            "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+        );
+        fs::create_dir(t.0.join("repo/made")).unwrap();
+        let mut rows = vec![];
+        for n in ["a", "b", "c"] {
+            let file = object! {"project"=>"p","path"=>format!("{n}.test.mjs")};
+            let row = object! {"testFile"=>file,"paths"=>array![],"directories"=>array!["made"]};
+            rows.push(row);
+            t.write(&format!("late-{n}.mjs"), "export default 1;");
+            let test = format!(
+                "import test from 'node:test';import fs from 'node:fs';const n='{n}';
+                 test('works',async()=>{{{body}}});"
+            );
+            t.write(&format!("{n}.test.mjs"), &test);
+        }
+        commit(&t);
+        let observed = object! {"observed"=>rows};
+        let seed = Seed {
+            observed: lists.then_some(observed),
+            ..Seed::default()
+        };
+        // What changed just now has no times to compare.
+        std::thread::sleep(Duration::from_millis(100));
+        let e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
+        let mut idle = Self {
+            t,
+            e,
+            now: 0,
+            ahead: 1_000,
+            grants: 0,
+            looks: 0,
+        };
+        idle.settle();
+        idle
+    }
+    /// One of them runs, and all that follows from it is done.
+    #[track_caller]
+    fn run(&mut self) {
+        self.grants = 1;
+        self.end_run();
+    }
+    #[track_caller]
+    fn end_run(&mut self) {
+        let left = |idle: &Self| idle.e.status().files.iter().filter(|f| !f.current).count();
+        let before = left(self);
+        until(|| {
+            self.now += 25;
+            self.settle();
+            left(self) < before
+        });
+        for _ in 0..20 {
+            self.now += 25;
+            self.settle();
+        }
+        assert_eq!(left(self), before - 1);
+    }
+    /// How many looks follow when the next of the `GATED` ones ends after `change`.
+    #[track_caller]
+    fn looks_after_run(&mut self, change: impl FnOnce(&Scratch)) -> usize {
+        let (gate, entered) = (self.t.0.join("gate"), self.t.0.join("entered"));
+        fs::write(&gate, "").unwrap();
+        fs::remove_file(&entered).unwrap();
+        self.grants = 1;
+        until(|| {
+            self.now += 5;
+            self.step();
+            entered.exists()
+        });
+        let before = self.looks;
+        change(&self.t);
+        fs::remove_file(&gate).unwrap();
+        // The folder is an input of all of them, so more than one can be due.
+        for _ in 0..20 {
+            self.now += 25;
+            self.settle();
+        }
+        self.looks - before
+    }
     /// All that there is to do at this moment. True: with a look at the tree.
     #[track_caller]
     fn settle(&mut self) -> bool {
-        let mut looked = false;
+        let before = self.looks;
         until(|| {
-            self.e.step(self.now, self.now as i64 + self.ahead).unwrap();
-            if let Some((token, write)) = self.e.pending() {
-                looked |= matches!(write, Write::Revision(_));
-                self.e.ack(token).unwrap();
-                return false;
-            }
+            let wrote = self.step();
             let c = self.e.control();
-            c.ready && !c.running
+            !wrote && c.ready && !c.running
         });
-        looked
+        self.looks > before
+    }
+    /// True if it had something to write.
+    fn step(&mut self) -> bool {
+        let grants = &mut self.grants;
+        let grant = |ask: Ask| {
+            *grants = grants.checked_sub(1)?;
+            Some(Grant::local(ask.want))
+        };
+        let at = self.now as i64 + self.ahead;
+        self.e.step_with(self.now, at, grant, |_| {}).unwrap();
+        let Some((token, write)) = self.e.pending() else {
+            return false;
+        };
+        self.looks += usize::from(matches!(write, Write::Revision(_)));
+        self.e.ack(token).unwrap();
+        true
     }
     /// The next moment at which the engine asks for itself.
     #[track_caller]
@@ -124,6 +235,79 @@ fn each_look_that_finds_nothing_doubles_the_pause() {
         assert_eq!(idle.e.control().quiet, quiet);
         assert_eq!(idle.e.status().hosts, host);
         idle.e.shutdown().unwrap();
+    }
+}
+
+/// A run that ended is no reason to look for edits more often (032-1284).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
+    let mut seen = vec![];
+    let module = "await import(['.','late-'+n+'.mjs'].join('/'));";
+    for (what, body, lists) in [
+        ("nothing", "", false),
+        ("a module", module, false),
+        ("a module beside a folder", module, true),
+    ] {
+        let mut idle = Idle::held(Scratch::new("runs"), body, lists);
+        idle.sleep();
+        let looks = |idle: &mut Idle, ticks: usize| {
+            let looks = (1..=ticks).filter(|_| idle.tick());
+            looks.collect::<Vec<_>>()
+        };
+        let mut after = vec![];
+        for _ in 0..2 {
+            idle.run();
+            after.push(looks(&mut idle, 8));
+        }
+        idle.t.write("extra", "");
+        idle.told();
+        idle.run();
+        let edited = looks(&mut idle, 8);
+        idle.e.shutdown().unwrap();
+        seen.push((what, after, edited));
+    }
+    println!("looks at rest: {seen:?}");
+    for (what, after, edited) in seen {
+        assert_eq!(after, [vec![], vec![]], "{what}");
+        assert_eq!(edited, [1, 3, 7], "{what}");
+    }
+}
+
+/// The look that closes the listing for a finished run is enough, unless
+/// something moved that the one before it could find.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_run_that_ends_needs_one_look_for_its_listing() {
+    let mut seen = vec![];
+    for what in ["nothing", "edit", "file", "came", "went", "HEAD", "exclude"] {
+        let mut idle = Idle::held(Scratch::new("one-look"), GATED, true);
+        idle.run();
+        idle.sleep();
+        let repo = idle.t.0.join("repo");
+        let looks = idle.looks_after_run(|t| match what {
+            "edit" => fs::write(repo.join("n.mjs"), "export default 2;").unwrap(),
+            "file" => fs::write(repo.join("new.mjs"), "").unwrap(),
+            // No event tells of these two.
+            "came" => fs::write(repo.join("made/came"), "").unwrap(),
+            "went" => {
+                fs::write(repo.join("made/went"), "").unwrap();
+                fs::remove_file(repo.join("made/went")).unwrap();
+            }
+            "HEAD" => commit(t),
+            "exclude" => {
+                fs::create_dir_all(repo.join(".git/info")).unwrap();
+                fs::write(repo.join(".git/info/exclude"), "nothing\n").unwrap();
+            }
+            _ => (),
+        });
+        seen.push((what, looks));
+        idle.e.shutdown().unwrap();
+    }
+    println!("looks for a listing: {seen:?}");
+    assert_eq!(seen[0], ("nothing", 1));
+    for (what, looks) in &seen[1..] {
+        assert!(*looks > 1, "{what}: {looks}");
     }
 }
 

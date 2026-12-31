@@ -1,8 +1,13 @@
 //! 032-1220. Where nothing happens, a look at the whole tree comes less often,
 //! as in the stable (024 D4.2): a regular one that finds nothing doubles the
 //! pause, up to five minutes. Any other look brings the 30 s back: after an
-//! event, a loss or a failure, for a run, or because somebody asks. So does a
-//! watch that may miss something (`Watch::may_wait`).
+//! event, a loss or a failure, or because somebody asks. So does a watch that
+//! may miss something (`Watch::may_wait`).
+//!
+//! The looks for a run that ended find nothing as a rule. Then the pause stays
+//! as it was, and it begins anew: the next regular look comes that much later
+//! (032-1284). Such a look can come between two ticks. The last tick of a pause
+//! moves up then, so that no pause gets longer than it is.
 //!
 //! What no event tells is still asked for every 30 s, without the whole tree.
 use super::*;
@@ -13,13 +18,33 @@ use squeal_watch::{Batch, RECONCILE};
 const LONGEST: u64 = 300_000;
 
 pub(super) struct Seldom {
-    pause: u64,
-    /// The last regular look, on both clocks: the first one stands still while
-    /// the computer sleeps.
+    pub pause: u64,
+    /// The last look that found nothing, on both clocks: the first one stands
+    /// still while the computer sleeps.
     last: (u64, i64),
     seen: Option<Seen>,
-    /// Nothing but the time asks for the look in `deferred`.
-    pub regular: bool,
+    /// Who wants the look in `deferred`.
+    pub why: Why,
+}
+/// What alone asks for a look at the tree.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Why {
+    Time,
+    /// A run that ended, or the listing that it began.
+    Run,
+    #[default]
+    Other,
+}
+impl Seldom {
+    /// After a look that found nothing.
+    pub fn after(pause: u64, last: (u64, i64), seen: Option<Seen>) -> Self {
+        Self {
+            pause,
+            last,
+            seen,
+            why: Why::Other,
+        }
+    }
 }
 impl Default for Seldom {
     fn default() -> Self {
@@ -27,7 +52,7 @@ impl Default for Seldom {
             pause: RECONCILE,
             last: (0, 0),
             seen: None,
-            regular: false,
+            why: Why::Other,
         }
     }
 }
@@ -35,7 +60,7 @@ impl Default for Seldom {
 /// Just before that look. A look that finds nothing leaves the listing as it
 /// is, with the index that it knew before.
 #[derive(PartialEq)]
-struct Seen {
+pub(super) struct Seen {
     index: GitIndex,
     /// `info/exclude`, and the settings, which can name another such file.
     ignores: [Option<Stamp>; 2],
@@ -44,7 +69,7 @@ struct Seen {
 }
 
 impl WorktreeEngine {
-    fn seen(&self) -> Option<Seen> {
+    pub(super) fn seen(&self) -> Option<Seen> {
         let git = squeal_store::layout::resolve_common_dir(self.reg.env.root()).ok()??;
         Some(Seen {
             index: self.listing.git_index()?,
@@ -55,8 +80,12 @@ impl WorktreeEngine {
 
     /// Nothing waits for a look, and the keys stand on the last one.
     fn is_settled(&self) -> bool {
-        matches!(self.state, State::Ready | State::Quiet)
-            && self.inventory.index.is_some()
+        matches!(self.state, State::Ready | State::Quiet) && self.rests_on_look()
+    }
+
+    /// The last inventory was made after a look, and nobody asks for more.
+    fn rests_on_look(&self) -> bool {
+        self.inventory.index.is_some()
             && !self.inventory.partial
             && !self.restart
             && !self.reconciling
@@ -66,40 +95,69 @@ impl WorktreeEngine {
             && !self.held()
     }
 
-    /// Takes the regular look out of `batch` while it is not due. True: this
-    /// one is regular, and what it finds says when the next one comes.
-    pub(super) fn is_regular(&mut self, batch: &mut Option<Batch>, at: i64) -> bool {
-        let regular = std::mem::take(&mut self.seldom.regular);
-        if batch.is_none() || !regular || !self.is_settled() {
-            return false;
-        }
+    /// Since the last look that found nothing.
+    fn waited(&self, at: i64) -> u64 {
         let (now, wall) = self.seldom.last;
         let slept = u64::try_from(at.saturating_sub(wall)).unwrap_or(0);
-        let waited = self.now.saturating_sub(now).max(slept);
+        self.now.saturating_sub(now).max(slept)
+    }
+
+    /// What the look in `batch` is for. Takes a regular one out while it is not
+    /// due, and the one before the listing for a run if it can find nothing.
+    /// The look that closes that listing comes before the keys in any case.
+    pub(super) fn look_for(&mut self, batch: &mut Option<Batch>, at: i64) -> Why {
+        let why = std::mem::take(&mut self.seldom.why);
+        if batch.is_some()
+            && why == Why::Run
+            && self.state == State::Dirty
+            && self.watch.may_skip()
+            && self.rests_on_look()
+            // The next tick is still in time.
+            && self.waited(at) + RECONCILE <= LONGEST
+            && !self.unseen_move().unwrap_or(true)
+        {
+            *batch = None;
+            // As after a look that found nothing: until the new keys are there,
+            // the old ones answer for no file that could have moved since.
+            self.keying.invalidate();
+        }
+        if batch.is_none() || why != Why::Time {
+            return why;
+        }
+        if !self.is_settled() {
+            return Why::Other;
+        }
         // The ticks come a little late, so half of one is close enough.
-        if self.seldom.pause == RECONCILE || waited + RECONCILE / 2 >= self.seldom.pause {
-            return true;
+        let first = self.seldom.pause == RECONCILE && self.seldom.seen.is_none();
+        let left = self.seldom.pause.saturating_sub(self.waited(at));
+        if first || left <= RECONCILE / 2 {
+            return Why::Time;
         }
         // An error is for the look to report.
         if self.unseen_move().unwrap_or(true) {
-            return false;
+            return Why::Other;
         }
         *batch = None;
-        true
+        self.watch.look_within(left);
+        Why::Time
     }
 
-    pub(super) fn look_regularly(&mut self, batch: Batch, at: i64) -> io::Result<()> {
-        let pause = self.seldom.pause;
+    pub(super) fn look(&mut self, batch: Batch, at: i64, why: Why) -> io::Result<()> {
+        if why == Why::Other {
+            return self.stage(batch, at);
+        }
+        let mut pause = self.seldom.pause;
         let seen = self.seen();
         self.stage(batch, at)?;
+        if why == Why::Time {
+            if !self.is_settled() {
+                return Ok(());
+            }
+            pause = (2 * pause).min(LONGEST);
+        }
         let same = |pass: &PendingPass| !pass.withdraws(&self.ledger);
-        if self.is_settled() && self.pass.as_ref().is_some_and(same) {
-            self.seldom = Seldom {
-                pause: (2 * pause).min(LONGEST),
-                last: (self.now, at),
-                seen,
-                regular: false,
-            };
+        if self.pass.as_ref().is_some_and(same) {
+            self.seldom = Seldom::after(pause, (self.now, at), seen);
         }
         Ok(())
     }

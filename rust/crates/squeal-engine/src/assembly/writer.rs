@@ -406,15 +406,19 @@ impl WorktreeEngine {
         self.pass = Some(pass);
         self.submit()
     }
+    /// The look that judges a run.
     pub(super) fn full_pass(&mut self, at: i64) -> io::Result<PendingPass> {
-        self.observe_change(
-            &Batch {
-                paths: vec![],
-                lost: None,
-                reconcile: true,
-            },
-            at,
-        )
+        let (pause, seen) = (self.seldom.pause, self.seen());
+        let batch = Batch {
+            paths: vec![],
+            lost: None,
+            reconcile: true,
+        };
+        let pass = self.observe_change(&batch, at)?;
+        if !pass.withdraws(&self.ledger) {
+            self.seldom = Seldom::after(pause, (self.now, at), seen);
+        }
+        Ok(pass)
     }
     /// Also true when the look must be repeated: a run is not saved without it.
     pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {

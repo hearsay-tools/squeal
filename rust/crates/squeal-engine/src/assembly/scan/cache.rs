@@ -147,6 +147,12 @@ impl WorktreeEngine {
         self.keep_other_walks();
     }
 
+    /// The same for what a run here has read.
+    pub(in crate::assembly) fn regrow_for_run(&mut self) {
+        self.reconcile_for_run();
+        self.keep_other_walks();
+    }
+
     /// A run ended that its publication cannot judge any more, for example
     /// because an edit was keyed while it ran. That is a reason to list its
     /// own files again, not the thousands beside them (032-550).
