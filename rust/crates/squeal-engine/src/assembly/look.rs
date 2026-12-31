@@ -17,6 +17,9 @@ const LONGEST_MS: u64 = 1000;
 /// gets longer pauses, and never a shorter one than the call that failed took:
 /// about 30 s, or 100 s if each call takes its whole time.
 const CALLS: u32 = 8;
+/// With no run in flight there is little to lose, and who waits for an answer is
+/// to hear git's reason soon (032-1248).
+const IDLE_CALLS: u32 = 2;
 const CALL_PAUSE_MS: u64 = 250;
 const CALL_LONGEST_MS: u64 = 8000;
 
@@ -70,7 +73,7 @@ impl WorktreeEngine {
                 self.looks.disturbed += 1;
                 self.looks.again = self.now.saturating_add(pause);
             }
-            Err(e) if unheard(e) && self.looks.began && self.looks.unanswered < CALLS => {
+            Err(e) if unheard(e) && self.looks.began && self.looks.unanswered < self.calls() => {
                 let count = self.looks.unanswered;
                 self.looks.unanswered += 1;
                 self.git_rests(count);
@@ -78,6 +81,14 @@ impl WorktreeEngine {
             Err(_) => self.looks.again = 0,
         }
         look
+    }
+    /// So many calls in a row may stay without an answer.
+    fn calls(&self) -> u32 {
+        if self.flights.is_empty() {
+            IDLE_CALLS
+        } else {
+            CALLS
+        }
     }
     /// The pause before git is asked again.
     fn git_rests(&mut self, count: u32) {
@@ -135,7 +146,7 @@ impl WorktreeEngine {
     /// made again after the pause.
     pub(super) fn keys_again<T>(&mut self, keyed: &io::Result<T>, start: Instant) -> bool {
         let count = self.looks.unkeyed;
-        let again = keyed.as_ref().is_err_and(NoAnswer::is) && count < CALLS;
+        let again = keyed.as_ref().is_err_and(NoAnswer::is) && count < self.calls();
         self.looks.unkeyed = if again { count + 1 } else { 0 };
         if again {
             self.looks.took = start.elapsed();
