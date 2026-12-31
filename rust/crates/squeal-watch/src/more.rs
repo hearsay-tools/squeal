@@ -35,6 +35,12 @@ fn start(root: &Path, spec: WatchSpec) -> Watch {
     watch
 }
 
+/// As a launch does it.
+fn note(watch: &mut Watch, root: &Path, dir: &str) {
+    let open = fs::File::open(root.join(dir)).unwrap();
+    watch.note(Path::new(dir), &open.into());
+}
+
 /// The paths that are news now. An event is there when the call returns.
 fn news(watch: &mut Watch, now: &mut u64) -> BTreeSet<PathBuf> {
     let mut paths = BTreeSet::new();
@@ -99,6 +105,8 @@ fn other_rules_replace_the_watch() {
     links.hard_links.insert("d2/in".into(), inode);
     for new in [
         spec(&["out"], &["out/a/in"]),
+        spec(&["out"], &["d1/in"]),
+        spec(&["out"], &["d1/in", "out/a", "out/a/in/deep"]),
         spec(&["out"], &["out/a/in", "d2/in"]),
         spec(&["out", "d1"], &["out/a/in", "d1/in", "d2/in"]),
         spec(&[], &["out/a/in", "d1/in", "d2/in"]),
@@ -159,12 +167,8 @@ fn what_never_came_is_still_known_after_one_more_input() {
     let tmp = tree();
     let root = tmp.path();
     let mut watch = start(root, spec(&["out"], &[]));
-    let note = |watch: &mut Watch, dir: &str| {
-        let open = fs::File::open(root.join(dir)).unwrap();
-        watch.note(Path::new(dir), &open.into());
-    };
     for dir in ["out", "out/a", "out/b"] {
-        note(&mut watch, dir);
+        note(&mut watch, root, dir);
     }
     let mark = watch.mark();
     let never = |watch: &mut Watch, mark| {
@@ -179,6 +183,9 @@ fn what_never_came_is_still_known_after_one_more_input() {
     assert_eq!(watch.limit(), None);
     let all = ["d1/not", "out/a/not", "out/b/not", "out/not"].map(PathBuf::from);
     assert_eq!(never(&mut watch, mark), all.clone().into());
+    fs::write(root.join("out/a/in"), "").unwrap();
+    let batch = watch.drain(0).unwrap();
+    assert!(batch.reconcile && batch.paths == [Path::new("out/a/in")]);
     // Another folder has the name now, and nobody has told of it yet.
     let new = root.join("d1/new");
     fs::create_dir(&new).unwrap();
@@ -190,6 +197,56 @@ fn what_never_came_is_still_known_after_one_more_input() {
     assert!(!never(&mut watch, mark).contains(Path::new("out/b/not")));
     let mark = watch.mark();
     assert!(never(&mut watch, mark).contains(Path::new("out/b/not")));
+}
+
+/// `out/b` is another folder than the one that was noted, and so is `c` in it.
+#[test]
+fn what_is_noted_below_a_folder_that_was_replaced_says_nothing_of_the_new_one() {
+    let tmp = tree();
+    let root = tmp.path();
+    for dir in ["out/b/c", "new/c"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let mut watch = start(root, spec(&["out"], &[]));
+    for dir in ["out", "out/b", "out/b/c"] {
+        note(&mut watch, root, dir);
+    }
+    fs::rename(root.join("out/b"), root.join("aside")).unwrap();
+    fs::rename(root.join("new"), root.join("out/b")).unwrap();
+    watch.entries(); // reads all events
+    left(0, 9);
+    watch.update(spec(&["out"], &["out/b/in"])).unwrap();
+    assert_eq!(watch.limit(), None);
+    let mark = watch.mark();
+    fs::write(root.join("out/b/c/came"), "").unwrap();
+    fs::remove_file(root.join("out/b/c/came")).unwrap();
+    let names = ["out/b/c/came", "out/b/c/not"].map(PathBuf::from);
+    let never = watch.never(names.map(|n| (n, mark)).into_iter());
+    assert_eq!(never, [PathBuf::from("out/b/c/not")].into());
+}
+
+/// A folder behind a link to packages that came is no longer one that nobody
+/// tells of.
+#[test]
+fn a_folder_that_came_behind_a_link_is_watched_with_the_next_input() {
+    let tmp = tree();
+    let (root, far) = (tmp.path().join("work"), tmp.path().join("far"));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&far).unwrap();
+    symlink(&far, root.join("node_modules")).unwrap();
+    let late = "node_modules/late/in";
+    let mut watch = start(&root, spec(&["node_modules"], &[late]));
+    fs::create_dir(far.join("late")).unwrap();
+    left(0, 9);
+    let names = [late, "node_modules/in"];
+    watch.update(spec(&["node_modules"], &names)).unwrap();
+    assert!(watch.drain(0).unwrap().reconcile);
+    assert!(watch.drain(30_000).unwrap().reconcile && watch.may_wait());
+    for name in names {
+        fs::write(root.join(name), "").unwrap();
+    }
+    let told = news(&mut watch, &mut 30_000);
+    assert_eq!(told, names.map(PathBuf::from).into());
 }
 
 /// Small trees of all that the rules treat apart. The watch that got more names

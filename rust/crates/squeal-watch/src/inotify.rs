@@ -159,11 +159,11 @@ impl Native {
     }
 
     /// Watch a folder that the rules leave out, for the names that come. No
-    /// watch left, or a disk that others write to: then it stays unknown.
-    pub fn note(&mut self, path: &Path, dir: &OwnedFd) {
+    /// watch left, or a disk that others write to: then it stays unknown (false).
+    pub fn note(&mut self, path: &Path, dir: &OwnedFd) -> bool {
         let known = self.noted.contains(path);
         if self.refused || (!known && self.noted.len() == NOTED) || !local(dir) {
-            return;
+            return false;
         }
         // The same folder keeps what it is watched for already.
         let mask = Mask::ONLYDIR
@@ -174,7 +174,7 @@ impl Native {
             | Mask::MOVE_SELF;
         let pinned = format!("/proc/self/fd/{}", dir.as_raw_fd());
         let Ok(wd) = add_watch(&self.fd, pinned, mask) else {
-            return;
+            return false;
         };
         let names = self.names.entry(wd as u32).or_default();
         if !names.iter().any(|name| name == path) {
@@ -184,6 +184,7 @@ impl Native {
             self.fresh.push(path.to_owned());
             self.noted.insert(path.to_owned());
         }
+        true
     }
 
     /// Beside the old one, before its last events are read: the folders that
@@ -258,10 +259,20 @@ impl Native {
         self.stamp(at);
         for (name, wd, before) in noted {
             let same = |(id, names): (&u32, &Vec<PathBuf>)| *id == wd || !names.contains(&name);
-            if self.names.iter().all(same) {
+            if self.noted.contains(&name) {
+                // The way to it can lead to another folder now.
+                let there = match self.root.directory(&name) {
+                    Ok(dir) => !dir.above && !dir.nested && self.note(&name, &dir.fd),
+                    Err(_) => false,
+                };
+                if !there {
+                    self.since.remove(&name);
+                }
+            } else if self.names.iter().all(same) {
                 self.since.insert(name, before);
             }
         }
+        self.stamp(at);
         done.map(|()| !self.refused)
     }
 

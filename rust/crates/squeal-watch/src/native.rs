@@ -195,7 +195,7 @@ impl Watch {
     }
 
     /// The rules differ from `old` by more exact inputs alone, and the live watch
-    /// has them now (032-1312). It has told all that it told before, and the
+    /// has them now (032-1312). It goes on telling, so nothing is missed, and the
     /// full pass that must follow reads the new folders after they got their
     /// watch. False: only another subscription will do.
     fn grow(&mut self, old: &Rules) -> bool {
@@ -205,8 +205,6 @@ impl Watch {
         let Some(more) = old.more(&self.feed.spec) else {
             return false;
         };
-        // As before a replacement: the full pass finds what came until now.
-        self.pump();
         let at = self.feed.came.tick();
         let Some(native) = &mut self.native else {
             return false;
@@ -214,9 +212,8 @@ impl Watch {
         // The watches stay on what a mount hides. Only this call tells of it, so
         // it stays a loss if the replacement fails.
         self.rearm = native.remounted();
-        // After a loss, and at an error, the replacement tells if it finds one too.
-        self.feed.lost.is_none()
-            && !self.rearm
+        // An error is for the replacement to tell, if it finds one too.
+        !self.rearm
             && native.root.is_at(&self.root)
             && native.add(&more, &self.feed.spec, at).unwrap_or(false)
     }
