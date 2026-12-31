@@ -1,0 +1,33 @@
+name: Probe made folders
+on: { push: { branches: ["probe/tests-1308"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { part: [last] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: the plugin files are those of the build
+        run: |
+          pnpm run build 2>&1 | tail -5; git status --short -- plugins; git diff --exit-code --stat -- plugins
+      - name: lint and types
+        if: "!cancelled()"
+        run: |
+          c=0; pnpm run lint 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || c=1; pnpm run typecheck 2>&1 | tail -30; [ ${PIPESTATUS[0]} = 0 ] || c=1; exit $c
+      - name: the recorder, Jest and node:test on both Nodes
+        if: "!cancelled()"
+        run: |
+          t="test/runners/observe test/runners/jest/runtime test/runners/node-test"; a=0; b=0; pnpm exec vitest run $t > a.txt 2>&1 || a=1
+          export PATH=$(dirname $FLOOR_NODE):$PATH; node -v; pnpm exec vitest run $t > b.txt 2>&1 || b=1
+          tail -40 a.txt; echo ======; tail -40 b.txt; exit $((a+b))
