@@ -43,3 +43,56 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+
+  probe:
+    needs: private
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [short, hang]
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1276: bec2ac08e9d5b719f73a62c6effa06c9fcbcbe55
+      BASE1276: b2bae79d0e591a4659c84443376dacce6701f6a2
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1276, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: 'bec2ac08e9d5b719f73a62c6effa06c9fcbcbe55', fetch-depth: 2, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$HEAD1276"
+          git diff --exit-code "$BASE1276" "$HEAD1276" -- plugins/claude-code/dist
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with: {name: binaries, path: '${{ runner.temp }}', run-id: 52989527480, github-token: '${{ github.token }}'}
+      - run: cd "$TMPDIR"; tar xf binaries.tar; sha256sum bins/base bins/head
+      - working-directory: tree
+        run: |
+          set -o pipefail
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          python3 -uB ../probe/review1276/probe.py ${{ matrix.mode }} | tee "$TMPDIR/overview.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'results-${{ matrix.mode }}'
+          path: |
+            ${{ runner.temp }}/observations.jsonl
+            ${{ runner.temp }}/overview.log
+          retention-days: 1
