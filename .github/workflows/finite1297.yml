@@ -1,0 +1,65 @@
+name: Finite controls review 1297
+on:
+  push:
+    branches: ['probe/review-1297-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 8b3054631514920806d5827565a066338769de68
+  BASE_SHA: 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - run: |
+          cp .github/{finite.rs,finite.py} "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD HEAD~2
+          test "$(git rev-parse HEAD~2)" = "$BASE_SHA"
+          git diff --check HEAD~2 HEAD
+          /usr/bin/git --version
+          stat -c '%d %n' /dev/shm /tmp
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Paired queues
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/binaries" SQUEAL_NODE=$(command -v node)
+          t=crates/squeal-engine/tests/assembly/remote/routing/waits.rs
+          p=crates/squeal-engine/tests/assembly/remote/peer.cjs
+          fail=0
+          for SIDE in base head; do
+            export SIDE
+            if [ "$SIDE" = head ]; then ref=$HEAD_SHA; else ref=$BASE_SHA; fi
+            git checkout --detach "$ref"
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            echo "SIDE $SIDE clean"
+            test -z "$(git status --porcelain)"
+            cat "$RUNNER_TEMP/finite.rs" >> "$t"
+            python "$RUNNER_TEMP/finite.py"
+            cargo test --locked -p squeal-engine --test assembly -- review1297 --nocapture --test-threads=1 || fail=1
+            git restore -- "$t" "$p"
+            test -z "$(git status --porcelain)"
+          done
+          exit "$fail"
