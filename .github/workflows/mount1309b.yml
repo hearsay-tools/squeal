@@ -1,0 +1,44 @@
+name: Recursive mount 1309b
+on:
+  push:
+    branches: ['probe/review-1309b']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: fa0d85b1339c1259645450a5c936fcbb50c766f3
+  BASE_SHA: 8a00e29ff8635f3831c3cfe9a338775b96dca401
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 6, persist-credentials: false}
+      - run: |
+          cp .github/mount1309b.py "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD HEAD~2
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: pair1309
+          path: ${{ runner.temp }}
+          run-id: 53026719355
+          github-token: ${{ github.token }}
+      - run: |
+          cd "$RUNNER_TEMP"
+          tar xf pair.tar
+          sha256sum -c hashes
+          test "$(cat base/pin)" = "$BASE_SHA"
+          test "$(cat head/pin)" = "$HEAD_SHA"
+          cd "$GITHUB_WORKSPACE"
+          export TMPDIR="$RUNNER_TEMP/p"
+          mkdir -m700 "$TMPDIR"
+          python3 -u "$RUNNER_TEMP/mount1309b.py"
