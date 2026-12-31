@@ -1,0 +1,65 @@
+name: Review code 1261c
+on:
+  push:
+    branches: ['probe/review-1261c-*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: 1
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned binaries
+        run: |
+          set -eu
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          export TMPDIR="$RUNNER_TEMP"
+          cp experiment.py "$TMPDIR/experiment.py"
+          build() {
+            git switch --detach "$2"
+            test "$(git rev-parse HEAD)" = "$2"
+            test -z "$(git status --porcelain)"
+            (cd rust; cargo build --locked -p squeal-cli)
+            mkdir -p "$TMPDIR/$1"
+            cp rust/target/debug/squeal "$TMPDIR/$1/squeal"
+            cp -R plugins/claude-code/dist "$TMPDIR/$1/dist"
+            "$TMPDIR/$1/squeal" --version
+            git diff --exit-code --stat
+          }
+          build base e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
+          build stamp 4d97584036f4e00d6e7612f576d963989289e6f2
+          build head db98b8a07cea8b159499f55748e12e464d38bb7d
+      - name: Paired probes
+        run: python3 -u "$TMPDIR/experiment.py"
+      - name: Candidate checks
+        if: always()
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = db98b8a07cea8b159499f55748e12e464d38bb7d
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
