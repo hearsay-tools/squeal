@@ -1,0 +1,37 @@
+name: Review1263SecondPair
+on:
+  push:
+    branches: ['probe/review-1263-second-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 6}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52950612769
+          name: pair
+          path: ${{ runner.temp }}
+      - name: Compare
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cp compare.py "$TMPDIR/compare.py"
+          git switch --detach 1f4b5941651dbddaad7298054df8131d61aa3521
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          sha256sum "$TMPDIR/base" "$TMPDIR/head"
+          git status --porcelain
+          node -v
+          git archive 481218b93e plugins/claude-code/dist | tar -C "$TMPDIR" -xf -
+          test -z "$(git status --porcelain)"
+          python3 -u "$TMPDIR/compare.py"
