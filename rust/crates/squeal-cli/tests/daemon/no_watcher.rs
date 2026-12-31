@@ -330,6 +330,34 @@ fn a_wait_beside_a_git_that_hangs_is_no_verdict() {
     }
 }
 
+/// 032-1273: nor do the commands that only read. They keep their exit code, as
+/// a slow git is no fault.
+#[test]
+fn a_read_beside_a_git_that_hangs_calls_nothing_current() {
+    let repo = moody(true, false);
+    broken_unseen(&repo, "hang");
+    std::thread::sleep(Duration::from_millis(1100));
+    std::thread::scope(|all| {
+        for args in [
+            &["status"][..],
+            &["status", "--json"],
+            &["why", "a"],
+            &["why", "a", "--json"],
+            &["failures"],
+            &["failures", "--json"],
+        ] {
+            let cmd = repo.cli();
+            all.spawn(move || told(cmd, args, 0));
+        }
+    });
+    mood(&repo, "ok");
+    assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+    let (code, text) = say(&mut repo.cli(), &["failures"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("broken"), "{text}");
+    assert!(!text.contains("No verdict"), "{text}");
+}
+
 /// As beside the lock of a commit: the next look is soon, and right.
 #[test]
 fn one_look_that_fails_costs_no_more_than_the_next_look() {
