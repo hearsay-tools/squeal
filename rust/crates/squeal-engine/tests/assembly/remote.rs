@@ -81,7 +81,12 @@ pub(super) fn loopback_with(
     loopback_pool(t, seed, settings)
 }
 
-fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> WorktreeEngine {
+/// The machine is lost once there is a file `lost`.
+pub(super) fn loopback_pool(
+    t: &Scratch,
+    seed: Seed,
+    settings: squeal_json::Value,
+) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let _ = fs::remove_file(&ssh);
@@ -99,6 +104,7 @@ fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> Workt
             br##"#!/bin/sh
 set -eu
 PATH="$PATH:/usr/bin:/bin"
+[ ! -f "${0%/*}/lost" ] || exit 255
 HOME="${0%/*}/there"
 export HOME
 mkdir -p "$HOME"
