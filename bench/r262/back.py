@@ -3,7 +3,7 @@ from w import *
 part, label = sys.argv[1], sys.argv[2]
 TH, NO = 'test/there.test.mjs', 'test/none.test.mjs'
 setup = lambda mode: f'#!/bin/sh\ngit config probe.mode {mode}\n'
-files = {TH: CFG + "import {v} from '../src/c.mjs'; it('v',()=>expect(v).toBeGreaterThan(0));\n", NO: reads('c'), 'src/c.mjs': 'export const v=1;\n', 'setup.sh': setup('good')}
+files = {TH: CFG + "import {v} from '../src/c.mjs'; it('v',()=>expect(v).toBeGreaterThan(0));\n", NO: reads('c'), 'src/c.mjs': 'export const v=1;\n', 'setup.sh': setup('good') if part != 'setup-same' else '#!/bin/sh\nmkdir -p out\necho good > out/made\n'}
 s = World('back', files, dict(remote=dict(setup='setup.sh')), pools=dict(start='eager', whenLost='not-run' if part.startswith('notrun') else 'local'), label=label)
 os.chmod(s.trees[0] / 'setup.sh', 0o755); s.g('add', '.'); s.g('commit', '-qm', 'mode', '--allow-empty')
 (s.b / 'with-git').write_text(''); s.start(); s.sq('run', 'tests', '--wait', '90000')
@@ -14,6 +14,11 @@ def ask(what, wait=20000):
     log(f'+{a-t0:5.1f}', what, 'exit', c, st.get(TH), m.get('outcome'), m.get('reason'), 'took', m['took'], 'ssh', len(hosts), set(hosts), 'runs', s.runs(at)); return c
 def quiet(sec):
     at = int(time.time() * 1000); a = time.time(); time.sleep(sec); log(f'+{a-t0:5.1f}', f'{sec}s without a word: runs', s.runs(at), 'ssh', len([l for l in (s.b / 'ssh.log').read_text().splitlines() if float(l.split()[0]) >= a]), s.store())
+if part == 'setup-same':
+    # Both sides have the settings of `git init`. The setup also makes an ignored file, which another test reads.
+    s.put('test/made.test.mjs', T + "import {v} from '../src/c.mjs'; it('m',()=>{expect(v).toBeGreaterThan(0);expect(readFileSync('out/made','utf8')).toBe('good\\n')});\n"); time.sleep(5); log('before', s.store())
+    s.put('setup.sh', '#!/bin/sh\nmkdir -p out\necho bad > out/made\ngit config probe.mode bad\n'); ask('setup changed, machine awake'); quiet(8)
+    s.put('src/c.mjs', 'export const v=1; // more\n'); ask('after an edit that runs it there'); time.sleep(3); log('store', s.store()); s.sq('stop'); s.start(); time.sleep(6); ask('after a restart'); log('store', s.store()); s.sq('stop'); end()
 if part == 'setup':
     s.put('setup.sh', setup('bad')); ask('setup changed, machine awake'); quiet(20); ask('20 s later')
     s.put('src/c.mjs', 'export const v=1; // more\n'); c = ask('after an edit that runs it there'); log('there', c); end()
