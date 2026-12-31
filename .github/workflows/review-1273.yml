@@ -1,0 +1,49 @@
+name: Review 1273 Linux
+on:
+  push:
+    branches: ['probe/review-1273-08288439*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 16
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Pinned Linux comparison
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r7"
+          mkdir -m700 "$TMPDIR"
+          cp .github/review1273.py "$TMPDIR/p.py"
+          cp .github/delay1273.py "$TMPDIR/delay.py"
+          node -v; pnpm -v
+          (cd rust; rustup toolchain install; rustc -V)
+          for side in head base; do
+            sha=a69ecd4b472d4a28f6af97d2a6cef8a4e09a3b45
+            if [ "$side" = head ]; then sha=0da188b8e17310c2299da234577fa82971428122; fi
+            git switch --detach "$sha"
+            test "$(git rev-parse HEAD)" = "$sha"
+            test -z "$(git status --porcelain)"
+            (cd rust; cargo build --locked -p squeal-cli --quiet)
+            python3 -u "$TMPDIR/p.py" "$side" || echo "::warning::Probe needs inspection ($side)"
+            python3 -u "$TMPDIR/delay.py" "${side}2" || echo "::warning::Probe needs inspection ($side)"
+          done
+          git switch --detach 0da188b8e17310c2299da234577fa82971428122
+          (cd rust; cargo fmt --check)
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short; test -z "$(git status --porcelain)"
