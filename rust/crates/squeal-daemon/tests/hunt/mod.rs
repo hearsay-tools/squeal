@@ -113,12 +113,12 @@ impl Hunt {
     fn agent(&self, id: &str) -> Pin {
         let of = id.to_owned();
         let job = Job::new(id.to_owned(), Priority::Edit, move |tx| {
-            let key = consumers::Key::new(&of, "s", "main")?;
+            let key = consumers::Key::new(&of, &of, "main")?;
             let facts = consumers::Facts::new(100, Harness::ClaudeCode);
             let origin = Origin::Start { source: None };
             Ok(consumers::open(tx, &key, &origin, &facts)?.consumer)
         });
-        let Ok(mut ticket) = self.repo.writer.submit(job) else {
+        let Ok(mut ticket) = self.repo.writer.submit(job.declared(crate::writer::Effect::no_result)) else {
             panic!("no session")
         };
         loop {
@@ -314,13 +314,77 @@ impl Hunt {
         whole
     }
 
+    /// Current answers with a key that is not the cold one now.
+    fn old_now(&mut self, at: usize) -> Vec<String> {
+        let id = self.trees[at].id.clone();
+        let (unlooked, rows) = self.repo.read(|tx| {
+            let mark = squeal_store::repos::unlooked_meta_key(&id);
+            let u: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key=?)", [&mark], |r| r.get(0))?;
+            let rows = tx.prepare("SELECT DISTINCT c.test_path,k.key FROM known_states s JOIN checks c ON c.id=s.check_id JOIN test_file_keys k ON k.worktree_id=s.worktree_id AND k.path=c.test_path WHERE s.worktree_id=? AND s.validity='current' AND k.key IS NOT NULL")?
+                .query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok((u, rows))
+        });
+        if unlooked { return vec![]; }
+        let cold = self.cold(at);
+        rows.into_iter().filter(|(f, k)| cold.get(f) != Some(k)).map(|(f, _)| f).collect()
+    }
+    /// How long an old key stands after the first look, by itself and with a second look.
+    fn stands(&mut self, at: usize) {
+        let old = self.old_now(at);
+        if old.is_empty() || self.now == SHADOW { return; }
+        let ready = self.trees[at].engine().control().ready;
+        eprintln!("STANDS seed {} step {} ready={ready} {old:?} partial={}", self.seed, self.log.last().unwrap(), self.trees[at].engine().partial_inventory());
+        let second = std::env::var("HUNT_SECOND").is_ok_and(|v| v == "1");
+        let from = Instant::now();
+        if second {
+            for n in 1..=3 {
+                self.trees[at].look();
+                let left = self.old_now(at);
+                eprintln!("STANDS after look {} more: {left:?} at {} ms ready={}", n, from.elapsed().as_millis(), self.trees[at].engine().control().ready);
+                if left.is_empty() { break; }
+            }
+        }
+        let (mut turns, mut last) = (0, from.elapsed());
+        while !self.old_now(at).is_empty() {
+            assert!(from.elapsed() < Duration::from_secs(20), "HUNT FOUND OLD KEY that stands for 20 s, turns {turns}");
+            self.trees[at].turn();
+            turns += 1;
+            last = from.elapsed();
+        }
+        eprintln!("STANDS gone after {} ms, {turns} turns, ready={}", last.as_millis(), self.trees[at].engine().control().ready);
+        self.count("old key after the first look");
+    }
+
+    fn session(&mut self, at: usize) {
+        use crate::{receipts::{Authority,Route},settlement::{Held,Action,Bundle},lifecycle};
+        use squeal_hooks::{Hook, Lifecycle, stop::Idle};
+        let c = self.agents[at].clone();
+        let root = self.root(at);
+        let book = Authority::<Held, ()>::new(Route{server:"a".repeat(32),registration:"b".repeat(32),root:root.to_str().unwrap().into()},&self.repo.writers);
+        let end = || Instant::now()+Duration::from_secs(10);
+        let mut pin = book.enroll(Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:c.generation().clone()}).unwrap();
+        for action in [Action::Prompt,Action::End{idle:Idle::default(),at_revision:None}]{
+            pin=book.immediate(&pin,&c,action,end(),|_| Ok(true)).unwrap();
+        }
+        let bundle=self.repo.read(|tx| Bundle::new(&c).heard(tx,true));
+        let vote=book.offer(book.reserve(&pin,end()).unwrap(),bundle).unwrap();
+        book.verdict(&pin,&vote,true,105,end()).unwrap().unwrap();
+        let owner=lifecycle::Owner::new(&self.repo.scratch,&self.repo.writers,crate::context::forget);
+        let hook=Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:Lifecycle::EndSession{generation:Some(c.generation().clone())}};
+        assert_eq!(owner.end(&root,&hook,110,&mut lifecycle::Offline,end()).unwrap().len(),1);
+        self.agents[at]=self.agent(&self.trees[at].id);
+        self.count("peer session cycles");
+    }
     fn step(&mut self, step: &Step, r: &mut Random) {
         let at = r.below(self.trees.len());
         // Sometimes in the middle of what the last step began.
         for _ in 0..r.below(8) {
             self.trees[at].turn();
         }
+        self.session(1-at);
+        self.news("after sibling prompt and stop");
         self.now = step.name;
+        eprintln!("order {} step {}",(self.seed-1)%4,step.name);
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
         self.count(if nothing {
@@ -345,6 +409,7 @@ impl Hunt {
             if narrow.is_some() { "narrow" } else { "whole" },
             step.name
         ));
+        self.stands(at);
         self.check(at, DIRECTLY, false);
         // Reads up to the listing that ends a withdrawal of all, or not so far.
         let mut turns = r.of(&[0, 20, 5000, 5000]);
@@ -354,7 +419,7 @@ impl Hunt {
             self.trees[at].turn();
             turns -= 1;
         }
-        if r.below(4) == 0 {
+        if r.below(4) < number("UNSETTLED", 1) {
             return self.count("left unsettled");
         }
         self.settle(at);
@@ -418,6 +483,7 @@ fn random_steps() {
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
     let mut first = steps.clone();
+    let mut order = Random::seeded(10_000 + (seed - 1) % 4);
     let bag: Vec<&Step> = steps
         .iter()
         .flat_map(|s| std::iter::repeat_n(*s, s.weight))
@@ -426,7 +492,7 @@ fn random_steps() {
     for _ in 0..count {
         let step = match first.len() {
             0 => r.of(&bag),
-            n => first.swap_remove(r.below(n)),
+            n => first.swap_remove(order.below(n)),
         };
         h.step(step, &mut r);
     }
