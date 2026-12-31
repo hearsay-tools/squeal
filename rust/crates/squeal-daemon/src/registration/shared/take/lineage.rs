@@ -62,7 +62,7 @@ fn import_groups_preserve_other_keys_and_do_not_restore_a_withdrawn_pass() {
     for _ in 0..2 {
         let open = upload.clone();
         run(Job::new("shared", Priority::Reconcile, move |tx| {
-            let protected = transfer::current_files(tx)?;
+            let protected = open.protected(tx)?;
             let maps = open.prepare(tx, &protected).map_err(sql)?;
             assert!(open.begin(tx, &protected, &maps).map_err(sql)?);
             Ok(())

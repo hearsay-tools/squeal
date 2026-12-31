@@ -173,7 +173,7 @@ impl Work<'_> {
     fn begin(&self, upload: &Arc<Upload>) -> io::Result<()> {
         for _ in 0..3 {
             let (protected, maps) = self.read(|tx| {
-                let protected = transfer::current_files(tx)?;
+                let protected = upload.protected(tx)?;
                 let maps = upload.prepare(tx, &protected).map_err(sql)?;
                 Ok((protected, maps))
             })?;

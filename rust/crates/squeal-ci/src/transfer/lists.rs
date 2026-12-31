@@ -59,24 +59,45 @@ pub(super) fn startup(db: &Connection, project: &str) -> Result<Option<Vec<Strin
         .map(|v| strings(&v)))
 }
 pub type Protected = HashMap<String, HashSet<String>>;
-pub fn current_files(db: &Connection) -> rusqlite::Result<Protected> {
-    // These maps are clone-wide. No observed entry can also mean a run
-    // observed nothing. An import must not move that run's key (032-1120),
-    // even when it was a failure, or made in a different worktree.
-    let mut current = db.prepare(
-        "SELECT DISTINCT c.project,c.test_path FROM known_states s
-         JOIN checks c ON c.id=s.check_id WHERE s.validity='current'",
-    )?;
-    let mut protected = HashMap::<String, HashSet<String>>::new();
-    let mut rows = current.query([])?;
-    while let Some(row) = rows.next()? {
-        protected
-            .entry(row.get(0)?)
-            .or_default()
-            .insert(row.get(1)?);
+/// The files of the export with a current state in any worktree.
+///
+/// These maps are clone-wide. No observed entry can also mean a run observed
+/// nothing. An import must not move that run's key (032-1120), even when it was
+/// a failure, or made in a different worktree. Ask for these files only: a list
+/// of every current state read 425 MB of a used store, once more under the
+/// writer's lock (032-1261).
+pub fn current_files(db: &Connection, bundle: &Value) -> rusqlite::Result<Protected> {
+    let mut protected = Protected::new();
+    let files = items(&bundle["testFiles"]);
+    if files.is_empty() {
+        return Ok(protected);
     }
-    drop(rows);
+    let holders = holders(db)?;
+    let mut current = db.prepare(&format!("{CURRENT} AND c.test_path=?3)"))?;
+    for f in files {
+        let (project, path) = (text(&f["project"]), text(&f["path"]));
+        if current.query_row([&holders, project, path], |r| r.get(0))? {
+            let paths = protected.entry(project.to_owned()).or_default();
+            paths.insert(path.to_owned());
+        }
+    }
     Ok(protected)
+}
+const CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM checks c CROSS JOIN known_states s
+    ON s.check_id=c.id AND s.worktree_id IN (SELECT value FROM json_each(?1))
+    WHERE s.validity='current' AND c.project=?2";
+
+/// Every worktree with a state, also one that is not registered. One seek for
+/// each: the states are ordered by worktree.
+fn holders(db: &Connection) -> rusqlite::Result<String> {
+    db.query_row(
+        "WITH RECURSIVE w(id) AS (SELECT min(worktree_id) FROM known_states UNION ALL
+           SELECT (SELECT min(worktree_id) FROM known_states WHERE worktree_id>w.id)
+           FROM w WHERE id IS NOT NULL)
+         SELECT json_group_array(id) FROM w WHERE id IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )
 }
 pub(super) fn closures(
     db: &Connection,
@@ -107,9 +128,9 @@ impl Maps {
         &self,
         db: &Connection,
         before: &Protected,
-        now: &Protected,
+        bundle: &Value,
     ) -> Result<bool> {
-        if !self.0.is_empty() && before != now {
+        if !self.0.is_empty() && *before != current_files(db, bundle)? {
             return Ok(false);
         }
         for (key, old, _) in &self.0 {
@@ -202,12 +223,11 @@ pub(super) fn add_missing(
         changes(db, std::iter::once(group), protected, counts)?.apply(db)?;
         finish(tx)?;
     }
-    add_startup(db, bundle, protected, counts)
+    add_startup(db, bundle, counts)
 }
 pub(super) fn add_startup(
     db: &Connection,
     bundle: &Value,
-    protected: &Protected,
     counts: &mut ImportCounts,
 ) -> Result<()> {
     let startup_lists = items(&bundle["observedStartup"]);
@@ -215,9 +235,13 @@ pub(super) fn add_startup(
         return Ok(());
     }
     let tx = slice(db)?;
+    let holders = holders(db)?;
+    let mut current = db.prepare(&format!("{CURRENT})"))?;
     for s in startup_lists {
         let project = text(&s["project"]);
-        if !protected.contains_key(project) && startup(db, project)?.is_none() {
+        if startup(db, project)?.is_none()
+            && !current.query_row([&holders, project], |r| r.get::<_, bool>(0))?
+        {
             save(
                 db,
                 &format!("observedStartup.{project}"),

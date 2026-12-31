@@ -1,5 +1,5 @@
 //! 032-1120: a local run can commit between the reader snapshot and writer admission.
-use squeal_ci::transfer::{ScratchStore, Upload, current_files};
+use squeal_ci::transfer::{ScratchStore, Upload};
 use squeal_json::{array, object};
 
 #[test]
@@ -17,7 +17,7 @@ fn a_run_committed_between_snapshot_and_import_stays_protected() {
         "results"=>array![]
     };
     let upload = Upload::new(bundle, "h".into(), "imp".into(), 10).unwrap();
-    let protected = current_files(db).unwrap();
+    let protected = upload.protected(db).unwrap();
     let maps = upload.prepare(db, &protected).unwrap();
     // Between the snapshots and writer admission, a run with no runtime reads
     // becomes current. It changes no observed map bytes.
@@ -28,12 +28,12 @@ fn a_run_committed_between_snapshot_and_import_stays_protected() {
         VALUES('w',1,'fail','current');",
     )
     .unwrap();
-    assert!(current_files(db).unwrap()["unit"].contains("a.test.mjs"));
+    assert!(upload.protected(db).unwrap()["unit"].contains("a.test.mjs"));
     let tx = db.unchecked_transaction().unwrap();
     assert!(!upload.begin(&tx, &protected, &maps).unwrap());
     tx.rollback().unwrap();
     // Re-read and retry. The import may proceed without moving the failure.
-    let protected = current_files(db).unwrap();
+    let protected = upload.protected(db).unwrap();
     let maps = upload.prepare(db, &protected).unwrap();
     let tx = db.unchecked_transaction().unwrap();
     assert!(upload.begin(&tx, &protected, &maps).unwrap());
@@ -58,7 +58,7 @@ fn a_changed_map_declines_the_whole_plan_before_placing_any_rows() {
         "observedStartup"=>array![], "environments"=>array![], "results"=>array![]
     };
     let upload = Upload::new(bundle, "h".into(), "imp".into(), 10).unwrap();
-    let protected = current_files(db).unwrap();
+    let protected = upload.protected(db).unwrap();
     let maps = upload.prepare(db, &protected).unwrap();
     db.execute_batch(r#"INSERT INTO meta(key,value) VALUES ('observedDirect.unit','{"b.test.mjs":["local.mjs"]}')"#).unwrap();
     let tx = db.unchecked_transaction().unwrap();
@@ -84,4 +84,68 @@ fn a_changed_map_declines_the_whole_plan_before_placing_any_rows() {
         raw,
         r#"{"a.test.mjs":["runtime.mjs"],"b.test.mjs":["local.mjs"]}"#
     );
+}
+
+/// 032-1261. Only the files of the export are asked for. Every state of the
+/// clone counts for them: a failure, and one of a worktree that no longer is
+/// registered.
+#[test]
+fn the_files_of_the_export_are_protected_by_a_current_state_of_any_worktree() {
+    let scratch = ScratchStore::new().unwrap();
+    let db = scratch.connection();
+    db.execute_batch(
+        "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES
+           (1,'file','unit','stale.mjs','',0,1),(2,'file','unit','current.mjs','',0,1),
+           (3,'test','unit','current.mjs','t',0,1),(4,'file','web','stale.mjs','',0,1),
+           (5,'file','unit','other.mjs','',0,1),(6,'file','unit','pending.mjs','',0,1);
+         INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES
+           ('a',1,'pass','stale'),('b',1,'pass','stale'),('a',2,'pass','stale'),
+           ('a',4,'pass','current'),('b',5,'pass','current'),('b',6,'pass','pending'),
+           ('c',3,'fail','current');",
+    )
+    .unwrap();
+    let file = |project: &str, path: &str| {
+        object! {
+            "project"=>project, "path"=>path,
+            "observed"=>object! {"observed"=>array!["runtime.mjs"]}
+        }
+    };
+    let names = ["stale.mjs", "current.mjs", "pending.mjs", "new.mjs"];
+    let files: Vec<_> = names.iter().map(|p| file("unit", p)).collect();
+    let bundle = object! {
+        "header" => object! {"keyFormat"=>21}, "testFiles" => files,
+        "observedStartup"=>array![
+            object! {"project"=>"unit", "paths"=>array!["setup.mjs"]},
+            object! {"project"=>"new", "paths"=>array!["setup.mjs"]}
+        ],
+        "environments"=>array![], "results"=>array![]
+    };
+    let upload = Upload::new(bundle, "h".into(), "imp".into(), 10).unwrap();
+    let protected = upload.protected(db).unwrap();
+    assert_eq!(protected.len(), 1, "{protected:?}");
+    assert_eq!(protected["unit"], ["current.mjs".to_owned()].into());
+    let maps = upload.prepare(db, &protected).unwrap();
+    // A result of another file is no reason to plan again. One of these is.
+    db.execute_batch("UPDATE known_states SET validity='current' WHERE check_id=4")
+        .unwrap();
+    db.execute_batch("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('d',5,'pass','current')").unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    assert!(upload.begin(&tx, &protected, &maps).unwrap());
+    let meta = |key: &str| {
+        let sql = "SELECT value FROM meta WHERE key=?";
+        tx.query_row(sql, [key], |r| r.get::<_, String>(0)).ok()
+    };
+    let map = meta("observed.unit").unwrap();
+    assert!(map.contains("stale.mjs") && map.contains("pending.mjs") && map.contains("new.mjs"));
+    assert!(!map.contains("current.mjs"), "{map}");
+    // A project with any current state keeps its startup files as they are.
+    assert_eq!(meta("observedStartup.unit"), None);
+    assert_eq!(meta("observedStartup.new").unwrap(), r#"["setup.mjs"]"#);
+    tx.rollback().unwrap();
+    db.execute_batch(
+        "UPDATE known_states SET validity='current' WHERE check_id=1 AND worktree_id='b'",
+    )
+    .unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    assert!(!upload.begin(&tx, &protected, &maps).unwrap());
 }

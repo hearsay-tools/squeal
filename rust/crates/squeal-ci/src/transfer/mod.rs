@@ -8,7 +8,7 @@ mod keys;
 mod lists;
 pub use kept::keep;
 mod queued;
-pub use lists::current_files;
+use lists::current_files;
 pub use queued::*;
 mod rows;
 
@@ -138,7 +138,13 @@ fn import_slices(
 ) -> Result<ImportCounts> {
     let dry = options.dry_run.then(|| repository::begin(db)).transpose()?;
     let mut counts = ImportCounts::default();
-    lists::add_missing(db, bundle, options, &mut counts, &current_files(db)?)?;
+    lists::add_missing(
+        db,
+        bundle,
+        options,
+        &mut counts,
+        &current_files(db, bundle)?,
+    )?;
     let mut outcomes = match here {
         Some(local) => {
             let read = db
