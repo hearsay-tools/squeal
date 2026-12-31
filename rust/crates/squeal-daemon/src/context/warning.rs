@@ -166,7 +166,7 @@ impl External {
 /// files that this imports, and those that run before the tests. Every test of the
 /// project depends on them, though none reads them (032-1283). None: the list is
 /// not stored yet, or cannot be read here.
-fn environments(tx: &Transaction<'_>, wt: &str) -> Result<Vec<Option<Vec<J>>>> {
+pub(super) fn environments(tx: &Transaction<'_>, wt: &str) -> Result<Vec<Option<Vec<J>>>> {
     let mut lists = tx.prepare(
         "SELECT w.files FROM worktree_environment_hashes e LEFT JOIN environment_walks w
          ON w.project=e.project AND w.environment=e.hash WHERE e.worktree_id=?",

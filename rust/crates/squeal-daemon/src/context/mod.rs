@@ -368,4 +368,6 @@ pub(crate) type Doubt = &'static str;
 thread_local! {
     pub(crate) static DELIVERY_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static STATUS_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often a quiet hook read the walks of all test files, to the last one.
+    pub(crate) static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

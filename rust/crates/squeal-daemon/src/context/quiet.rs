@@ -168,7 +168,18 @@ impl External {
             return Ok(vec![]);
         }
         let told = slot(tx, pin, Slot::Uncovered)?;
-        let paths = warning::untold(&told, &paths::changed(tx, pin)?.seen);
+        let mut paths = warning::untold(&told, &paths::changed(tx, pin)?.seen);
+        if paths.is_empty() {
+            return Ok(vec![]);
+        }
+        // Such a file is never told, so without this each later hook would pass
+        // all walks for it. Asked anew each time, as an environment can change.
+        let configuration = warning::environments(tx, &self.id)?;
+        let Some(configuration) = configuration.into_iter().collect::<Option<Vec<_>>>() else {
+            return Ok(vec![]);
+        };
+        let configuration: HashSet<_> = configuration.iter().flatten().collect();
+        paths.retain(|path| !configuration.contains(&J::from(path)));
         let named = |path: &str| {
             let quoted = squeal_json::to_string(&Value::from(path));
             quoted[1..quoted.len() - 1].to_owned()
@@ -209,6 +220,8 @@ impl External {
                 return Ok(vec![]);
             }
         }
+        #[cfg(test)]
+        super::WALKS.set(super::WALKS.get() + 1);
         if !listed {
             return Ok(vec![]);
         }
