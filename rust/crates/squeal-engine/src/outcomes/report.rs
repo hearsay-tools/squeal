@@ -3,7 +3,7 @@
 use super::*;
 use squeal_json::JsString;
 use squeal_scheduler::{RestCause, Retry};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 pub(super) struct Report<'a> {
     pub end: End,
@@ -28,6 +28,8 @@ pub(super) struct Evidence<'a> {
     unmade: Option<&'a [Value]>,
     remote: Option<&'a str>,
     observed: Option<&'a Value>,
+    /// See `Report::make`.
+    made: HashSet<&'a str>,
     pub skipped: bool,
     pub results: Vec<&'a Value>,
     pub errors: Vec<&'a Value>,
@@ -438,6 +440,51 @@ impl<'a> Report<'a> {
         never.filter(absent).collect()
     }
 
+    /// 032-1262. From here on, the names that this file itself made on another
+    /// machine speak against no result of it, if that machine has new ones each
+    /// time: those that it wrote and read, and those below a folder that it wrote
+    /// and that its run `before`, at the same key, did not. Without that run it
+    /// is none, as the names can be the same next time. No result is saved on
+    /// this word: nobody knows what stood there. Returns the folders it wrote.
+    pub fn make(
+        &mut self,
+        file: &TestFileRef,
+        ledger: &Ledger,
+        before: Option<HashSet<String>>,
+    ) -> HashSet<String> {
+        let Some(row) = self.files.get_mut(file) else {
+            return HashSet::new();
+        };
+        let Some(seen) = row.observed else {
+            return HashSet::new();
+        };
+        let all = |field| {
+            seen.get(field)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        };
+        let names = |field| all(field).filter_map(Value::as_str);
+        if let Some(before) = before {
+            let new: HashSet<_> = names("written").filter(|p| !before.contains(*p)).collect();
+            let again: HashSet<_> = names("rewritten").collect();
+            let below = |p: &str| {
+                let mut dirs = Path::new(p).ancestors().filter_map(Path::to_str);
+                dirs.any(|dir| new.contains(dir))
+            };
+            let here = |p: &str| {
+                let id = ledger.paths().lookup(p.as_bytes());
+                id.is_some_and(|id| matches!(ledger.hash(id), Content::Present(_)))
+            };
+            let read = ["paths", "directories", "recursive", "rewritten"];
+            let read = read.into_iter().flat_map(names);
+            row.made = read
+                .filter(|p| (again.contains(p) || below(p)) && !here(p))
+                .collect();
+        }
+        names("written").map(str::to_owned).collect()
+    }
+
     /// 026-111/113. A completed guest file needs its own positive proof,
     /// including when this worktree already has a regular file there.
     fn unmade(
@@ -578,7 +625,7 @@ impl Evidence<'_> {
         // A name that nothing had is in the inputs from now on, but the key says
         // nothing of it, so it is the same key.
         let absent = selected.absent(ledger);
-        let own = |p: &str| selected.scratch.contains(p);
+        let own = |p: &str| selected.scratch.contains(p) || self.made.contains(p);
         let named = |v: &Value| {
             v.as_str().is_some_and(|p| {
                 let id = ledger.paths().lookup(p.as_bytes());

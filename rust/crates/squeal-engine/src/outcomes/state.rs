@@ -134,7 +134,8 @@ pub enum Decision {
     /// Includes failures and skips. Never a claim that the tests passed.
     Accepted,
     /// As good a run as an accepted one, of a file that keeps no result: its
-    /// states were seen, and are current at no key (032-875).
+    /// states were seen, and are current at no key (032-875). Or the file makes
+    /// names on another machine that no key can hold (032-1262).
     Seen,
     /// Distinct JS test names share one frozen SQLite check identity.
     NameCollision,
