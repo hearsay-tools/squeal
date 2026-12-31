@@ -1,0 +1,56 @@
+name: Withdrawn row, the packages compared (032-1256)
+on:
+  push:
+    branches: ["probe/1256-*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: ["pair:x:1", "big:new:1"]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: package, path: "${{ runner.temp }}/in", run-id: 52868635642, github-token: "${{ github.token }}" }
+      - name: Packages
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"; tar xzf in/new.tgz; mkdir -p results
+          cd "$GITHUB_WORKSPACE"
+          bench/beta-check/load/package.sh squeal--v0.2.0-beta.260 "$RUNNER_TEMP/beta"
+          bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/stable"
+          command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
+      - name: Probe
+        shell: bash
+        run: |
+          T=$RUNNER_TEMP
+          IFS=: read -r what who n <<<"$PART"
+          case $what in
+            gap) python3 -uB .github/probe/gap.py gap $T/$who $T/w $T/results/$what-$who-$n.json ;;
+            back) python3 -uB .github/probe/gap.py back $T/new $T/w $T/results/$what-$who-$n.json $T/$who ;;
+            five) python3 -uB .github/probe/five.py $who $T/$who $T/w $T/results/$what-$who-$n.json ;;
+            pair) python3 -uB .github/probe/pair.py $T/beta $T/new $T/w $T/results/$what-$who-$n.json ;;
+            big) python3 -uB .github/probe/big.py $who $T/$who $T/w $T/results/$what-$who-$n.json ;;
+          esac
+      - name: Name of the results
+        if: always()
+        run: echo "NAME=${PART//:/-}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "r-${{ env.NAME }}", path: "${{ runner.temp }}/results", if-no-files-found: ignore, retention-days: 14 }
