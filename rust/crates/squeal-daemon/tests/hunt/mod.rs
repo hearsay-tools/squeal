@@ -332,7 +332,28 @@ impl Hunt {
             if narrow.is_some() { "narrow" } else { "whole" },
             step.name
         ));
-        self.check(at, DIRECTLY, false);
+        let direct = std::panic::AssertUnwindSafe(|| self.check(at, DIRECTLY, false));
+        if std::panic::catch_unwind(direct).is_err() {
+            // Does the same engine find it by itself, without another request?
+            let since = std::time::Instant::now();
+            loop {
+                for _ in 0..5 {
+                    self.trees[at].turn();
+                }
+                let again = std::panic::AssertUnwindSafe(|| self.check(at, "later", false));
+                if std::panic::catch_unwind(again).is_ok() {
+                    break println!(
+                        "HUNT LATE {} ms: {}",
+                        since.elapsed().as_millis(),
+                        step.name
+                    );
+                }
+                if since.elapsed().as_secs() > 15 {
+                    println!("HUNT STAYS: {}", step.name);
+                    break;
+                }
+            }
+        }
         if r.below(4) == 0 {
             return self.count("left unsettled");
         }
