@@ -15,23 +15,27 @@ fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
     if a.synced || reason != Some(look::REASON) || !sel.unseen.is_empty() {
         return None;
     }
-    if sel.unready {
-        let running = n(&a.status["testFilesByPhase"]["running"]);
+    let running = n(&a.status["testFilesByPhase"]["running"]);
+    let what = |what: &str| object! {"what"=>what,"running"=>running};
+    let runs = match running {
+        0 => String::new(),
+        k => format!(" ({} running)", plural(k as f64, "test file")),
+    };
+    if !sel.ready? {
         let text = "the daemon has not confirmed its list of test files yet; it looks again after each edit and each run";
-        let runs = match running {
-            0 => String::new(),
-            k => format!(" ({} running)", plural(k as f64, "test file")),
-        };
-        let value = object! {"what"=>"listing","running"=>running};
-        return Some((value, format!("{text}{runs}")));
+        return Some((what("listing"), format!("{text}{runs}")));
     }
-    let (first, more) = (sel.unanswered.first()?, sel.unanswered.len() - 1);
-    let more = match more {
+    let Some(first) = sel.unanswered.first() else {
+        let text = "the daemon has not confirmed the results during this look";
+        return Some((what("results"), format!("{text}{runs}")));
+    };
+    let more = match sel.unanswered.len() - 1 {
         0 => String::new(),
         k => format!(" and {}", plural(k as f64, "other path")),
     };
     let text = format!("the daemon has not told yet which test files read {first}{more}");
-    let value = object! {"what"=>"readers","paths"=>sel.unanswered.clone()};
+    let mut value = what("readers");
+    insert(&mut value, "paths", sel.unanswered.clone());
     Some((value, text))
 }
 

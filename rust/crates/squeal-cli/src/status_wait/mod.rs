@@ -294,8 +294,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             Err(e) => return unreadable(&e, &store, opts, io),
         };
         selected.disk = disk;
-        selected.unready =
-            status["daemon"]["state"] == "alive" && !(refreshed && yes(&obs["ready"]));
+        selected.ready = Some(refreshed && yes(&obs["ready"]));
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
@@ -520,11 +519,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if opts.paths.is_empty() {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
-                let unready = selected.unready && !gone;
+                let ready = selected.ready.filter(|_| !gone);
                 match reread(&store, &readers, &mut asks, (opts, told), io) {
                     Ok(read) => {
                         (status, selected) = read;
-                        selected.unready = unready;
+                        selected.ready = ready;
                     }
                     // The whole cut that was proved, and when that was.
                     Err(_) if gone => {

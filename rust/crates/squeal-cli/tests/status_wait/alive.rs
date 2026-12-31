@@ -52,7 +52,7 @@ fn json(r: &Repo, runtime: &Path, at: &Path, args: &[&str]) -> (Option<i32>, Val
 }
 
 /// A worktree with a daemon that has no time for it. No answer is no verdict.
-fn alive_without_a_verdict(r: &Repo, relay: impl Fn() -> Relay) {
+fn alive_without_a_verdict(r: &Repo, what: &str, relay: impl Fn() -> Relay) {
     for args in [PLAIN, NAMED, WAIT] {
         let relay = relay();
         let (code, told) = json(r, &relay.runtime(), &r.root, args);
@@ -64,7 +64,7 @@ fn alive_without_a_verdict(r: &Repo, relay: impl Fn() -> Relay) {
             assert_eq!(told["selection"]["reason"], "unsynced", "{why}");
             assert_eq!(told["selection"]["result"], "none", "{why}");
             let waits = &told["selection"]["waitsFor"];
-            assert_eq!(waits["what"], "listing", "{why}");
+            assert_eq!(waits["what"], what, "{why}");
         }
         let (code, text) = said(r, &relay.runtime(), &r.root, args);
         assert_eq!(code, Some(if named { 3 } else { 0 }), "{text}");
@@ -75,7 +75,7 @@ fn alive_without_a_verdict(r: &Repo, relay: impl Fn() -> Relay) {
 #[test]
 fn a_daemon_that_needs_longer_than_the_question_is_alive() {
     let (r, mut daemon) = passed();
-    alive_without_a_verdict(&r, || {
+    alive_without_a_verdict(&r, "listing", || {
         Relay::new(&r, |seen| {
             if [REFRESH, CHECKPOINT].contains(&seen.tag) {
                 thread::sleep(Duration::from_secs(2));
@@ -90,8 +90,12 @@ fn a_daemon_that_needs_longer_than_the_question_is_alive() {
 #[test]
 fn a_daemon_that_refuses_as_busy_is_alive() {
     let (r, mut daemon) = passed();
-    for tags in [&[STATS][..], &[REFRESH, CHECKPOINT], &[CHECKPOINT]] {
-        alive_without_a_verdict(&r, || {
+    for (tags, what) in [
+        (&[STATS][..], "listing"),
+        (&[REFRESH, CHECKPOINT], "listing"),
+        (&[CHECKPOINT], "results"),
+    ] {
+        alive_without_a_verdict(&r, what, || {
             Relay::replying(&r, |c, _| {
                 tags.contains(&c.tag)
                     .then_some(Instead::Refuse(Refusal::Busy))

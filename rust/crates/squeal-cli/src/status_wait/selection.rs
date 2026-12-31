@@ -53,8 +53,9 @@ pub(super) struct Selection {
     pub readers_pending: bool,
     /// The sources that this is so for.
     pub unanswered: Vec<String>,
-    /// The daemon lives, but did not say in this look that its list of the tests holds.
-    pub unready: bool,
+    /// Whether the daemon said in this look that its list of the tests holds.
+    /// `None`: no look, or an edit came after it.
+    pub ready: Option<bool>,
     /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
@@ -78,7 +79,7 @@ impl Selection {
             unmatched: vec![],
             readers_pending: false,
             unanswered: vec![],
-            unready: false,
+            ready: None,
             not_run: vec![],
             marker: None,
             holds: [None, None],
@@ -411,7 +412,7 @@ impl Store {
             unmatched,
             readers_pending: !unanswered.is_empty(),
             unanswered,
-            unready: false,
+            ready: None,
             not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,
