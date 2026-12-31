@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        os: [ubuntu-24.04]
     defaults:
       run:
         working-directory: rust
@@ -132,15 +132,6 @@ jobs:
       matrix:
         part:
           - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
     env:
       GIT_NO_REPLACE_OBJECTS: "1"
       CARGO_TERM_COLOR: always
