@@ -1,0 +1,66 @@
+name: Review 032-1272
+on:
+  push:
+    branches: ['probe/review-1272-*']
+permissions:
+  actions: read
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 51f77d4fbb5a043dbe5fceb1eb7e3b3703b87b46
+  BASE_PIN: ce0090305959cb79de8c9a83a93892ffae5e2062
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp review1272.py phase.py "$TMPDIR/"
+          git switch --detach "$HEAD_PIN"
+          test "$(git rev-parse HEAD^)" = "$BASE_PIN"
+          mkdir "$TMPDIR/bin"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: pair
+          run-id: 52958362765
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/bin
+      - name: Fetch beta.261 and check release archive digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$TMPDIR/beta"
+          gh release download -R hearsay-tools/squeal squeal--v0.2.0-beta.261 -p squeal-linux-x64.tar.gz -D "$TMPDIR/beta"
+          cd "$TMPDIR/beta"
+          echo 'bf6c0fbe3ba1207587e9666687cb06d8b599e934b054098b72a18329fa205ecd  squeal-linux-x64.tar.gz' | sha256sum -c -
+          tar -xzf squeal-linux-x64.tar.gz
+          find . -name runner-host.mjs
+          ln -s "$(find "$TMPDIR/beta" -path '*/bin/squeal' -type f)" "$TMPDIR/bin/beta"
+          "$TMPDIR/bin/beta" --version
+      - name: Probe
+        run: |
+          chmod +x "$TMPDIR/bin/head" "$TMPDIR/bin/base"
+          sha256sum "$TMPDIR/bin/head" "$TMPDIR/bin/base"
+          git rev-parse HEAD
+          git status --short
+          python3 -u "$TMPDIR/phase.py" | tee "$TMPDIR/result"
+          git status --short
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result
+          path: ${{ runner.temp }}/result
+          retention-days: 2
