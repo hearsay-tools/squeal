@@ -1,8 +1,11 @@
 //! The status lists 20 test files without a result. A named one behind them
 //! has a reason too (032-1021, #392).
 use super::{Repo, readers::readers_with};
-use squeal_json::Value;
-use std::fs;
+use squeal_json::parse;
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
 #[test]
 #[ignore = "requires pnpm install"]
@@ -25,15 +28,17 @@ fn a_named_file_says_why_it_has_no_result_also_behind_the_listed_ones() {
     }
 }
 
+const NAMED: [&str; 3] = ["status", "--json", "m.test.mjs"];
+
 /// 032-1263, 032-1266: beside a saved pass, the answer was "no result: no reason was kept".
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_stale_file_says_which_input_changed_since_its_result() {
     let r = Repo::new();
-    let config = r#"{"coverage":{"enabled":false},"nodeTest":[{"name":"app","include":["*.node.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","at":"manual"}]}"#;
+    let config = r#"{"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","at":"manual"}]}"#;
     fs::write(
-        r.root.join("m.node.mjs"),
-        "import test from 'node:test';import fs from 'node:fs';import {x} from './lib.mjs';\
+        r.root.join("m.test.mjs"),
+        "import {test} from 'vitest';import fs from 'node:fs';import {x} from './lib.mjs';\
          test('m',()=>{fs.readFileSync('.git/config');if(x!==1)throw Error('x')});\n",
     )
     .unwrap();
@@ -42,16 +47,26 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
         let set = r.cmd("git").args(["config", "probe.x", value]).status();
         assert!(set.unwrap().success());
     };
-    let why = || {
-        r.run(&["status", "--wait=60000", "lib.test.mjs"], 0);
-        let v = r.status(&["m.node.mjs"], 3);
-        let file = &v["selection"]["testFiles"][0];
-        assert_eq!(file["state"], Value::from("stale"), "{file}");
-        file["reason"].as_str().unwrap().to_owned()
+    let ran = || r.run(&["run", "suite", "--wait", "60000"], 0);
+    // Nothing runs it by itself, and a moment later the daemon knows of the change.
+    let why = |change: &dyn Fn()| {
+        change();
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(NAMED).output();
+            let v = parse(std::str::from_utf8(&out.unwrap().stdout).unwrap()).unwrap();
+            let file = &v["selection"]["testFiles"][0];
+            // What changed in `.git` is written beside the new keys, not with them.
+            let reason = file["reason"].as_str().unwrap_or_default();
+            if file["state"] == "stale" && reason.contains("changed since then: ") {
+                return reason.to_owned();
+            }
+            assert!(Instant::now() < end, "{file}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     };
-    r.run(&["status", "--wait=60000", "m.node.mjs"], 0);
-    set("hidden-value");
-    let said = why();
+    ran();
+    let said = why(&|| set("hidden-value"));
     assert!(
         said.starts_with("its saved result is from revision "),
         "{said}"
@@ -60,15 +75,24 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
         said.ends_with("; changed since then: the Git settings of the repository"),
         "{said}"
     );
-    fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
-    let said = why();
+    let lib = |text: &str| fs::write(r.root.join("lib.mjs"), text).unwrap();
+    let edit = || {
+        let revision = || r.status(&[], 0)["revision"].as_i64();
+        let before = revision();
+        lib("export const x = 1; // edited\n");
+        let end = Instant::now() + Duration::from_secs(20);
+        while revision() == before {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let said = why(&edit);
     assert!(
         said.ends_with("the Git settings of the repository, lib.mjs"),
         "{said}"
     );
     // A new result has only what came after it.
-    r.run(&["status", "--wait=60000", "m.node.mjs"], 0);
-    fs::write(r.root.join("lib.mjs"), "export const x = 1; // again\n").unwrap();
-    let said = why();
+    ran();
+    let said = why(&|| lib("export const x = 1; // again\n"));
     assert!(said.ends_with("; changed since then: lib.mjs"), "{said}");
 }
