@@ -1,0 +1,57 @@
+name: Beta 262 build
+on: {push: {branches: [probe/review-262-build]}}
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 76511b176f579949f22a9061953604e3068c967b
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          test "$(git rev-parse HEAD)" = 76511b176f579949f22a9061953604e3068c967b
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build source
+        run: |
+          pnpm run build
+          git diff --stat
+          git diff --exit-code -- plugins/claude-code/dist
+          cd rust
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/squeal"
+          strip "$TMPDIR/squeal"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli262
+          path: ${{ runner.temp }}/squeal
+          retention-days: 2
+      - name: Source checks
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
