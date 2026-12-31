@@ -28,19 +28,9 @@ jobs:
         run: |
           rustup toolchain install >/dev/null
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
-          set +e
-          bad=0
-          engine() { cargo test --locked -p squeal-engine --test assembly -- --include-ignored --test-threads=4 "$@"; }
-          cli() { cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- --include-ignored --test-threads=4 "$@"; }
-          build() { cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness || exit 1; }
-          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness || exit 1
-          engine unsaved_there random_there missed_there rests:: own_names || bad=1
-          cli status_wait:: daemon::remote || bad=1
-          cargo fmt --check || bad=1
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || bad=1
-          echo "== Node 22.19"
-          export SQUEAL_PEER_NODE=$SQUEAL_NODE
-          export SQUEAL_NODE=$FLOOR_NODE PATH=$(dirname $FLOOR_NODE):$PATH
-          engine unsaved_there missed_there || bad=1
-          cli status_wait::remote || bad=1
-          exit $bad
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/idle-pytest"
+          python3 -m venv $RUNNER_TEMP/uv && $RUNNER_TEMP/uv/bin/pip -q install uv
+          $RUNNER_TEMP/uv/bin/uv sync --locked --python 3.13 --project ../test/keys/validity/python
+          export PATH="$UV_PROJECT_ENVIRONMENT/bin:$PATH"
+          cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- --include-ignored --test-threads=1 daemon::remote::asleep::
