@@ -252,11 +252,12 @@ fn a_row_that_moves_after_each_look_is_polled_to_the_deadline() {
         assert_eq!(sel["outcome"], "timeout", "{why}");
         assert!(sel["asked"].is_null(), "{why}");
         let waited = sel["waitedMs"].as_i64().unwrap();
+        // With less than a millisecond left the wait is over: 999 of 1000.
         let end = ms as i64;
-        assert!((end..end + 250).contains(&waited), "{why}");
+        assert!((end - 1..end + 250).contains(&waited), "{waited} {why}");
         // The most that a named wait plans (`Pace::named`).
         let (looks, most) = (passes(&relay), 2 * ms as usize / 1000 + 4);
-        println!("{ms} ms: {looks} looks");
+        println!("{ms} ms: {waited} ms, {looks} looks");
         assert!(looks <= most, "{looks} looks: {why}");
         let calls = relay.calls();
         let first = calls.iter().find(|c| c.tag == STATS).unwrap().at;
