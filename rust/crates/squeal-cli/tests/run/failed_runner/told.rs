@@ -20,8 +20,8 @@ impl Session<'_> {
     fn spawn_with(&self, name: &str, event: &str, extra: Value) -> Child {
         let Self(repo, harness) = self;
         let tool = vec![object! {"tool_name"=>"Edit"}];
-        let mut payload = object! {"cwd"=>".","session_id"=>"told","hook_event_name"=>event,
-        "source"=>"startup","prompt"=>"go","tool_name"=>"Edit","tool_calls"=>tool};
+        let mut payload = object! {"cwd"=>".",
+        "session_id"=>"told","hook_event_name"=>event,"source"=>"startup","prompt"=>"go","tool_name"=>"Edit","tool_calls"=>tool};
         if let (Value::Object(p), Value::Object(e)) = (&mut payload, extra) {
             for (k, v) in e.iter() {
                 p.insert(k.clone(), v.clone());
