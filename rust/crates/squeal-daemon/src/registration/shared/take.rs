@@ -41,8 +41,15 @@ mod lineage;
 // Upload never writes a worktree's keys, known_states, runs or witnesses.
 // A placement skips held result keys and completion only inserts missing
 // import headers. New candidates still need lookup and normal acceptance.
-fn admission() -> writer::Effect {
-    writer::Effect::Import { observations: true }
+// Most takes begin without a new name. If they said otherwise, each open
+// worktree would lose the steps by which it follows the lists, and would have
+// to read every list again (032-1268).
+fn admission(upload: &Upload, maps: &transfer::Maps) -> fn() -> writer::Effect {
+    if upload.grows(maps) {
+        || writer::Effect::Import { observations: true }
+    } else {
+        placement
+    }
 }
 fn placement() -> writer::Effect {
     writer::Effect::Import {
@@ -173,12 +180,13 @@ impl Work<'_> {
                 let maps = upload.prepare(tx, &protected).map_err(sql)?;
                 Ok((protected, maps))
             })?;
+            let touches = admission(upload, &maps);
             let begin = upload.clone();
             let job = Job::conditional("shared", Priority::Reconcile, move |tx| {
                 let fresh = begin.begin(tx, &protected, &maps).map_err(sql)?;
                 Ok(fresh.then_some(()))
             })
-            .declared(admission)
+            .declared(touches)
             .signal_commit(&self.ctx.writer.stored().imports);
             // Interrupted means a proven rollback of our superseded plan
             // (or a stopped reader). Never replay an ambiguous write.

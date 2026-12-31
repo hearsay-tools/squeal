@@ -58,6 +58,10 @@ impl Upload {
     pub fn prepare(&self, db: &Connection, protected: &lists::Protected) -> Result<lists::Maps> {
         lists::prepare(db, &self.bundle, protected)
     }
+    /// Whether `begin` can write a name that a run observed, or a startup file.
+    pub fn grows(&self, maps: &lists::Maps) -> bool {
+        !maps.is_empty() || !items(&self.bundle["observedStartup"]).is_empty()
+    }
     /// False means the reader must prepare a new plan. Check before the
     /// first write: a run can finish without changing a single map entry.
     pub fn begin(

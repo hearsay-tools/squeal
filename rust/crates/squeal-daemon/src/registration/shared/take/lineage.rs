@@ -59,15 +59,29 @@ fn import_groups_preserve_other_keys_and_do_not_restore_a_withdrawn_pass() {
         "testFiles"=>files,"results"=>rows,"observedStartup"=>array![],"environments"=>array![]
     };
     let upload = Arc::new(Upload::new(bundle, "h".into(), "imp".into(), 10).unwrap());
-    for _ in 0..2 {
+    let lineage = || {
+        let job = Job::with_history("peer", Priority::Ledger, |_, before| {
+            let origin = before.history.map(|h| h.origin.clone());
+            Ok((origin.expect("no other writer"), Effect::Unchanged))
+        });
+        Request::new(job).wait(&writer).unwrap()
+    };
+    // The second one has a new name still: the file of the withdrawn pass.
+    for known in [false, false, true] {
         let open = upload.clone();
+        let db = scratch.database(StoreKind::Main).unwrap();
+        let db = rusqlite::Connection::open(db).unwrap();
+        let protected = open.protected(&db).unwrap();
+        let maps = open.prepare(&db, &protected).unwrap();
+        let touches = admission(&open, &maps);
+        let before = lineage();
         run(Job::new("shared", Priority::Reconcile, move |tx| {
-            let protected = open.protected(tx)?;
-            let maps = open.prepare(tx, &protected).map_err(sql)?;
             assert!(open.begin(tx, &protected, &maps).map_err(sql)?);
             Ok(())
         })
-        .declared(admission));
+        .declared(touches));
+        // Each worktree still follows the lists step by step.
+        assert_eq!(Arc::ptr_eq(&before, &lineage()), known);
         assert!(verified("peer"), "begin forgot peer");
         let batch = upload.batches().next().unwrap();
         for (i, (part, _)) in Upload::writes(&batch, HashMap::new()).enumerate() {
