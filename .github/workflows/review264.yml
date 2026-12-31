@@ -1,0 +1,38 @@
+name: Beta 264 observe
+on: {push: {branches: [probe/review-264-observe]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  story:
+    strategy: {fail-fast: false, matrix: {what: [edit, new, remove, branch, ignored]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53006604856
+          name: pair
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR"/bins/*
+          sha256sum "$TMPDIR"/bins/*
+          "$TMPDIR/bins/head" --version
+          "$TMPDIR/bins/base" --version
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+      - run: python3 -u .github/watch.py ${{ matrix.what }}
