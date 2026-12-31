@@ -1,7 +1,7 @@
 name: Probe busy measure
 on:
   push:
-    branches: ["probe/busy-measure-1220-j"]
+    branches: ["probe/busy-measure-1220-p"]
 permissions:
   contents: read
   actions: read
@@ -11,9 +11,18 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { order: [stable], n: [1, 2], junk: [0], loop: ['1'], secs: [420] } }
-    env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "${{ matrix.loop }}" }
-    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { trees: 4, secs: 420, loop: '1', order: 'base head stable' }
+          - { trees: 4, secs: 420, loop: '1', order: 'head stable base' }
+          - { trees: 4, secs: 420, loop: '1', order: 'stable base head' }
+          - { trees: 1, secs: 720, idle: '1', order: 'head base stable' }
+          - { trees: 5, secs: 720, idle: '1', order: 'base stable head' }
+    env: { JUNK: "0", TREES: "${{ matrix.trees }}", IDLE: "${{ matrix.idle }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "${{ matrix.loop }}" }
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -24,7 +33,7 @@ jobs:
         with: { node-version-file: project/.node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         timeout-minutes: 45
-        run: gh run download 52800035935 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/cnext.tar.gz .
+        run: gh run download 52880370017 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/base.tar.gz new/head.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
