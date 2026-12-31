@@ -63,7 +63,7 @@ impl WorktreeEngine {
         let now = self.inventory.index.as_ref();
         let now = now.and_then(|i| i.get(&self.ledger, file));
         let still = || sent.zip(now).is_some_and(|(sent, now)| sent.key == now.key);
-        !f.bar_all && !f.barred.contains(&id) && f.looked_in_vain(file) && still()
+        !f.bar_all && !f.moved_key(id) && f.looked_in_vain(file) && still()
     }
 
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
@@ -97,7 +97,7 @@ impl WorktreeEngine {
                 previous: rest.previous,
                 runs: rest.runs,
                 next: match rest.wait_ms {
-                    Some(_) if f.env.contains_key(&id) && !f.barred.contains(&id) && !f.bar_all => {
+                    Some(_) if f.env.contains_key(&id) && !f.moved_key(id) && !f.bar_all => {
                         Next::Env
                     }
                     Some(_) if self.waits_for_edit(f, file, id) => Next::Names,
@@ -314,7 +314,11 @@ impl WorktreeEngine {
             self.scheduler.wait_for_edit(id);
         }
         if !f.bar_all {
-            for id in f.env.keys().filter(|id| !f.barred.contains(id)) {
+            for id in f
+                .env
+                .keys()
+                .filter(|id| !f.barred.contains(id) && !f.by_run.contains(id))
+            {
                 self.scheduler.wait_for_edit(*id);
             }
         }

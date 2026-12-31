@@ -213,6 +213,10 @@ impl Flight {
     pub fn cuttable(&self) -> bool {
         self.unsent.is_some() || self.call.is_some() && self.cut.is_none()
     }
+    /// Its key moved during the run, whoever did it.
+    pub fn moved_key(&self, id: FileId) -> bool {
+        self.barred.contains(&id) || self.by_run.contains(&id)
+    }
     pub fn active(&self) -> bool {
         self.unsent.is_some()
             || self.draining

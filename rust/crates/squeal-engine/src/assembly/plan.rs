@@ -452,10 +452,6 @@ impl WorktreeEngine {
                     self.scheduler.enqueue(self.now, work, Origin::Backlog);
                     continue;
                 }
-                if work.by_run {
-                    self.scheduler.enqueue(self.now, work, Origin::Backlog);
-                    continue;
-                }
                 if alone && (baseline && edited || !baseline && moved && !self.changed.is_empty()) {
                     work.older = baseline && !back && self.is_older(&key.inputs);
                     let late = moved_late.as_ref();

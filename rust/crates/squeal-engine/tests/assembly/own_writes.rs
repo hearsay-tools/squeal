@@ -154,6 +154,31 @@ fn a_file_that_another_process_changed_refuses_the_run() {
     }
 }
 
+/// The same when the file is an input already. That does not end the run, as
+/// nobody can tell who changed it, but its failure may be of the old file.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignored_input_that_another_process_changed_refuses_the_failure() {
+    let body = format!("fs.readFileSync('out/config');{SHOT}{BACK}await pause();throw Error('x');");
+    let (t, mut e) = begin("input", &body);
+    // No key had that file before.
+    refused(&result(&mut e, 0));
+    rests(&mut e);
+    fs::remove_file(t.0.join("entered")).unwrap();
+    fs::write(t.0.join("gate"), "").unwrap();
+    spec(&t, "a.test.mjs", &format!("{body}/*edited*/"));
+    e.reconcile();
+    paused(&t, &mut e);
+    t.write("out/config", "new");
+    look(&mut e);
+    fs::remove_file(t.0.join("gate")).unwrap();
+    refused(&result(&mut e, 0));
+    // The next one is of the new file.
+    let batch = result(&mut e, 0);
+    told(&e, &batch);
+    e.shutdown().unwrap();
+}
+
 /// A file that the run wrote where Git does not ignore it, and one that it only
 /// read: both stay in doubt as before.
 #[test]

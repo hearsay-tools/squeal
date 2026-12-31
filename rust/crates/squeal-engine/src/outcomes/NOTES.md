@@ -252,6 +252,30 @@ every later one, and the scheduler hears `Unknown`. A run whose own inputs
 moved is refused as before. Reads that no key covers are not looked at: there
 is no key for them to make false.
 
+## A failure with the run's own writes in doubt (032-1318)
+
+A test that fails writes a picture or a log into a folder that Git ignores and
+that stood there before. If it also looks at that folder, nothing here can say
+what of it was there at launch, so the run gives no result. The stable release
+takes such names for no inputs at all. Here only the failure is told: `Seen`, at
+no key, with the names of `doubt.rs` left out of both keys and of the report:
+
+- a file that Git ignores, below a folder that the run wrote;
+- a folder that Git ignores and that the run listed or made again, whoever wrote
+  in it. A shell, or a server that the setup started, reports no writes.
+
+All else must be as sure as for a result that is saved. So an edit of a source, a
+file that Git does not ignore, or an ignored file elsewhere still refuses it, and
+a PASS is refused as before. A name is ignored if the last pass of Git said so
+(`Listing::git_ignores`): one below no ignored folder that is gone by then is not.
+
+Such names also move the key while the run goes on. `assembly/by_run.rs` marks
+the file (`Flight::by_run`) instead of barring it, and the scheduler does not cut
+the run (`Work::by_run`). Any other move bars it as before.
+
+The key moves with each run that leaves a new name, so such a file runs three
+times and then rests, as one that is refused does.
+
 ## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`
