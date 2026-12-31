@@ -1,0 +1,84 @@
+name: Review confirmation 1220b
+on:
+  push:
+    branches: [probe/review-1220b-compare]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  WIDTH: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  edges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp .github/{compare.rs,probe.py,gate.py} "$RUNNER_TEMP/"
+          git switch --detach e0a33e8bf99c15e83e1761cb9d112f765b475ed5
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: rustup toolchain install
+      - working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          export HUNT_MACHINE=1
+          fail=0
+          f=crates/squeal-daemon/tests/hunt/mod.rs
+          cat "$TMPDIR/compare.rs" >> "$f"
+          echo 'impl WorktreeEngine { pub fn review_at_fence(&self) -> bool { self.state == State::Fence && self.flights.iter().any(|f| f.covered && !f.aside) } }' >> crates/squeal-engine/src/assembly/mod.rs
+          for sha in e0a33e8bf99c15e83e1761cb9d112f765b475ed5 33b838b7281962ac48bcb89e53108be067111ac3 a4ea008847eb93aaabbcf7036529056153a920f3 539ce30fa9606c1c15ec4243860733dac70b9cd3; do
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            git diff --stat
+            echo "PROBE $sha machine=1"
+            cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::review_compare_in_fence -- --exact --ignored --nocapture || fail=1
+          done
+          exit "$fail"
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: review-bins
+          path: ${{ runner.temp }}/bins
+          run-id: 52943880780
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: reviewed
+          path: ${{ runner.temp }}/bins
+          run-id: 52955056497
+          github-token: ${{ github.token }}
+      - if: always()
+        run: |
+          git switch --detach e0a33e8bf99c15e83e1761cb9d112f765b475ed5
+          chmod +x "$TMPDIR"/bins/*
+          command -v gdb || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gdb)
+          sed -i -E 's/else 19$/else 56/;s/now-calm>9/now-calm>48/' "$TMPDIR/probe.py"
+          cat >> "$TMPDIR/probe.py" <<'PY'
+          cold=one('e0a','vitest',True,'delete','cold')
+          for i in range(3):
+           for sha in ('33b','e0a'):
+            d=one(sha,'vitest',True,'delete','drop-after')
+            print('FOLLOW',sha,i,d['error'],d['after']==d['before']==cold['before'],cli(d['result'])==cli(cold['result']),flush=True)
+          PY
+          python3 -u "$TMPDIR/probe.py"
