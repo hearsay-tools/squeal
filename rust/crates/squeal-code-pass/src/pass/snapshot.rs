@@ -43,6 +43,7 @@ pub struct Plan<'a> {
     round: Round<'a>,
     meta: Meta,
     since: i64,
+    fresh: bool,
     ids: HashSet<Id>,
     entries: Vec<Entry>,
 }
@@ -74,6 +75,7 @@ impl Pass {
             at,
             mode: "edit",
         };
+        let fresh = cursor.previous.is_none();
         let previous = meta::decode(&cursor.previous);
         round.mode = meta::mode(&previous, &round.cursor(), self.switched_on);
         let since = previous["revision"].as_i64().unwrap_or(-1);
@@ -96,6 +98,7 @@ impl Pass {
             round,
             meta,
             since,
+            fresh,
         })
     }
 }
@@ -161,6 +164,7 @@ impl Snapshot<'_> {
             round: r,
             mut meta,
             since,
+            fresh,
             mut entries,
             ..
         } = self.0;
@@ -207,6 +211,7 @@ impl Snapshot<'_> {
         let mut batch = Batch::new(p, &r, judged, size, counts, &meta, self.1)?;
         batch.files = files;
         batch.retry = retry;
+        batch.fresh = fresh;
         Ok(Some(batch))
     }
 }

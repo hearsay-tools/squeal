@@ -24,6 +24,8 @@ pub struct Batch {
     conditional: Option<String>,
     pub(super) retry: HashSet<Id>,
     pub(super) report: Report,
+    /// No pass of this worktree is published.
+    pub(super) fresh: bool,
 }
 const COUNT_LIMIT: usize = 200;
 impl Batch {
@@ -59,6 +61,7 @@ impl Batch {
             limit: p.part_files.max(1),
             files: Vec::new(),
             retry: HashSet::new(),
+            fresh: false,
             gone: j
                 .gone_files
                 .into_iter()
@@ -93,7 +96,7 @@ impl Batch {
         !self.retry.is_empty()
     }
     fn staged(&self) -> bool {
-        self.report.mode != "edit" || self.report.files > self.limit
+        !self.fresh && (self.report.mode != "edit" || self.report.files > self.limit)
     }
     // A first fill has the file rows in memory already. Write them once
     // with the cursor, not also under the recount key (032-1156).
