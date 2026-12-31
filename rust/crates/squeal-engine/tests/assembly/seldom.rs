@@ -9,6 +9,9 @@ use squeal_scheduler::{Ask, Grant};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+#[path = "seldom/latest.rs"]
+mod latest;
+
 const TICK: u64 = 30_000;
 
 struct Idle {

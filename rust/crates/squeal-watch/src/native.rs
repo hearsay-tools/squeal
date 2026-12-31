@@ -125,6 +125,12 @@ impl Watch {
         }
     }
 
+    /// The next regular full pass is due in `left` at the latest.
+    pub fn look_within(&mut self, left: u64) {
+        let latest = self.feed.now.saturating_add(left);
+        self.feed.full = self.feed.full.min(latest);
+    }
+
     /// Whether a file that comes at this path is told, as the rules are now. A
     /// lost watch says nothing before its replacement.
     pub fn covers(&self, path: &Path) -> bool {
