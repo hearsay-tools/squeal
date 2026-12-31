@@ -9,7 +9,7 @@ import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { ObservedInputs } from "../../core/types/runner.js";
 import { outsideOf } from "./outside.js";
-import type { RecordedFile } from "./read.js";
+import { type RecordedFile, withFolders } from "./read.js";
 
 /**
  * What each of `completed` was observed to read (spec 001 D3, D4), from the
@@ -21,7 +21,8 @@ import type { RecordedFile } from "./read.js";
  * (`mkdtemp` too) or removed that hold a kept path or listing, for the core's
  * written-directory bound (spec 016 D4), `temporary` those that
  * `mkdtemp` named, or whose name holds a value of `randomUUID`, kept paths
- * among them (032-784). `direct` names the kept paths a
+ * among them (032-784), `made` those that a `mkdir` made new and that no other test file
+ * of the run used (032-1308). `direct` names the kept paths a
  * process the test file started loaded, which put the file in `direct`
  * (spec 016 D4, row 016-22). `rewritten` names the paths the run read and
  * also wrote, which `paths` leaves out, whatever stands there after the run,
@@ -59,6 +60,28 @@ export function observedInputs(
     }
     return known;
   };
+  const used = new Map<AbsolutePath, Set<string>>();
+  /** 032-1308: of what `testFile` made new, the folders that no other test file wrote or read. */
+  const madeAlone = (testFile: TestFileRef): Set<AbsolutePath> => {
+    const own = paths.toAbsolute(testFile.path);
+    const made = recorded.get(own)?.made;
+    // Two projects ran it, and one record holds what both did.
+    if (!made || completed.filter((each) => each.path === testFile.path).length > 1)
+      return new Set();
+    const alone = new Set(made);
+    for (const [file, entry] of recorded) {
+      if (file === own) continue;
+      let folders = used.get(file);
+      if (folders === undefined) {
+        folders = new Set();
+        for (const each of [entry.written, entry.paths, entry.listed, entry.missed])
+          withFolders(folders, each);
+        used.set(file, folders);
+      }
+      for (const folder of alone) if (folders.has(folder)) alone.delete(folder);
+    }
+    return alone;
+  };
   for (const testFile of completed) {
     const entry = recorded.get(paths.toAbsolute(testFile.path));
     if (entry === undefined) continue;
@@ -91,12 +114,15 @@ export function observedInputs(
         [...entry.looks].some((look) => look.includes(" .git/")));
     if (named.length + outside.length > 0 || looked) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
-      const temporary = [
-        ...new Set([
-          ...writtenAbove(named, entry.temporary, paths),
-          ...named.filter((path) => entry.temporary.has(paths.toAbsolute(path))),
-        ]),
-      ].sort(compare);
+      const among = (set: ReadonlySet<AbsolutePath>) =>
+        [
+          ...new Set([
+            ...writtenAbove(named, set, paths),
+            ...named.filter((path) => set.has(paths.toAbsolute(path))),
+          ]),
+        ].sort(compare);
+      const temporary = among(entry.temporary);
+      const made = among(madeAlone(testFile));
       const verifiedScratch = rewritten.filter((path) => {
         const abs = paths.toAbsolute(path);
         const dir = dirname(abs);
@@ -130,6 +156,7 @@ export function observedInputs(
         ...(recursive.length > 0 ? { recursive } : {}),
         ...(written.length > 0 ? { written } : {}),
         ...(temporary.length > 0 ? { temporary } : {}),
+        ...(made.length > 0 ? { made } : {}),
         ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
         ...(verifiedScratch.length > 0 ? { verifiedScratch } : {}),
