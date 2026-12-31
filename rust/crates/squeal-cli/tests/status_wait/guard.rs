@@ -11,7 +11,7 @@ pub(super) fn configure_lookup() -> Repo {
     r
 }
 
-fn lookup_only() -> Repo {
+pub(super) fn lookup_only() -> Repo {
     let r = configure_lookup();
     r.run(&["start"], 0);
     let until = Instant::now() + Duration::from_secs(10);
@@ -50,7 +50,7 @@ fn cancelled_retry_is_not_asked_again() {
     }
 }
 
-fn db(r: &Repo) -> rusqlite::Connection {
+pub(super) fn db(r: &Repo) -> rusqlite::Connection {
     rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap()
 }
 
