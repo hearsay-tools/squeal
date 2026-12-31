@@ -3,7 +3,18 @@
 use super::StoreTx;
 use rusqlite::{Error, Result, Transaction, params};
 
+#[cfg(test)]
+mod tests;
+
 const CHUNK: usize = 512;
+
+/// Up to the last key of the first `?2`. A list of the keys makes SQLite 3.55
+/// read every state of the worktree, for each batch again (032-1307).
+const STATES: &str = "DELETE FROM states WHERE worktree_id=?1 AND (check_id,measure) <=
+    (SELECT check_id,measure FROM
+        (SELECT check_id,measure FROM states WHERE worktree_id=?1
+         ORDER BY check_id,measure LIMIT ?2)
+     ORDER BY check_id DESC,measure DESC LIMIT 1)";
 
 pub(crate) struct Recount {
     pub key: String,
@@ -33,8 +44,7 @@ impl Recount {
         for sql in [
             "DELETE FROM files WHERE worktree_id=?1 AND path IN
                 (SELECT path FROM files WHERE worktree_id=?1 LIMIT ?2)",
-            "DELETE FROM states WHERE worktree_id=?1 AND (check_id,measure) IN
-                (SELECT check_id,measure FROM states WHERE worktree_id=?1 LIMIT ?2)",
+            STATES,
             "DELETE FROM transitions WHERE id IN
                 (SELECT id FROM transitions WHERE worktree_id=?1 LIMIT ?2)",
         ] {
