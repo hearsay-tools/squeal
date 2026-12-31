@@ -74,6 +74,7 @@ use config::Config;
 use plan::Inventory;
 use run::Flight;
 use scan::Scan;
+use seldom::{Seldom, Why};
 use squeal_json::{Value, object};
 use squeal_keys::volatile::TempRoots;
 use squeal_scheduler::{FileId, Origin, Phase, Placement, Scheduler};
@@ -539,6 +540,16 @@ impl WorktreeEngine {
         &self.ledger
     }
     pub fn reconcile(&mut self) {
+        self.start_over();
+        self.watch.request_reconcile();
+    }
+    /// Only because a run ended. The same look, but it shortens no pause of the
+    /// regular ones (`seldom`).
+    fn reconcile_for_run(&mut self) {
+        self.start_over();
+        self.watch.look_after_run();
+    }
+    fn start_over(&mut self) {
         self.stop_probe();
         // A refresh cannot use discovery begun before this request. A pending
         // publication remains fenced by reconciling or its deferred full pass.
@@ -547,7 +558,6 @@ impl WorktreeEngine {
         }
         self.reconciling = true;
         self.regrown = false;
-        self.watch.request_reconcile();
     }
     fn held(&self) -> bool {
         !self

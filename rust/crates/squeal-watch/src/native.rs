@@ -111,6 +111,11 @@ impl Watch {
         self.feed.regular && !self.rearm && self.native.as_ref().is_some_and(Native::tells_all)
     }
 
+    /// The last batch came only because a run had ended.
+    pub fn is_for_run(&self) -> bool {
+        self.feed.for_run
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {
@@ -149,6 +154,18 @@ impl Watch {
             self.feed.pending.clear();
             let spec = &self.feed.spec;
             self.feed.temps.retain(|p, _| spec.includes(p));
+        }
+        Ok(())
+    }
+
+    /// The same for names that a run has read. The full pass that must follow
+    /// is one for that run.
+    pub fn update_for_run(&mut self, spec: WatchSpec) -> io::Result<()> {
+        let asked = self.rearm || self.feed.asked;
+        self.update(spec)?;
+        if self.feed.asked && !asked {
+            self.feed.asked = false;
+            self.feed.look_after_run();
         }
         Ok(())
     }
@@ -361,6 +378,11 @@ impl Watch {
 
     pub fn request_reconcile(&mut self) {
         self.feed.request_reconcile();
+    }
+
+    /// See [`Feed::look_after_run`].
+    pub fn look_after_run(&mut self) {
+        self.feed.look_after_run();
     }
 
     /// See [`Feed::hold_temp`].

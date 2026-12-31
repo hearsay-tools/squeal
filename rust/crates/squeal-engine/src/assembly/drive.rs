@@ -128,7 +128,7 @@ impl WorktreeEngine {
             // Taken in, as in `drive`: `deferred` is owed the look from here.
             self.reconciling &= !next.reconcile;
             self.deferred = Some(next);
-            self.seldom.regular = false;
+            self.seldom.why = Why::Other;
         }
         if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
             self.retry_at = self.retry_at.min(self.retry_from);
@@ -137,6 +137,7 @@ impl WorktreeEngine {
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
+        self.seldom = Default::default();
         self.restart = true;
         self.stands = None;
         for f in self.flights.iter_mut() {
@@ -189,7 +190,13 @@ impl WorktreeEngine {
         // all the time gives a hint for each step, and only a look for each.
         if self.deferred.is_none() && now >= self.looks.calm {
             self.deferred = self.watch.drain(now);
-            self.seldom.regular = self.watch.may_wait();
+            self.seldom.why = if self.watch.may_wait() {
+                Why::Time
+            } else if self.watch.is_for_run() {
+                Why::Run
+            } else {
+                Why::Other
+            };
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
@@ -241,16 +248,12 @@ impl WorktreeEngine {
             return Ok(soon);
         }
         let mut batch = self.deferred.take();
-        let regular = self.is_regular(&mut batch, at);
+        let why = self.look_for(&mut batch, at);
         let wake = self.watch.next_wake().max(self.looks.calm);
         if let Some(mut batch) = batch {
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;
-            if regular {
-                self.look_regularly(batch, at)?;
-            } else {
-                self.stage(batch, at)?;
-            }
+            self.look(batch, at, why)?;
             return Ok(now);
         }
         if more {
@@ -538,14 +541,13 @@ impl WorktreeEngine {
                 if self.foresee()? {
                     return Ok(now);
                 }
-                self.stage(
-                    Batch {
-                        reconcile: true,
-                        paths: vec![],
-                        lost: None,
-                    },
-                    at,
-                )?;
+                // What began the listing had a look of its own.
+                let batch = Batch {
+                    reconcile: true,
+                    paths: vec![],
+                    lost: None,
+                };
+                self.look(batch, at, Why::Run)?;
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
@@ -609,11 +611,11 @@ impl WorktreeEngine {
     fn relist_ended(&mut self) {
         self.gather.begins();
         if self.can_regrow_routed() {
-            self.regrow();
+            self.regrow_for_run();
         } else {
             self.relist_run();
             self.state = State::Dirty;
-            self.watch.request_reconcile();
+            self.watch.look_after_run();
         }
     }
     fn prepare(&mut self) -> io::Result<()> {

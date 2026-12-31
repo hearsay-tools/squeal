@@ -65,8 +65,12 @@ pub struct Feed {
     full: u64,
     /// Something else than the time wants the next full pass.
     asked: bool,
+    /// A finished run wants it.
+    after_run: bool,
     /// Nothing but the time brought the last batch.
     regular: bool,
+    /// Nothing but a finished run did.
+    for_run: bool,
     lost: Option<Loss>,
     // None: re-hinted, awaiting candidate processing. Keep the original deadline
     // through repeated writes and full passes, including while a retry is due.
@@ -84,7 +88,9 @@ impl Feed {
             spec,
             full: now,
             asked: true,
+            after_run: false,
             regular: false,
+            for_run: false,
             quiet: u64::MAX,
             limit: u64::MAX,
             pending: BTreeSet::new(),
@@ -157,6 +163,12 @@ impl Feed {
         self.asked = true;
     }
 
+    /// A full pass now, for a run that ended.
+    pub fn look_after_run(&mut self) {
+        self.full = self.now;
+        self.after_run = true;
+    }
+
     pub fn next_wake(&self) -> u64 {
         let debounce = self.limit.min(self.quiet);
         self.temps
@@ -192,7 +204,10 @@ impl Feed {
             }
         }
         let asked = reconcile && std::mem::take(&mut self.asked);
-        self.regular = reconcile && !asked && paths.is_empty() && self.lost.is_none();
+        let after_run = reconcile && std::mem::take(&mut self.after_run);
+        let alone = reconcile && !asked && paths.is_empty() && self.lost.is_none();
+        self.regular = alone && !after_run;
+        self.for_run = alone && after_run;
         if reconcile {
             self.full = self.now.saturating_add(RECONCILE);
         }

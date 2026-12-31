@@ -425,6 +425,43 @@ fn a_regular_pass_may_wait_where_nothing_goes_unseen() {
     assert!(!pass(&mut watch, 30_000), "a folder without a watch");
 }
 
+/// 032-1284: only a pass that nothing but a finished run wants says so.
+#[test]
+fn a_pass_for_a_run_is_no_other_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let mut watch = Watch::start(&root, WatchSpec::default(), 0).unwrap();
+    let pass = |watch: &mut Watch, now: u64| {
+        assert!(watch.drain(now).unwrap().reconcile);
+        assert!(!watch.may_wait() || !watch.is_for_run());
+        watch.is_for_run()
+    };
+    watch.look_after_run();
+    assert!(!pass(&mut watch, 0), "the first one");
+    assert!(!pass(&mut watch, 30_000), "a regular one");
+    watch.look_after_run();
+    assert!(pass(&mut watch, 30_001));
+    for run_first in [true, false] {
+        if run_first {
+            watch.look_after_run();
+        }
+        watch.request_reconcile();
+        if !run_first {
+            watch.look_after_run();
+        }
+        assert!(!pass(&mut watch, 30_002), "somebody asks too");
+    }
+    assert!(!pass(&mut watch, 60_002), "nothing is left of it");
+    // A run has read this one.
+    let mut spec = WatchSpec::default();
+    spec.extra_files.insert("ignored/input".into());
+    watch.update_for_run(spec).unwrap();
+    assert!(pass(&mut watch, 60_003));
+    watch.request_reconcile();
+    watch.update_for_run(WatchSpec::default()).unwrap();
+    assert!(!pass(&mut watch, 60_004), "somebody asked before");
+}
+
 /// After a loss the watch can stand on another tree until it is made anew.
 #[cfg(target_os = "linux")]
 #[test]
