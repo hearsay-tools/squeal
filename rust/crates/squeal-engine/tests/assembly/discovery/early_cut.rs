@@ -297,7 +297,8 @@ fn gated_run(t: &Scratch, e: &mut WorktreeEngine) {
     e.request_backlog(&files).unwrap();
     until(|| {
         pump(e, now());
-        e.active_tier().is_some() && t.0.join("entered").exists()
+        // Each has a worker of its own, so `slow` can begin before `other` ends.
+        t.0.join("entered").exists() && e.tails().map(|(_, left)| left).eq([1])
     });
 }
 
