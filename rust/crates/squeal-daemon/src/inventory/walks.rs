@@ -40,7 +40,7 @@ fn same_walk(stored: &[u8], packed: &Packed) -> bool {
     })
 }
 
-/// At most about 2 MB.
+/// 32,768 slots of 34 bytes: at most 1.1 MB for all worktrees of the daemon.
 const PAIRS: usize = 28_000;
 
 thread_local! {
