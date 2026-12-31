@@ -1,6 +1,9 @@
 //! 032-1225: which pass says that files were only written where they are.
 use super::*;
-use std::os::unix::fs::symlink;
+use std::{
+    fs::Permissions,
+    os::unix::fs::{PermissionsExt, symlink},
+};
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -10,6 +13,7 @@ fn only_a_pass_of_plain_writes_names_its_files() {
     for name in ["note.txt", "gone.txt", "from.txt", "link.txt"] {
         t.write(name, "0");
     }
+    symlink("note.txt", root.join("prior.txt")).unwrap();
     fs::create_dir(root.join("sub")).unwrap();
     t.write("sub/in.txt", "0");
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
@@ -77,8 +81,31 @@ fn only_a_pass_of_plain_writes_names_its_files() {
         t.write("another.txt", "1");
     };
     assert_eq!(after(&beside, false), None);
-    // A full look can stand for events that nobody saw.
-    assert_eq!(after(&write("note.txt", "5"), true), None);
+    // A look at all files can be there before the event of the write.
+    assert_eq!(after(&write("note.txt", "5"), true), one("note.txt"));
+    assert_eq!(after(&write("third.txt", "1"), true), None);
+    let remove = || fs::remove_file(root.join("third.txt")).unwrap();
+    assert_eq!(after(&remove, true), None);
+    let mode =
+        || fs::set_permissions(root.join("note.txt"), Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(after(&mode, true), one("note.txt"));
+    // A link that becomes a file, and back. Git has the same bytes for a link
+    // and for a file with the name that it leads to.
+    let prior = root.join("prior.txt");
+    for told in [true, false] {
+        for text in ["1", "note.txt"] {
+            let file = || {
+                fs::remove_file(&prior).unwrap();
+                fs::write(&prior, text).unwrap();
+            };
+            assert_eq!(after(&file, told), None, "to a file: {text}, {told}");
+            let link = || {
+                fs::remove_file(&prior).unwrap();
+                symlink("note.txt", &prior).unwrap();
+            };
+            assert_eq!(after(&link, told), None, "to a link: {text}, {told}");
+        }
+    }
     let commit = || {
         t.write("note.txt", "6");
         let git = |args: &[&str]| {
@@ -98,5 +125,13 @@ fn only_a_pass_of_plain_writes_names_its_files() {
         ]);
     };
     assert_eq!(after(&commit, false), None);
+    // The watch loses events when its folder is moved.
+    let lose = || {
+        let away = t.0.join("away");
+        fs::rename(&root, &away).unwrap();
+        fs::write(away.join("note.txt"), "7").unwrap();
+        fs::rename(&away, &root).unwrap();
+    };
+    assert_eq!(after(&lose, false), None);
     e.shutdown().unwrap();
 }

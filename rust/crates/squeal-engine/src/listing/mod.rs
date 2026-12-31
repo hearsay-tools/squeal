@@ -65,6 +65,12 @@ struct Rules {
     folders: BTreeSet<PathId>,
 }
 
+impl Rules {
+    fn link(&self, id: PathId) -> bool {
+        self.leading.contains(&id) || self.unlisted_links.contains(&id)
+    }
+}
+
 pub struct Listing {
     registration: Arc<()>,
     membership: Option<Arc<git::Membership>>,
@@ -157,6 +163,11 @@ impl Listing {
     /// An exact input can cross a boundary even without a file edit.
     pub(crate) fn revealed(&self, pass: &Pass) -> bool {
         !self.rules.outside.is_subset(&pass.rules.outside)
+    }
+    /// Whether this present file is a link, or was one before the pass. The
+    /// ledger has the two alike.
+    pub(crate) fn is_or_was_link(&self, pass: &Pass, id: PathId) -> bool {
+        self.rules.link(id) || pass.rules.link(id)
     }
     fn exact(&self, id: PathId) -> bool {
         self.extras.as_ref().is_some_and(|ids| ids.contains(&id))
