@@ -1,0 +1,58 @@
+name: Remote retry review 1282
+on:
+  push:
+    branches: ['probe/review-1282-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: bc38de4d95e9dbb2b2df28a92187cf337ca97a76
+  BASE_SHA: f782dbad16aa5726b3d2a5eff3da8402ab762cbe
+  MID_SHA: 865eb997372ffae8d7f77be69d512fc87d9bf4ab
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base]
+    env:
+      SIDE: ${{ matrix.side }}
+      REF_CHECK: ${{ matrix.side == 'head' && 'bc38de4d95e9dbb2b2df28a92187cf337ca97a76' || 'f782dbad16aa5726b3d2a5eff3da8402ab762cbe' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          cp .github/probe.py "$RUNNER_TEMP/r/"
+          git checkout --detach "${REF_CHECK:-$HEAD_SHA}"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52978801687
+          name: retry-1282
+          path: ${{ runner.temp }}/r
+      - run: |
+          cd "$TMPDIR"
+          tar xf artifacts.tar
+          sha256sum -c sums
+      - run: python3 -u "$TMPDIR/probe.py" time "$SIDE"
