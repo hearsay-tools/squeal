@@ -48,9 +48,20 @@ impl Paths {
                 return Err("no retained previous Squeal installation".into());
             }
             File(bytes, _) => {
-                let (version, hash) = std::str::from_utf8(bytes)?
+                let (version, proof) = std::str::from_utf8(bytes)?
                     .split_once(' ')
                     .ok_or("invalid rollback record")?;
+                // Kept by a rollback, and no updater wrote one since. A beta
+                // that came later can be the one that installed `from`.
+                let (hash, kept) = proof.split_once(' ').unwrap_or((proof, ""));
+                if !kept.is_empty()
+                    && self
+                        .betas()?
+                        .iter()
+                        .any(|b| !kept.split(',').any(|k| k == b))
+                {
+                    return Err("another beta was installed since the last rollback; cannot identify the previous beta".into());
+                }
                 if !release::valid(version) || from == version {
                     return Err("invalid rollback version".into());
                 }
@@ -104,18 +115,22 @@ impl Paths {
                 .ok_or("missing beta bundle checksum")?;
             backup = Some((version.to_owned(), hash.to_owned()));
         }
-        let beta_count = super::super::harness::children(&self.native.join("versions"))?
-            .iter()
-            .filter(|dir| {
-                dir.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.starts_with("0.2.0-beta."))
-            })
-            .count();
+        let beta_count = self.betas()?.len();
         if beta_count > 1 || (beta_count == 1 && backup.is_none()) {
             return Err("cannot identify the previous beta; no unique recorded checksum".into());
         }
         Ok(backup)
+    }
+
+    fn betas(&self) -> Result<Vec<String>> {
+        Ok(
+            super::super::harness::children(&self.native.join("versions"))?
+                .iter()
+                .filter_map(|dir| dir.file_name()?.to_str())
+                .filter(|name| name.starts_with("0.2.0-beta."))
+                .map(str::to_owned)
+                .collect(),
+        )
     }
 
     pub(super) fn record_switch(
@@ -147,10 +162,24 @@ impl Paths {
                 return Ok(());
             }
             // A second rollback must not reach an older cache or a TS
-            // launcher from before the last native upgrade.
-            return put(TARGET, text("none"));
+            // launcher from before the last native upgrade. A released beta
+            // writes no target when it updates again, so its own stays. While
+            // it is current nothing reads that.
+            let kept = if target.version.starts_with("0.2.0-beta.") {
+                let hash = target.proof.as_str();
+                format!("{} {hash} {}", target.version, self.betas()?.join(","))
+            } else {
+                "none".into()
+            };
+            return put(TARGET, text(&kept));
         }
         put(PIN, Missing)?;
+        // That beta was rolled back to TypeScript, not updated.
+        if *active == Missing
+            && matches!(Node::read(&self.native.join(TARGET))?, File(b, _) if b.starts_with(b"0.2.0-beta."))
+        {
+            put(TARGET, text("none"))?;
+        }
         if let (Link(link), Some(bundle)) = (active, bundle) {
             let from = native_version(link)?;
             if !bundle.version.contains('-') && !from.starts_with("0.1.") && from != bundle.version
