@@ -1,0 +1,79 @@
+name: Compare CI import 1261
+on:
+  push:
+    branches: ['probe/review-1261-b01115bc*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      BASE: e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
+      HEAD_SHA: fe90a72131a0021ccfc86ce78764e3a0d7f6e28f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Compile external harness on both clean commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP/paired"
+          mkdir "$TMPDIR"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp .github/review1261/{probe.rs,run.py} "$TMPDIR/"
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          for v in base head; do
+            if [[ "$v" = base ]]; then sha="$BASE"; cfg=(--cfg base); else sha="$HEAD_SHA"; cfg=(); fi
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            test "$(git rev-parse HEAD)" = "$sha"
+            test -z "$(git status --porcelain)"
+            cp rust/crates/squeal-ci/src/transfer/lists.rs "$TMPDIR/$v.source"
+            cp test/contracts/store/schema.sql "$TMPDIR/schema.sql"
+            (
+              cd rust
+              rustup toolchain install
+              cargo build --locked -p squeal-ci --message-format=json > "$TMPDIR/build.jsonl"
+              python3 - "$v" <<'PY'
+          import os,sys,json,subprocess,pathlib
+          temp=pathlib.Path(os.environ['TMPDIR'])
+          libs={}
+          for line in (temp/'build.jsonl').read_text().splitlines():
+              msg=json.loads(line)
+              for name in msg.get('filenames',[]):
+                  if name.endswith('.rlib'):libs[msg['target']['name']]=pathlib.Path(name)
+          flags=['--cfg','base'] if sys.argv[1]=='base' else []
+          for folder in set(path.parent for path in libs.values()):flags.extend(['-L','dependency='+str(folder)])
+          for name in ('squeal_ci','squeal_store','rusqlite'):
+              print(name,libs[name]);flags.extend(['--extern',name+'='+str(libs[name])])
+          subprocess.run(['rustc','--edition=2024',*flags,temp/'probe.rs','-o',temp/sys.argv[1]],check=True)
+          PY
+            )
+            test -z "$(git status --porcelain)"
+          done
+      - name: Compare all tables and race admissions then explain and measure
+        run: SQUEAL_TEST_NOW_MS=100 python3 -u "$TMPDIR/run.py"
+      - uses: pnpm/action-setup@v6.1.0
+        if: always()
+      - uses: actions/setup-node@v4
+        if: always()
+        with:
+          node-version-file: .node-version
+      - name: Candidate checks
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          pnpm install --frozen-lockfile
+          status=0
+          (cd rust && cargo test --locked -p squeal-ci --test ci ci::transfer::admission) || status=1
+          for c in lint typecheck build; do pnpm run "$c" || status=1; done
+          git status --short
+          test -z "$(git status --porcelain)"
+          exit "$status"
