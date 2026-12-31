@@ -51,6 +51,12 @@ pub(super) struct Selection {
     pub unmatched: Vec<String>,
     /// A source has only local evidence, never proof of its full reader set.
     pub readers_pending: bool,
+    /// The sources that this is so for.
+    pub unanswered: Vec<String>,
+    /// Whether the daemon said in this look that its list of the tests holds.
+    /// `None`: an edit came after the look, or this daemon has not compared the
+    /// files since its start or gets no events, so there can be one.
+    pub ready: Option<bool>,
     /// Named tests no runner listed. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     pub(super) marker: Option<String>,
@@ -73,6 +79,8 @@ impl Selection {
             unseen: vec![],
             unmatched: vec![],
             readers_pending: false,
+            unanswered: vec![],
+            ready: None,
             not_run: vec![],
             marker: None,
             holds: [None, None],
@@ -274,7 +282,7 @@ impl Store {
         let mut hits = vec![];
         let mut unmatched = vec![];
         let mut not_run = vec![];
-        let mut readers_pending = false;
+        let mut unanswered = vec![];
         let policy = std::cell::LazyCell::new(|| {
             squeal_policy::load_bounded_policy(&self.root)
                 .map(|p| Value::Object(p.policy))
@@ -286,7 +294,9 @@ impl Store {
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
             let pending = !*dir && !own && !live.contains_key(path);
-            readers_pending |= pending;
+            if pending {
+                unanswered.push(path.clone());
+            }
             let file = (!*dir
                 && !own
                 && !Path::new(path).is_absolute()
@@ -401,7 +411,9 @@ impl Store {
             hits,
             unseen: vec![],
             unmatched,
-            readers_pending,
+            readers_pending: !unanswered.is_empty(),
+            unanswered,
+            ready: None,
             not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,

@@ -7,7 +7,7 @@ use crate::registration::{
 };
 use crate::socket::{Checkpoint, MAX_REPLY};
 use sha2::{Digest, Sha256};
-use squeal_engine::assembly::Saving;
+use squeal_engine::assembly::{Saving, Standing};
 use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 use std::time::Instant;
@@ -118,11 +118,13 @@ struct Counts {
     /// Of the unknown: no result of these is ever saved here, so nothing that
     /// waits gets one (032-874).
     unsaved: i64,
+    /// The run of one has ended and is not judged yet.
+    ended: bool,
 }
 
 impl Analysis {
     fn select(&self, e: &WorktreeEngine, query: &Checkpoint) -> io::Result<Counts> {
-        let view = e.status_view();
+        let view = e.standing_view();
         let names = &query.files;
         let own: HashSet<_> = if names.is_empty() {
             HashSet::new()
@@ -131,14 +133,18 @@ impl Analysis {
                 .filter_map(|row| names.contains(row.path).then_some(row.path))
                 .collect()
         };
+        let wanted = |name: &str| names.contains(name) && !own.contains(name);
+        // A question about listed tests alone needs no list.
+        let entries = (own.len() < names.len()).then(|| self.walks.entries(wanted));
         let mut counts = Counts::default();
         for row in view.file_details() {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
             let whole = || names.iter().any(|name| view.starts_with(f.project, name));
             if !names.is_empty() && !names.contains(f.path) && !whole() {
-                let mut walk = (self.walks.paths(&file, f.key)).ok_or(io::ErrorKind::WouldBlock)?;
-                if !walk.any(|name| names.contains(name) && !own.contains(name)) {
+                let Some(entries) = &entries else { continue };
+                let reads = self.walks.reads(&file, f.key, entries);
+                if !reads.ok_or(io::ErrorKind::WouldBlock)? {
                     continue;
                 }
             }
@@ -154,6 +160,7 @@ impl Analysis {
             }
             let Some(k) = f.known.filter(|_| f.current) else {
                 counts.unknown += 1;
+                counts.ended |= row.ended;
                 match row.saving {
                     Saving::Never(_) => counts.unsaved += 1,
                     Saving::Yes | Saving::Elsewhere | Saving::NotYet(_) => counts.misses.push(file),
@@ -273,17 +280,24 @@ impl Analysis {
         counters: &Counters,
         end: Instant,
     ) -> io::Result<Value> {
-        let c = e.control();
+        // Beside a run that has ended, what is published stands: that run's files
+        // count as running (032-1264). A request needs a listing of its own.
+        let view = match q.wait {
+            true => e.status_view(),
+            false => e.standing_view(),
+        };
+        let (c, listed) = (view.control(), view.omitted().is_some());
+        let stands = c.ready && c.standing == Standing::Yes;
         let revision = c.revision;
         // Before the inventory is published its misses are not queued yet. With a dormant remote
         // none is: nothing here runs until something wakes it.
-        let whole = c.ready;
+        let whole = e.control().ready;
         let ready = c.ready
             && !c.quiet
             && !c.conflict
-            && !c.judging
+            && (stands || !c.judging)
             && !e.tentative_inventory()
-            && e.status_view().omitted().is_some();
+            && listed;
         let mut counts = if ready {
             self.select(e, q)?
         } else {
@@ -294,7 +308,7 @@ impl Analysis {
         };
         let [code, mut lint] = counters.analysis;
         let mut selected = vec![];
-        let mut pending = !ready || !counts.misses.is_empty();
+        let mut pending = !ready || !counts.misses.is_empty() || (stands && counts.ended);
         if ready && (q.selection || q.analysis) {
             if q.wait && self.promote_lint(q) {
                 lint = Progress {

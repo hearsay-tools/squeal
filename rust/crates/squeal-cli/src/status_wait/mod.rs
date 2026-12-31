@@ -294,6 +294,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             Err(e) => return unreadable(&e, &store, opts, io),
         };
         selected.disk = disk;
+        selected.ready = Some(refreshed && yes(&obs["ready"]));
         // A dormant runner may never list until we wake it. Neither the old
         // selection nor an acknowledgement is proof after catch-up.
         if wake_pending
