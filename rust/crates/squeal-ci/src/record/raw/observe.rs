@@ -113,7 +113,9 @@ impl Reads {
                 .map(|names| asks(names))
                 .contains(&true)
                 || self.git.looks.iter().any(|look| look.contains(" .git/")));
-        let kind = asks(&files) && !looked;
+        // The size and the times of a linked worktree's `.git` file are facts of that
+        // worktree, and the recorder does not tell a question for them from others.
+        let kind = asks(&files) && !looked && !root.join(GIT_ENTRY_PATH).is_file();
         if looked {
             listed.retain(|p| p != GIT_ENTRY_PATH);
             files.push(GIT_HEAD_PATH.into());

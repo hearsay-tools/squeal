@@ -5,6 +5,9 @@ use super::*;
 use squeal_keys::files::IN_GIT;
 
 const GIT_KIND: &str = "gitKind";
+/// In the header that a store keeps of an import: `without_unsaid` was applied to it.
+/// No export has it, so an import by an older Squeal leaves none.
+pub(super) const GIT_SAID: &str = "gitSaid";
 
 pub(crate) fn say_git_kind(file: &mut Value) {
     if let Value::Object(file) = file {

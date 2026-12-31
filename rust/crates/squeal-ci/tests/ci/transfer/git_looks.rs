@@ -73,10 +73,10 @@ fn a_row_without_git_is_taken_over_from_any_export() {
     assert_eq!(held(&s, &key), 1);
 }
 
-/// A run here is only saved if the key has all that its test asked of `.git`. Of a
-/// result from CI the store knows no more than its row said.
+/// A run here is only saved if the key has all that its test asked of `.git`. An import
+/// by this version stored no row that did not say it, and one by an older Squeal did.
 #[test]
-fn an_export_of_a_store_says_it_of_its_own_runs() {
+fn an_export_of_a_store_says_what_it_knows() {
     let r = Repo::new(&[(FILE, "test")]);
     let b = bundle(&r.base, &[".git", FILE], "k");
     let s = store();
@@ -84,13 +84,35 @@ fn an_export_of_a_store_says_it_of_its_own_runs() {
     let db = s.connection();
     db.execute_batch("INSERT INTO main.test_file_keys VALUES('w','unit','t/a.test.ts','k',1,NULL)")
         .unwrap();
-    let says = || {
+    let export = || {
         let out = export_results(&s, "w", &header(&r.base)).unwrap();
-        let file = &out.bundle["testFiles"][0];
-        assert_eq!(file["closure"]["paths"][0], ".git");
-        file["gitKind"].as_bool()
+        assert_eq!(out.bundle["testFiles"][0]["closure"]["paths"][0], ".git");
+        out.bundle
     };
-    assert_eq!(says(), None);
-    db.execute_batch("UPDATE results SET run_id='run'").unwrap();
+    let says = || export()["testFiles"][0]["gitKind"].as_bool();
+    // A third clone gets it from this one as from CI.
+    let second = export();
+    assert!(second["header"]["gitSaid"].is_null());
+    let third = import_results(&store(), &second, options(), None).unwrap();
+    assert_eq!((says(), third.results), (Some(true), 1));
+    // The size of a linked worktree's `.git` is that of no other, but this pass is
+    // not of a run there.
+    r.git(&["worktree", "add", "-q", "--detach", "../linked", "HEAD"]);
+    let linked = r.root.join("../linked").display().to_string();
+    let row =
+        "INSERT INTO worktrees(id,root,common_dir,is_main,registered_at) VALUES('w',?,'',0,1)";
+    db.execute(row, [linked]).unwrap();
     assert_eq!(says(), Some(true));
+    let own = |run: &str| {
+        let set = "UPDATE results SET run_id=?";
+        db.execute(set, [run]).unwrap();
+    };
+    own("run");
+    assert_eq!(says(), None);
+    db.execute_batch("DELETE FROM worktrees").unwrap();
+    assert_eq!(says(), Some(true));
+    own("import:imp");
+    db.execute_batch("UPDATE imports SET header=json_remove(header,'$.gitSaid')")
+        .unwrap();
+    assert_eq!(says(), None);
 }

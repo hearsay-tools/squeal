@@ -27,6 +27,7 @@ use squeal_keys::{digest::sha256_text, environment::KEY_FORMAT_VERSION, js::sort
 use squeal_store::{repos::TestFileRef, result_set::WHOLE_SETS};
 use std::{
     collections::{HashMap, HashSet},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -209,7 +210,11 @@ fn complete(
     marker: &str,
 ) -> Result<()> {
     environment::put(db, bundle, options.now)?;
-    let header = to_string(&bundle["header"]);
+    let mut header = bundle["header"].clone();
+    if let Value::Object(header) = &mut header {
+        header.insert(git_looks::GIT_SAID, true);
+    }
+    let header = to_string(&header);
     db.execute(
         "INSERT OR IGNORE INTO imports(id,header,file_hash,imported_at) VALUES (?,?,?,?)",
         params![options.import_id, header, options.file_hash, options.now],
