@@ -3,6 +3,7 @@ mod code_pass {
     mod crap;
     mod listings;
     mod pass;
+    mod reads;
     mod restart;
     mod size_l;
     mod store;
