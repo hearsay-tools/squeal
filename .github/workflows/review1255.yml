@@ -1,0 +1,52 @@
+name: Review1255Second
+on:
+  push:
+    branches: [probe/review-1255-second]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52874903955
+          name: head
+          path: ${{ runner.temp }}/old
+      - name: Replay
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cp review1255.py "$TMPDIR/replay.py"
+          git checkout --detach 911dbc5e8a7636b65b50931c01c3523e4c391bef
+          git rev-parse HEAD
+          git status --short
+          cd rust
+          rustup toolchain install
+          unset CARGO_PROFILE_DEV_DEBUG
+          cargo build --locked -p squeal-cli
+          mkdir "$TMPDIR/new"
+          cp target/debug/squeal "$TMPDIR/new/squeal"
+          cd ..
+          chmod +x "$TMPDIR/old/squeal"
+          sha256sum "$TMPDIR/old/squeal" "$TMPDIR/new/squeal"
+          node -v
+          python3 -u "$TMPDIR/replay.py"
