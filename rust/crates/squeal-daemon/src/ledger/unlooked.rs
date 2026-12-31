@@ -76,7 +76,9 @@ pub fn folders(tx: &Transaction<'_>, id: &str) -> Result<Option<Folders>> {
     let read = |v: &Value| {
         let paths = v["paths"].as_array()?.iter();
         Some(Folders {
-            paths: paths.map(|p| p.as_str().map(str::to_owned)).collect::<Option<_>>()?,
+            paths: paths
+                .map(|p| p.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
             names: v["names"].as_str()?.to_owned(),
         })
     };

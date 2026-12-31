@@ -236,7 +236,8 @@ impl Hunt {
     fn check(&mut self, at: usize, when: &str, whole: bool) {
         let direct = when == DIRECTLY && self.now == SHADOW;
         let engine = self.trees[at].engine();
-        if engine.control().ready && !engine.partial_inventory() && self.known.restarted.remove(&at) {
+        if engine.control().ready && !engine.partial_inventory() && self.known.restarted.remove(&at)
+        {
             self.known.shadowed.remove(&at);
         }
         self.news(when);

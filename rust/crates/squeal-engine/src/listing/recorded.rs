@@ -21,7 +21,10 @@ pub struct Folders {
 }
 
 impl Folders {
-    fn new(paths: Vec<String>, names: impl Fn(&str) -> io::Result<Option<String>>) -> io::Result<Self> {
+    fn new(
+        paths: Vec<String>,
+        names: impl Fn(&str) -> io::Result<Option<String>>,
+    ) -> io::Result<Self> {
         let mut all = String::new();
         for path in &paths {
             // A folder that cannot be listed has no names, and stays so.
