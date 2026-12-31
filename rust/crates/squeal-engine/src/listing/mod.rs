@@ -5,6 +5,8 @@ pub(crate) use git::Index as GitIndex;
 mod inspect;
 mod leads;
 mod missing;
+mod recorded;
+pub use recorded::Folders;
 pub(crate) use leads::{Inside, Leads, Loaded, Place};
 mod scratch;
 mod split;

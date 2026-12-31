@@ -90,6 +90,7 @@ fn folder(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 fn shadow(h: &mut Hunt, at: usize, _: &mut Random) -> String {
     let did = known::toggle(&h.root(at));
     h.known.shadowed.insert(at);
+    h.known.restarted.remove(&at);
     format!("{did} vx.mjs beside vx.js")
 }
 
@@ -154,7 +155,7 @@ fn withdrawal(h: &mut Hunt, at: usize, r: &mut Random) -> String {
 fn restart(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let (killed, name) = (r.below(2) == 0, format!("life{}", h.fresh()));
     h.trees[at].restart(&h.repo, &name, killed);
-    h.known.shadowed.remove(&at);
+    h.known.restarted.insert(at);
     format!("killed {killed}")
 }
 
