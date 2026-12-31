@@ -16,6 +16,12 @@ pub struct Cursor {
     pub(super) big: Option<String>,
     pub(super) pulled: Option<String>,
 }
+impl Cursor {
+    /// No pass of this worktree is published: nobody was told anything of it.
+    pub fn first(&self) -> bool {
+        self.previous.is_none()
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Rows {
