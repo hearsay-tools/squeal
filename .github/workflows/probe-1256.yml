@@ -1,0 +1,38 @@
+name: Git settings, stable beside the beta (032-1263)
+on:
+  push:
+    branches: ["probe/1263-*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: [x]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - name: Packages
+        shell: bash
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          bench/beta-check/load/package.sh squeal--v0.2.0-beta.260 "$RUNNER_TEMP/beta"
+          bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/stable"
+      - name: Probe
+        shell: bash
+        run: |
+          python3 -uB .github/probe/stable.py stable $RUNNER_TEMP/stable $RUNNER_TEMP/w1
+          python3 -uB .github/probe/stable.py beta260 $RUNNER_TEMP/beta $RUNNER_TEMP/w2
