@@ -74,8 +74,9 @@ jobs:
         if: always()
         working-directory: .
         run: |
-          touch /tmp/tests-not-run; sort -u /tmp/tests-not-run
-          echo "::notice title=Tests of squeal update that ran without the packer or Node here, or not at all::$(sort -u /tmp/tests-not-run | wc -l)"
+          test -e /tmp/tests-not-run || exit 0
+          sort -u /tmp/tests-not-run
+          echo "::notice title=Tests of squeal update that did nothing here, without the packer or Node::$(sort -u /tmp/tests-not-run | wc -l)"
 
   # The installer's tests that need the Rust program (032-1260), and the ones
   # of `squeal update` that need the TypeScript packer: here none may be left out.
@@ -109,8 +110,9 @@ jobs:
             const all = testResults.flatMap((file) => file.assertionResults);
             const left = all.filter((test) => test.status !== "passed").map((test) => test.fullName);
             console.log(`${all.length} tests, not passed: ${left.length}`, left);
-            // The Rust program has no uninstall, so that test exists once.
-            const known = /squeal update stay when --uninstall runs again/;
+            // The Rust program has no uninstall, and the kills count steps of
+            // install.sh (032-1229): for "squeal update" these two do not exist.
+            const known = /squeal update (stay when --uninstall runs again|are whole again after a first switch with a large journal)/;
             process.exit(all.length >= 126 && left.every((name) => known.test(name)) ? 0 : 1);'
       - name: squeal update, with the packer
         if: always()
