@@ -44,6 +44,11 @@ pub struct Watch {
     feed: Feed,
     pump: u64,
     rearm: bool,
+    /// Other rules since the last full pass.
+    anew: bool,
+    /// The last batch has all that was told until then, by the rules of the
+    /// full pass before it.
+    told: bool,
 }
 
 impl Watch {
@@ -64,6 +69,8 @@ impl Watch {
             feed,
             pump: now,
             rearm: false,
+            anew: false,
+            told: false,
         };
         watch.attach()?;
         Ok(watch)
@@ -81,6 +88,8 @@ impl Watch {
             feed: Feed::new(now, spec)?,
             pump: u64::MAX,
             rearm: false,
+            anew: false,
+            told: false,
         })
     }
 
@@ -116,6 +125,13 @@ impl Watch {
         self.feed.for_run
     }
 
+    /// And there was no event until then, so this full pass would find only
+    /// what no event tells of. As for [`Self::may_wait`].
+    pub fn may_skip(&self) -> bool {
+        let told = self.told && !self.rearm && self.is_for_run();
+        told && self.native.as_ref().is_some_and(Native::tells_all)
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {
@@ -149,6 +165,7 @@ impl Watch {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;
         if self.rearm || self.feed.spec != spec {
             self.request_reconcile();
+            self.anew = true;
             let old = std::mem::replace(&mut self.feed.spec, spec);
             if (self.native.is_some() || self.limit.is_some())
                 && let Err(e) = self.attach()
@@ -258,9 +275,10 @@ impl Watch {
             return Some(batch);
         };
         self.pump = self.feed.now.saturating_add(25);
-        if let Err(e) = native.pump(&mut self.feed) {
+        let more = native.pump(&mut self.feed).unwrap_or_else(|e| {
             self.feed.report_loss(Loss::Watch(e));
-        }
+            true
+        });
         // The folders below are others now, so this pass and new watches are due.
         if self.feed.now >= self.feed.full && native.remounted() {
             self.feed.report_loss(Loss::Dropped);
@@ -270,6 +288,8 @@ impl Watch {
             self.again = self.feed.now.saturating_add(self.pause);
         }
         let mut batch = self.feed.drain(now)?;
+        self.told = !more && !self.anew;
+        self.anew &= !batch.reconcile;
         // A marker may appear after we queued the hint. Check once per unique
         // path, at delivery, including hard links and released temps.
         batch.paths.retain(|path| {

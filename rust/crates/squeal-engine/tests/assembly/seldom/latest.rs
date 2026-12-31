@@ -57,6 +57,7 @@ fn a_change_after_a_run_is_seen_within_five_minutes() {
             now: 0,
             ahead: 1_000,
             grants: 0,
+            looks: 0,
         };
         idle.settle();
         idle.sleep();
