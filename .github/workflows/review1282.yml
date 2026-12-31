@@ -1,0 +1,71 @@
+name: Remote retry review 1282
+on:
+  push:
+    branches: ['probe/review-1282-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: bc38de4d95e9dbb2b2df28a92187cf337ca97a76
+  BASE_SHA: f782dbad16aa5726b3d2a5eff3da8402ab762cbe
+  MID_SHA: 865eb997372ffae8d7f77be69d512fc87d9bf4ab
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          git checkout --detach "$HEAD_SHA"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned CLI binaries and matching test programs
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for side in base mid head; do
+            ref=${side^^}_SHA
+            git checkout --detach "${!ref}"
+            git rev-parse HEAD
+            test "$(git rev-parse HEAD)" = "${!ref}"
+            test -z "$(git status --porcelain)"
+            cargo build --locked -p squeal-cli
+            cp target/debug/squeal "$TMPDIR/$side"
+            "$TMPDIR/$side" --version
+          done
+          cd "$TMPDIR"
+          sha256sum head base mid | tee sums
+          tar cf "$RUNNER_TEMP/artifacts.tar" head base mid sums
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retry-1282
+          path: ${{ runner.temp }}/artifacts.tar
+          retention-days: 1
+      - name: Repository checks
+        run: |
+          git rev-parse HEAD
+          (cd rust && cargo fmt --check)
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
