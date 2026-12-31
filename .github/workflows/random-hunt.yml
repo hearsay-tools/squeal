@@ -47,7 +47,7 @@ jobs:
       - name: Live
         run: |
           chmod +x "$TMPDIR/base/squeal" "$TMPDIR/head/squeal"
-          if [[ "${{ matrix.part }}" != C ]]; then command -v gdb || sudo apt-get install -y --no-install-recommends gdb; fi
+          if [[ "${{ matrix.part }}" != C ]]; then command -v strace || sudo apt-get install -y --no-install-recommends strace; fi
           node -v; cat /proc/sys/fs/inotify/max_queued_events
           python3 -u "$TMPDIR/study.py" ${{ matrix.part }}
       - if: ${{ always() && matrix.part == 'C' }}

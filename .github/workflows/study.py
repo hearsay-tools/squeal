@@ -38,6 +38,8 @@ class Trial:
  def cmd(self,*args,root=None,timeout=30):return sp.run([self.b,*args],cwd=root or self.r,env=self.env,capture_output=True,text=True,timeout=timeout)
  def start(self,debug=False):
   cmd=[self.b,'daemon','.']
+  if getattr(self,'partial',False):
+   self.partial=False;cmd=['strace','-f','--seccomp-bpf','-o',str(self.h/'refused'),'-e','trace=inotify_add_watch','-e','inject=inotify_add_watch:error=ENOSPC:when=2+']+cmd
   if debug:
    write(self.h/'marks',symbols[self.b.parent.name]);cmd=['gdb','-nx','-q','--batch','-ex','set pagination off','-ex','set debuginfod enabled off','-ex','set print thread-events off','-ex','set follow-fork-mode parent','-ex','handle SIGPIPE nostop noprint pass','-ex','starti','-ex','source '+str(T/'gate.py'),'-ex','continue','--args']+cmd
   with open(self.h/'log','a') as log:self.proc=sp.Popen(cmd,cwd=self.r,env=self.env,stdout=log,stderr=sp.STDOUT,start_new_session=True)
@@ -147,7 +149,7 @@ def project(side,phase,case):
   gate='p-' if peer else 'r-';before=h/(gate+'before.wait');after=h/(gate+'after.wait');before.touch();after.touch()
   if phase=='first':(h/'arm-foresee').touch()
   try:
-   t.start(debug)
+   t.partial=phase=='partial';t.start(debug)
    if phase=='warm':
     before.unlink();after.unlink();until(lambda:t.current(),16);time.sleep(.4)
     (h/'r-before').unlink();(h/'r-after').unlink();before.touch();after.touch();t.put('pick','new2')
@@ -158,7 +160,7 @@ def project(side,phase,case):
    until(lambda:(h/(gate+'before')).exists(),15)
    if phase=='before':mutate(t,case)
    before.unlink();until(lambda:(h/(gate+'after')).exists())
-   if phase in ('after','peerafter','warm'):mutate(t,case)
+   if phase in ('after','peerafter','warm','partial'):mutate(t,case)
    if phase=='warm':t.put('pick','new3')
    if phase in ('foresee','full_pass','overflow','grow_files','key'):
     (h/('arm-'+('foresee' if phase=='overflow' else phase))).touch();after.unlink();until(lambda:(h/'here').exists(),7)
@@ -182,6 +184,7 @@ def project(side,phase,case):
    warm=t.check();peerwarm=t.status(True,root=t.peer) if peer else None
    timed=[(round((float(s)-changed)*1000),k) for s,k in (l.split() for l in read(h/'trace').splitlines()) if float(s)>changed-.012];trace=[k for _,k in timed];t.stop()
    if phase in ('overflow','first','warm') or case in ('outside','worktree','default','mount','still'):print('TIMES',lab,' '.join(str(d)+':'+k for d,k in timed[:65]))
+   if phase=='partial':print('REFUSED',lab,read(h/'refused').count('ENOSPC'),read(h/'refused')[:325])
    hot=read(h/'r-samples');ph=read(h/'p-samples');(t.r/'.git/squeal').rename(h/'old-store')
    # Independent direct run and fresh daemon on these very paths.
    plain=sp.run(['node',src/'node_modules/vitest/vitest.mjs','run',N],cwd=t.r,env=t.env,capture_output=True,text=True,timeout=20)
@@ -274,13 +277,30 @@ def idle(side,case):
    dur=round(time.time()-begin,3);asks=[round(float(l.split()[0])-begin,3) for l in read(h/'asks').splitlines()[len(old):]]
    print('IDLE',side,case,dur,asks,read(h/'r-samples'),init,s,t.check(),flush=True)
   finally:t.stop()
-if sys.argv[1]=='smoke':
- symbols={'head':marks(T/'head'/'squeal')}
- project('head','foresee','gone')
- project('head','grow_files','peerdelete')
-if sys.argv[1]=='B':
- with cf.ThreadPoolExecutor(4) as threads:
-  idle_cases=[threads.submit(idle,side,case) for side in ['base','head'] for case in ['outside','worktree']]
-  runB()
-  for job in idle_cases:job.result()
-elif sys.argv[1]=='C':runC()
+def see(side,case,kind):
+ with tempfile.TemporaryDirectory(dir=T,prefix='see') as tmp:
+  h=Path(tmp);t=Trial(h,side);setup(t,case)
+  t.put(N,"import { execFileSync } from 'node:child_process';\n"+body.replace("const ok=", "const ok=!execFileSync('/usr/bin/git',['ls-files','--others','--exclude-standard','aux/visible']).length && "))
+  t.commit();t.start()
+  try:
+   old=until(lambda:t.current(),16);assert old[1][0][0]=='pass' and ('aux/visible',) not in old[-1],old
+   time.sleep(34 if kind=='regular' else .5);calls=read(h/'asks').splitlines();begin=time.time();mutate(t,case);time.sleep(.2)
+   start=t.rows();early=t.status();requested=round(time.time()-begin,3)
+   if kind=='regular':
+    until(lambda:('aux/visible',) in (t.rows() or [[],[],[],[]])[-1],320)
+   at=round(time.time()-begin,3);s=t.rows();ask=[round(float(l.split()[0])-begin,3) for l in read(h/'asks').splitlines()[len(calls):]]
+   warm=t.check();end=round(time.time()-begin,3);t.stop();before=read(h/'r-samples');(t.r/'.git/squeal').rename(h/'old-store')
+   plain=sp.run(['node',src/'node_modules/vitest/vitest.mjs','run',N],cwd=t.r,env=t.env,capture_output=True,text=True,timeout=20)
+   t.start();cold=until(lambda:t.current(),16);fresh=t.check();t.stop()
+   print('SEE',side,case,kind,json.dumps(dict(early=early,requested=requested,at=at,asks=ask,end=end,plain=plain.returncode,hot=before,samples=read(h/'r-samples'),old=old,start=start,prior=s,warm=warm,fresh=fresh)),flush=True)
+  except Exception:
+   print('SEE_ERROR',side,case,kind,t.rows(),read(h/'log')[-500:],traceback.format_exc());raise
+  finally:
+   if t.proc.poll() is None:t.stop()
+with cf.ThreadPoolExecutor(4) as pool:
+ work=[pool.submit(see,side,case,kind) for kind in ['regular','now'] for side in ['base','head'] for case in ['outside','worktree']]
+ for side in ['base','head']:
+  for case in ['flat','sub','delete']:
+   try:project(side,'partial',case)
+   except Exception:pass
+ for job in work:job.result()
