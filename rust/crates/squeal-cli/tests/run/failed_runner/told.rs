@@ -123,11 +123,13 @@ fn breaks_the_config(harness: &'static str) {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn claude_code_hears_once_that_its_edit_broke_the_vitest_config() {
     breaks_the_config("claude-code");
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn codex_hears_once_that_its_edit_broke_the_vitest_config() {
     breaks_the_config("codex");
 }
