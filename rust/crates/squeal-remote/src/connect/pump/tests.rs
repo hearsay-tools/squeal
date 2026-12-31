@@ -167,3 +167,15 @@ fn a_guest_that_has_ended_did_not_run_out_of_time() {
     assert!(!timed_out, "{reason}");
     assert!(reason.to_string().contains("exited (code 7)"), "{reason}");
 }
+
+/// A deadline that passes meanwhile ends nothing any more, nor the sleep.
+#[test]
+fn a_call_that_is_late_after_the_end_of_the_output_does_not_spin() {
+    let guest = guest("read -r line; exec >&-; exec sleep 3");
+    let (item, reply) = bounded(Method::Environment, Duration::from_millis(60));
+    guest.send.send(item).unwrap();
+    guest.state.knock();
+    let turns = guest.pump.join().unwrap();
+    assert!(turns <= 100, "{turns} turns in 200 ms");
+    drop(reply);
+}

@@ -108,9 +108,12 @@ impl Pump {
 
     /// How long nothing is due, if no pipe and no caller has news.
     fn rest(&self) -> Duration {
-        let ending = self.closing || self.exit.draining();
+        // While it drains no deadline counts, and one can have passed.
+        if self.closing || self.exit.draining() {
+            return ENDING;
+        }
         let calls = self.pending.values().map(|p| p.left(self.deadlines));
-        calls.fold(if ending { ENDING } else { LONGEST }, Duration::min)
+        calls.fold(LONGEST, Duration::min)
     }
 
     fn drive(
