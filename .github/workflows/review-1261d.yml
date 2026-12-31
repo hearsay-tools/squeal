@@ -1,0 +1,66 @@
+name: Review code 1261d
+on:
+  push:
+    branches: ['probe/review-1261d-*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: 1
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 7
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned binaries
+        run: |
+          set -euo pipefail
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          export TMPDIR="$RUNNER_TEMP"
+          cp experiment.py "$TMPDIR/experiment.py"
+          build() {
+            git switch --detach "$2"
+            test "$(git rev-parse HEAD)" = "$2"
+            test -z "$(git status --porcelain)"
+            (cd rust; cargo build --locked -p squeal-cli)
+            mkdir -p "$TMPDIR/$1"
+            cp rust/target/debug/squeal "$TMPDIR/$1/squeal"
+            cp -R plugins/claude-code/dist "$TMPDIR/$1/dist"
+            "$TMPDIR/$1/squeal" --version
+            git diff --exit-code --stat
+          }
+          build base e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
+          build head 68c1146e4bb6dc25547b9162a87dcc68365b2450
+      - name: Paired probes
+        run: python3 -u "$TMPDIR/experiment.py"
+      - name: Candidate checks
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '68c1146e4bb6dc25547b9162a87dcc68365b2450'
+          (cd rust; cargo test --locked -p squeal-daemon --lib 'lane::tests::code_pass::')
+          pnpm install --frozen-lockfile
+          pnpm run lint 2>&1 | tail -12
+          pnpm run typecheck
+          pnpm run build 2>&1 | tail -10
+          git status --short
+          test -z "$(git status --porcelain)"
