@@ -344,6 +344,85 @@ fn mount(args: &[&str], at: &Path) {
     assert!(done.unwrap().success(), "{args:?} {at:?}");
 }
 
+/// The same bytes come over a folder while a test runs, so no look finds a
+/// change. New watches must follow at the end of the run, not at the next tick,
+/// or the next edit there is seen late.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_folder_that_is_mounted_during_a_run_is_watched_at_its_end() {
+    if !in_own_mounts("a_folder_that_is_mounted_during_a_run_is_watched_at_its_end") {
+        return;
+    }
+    // The run is listed again for a module that is new to it, or for an edit.
+    for case in ["reads", "edit"] {
+        let t = node_test(&format!("mounted-{case}"));
+        let test = "import {test} from 'node:test';import fs from 'node:fs';\n\
+                    import v from './src/v.mjs';import './c.mjs';\n\
+                    test('v', async () => {\n\
+                    await import(fs.readFileSync('../module','utf8'));\n\
+                    fs.writeFileSync('../entered','');\n\
+                    while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,5));\n\
+                    if (v !== 1) throw Error(`${v}`); });\n";
+        t.write("a.test.mjs", test);
+        for name in ["c.mjs", "one.mjs", "two.mjs"] {
+            t.write(name, "");
+        }
+        fs::write(t.0.join("module"), "./one.mjs").unwrap();
+        let (repo, other) = (t.0.join("repo"), t.0.join("other"));
+        for dir in [&repo.join("src"), &other] {
+            write(&dir.join("v.mjs"), "export default 1;");
+        }
+        let mut idle = Idle::new(t);
+        let (gate, entered) = (idle.t.0.join("gate"), idle.t.0.join("entered"));
+        fs::write(&gate, "").unwrap();
+        fs::remove_file(&entered).unwrap();
+        idle.t.write("a.test.mjs", &format!("{test}// again"));
+        if case == "reads" {
+            fs::write(idle.t.0.join("module"), "./two.mjs").unwrap();
+        }
+        let step = |idle: &mut Idle| {
+            idle.now += 5;
+            let at = idle.now as i64 + idle.ahead;
+            let run = |ask: Ask| Some(Grant::local(ask.want));
+            idle.e.step_with(idle.now, at, run, |_| {}).unwrap();
+            if let Some((token, _)) = idle.e.pending() {
+                idle.e.ack(token).unwrap();
+            }
+        };
+        until(|| {
+            step(&mut idle);
+            entered.exists()
+        });
+        mount(
+            &["mount", "--bind", other.to_str().unwrap()],
+            &repo.join("src"),
+        );
+        if case == "edit" {
+            idle.t.write("c.mjs", "// new");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        fs::remove_file(&gate).unwrap();
+        until(|| {
+            step(&mut idle);
+            let c = idle.e.control();
+            c.ready && !c.running && idle.e.status().files[0].current
+        });
+        idle.ends(&Outcome::Pass);
+        write(&other.join("v.mjs"), "export default 2;");
+        let from = idle.now;
+        until(|| {
+            step(&mut idle);
+            assert!(idle.now < from + TICK / 2, "{case}: seen by its time only");
+            let status = idle.e.status();
+            let file = &status.files[0];
+            let known = file.known.as_ref().filter(|_| file.current);
+            known.is_some_and(|k| k.states[0].outcome == Outcome::Fail)
+        });
+        idle.e.shutdown().unwrap();
+        mount(&["umount", "--lazy"], &repo.join("src"));
+    }
+}
+
 /// No event tells of a mount: the watches stay on what it hides.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

@@ -665,7 +665,7 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   `look_first`, 032-1220). It took a look at the end of the run, one that closed
   the listing, and one more with a second plan for the names that the first plan
   found. The first goes where the watch tells of every change (`Watch::told_all`:
-  not on macOS, nor after a loss or with a new watch due): the second is as whole.
+  not on macOS, nor after a loss, with a new watch due or with another mount): the second is as whole.
   The names and folders that the run read are registered before that look, so one
   plan does. Not the folders if a walk or a glob names one that nobody looked at
   yet (`walks_name_new`): the runner can have listed it earlier and seen others
