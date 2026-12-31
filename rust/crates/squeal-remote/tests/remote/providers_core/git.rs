@@ -1,4 +1,7 @@
-use super::{bootstrap::target, scratch};
+use super::{
+    bootstrap::{script, target},
+    scratch,
+};
 use squeal_remote::providers::bootstrap::*;
 use squeal_worktree::WorktreeEnv;
 use std::{fs, path::Path};
@@ -45,6 +48,84 @@ fn sync_only_git_including_tags_staged_rename_and_intent() {
         local_git_state(&env, None).unwrap(),
         remote_git_state(&env, &ssh, "remote tree", deadlines, None).unwrap()
     );
+}
+/// `dir`'s repository, but with its temporary files in `temp` and with `git`.
+fn with(dir: &Path, temp: &Path, git: &Path) -> WorktreeEnv {
+    WorktreeEnv::new(
+        dir.into(),
+        temp.into(),
+        dir.into(),
+        git.into(),
+        None,
+        [("PATH".into(), std::env::var_os("PATH").unwrap())].into(),
+    )
+    .unwrap()
+}
+/// 032-1294: the temporary folder is often on a filesystem of its own, as
+/// /run/user is. Git cannot rename a pack from the repository to there.
+#[cfg(target_os = "linux")]
+#[test]
+fn staged_content_is_sent_from_a_temporary_folder_on_another_filesystem() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let temp = tempfile::tempdir_in("/dev/shm").unwrap();
+    let device = |path: &Path| fs::metadata(path).unwrap().dev();
+    if device(dir.path()) == device(temp.path()) {
+        eprintln!("SKIPPED: /dev/shm and the temporary folder are one filesystem");
+        return;
+    }
+    repo(dir.path());
+    let env = with(dir.path(), temp.path(), Path::new("/usr/bin/git"));
+    let ssh = target(dir.path());
+    let packs = || {
+        let packs = fs::read_dir(dir.path().join(".git/objects/pack")).unwrap();
+        packs.map(|f| f.unwrap().file_name()).collect::<Vec<_>>()
+    };
+    let before = packs();
+    // More than a pipe holds, and no text.
+    let bytes: Vec<u8> = (0..200_000_u32)
+        .map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    fs::write(dir.path().join("new"), &bytes).unwrap();
+    git(&env, &["add", "new"]);
+    let deadlines = BOOTSTRAP_DEADLINES;
+    let sent = ensure_git_tree(&env, &ssh, "machine", deadlines, None);
+    assert!(matches!(sent, Ok(GitTree::Sent { .. })), "{sent:?}");
+    assert_eq!(packs(), before);
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+    assert_eq!(
+        local_git_state(&env, None).unwrap(),
+        remote_git_state(&env, &ssh, "machine", deadlines, None).unwrap()
+    );
+    let there = std::process::Command::new("/usr/bin/git")
+        .current_dir(dir.path().join("machine/root"))
+        .args(["cat-file", "blob", ":new"])
+        .output()
+        .unwrap();
+    assert!(there.stdout == bytes);
+}
+#[test]
+fn a_pack_of_staged_content_that_git_does_not_finish_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = repo(dir.path());
+    fs::write(dir.path().join("new"), "new").unwrap();
+    git(&env, &["add", "new"]);
+    let stops = |name: &str, end: &str, ms| {
+        let git = dir.path().join(name);
+        let body = format!(
+            r#"case "$*" in *pack-objects*) echo half; {end} ;; esac
+exec /usr/bin/git "$@""#
+        );
+        script(&git, &body);
+        let env = with(dir.path(), dir.path(), &git);
+        let scratch = tempfile::tempdir_in(dir.path()).unwrap();
+        let staged = staged_index(&env, scratch.path(), ms, None);
+        staged.err().unwrap().to_string()
+    };
+    let failed = stops("fails", "echo no space >&2; exit 128", 5000);
+    assert!(failed.ends_with(": no space"), "{failed}");
+    let late = stops("hangs", "exec sleep 60", 300);
+    assert!(late.contains("did not finish within 300 ms"), "{late}");
 }
 #[test]
 fn cache_shares_only_the_head_and_tag_set_and_pins_across_pruning() {

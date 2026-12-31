@@ -2,7 +2,7 @@
 use super::check;
 use crate::{provider::MachineResult, providers::hook::process};
 use squeal_worktree::WorktreeEnv;
-use std::{process::Command, sync::atomic::AtomicBool};
+use std::{fs::File, io, process::Command, sync::atomic::AtomicBool};
 
 pub(super) fn clean(cmd: &mut Command) {
     for key in [
@@ -29,12 +29,31 @@ pub(super) fn run(
 ) -> MachineResult<String> {
     check(cancel)?;
     let result = process::run(cmd, input, ms, cancel, 256 * 1024 * 1024);
+    let out = succeeded(result, cancel)?;
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+/// As `run`, but `file` gets what git prints.
+pub(super) fn run_into(
+    cmd: &mut Command,
+    file: File,
+    input: &[u8],
+    ms: u64,
+    cancel: Option<&AtomicBool>,
+) -> MachineResult<()> {
+    check(cancel)?;
+    let result = process::run_into(cmd, file, input, ms, cancel);
+    succeeded(result, cancel).map(drop)
+}
+fn succeeded(
+    result: io::Result<process::Output>,
+    cancel: Option<&AtomicBool>,
+) -> MachineResult<process::Output> {
     check(cancel)?;
     let out = result?;
     if !out.status.success() {
         return Err(format!("git {}: {}", out.status, out.last()).into());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out)
 }
 pub(super) fn text(
     env: &WorktreeEnv,

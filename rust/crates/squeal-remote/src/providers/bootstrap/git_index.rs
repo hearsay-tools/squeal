@@ -5,6 +5,7 @@ use crate::provider::MachineResult;
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{HashMap, HashSet},
+    fs::File,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
@@ -40,15 +41,15 @@ fn pack(
     cancel: Option<&AtomicBool>,
 ) -> MachineResult<PathBuf> {
     let mut cmd = git::command(env)?;
-    // git writes the pack directly; never hold a large staged blob in memory.
+    // Into a file, never hold a large staged blob in memory. Git gets no path:
+    // it would write the pack in the repository and rename it, which fails when
+    // `dir` is on another filesystem, as /run/user is (032-1294).
     cmd.args(SINGLE_THREAD_PACK)
-        .args(["pack-objects", "-q"])
-        .arg(dir.join("staged"));
-    let hash = git::run(&mut cmd, blobs.as_bytes(), ms, cancel)?;
-    if hash.trim().is_empty() || !hash.trim().bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid git pack name".into());
-    }
-    Ok(dir.join(format!("staged-{}.pack", hash.trim())))
+        .args(["pack-objects", "--stdout", "-q"]);
+    let path = dir.join("staged.pack");
+    let file = File::create(&path)?;
+    git::run_into(&mut cmd, file, blobs.as_bytes(), ms, cancel)?;
+    Ok(path)
 }
 pub fn staged_index(
     env: &WorktreeEnv,
