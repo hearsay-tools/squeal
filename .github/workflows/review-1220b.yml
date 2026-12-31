@@ -1,0 +1,59 @@
+name: Review hunt pair 1220b
+on:
+  push:
+    branches: [probe/review-1220b-pair]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HUNT_STEPS: '28'
+  HUNT_SHADOW: '1'
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node)
+          fail=0
+          for sha in 33b838b7281962ac48bcb89e53108be067111ac3 a4ea008847eb93aaabbcf7036529056153a920f3 539ce30fa9606c1c15ec4243860733dac70b9cd3; do
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            git status --short
+            cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+            program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+            pushd crates/squeal-daemon
+            seeds='413201 413213'
+            if [[ "$sha" == 539* ]]; then unset HUNT_SHADOW; seeds='413231 413233'; fi
+            for seed in $seeds; do
+              echo "$sha seed=$seed"
+              HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/log" 2>&1 || fail=1
+              tail -52 "$TMPDIR/log"
+            done
+            popd
+          done
+          exit "$fail"
