@@ -215,8 +215,9 @@ fn another_node_at_each_start_is_no_loop() {
     bed.hook("one", "session-start", "SessionStart");
     assert_eq!(bed.named().0, Some(0));
     let home = bed.repo.runtime.display().to_string();
+    // `wc` of macOS puts spaces before the number.
     let script = format!(
-        "n=$(wc -l < '{home}/starts')\necho \"Object.defineProperty(process,'version',{{value:'v22.$n.0'}});\" > '{home}'/$n.cjs\nload=\"--require {home}/$n.cjs\"\n"
+        "n=$(($(wc -l < '{home}/starts')))\necho \"Object.defineProperty(process,'version',{{value:'v22.$n.0'}});\" > '{home}'/$n.cjs\nload=\"--require {home}/$n.cjs\"\n"
     );
     bed.pick(&script);
     let before = bed.starts();
