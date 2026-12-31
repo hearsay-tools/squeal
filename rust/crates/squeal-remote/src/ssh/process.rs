@@ -19,7 +19,7 @@ pub struct SshChild {
 }
 
 impl SshChild {
-    pub(super) fn spawn(cmd: &mut Command) -> io::Result<Self> {
+    pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Self> {
         let mut child = cmd.process_group(0).spawn()?;
         Ok(Self {
             stdin: child.stdin.take(),
