@@ -14,7 +14,7 @@ while(!fs.existsSync(path.join(d,'.git'))&&d!==path.dirname(d))d=path.dirname(d)
 const g=path.join(d,'.git');const dir=fs.statSync(g).isFile()?path.resolve(d,/gitdir: (.*)/.exec(fs.readFileSync(g,'utf8'))[1]):g;\
 if(!fs.readFileSync(path.join(dir,'HEAD'),'utf8'))throw Error('empty');";
 /// What a tool asks that reads the repository without a `git`.
-const TOOL: &str = "const text=p=>{try{return fs.readFileSync('.git/'+p,'utf8').trim()}catch{return ''}};\
+pub(super) const TOOL: &str = "const text=p=>{try{return fs.readFileSync('.git/'+p,'utf8').trim()}catch{return ''}};\
 fs.statSync('.git');text('config');for(const p of ['commondir','config.worktree','reftable/tables.list'])fs.existsSync('.git/'+p);\
 const head=text('HEAD');if(head.startsWith('ref: '))text(head.slice(5));";
 const READ_HEAD: &str = "fs.existsSync('.git');try{fs.readFileSync('.git/HEAD')}catch{}";
@@ -27,11 +27,11 @@ pub(super) fn switch(t: &Scratch, branch: &str) {
         &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
     );
 }
-fn key(e: &WorktreeEngine) -> String {
+pub(super) fn key(e: &WorktreeEngine) -> String {
     e.status().files[0].key.clone()
 }
 /// A look at the disk that starts no run.
-fn stays(e: &mut WorktreeEngine) {
+pub(super) fn stays(e: &mut WorktreeEngine) {
     let (key, epoch) = (key(e), e.ledger().epoch());
     e.reconcile();
     until(|| {
@@ -390,7 +390,7 @@ fn on_machine(name: &str, linked: bool, head: &str, body: &str) -> (Scratch, Wor
     let e = there(&t);
     (t, e)
 }
-const ONE: &str = "ref: refs/heads/one\n";
+pub(super) const ONE: &str = "ref: refs/heads/one\n";
 
 /// The reported case: a linked worktree here, a folder with the same branch there.
 #[test]
@@ -507,7 +507,7 @@ fn told(e: &mut WorktreeEngine) -> Decision {
 
 /// The settings that `git init` writes on a machine with Linux, here and there. On a
 /// Mac it adds `ignorecase` and `precomposeunicode`, and such a text is refused.
-fn plain_settings(t: &Scratch) {
+pub(super) fn plain_settings(t: &Scratch) {
     const PLAIN: &str = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
     let ours = t.0.join("repo/.git/config");
     if cfg!(target_os = "linux") {
@@ -518,19 +518,18 @@ fn plain_settings(t: &Scratch) {
 }
 
 /// The three files of the issue ask for all that `TOOL` does. On the machine is the
-/// plain repository that Squeal makes there, with our branch and our commit.
+/// repository that Squeal makes there, with our branch and our commit, and with what
+/// the project's setup or its install writes into the settings.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_tool_that_reads_the_repository_is_saved_from_a_machine() {
-    let own = "has settings of its own";
     let commit_of_its_own = "the test machine has another commit checked out";
-    // Also where it is what we have here: nobody tells when it changes there.
     let same = "[test]\n\tsecret = ours\n";
     for linked in [true, false] {
         for (config, id, why) in [
             ("", "", None),
-            ("[user]\n\tname = other\n", "", Some(own)),
-            (same, "", Some(own)),
+            ("[user]\n\tname = other\n", "", None),
+            (same, "", None),
             (
                 "",
                 "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
@@ -708,7 +707,8 @@ const ELSEWHERE: [&[&str]; 3] = [
     &["branch", "-q", "--track", "third", "origin/other"],
     &["branch", "-q", "-D", "third"],
 ];
-const STAT: &str = "fs.statSync('.git');fs.statSync('.git/config',{throwIfNoEntry:false});";
+pub(super) const STAT: &str =
+    "fs.statSync('.git');fs.statSync('.git/config',{throwIfNoEntry:false});";
 
 /// 032-1263. The machine has the settings that Squeal makes there, whatever is in
 /// ours. In a clone with many worktrees these change all the time.
@@ -778,72 +778,6 @@ fs.statSync(dir+'/config');if(!fs.readFileSync(dir+'/config','utf8').includes('[
             git(&t, args);
             assert_ne!(settings(&t), was, "{args:?}");
             stays(&mut e);
-        }
-        e.shutdown().unwrap();
-    }
-}
-
-/// 032-1263. The machine is lost, and its run takes place here (`whenLost`). The key
-/// says the settings of the machine, so what passes with others is no result of it.
-#[test]
-#[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_run_that_a_lost_machine_leaves_to_us_counts_only_with_its_settings() {
-    for (ours, linked) in [(true, false), (false, false), (true, true)] {
-        println!("ours {ours} linked {linked}");
-        let t = Scratch::new("git-lost");
-        let host = t.0.join("host");
-        // The host that started the worker of this test.
-        let body = format!(
-            "fs.writeFileSync('{}',String(process.ppid));fs.statSync('.git');\
-try{{fs.readFileSync('.git/config')}}catch{{}}",
-            host.display()
-        );
-        project(&t, "", &[], &[], &body);
-        switch(&t, "one");
-        fs::write(t.0.join("guest-head"), ONE).unwrap();
-        plain_settings(&t);
-        if ours {
-            git(&t, &["config", "test.secret", "ours"]);
-        }
-        if linked {
-            link(&t);
-        }
-        let repo = t.0.join("repo");
-        let settings = squeal_json::object! {"repositories"=>squeal_json::object!{repo.to_str().unwrap()=>squeal_json::object!{
-            "target"=>"fake", "runners"=>squeal_json::array!["vitest"], "lanes"=>"all", "planning"=>"remote", "environmentMode"=>"remote-key",
-            "whenLost"=>"local", "diskCheck"=>squeal_json::object!{"enabled"=>false}
-        }}};
-        let mut e = remote::loopback_pool(&t, Seed::default(), settings);
-        saves(&mut e);
-        fs::write(t.0.join("lost"), "").unwrap();
-        let pid = fs::read_to_string(&host).unwrap();
-        assert!(
-            Command::new("/bin/kill")
-                .args(["-9", &pid])
-                .status()
-                .unwrap()
-                .success()
-        );
-        spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
-        e.reconcile();
-        if ours || linked {
-            for _ in 0..3 {
-                let file = result(&mut e, 0).files.remove(0);
-                assert_ne!(file.decision, Decision::Accepted);
-                assert_eq!(file.remote, None);
-            }
-            let file = &e.status().files[0];
-            assert!(!file.current);
-            let state = file.known.as_ref().unwrap().states[0].clone();
-            assert_eq!(state.outcome, Outcome::Unknown);
-            let why =
-                "3 runs in a row ran here, and their key has the Git settings of the test machine";
-            let summary = state.summary.as_ref().unwrap().to_string_lossy();
-            assert!(summary.starts_with(why), "{summary}");
-        } else {
-            let file = result(&mut e, 0).files.remove(0);
-            assert_eq!(file.decision, Decision::Accepted);
-            assert_eq!(file.remote, None);
         }
         e.shutdown().unwrap();
     }

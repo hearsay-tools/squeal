@@ -183,7 +183,7 @@ impl WorktreeEngine {
                     None => Places::default(),
                     Some((kept, lanes)) => squeal_remote::places::known(
                         kept.as_deref(),
-                        self.reg.worktree_root(),
+                        self.reg.env.root(),
                         &lanes,
                         &self.config.loaded,
                     ),

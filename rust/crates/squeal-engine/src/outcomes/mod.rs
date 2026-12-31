@@ -476,7 +476,7 @@ impl Outcomes {
                     out.rest(previous, reason, &self.roots);
                 }
             }
-            if outside && out.decision == Decision::Accepted {
+            if (outside || s.runs_there_only()) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
             files.push(out);

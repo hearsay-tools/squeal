@@ -203,6 +203,10 @@ impl Selection {
     /// The run looked into `.git`, at nothing that the key has not, and all of it
     /// said the same all the time as the key does (032-1021).
     pub(super) fn saw_head(&self, row: &Value) -> bool {
+        // It is no result of this key, whatever it saw.
+        if self.runs_there_only() {
+            return true;
+        }
         let (Some(git), Some(own)) = (&self.unmoved.git, &self.head) else {
             return false;
         };
@@ -232,9 +236,10 @@ impl Selection {
                 }))
     }
 
-    /// The key has the settings of a machine, but the run was here: it is no
-    /// result of that key, also not where the two are the same now (032-1263).
-    pub(super) fn has_our_settings(&self) -> bool {
+    /// The key has the settings of a machine, but this run was here. A session is
+    /// told what it said, and none of it is kept (`Decision::Seen`), also not where
+    /// both have the same settings now (032-1263).
+    pub(super) fn runs_there_only(&self) -> bool {
         let machine = |head: &Arc<Head>| head.config == Some(Config::Machine);
         self.remote.is_none() && self.head.as_ref().is_some_and(machine)
     }
@@ -244,10 +249,6 @@ impl Selection {
         let looks = |field| said(row, field).collect();
         if row["gitLook"].get("unheld").is_some() {
             return Some(("looked at names in .git that no key holds", looks("unheld")));
-        }
-        if self.has_our_settings() {
-            let why = "ran here, and their key has the Git settings of the test machine";
-            return Some((why, looks("looks")));
         }
         let own = self.head.as_deref()?;
         let git = &row["gitLook"];

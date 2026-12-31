@@ -178,7 +178,7 @@ fn a_first_part_checks_every_input_even_when_the_ordinary_hashes_stand() -> io::
                     facts: keys.names.each(),
                     git: Some(true),
                     head: Default::default(),
-                    elsewhere: None,
+                    sides: None,
                     sums: &Default::default(),
                     beyond: Default::default(),
                 };

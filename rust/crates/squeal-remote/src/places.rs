@@ -56,3 +56,45 @@ pub fn known(
     let places = row.map_or_else(Places::default, |row| Places::read(&row["places"]));
     placed(places, lanes, policy)
 }
+
+#[test]
+fn what_a_session_left_holds_while_nothing_makes_it_anew() {
+    let root = std::env::temp_dir().join(format!("squeal-places-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+    let policy = |remote: &str| {
+        write("squeal.config.json", &format!(r#"{{"remote":{remote}}}"#));
+        squeal_policy::load_policy(&root)
+    };
+    let setup = r#"{"setup":"init.sh"}"#;
+    write("init.sh", "one");
+    write("pnpm-lock.yaml", "one");
+    let left = Places {
+        settings: Some("hash".into()),
+        files: vec!["a.test.ts".into()],
+        ..Places::default()
+    };
+    let kept = text(&left, &root, &policy(setup));
+    let says = |remote: &str| known(Some(&kept), &root, RemoteTier::ALL, &policy(remote));
+    assert_eq!(says(setup), left);
+    for name in ["init.sh", "pnpm-lock.yaml"] {
+        write(name, "two");
+        assert_eq!(says(setup), Places::default(), "{name}");
+        write(name, "one");
+    }
+    let here = Places {
+        here: vec!["*.ts".into()],
+        ..Places::default()
+    };
+    let moved = r#"{"setup":"init.sh","alwaysLocal":["*.ts"]}"#;
+    assert_eq!(says(moved), here);
+    assert_eq!(says(setup), left);
+    // Not all runs are there.
+    let some = known(Some(&kept), &root, &[RemoteTier::Edit], &policy(setup));
+    assert_eq!(some.either, ["**".into()]);
+    assert_eq!(
+        known(None, &root, RemoteTier::ALL, &policy(setup)),
+        Places::default()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
