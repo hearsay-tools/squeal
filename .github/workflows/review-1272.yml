@@ -1,0 +1,90 @@
+name: Review 032-1272
+on:
+  push:
+    branches: ['probe/review-1272-*']
+permissions:
+  actions: read
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 51f77d4fbb5a043dbe5fceb1eb7e3b3703b87b46
+  BASE_PIN: ce0090305959cb79de8c9a83a93892ffae5e2062
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp review1272.py phase.py "$TMPDIR/"
+          git switch --detach "$HEAD_PIN"
+          test "$(git rev-parse HEAD^)" = "$BASE_PIN"
+          mkdir "$TMPDIR/bin"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Test build on exact head
+        run: |
+          pnpm run build
+          git rev-parse HEAD
+          git diff --exit-code --stat
+          git status --short
+          cd rust
+          rustup toolchain install
+          if [[ -d target ]]; then mv target "$TMPDIR/target"; fi
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          echo "program=$program" >> "$GITHUB_ENV"
+      - name: Random hunt at restart
+        working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node) HUNT_ONLY=folder,restart,walk,walk-tree,withdrawal,import,shadow HUNT_SHADOW=1 HUNT_SEED=1 HUNT_STEPS=28
+          "$program" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
+          grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said"
+      - name: First looks and incomplete listings
+        if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          "$program" first_part --include-ignored --test-threads=1 --nocapture
+          cargo test --locked -p squeal-engine --test assembly -- start_folders:: --ignored --nocapture
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: pair
+          run-id: 52958362765
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/bin
+      - name: Separate writer interrupted before folder note
+        if: always()
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          command -v gdb
+          chmod +x "$TMPDIR/bin/head"
+          sha256sum "$TMPDIR/bin/head"
+          python3 -u "$TMPDIR/phase.py"
