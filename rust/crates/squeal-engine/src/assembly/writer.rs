@@ -45,6 +45,9 @@ impl PendingPass {
     pub(super) fn only_files(&self) -> bool {
         self.pass.moved().is_empty() && !self.lost && !self.revealed && !self.force_withdrawal
     }
+    pub(super) fn linked(&self, listing: &Listing, id: PathId) -> bool {
+        listing.linked(&self.pass, id)
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
