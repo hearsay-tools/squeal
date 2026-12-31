@@ -1,0 +1,126 @@
+name: Review matrix 1220b
+on:
+  push:
+    branches: [probe/review-1220b-restore]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  WIDTH: '4'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  edges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    outputs:
+      parallel: ${{ steps.limit.outputs.parallel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp .github/edges.rs "$RUNNER_TEMP/"
+          git switch --detach e0a33e8bf99c15e83e1761cb9d112f765b475ed5
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: rustup toolchain install
+      - working-directory: rust
+        continue-on-error: true
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          test=crates/squeal-cli/tests/daemon/mod.rs
+          sed -i -E 's#tempdir_in\("/tmp"\)#tempdir()#' "$test"
+          git diff --stat
+          cargo test --locked -p squeal-cli --test cli a_lost_machine_is_tried_again -- --nocapture
+      - working-directory: rust
+        continue-on-error: true
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          fail=0
+          f=crates/squeal-daemon/tests/hunt/mod.rs
+          cp "$f" "$TMPDIR/original.rs"
+          for sha in e0a33e8bf99c15e83e1761cb9d112f765b475ed5 33b838b7281962ac48bcb89e53108be067111ac3; do
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            cat "$TMPDIR/original.rs" "$TMPDIR/edges.rs" > "$f"
+            git diff --stat
+            for place in 0 1; do
+              echo "PROBE $sha machine=$place"
+              HUNT_MACHINE=$place cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::review_ -- --ignored --test-threads=2 --nocapture || fail=1
+            done
+          done
+          exit "$fail"
+      - id: limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          parallel=1
+          if gh run list -R hearsay-tools/squeal --commit "$GITHUB_SHA" --workflow private-guard.yml --json status --jq '.[0].status' | grep -qx completed; then parallel=2; fi
+          echo "parallel=$parallel" >> "$GITHUB_OUTPUT"
+  sample:
+    needs: edges
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.edges.outputs.parallel) }}
+      matrix:
+        part: [0,1]
+    env:
+      PART: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp .github/{gate,probe,driver}.py "$RUNNER_TEMP/"
+          git switch --detach e0a33e8bf99c15e83e1761cb9d112f765b475ed5
+          git rev-parse HEAD
+          command -v gdb || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gdb)
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-bins
+          path: ${{ runner.temp }}/bins
+          run-id: 52943880780
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed
+          path: ${{ runner.temp }}/bins
+          run-id: 52955056497
+          github-token: ${{ github.token }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          pnpm install --frozen-lockfile
+          git status --short
+          chmod +x "$TMPDIR"/bins/*
+          sha256sum "$TMPDIR"/bins/*
+          python3 -u "$TMPDIR/driver.py"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restored-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          retention-days: 2
