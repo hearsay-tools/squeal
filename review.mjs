@@ -34,24 +34,59 @@ function make(name,n,runner='vitest',kind='edit',limits,vitest={}) {
  return {id,side,cwd,write,read,change,test,sq,start,stop,settle};
 }
 console.log('CPUS',cpus());
-for(const n of [1,4,20]){
- const pair=['base','head'].map(name=>({name,...make(name,n)}));
+function peak(a){return Math.max(0,...a.map(([t])=>new Set(a.filter(([l,r])=>l<=t&&t<r).map(row=>row[2])).size))}
+async function probe(name,runner,kind,tag,limits,v){
+ const n=4;
+ const a=make(name,n,runner,kind,limits,v);
+ const {side,cwd,test,read,start,sq,settle,stop,change}=a;
+ const report=(phase,value)=>{
+  const rows=read('../counts').trim().split('\n').map(l=>l.split(' ').map(Number)).filter(r=>r[3]===value);
+  console.log('PEAK',name,runner,phase,peak(rows),rows.length, new Set(rows.map(r=>r[2])).size);
+  if(rows.length!==n)console.log('ROWS',JSON.stringify(rows));
+ };
  try {
-  for(const a of pair){for(let i=0;i<n;i++)a.test(i,`if(x && ${i}===0)throw Error('review-broken-'+x)`);await a.start();await a.settle();await a.side.toolCall('Read','src.js',a.cwd);}
-  for(let trial=1;trial<=6;trial++)for(const a of trial%2?pair:[...pair].reverse()){
-    const {side,cwd,change,settle}=a;
-    await side.preTool('Edit','src.js',cwd);
-    const t=now();change(trial);
-    let body=await side.toolCall('Edit','src.js',cwd), count=0;
-    while(!(body.includes('FAIL') && body.includes('t00.test.js')) && now()-t<15000){await sleep(100);body=await side.toolCall('Read','src.js',cwd);count++}
-    const told=now()-t;
-    if(!body.includes('FAIL'))throw Error('no failure: '+body.slice(0,420)+' '+(await a.sq('status')).text.slice(0,500));
-    const result=await settle(true);
-    console.log('TRIAL',cpus(),n,trial,a.name,told,now()-t,result.knownFailures.length,count,body.includes('review-broken-'+trial));
-    change(0);let r=await side.toolCall('Edit','src.js',cwd);
-    await settle(false);for(let z=0;z<20&&!r.includes('PASS');z++){await sleep(100);r=await side.toolCall('Read','src.js',cwd)}
-    if(!r.includes('PASS'))console.log('NO RECOVERY',n,a.name,trial,r.slice(0,200));
+  for(let i=0;i<n;i++)test(i,"const t=Date.now();await new Promise(r=>setTimeout(r,350));fs.appendFileSync('../counts',[t,Date.now(),process.pid,x,"+i+"].join(' ')+'\\n');");
+  await start();
+  if(kind==='edit'){
+   await settle();if(tag==='plain')report('background',0);
+   await side.preTool('Edit','src.js',cwd);
+   change(1);await side.toolCall('Edit','src.js',cwd);
+   let until=now()+16000;
+   while(now()<until&&!(read('../counts').includes(' 1 0\n')))await sleep(100);
+   await settle();report(tag,1);
+  }else{
+   const r=await sq('run',kind==='group'?'suite':'--slow','--wait','20000');
+   if(r.code)throw Error('run: '+r.text.slice(0,540));
+   await settle();report(tag,0);
   }
- } catch(e){console.log('PROBLEM',cpus(),n,String(e));process.exitCode=1;}
- finally{for(const a of pair)await a.stop()}
+ }catch(e){console.log('PROBLEM',name,runner,tag,String(e));process.exitCode=1;}
+ finally{await stop()}
+}
+for(const runner of ['vitest','nodeTest','jest']){
+ for(const name of ['stable','base','head'])await probe(name,runner,'edit','plain');
+ if(runner!=='jest')for(const [tag,limits] of Object.entries({bare:undefined,workers:{maxWorkers:2},parallel:{maxParallel:2},both:{maxParallel:3,maxWorkers:1}}))for(const name of ['stable','base','head'])await probe(name,runner,'group',tag,limits);
+ for(const name of ['stable','base','head'])await probe(name,runner,'slow','slow');
+}
+for(const [tag,v] of Object.entries({own:{maxWorkers:2},serial:{fileParallelism:false},legacy:{poolOptions:{forks:{maxForks:1}}}}))for(const name of ['stable','base','head'])await probe(name,'vitest','edit',tag,undefined,v);
+for(const name of ['stable','base','head']){
+ const a=make(name,5,'vitest','beside');
+ const {side,cwd,test,read,start,sq,settle,stop,change,write}=a;
+ try {
+  for(let i=0;i<4;i++)test(i,"const t=Date.now();await new Promise(r=>setTimeout(r,350));fs.appendFileSync('../counts',[t,Date.now(),process.pid,x,"+i+"].join(' ')+'\\n');");
+  write('t04.test.js',`import {test} from 'vitest';import fs from 'node:fs';test('hold',async()=>{const t=Date.now();fs.writeFileSync('../began','');while(!fs.existsSync('../release')&&Date.now()-t<11000)await new Promise(r=>setTimeout(r,10));fs.appendFileSync('../counts',[t,Date.now(),process.pid,-1,4].join(' ')+'\\n')},15000)`);
+  await start();
+  const pending=sq('status','--wait','20000','t04.test.js');
+  for(let k=0;k<200&&!fs.existsSync(j(cwd,'../began'));k++)await sleep(50);
+  if(!fs.existsSync(j(cwd,'../began')))throw Error('held file not running: '+(await pending).text.slice(0,320));
+  change(1);await side.toolCall('Edit','src.js',cwd);
+  for(let k=0;k<130;k++){
+   if(fs.existsSync(j(cwd,'../counts'))&&read('../counts').trim().split('\n').length>=4)break;
+   await sleep(50);
+  }
+  write('../release','');const r=await pending;
+  await settle();
+  const rows=read('../counts').trim().split('\n').map(l=>l.split(' ').map(Number));
+  console.log('BESIDE',name,r.code,peak(rows),peak(rows.filter(r=>r[3]===1)),rows.length,JSON.stringify(rows));
+ }catch(e){console.log('PROBLEM beside',name,String(e));process.exitCode=1;}
+ finally{await stop()}
 }
