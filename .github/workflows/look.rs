@@ -57,6 +57,7 @@ fn script(case:&str)->&'static str{match case{
  "restore"=>"echo \"'GOOD';\" > src/00.js; /bin/sleep 0.02; printf \"'BAD';\" > src/00.js",
  "delete"=>"echo edit > note.txt; /bin/mv other.txt ../deleted",
  "rename"=>"echo edit > note.txt; /bin/mv other.txt elsewhere.txt",
+ "unlink"=>"/bin/mv prior ../waslink; echo edit > prior",
  "link"=>"echo edit > note.txt; /bin/mv other.txt ../backup; /bin/ln -s note.txt other.txt",
  "branch"=>"echo edit > note.txt; /usr/bin/git switch -q other",
  "new"=>"echo edit > note.txt; echo new > extra.txt",
@@ -64,7 +65,7 @@ fn script(case:&str)->&'static str{match case{
  "unrelated"=>"echo edit > note.txt",
  _=>panic!()}}
 fn loss(root:&Path){let away=root.with_file_name("away");fs::rename(root,&away).unwrap();put(&away,"note.txt","moved");fs::rename(&away,root).unwrap();}
-fn direct(case:&str){let r=setup(2,true);let root=&r.root;late::told(root);
+fn direct(case:&str){let r=setup(2,true);let root=&r.root;if case=="unlink" {std::os::unix::fs::symlink("note.txt",root.join("prior")).unwrap();}late::told(root);
  let mut reg=r.registration(root,"probe");let v=&reg.env;
  reg.env=squeal_worktree::WorktreeEnv::new(root.clone(),v.temp().into(),v.home().into(),root.with_file_name("git"),v.session_node().map(PathBuf::from),v.vars().clone()).unwrap();
  let mut e=WorktreeEngine::start(reg,Seed::default(),0).unwrap();let mut now=0;
@@ -95,6 +96,7 @@ fn backlog(round:usize){let r=setup(48,false);let (pool,_)=single_slot(&r);let h
  for i in 0..50{put(&r.root,"note.txt",&i.to_string());writes+=1;thread::sleep((t+Duration::from_millis(writes*200)).saturating_duration_since(Instant::now()));count=keys(&r).iter().filter(|x|!old.contains(x)).count();if count==48{break}}
  let ms=t.elapsed().as_millis();let calls=starts(&r).lines().skip(before).map(|l|l.split(',').count()).collect::<Vec<_>>();println!("DRAIN round={round} writes={writes} ms={ms} new={count}/48 sizes={calls:?}");h.retire(end()).unwrap();}
 fn main(){let mut errors=0;let mut run=|label:&str,f:&dyn Fn()|{if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err(){println!("ERROR {label}");errors+=1;}};
+ run("unlink",&||direct("unlink"));
  for c in ["source","config","plugin","restore","ignore","new","delete","rename","link","branch","lost","unrelated"]{run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
  if cfg!(target_os="macos"){for i in 1..=10{run(&format!("backlog {i}"),&||backlog(i));}}
  assert_eq!(errors,0);}

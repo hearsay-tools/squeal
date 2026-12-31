@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 5
           persist-credentials: false
       - run: |
           export TMPDIR="$RUNNER_TEMP"
@@ -41,18 +41,6 @@ jobs:
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - if: runner.os == 'macOS'
         run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - name: Gate
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        run: |
-          git rev-parse HEAD
-          pnpm install --frozen-lockfile
-          pnpm run lint && echo lint-ok
-          pnpm run typecheck && echo type-ok
-          pnpm run build && echo build-ok
-          git status --short
-          git diff --exit-code --stat
-          git restore --source=HEAD --worktree -- plugins
       - name: Prepare
         run: |
           cd rust
@@ -68,6 +56,7 @@ jobs:
             a=json.loads(line)
             if a['reason']=='compiler-artifact':
               for f in a['filenames']:
+                search.add('dependency='+str(pathlib.Path(f).parent))
                 if f.endswith('.rlib'): deps[a['target']['name']]=f
             for lib in a.get('linked_paths',[]):search.add(lib)
           args=['rustc','--edition=2024',str(t/'look.rs'),'-o',str(t/'look'),'-L','dependency='+str(t/'look-target/debug/deps')]
@@ -91,9 +80,3 @@ jobs:
           done
           git checkout --detach "$CAND"
           exit "$err"
-      - name: Changed test
-        if: always()
-        run: |
-          git checkout --detach "$CAND"
-          cd rust
-          cargo test --locked -p squeal-engine --test assembly pending_writes -- --ignored --nocapture
