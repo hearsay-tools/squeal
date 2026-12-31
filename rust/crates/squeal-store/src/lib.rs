@@ -23,6 +23,10 @@ mod unmade;
 mod value;
 pub mod withdrawn;
 
+/// `meta` keys `git-moved:<worktree id>`: when each part of what the keys hold
+/// of the repository last changed (032-1266). Text for `status`, never a proof.
+pub const GIT_MOVES: &str = "git-moved:";
+
 pub use error::StoreError;
 pub use kind::StoreKind;
 pub use not_run::stored_not_run;
