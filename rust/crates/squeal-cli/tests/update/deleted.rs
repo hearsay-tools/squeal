@@ -115,7 +115,7 @@ fn a_deleted_clone_holds_up_no_installer() {
         if flag == "--rollback" {
             installed(home);
         } else {
-            fixture::release(home, "0.2.0-beta.104");
+            fixture::release(home, "0.2.0-beta.261");
         }
         let gone = started(home, "deleted clone");
         let old = pid(&gone.check(), &gone.main.join(".git"));
@@ -273,7 +273,7 @@ fn a_stable_daemon_with_a_store_file_left_refuses_the_installer() {
     for folder_stays in [true, false] {
         let tmp = temp();
         let home = tmp.path();
-        fixture::release(home, "0.2.0-beta.104");
+        fixture::release(home, "0.2.0-beta.261");
         let plugin = stable_plugin(home);
         let repo = Repo::new(home, "a clone");
         ok(repo
@@ -320,7 +320,7 @@ fn a_stable_daemon_with_a_store_file_left_refuses_the_installer() {
 fn stable_switch(installer: bool) {
     let tmp = temp();
     let home = tmp.path();
-    fixture::release(home, if installer { "0.2.0-beta.104" } else { "0.2.0" });
+    fixture::release(home, if installer { "0.2.0-beta.261" } else { "0.2.0" });
     let plugin = stable_plugin(home);
     let kept = Repo::new(home, "kept clone");
     let gone = Repo::new(home, "deleted clone");
@@ -387,7 +387,7 @@ fn the_installer_refuses_beside_a_clone_that_goes_during_the_switch() {
     for moved in [true, false] {
         let tmp = temp();
         let home = tmp.path();
-        fixture::release(home, "0.2.0-beta.104");
+        fixture::release(home, "0.2.0-beta.261");
         let slow = Repo::new(home, "slow clone");
         let goes = Repo::new(home, "live clone");
         for repo in [&slow, &goes] {
