@@ -184,6 +184,7 @@ fn request(op: &str, args: &[String]) -> Result<Request, Refusal> {
                     root: root.into(),
                     registration: id.clone(),
                     files,
+                    rest: false,
                 }
             }
         }

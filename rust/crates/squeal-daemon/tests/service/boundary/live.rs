@@ -74,6 +74,7 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
                 root: root.clone(),
                 registration: id.into(),
                 files: true,
+                rest: false,
             },
             end(),
         )

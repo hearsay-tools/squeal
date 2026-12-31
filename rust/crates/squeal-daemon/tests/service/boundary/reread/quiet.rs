@@ -107,6 +107,7 @@ impl Pair {
             root: self.f.settings.root.clone(),
             registration: self.id.clone(),
             files: true,
+            rest: false,
         };
         self.f.service.dispatch(request, end()).unwrap();
     }

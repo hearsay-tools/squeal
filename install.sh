@@ -694,7 +694,7 @@ const changed = Error('daemon list changed; retry');
 async function attempt(release,until,cache) {
 const {join, dirname, resolve, isAbsolute} = require('node:path');
 const {execFileSync} = require('node:child_process');
-const {createHash} = require('node:crypto');
+const {createHash,randomBytes} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {gunzipSync} = require('node:zlib');
 const {parseArgs, isDeepStrictEqual: same} = require('node:util');
@@ -1958,24 +1958,82 @@ function running(pid,since) {
     return !state.startsWith('Z') && Date.now() - 1000*age.reduce((sum,n,i)=>sum+n*[1,60,3600,86400][i],0) <= since+2000;
   } catch { return true; }
 }
-function clear(dir) {
-  for (const path of children(dir)) if (path.startsWith(dir+'/.squeal-')) fs.rmSync(path,{recursive:true,force:true});
+// Every write of this process makes a folder of this one name beside its file.
+// The record of the switch holds it, so a repair finds what a kill left there
+// without a search: another name with the same start is the user's (032-1229).
+const temp = '.squeal-'+randomBytes(16).toString('hex');
+function room(parent) {
+  const dir = join(parent,temp);
+  fs.mkdirSync(dir,0o700);
+  return dir;
 }
 function empty(dir) {
   for (const path of children(dir)) empty(path);
   try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
 }
+// Hundreds of old Codex runtimes do not fit into one string (032-1229). Above
+// this size the record names files that hold them, by their hash, in a folder
+// of this switch. Older betas remove each folder with '.squeal-' in front.
+const large = 32*1024*1024;
+let saved;
+const folder = () => join(home,'squeal-journal-'+saved.id);
+function store(plan) {
+  const files = new Map();
+  const put = node => {
+    if (!(node?.file?.length>65536)) return node;
+    files.set(hash(node.file),node.file);
+    return {saved:hash(node.file),mode:node.mode};
+  };
+  const changes = plan.changes.map(({path,before,after})=>({path,before:put(before),after:put(after)}));
+  saved = {id:randomBytes(16).toString('hex'),files:[...files.keys()]};
+  const record = {note:'A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older do not know this record. A newer install.sh or squeal update finishes it.',...plan,schemaVersion:2,saved};
+  // First a record that changes nothing: no kill leaves a folder without one.
+  vacate(record);
+  try { fs.mkdirSync(folder(),0o700); }
+  catch (e) { saved = undefined; fs.unlinkSync(pending); throw e; }
+  for (const [name,file] of files) fs.writeFileSync(join(folder(),name),file,{encoding:'base64',flag:'wx',mode:0o600});
+  return {...record,changes};
+}
+function vacate(record) {
+  write(pending,regular(JSON.stringify({...record,changes:[],made:[],gone:[]}),0o600));
+}
+function load(node) {
+  if (!node?.saved) return node;
+  const path = join(folder(),node.saved), found = saved.files.includes(node.saved) && snapshot(path);
+  check(found?.file && hash(found.file)===node.saved,'missing or changed: '+path);
+  return {file:found.file,mode:node.mode};
+}
+// Removes only what the record lists. Any other file stays, with the folder.
+// A record without changes stays as it is: the disk can be full.
+function settle(done=true) {
+  if (saved) {
+    if (done) vacate({schemaVersion:2,pid:process.pid,temp,saved});
+    if (stat(folder())?.isDirectory()) {
+      for (const name of saved.files) fs.rmSync(join(folder(),name),{force:true});
+      try { fs.rmdirSync(folder()); } catch (e) { if (!['ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
+    }
+    saved = undefined;
+  }
+  fs.unlinkSync(pending);
+}
 function recover() {
   const found = snapshot(pending);
   if (!found) return false;
-  const {schemaVersion,pid,changes,made,gone} = JSON.parse(content(found));
-  check(schemaVersion===1,'unknown state in '+pending);
+  const record = JSON.parse(content(found));
+  const {schemaVersion,pid,made,gone} = record;
+  saved = record.saved;
+  check(saved ? schemaVersion===2 && /^[0-9a-f]{32}$/.test(saved.id) && saved.files.every(name=>/^[0-9a-f]{64}$/.test(name))
+    : schemaVersion===1,'unknown state in '+pending);
   check(!running(pid,stat(pending).mtimeMs),'another installation is in progress: process '+pid);
+  // A record of beta.261 and older names none. Then its folder stays.
+  const left = /^\.squeal-[0-9a-f]{32}$/.test(record.temp) && record.temp;
+  const clear = dir => { if (left) fs.rmSync(join(dir,left),{recursive:true,force:true}); };
+  const changes = record.changes.map(({path,before,after})=>({path,before:load(before),after:load(after)}));
   const look = path => { try { return snapshot(path); } catch {} };
-  const [moved,record] = [current,history].map(path=>changes.find(c=>c.path===path));
+  const [moved,shared] = [current,history].map(path=>changes.find(c=>c.path===path));
   const known = c => !c || [c.before,c.after].some(node=>same(look(c.path),node));
   // Another installation has finished since when one record is not known.
-  if (known(moved) && known(record)) {
+  if (known(moved) && known(shared)) {
     const finish = moved ? same(look(current),moved.after) : gone.length>0;
     for (const {path,before,after} of finish ? changes : changes.reverse()) {
       const [from,to] = finish ? [before,after] : [after,before];
@@ -2007,7 +2065,7 @@ function recover() {
       if (ours && same(look(path),after)) write(path,before);
     }
   }
-  fs.unlinkSync(pending);
+  settle(changes.length>0);
   return true;
 }
 let locked = false;
@@ -2051,12 +2109,12 @@ function write(path,value) {
   if (!value) return fs.unlinkSync(path);
   const parent = dirname(path);
   fs.mkdirSync(parent,{recursive:true});
-  const dir = fs.mkdtempSync(join(parent,'.squeal-'));
+  const dir = room(parent);
   try {
-    const temp = join(dir,'new');
-    if (value.link) fs.symlinkSync(value.link,temp);
-    else { fs.writeFileSync(temp,value.file,'base64'); fs.chmodSync(temp,value.mode); }
-    fs.renameSync(temp,path);
+    const file = join(dir,'new');
+    if (value.link) fs.symlinkSync(value.link,file);
+    else { fs.writeFileSync(file,value.file,'base64'); fs.chmodSync(file,value.mode); }
+    fs.renameSync(file,path);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 // A refusal after the seal (032-446) also leaves no directory a change made.
@@ -2167,6 +2225,11 @@ function saveHistory(before,version) {
     if (path===current || r.files || !Object.hasOwn(r,'value')) continue;
     originals.push({path,original:r.original,installed:fingerprint(r.value)});
   }
+  // One text holds them all, and Node's longest has 512 MB (032-1229).
+  const size = originals.reduce((sum,o)=>sum+(o.original?.file?.length ?? 0),0);
+  const runtimes = originals.map(o=>/^(.*)\/[^/]+\/dist\/runtime\.mjs$/.exec(o.path)?.[1]).find(dir=>dir);
+  check(size<=360<<20,'the old files that a rollback needs take '+Math.ceil(size/(1<<20))+' MB, and Squeal can keep 360 MB. No installed files were changed.'+
+    (runtimes ? ' Close Codex, delete the folders of the oldest versions in '+runtimes+' and try again. Only a Codex conversation that began with one of them must then be started anew.' : ''));
   replace(history,before,regular(JSON.stringify({schemaVersion:1,version,originals}),0o600));
 }
 function manage(path,next,allow=false,before=snapshot(path)) {
@@ -2287,7 +2350,7 @@ function tree(path,bundle,shim) {
   changes.push(()=>{
     undo.push(prune(path));
     check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
-    const stage = fs.mkdtempSync(join(dirname(path),'.squeal-'));
+    const stage = room(dirname(path));
     try {
       for (const f of parts) {
         const to = join(stage,f.path);
@@ -2348,7 +2411,7 @@ function removeTree(record,matched) {
   const {path} = record;
   if (!matched.length) return;
   checkDirectory(path);
-  const stage = fs.mkdtempSync(join(path,'.squeal-'));
+  const stage = room(path);
   undo.push(()=>fs.rmdirSync(stage));
   const dirs = new Set([path]);
   for (const [i,name] of matched.entries()) {
@@ -2378,8 +2441,11 @@ async function commit(gate,afterSwitch,processes) {
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
   const bare = prune(pending);
-  const journal = made => write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned,made}),0o600));
+  const size = planned.changes.reduce((sum,c)=>sum+(c.before?.file?.length ?? 0)+(c.after?.file?.length ?? 0),0);
+  let plan = {schemaVersion:1,pid:process.pid,temp,...planned};
+  const journal = made => write(pending,regular(JSON.stringify({...plan,made}),0o600));
   try {
+    if (size>large) plan = store(plan);
     if (seals.length) journal([]);
     for (const apply of seals) apply();
     if (processes) {
@@ -2405,7 +2471,7 @@ async function commit(gate,afterSwitch,processes) {
     throw e;
   }
   for (const finish of cleanup) finish();
-  fs.unlinkSync(pending);
+  settle();
 }
 
 // Config files belong to the user. Record just the array elements we
@@ -2749,7 +2815,7 @@ function codexSeed(dir,data) {
   checkDirectory(root);
   if (!stat(root)) {
     fs.mkdirSync(dirname(root),{recursive:true});
-    const stage = fs.mkdtempSync(join(dirname(root),'.squeal-'));
+    const stage = room(dirname(root));
     try {
       for (const [name,{mode}] of files) write(join(stage,name),{...snapshot(join(from,name)),mode});
       fs.chmodSync(stage,0o755);

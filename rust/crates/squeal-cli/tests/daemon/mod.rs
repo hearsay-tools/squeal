@@ -16,6 +16,7 @@ mod foreign_reader;
 mod hung;
 #[cfg(target_os = "linux")]
 mod no_watcher;
+mod node_moved;
 #[cfg(target_os = "linux")]
 mod outer_run;
 #[cfg(target_os = "linux")]

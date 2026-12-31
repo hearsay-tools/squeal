@@ -280,6 +280,7 @@ test('works',()=>new Promise(r=>setTimeout(r,2500)));";
             root: root.clone(),
             registration: registration.clone(),
             files: true,
+            rest: false,
         };
         f.service.dispatch(refresh, end()).unwrap();
         let run = Request::Run {

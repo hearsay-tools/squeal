@@ -60,6 +60,7 @@ impl Bed {
             root: self.f.settings.root.clone(),
             registration: self.id.clone(),
             files: true,
+            rest: false,
         };
         self.f.service.dispatch(refresh, end()).unwrap();
     }

@@ -188,6 +188,11 @@ fn missing_then_replaced_external_target_cannot_reuse_probe() {
     fs::remove_file(&target).unwrap();
     pump(&mut e, 1);
     assert!(!e.status().files[0].current);
+    // The stored results are withdrawn before the runner is asked.
+    until(|| {
+        assert!(pump(&mut e, 1).is_none());
+        e.status().problem.is_some()
+    });
     assert!(e.status().problem.unwrap().contains("Node executable"));
     point(&target, &b);
     // The error is sticky until the replacement inventory is acknowledged.

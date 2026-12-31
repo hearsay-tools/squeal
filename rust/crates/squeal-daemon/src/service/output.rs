@@ -55,6 +55,9 @@ pub(super) fn observation(o: Observation) -> Value {
     {
         row.insert("missed", true);
     }
+    if let (Some(rest), Value::Object(row)) = (o.rest, &mut row) {
+        row.insert("rest", rest);
+    }
     row
 }
 fn known(k: Counts) -> Value {
@@ -279,6 +282,7 @@ mod tests {
             stands: false,
             quiet: true,
             missed: false,
+            rest: None,
             running: false,
             executing: false,
             pending: false,

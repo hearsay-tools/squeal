@@ -7,13 +7,13 @@ use super::*;
 use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
 
 /// A worktree whose one test passes on Node 26 only, and `bin/node` for it.
-struct Bed {
+pub(super) struct Bed {
     t: Scratch,
-    node: PathBuf,
+    pub(super) node: PathBuf,
     _kit: Option<Scratch>,
 }
 impl Bed {
-    fn vitest() -> Self {
+    pub(super) fn vitest() -> Self {
         let t = linked_modules::vitest("session-vitest");
         let real = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
         cancel::link(&t, "vitest", real.into());
@@ -44,7 +44,7 @@ impl Bed {
         Self { t, node, _kit: kit }
     }
     /// The engine once its test has passed, with a comparison that agrees.
-    fn passed(&self, clock: &Clock, rests: bool) -> WorktreeEngine {
+    pub(super) fn passed(&self, clock: &Clock, rests: bool) -> WorktreeEngine {
         let mut reg = self.t.reg();
         let env = &reg.env;
         let mut vars = env.vars().clone();
@@ -84,7 +84,7 @@ impl Bed {
     }
 }
 
-fn wrapper(path: &Path, node: &Path) {
+pub(super) fn wrapper(path: &Path, node: &Path) {
     let next = path.with_extension("next");
     fs::write(
         &next,
@@ -180,4 +180,39 @@ fn a_node_that_is_gone_takes_the_results_along_until_it_is_back() {
     point(&bed.node, &new);
     clock.ends(&mut e, &Outcome::Pass);
     e.shutdown().unwrap();
+}
+
+/// Nobody asks here. The regular look takes the results along at once, since
+/// a command that names no test reads only what is stored, and the listing on
+/// the other Node can need minutes.
+#[test]
+#[ignore = "requires SQUEAL_NODE, SQUEAL_PEER_NODE and pnpm install"]
+fn the_regular_look_withdraws_before_it_lists_on_another_node() {
+    let [old, new] = nodes();
+    let bed = Bed::vitest();
+    let mut clock = Clock::new();
+    for rests in [true, false] {
+        println!("rests {rests}");
+        point(&bed.node, &new);
+        let mut e = bed.passed(&clock, rests);
+        point(&bed.node, &old);
+        clock.pass();
+        // The first write that changes what is stored.
+        let mut withdraws = None;
+        until(|| {
+            let now = clock.now();
+            e.step(now, 1_000 + now as i64).unwrap();
+            if let Some((token, write)) = e.pending() {
+                withdraws = match write {
+                    Write::Revision(_) => e.pending_pass_changed().then_some(true),
+                    _ => Some(false),
+                };
+                e.ack(token).unwrap();
+            }
+            withdraws.is_some()
+        });
+        assert_eq!(withdraws, Some(true), "listed first");
+        clock.ends(&mut e, &Outcome::Fail);
+        e.shutdown().unwrap();
+    }
 }

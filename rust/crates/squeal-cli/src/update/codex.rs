@@ -10,6 +10,7 @@ use super::{
         Node::{self, File, Missing},
         Plan,
         Target::{CodexRuntime, Restore},
+        room,
     },
 };
 use squeal_json::{Value, parse, to_string};
@@ -136,9 +137,7 @@ pub(super) fn seed(dir: &Path) -> Result<()> {
     if !root.try_exists()? {
         let versions = data.join("versions");
         fs::create_dir_all(&versions)?;
-        let stage = tempfile::Builder::new()
-            .prefix(".squeal-")
-            .tempdir_in(&versions)?;
+        let stage = room(&versions)?;
         for (file, node) in files {
             node.replace(&stage.path().join(file))?;
         }

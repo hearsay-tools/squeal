@@ -209,7 +209,12 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let observation = live
             .as_ref()
             .filter(|_| !opts.paths.is_empty() || window.is_some())
-            .and_then(|l| heard(l.status(!refreshed, by)));
+            .and_then(|l| {
+                heard(match opts.paths.is_empty() {
+                    true => l.status(!refreshed, by),
+                    false => l.look(!refreshed, by),
+                })
+            });
         let call = pass.elapsed();
         refreshed |= observation.is_some();
         if probing && refreshed {

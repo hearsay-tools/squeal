@@ -8,6 +8,7 @@ fn refreshed(p: &Pair, root: &std::path::Path, id: &str) {
             root: root.into(),
             registration: id.into(),
             files: true,
+            rest: false,
         };
         p.f.service.dispatch(request, end())
     });

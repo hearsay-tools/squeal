@@ -47,8 +47,8 @@ fn decoded<T>(text: &str, key: &str, decode: fn(&Value) -> Option<T>) -> Result<
 }
 /// Keep the v6 JSON opaque during both read and write transactions.
 pub(crate) struct CountRow {
-    blob: String,
-    language: String,
+    pub blob: String,
+    pub language: String,
     version: i64,
     functions: String,
     errors: String,
@@ -109,6 +109,26 @@ impl<C: super::Database> Store<C> {
                 })
             })
             .optional()
+    }
+    /// Those of many blobs, in one walk. In a search by key SQLite takes each
+    /// record that it passes with all its text: 591 MB for 5,462 files with
+    /// 24 MB of it (032-1271). The `+` keeps the planner from that search.
+    pub(crate) fn count_rows(&self, blobs: &str, version: i64) -> Result<Vec<CountRow>> {
+        self.db
+            .prepare(
+                "SELECT blob, language, functions, errors FROM counts NOT INDEXED
+                WHERE +blob IN (SELECT value FROM json_each(?)) AND counter_version=?",
+            )?
+            .query_map(params![blobs, version], |r| {
+                Ok(CountRow {
+                    blob: r.get(0)?,
+                    language: r.get(1)?,
+                    version,
+                    functions: r.get(2)?,
+                    errors: r.get(3)?,
+                })
+            })?
+            .collect()
     }
     pub(crate) fn insert_count(&self, count: &CountRow, at: i64) -> Result<()> {
         let sql =
