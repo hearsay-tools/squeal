@@ -84,7 +84,7 @@ jobs:
               s=$(date +%s); "$bin" --exact "$t" --include-ignored --nocapture > "$RUNNER_TEMP/o" 2>&1; c=$?
               echo "ROUND $i $t exit=$c $(( $(date +%s) - s ))s"
               grep -q "1 passed\|1 failed" "$RUNNER_TEMP/o" || { echo NOTRUN; tail -5 "$RUNNER_TEMP/o"; }
-              [ $c = 0 ] || { bad=$((bad+1)); cat "$RUNNER_TEMP/o"; }
+              grep " looks$" "$RUNNER_TEMP/o"; [ $c = 0 ] || { bad=$((bad+1)); cut -c1-400 "$RUNNER_TEMP/o" | tail -400; }
             done
           done
           echo "BAD $bad "
