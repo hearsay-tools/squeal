@@ -56,7 +56,7 @@ jobs:
       - id: plan
         env:
           # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name machine' || '' }}
+          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine' || '' }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PY'
           import json, os

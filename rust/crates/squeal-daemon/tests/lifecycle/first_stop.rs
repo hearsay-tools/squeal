@@ -142,7 +142,7 @@ fn one_seed_and_reply_roll_back_together_but_output_loss_cannot_undo_success() {
                 VALUES(1,'test','app','x','red',0,1)",
             )?;
             tx.execute(
-                "INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint)
+                "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,fingerprint)
                 VALUES(?,1,'fail','current','A')",
                 [&wt],
             )?;

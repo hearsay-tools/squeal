@@ -22,7 +22,7 @@ fn switched() -> Repo {
         .unwrap();
     db.execute(
         "WITH RECURSIVE i(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM i WHERE n<?2)
-         INSERT INTO test_file_keys(worktree_id,project,path,key,revision)
+         INSERT INTO main.test_file_keys(worktree_id,project,path,key,revision)
          SELECT ?1,'p',printf('f%05d.test.js',n),'k',0 FROM i",
         (&r.id, FILES),
     )

@@ -72,7 +72,7 @@ impl Bed {
                 let known = known(r, "A");
                 return self.submit(root, move |tx| {
                     let file = TestFileRef::new("p", path);
-                    let sql = "UPDATE test_file_keys SET key='A',pending=NULL WHERE worktree_id=?1 AND path=?2";
+                    let sql = "UPDATE main.test_file_keys SET key='A',pending=NULL WHERE worktree_id=?1 AND path=?2";
                     if tx.execute(sql, [root, path])? != 0 {
                         in_place(tx, root, || {
                             results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
@@ -84,11 +84,11 @@ impl Bed {
             }
             // A result that is not compared with anything any more.
             9 => {
-                "UPDATE known_states SET outcome='unknown',fingerprint=NULL WHERE worktree_id=?1
+                "UPDATE main.known_states SET outcome='unknown',fingerprint=NULL WHERE worktree_id=?1
                  AND check_id=1+?2%4"
             }
             10 => {
-                "UPDATE known_states SET outcome='skip',fingerprint=NULL WHERE worktree_id=?1
+                "UPDATE main.known_states SET outcome='skip',fingerprint=NULL WHERE worktree_id=?1
                  AND check_id=1+?2%4"
             }
             // A run that ended without an answer.
@@ -101,7 +101,7 @@ impl Bed {
                 return self.submit(root, move |tx| {
                     let file = TestFileRef::new("p", path);
                     results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
-                    let sql = "UPDATE test_file_keys SET key=?1,pending=NULL WHERE worktree_id=?2 AND path=?3";
+                    let sql = "UPDATE main.test_file_keys SET key=?1,pending=NULL WHERE worktree_id=?2 AND path=?3";
                     if tx.execute(sql, [key, root, path])? != 0 {
                         let hits = [(file, known.clone())].into();
                         results::dormant::adopt(tx, root, &hits, 1, 1)?;
@@ -110,7 +110,7 @@ impl Bed {
                 });
             }
             // The check itself is gone.
-            _ => "DELETE FROM known_states WHERE worktree_id=?1 AND check_id=1+?2%4",
+            _ => "DELETE FROM main.known_states WHERE worktree_id=?1 AND check_id=1+?2%4",
         };
         self.submit(root, move |tx| {
             tx.execute(sql, rusqlite::params![root, n])?;
@@ -535,10 +535,10 @@ fn a_mark_past_the_newest_birth_is_no_mark() {
 fn a_guard_of_a_part_holds_until_what_it_counts_of_the_others_changes() {
     for (sql, holds) in [
         ("INSERT INTO meta VALUES('else','1')", true),
-        ("UPDATE known_states SET validity='current'", false),
-        ("UPDATE known_states SET pending_phase='queued'", false),
-        ("UPDATE test_file_keys SET pending='queued'", false),
-        ("UPDATE test_file_keys SET key='B'", false),
+        ("UPDATE main.known_states SET validity='current'", false),
+        ("UPDATE main.known_states SET pending_phase='queued'", false),
+        ("UPDATE main.test_file_keys SET pending='queued'", false),
+        ("UPDATE main.test_file_keys SET key='B'", false),
     ] {
         let bed = Bed::new();
         let pin = &bed.pins[0];

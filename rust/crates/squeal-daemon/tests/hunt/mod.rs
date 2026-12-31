@@ -160,6 +160,7 @@ impl Hunt {
             let read = |tx: &Transaction<'_>| Ok(told(tx, pin));
             let cached = writer::snapshot(&self.repo.scratch, StoreKind::Main, read).unwrap();
             let mut db = self.repo.fault_db();
+            squeal_store::withdrawn::hide(&db, false).unwrap();
             let tx = db.transaction().unwrap();
             let fresh = told(&tx, pin);
             if let Some(error) = [&cached, &fresh].iter().find(|t| t.starts_with(UNREAD)) {
@@ -293,6 +294,13 @@ impl Hunt {
         *self.counts.entry("results compared".into()).or_default() += says.len() - excused;
     }
 
+    /// Does the store say that nothing of this worktree is proven (032-1256)?
+    fn withdrawn(&self, at: usize) -> bool {
+        let key = format!("{}{}", squeal_store::withdrawn::KEY, self.trees[at].id);
+        let sql = "SELECT EXISTS(SELECT 1 FROM meta WHERE key=?)";
+        self.repo.read(|tx| tx.query_row(sql, [&key], |r| r.get(0)))
+    }
+
     fn settle(&mut self, at: usize) -> bool {
         let files = world::truth(&self.root(at)).len();
         let whole = self.trees[at].settle(files);
@@ -333,6 +341,14 @@ impl Hunt {
             step.name
         ));
         self.check(at, DIRECTLY, false);
+        // Reads up to the listing that ends a withdrawal of all, or not so far.
+        let mut turns = r.of(&[0, 20, 5000, 5000]);
+        while turns > 0 && self.withdrawn(at) {
+            self.check(at, DIRECTLY, false);
+            self.count("checks before a listing");
+            self.trees[at].turn();
+            turns -= 1;
+        }
         if r.below(4) == 0 {
             return self.count("left unsettled");
         }

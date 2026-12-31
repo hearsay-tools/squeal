@@ -105,7 +105,7 @@ impl Rig {
                 tx.execute("INSERT INTO meta VALUES(?,'0')", [format!("refined.{id}")])?;
                 for path in ["b", "a"] {
                     tx.execute(
-                        "INSERT INTO test_file_keys VALUES(?,'app',?,'K',1,'queued')",
+                        "INSERT INTO main.test_file_keys VALUES(?,'app',?,'K',1,'queued')",
                         (&id, path),
                     )?;
                 }
@@ -278,7 +278,7 @@ fn open_groups_use_their_own_order_wait_and_only_one_header() {
     });
     rig.sql(
         StoreKind::Main,
-        "UPDATE test_file_keys SET pending='running' WHERE path='a'",
+        "UPDATE main.test_file_keys SET pending='running' WHERE path='a'",
     );
     rig.inspect(false, |f, s, d| {
         let text = stop_text::slow(&waited(f, 0), f, s, d, &[])

@@ -107,7 +107,7 @@ impl Clone {
         for (state, n) in states {
             for i in 0..n {
                 db.execute(
-                    "INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
+                    "INSERT INTO main.test_file_keys(worktree_id,project,path,key,revision,pending)
                      VALUES (?,'p',?,'k',1,?)",
                     [&id, &format!("{state}-{i}.test.ts"), state],
                 )
@@ -449,7 +449,7 @@ fn on_request_is_not_pending_in_the_tree_or_total() {
         r#"{"vitest":[{"name":"p"}],"checks":[{"name":"browser","runner":"vitest","at":"manual","tests":["queued-[01].test.ts","running-0.test.ts"]}]}"#).unwrap();
     let db = Connection::open(clone.store()).unwrap();
     db.execute(
-        "UPDATE test_file_keys SET key=NULL WHERE path='queued-0.test.ts'",
+        "UPDATE main.test_file_keys SET key=NULL WHERE path='queued-0.test.ts'",
         [],
     )
     .unwrap();
@@ -628,7 +628,7 @@ fn a_slot_queue_counts_only_current_keys_not_already_marked() {
     clone.serve("app", 2, 1);
     let db = Connection::open(clone.store()).unwrap();
     db.execute(
-        "UPDATE test_file_keys SET pending=NULL WHERE path='queued-0.test.ts'",
+        "UPDATE main.test_file_keys SET pending=NULL WHERE path='queued-0.test.ts'",
         [],
     )
     .unwrap();
@@ -642,7 +642,7 @@ fn a_slot_queue_counts_only_current_keys_not_already_marked() {
     .unwrap();
     assert_eq!(cells(&clone.text(&[])), pair("app", "1 running, 2 pending"));
     db.execute(
-        "UPDATE test_file_keys SET key='changed' WHERE pending IS NULL",
+        "UPDATE main.test_file_keys SET key='changed' WHERE pending IS NULL",
         [],
     )
     .unwrap();
@@ -661,7 +661,7 @@ fn a_shared_run_is_visible_without_rewriting_the_native_queue() {
         lines(&text)[1].ends_with("1 pending (waiting for a run in another worktree)"),
         "{text}"
     );
-    db.execute("UPDATE test_file_keys SET pending=NULL", [])
+    db.execute("UPDATE main.test_file_keys SET pending=NULL", [])
         .unwrap();
     assert!(!clone.text(&["--full"]).contains("waiting for a run"));
 }

@@ -14,9 +14,9 @@ fn bed(checks: i64) -> (tempfile::TempDir, Scratch, Writers, Pin) {
         "WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<{checks})
          INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
              SELECT i,'test','p',printf('f%05d.js',i/10),'case '||i,0,1 FROM n;
-         INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+         INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
              SELECT 'w',id,'pass','stale' FROM checks WHERE id>1 AND id/10!=2;
-         INSERT INTO test_file_keys
+         INSERT INTO main.test_file_keys
              SELECT DISTINCT 'w','p',test_path,'A',1,NULL FROM checks WHERE id>1;"
     );
     tx.execute_batch(&many).unwrap();

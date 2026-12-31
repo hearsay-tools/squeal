@@ -82,7 +82,7 @@ impl Bed {
         tx.execute(THIRD, [&third.root]).unwrap();
         for (root, file) in ROOTS.iter().flat_map(|r| FILES.map(|f| (r, f))) {
             tx.execute(
-                "INSERT OR IGNORE INTO test_file_keys VALUES (?,'p',?,'A',1,NULL)",
+                "INSERT OR IGNORE INTO main.test_file_keys VALUES (?,'p',?,'A',1,NULL)",
                 [root, &file],
             )
             .unwrap();
@@ -142,7 +142,8 @@ impl Bed {
         let (root, path, key) = (r.of(&ROOTS), r.of(&FILES), r.of(&["A", "B"]));
         let revision = self.revision;
         self.submit(root, move |tx| {
-            let row = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,?,?,NULL)";
+            results::settle(tx, root)?;
+            let row = "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'p',?,?,?,NULL)";
             tx.execute(row, rusqlite::params![root, path, key, revision])?;
             let dirty = vec![TestFileRef::new("p", path)];
             results::reclassify_files(tx, root, &[], &dirty)?;
@@ -169,8 +170,9 @@ impl Bed {
                 let key = r.of(&["A", "B"]);
                 let known = known(r, key);
                 self.submit(root, move |tx| {
+                    results::settle(tx, root)?;
                     results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
-                    let keys = "UPDATE test_file_keys SET key=?1,pending=NULL";
+                    let keys = "UPDATE main.test_file_keys SET key=?1,pending=NULL";
                     let one = format!("{keys} WHERE worktree_id=?2 AND path=?3");
                     if tx.execute(&one, [key, root, path])? != 0 {
                         let hits = [(file.clone(), known.clone())].into();
@@ -188,7 +190,7 @@ impl Bed {
             }
             4 => {
                 self.submit(root, move |tx| {
-                    let sql = "UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND path=?";
+                    let sql = "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=? AND path=?";
                     tx.execute(sql, [root, path])?;
                     Ok(files(&[path], None))
                 });
@@ -214,20 +216,21 @@ impl Bed {
                 self.revision += 1;
                 let (revision, gone, all) = (self.revision, r.of(&FILES), r.below(4) == 0);
                 self.submit(root, move |tx| {
-                    let delete = "DELETE FROM test_file_keys WHERE worktree_id=? AND path=?";
+                    results::settle(tx, root)?;
+                    let delete = "DELETE FROM main.test_file_keys WHERE worktree_id=? AND path=?";
                     tx.execute(delete, [root, gone])?;
-                    let list = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,'B',0,NULL)";
+                    let list = "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'p',?,'B',0,NULL)";
                     tx.execute(list, [root, path])?;
                     let number = "INSERT INTO revisions VALUES (?,?,1,NULL,0,'watch','[]')";
                     tx.execute(number, rusqlite::params![root, revision])?;
                     if all {
                         tx.execute(
-                            "UPDATE test_file_keys SET revision=?2 WHERE worktree_id=?1",
+                            "UPDATE main.test_file_keys SET revision=?2 WHERE worktree_id=?1",
                             rusqlite::params![root, revision],
                         )?;
                     } else {
                         // As it does now: the rows that it changes, and one more.
-                        let row = "UPDATE test_file_keys SET revision=?3 WHERE worktree_id=?1 AND path=?2";
+                        let row = "UPDATE main.test_file_keys SET revision=?3 WHERE worktree_id=?1 AND path=?2";
                         tx.execute(row, rusqlite::params![root, path, revision])?;
                         crate::ledger::listed(tx, root, revision)?;
                     }
@@ -242,8 +245,9 @@ impl Bed {
                 let other = if root == "w" { "peer" } else { "w" };
                 let (some, all) = (r.below(3) != 0, r.below(2) == 0);
                 self.submit(root, move |tx| {
+                    squeal_store::withdrawn::end(tx, root)?;
                     tx.execute(
-                        "UPDATE test_file_keys SET key='A' WHERE worktree_id=?",
+                        "UPDATE main.test_file_keys SET key='A' WHERE worktree_id=?",
                         [root],
                     )?;
                     results::reclassify(tx, root, &[])?;
@@ -318,14 +322,17 @@ impl Bed {
             // Not declared, not committed, or not by this writer.
             11 => {
                 self.submit("peer", move |tx| {
-                    tx.execute("UPDATE test_file_keys SET key='C' WHERE path=?", [path])?;
+                    tx.execute(
+                        "UPDATE main.test_file_keys SET key='C' WHERE path=?",
+                        [path],
+                    )?;
                     Ok(Effect::Unknown)
                 });
                 self.forget();
             }
             12 => {
                 let job = Job::new(root, Priority::Edit, |tx| -> Result<()> {
-                    tx.execute("DELETE FROM known_states", [])?;
+                    tx.execute("DELETE FROM main.known_states", [])?;
                     Err(Error::InvalidQuery)
                 });
                 let ticket = self.writers.writer(Main).submit(job).unwrap();
@@ -335,10 +342,10 @@ impl Bed {
             }
             18.. => {
                 self.revision += 1;
-                let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
+                let sql = "UPDATE main.known_states SET summary='outside' WHERE worktree_id=?";
                 self.db.execute(sql, [root]).unwrap();
                 self.db
-                    .execute("UPDATE test_file_keys SET revision=revision+1", [])
+                    .execute("UPDATE main.test_file_keys SET revision=revision+1", [])
                     .unwrap();
                 self.forget();
             }

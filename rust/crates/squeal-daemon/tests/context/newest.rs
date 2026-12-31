@@ -18,7 +18,7 @@ fn start(known: i64, more: &str) -> (Vec<String>, String) {
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<={known})
             INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
             SELECT i,'test','app',printf('t%05d.test.mjs',i),'works',0,1 FROM n;
-            INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind)
+            INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind)
             SELECT '{id}',id,'fail','current',2,'broken','own' FROM checks;
             INSERT INTO transitions(worktree_id,check_id,kind,from_outcome,to_outcome,revision,at)
             SELECT '{id}',id,'first-seen-fail',NULL,'fail',iif(id>{known},2,1),1 FROM checks ORDER BY id DESC;

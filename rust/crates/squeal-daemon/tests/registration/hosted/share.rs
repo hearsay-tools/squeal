@@ -137,7 +137,7 @@ fn fresh_stable_claim_holds_until_heartbeat_expires() {
     db.execute("UPDATE worktrees SET daemon_socket='sock',daemon_heartbeat_interval_ms=5000,daemon_heartbeat_at=unixepoch()*1000 WHERE id=?",[&root]).unwrap();
     assert_eq!(
         db.execute(
-            "UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND key IS NOT NULL",
+            "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=? AND key IS NOT NULL",
             [&root]
         )
         .unwrap(),
@@ -218,7 +218,7 @@ fn a_killed_daemons_running_row_is_not_a_live_claim() {
     let owner = h.start(&h.repo.root).unwrap();
     wait(|| starts.exists());
     assert!(!retire(&owner).failed);
-    assert_eq!(h.repo.fault_db().execute("UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND key IS NOT NULL",[id(&h.repo.root)]).unwrap(),1);
+    assert_eq!(h.repo.fault_db().execute("UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=? AND key IS NOT NULL",[id(&h.repo.root)]).unwrap(),1);
     let other = h.start(&peer).unwrap();
     wait(|| current(&other));
     assert_eq!(fs::read_to_string(&starts).unwrap(), "repo\npeer\n");

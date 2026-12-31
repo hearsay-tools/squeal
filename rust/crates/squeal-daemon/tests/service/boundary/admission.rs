@@ -75,7 +75,7 @@ fn failed_cut_refuses_instead_of_offering_the_recorded_header() {
     write(&f, |tx, _| {
         assert_eq!(
             tx.execute(
-                "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
+                "UPDATE main.known_states SET outcome='pass' WHERE outcome='fail'",
                 []
             )?,
             1

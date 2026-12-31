@@ -9,15 +9,15 @@ fn inventory_rechecks_every_witness_input_but_does_not_hash_unchanged_files_agai
     publish(&mut db, &inv, None, false);
     let replay = || crate::inventory::witness::REHASHES.take();
     replay();
-    db.execute("UPDATE known_states SET validity='stale'", [])
+    db.execute("UPDATE main.known_states SET validity='stale'", [])
         .unwrap();
     publish(&mut db, &inv, None, false);
     assert_eq!(replay(), 0);
     for sql in [
-        "UPDATE known_states SET duration_ms=15.1 WHERE check_id=2",
-        "UPDATE known_states SET summary='' WHERE check_id=2",
+        "UPDATE main.known_states SET duration_ms=15.1 WHERE check_id=2",
+        "UPDATE main.known_states SET summary='' WHERE check_id=2",
         "UPDATE checks SET full_name='other' WHERE id=2",
-        "DELETE FROM known_states WHERE check_id=2",
+        "DELETE FROM main.known_states WHERE check_id=2",
         "UPDATE runs SET log_dir='other'",
         "UPDATE meta SET value=replace(value,'peer','other') WHERE key LIKE 'dev.results.%'",
     ] {

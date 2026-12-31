@@ -125,8 +125,8 @@ fn no_lookalikes_or_partial_evidence() {
         "DELETE FROM results",
         "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
         "DELETE FROM runs",
-        "UPDATE known_states SET origin_kind='inherited',origin_worktree='other'",
-        "DELETE FROM known_states WHERE outcome='pass'",
+        "UPDATE main.known_states SET origin_kind='inherited',origin_worktree='other'",
+        "DELETE FROM main.known_states WHERE outcome='pass'",
         "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
     ] {
         let seed = changed(&mut db, &ext, sql).unwrap();
@@ -165,7 +165,7 @@ fn historical_key_and_placement_survive_inventory_changes() {
           {"id":"1","key":"K","session":"s","testFile":{"project":"p","path":"x.js"},"reason":"environment","askedAt":3,"askedIn":"w","claim":null,"end":null},
           {"id":"2","key":"K","session":"s","testFile":{"project":"p","path":"x.js"},"reason":"load","askedAt":4,"askedIn":"w","claim":null,"end":null,"noResult":true}
         ]')"#).unwrap();
-    for sql in ["", "UPDATE test_file_keys SET pending='queued'"] {
+    for sql in ["", "UPDATE main.test_file_keys SET pending='queued'"] {
         let seed = changed(&mut db, &ext, sql).unwrap();
         let facts = seed.known[0].recorded.as_ref().unwrap();
         assert_eq!(facts.remote.as_ref().unwrap(), "runner");
@@ -185,7 +185,7 @@ fn historical_key_and_placement_survive_inventory_changes() {
 fn inherited_requires_both_maps_and_source_not_local_observation() {
     let (_tmp, _scratch, _guard, mut db, ext) = setup();
     db.execute_batch("DELETE FROM meta WHERE key LIKE 'dev.results.%';
-        UPDATE known_states SET origin_kind='inherited',origin_worktree='peer',observed_at=7 WHERE outcome='fail'").unwrap();
+        UPDATE main.known_states SET origin_kind='inherited',origin_worktree='peer',observed_at=7 WHERE outcome='fail'").unwrap();
     assert!(read(&mut db, &ext).unwrap().known[0].recorded_unknown);
     db.execute("UPDATE results SET worktree_id='peer'", [])
         .unwrap();
@@ -196,7 +196,7 @@ fn inherited_requires_both_maps_and_source_not_local_observation() {
     assert_eq!(facts.worktree_root, None);
     assert_eq!(facts.revision, 1.);
     assert_eq!(f.observed_at, 7.);
-    let imported = changed(&mut db, &ext, "UPDATE known_states SET origin_kind=NULL,origin_worktree='import:ci' WHERE outcome='fail'; UPDATE results SET worktree_id='import:ci'").unwrap();
+    let imported = changed(&mut db, &ext, "UPDATE main.known_states SET origin_kind=NULL,origin_worktree='import:ci' WHERE outcome='fail'; UPDATE results SET worktree_id='import:ci'").unwrap();
     assert_eq!(
         imported.known[0].recorded.as_ref().unwrap().worktree_id,
         "import:ci"
@@ -204,7 +204,7 @@ fn inherited_requires_both_maps_and_source_not_local_observation() {
     for sql in [
         "DELETE FROM meta WHERE key LIKE 'failure-keys:%'",
         "DELETE FROM meta WHERE key LIKE 'failure-producers:%'",
-        "UPDATE known_states SET origin_kind=NULL,origin_worktree=NULL",
+        "UPDATE main.known_states SET origin_kind=NULL,origin_worktree=NULL",
     ] {
         assert!(
             changed(&mut db, &ext, sql).unwrap().known[0].recorded_unknown,

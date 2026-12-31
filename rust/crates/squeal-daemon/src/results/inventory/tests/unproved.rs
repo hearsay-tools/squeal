@@ -46,7 +46,7 @@ fn ran(tx: &Transaction<'_>, wt: &str, outcome: Outcome) {
 fn stable(tx: &Transaction<'_>, outcome: &str) {
     tx.execute_batch(&format!(
         "INSERT INTO checks VALUES (100,'test','app','{FILE}','more',NULL,NULL,NULL,0,1);
-         INSERT OR REPLACE INTO known_states(worktree_id,check_id,outcome,validity,observed_at)
+         INSERT OR REPLACE INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at)
          SELECT 'root',id,CASE WHEN id=100 THEN '{outcome}' ELSE 'pass' END,'stale',9
          FROM checks WHERE test_path='{FILE}';"
     ))
@@ -58,7 +58,7 @@ fn database_with(ran_in: &str, outcome: Outcome) -> Connection {
     let tx = db.transaction().unwrap();
     for wt in [ROOT, PEER] {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES (?,'app',?,?,3,NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?,'app',?,?,3,NULL)",
             [wt, FILE, K],
         )
         .unwrap();
@@ -116,7 +116,7 @@ fn a_failure_that_stable_saw_stays_until_a_run() {
         assert_eq!(found.len(), 1);
         // Also one that came between the look and the writer.
         tx.execute(
-            "UPDATE known_states SET outcome='fail' WHERE worktree_id='root' AND check_id=100",
+            "UPDATE main.known_states SET outcome='fail' WHERE worktree_id='root' AND check_id=100",
             [],
         )
         .unwrap();

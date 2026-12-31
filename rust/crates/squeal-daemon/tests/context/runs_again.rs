@@ -32,10 +32,10 @@ fn accepted(phase: Phase, known: &str, seen: &str) -> bool {
     write(&w, move |tx| {
         for sql in [
             "INSERT INTO revisions VALUES(?,1,10,NULL,0,'watch','[]')",
-            "INSERT INTO test_file_keys VALUES(?,'app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x','K',1,NULL)",
             "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                 SELECT 1,'test','app','x','ok',0,1 WHERE ?!=''",
-            "INSERT INTO known_states(worktree_id,check_id,outcome,fingerprint,validity)
+            "INSERT INTO main.known_states(worktree_id,check_id,outcome,fingerprint,validity)
                 VALUES(?,1,'fail','seen','current')",
         ] {
             tx.execute(sql, [&id])?;

@@ -45,7 +45,7 @@ fn a_start_forgets_them_once_and_takes_the_keys_of_every_worktree() {
             let put = "INSERT INTO worktree_environment_hashes VALUES (?,'app','h',0)";
             tx.execute(put, [id])?;
             for path in ["few.js", "many.js"] {
-                let put = "INSERT INTO test_file_keys VALUES (?,'app',?,'k',1,NULL)";
+                let put = "INSERT INTO main.test_file_keys VALUES (?,'app',?,'k',1,NULL)";
                 tx.execute(put, [id, path])?;
             }
         }

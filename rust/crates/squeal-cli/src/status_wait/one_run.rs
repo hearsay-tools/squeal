@@ -117,6 +117,7 @@ pub(super) fn record(
     )?;
     db.busy_timeout(budget(end)?)?;
     db.pragma_update(None, "trusted_schema", false)?;
+    squeal_store::withdrawn::hide(&db, false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.busy_timeout(Duration::ZERO)?;
     if tx.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 1 {
@@ -225,8 +226,10 @@ fn runs_elsewhere(
     stats: &Value,
 ) -> rusqlite::Result<bool> {
     let mut running = db.connection().prepare(
-        "SELECT worktree_id FROM test_file_keys WHERE key=? AND project=? AND path=?
-         AND worktree_id<>? AND pending='running'",
+        "SELECT k.worktree_id FROM main.test_file_keys r
+         CROSS JOIN test_file_keys k USING(worktree_id,project,path)
+         WHERE r.key=?1 AND k.key=?1 AND k.project=?2 AND k.path=?3
+         AND k.worktree_id<>?4 AND k.pending='running'",
     )?;
     let mut others = running.query((key, &file.project, &file.path, wt))?;
     while let Some(row) = others.next()? {

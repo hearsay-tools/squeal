@@ -134,7 +134,7 @@ impl Store {
         for path in NEW.iter().skip(first).take(4) {
             let wt = self.bed.r.root.clone();
             self.bed.r.write(move |tx| {
-                let sql = "INSERT INTO test_file_keys VALUES(?1,'p',?2,'K',1,NULL)";
+                let sql = "INSERT INTO main.test_file_keys VALUES(?1,'p',?2,'K',1,NULL)";
                 tx.execute(sql, [&wt, *path])
             });
             self.files.push(path);
@@ -245,7 +245,7 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
                     if !s.model.told.iter().any(known) {
                         let wt = s.bed.r.root.clone();
                         s.bed.r.write(move |tx| {
-                            let sql = "DELETE FROM known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
+                            let sql = "DELETE FROM main.known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
                             tx.execute(sql, [&wt, path])
                         });
                         s.model.now.retain(|(p, _), _| p != path);

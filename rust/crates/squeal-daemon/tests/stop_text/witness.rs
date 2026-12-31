@@ -86,7 +86,7 @@ pub(super) fn failures(n: usize) -> Rig {
     r.sql(
         StoreKind::Main,
         "INSERT INTO revisions VALUES('@id',2,45,NULL,0,'watch','[]');
-        UPDATE test_file_keys SET pending=NULL;
+        UPDATE main.test_file_keys SET pending=NULL;
         UPDATE meta SET value='2' WHERE key='refined.@id'",
     );
     fs::write(root.join("a"), "unwatched").unwrap();

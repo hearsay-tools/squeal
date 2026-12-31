@@ -106,7 +106,7 @@ fn listing_only_pass_revokes_without_ledger_movement() {
     .unwrap();
     let setup = db.last_insert_rowid();
     db.execute(
-        "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
          VALUES (?,?,'pass','current')",
         rusqlite::params![id, setup],
     )
@@ -173,7 +173,7 @@ fn accepted_result_held_across_revocation_is_only_history() {
         other => panic!("{other:?}"),
     });
     // With 404, the restart's withdrawal keeps the owed row (NULL, queued),
-    // so the late pass is pending, not unknown.
+    // and the late pass is hidden with all others up to the next inventory.
     assert_eq!(
         repo.read(|tx| tx.query_row(
             "SELECT key IS NULL, pending FROM test_file_keys WHERE worktree_id=?",
@@ -217,7 +217,7 @@ fn accepted_result_held_across_revocation_is_only_history() {
         let id = id.clone();
         move |tx| {
             tx.execute(
-                "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?",
+                "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=?",
                 [&id],
             )?;
             results::reclassify(tx, &id, &[])
@@ -248,7 +248,8 @@ fn failure_after_state_update_rolls_back_the_whole_revision() {
         .writer
         .submit(Job::new(id.clone(), Priority::Ledger, |tx| {
             tx.execute_batch(
-                "CREATE TEMP TRIGGER fault AFTER UPDATE ON main.known_states
+                "CREATE TEMP TRIGGER fault AFTER INSERT ON main.meta
+             WHEN NEW.key GLOB 'dev.withdrawn.*'
              BEGIN SELECT RAISE(ABORT,'revocation failed'); END;",
             )
         }))
@@ -335,7 +336,7 @@ fn narrow_revision_withdraws_one_and_inventory_rechecks_after_external_damage() 
         )
         .unwrap();
     assert_eq!(withdrawn, "x.test.mjs");
-    assert_eq!(db.execute("UPDATE known_states SET summary='damage' WHERE check_id IN (SELECT id FROM checks WHERE test_path='1.test.mjs' AND kind='test')", []).unwrap(), 1);
+    assert_eq!(db.execute("UPDATE main.known_states SET summary='damage' WHERE check_id IN (SELECT id FROM checks WHERE test_path='1.test.mjs' AND kind='test')", []).unwrap(), 1);
     ready(&mut j);
     let current: i64 = db.query_row("SELECT count(*) FROM known_states s JOIN checks c ON c.id=s.check_id WHERE validity='current' AND c.kind='file'", [], |r| r.get(0)).unwrap();
     assert_eq!(

@@ -61,7 +61,7 @@ fn a_live_claim_does_not_get_a_second_run() {
     db.execute_batch("BEGIN IMMEDIATE;
         INSERT INTO worktrees SELECT 'second',root||'-second',common_dir,0,registered_at,
             'socket',0,unixepoch()*1000,60000,'1' FROM worktrees LIMIT 1;
-        INSERT INTO test_file_keys SELECT 'second',project,path,key,revision,'running' FROM test_file_keys LIMIT 1;
+        INSERT INTO main.test_file_keys SELECT 'second',project,path,key,revision,'running' FROM test_file_keys LIMIT 1;
         COMMIT;").unwrap();
     let s = r.status(&["--wait=3000", "x.test.mjs"], 3);
     assert!(s["selection"]["asked"].is_null());

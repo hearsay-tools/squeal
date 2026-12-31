@@ -63,7 +63,7 @@ fn guarded_trim_returns_only_a_checked_pair_delay_and_closes_the_owner() {
     if crate::test_isolation::ran_in_child() {
         return;
     }
-    let mut w = Wait::new("UPDATE test_file_keys SET key='L'");
+    let mut w = Wait::new("UPDATE main.test_file_keys SET key='L'");
     let (frame, held) = w.dispatch().unwrap();
     assert!(held.is_none());
     assert_eq!(w.before, w.contact());

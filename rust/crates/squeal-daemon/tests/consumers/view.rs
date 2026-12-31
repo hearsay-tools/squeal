@@ -16,7 +16,7 @@ fn compact_keeps_implicit_pass_and_later_birth_is_not_pass() {
         assert_eq!(v.told(3).unwrap().fingerprint.as_deref(), Some("F"));
         state(tx, 0, "fail")?;
         state(tx, 4, "pass")?;
-        tx.execute("DELETE FROM known_states WHERE check_id=0", [])?;
+        tx.execute("DELETE FROM main.known_states WHERE check_id=0", [])?;
         state(tx, 0, "fail")?;
         for source in ["compact", "reload"] {
             let kept = open(tx, &main_key(), &start(source), &facts(11))?;

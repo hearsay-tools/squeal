@@ -121,11 +121,11 @@ fn compare(change_key: bool) {
         let key: String =
             repo.read(|tx| tx.query_row("SELECT key FROM test_file_keys", [], |r| r.get(0)));
         write(&repo, |tx| {
-            tx.execute("UPDATE test_file_keys SET key='changed'", [])
+            tx.execute("UPDATE main.test_file_keys SET key='changed'", [])
         });
         assert!(confirm().is_err());
         write(&repo, move |tx| {
-            tx.execute("UPDATE test_file_keys SET key=?", [&key])
+            tx.execute("UPDATE main.test_file_keys SET key=?", [&key])
         });
         // The states marker moved even though the key is back.
         assert!(!confirm().unwrap().0);
@@ -133,7 +133,7 @@ fn compare(change_key: bool) {
         // not just return a digest mismatch at the same revision.
         write(&repo, |tx| {
             tx.execute(
-                "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
+                "UPDATE main.known_states SET outcome='pass' WHERE outcome='fail'",
                 [],
             )
         });
@@ -220,12 +220,15 @@ fn compare(change_key: bool) {
     // Same revision, different closure. Even an unrelated owner with an
     // equal key must not authorize the original publication by substitution.
     write(&repo, |tx| {
-        tx.execute("INSERT INTO test_file_keys SELECT 'peer',project,path,key,revision,pending FROM test_file_keys", [])?;
+        tx.execute("INSERT INTO main.test_file_keys SELECT 'peer',project,path,key,revision,pending FROM test_file_keys", [])?;
         tx.execute("UPDATE test_files SET updated_by='peer'", [])
     });
     assert!(!confirm().unwrap().0);
     write(&repo, |tx| {
-        tx.execute("DELETE FROM test_file_keys WHERE worktree_id='peer'", [])?;
+        tx.execute(
+            "DELETE FROM main.test_file_keys WHERE worktree_id='peer'",
+            [],
+        )?;
         tx.execute(
             "UPDATE test_files SET updated_by=(SELECT id FROM worktrees)",
             [],

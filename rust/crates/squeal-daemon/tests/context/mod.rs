@@ -90,11 +90,11 @@ fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() 
             [&id],
         )?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x','K',1,NULL)",
             [&id],
         )?;
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','test',0,1)",[])?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,summary) VALUES(?,1,'fail','current','first failure')",[&id])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,summary) VALUES(?,1,'fail','current','first failure')",[&id])?;
         Ok(id)
     });
     let external = inputs(&scratch, &env, 10);
@@ -122,7 +122,7 @@ fn exact_resume_seed_survives_owner_and_later_revision_without_current_claims() 
             "INSERT INTO revisions VALUES(?,2,2,NULL,0,'watch','[]')",
             [id],
         )?;
-        tx.execute("DELETE FROM known_states", [])?;
+        tx.execute("DELETE FROM main.known_states", [])?;
         let owed = owed(tx, &pin)?.unwrap();
         assert!(!owed.primer);
         let recorded = owed.seed.recorded().unwrap();
@@ -184,7 +184,7 @@ fn same_ms_replacement_keeps_trusted_changed_imports_at_seed_time() {
             [&id],
         )?;
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','test',0,1)",[])?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'fail','stale')",[&id])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'fail','stale')",[&id])?;
         tx.execute(
             r#"INSERT INTO test_files VALUES('app','x','["import.ts"]',1,'static',2,?)"#,
             [&id],

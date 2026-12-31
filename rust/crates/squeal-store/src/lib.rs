@@ -21,6 +21,7 @@ pub mod repos;
 pub mod result_set;
 mod unmade;
 mod value;
+pub mod withdrawn;
 
 pub use error::StoreError;
 pub use kind::StoreKind;

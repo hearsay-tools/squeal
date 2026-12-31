@@ -99,7 +99,7 @@ fn seed_with(dir: &Path, setup: impl FnOnce(&ScratchStore)) {
         INSERT INTO results(check_id,key,outcome,duration_ms,worktree_id,revision,dirty,run_id,recorded_at,last_used_at) VALUES(1,'k','pass',2.5,'w',1,0,'r',1,1);
         INSERT INTO test_files VALUES('unit','test.ts','[\"test.ts\"]',1,'static imports plus declared inputs',1,'w');
         INSERT INTO meta VALUES('observed.unit','{\"test.ts\":[\"other.ts\"]}'),('observedStartup.unit','[\"start.ts\"]');").unwrap();
-    conn.execute("INSERT INTO test_file_keys VALUES(?1,'unit','test.ts','k',1,NULL),(?1,'unit','missing.ts',NULL,1,NULL)",[&id]).unwrap();
+    conn.execute("INSERT INTO main.test_file_keys VALUES(?1,'unit','test.ts','k',1,NULL),(?1,'unit','missing.ts',NULL,1,NULL)",[&id]).unwrap();
     conn.execute(
         "INSERT INTO worktree_environment_hashes VALUES(?,'unit','env',1)",
         [&id],

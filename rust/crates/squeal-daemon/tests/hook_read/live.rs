@@ -166,7 +166,7 @@ fn a_run_that_starts_beside_the_read_is_no_damage() {
     wait(|| h.temp().join("starts").exists());
     // The claim, which an engine writes only for a live registration.
     write(&repo, |tx, id| {
-        let sql = "UPDATE test_file_keys SET pending='running' WHERE worktree_id=?";
+        let sql = "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=?";
         assert_eq!(tx.execute(sql, [id])?, 1);
         Ok(())
     });
@@ -254,11 +254,11 @@ fn edited_post(ended_hold: bool) {
                 // running. None of its other inputs can be normalized.
                 let mut db = repo.fault_db();
                 for sql in [
-                    "UPDATE test_file_keys SET key=NULL",
-                    "UPDATE test_file_keys SET key='other'",
-                    "UPDATE test_file_keys SET revision=revision+1",
+                    "UPDATE main.test_file_keys SET key=NULL",
+                    "UPDATE main.test_file_keys SET key='other'",
+                    "UPDATE main.test_file_keys SET revision=revision+1",
                     "UPDATE meta SET value='changed' WHERE key LIKE 'dev.ledger.%.stamp'",
-                    "UPDATE known_states SET summary='other'",
+                    "UPDATE main.known_states SET summary='other'",
                 ] {
                     let tx = db.transaction().unwrap();
                     assert!(tx.execute(sql, []).unwrap() > 0);

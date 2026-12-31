@@ -69,7 +69,7 @@ fn seed(tx: &Transaction<'_>, wt: &str, paths: &[String], fail: bool) -> Result<
             "outcome"=>if fail {"fail"} else {"pass"},"durationMs"=>1,"errors"=>errors,"location"=>Value::Null
         });
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app',?,'K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app',?,'K',1,NULL)",
             params![wt, path],
         )?;
     }
@@ -213,7 +213,7 @@ fn orphan_witness_is_a_change_not_damage() -> Result<()> {
     let tx = db.transaction()?;
     let pin = seed(&tx, "root", &["x".into()], false)?;
     let read = test_news::read(&tx, &pin, 0, None)?;
-    tx.execute("DELETE FROM test_file_keys", [])?;
+    tx.execute("DELETE FROM main.test_file_keys", [])?;
     assert!(!read.guard().revalidate(&tx)?);
     Ok(())
 }
@@ -234,7 +234,7 @@ fn witness_order_matches_point_reads() -> Result<()> {
     );
     tx.execute("INSERT INTO meta VALUES(?,'broken')", [sibling])?;
     tx.execute(
-        "INSERT INTO test_file_keys VALUES(?,'app','new',NULL,1,NULL)",
+        "INSERT INTO main.test_file_keys VALUES(?,'app','new',NULL,1,NULL)",
         [wt],
     )?;
     let mut point = Budget::default();
@@ -294,18 +294,18 @@ fn revalidation_matches_history() -> Result<()> {
         tx.execute_batch("ROLLBACK TO orphan; RELEASE orphan")?;
     }
     for sql in [
-        "UPDATE test_file_keys SET key=NULL",
-        "UPDATE known_states SET validity='stale'",
+        "UPDATE main.test_file_keys SET key=NULL",
+        "UPDATE main.known_states SET validity='stale'",
         "UPDATE results SET run_id='other' WHERE outcome='fail'",
         "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
         "DELETE FROM consumer_views",
         // Rows without their proof are unverified, not a reason to refuse.
         "UPDATE checks SET full_name='changed' WHERE kind='test'",
-        "UPDATE known_states SET fingerprint='changed'",
+        "UPDATE main.known_states SET fingerprint='changed'",
         "DELETE FROM runs",
-        "DELETE FROM known_states WHERE outcome='fail'",
+        "DELETE FROM main.known_states WHERE outcome='fail'",
         "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
-        "DELETE FROM test_file_keys",
+        "DELETE FROM main.test_file_keys",
     ] {
         tx.execute_batch("SAVEPOINT movement")?;
         assert!(tx.execute(sql, [])? > 0);

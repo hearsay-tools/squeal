@@ -1,5 +1,6 @@
 // 032-394: the moved or withdrawn x is owed: (K_new, queued) or, with 404,
-// (NULL, queued). The frozen TS rules classify its old states `pending`.
+// (NULL, queued). The frozen TS rules classify its old states `pending`. A state
+// that came between a new file and its listing is hidden as all are (032-1256).
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
@@ -36,13 +37,15 @@ conn.read(() => {
     assert.equal(keyed, "withdrawn");
     assert.equal(key.key, null);
   }
-  assert.equal(classOf(key, tallyOf(states)), "pending");
+  const moved = keyed === "moved";
+  assert.equal(classOf(key, tallyOf(states)), moved ? "pending" : "unknown");
   assert.deepEqual(classify("pass", old, key), { validity: "pending", pendingPhase: "queued" });
   const history = createResultRepo(conn).byKey(old, 0);
   assert.equal(history.length, 2);
   assert.ok(history.every((s) => s.outcome === "pass"));
   assert.equal(states.length, 2);
   assert.ok(states.every((s) => s.outcome === "pass"));
-  assert.ok(states.every((s) => s.validity === "pending" && s.pendingPhase === "queued"));
+  const [validity, phase] = moved ? ["pending", "queued"] : ["stale", null];
+  assert.ok(states.every((s) => s.validity === validity && s.pendingPhase === phase));
 });
 db.close();

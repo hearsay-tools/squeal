@@ -188,8 +188,8 @@ fn replay_repairs_peer_rows_even_with_the_same_key_and_timestamp() {
         ('app','t','[]','old'),('app','other','[]','keep');
         UPDATE test_files SET complete=1,method='peer';
         UPDATE test_file_list_walks SET walk_hash='other',recorded_at=0;
-        UPDATE test_file_keys SET pending='queued';
-        INSERT INTO test_file_keys VALUES ('a','app','s','gone',1,NULL),('a','app','u','gone',1,NULL);").unwrap();
+        UPDATE main.test_file_keys SET pending='queued';
+        INSERT INTO main.test_file_keys VALUES ('a','app','s','gone',1,NULL),('a','app','u','gone',1,NULL);").unwrap();
     assert_eq!(
         inv.replace(&tx).unwrap(),
         [TestFileRef::new("app", "s"), TestFileRef::new("app", "u")]

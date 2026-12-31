@@ -101,7 +101,7 @@ fn state(tx: &Transaction<'_>, id: i64, outcome: &str) -> Result<()> {
         [id],
     )?;
     tx.execute(
-        "INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint)
+        "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,fingerprint)
          VALUES('root',?1,?2,'current',CASE WHEN ?2='fail' THEN 'F' END)
          ON CONFLICT(worktree_id,check_id) DO UPDATE SET
          outcome=excluded.outcome,fingerprint=excluded.fingerprint",

@@ -67,7 +67,7 @@ fn an_edit_reads_again_when_the_store_moves() {
     let writer = f.service.writers[0].clone();
     crate::hook_read::AFTER_RECORDED.set(Some(Box::new(move || {
         let touch = Job::new("touch", Priority::Edit, |tx| {
-            tx.execute("UPDATE known_states SET outcome=outcome", [])
+            tx.execute("UPDATE main.known_states SET outcome=outcome", [])
         });
         let mut ticket = writer.submit(touch).unwrap();
         wait(|| match ticket.poll() {

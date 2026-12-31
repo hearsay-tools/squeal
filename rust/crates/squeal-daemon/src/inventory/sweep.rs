@@ -129,7 +129,7 @@ impl Sweep {
 
     fn moved(&mut self, tx: &Transaction<'_>, mirror: &mut Mirror, end: Instant) -> Result<()> {
         let mut named =
-            tx.prepare("SELECT 1 FROM test_file_keys WHERE key=? AND project=? AND path=?")?;
+            tx.prepare("SELECT 1 FROM main.test_file_keys WHERE key=? AND project=? AND path=?")?;
         let mut delete = delete(tx)?;
         let mut deleted = 0;
         while deleted < DELETES
@@ -161,7 +161,7 @@ impl Sweep {
         let mut done = true;
         {
             let mut query = tx.prepare(
-                "SELECT path,key,environment,EXISTS(SELECT 1 FROM test_file_keys k
+                "SELECT path,key,environment,EXISTS(SELECT 1 FROM main.test_file_keys k
                     WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)
                  FROM test_file_imports i WHERE project=?1 AND (path,key)>(?2,?3)
                  ORDER BY path,key",

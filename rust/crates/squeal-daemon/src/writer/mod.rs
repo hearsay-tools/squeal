@@ -531,7 +531,7 @@ impl Writers {
         for kind in StoreKind::ALL {
             let store = Database::new(scratch, kind)?;
             let open = || {
-                let db = store.writer(true)?;
+                let db = store.jobs(true)?;
                 Ok((db, transaction::Fence::register(scratch, &store)?))
             };
             let (db, fence) = loop {

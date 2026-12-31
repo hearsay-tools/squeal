@@ -84,7 +84,7 @@ fn rows(f: &Fixture, checks: i64, files: i64) {
     };
     let state = |worktree: &str| {
         format!(
-            "{count} INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+            "{count} INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
              SELECT '{worktree}',900000+i,'pass','stale' FROM n"
         )
     };

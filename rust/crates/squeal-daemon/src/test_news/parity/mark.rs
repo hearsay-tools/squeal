@@ -7,22 +7,22 @@ use rusqlite::params;
 
 /// As the stable writes them, `src/core/store/repos/{states,test-files}.ts`.
 const STABLE: [&str; 5] = [
-    "INSERT INTO known_states (worktree_id, check_id, outcome, validity, pending_phase)
+    "INSERT INTO main.known_states (worktree_id, check_id, outcome, validity, pending_phase)
      VALUES (?1, ?2, ?4, ?5, NULL) ON CONFLICT (worktree_id, check_id) DO UPDATE SET
      outcome = excluded.outcome, validity = excluded.validity, pending_phase = excluded.pending_phase",
-    "DELETE FROM known_states WHERE worktree_id = ?1 AND check_id = ?2",
-    "INSERT OR REPLACE INTO test_file_keys (worktree_id, project, path, key, revision, pending)
+    "DELETE FROM main.known_states WHERE worktree_id = ?1 AND check_id = ?2",
+    "INSERT OR REPLACE INTO main.test_file_keys (worktree_id, project, path, key, revision, pending)
      VALUES (?1, 'p', 'f' || ?2, ?4, 1, ?3)",
-    "DELETE FROM test_file_keys WHERE worktree_id = ?1 AND project = 'p' AND path = 'f' || ?2",
-    "UPDATE test_file_keys SET pending = 'queued' WHERE worktree_id = ?1 AND pending = 'running'",
+    "DELETE FROM main.test_file_keys WHERE worktree_id = ?1 AND project = 'p' AND path = 'f' || ?2",
+    "UPDATE main.test_file_keys SET pending = 'queued' WHERE worktree_id = ?1 AND pending = 'running'",
 ];
 /// And in ways that nobody does today.
 const OTHER: [&str; 5] = [
-    "INSERT OR REPLACE INTO known_states (worktree_id, check_id, outcome, validity) VALUES (?1, ?2, ?4, ?5)",
-    "UPDATE OR REPLACE known_states SET check_id = 1 + (check_id + ?2) % 9 WHERE worktree_id = ?1 AND check_id = ?2",
-    "UPDATE OR REPLACE known_states SET worktree_id = iif(worktree_id = 'w', 'peer', 'w') WHERE worktree_id = ?1 AND check_id = ?2",
-    "DELETE FROM test_file_keys",
-    "DELETE FROM known_states",
+    "INSERT OR REPLACE INTO main.known_states (worktree_id, check_id, outcome, validity) VALUES (?1, ?2, ?4, ?5)",
+    "UPDATE OR REPLACE main.known_states SET check_id = 1 + (check_id + ?2) % 9 WHERE worktree_id = ?1 AND check_id = ?2",
+    "UPDATE OR REPLACE main.known_states SET worktree_id = iif(worktree_id = 'w', 'peer', 'w') WHERE worktree_id = ?1 AND check_id = ?2",
+    "DELETE FROM main.test_file_keys",
+    "DELETE FROM main.known_states",
 ];
 
 #[test]

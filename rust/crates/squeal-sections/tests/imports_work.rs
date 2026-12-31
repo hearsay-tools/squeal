@@ -42,7 +42,7 @@ fn store(db: &Connection, imports: usize) {
             &[&path],
         );
         run(
-            "INSERT INTO test_file_keys VALUES ('wt', '', ?1, ?2, 1, NULL)",
+            "INSERT INTO main.test_file_keys VALUES ('wt', '', ?1, ?2, 1, NULL)",
             &[&path, &format!("key-{f}")],
         );
     }

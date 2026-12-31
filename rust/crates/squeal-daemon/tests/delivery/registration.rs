@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn lost_resume_repeats_on_a_new_pin_but_never_upgrades_a_retained_seed() {
     let r = Rig::new();
-    r.sql(StoreKind::Main,"INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]'); INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1); INSERT INTO known_states(worktree_id,check_id,outcome,validity,summary) VALUES('@wt',1,'fail','current','old failure')");
+    r.sql(StoreKind::Main,"INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]'); INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1); INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,summary) VALUES('@wt',1,'fail','current','old failure')");
     r.sql(
         StoreKind::Code,
         r#"INSERT INTO meta VALUES('pass:@wt','{"revision":1}')"#,
@@ -15,7 +15,7 @@ fn lost_resume_repeats_on_a_new_pin_but_never_upgrades_a_retained_seed() {
     let (p, c) = r.start("a", h, "resume");
     r.sql(
         StoreKind::Main,
-        "INSERT INTO revisions VALUES('@wt',2,2,NULL,0,'watch','[]'); DELETE FROM known_states",
+        "INSERT INTO revisions VALUES('@wt',2,2,NULL,0,'watch','[]'); DELETE FROM main.known_states",
     );
     r.sql(
         StoreKind::Lint,
@@ -94,13 +94,13 @@ fn recorded_registration_preserves_the_original_group_action_and_marks() {
     r.sql(
         StoreKind::Main,
         "INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]');
-        INSERT INTO test_file_keys VALUES('@wt','app','x.test.mjs','K',1,NULL)",
+        INSERT INTO main.test_file_keys VALUES('@wt','app','x.test.mjs','K',1,NULL)",
     );
     let (p, c) = r.start("a", h, "resume");
     let mark = || r.read(|tx| Ok(c.read(tx, Slot::Groups)?.stored().cloned()));
     let initial = mark().unwrap();
     assert_eq!(initial.as_str(), Some(r#"[["web","not run"]]"#));
-    r.sql(StoreKind::Main, "DELETE FROM test_file_keys");
+    r.sql(StoreKind::Main, "DELETE FROM main.test_file_keys");
     for accepted in [false, true] {
         let text = r.header(&p, &c, h, accepted);
         assert!(

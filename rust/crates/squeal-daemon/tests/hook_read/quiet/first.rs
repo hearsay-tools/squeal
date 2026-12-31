@@ -21,9 +21,9 @@ fn takes_over(bed: &Bed) {
     let wt = bed.r.root.clone();
     bed.r.write(move |tx| {
         tx.execute_batch("CREATE TEMP TABLE n AS WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<49999) SELECT i FROM n")?;
-        tx.execute("INSERT INTO test_file_keys SELECT ?1,'p','t'||i||'.js','K',1,NULL FROM n WHERE i<2500", [&wt])?;
+        tx.execute("INSERT INTO main.test_file_keys SELECT ?1,'p','t'||i||'.js','K',1,NULL FROM n WHERE i<2500", [&wt])?;
         tx.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) SELECT 1000+i,'test','p','t'||(i%2500)||'.js','case '||i,0,1 FROM n")?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) SELECT ?1,1000+i,'pass','current' FROM n", [&wt])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) SELECT ?1,1000+i,'pass','current' FROM n", [&wt])?;
         tx.execute_batch("DROP TABLE n")
     });
 }

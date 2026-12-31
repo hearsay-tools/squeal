@@ -70,6 +70,10 @@ pub type Protected = HashMap<String, HashSet<String>>;
 ///
 /// All its reads see one moment. While a current state moves from one worktree
 /// to another, the list of worktrees and their states would each miss it.
+///
+/// They read the rows as they are, also of a worktree in which a new file has
+/// made every key unproven (`squeal_store::withdrawn`): the state counts again if
+/// the listing finds its key, and a list of this import would move that key.
 pub fn current_files(db: &Connection, bundle: &Value) -> rusqlite::Result<Protected> {
     let mut protected = Protected::new();
     let files = items(&bundle["testFiles"]);
@@ -94,7 +98,7 @@ pub fn current_files(db: &Connection, bundle: &Value) -> rusqlite::Result<Protec
     }
     Ok(protected)
 }
-const CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM checks c CROSS JOIN known_states s
+const CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM checks c CROSS JOIN main.known_states s
     ON s.check_id=c.id AND s.worktree_id IN (SELECT value FROM json_each(?1))
     WHERE s.validity='current' AND c.project=?2";
 
@@ -102,8 +106,8 @@ const CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM checks c CROSS JOIN known_sta
 /// each: the states are ordered by worktree.
 fn holders(db: &Connection) -> rusqlite::Result<String> {
     db.query_row(
-        "WITH RECURSIVE w(id) AS (SELECT min(worktree_id) FROM known_states UNION ALL
-           SELECT (SELECT min(worktree_id) FROM known_states WHERE worktree_id>w.id)
+        "WITH RECURSIVE w(id) AS (SELECT min(worktree_id) FROM main.known_states UNION ALL
+           SELECT (SELECT min(worktree_id) FROM main.known_states WHERE worktree_id>w.id)
            FROM w WHERE id IS NOT NULL)
          SELECT json_group_array(id) FROM w WHERE id IS NOT NULL",
         [],

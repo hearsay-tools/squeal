@@ -32,7 +32,7 @@ const CHECKS: &str = "SELECT c.id,c.kind,c.full_name,r.run_id,r.worktree_id,r.re
         AND ((r.location_path IS NULL AND r.location_line IS NULL AND r.location_column IS NULL)
             OR (r.location_path IS NOT NULL AND r.location_line IS NOT NULL AND r.location_column IS NOT NULL))
     ) IS TRUE AS matches_state
-    FROM checks c LEFT JOIN known_states s ON s.worktree_id=?1 AND s.check_id=c.id
+    FROM checks c LEFT JOIN main.known_states s ON s.worktree_id=?1 AND s.check_id=c.id
     LEFT JOIN results r ON r.check_id=c.id AND r.key=?4
     LEFT JOIN failure_texts f ON f.id=r.failure_id
     WHERE c.project=?2 AND c.test_path=?3 AND c.kind IN ('test','file')
@@ -218,7 +218,7 @@ pub fn legacy_copied(db: &Connection, wt: &str) -> Result<Option<i64>> {
         .prepare("SELECT 1 FROM meta WHERE key>=? AND key<?")?
         .exists(history::witness_range(wt))?
         && db
-            .prepare("SELECT 1 FROM test_file_keys WHERE worktree_id=? AND key<>'' LIMIT 1")?
+            .prepare("SELECT 1 FROM main.test_file_keys WHERE worktree_id=? AND key<>'' LIMIT 1")?
             .exists([wt])?;
     Ok(owed.then_some(0))
 }
@@ -255,7 +255,7 @@ pub(crate) fn copy_legacy(writer: &Writer, wt: &str) -> io::Result<()> {
 /// the last one, or `None` when the copy is complete and its note is gone.
 fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<TestFileRef>> {
     let mut files = tx.prepare(
-        "SELECT project,path,key FROM test_file_keys
+        "SELECT project,path,key FROM main.test_file_keys
          WHERE worktree_id=?1 AND (project,path)>(?2,?3) AND key<>'' AND pending IS NULL
          ORDER BY project,path LIMIT ?4",
     )?;

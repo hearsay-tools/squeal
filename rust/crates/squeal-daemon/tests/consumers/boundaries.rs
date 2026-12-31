@@ -115,7 +115,7 @@ fn re_registration_ends_lateness_only_on_new_failure_not_diagnostic_change() {
         let c = open(tx, &main_key(), &start("startup"), &f)?.consumer;
         assert!(apply(tx, &[c.patch(tx, Change::Late(0))?])?);
         tx.execute(
-            "UPDATE known_states SET fingerprint='G' WHERE check_id=1",
+            "UPDATE main.known_states SET fingerprint='G' WHERE check_id=1",
             [],
         )?;
         let d = open(tx, &main_key(), &start("resume"), &f)?.consumer;

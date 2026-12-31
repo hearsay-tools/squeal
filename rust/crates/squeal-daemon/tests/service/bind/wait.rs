@@ -12,7 +12,7 @@ use crate::{consumers::Turn, settlement::Action as Write};
 use squeal_hooks::stop::{Idle, Saved};
 use squeal_hooks::{Answer, Generation, Reply as Hooked};
 
-const RED: &str = "UPDATE known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken' WHERE check_id=1";
+const RED: &str = "UPDATE main.known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken' WHERE check_id=1";
 
 /// As the Claude History idle tests: one passing check on `x` at key K,
 /// and an idle End that owes `x` at K.
@@ -25,9 +25,9 @@ fn owed(js: &Js, harness: Harness, g: &Generation) {
         .unwrap();
     repo::wait(|| ticket.poll().is_some());
     js.write("INSERT INTO revisions VALUES('@id',1,1,NULL,0,'watch','[]');
-        INSERT INTO test_file_keys VALUES('@id','app','x','K',1,NULL);
+        INSERT INTO main.test_file_keys VALUES('@id','app','x','K',1,NULL);
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@id',1,'pass','current');");
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES('@id',1,'pass','current');");
     let hook = js.prepare(harness, Some(g), Event::Wait { timeout_ms: 1 });
     let idle = Idle {
         owed: [("app\0x".into(), Saved::Key(Some("K".into())))].into(),

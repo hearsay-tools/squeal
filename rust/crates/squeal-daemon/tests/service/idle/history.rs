@@ -43,7 +43,7 @@ fn peer_delay_does_not_park_or_reserve_a_receipt() {
 }
 
 const X: &str = "app\0x";
-const RED: &str = "UPDATE known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken',observed_at=1,origin_kind='own' WHERE check_id=1";
+const RED: &str = "UPDATE main.known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken',observed_at=1,origin_kind='own' WHERE check_id=1";
 
 fn at_k() -> Idle {
     Idle {
@@ -88,9 +88,9 @@ fn seed(f: &Fixture, harness: Harness, idle: Option<Idle>) -> Session<'_> {
         crate::ledger::register(tx, &root, &format!("{root}/.git"), true, 1)
     });
     sql(f, "INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]');
-        INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,'queued');
+        INSERT INTO main.test_file_keys VALUES('@wt','app','x','K',1,'queued');
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');");
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');");
     let mut hook = prepare("main", None);
     hook.harness = harness;
     let Action::Prepare(p) = &mut hook.action else {
@@ -190,9 +190,9 @@ fn historical_ends_keep_pending_and_untold_but_not_a_handoff() {
         let f = Fixture::new();
         let s = seed(&f, harness, None);
         sql(&f, "INSERT INTO meta VALUES('refined.@wt','0');
-            INSERT INTO test_file_keys VALUES('@wt','app','y',NULL,1,NULL);
+            INSERT INTO main.test_file_keys VALUES('@wt','app','y',NULL,1,NULL);
             INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(2,'test','app','y','untold',0,2);
-            INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at) VALUES('@wt',2,'fail','stale',1)");
+            INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at) VALUES('@wt',2,'fail','stale',1)");
         let hook = s.hook(s.action(event, 0));
         peer(&f, &hook, None, |ctx| {
             assert!(matches!(

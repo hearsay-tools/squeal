@@ -12,7 +12,7 @@ pub(super) fn stale_boundaries(
 ) {
     r.sql(
         Main,
-        "UPDATE known_states SET validity='stale'; UPDATE test_file_keys SET key=NULL",
+        "UPDATE main.known_states SET validity='stale'; UPDATE main.test_file_keys SET key=NULL",
     );
     let before = mark(r, c, slot);
     assert_ne!(before.as_deref(), Some(expected));
@@ -67,7 +67,7 @@ fn slow_pending_then_matched_is_paid_only_for_the_accepted_cut() {
     .unwrap();
     r.sql(
         Main,
-        "UPDATE known_states SET validity='pending',pending_phase='running'",
+        "UPDATE main.known_states SET validity='pending',pending_phase='running'",
     );
     let (text, id) = offer(&r, &p, &c);
     assert!(
@@ -84,7 +84,7 @@ fn slow_pending_then_matched_is_paid_only_for_the_accepted_cut() {
     assert_eq!(pending.as_deref(), Some("[1,0,1,0,null,null]"));
     r.sql(
         Main,
-        "UPDATE known_states SET validity='current',pending_phase=NULL",
+        "UPDATE main.known_states SET validity='current',pending_phase=NULL",
     );
     mixed(&r);
     let (text, id) = offer(&r, &p, &c);
@@ -103,7 +103,7 @@ fn slow_pending_then_matched_is_paid_only_for_the_accepted_cut() {
     let (again, id) = offer(&r, &p, &c);
     assert_eq!(again, text);
     // A held verdict pays the shown mark, not a newer one at the same revision.
-    r.sql(Main, "UPDATE known_states SET validity='stale'");
+    r.sql(Main, "UPDATE main.known_states SET validity='stale'");
     let p = r
         .book
         .verdict(&p, &id, true, 63, end())
@@ -140,7 +140,7 @@ fn malformed_observation_or_missing_witness_cannot_pay_a_recorded_match() {
     .unwrap();
     r.book.release(lease).unwrap();
     let prior = group_mark(&r, &c);
-    r.sql(Main, "UPDATE known_states SET observed_at=999");
+    r.sql(Main, "UPDATE main.known_states SET observed_at=999");
     let lease = r.book.reserve(&p, end()).unwrap();
     assert!(
         r.observe(&c, Mode::RecordedStop(&r.env), stopped(), plan(), |_| ())
@@ -151,7 +151,7 @@ fn malformed_observation_or_missing_witness_cannot_pay_a_recorded_match() {
     // A missing witness is no refusal: the result is unknown, not matched.
     r.sql(
         Main,
-        "UPDATE known_states SET observed_at=0; DELETE FROM meta WHERE key LIKE 'dev.results.%'",
+        "UPDATE main.known_states SET observed_at=0; DELETE FROM meta WHERE key LIKE 'dev.results.%'",
     );
     let lease = r.book.reserve(&p, end()).unwrap();
     r.observe(&c, Mode::RecordedStop(&r.env), stopped(), plan(), |s| {
@@ -164,7 +164,7 @@ fn malformed_observation_or_missing_witness_cannot_pay_a_recorded_match() {
     r.book.release(lease).unwrap();
     assert_eq!(group_mark(&r, &c), prior);
     // A genuinely stale result needs no witness and must not pay a match.
-    r.sql(Main, "UPDATE known_states SET validity='stale'");
+    r.sql(Main, "UPDATE main.known_states SET validity='stale'");
     let (text, id) = offer(&r, &p, &c);
     assert!(
         text.contains("Listed test files: 0 matched, 0 pending, 1 stale"),

@@ -7,7 +7,7 @@ steps, and compares after each of them. Please add to it. Do not write another h
 ## What it compares
 
 Directly after each step, as soon as the first whole look at the disk is saved, and again when all is
-settled:
+settled. After a step that takes all keys away it compares at each turn up to the next listing:
 
 1. Every result that the store calls current has the key that a **cold engine** makes: a new engine
    with an empty store, on a copy of the same disk (`OLD KEY`).
@@ -30,7 +30,7 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
   home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
   machine gets git's list of files, so here the files under `.build/` are not ignored.
-- `faults`: `true` also builds five known faults, and each has to be found. Do this once when you
+- `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -42,10 +42,10 @@ change has a path of its own and its count is 0, the hunt did not test it.
 `edit`, `build` (an ignored output, often with the same bytes), `folder` (a name in an ignored folder
 that a test lists), `walk` (a test lists folders one by one, or, the next time, all of them with one
 recursive listing), `walk-tree` (what is in these folders changes, or goes and comes again), `shadow` (a
-name that an import takes before its present one), `commit`, `checkout`, `new-file`, `deleted-file`,
-`config`, `lockfile`, `withdrawal` (a first read here takes a key from the other worktree), `import`
-(results of another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes
-the store).
+name that an import takes before its present one), `commit`, `checkout`, `new-file`, `new-source` (a
+file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
+`lockfile`, `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
+another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.
 
@@ -60,7 +60,7 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are five:
+the list in `.github/workflows/random-hunt.yml`. There are six:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
@@ -68,6 +68,7 @@ the list in `.github/workflows/random-hunt.yml`. There are five:
 | `epoch` | a write of this process does not end what it keeps of the store | `OLD NEWS` |
 | `shadow` | a new name in a listed folder takes the key of the lister only (`3481f46177`) | `OLD KEY` |
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
+| `withdrawn` | a reader does not see that the store calls nothing of a worktree proven (032-1256) | `OLD KEY` |
 | `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
 
 If a patch no longer applies, make it again from the code of today.

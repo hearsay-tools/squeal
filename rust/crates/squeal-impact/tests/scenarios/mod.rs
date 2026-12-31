@@ -80,17 +80,17 @@ fn negatives_do_not_erase_another_rule_or_an_observed_route() {
 fn trust_peer_at_same_key_then_exact_walk_then_stale_proxy() {
     let r = Repo::new();
     r.test("t", 2000, &["peer.ts"]);
-    r.db.execute_batch("UPDATE test_files SET updated_by='peer'; INSERT INTO test_file_keys VALUES ('peer','','t','t',1,NULL)").unwrap();
+    r.db.execute_batch("UPDATE test_files SET updated_by='peer'; INSERT INTO main.test_file_keys VALUES ('peer','','t','t',1,NULL)").unwrap();
     r.walk("t", r#"[["t",["exact.ts"],[]]]"#);
     r.edits(&[&["exact.ts"], &["peer.ts"]]);
     fs::write(r.root.path().join("exact.ts"), "").unwrap();
     assert_eq!(r.read(&[])["files"][0]["path"], "peer.ts");
-    r.db.execute_batch("DELETE FROM test_file_keys WHERE worktree_id='peer'")
+    r.db.execute_batch("DELETE FROM main.test_file_keys WHERE worktree_id='peer'")
         .unwrap();
     let report = r.read(&[]);
     assert_eq!(report["files"][0]["path"], "exact.ts");
     assert!(report["stale"].is_null());
-    r.db.execute_batch("UPDATE test_file_keys SET key='new'")
+    r.db.execute_batch("UPDATE main.test_file_keys SET key='new'")
         .unwrap();
     let stale = r.read(&[]);
     assert_eq!(stale["files"][0]["path"], "peer.ts");
@@ -252,7 +252,7 @@ fn shared_record_only_credits_parts_with_matching_stored_heads() {
 fn stale_coverage_prefers_exact_project_then_only_an_unambiguous_path() {
     let r = Repo::new();
     r.test("t", 1000, &["a.ts"]);
-    r.db.execute_batch("UPDATE test_file_keys SET key='new';
+    r.db.execute_batch("UPDATE main.test_file_keys SET key='new';
         INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at)
             VALUES ('file','other','t','',0,1);
         INSERT INTO results VALUES (last_insert_rowid(),'other','pass',50,NULL,NULL,NULL,NULL,NULL,'other',1,NULL,0,'run',1,1)").unwrap();
@@ -269,7 +269,7 @@ fn stale_coverage_prefers_exact_project_then_only_an_unambiguous_path() {
         .unwrap();
     assert_eq!(r.read(&[])["stale"]["coverage"]["oldestAt"], 80);
     r.db.execute(
-        "INSERT INTO test_file_keys VALUES (?, 'second','t','newer',1,NULL)",
+        "INSERT INTO main.test_file_keys VALUES (?, 'second','t','newer',1,NULL)",
         [&r.id],
     )
     .unwrap();

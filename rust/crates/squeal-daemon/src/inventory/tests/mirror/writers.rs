@@ -49,9 +49,9 @@ pub(super) fn trusted(store: &Store, id: &str) -> i64 {
 #[test]
 fn a_peer_repairs_only_lists_whose_producer_lost_its_key() {
     for loss in [
-        "DELETE FROM test_file_keys WHERE worktree_id='a' AND path='t2'",
-        "UPDATE test_file_keys SET key='branch' WHERE worktree_id='a' AND path='t2'",
-        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='a' AND path='t2'",
+        "DELETE FROM main.test_file_keys WHERE worktree_id='a' AND path='t2'",
+        "UPDATE main.test_file_keys SET key='branch' WHERE worktree_id='a' AND path='t2'",
+        "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='a' AND path='t2'",
     ] {
         let mut store = Store::new();
         let (a, mut b, mut c) = (listing("a", 5), listing("b", 5), listing("c", 5));
@@ -207,7 +207,7 @@ fn withdrawal_cost() {
         let mut store = Store::new();
         store.publish(&listing("0", 2600));
         for i in 1..10 {
-            store.db.execute("INSERT INTO test_file_keys SELECT ?,project,path,key,revision,pending FROM test_file_keys WHERE worktree_id='0'",[i.to_string()]).unwrap();
+            store.db.execute("INSERT INTO main.test_file_keys SELECT ?,project,path,key,revision,pending FROM test_file_keys WHERE worktree_id='0'",[i.to_string()]).unwrap();
         }
         let started = Instant::now();
         let before = store.db.total_changes();
@@ -233,10 +233,10 @@ fn a_withdrawal_cannot_repair_an_older_binding_or_transfer_to_a_different_key() 
         "UPDATE test_file_list_walks SET list_updated_at=0",
         "UPDATE test_file_list_walks SET recorded_at=0",
         "UPDATE test_file_list_walks SET key='other'",
-        "UPDATE test_file_keys SET key='other' WHERE worktree_id='b'",
-        "UPDATE test_file_keys SET key=NULL WHERE worktree_id='b'",
-        "UPDATE test_file_keys SET path='other' WHERE worktree_id='b'",
-        "UPDATE test_file_keys SET project='other' WHERE worktree_id='b'",
+        "UPDATE main.test_file_keys SET key='other' WHERE worktree_id='b'",
+        "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='b'",
+        "UPDATE main.test_file_keys SET path='other' WHERE worktree_id='b'",
+        "UPDATE main.test_file_keys SET project='other' WHERE worktree_id='b'",
     ] {
         let mut store = Store::new();
         for id in ["a", "b"] {

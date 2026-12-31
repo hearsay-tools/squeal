@@ -11,7 +11,7 @@ use rusqlite::params;
 /// needs its file all the same, to say what still fails there. The planner
 /// sees only the steps after `told_at`, from the newest back.
 const FILES_SQL: &str = "WITH news(id) AS (
-    SELECT s.check_id FROM known_states s INDEXED BY known_states_non_pass
+    SELECT s.check_id FROM main.known_states s INDEXED BY known_states_non_pass
     LEFT JOIN consumer_views v ON v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id
     WHERE s.worktree_id=?1 AND s.outcome!='pass' AND NOT (v.outcome IS s.outcome AND (s.outcome!='fail'
         OR ?4 AND v.fingerprint IS s.fingerprint AND coalesce((SELECT t.at FROM transitions t
@@ -24,7 +24,7 @@ SELECT DISTINCT c.project,c.test_path FROM news LEFT JOIN checks c USING(id)";
 /// Each failure that is not told yet, then each told one that passes now. A
 /// lapsed mark or a first pass is no entry of a message.
 const UNTOLD_SQL: &str = "WITH news(id,fixed,print) AS (
-    SELECT s.check_id,0,s.fingerprint FROM known_states s INDEXED BY known_states_non_pass
+    SELECT s.check_id,0,s.fingerprint FROM main.known_states s INDEXED BY known_states_non_pass
     LEFT JOIN consumer_views v ON v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id
     WHERE s.worktree_id=?1 AND s.outcome!='pass' AND s.outcome='fail' AND NOT (v.outcome IS 'fail' AND v.fingerprint IS s.fingerprint
         AND coalesce((SELECT t.at FROM transitions t
@@ -103,7 +103,8 @@ pub(super) fn part(
 
 /// The known failures of the files that `read` leaves out.
 pub(super) fn unread(tx: &Transaction<'_>, pin: &Pin, read: &Read) -> Result<news::Unread> {
-    let sql = "SELECT count(*),count(DISTINCT c.project||char(0)||c.test_path) FROM known_states s
+    let sql =
+        "SELECT count(*),count(DISTINCT c.project||char(0)||c.test_path) FROM main.known_states s
         INDEXED BY known_states_non_pass JOIN checks c ON c.id=s.check_id
         WHERE s.worktree_id=? AND s.outcome!='pass' AND s.outcome='fail'";
     let wt = &pin.key().identity().worktree_id;
@@ -153,7 +154,8 @@ const FIRST_SQL: &str = "SELECT EXISTS(SELECT 1 FROM state_born b
         WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=b.check_id))";
 
 /// A mark up to `?5` would tell such a one as passed.
-const OTHER_SQL: &str = "SELECT s.check_id FROM known_states s INDEXED BY known_states_non_pass
+const OTHER_SQL: &str =
+    "SELECT s.check_id FROM main.known_states s INDEXED BY known_states_non_pass
     JOIN state_born b ON b.worktree_id=?1 AND b.check_id=s.check_id AND b.id>?4 AND b.id<=?5
     WHERE s.worktree_id=?1 AND s.outcome!='pass' AND NOT EXISTS (SELECT 1 FROM consumer_views v
         WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id)";

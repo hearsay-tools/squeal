@@ -254,7 +254,7 @@ fn states_that_another_version_wrote_do_not_hide_the_stored_result() {
     two.r.run(&["stop"], 0);
     assert!(two.in_b(&["stop"]).status().unwrap().success());
     let db = rusqlite::Connection::open(two.r.root.join(".git/squeal/store.sqlite")).unwrap();
-    let other = "UPDATE known_states SET observed_at=observed_at+1,validity='stale'";
+    let other = "UPDATE main.known_states SET observed_at=observed_at+1,validity='stale'";
     assert!(db.execute(other, []).unwrap() > 0);
     drop(db);
     two.r.run(&["start"], 0);

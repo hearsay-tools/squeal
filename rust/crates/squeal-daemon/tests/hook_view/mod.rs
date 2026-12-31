@@ -152,7 +152,7 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
     assert!(repo.read(|tx| guard.revalidate(tx)));
     write(&repo, |tx, id| {
         tx.execute(
-            "UPDATE test_file_keys SET key=NULL WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=?",
             [id],
         )
     });
@@ -252,7 +252,7 @@ fn changed_sql_outcome_cannot_stand_in_for_the_engine_run_at_the_same_key() {
     assert_eq!(
         write(&repo, |tx, id| {
             tx.execute(
-                "UPDATE known_states SET outcome='pass' WHERE worktree_id=? AND outcome='fail'",
+                "UPDATE main.known_states SET outcome='pass' WHERE worktree_id=? AND outcome='fail'",
                 [id],
             )
         }),

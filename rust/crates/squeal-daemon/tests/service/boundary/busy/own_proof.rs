@@ -10,9 +10,9 @@ mod after_edit;
 const FIXED: &str = "import './lib/dep.mjs';import test from 'node:test';test('works',()=>{});";
 const DEP: &str = "export default 1;";
 /// What the first step of an edit stores beside the rows of the changed files.
-const WITHDRAWN: &str = "UPDATE test_file_keys SET key=NULL;
-    UPDATE known_states SET validity='stale' WHERE validity='current';";
-const OTHER: &str = "UPDATE known_states SET observed_at=observed_at+1
+const WITHDRAWN: &str = "UPDATE main.test_file_keys SET key=NULL;
+    UPDATE main.known_states SET validity='stale' WHERE validity='current';";
+const OTHER: &str = "UPDATE main.known_states SET observed_at=observed_at+1
     WHERE check_id IN (SELECT id FROM checks WHERE test_path='y.test.mjs');";
 
 /// As Vitest does for the snapshot of each test file, and for the files of its
@@ -26,7 +26,7 @@ const LISTS: &str = "UPDATE test_files SET closure_paths=json_insert(closure_pat
 /// A peer at another key listed the files last.
 const PEER: &str = "INSERT INTO worktrees(id,root,common_dir,is_main,registered_at)
         VALUES('peer','/peer','/git',0,1);
-    INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
+    INSERT INTO main.test_file_keys(worktree_id,project,path,key,revision,pending)
         SELECT 'peer',project,path,'~'||key,revision,NULL FROM test_file_keys;
     UPDATE test_files SET updated_by='peer';";
 
@@ -272,13 +272,13 @@ fn a_pass_that_does_not_count_at_the_key_is_withheld() {
     b.store(LISTS);
     for (sql, undo, why) in [
         (
-            "UPDATE test_file_keys SET pending='queued'",
-            "UPDATE test_file_keys SET pending=NULL",
+            "UPDATE main.test_file_keys SET pending='queued'",
+            "UPDATE main.test_file_keys SET pending=NULL",
             "it has no key now",
         ),
         (
-            "UPDATE test_file_keys SET key='~'||key; UPDATE known_states SET validity='stale'",
-            "UPDATE test_file_keys SET key=substr(key,2); UPDATE known_states SET validity='current'",
+            "UPDATE main.test_file_keys SET key='~'||key; UPDATE main.known_states SET validity='stale'",
+            "UPDATE main.test_file_keys SET key=substr(key,2); UPDATE main.known_states SET validity='current'",
             "it has no key now",
         ),
         (
@@ -289,7 +289,7 @@ fn a_pass_that_does_not_count_at_the_key_is_withheld() {
         // A listing leaves such a row where it is (032-1221).
         (
             PEER,
-            "UPDATE test_file_keys SET key=substr(key,2) WHERE worktree_id='peer'",
+            "UPDATE main.test_file_keys SET key=substr(key,2) WHERE worktree_id='peer'",
             UNCOMPARED,
         ),
     ] {

@@ -24,8 +24,8 @@ fn import_groups_preserve_other_keys_and_do_not_restore_a_withdrawn_pass() {
     run(Job::new("w", Priority::Ledger, |tx| {
         tx.execute_batch("
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (1,'test','p','x.js','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','current');
-        INSERT INTO test_file_keys VALUES ('w','p','x.js','A',1,NULL),('peer','p','x.js','B',1,NULL);")
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','current');
+        INSERT INTO main.test_file_keys VALUES ('w','p','x.js','A',1,NULL),('peer','p','x.js','B',1,NULL);")
     }));
     let verified = |id| {
         Request::new(Job::journal(id, Priority::Ledger, |_, yes| {

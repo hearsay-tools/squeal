@@ -1,5 +1,5 @@
 diff --git a/rust/crates/squeal-daemon/src/writer/transaction.rs b/rust/crates/squeal-daemon/src/writer/transaction.rs
-index e42f7d48a3..f6e6de9377 100644
+index 01d5433ac0..b697dd6d5c 100644
 --- a/rust/crates/squeal-daemon/src/writer/transaction.rs
 +++ b/rust/crates/squeal-daemon/src/writer/transaction.rs
 @@ -396,6 +396,10 @@ impl Fence {
