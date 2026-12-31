@@ -897,3 +897,16 @@ its first look. A command that prints stored results asks the daemon first: with
 the mark set (`missed` in the observation) it refreshes and then reads the store
 (`status_wait/look.rs`). pytest and a container cannot keep their walks, so they get such
 results with their next listing, whatever its reason.
+
+## Which Node is here, beside a remote (032-1275)
+
+- `remote/node.rs`. The lanes compare a machine with one shared record,
+  `Remote::machine`, which is also `DaemonOptions::machine`. A lane copies it as
+  it is bound, so whoever changes the record has to start the hosts again.
+- A program that moved is asked before a host starts (`node_is_known`), off the
+  owner's loop. Without that the lane compares first: with planning on the
+  machine no host starts here at all, and a machine on the Node from before
+  would pass for this one.
+- The entry of a version manager is the same program with another Node. Only a
+  host that starts sees it (`Local::open`), and leaves it in `Said`. That host
+  starts no more. A second one before an inventory is an error, for the backoff.

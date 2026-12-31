@@ -182,9 +182,7 @@ impl Config {
             return Ok(host);
         };
         let launch = self.launch(reg);
-        if let Some(remote) =
-            remote.filter(|r| r.handle.is_some() && !r.machine.node_version.is_empty())
-        {
+        if let Some(remote) = remote.filter(|r| r.handle.is_some() && r.identity.is_some()) {
             return host::Routed::start(
                 reg,
                 launch,
