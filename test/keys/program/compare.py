@@ -30,7 +30,7 @@ def planted(side):
     """Two faults written into the store of the Rust program have to be seen."""
     said = []
     row = side.rows('SELECT project, path, closure_paths FROM test_files ORDER BY path LIMIT 1')[0]
-    short = json.dumps(json.loads(row['closure_paths'])[1:]).replace("'", "''")
+    short = json.dumps([p for p in json.loads(row['closure_paths']) if p != row['path']]).replace("'", "''")
     for what, query in [('one input left out of a list',
                          f"UPDATE test_files SET closure_paths='{short}' WHERE path='{row['path']}'"),
                         ('one wrong outcome',

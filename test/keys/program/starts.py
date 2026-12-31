@@ -126,8 +126,9 @@ def steps(side, s, tests, hand):
     side.stop()
 
 
-def verdict(name, answers, table, logs):
-    """The answers of both programs beside the right ones. Red: a wrong one of Rust that is not known, or a known one that is right."""
+def verdict(name, answers, table, logs, proof=None):
+    """The answers of both programs beside the right ones. Red: a wrong one of Rust that is not known, or a known
+    one that is right. `proof`: what the edit does by hand, when that is not the right answer."""
     said, wrong = [], 0
     for (step, stable, truth), (_, rust, again) in zip(answers['stable'], answers['rust'], strict=True):
         right = rust == truth == again
@@ -137,7 +138,7 @@ def verdict(name, answers, table, logs):
         note = '' if right and not known else f'  known, {known}' if not right and known else \
             f'  <- RIGHT now, take it out of KNOWN: {known}' if known else '  <- WRONG'
         said.append('    %-42s right %-6s stable %-6s rust %-6s%s' % (step, *words, note))
-    truths = [t for _, _, t in answers['rust']]
+    truths = proof or [t for _, _, t in answers['rust']]
     if truths[:3] != [0, 1, 0]:
         said.append('  RED: by hand the edit does not fail and pass, so this proves nothing')
     return [f'{"RED" if wrong else "as known"}: {name}', *said, *([f'    | {x}' for x in logs] if wrong else [])]

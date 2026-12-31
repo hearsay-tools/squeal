@@ -62,9 +62,8 @@ jobs:
         run: |
           for v in 29 30; do
             cp -r "test/fixtures/jest/jest-$v" "$RUNNER_TEMP/jest-$v"
-            # Flat, as npm installs it.
-            pnpm --dir "$RUNNER_TEMP/jest-$v" install --frozen-lockfile --ignore-workspace --ignore-scripts \
-              --config.node-linker=hoisted
+            # npm's lockfile inside of node_modules names each package, so a key can hold those of one test file.
+            npm --prefix "$RUNNER_TEMP/jest-$v" install --ignore-scripts --no-audit --no-fund --before=2026-12-01
           done
       - name: Compare
         env:

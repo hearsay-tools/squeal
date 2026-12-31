@@ -6,7 +6,8 @@ tests: the test files asked for. keep: a test file that `bad` must not touch.
 b: a second test file, which the project always has.
 config: more fields of the entry in squeal.config.json, bad_config: those of the edit.
 shell, bad_shell: variables of the session. argv: options of the run by hand.
-ignored: what Git ignores. entries: the whole list of projects."""
+ignored: what Git ignores. entries: the whole list of projects.
+cached: Jest itself keeps its old output here, so its answer with a cache is the right one."""
 import json
 
 ONE, TWO = 'module.exports = 1;\n', 'module.exports = 2;\n'
@@ -97,7 +98,7 @@ CASES = {
         files=check('require("lib")') | {'packages/lib/package.json': '{"name":"lib","main":"v.js"}', 'packages/lib/v.js': ONE},
         links={'node_modules/lib': '../packages/lib'}, bad={'packages/lib/v.js': TWO}, keep=B),
     'an installed package and the lockfile': dict(
-        files=check('require("dep")') | package('dep', '1.0.0', ONE), bad=package('dep', '2.0.0', TWO)),
+        files=check('require("dep")') | package('dep', '1.0.0', ONE), bad=package('dep', '2.0.0', TWO), keep=B),
     'a new file that takes over an import': dict(
         files=REQUIRED | {'src/v.json': '1'}, bad={'src/v.js': TWO}, keep=B),
     'a new file in moduleDirectories': dict(
@@ -117,7 +118,7 @@ CASES = {
         files=raw('globals: JSON.parse(require("fs").readFileSync(__dirname + "/v.json", "utf8"))') | GLOBAL | {'v.json': '{"v":1}'},
         bad={'v.json': '{"v":2}'}),
     'what a local preset imports': dict(
-        files=conf(preset='./preset') | GLOBAL | {'preset/v.js': ONE,
+        files=conf(preset='./preset/jest-preset.js') | GLOBAL | {'preset/v.js': ONE,
                                                   'preset/jest-preset.js': 'module.exports = { globals: { v: require("./v") } };\n'},
         bad={'preset/v.js': TWO}),
     'the version of an installed preset': dict(
@@ -160,21 +161,21 @@ CASES = {
         bad={'transform.js': transform(2)}),
     'a transformer without a cache key': dict(
         files=conf(transform={r'\.js$': '<rootDir>/transform.js'}) | check('VALUE') | {'transform.js': transform(1, key=False)},
-        bad={'transform.js': transform(2, key=False)}),
+        bad={'transform.js': transform(2, key=False)}, cached=True),
     'what the transformer imports': dict(
         files=conf(transform={r'\.js$': '<rootDir>/transform.js'}) | check('VALUE')
         | {'transform.js': transform('require("./lib/v")'), 'lib/v.js': ONE}, bad={'lib/v.js': TWO}),
     'the Babel configuration': dict(
         files=check('VALUE') | {'plugin.js': plugin('options.to'), 'babel.config.js': babel(1)}, bad={'babel.config.js': babel(2)}),
     'the plugin of the Babel configuration': dict(
-        files=check('VALUE') | {'plugin.js': plugin(1), 'babel.config.js': babel(0)}, bad={'plugin.js': plugin(2)}),
+        files=check('VALUE') | {'plugin.js': plugin(1), 'babel.config.js': babel(0)}, bad={'plugin.js': plugin(2)}, cached=True),
     'a .babelrc.json that appears': dict(
         files=check('typeof VALUE === "undefined" ? 1 : VALUE') | {'plugin.js': plugin('options.to')},
         bad={'.babelrc.json': '{"plugins":[["./plugin.js",{"to":2}]]}'}),
     # Resolution and mocks
     'the target of moduleNameMapper': dict(
         files=conf(moduleNameMapper={'^lib$': '<rootDir>/src/v.js'}) | check('require("lib")') | {'src/v.js': ONE},
-        bad={'src/v.js': TWO}, keep=B),
+        bad={'src/v.js': TWO}),  # The configuration names the file, so it is in the key of each test file.
     'a new file for an earlier target of moduleNameMapper': dict(
         files=conf(moduleNameMapper={'^lib/(.*)$': ['<rootDir>/over/$1', '<rootDir>/src/$1']}) | check('require("lib/v")')
         | {'src/v.js': ONE}, bad={'over/v.js': TWO}, keep=B),

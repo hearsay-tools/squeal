@@ -67,6 +67,9 @@ WANTED += [
     ('in one worker of three', r'^answer|"has its hook"', r'^0$|^\["pass"', 'the setup file runs for each test file as in Vitest (032-788)'),
     ('a configuration that sets variables', r'config env$', r'^"', 'the variables of the configuration are in it (032-1096)'),
 ]
+WANTED += [
+    ('^jest', r': environment \w+ config recorder$', r'^"[0-9a-f]{64}"$', 'the recorder is raised in Rust, so no key is the same as in stable'),
+]
 # Cases in which neither program stores a result.
 NO_RESULT = {
     'runs in the test process': 'node --test gives no report for a file with --test-isolation=none; both say so and exit 3',
@@ -81,4 +84,11 @@ NO_RESULT = {
 }
 
 # Jest cases of jest_cases.py whose answer is wrong and known: part of the name, steps, row or reason.
-JEST = []
+SAME = ('the edit', 'edited while stopped')
+JEST = [
+    ('a new file in moduleDirectories', SAME, '032-766: the walk of the imports does not know this setting; stable too'),
+    ('a computed require that is there later', SAME, '032-1075: the name is not known before; stable too'),
+    ('a variable of the shell', SAME, '032-1291: the variable is not in the key; stable too'),
+    ('what the global setup imports', SAME, 'only the file of the global setup is in the key; stable too'),
+    ('a mock of a package that appears', SAME, 'a new file in __mocks__ beside node_modules is not looked for; stable too'),
+]
