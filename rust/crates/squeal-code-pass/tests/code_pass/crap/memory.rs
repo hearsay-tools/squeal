@@ -14,6 +14,8 @@ struct Repo {
     blob: String,
     memory: Memory,
     step: Step<'static>,
+    /// The files whose rows the last judgement read.
+    files: usize,
     _dir: tempfile::TempDir,
 }
 impl Repo {
@@ -34,6 +36,7 @@ impl Repo {
             blob: blob.blob,
             memory: Memory::default(),
             step,
+            files: 0,
             _dir: dir,
         }
     }
@@ -59,7 +62,9 @@ impl Repo {
         batch.apply(&tx).unwrap();
         tx.commit().unwrap();
         let rows = self.db.connection().total_changes() - before;
-        (batch.work(), rows)
+        let work = batch.work();
+        self.files = work.files;
+        (Work { files: 0, ..work }, rows)
     }
     fn outcome(&self) -> Outcome {
         self.db.states("w", "a.ts").unwrap()[2].outcome
@@ -70,6 +75,7 @@ fn work(records: usize, signatures: usize, parts: usize) -> Work {
         records,
         signatures,
         parts,
+        files: 0,
     }
 }
 
@@ -114,6 +120,36 @@ fn a_file_that_still_waits_reads_no_record_unless_it_fails() {
     r.put("k3", 1, 40);
     assert_eq!(r.judge().0, work(1, 2, 4));
     assert_eq!(r.outcome(), Outcome::Pass);
+}
+
+/// 032-1305. While tests run, most files wait at each judgement. One that has
+/// nothing to say yet costs no look at its functions, as in stable.
+#[test]
+fn a_file_that_waits_reads_no_state_unless_it_fails_or_its_tests_changed() {
+    let mut r = Repo::new();
+    r.judge();
+    assert_eq!(r.files, 2, "the first states are made for both");
+    r.put("k1", 1, 10);
+    r.judge();
+    assert_eq!(r.files, 0, "three records are missing");
+    for key in ["k2", "k3", "k4"] {
+        r.put(key, 0, 20);
+    }
+    r.judge();
+    assert_eq!((r.files, r.outcome()), (2, Outcome::Pass));
+    r.judge();
+    assert_eq!(r.files, 0, "nothing moved");
+    r.step.tests[3].condition = Condition::Pending(Pending::Run);
+    r.judge();
+    assert_eq!((r.files, r.outcome()), (0, Outcome::Pass));
+    // Another test loads them, and one cannot be judged: what the others said
+    // is of other tests now.
+    r.step.tests[3].condition = Condition::Unknown(Unknown::NoRecord);
+    r.step.tests[3].test_path = "5.ts";
+    r.judge();
+    assert_eq!((r.files, r.outcome()), (2, Outcome::Unknown));
+    r.judge();
+    assert_eq!(r.files, 0);
 }
 
 /// Stable and this daemon store over a record at a later time, also within a
