@@ -1,11 +1,11 @@
 use super::*;
 use squeal_json::{Value, array, object};
 use squeal_remote::{
-    connect::*, lane::*, remote_key::MachineCore, settings::*, summary::LaneState,
+    connect::*, lane::*, machine_share::*, remote_key::MachineCore, settings::*, summary::LaneState,
 };
 use squeal_wire::Method;
 use squeal_worktree::WorktreeEnv;
-use std::sync::atomic::AtomicI64;
+use std::sync::{OnceLock, Weak, atomic::AtomicI64};
 
 pub struct Here;
 impl Adapter for Here {
@@ -83,6 +83,111 @@ fn tries_for_waits_do_not_move_the_next_one() {
     lane.reach_for_wait();
     assert_eq!(lane.first_connect().retry_at, Some(451_000));
     lane.close().unwrap();
+}
+
+/// 032-1323: "unreachable" is told before the thread of that try has ended. Who asks
+/// then gets a try, and the end of the first one does not pass for that of the second.
+#[test]
+fn an_ask_right_after_a_lost_connect_is_a_try() {
+    let d = tempfile::tempdir().unwrap();
+    let n = Arc::new(AtomicUsize::new(0));
+    let (count, asker) = (n.clone(), Arc::new(OnceLock::<Weak<Lane>>::new()));
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let mut opts = LaneOptions::new(
+        env(d.path()),
+        lane_of(&object! {"target"=>"box"}).unwrap().0,
+        MachineCore::default(),
+        Arc::new(Here),
+        Arc::new(move |_| {
+            if count.fetch_add(1, SeqCst) == 1 {
+                held.lock().unwrap().recv().unwrap();
+            }
+            Err(Error::Other("offline".into()).into())
+        }),
+    );
+    opts.eager = false;
+    let (said, tries) = (asker.clone(), n.clone());
+    opts.log = Arc::new(move |line| {
+        if line.contains("offline") && tries.load(SeqCst) == 1 {
+            let lane = said.get().unwrap().upgrade().unwrap();
+            assert_eq!(lane.report().state, LaneState::Unreachable);
+            lane.reach_for_wait();
+        }
+    });
+    let told = Arc::new(AtomicUsize::new(0));
+    let note = told.clone();
+    opts.note = Arc::new(move |line, _| {
+        note.fetch_add(line.contains("unreachable since").into(), SeqCst);
+    });
+    let lane = Lane::new(opts);
+    asker.set(Arc::downgrade(&lane)).unwrap();
+    let later = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        go.send(())
+    });
+    assert_eq!(lane.first_connect().state, LaneState::Unreachable);
+    assert_eq!(n.load(SeqCst), 2);
+    assert_eq!(told.load(SeqCst), 2, "each try is told");
+    later.join().unwrap().unwrap();
+    lane.close().unwrap();
+}
+
+/// 032-1323: the shared connection is closed before the loss is told. A try that is
+/// made on that news would lose its own connection to it.
+#[test]
+fn a_lost_connect_closes_the_shared_connection_before_it_is_told() {
+    // The name of a socket must be short.
+    let d = tempfile::tempdir_in("/tmp").unwrap();
+    let dir = d.path().canonicalize().unwrap();
+    let vars = [(
+        "PATH".into(),
+        format!("{}:/usr/bin:/bin", dir.display()).into(),
+    )];
+    let env = Arc::new(
+        WorktreeEnv::new(
+            dir.clone(),
+            dir.clone(),
+            dir.clone(),
+            "/usr/bin/git".into(),
+            None,
+            vars.into_iter()
+                .chain([("HOME".into(), dir.clone().into())])
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let closes = r#"cd "$HOME"; : > closing; while [ ! -e go ]; do sleep 0.01; done"#;
+    crate::script(&dir.join("ssh"), closes);
+    let config = lane_of(&object! {"target"=>"box"}).unwrap().0;
+    let share = ShareOptions::new(env.clone(), config.clone(), "repo", "a", "v22");
+    let share = share_machine(share).unwrap();
+    let args = share.reach_machine().unwrap().ssh.args;
+    let socket = args.iter().find_map(|a| a.strip_prefix("ControlPath="));
+    std::fs::write(socket.unwrap(), "").unwrap();
+    let mut opts = LaneOptions::new(
+        env,
+        config,
+        MachineCore::default(),
+        Arc::new(Here),
+        Arc::new(move |_| Err(Error::Other("offline".into()).into())),
+    );
+    opts.eager = false;
+    opts.share = Some(share.clone());
+    let lane = Lane::new(opts);
+    lane.connect_now();
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while !dir.join("closing").exists() {
+        assert!(std::time::Instant::now() < end, "{:?}", lane.report().state);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let meanwhile = lane.report().state;
+    std::fs::write(dir.join("go"), "").unwrap();
+    assert_eq!(lane.first_connect().state, LaneState::Unreachable);
+    std::fs::remove_file(socket.unwrap()).unwrap();
+    lane.close().unwrap();
+    share.release().unwrap();
+    assert_eq!(meanwhile, LaneState::Connecting);
 }
 
 #[test]

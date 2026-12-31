@@ -6,7 +6,7 @@ impl Lane {
             Some(format!("a run is on remote {t}"))
         } else if s.plans > 0 {
             Some(format!("a planning call is on remote {t}"))
-        } else if s.connecting {
+        } else if s.trying > 0 {
             Some(format!("remote {t} is connecting"))
         } else if s.sleeping {
             Some(format!("remote {t} is going to sleep"))
@@ -42,7 +42,7 @@ impl Lane {
         let s = self.state.lock().unwrap();
         drop(
             self.changed
-                .wait_while(s, |s| s.connecting || s.runs + s.plans > 0 || s.sleeping)
+                .wait_while(s, |s| s.trying > 0 || s.runs + s.plans > 0 || s.sleeping)
                 .unwrap(),
         );
         if local {
