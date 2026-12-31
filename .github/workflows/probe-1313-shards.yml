@@ -7,41 +7,8 @@ permissions:
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
-  engine:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix: { part: [files, rest, remote] }
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: 8374c60946a470e4f6290759a52a411aff3e9e45 }
-      - run: rustup toolchain install && rustc --version
-        working-directory: rust
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: probe1313-${{ hashFiles('rust/Cargo.lock') }}
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.19.0", cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: astral-sh/setup-uv@v10.3.0
-        with: { version: "0.12.2" }
-      - run: uv python install 3.10 3.13
-      - run: cargo build --locked -p squeal-cli
-        working-directory: rust
-      - run: node ../scripts/check-rust-shards.mjs engine --run "${{ matrix.part }}"
-        working-directory: rust
   dependents:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -65,6 +32,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version }
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - name: The crates that use the engine
+      - name: squeal update, with the packer
         working-directory: rust
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness -p squeal-daemon -p squeal-cli
+        run: cargo build --locked -p squeal-cli && cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
