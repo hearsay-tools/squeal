@@ -1,7 +1,7 @@
 name: Probe start writes 1261
 on:
   push:
-    branches: ["probe/start-writes-1261-d"]
+    branches: ["probe/1271-packages"]
 permissions:
   contents: read
 env:
@@ -15,7 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: fix2, sha: 68c1146e4bb6dc25547b9162a87dcc68365b2450 }
+          - { name: one, sha: b5f48d912785a818dda727f2b2dd7bba9f6b80b7 }
+          - { name: real, sha: 46954de3e30df9de15e3767d3c7cbf3f9a147404 }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
