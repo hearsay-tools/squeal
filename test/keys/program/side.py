@@ -84,6 +84,8 @@ class Side:
         mode = 'rw' if change else 'ro'
         with contextlib.closing(sqlite3.connect(f'{file.as_uri()}?mode={mode}', uri=True, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='worktree_environment_hashes'").fetchone():
+                return []  # The daemon still makes the store.
             return [dict(row) for row in db.execute(query)]
 
     def facts(self):

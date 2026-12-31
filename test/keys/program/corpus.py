@@ -16,8 +16,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from known import CHOSEN, DRIVEN, INNER, LEFT_OUT, NO_RESULT, WANTED  # noqa: E402
-from side import WAIT, Side, write  # noqa: E402
+from side import ABSENT, WAIT, Side, write  # noqa: E402
 from starts import START_NAMES, start  # noqa: E402
+
 
 def left_out(name, case):
     """Why this case cannot be driven, or None. A field nobody knows ends the run."""
@@ -41,8 +42,12 @@ def differences(name, stable, rust):
         a, b = stable.get(fact), rust.get(fact)
         if a == b:
             continue
+        # A setup file is in the environment, which is in each key of the project.
+        listed = re.fullmatch(r'([\w ]+: )([^:]*):\S+ list has (.*)', fact)
         if a is None and re.search(r' has |: environment ', fact):
             more += 1
+        elif b is None and listed and rust.get('{}environment {} files has {}'.format(*listed.groups())) not in (None, ABSENT):
+            continue
         elif not any(re.search(of, name) and re.search(p, fact) and re.search(there, json.dumps(b)) for of, p, there, _ in WANTED):
             found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
     return found, more
@@ -197,7 +202,7 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
     bad, more = differences(f'{kind}: {name}', found['stable'], found['rust'])
     results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]
     said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results, {more} inputs only in Rust)']
-    said += [f'    {d}' for d in bad[:14]] + ([f'    and {len(bad) - 14} more'] if len(bad) > 14 else [])
+    said += [f'    {d}' for d in bad[:40]] + ([f'    and {len(bad) - 40} more'] if len(bad) > 40 else [])
     said += [f'    | {line}' for line in logs] if bad else []
     if not results and not any(part in name for part in NO_RESULT):
         said.append('  RED: nothing was stored, so nothing was compared')
@@ -211,6 +216,7 @@ def main():
     p.add_argument('--stable', required=True)
     p.add_argument('--pythons')
     p.add_argument('--only', default='')
+    p.add_argument('--python', help='of the cases for each Python, only those with this one')
     p.add_argument('--at-once', type=int, default=5)
     a = p.parse_args()
     sides = {'stable': [f'{a.stable}/bin/squeal'], 'rust': [a.rust]}
@@ -228,7 +234,7 @@ def main():
                 jobs.append((name, partial(start, name, sides, at, f'{a.pythons}/3.13/bin/python', files)))
             continue
         plant = True
-        for c in (c for c in cases if a.only in c['name']):
+        for c in (c for c in cases if a.only in c['name'] and not (a.python and re.search(f'Python (?!{a.python}$)', c['name']))):
             why = left_out(c['name'], c['input'])
             if why:
                 print(f'left out: {c["name"]}: {why}')
@@ -250,7 +256,7 @@ def main():
     with ThreadPoolExecutor(a.at_once) as pool:
         red = sum(pool.map(run, jobs))
     print(f'{len(jobs)} driven, {red} red')
-    sys.exit(1 if red or not jobs else 0)
+    sys.exit(1 if red or not (jobs or a.only) else 0)
 
 
 if __name__ == '__main__':

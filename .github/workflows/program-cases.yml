@@ -24,9 +24,13 @@ env:
 
 jobs:
   cases:
-    name: Cases
+    name: Cases of ${{ matrix.kinds }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        kinds: [vitest, pytest node-test starts]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -54,9 +58,15 @@ jobs:
               --project test/keys/validity/python
           done
       - name: Compare
+        env:
+          KINDS: ${{ matrix.kinds }}
         run: |
+          # The cases written for both Pythons run with one of them a night.
+          pythons=(3.10 3.13)
+          python=${pythons[$(( $(date +%-j) % 2 ))]}
+          read -ra kinds <<< "$KINDS"
           export TMPDIR=$RUNNER_TEMP/p
           mkdir -m 700 "$TMPDIR"
-          python3 test/keys/program/corpus.py node-test pytest vitest starts --only "$ONLY" \
+          python3 test/keys/program/corpus.py "${kinds[@]}" --only "$ONLY" --python "$python" \
             --stable "$RUNNER_TEMP/stable/plugins/claude-code" --rust "$PWD/rust/target/debug/squeal" \
             --pythons "$RUNNER_TEMP/py"
