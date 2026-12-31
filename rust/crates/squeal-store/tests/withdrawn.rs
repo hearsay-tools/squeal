@@ -133,7 +133,12 @@ fn only_these_read_the_rows_as_they_are() {
     );
     // Elsewhere a table can only be named to write it.
     let elsewhere = files.keys().filter(|f| !f.starts_with("squeal-daemon/"));
-    for file in elsewhere.filter(|f| *f != "squeal-store/src/withdrawn.rs") {
+    // The view itself, and a module that is only compiled for tests.
+    let not = [
+        "squeal-store/src/withdrawn.rs",
+        "squeal-status/src/snapshot/queries.rs",
+    ];
+    for file in elsewhere.filter(|f| !not.contains(&f.as_str())) {
         assert_eq!(named(&files[file], false), 0, "{file}");
     }
 }

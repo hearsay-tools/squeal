@@ -139,6 +139,8 @@ pub(super) fn committed(
         meta.retain(|r| r[0] != key);
         meta.push(row.clone());
     }
+    let withdrawn = Sql::Text(format!("{}{ROOT}", squeal_store::withdrawn::KEY));
+    meta.retain(|r| r[0] != withdrawn);
     let listed = Sql::Text(format!("dev.ledger.{ROOT}.listed"));
     meta.retain(|r| r[0] != listed);
     meta.push(vec![listed, Sql::Text(inv.revision.to_string())]);

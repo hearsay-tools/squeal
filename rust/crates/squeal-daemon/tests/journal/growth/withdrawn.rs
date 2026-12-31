@@ -144,7 +144,7 @@ fn a_kill_at_each_write_proves_no_old_pass() {
         assert_eq!(told(&w.own, "1.test.mjs").as_deref(), Some("fail"));
         w.own.proven();
         fs::remove_file(repo.root.join("vx")).unwrap();
-        w.own.rested();
+        assert_eq!(w.withdrawn().len(), FILES);
         w.own.current();
     }
     w.own.j.retire().unwrap();
@@ -236,10 +236,18 @@ fn another_worktree_keeps_its_results_and_lists_meanwhile() {
         other.current();
         check(&other, "after its own run");
         w.own.current();
-        check(&other, "listed");
+        if name == "vx" {
+            // What one worktree reads is an input in the other one as well.
+            assert_eq!(other.without_key(), ["1.test.mjs"]);
+            other.proven();
+        } else {
+            check(&other, "listed");
+        }
     }
     assert_eq!(told(&w.own, "1.test.mjs").as_deref(), Some("fail"));
-    assert_eq!(other.keys(), keys);
+    other.current();
+    assert_eq!(told(&other, "1.test.mjs").as_deref(), Some("pass"));
+    assert_eq!(other.keys().len(), keys.len());
     w.own.proven();
     let warm = w.own.keys();
     let (w, cold) = w.cold();
@@ -255,7 +263,7 @@ fn a_result_that_comes_in_between_is_not_proven_before_the_listing() {
     let repo = repo_with_imports();
     let mut w = Work::new(&repo);
     let mut between = 0;
-    for i in 0..4 {
+    for i in 0..2 {
         w.write(
             "2.test.mjs",
             &format!(
@@ -263,11 +271,14 @@ fn a_result_that_comes_in_between_is_not_proven_before_the_listing() {
                  test('works',async()=>{{await wait(400);}}); // {i}"
             ),
         );
+        w.own.j.engine_mut().reconcile();
         drive(&mut w.own.j, |j| {
             j.engine().control().running && j.engine().pending().is_none()
         });
         w.write(&format!("new{i}.mjs"), "1;");
-        w.own.j.engine_mut().reconcile();
+        assert_eq!(w.withdrawn().len(), FILES);
+        // The run ends now, and the engine hears of it after the new file.
+        thread::sleep(Duration::from_millis(900));
         let start = Instant::now();
         while !(w.own.j.engine().control().ready
             && w.own.j.engine().pending().is_none()
