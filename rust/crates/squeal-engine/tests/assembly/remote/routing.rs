@@ -325,6 +325,8 @@ mod passes;
 mod provisional;
 #[path = "routing/refused.rs"]
 mod refused;
+#[path = "routing/waits.rs"]
+mod waits;
 #[path = "routing/width.rs"]
 mod width;
 

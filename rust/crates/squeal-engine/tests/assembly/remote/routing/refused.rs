@@ -94,7 +94,8 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box"}'; fi"#,
                 self.e.ack(token).unwrap();
                 return false;
             }
-            next > self.now + 5
+            // A run out there says itself when it ends (032-1285).
+            next > self.now + 5 && self.e.active_tier().is_none()
         });
         next
     }
