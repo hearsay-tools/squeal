@@ -192,6 +192,21 @@ pub(super) const DOUBT: [(&[&str], i32); 15] = [
 /// The daemon looks through git, which gives it no answer while `deaf` is there.
 #[test]
 fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
+    deaf(false, false);
+}
+
+/// 032-1267: the second look that fails is stored as the failure of the
+/// runners, and the daemon answers with it. Nobody has looked then either.
+#[test]
+fn a_look_that_failed_twice_is_still_no_look() {
+    deaf(false, true);
+}
+#[test]
+fn a_look_that_failed_twice_is_no_look_beside_a_file_watcher() {
+    deaf(true, true);
+}
+
+fn deaf(watched: bool, stored: bool) {
     let repo = project();
     let (bin, deaf) = (
         repo._temp.path().join("bin"),
@@ -208,7 +223,9 @@ fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
     let mut start = repo.cli();
     start.env("PATH", format!("{}:{path}", bin.display()));
-    refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    if !watched {
+        refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    }
     assert_eq!(say(&mut start, &["start"]).0, Some(0));
     for (body, exit, edit) in [
         (" ", 0, "throw Error('broken')"),
@@ -220,30 +237,52 @@ fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
         assert_eq!(code, Some(exit), "{text}");
         fs::write(&deaf, "").unwrap();
         write(&repo, edit);
+        if stored {
+            let by = Instant::now() + Duration::from_secs(40);
+            while !say(&mut repo.cli(), &["status"])
+                .1
+                .contains("could not list")
+            {
+                assert!(Instant::now() < by, "no status names the failure");
+            }
+            // One by one: many at once put the next look off.
+            for (args, exit) in DOUBT {
+                told(repo.cli(), args, exit);
+            }
+            fs::remove_file(&deaf).unwrap();
+            assert_eq!(say(&mut repo.cli(), &asked).0, Some(1));
+            return;
+        }
         std::thread::scope(|all| {
             for (args, exit) in DOUBT {
-                let mut cmd = repo.cli();
-                all.spawn(move || {
-                    let out = cmd.args(args).output().unwrap();
-                    // Not on stderr: who reads the result reads stdout.
-                    let text = String::from_utf8(out.stdout).unwrap();
-                    assert_eq!(out.status.code(), Some(exit), "{args:?}: {text}");
-                    doubted(args, &text);
-                });
+                let cmd = repo.cli();
+                all.spawn(move || told(cmd, args, exit));
             }
         });
         fs::remove_file(&deaf).unwrap();
     }
 }
 
+fn told(mut cmd: Command, args: &[&str], exit: i32) {
+    let out = cmd.args(args).output().unwrap();
+    // Not on stderr: who reads the result reads stdout.
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(exit), "{args:?}: {text}");
+    doubted(args, &text);
+}
+
 pub(super) fn doubted(args: &[&str], text: &str) {
     for claim in [", current", "file current", "1 unchanged"] {
         assert!(!text.contains(claim), "{args:?}: {text}");
     }
+    // For a named file the stored failure is the closer reason.
+    let named = args.contains(&"a.test.mjs");
     if args.contains(&"--json") {
         let report = squeal_json::parse(text).unwrap();
         let told = |v: &squeal_json::Value| {
-            v["result"].as_str() == Some("none") && v["reason"].as_str() == Some("unsynced")
+            let why = v["reason"].as_str();
+            v["result"].as_str() == Some("none")
+                && (why == Some("unsynced") || named && why == Some("runner-failed"))
         };
         assert!(told(&report) || told(&report["selection"]), "{text}");
         assert!(!text.contains(r#""validity": "current""#), "{text}");
@@ -253,7 +292,8 @@ pub(super) fn doubted(args: &[&str], text: &str) {
         assert!(text.contains("1 unknown"), "{text}");
     } else {
         let why = "the daemon has not stored its pass over the latest edits";
-        assert!(text.contains(why), "{args:?}: {text}");
+        let failed = named && text.contains("could not list");
+        assert!(failed || text.contains(why), "{args:?}: {text}");
     }
 }
 
