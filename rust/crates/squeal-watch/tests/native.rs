@@ -599,3 +599,35 @@ fn what_is_mounted_over_a_watched_folder_is_a_loss() {
         assert_eq!(pass(&mut live), (false, waits), "{change:?}");
     }
 }
+
+/// 032-1312. More exact inputs go to the watch that is there, but not where a
+/// mount hides what it watches.
+#[cfg(target_os = "linux")]
+#[test]
+fn one_more_input_after_a_mount_watches_what_is_there_now() {
+    if !in_own_mounts("one_more_input_after_a_mount_watches_what_is_there_now") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path().canonicalize().unwrap();
+    let (root, other) = (tmp.join("root"), tmp.join("other"));
+    for dir in [&root.join("src"), &root.join("out"), &other] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let mut spec = WatchSpec::default();
+    spec.excluded.insert("out".into());
+    let mut live = Live::start(&root, spec.clone());
+    let bind = ["mount", "--bind", other.to_str().unwrap()];
+    for (change, input) in [(&bind[..], "out/a"), (&["umount", "--lazy"], "out/b")] {
+        mount(change, &root.join("src"));
+        spec.extra_files.insert(input.into());
+        live.watch.update(spec.clone()).unwrap();
+        live.now += 1;
+        let batch = live.watch.drain(live.now).unwrap();
+        assert!(batch.reconcile && batch.lost.is_none() && !live.watch.needs_rearm());
+        for name in ["src/file", input] {
+            fs::write(root.join(name), "").unwrap();
+        }
+        live.until(&["src/file", input]);
+    }
+}
