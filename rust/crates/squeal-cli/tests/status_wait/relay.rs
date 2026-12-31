@@ -61,11 +61,13 @@ pub(super) struct Call {
 impl Call {
     /// Absolute Unix deadline in the request envelope (socket/message.rs).
     fn expired(&self) -> bool {
+        self.rest() == Some(Duration::ZERO)
+    }
+    /// How long the command still waits for the answer.
+    pub fn rest(&self) -> Option<Duration> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-        parse(&self.body).is_ok_and(|v| {
-            v[4].as_i64()
-                .is_some_and(|end| now.as_millis() >= end as u128)
-        })
+        let end = parse(&self.body).ok()?[4].as_i64()?;
+        Some(Duration::from_millis(end as u64).saturating_sub(now))
     }
 
     pub fn success(&self) -> bool {

@@ -270,6 +270,32 @@ fn a_read_that_the_daemon_refuses_to_answer_calls_nothing_current() {
     daemon.wait().unwrap();
 }
 
+/// The daemon closes a question at its limit, a moment before the command gives
+/// it up. That is no sign that the daemon ended.
+#[test]
+fn a_read_whose_question_runs_out_of_time_calls_nothing_current() {
+    let (r, mut daemon) = passed();
+    for args in [READS, READS].concat() {
+        let relay = Relay::replying(&r, |c, _| {
+            if c.tag != STATUS {
+                return None;
+            }
+            let rest = c.rest().unwrap();
+            std::thread::sleep(rest.saturating_sub(Duration::from_millis(2)));
+            Some(Instead::Lose)
+        });
+        let (code, text) = said(&r, &relay.runtime(), &r.root, args);
+        let why = format!("{args:?} {text}\n{}", relay.timeline());
+        assert_eq!(code, Some(0), "{why}");
+        assert!(
+            text.contains(PENDING) && !text.contains(", current"),
+            "{why}"
+        );
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
+
 /// Nor is silence, while somebody listens there.
 #[test]
 fn a_read_beside_a_frozen_daemon_calls_nothing_current() {
