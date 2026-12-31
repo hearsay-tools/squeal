@@ -29,6 +29,7 @@ impl Lane {
             also_here: vec![],
             placed: None,
             connecting: false,
+            trying: 0,
         };
         let lane = Arc::new(Self {
             blobs: Mutex::new(BlobCache::new(o.env.root())),
@@ -96,7 +97,7 @@ impl Lane {
     }
     pub fn first_connect(self: &Arc<Self>) -> LaneReport {
         self.connect_now();
-        self.wait_while(None, |s| s.connecting);
+        self.wait_while(None, |s| s.trying > 0);
         self.report()
     }
     fn may_connect(&self, s: &mut State, force: bool) -> bool {
@@ -168,6 +169,7 @@ impl Lane {
         }
         s.report = LaneReport::new(LaneState::Connecting);
         s.connecting = true;
+        s.trying += 1;
         s.for_wait = for_wait;
         s.pending.clear();
         drop(s);
@@ -176,8 +178,12 @@ impl Lane {
         thread::spawn(move || {
             lane.connect();
             let mut s = lane.state.lock().unwrap();
-            s.comparing = None;
-            s.connecting = false;
+            s.trying -= 1;
+            // Else a later one is under way already, and these are its own.
+            if s.trying == 0 {
+                s.comparing = None;
+                s.connecting = false;
+            }
             lane.changed.notify_all();
         });
     }
@@ -204,7 +210,7 @@ impl Lane {
         }
         self.start(false, false, false);
         if wait {
-            self.wait_while(run, |s| s.connecting);
+            self.wait_while(run, |s| s.trying > 0);
         }
         if self.ending() || run.is_some_and(RunRequest::interrupted) {
             return None;
@@ -307,7 +313,16 @@ impl Lane {
             (self.o.hooks.recovered)()
         }
     }
+    /// Without a session it is the end of a try.
     pub(super) fn down(&self, session: Option<&Arc<Session>>, e: Error, recheck: Option<i64>) {
+        let refused = matches!(e, Error::RemoteRefusal(_));
+        // It failed now, however long the close below takes.
+        let now = (self.o.now)();
+        // Before anybody hears of it: it would close the connection of a try
+        // that is made on this news.
+        if session.is_none() && !refused && !self.ending() {
+            self.close_shared();
+        }
         let mut s = self.state.lock().unwrap();
         if self.ending()
             || session.is_some_and(|h| !s.session.as_ref().is_some_and(|our| Arc::ptr_eq(h, our)))
@@ -316,8 +331,6 @@ impl Lane {
         }
         let old = s.session.take();
         s.sleeping_core = None;
-        let now = (self.o.now)();
-        let refused = matches!(e, Error::RemoteRefusal(_));
         if old.is_some() || s.failures == 0 {
             s.since = now;
         }
@@ -352,39 +365,48 @@ impl Lane {
         if recheck.is_none() && !s.waiting_for_wake && !spent {
             s.report.retry_at = Some(s.retry);
         }
+        s.connecting = false;
+        let line = self.line(&s);
         drop(s);
         if let Some(h) = old {
             let _ = h.close();
         }
-        if !refused
-            && let Some(m) = &self.o.share
+        if session.is_some() && !refused {
+            self.close_shared();
+        }
+        (self.o.log)(&format!("remote {}: {e}", self.target()));
+        self.say(line);
+    }
+    fn close_shared(&self) {
+        if let Some(m) = &self.o.share
             && let Err(err) = m.lost()
         {
             (self.o.log)(&err.to_string());
         }
-        (self.o.log)(&format!("remote {}: {e}", self.target()));
-        self.tell();
     }
     pub(super) fn tell(&self) {
-        let s = self.state.lock().unwrap();
-        let Some(reason) = &s.report.reason else {
-            return;
-        };
+        let line = self.line(&self.state.lock().unwrap());
+        self.say(line);
+    }
+    fn say(&self, line: Option<String>) {
+        if let Some(line) = line {
+            (self.o.note)(&line, "remote-lane");
+        }
+    }
+    /// Why nothing runs there.
+    fn line(&self, s: &State) -> Option<String> {
+        let reason = s.report.reason.as_ref()?;
         let target = self.target();
         let then = if self.when_lost() == WhenLost::Local {
             "running here".into()
         } else {
             format!("{} files not run", s.not_run)
         };
-        let line = if s.report.state == LaneState::Refused {
+        Some(if s.report.state == LaneState::Refused {
             format!("remote {target} refused: {reason}; {then}")
         } else {
-            format!(
-                "remote {target} unreachable since {} ({reason}); {then}",
-                iso_string(s.since as f64).unwrap_or_default()
-            )
-        };
-        drop(s);
-        (self.o.note)(&line, "remote-lane")
+            let since = iso_string(s.since as f64).unwrap_or_default();
+            format!("remote {target} unreachable since {since} ({reason}); {then}")
+        })
     }
 }
