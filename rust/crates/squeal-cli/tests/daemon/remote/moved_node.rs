@@ -152,12 +152,17 @@ fn a_machine_that_keeps_the_node_from_before_is_left_with_its_reason() {
         bed.point(Some(NEXT));
         let (code, text) = bed.named();
         assert_eq!(code, Some(1), "{planning} {mode}: {text}");
-        let (_, text) = bed.run(&["status"]);
+        // The answer can come while the machine is still asked.
         let why = format!("on the remote, {NEXT} here");
-        assert!(
-            text.contains("refused (") && text.contains(&why),
-            "{planning} {mode}: {text}"
-        );
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let (_, text) = bed.run(&["status"]);
+            if text.contains("refused (") && text.contains(&why) {
+                break;
+            }
+            assert!(Instant::now() < end, "{planning} {mode}: {text}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
         bed.point(None);
         let (code, text) = bed.named();
         assert_eq!(code, Some(0), "{planning} {mode}: {text}");
