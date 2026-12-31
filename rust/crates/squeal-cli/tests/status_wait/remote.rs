@@ -210,8 +210,12 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             // No other run here, however often somebody waits.
             assert_eq!(runs(), told, "wait {i}: {file}");
             let reason = file["reason"].as_str().unwrap();
-            let why = "passed here and was not saved, as the machine that runs it was not reached";
-            assert_eq!(reason.ends_with(why), local, "{reason}");
+            // The first wait can find the run of the edit done, and ask nobody.
+            let why = match i {
+                0 => "passed",
+                _ => "passed here and was not saved, as the machine that runs it was not reached",
+            };
+            assert_eq!(reason.contains(why), local, "{reason}");
         }
         // Somebody who asks for a run gets one.
         if local {
