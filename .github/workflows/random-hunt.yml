@@ -1,6 +1,11 @@
 name: Random hunt
-on: workflow_dispatch
-run-name: "1313 independent A"
+on:
+  workflow_dispatch:
+    inputs:
+      timing:
+        type: boolean
+        default: false
+run-name: "1313 independent ${{ inputs.timing && 'timing' || 'B and focused checks' }}"
 permissions: {contents: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
@@ -8,22 +13,83 @@ env:
   H: 534f6a463289d4a42b0b93239f9443e942ef28dd
   B: 27458eab922b317ae2043058fba99a93c1f25770
 jobs:
-  compare:
+  paired:
+    if: ${{ !inputs.timing }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 15}
       - run: |
           mkdir -m700 "$RUNNER_TEMP/r"
           echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          cp bench/independent/B.py "$RUNNER_TEMP/r/"
+          git checkout --detach "$H"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-          key: probe1313-${{ hashFiles('rust/Cargo.lock') }}
-      - run: bash bench/independent/A.sh
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          python3 -m venv "$TMPDIR/venv"
+          "$TMPDIR/venv/bin/pip" install -q pytest==9.2.0
+          "$TMPDIR/venv/bin/python" -m pytest --version
+          node --version
+          pnpm exec vitest --version
+      - name: Pinned dev binaries
+        id: binaries
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for sha in "$B" "$H"; do
+            git checkout --detach "$sha"
+            git rev-parse HEAD
+            cargo build --locked -p squeal-cli
+            side=base; if [ "$sha" = "$H" ]; then side=head; fi
+            mkdir "$TMPDIR/$side"
+            cp target/debug/squeal "$TMPDIR/$side/squeal"
+            sha256sum "$TMPDIR/$side/squeal"
+          done
+          git status --short; test -z "$(git status --porcelain)"
+      - name: Compare live stores
+        run: python3 -u "$TMPDIR/B.py"
+      - name: Focused key tests
+        if: always() && steps.binaries.outcome == 'success'
+        working-directory: rust
+        run: |
+          git rev-parse HEAD
+          cargo test --locked -p squeal-engine --test keying
+          cargo test --locked -p squeal-engine --lib keying::
+          cargo test --locked -p squeal-engine --lib listing::leads
+          cargo test --locked -p squeal-keys
+      - name: Lint, typecheck
+        if: always() && steps.binaries.outcome == 'success'
+        run: |
+          pnpm run lint && pnpm run typecheck
+          cd rust && cargo fmt --check && cargo clippy --locked -p squeal-engine -p squeal-keys --all-targets -- -D warnings
+          git status --short; test -z "$(git status --porcelain)"
+      - if: always()
+        run: python3 -c "import shutil, os; shutil.rmtree(os.environ['TMPDIR'])"
+  timing:
+    if: ${{ inputs.timing }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 15}
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: bash bench/independent/D.sh
       - if: always()
         run: python3 -c "import shutil, os; shutil.rmtree(os.environ['TMPDIR'])"
