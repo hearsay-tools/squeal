@@ -1,0 +1,24 @@
+name: Plain tests of the counts commit
+on:
+  push:
+    branches: ["probe/counts-plain-1271"]
+permissions:
+  contents: read
+jobs:
+  plain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: { run: { working-directory: rust } }
+    env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: cargo test --locked --no-fail-fast -p squeal-code -p squeal-code-pass -p squeal-daemon --features squeal-daemon/dev-harness
