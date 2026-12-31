@@ -22,16 +22,27 @@ fn git_kind(root: &Path) -> Option<bool> {
     meta.ok().map(|m| m.is_dir())
 }
 
+/// Whose settings a key has. The last one of these counts for several keys.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Settings {
+    #[default]
+    None,
+    /// Of a test that a machine runs (`FileKey::there`). Ours never go there, for
+    /// they can hold a password. So none ends its result (032-1263).
+    Machine,
+    Own,
+}
+
 /// What a key has beside `HEAD`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Wants {
-    pub config: bool,
+    pub config: Settings,
     pub commit: bool,
 }
 impl Wants {
     pub fn and(self, other: Self) -> Self {
         Self {
-            config: self.config || other.config,
+            config: self.config.max(other.config),
             commit: self.commit || other.commit,
         }
     }
@@ -39,12 +50,16 @@ impl Wants {
 
 /// The settings of the repository.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Config {
-    /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
-    /// folder. Then it is all that the others say, too.
-    pub here: Option<String>,
-    /// The hash of the text, with that of `config.worktree`, wherever they are.
-    pub hash: String,
+pub(crate) enum Config {
+    /// `Settings::Machine`
+    Machine,
+    Own {
+        /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
+        /// folder. Then it is all that the others say, too.
+        here: Option<String>,
+        /// The hash of the text, with that of `config.worktree`, wherever they are.
+        hash: String,
+    },
 }
 
 /// The commit of the branch in `HEAD`, by its text alone.
@@ -99,7 +114,7 @@ impl Head {
             let (table, linked) = (table.is_ok(), dir != common);
             let folder = git_kind(root) == Some(true);
             let plain = more == NO_HEAD && !table && !linked;
-            Config {
+            Config::Own {
                 hash: format!("{own} {more} {table}"),
                 here: folder.then(|| if plain { own } else { "other".into() }),
             }
@@ -123,7 +138,11 @@ impl Head {
         };
         Self {
             pointer: std::fs::read_to_string(root.join(".git")).unwrap_or_default(),
-            config: (dirs.as_ref().filter(|_| wants.config)).map(config),
+            config: match wants.config {
+                Settings::None => None,
+                Settings::Machine => Some(Config::Machine),
+                Settings::Own => dirs.as_ref().map(config),
+            },
             commit: (dirs.as_ref().filter(|_| wants.commit)).map(commit),
             text: head.into(),
         }
@@ -131,7 +150,11 @@ impl Head {
 
     pub fn wants(&self) -> Wants {
         Wants {
-            config: self.config.is_some(),
+            config: match self.config {
+                None => Settings::None,
+                Some(Config::Machine) => Settings::Machine,
+                Some(Config::Own { .. }) => Settings::Own,
+            },
             commit: self.commit.is_some(),
         }
     }
@@ -139,7 +162,11 @@ impl Head {
     /// Only that much of it.
     pub fn of(&self, wants: Wants) -> Self {
         Self {
-            config: self.config.clone().filter(|_| wants.config),
+            config: match wants.config {
+                Settings::None => None,
+                Settings::Machine => Some(Config::Machine),
+                Settings::Own => self.config.clone(),
+            },
             commit: self.commit.clone().filter(|_| wants.commit),
             ..self.clone()
         }
@@ -252,6 +279,9 @@ impl Index {
             else {
                 return Ok(false);
             };
+            if host.elsewhere != project.elsewhere {
+                return Ok(false);
+            }
             if let Some(hash) = &producer.identity.native_install {
                 if *hash != project.installed {
                     return Ok(false);

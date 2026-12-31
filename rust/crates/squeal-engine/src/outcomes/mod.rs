@@ -12,7 +12,7 @@ pub use setup::Setups;
 pub use state::*;
 
 use crate::{
-    listing::{Launch, Scratch},
+    listing::{Git, Launch, Scratch},
     paths::PathId,
     revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
 };
@@ -245,7 +245,10 @@ impl Outcomes {
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
             selected.unmoved = scratch.unmoved.remove(&selected.file).unwrap_or_default();
-            selected.unmoved.git = launch.as_ref().and_then(|launch| launch.git.clone());
+            selected.unmoved.git = match selected.remote {
+                Some(_) => Some(Git::There),
+                None => launch.as_ref().and_then(|launch| launch.git.clone()),
+            };
         }
         if let Some(launch) = &launch {
             flight.root.clone_from(&launch.root);
@@ -476,7 +479,7 @@ impl Outcomes {
                     out.rest(previous, reason, &self.roots);
                 }
             }
-            if outside && out.decision == Decision::Accepted {
+            if (outside || s.runs_there_only()) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
             files.push(out);

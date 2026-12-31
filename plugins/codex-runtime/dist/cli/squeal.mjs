@@ -56714,9 +56714,9 @@ var require_CachedInputFileSystem = __commonJS({
         const stat11 = this._statBackend.provide;
         this.stat = /** @type {FileSystem["stat"]} */
         stat11;
-        const statSync68 = this._statBackend.provideSync;
+        const statSync69 = this._statBackend.provideSync;
         this.statSync = /** @type {SyncFileSystem["statSync"]} */
-        statSync68;
+        statSync69;
         this._readdirBackend = createBackend(
           duration2,
           this.fileSystem.readdir,
@@ -164063,7 +164063,7 @@ function joinedText(joined3) {
 // src/cli/runner-host.ts
 init_low_priority();
 init_version();
-import { mkdirSync as mkdirSync43, readdirSync as readdirSync60, realpathSync as realpathSync52, statSync as statSync66 } from "node:fs";
+import { mkdirSync as mkdirSync43, readdirSync as readdirSync60, realpathSync as realpathSync52, statSync as statSync67 } from "node:fs";
 import { resolve as resolve70 } from "node:path";
 
 // src/core/runner-host/host.ts
@@ -164077,7 +164077,8 @@ import { createInterface as createInterface2 } from "node:readline";
 init_environment();
 init_protocol();
 init_remote_setup();
-import { readFileSync as readFileSync118 } from "node:fs";
+import { createHash as createHash78 } from "node:crypto";
+import { existsSync as existsSync114, readFileSync as readFileSync118, statSync as statSync66 } from "node:fs";
 import {
   chmod,
   lstat as lstat15,
@@ -164499,6 +164500,18 @@ function treeTakenError(root) {
     `runner host: its tree was handed to another worktree since it attached (owner.json names ${current2 ?? "a hand-over in progress"})`
   );
 }
+function gitSettings(root) {
+  const git3 = join266(root, ".git");
+  if (!statSync66(git3, { throwIfNoEntry: false })?.isDirectory()) return {};
+  const notPlain = ["commondir", "config.worktree", "reftable/tables.list"];
+  if (notPlain.some((name3) => existsSync114(join266(git3, name3)))) return { gitSettings: "other" };
+  try {
+    const text5 = readFileSync118(join266(git3, "config"));
+    return { gitSettings: createHash78("sha1").update(text5).digest("hex") };
+  } catch {
+    return { gitSettings: "none" };
+  }
+}
 function createTreeHost(root, output, env = process.env, tools2) {
   const state = dirname103(root);
   const recordPath = join266(state, "files.json");
@@ -164684,7 +164697,8 @@ function createTreeHost(root, output, env = process.env, tools2) {
         platform: process.platform,
         arch: process.arch,
         installedDependencies: await installedDependenciesFingerprint(root, root),
-        env: env2
+        env: env2,
+        ...gitSettings(root)
       };
     },
     async logs(dir2) {
@@ -165412,7 +165426,7 @@ function lowerOwnThreads(nice) {
 }
 function rootStatOf(root) {
   try {
-    const stat11 = statSync66(root);
+    const stat11 = statSync67(root);
     return { dev: stat11.dev, ino: stat11.ino };
   } catch {
     return void 0;
@@ -166414,7 +166428,7 @@ async function namedSnapshotCommand(paths, how2, io, options) {
 init_git_layout();
 init_call_timing();
 init_paths();
-import { appendFileSync as appendFileSync6, existsSync as existsSync114, mkdirSync as mkdirSync45 } from "node:fs";
+import { appendFileSync as appendFileSync6, existsSync as existsSync115, mkdirSync as mkdirSync45 } from "node:fs";
 import { join as join268 } from "node:path";
 function cliLogFor(commonDir, worktreeId) {
   return join268(storePaths(commonDir).dir, "logs", `cli-${worktreeId}.log`);
@@ -166459,7 +166473,7 @@ function writeRecord2(timing, args2, io, code) {
   try {
     const root = findWorktreeRoot(io.cwd ?? process.cwd());
     const commonDir = root === null ? null : resolveCommonDir(root);
-    if (root === null || commonDir === null || !existsSync114(storePaths(commonDir).dir)) return;
+    if (root === null || commonDir === null || !existsSync115(storePaths(commonDir).dir)) return;
     const log = cliLogFor(commonDir, worktreeIdFor(root));
     mkdirSync45(join268(storePaths(commonDir).dir, "logs"), { recursive: true });
     const line = `${at2} slow status call: ${timing.total} ms (${callTimingText(timing)}), exit ${exit2 ?? "thrown"}: squeal status ${args2.join(" ")}
@@ -166480,7 +166494,7 @@ import { isAbsolute as isAbsolute50 } from "node:path";
 init_open2();
 init_lock();
 init_paths4();
-import { existsSync as existsSync116, statSync as statSync67 } from "node:fs";
+import { existsSync as existsSync117, statSync as statSync68 } from "node:fs";
 import { DatabaseSync as DatabaseSync17 } from "node:sqlite";
 init_test_pause();
 init_version();
@@ -166657,7 +166671,7 @@ var WriteStats = class {
 // src/core/store-process/writer.ts
 init_open2();
 init_idle_checkpoint();
-import { existsSync as existsSync115 } from "node:fs";
+import { existsSync as existsSync116 } from "node:fs";
 import { fileURLToPath as fileURLToPath29 } from "node:url";
 import { Worker as Worker5 } from "node:worker_threads";
 init_connection();
@@ -166726,11 +166740,11 @@ function runJob(writer, job, schema) {
 function writerScript(module2 = new URL(import.meta.url)) {
   for (const name3 of ["./writer-thread.js", "./store-writer.mjs"]) {
     const script2 = fileURLToPath29(new URL(name3, module2));
-    if (existsSync115(script2)) return { script: script2 };
+    if (existsSync116(script2)) return { script: script2 };
   }
   const source2 = fileURLToPath29(new URL("./writer-thread.ts", module2));
   const loader = process.execArgv.some((arg) => arg === "--import" || arg.startsWith("--import="));
-  return loader && existsSync115(source2) ? { script: source2 } : null;
+  return loader && existsSync116(source2) ? { script: source2 } : null;
 }
 function startWriter(commonDir, script2, log) {
   return script2 === null ? inThread2(commonDir, log) : inWorker2(commonDir, script2, log);
@@ -166956,7 +166970,7 @@ async function startStoreProcess(options) {
     if ([...desks.values()].some((desk) => desk.leased) || queue.size > 0) lastClient = now();
     else if (now() - lastClient >= graceMs) void stop2("idle");
     if (fileSchema() > ready2.schema) void stop2("newer-schema");
-    if (!existsSync116(codeStorePath(commonDir))) void stop2("removed");
+    if (!existsSync117(codeStorePath(commonDir))) void stop2("removed");
   };
   const timer = setInterval(check3, Math.min(options.checkMs ?? CHECK_MS2, graceMs));
   const report4 = setInterval(() => {
@@ -167022,7 +167036,7 @@ async function runOne2(writer, item, remove2, { log, now, ended: ended2 }) {
 }
 function statKey2(path) {
   try {
-    const { dev, ino, mtimeMs, size } = statSync67(path);
+    const { dev, ino, mtimeMs, size } = statSync68(path);
     return `${dev}:${ino}:${mtimeMs}:${size}`;
   } catch {
     return null;
@@ -167115,7 +167129,7 @@ import {
   chmodSync as chmodSync7,
   constants as constants19,
   copyFileSync as copyFileSync6,
-  existsSync as existsSync118,
+  existsSync as existsSync119,
   mkdtempSync as mkdtempSync18,
   readdirSync as readdirSync61,
   readFileSync as readFileSync121,
@@ -167125,10 +167139,10 @@ import { tmpdir as tmpdir21 } from "node:os";
 import { delimiter as delimiter13, join as join271 } from "node:path";
 
 // src/cli/antigravity/update.ts
-import { existsSync as existsSync117 } from "node:fs";
+import { existsSync as existsSync118 } from "node:fs";
 function antigravityUpdate(env) {
   const dir2 = antigravityPluginDir(env);
-  if (!existsSync117(dir2)) return { state: "absent" };
+  if (!existsSync118(dir2)) return { state: "absent" };
   const plugin = antigravityPlugin(env);
   if (plugin === null) {
     return {
@@ -167454,17 +167468,17 @@ function pluginDirs(env) {
   for (const { installPath } of claudeInstalls(join271(config, "plugins"), MARKETPLACE_NAME))
     if (installPath !== null) dirs.push(installPath);
   const cache2 = codexCache(env);
-  if (existsSync118(cache2)) {
+  if (existsSync119(cache2)) {
     for (const version2 of readdirSync61(cache2))
       if (!isAdapterRoot(join271(cache2, version2))) dirs.push(join271(cache2, version2));
   }
   const runtime = codexLauncherDir(env);
   if (runtime !== null) dirs.push(runtime);
   for (const packages of [packagesHome("pi", env), packagesHome("opencode", env)]) {
-    if (existsSync118(packages))
+    if (existsSync119(packages))
       for (const version2 of readdirSync61(packages)) dirs.push(join271(packages, version2));
   }
-  if (existsSync118(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
+  if (existsSync119(antigravityPluginDir(env))) dirs.push(antigravityPluginDir(env));
   return dirs;
 }
 function onPath5(name3, env) {

@@ -161,7 +161,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
             observed_loads: false,
             filters_from: None,
             optional_files: vec![],
-            elsewhere: false,
+            elsewhere: None,
             walks: None,
             packages: None,
             imports: None,

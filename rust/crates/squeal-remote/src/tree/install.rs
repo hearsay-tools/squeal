@@ -116,6 +116,7 @@ impl TreeHost {
             arch: host.arch.clone(),
             installed_dependencies: installed_fingerprint(self.root())?.into(),
             env,
+            git_settings: None, // not known: only `tree-host.ts` is on a machine
         })
     }
 }

@@ -95,7 +95,7 @@ impl Tree {
             facts: self.names.each(),
             git: None,
             head: Default::default(),
-            elsewhere: false,
+            sides: None,
             sums: &self.sums,
         };
         (inputs.verify(&source, name), READ.get() - before)

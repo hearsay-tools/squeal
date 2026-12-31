@@ -120,7 +120,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "57291c9a7aa4d1d2e2bb098d513f7822659697c01a7ad646b6ae25be6e238031",
+      "sha256": "dd5c4409e31ab06b0acb8e830844cda084b12ec782f9e924cfddb17ea710db0c",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {

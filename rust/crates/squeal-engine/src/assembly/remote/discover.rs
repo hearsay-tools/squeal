@@ -4,7 +4,7 @@ use host::facts::Routable;
 use squeal_remote::{daemon_lane::Runner, lane::PlanError};
 use squeal_wire::{
     ClientError, Method,
-    runner::{self, Affected, Closure, Environment, Shared},
+    runner::{self, Affected, Closure, Environment, Places, Shared},
 };
 use std::{
     sync::{atomic::AtomicUsize, mpsc},
@@ -95,7 +95,7 @@ pub(in crate::assembly) struct Discovered {
 /// that has it.
 fn js_project(e: &Value, here: &Identity, shared: &Shared) -> io::Result<(Environment, Identity)> {
     let mut env = runner::environment_entry(e, shared).map_err(io::Error::other)?;
-    env.elsewhere = true;
+    env.elsewhere = Some(Places::read(&e["places"]));
     let Some(c) = e.get("core") else {
         return Ok((env, here.clone()));
     };
@@ -514,7 +514,7 @@ mod tests {
                 roots: None,
                 filters_from: None,
                 optional_files: vec![],
-                elsewhere: true,
+                elsewhere: Some(Default::default()),
                 walks: None,
             };
             let (_tx, rx) = mpsc::channel();
