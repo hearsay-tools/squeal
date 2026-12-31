@@ -54,18 +54,12 @@ jobs:
           git -C project fetch -q origin "refs/squeal/$PROJECT"
           git -C project show FETCH_HEAD:squeal-results.json.gz > "$RUNNER_TEMP/r.json.gz"
           python3 bench/probe1313/prep.py "$RUNNER_TEMP/r.json.gz" project "$RUNNER_TEMP/in.json"
-          export K1313_ROOT="$PWD/project" K1313_IN="$RUNNER_TEMP/in.json" K1313_N=8 K1313_EDIT="$EDIT"
+          export K1313_ROOT="$PWD/project" K1313_IN="$RUNNER_TEMP/in.json" K1313_N=8
           mkdir "$RUNNER_TEMP/out"; lscpu | head -20
-          for pair in $PAIRS; do for side in $SIDES; do
-            echo "== pair $pair $side"
-            "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans | tee "$RUNNER_TEMP/out/$pair-$side.txt" | grep -E 'round|keys|RESULT'
-          done; done
-          for side in $SIDES; do
-            K1313_N=14 perf record -q -F 997 -g -o "$RUNNER_TEMP/$side.data" -- "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans > /dev/null || true
-            perf script -i "$RUNNER_TEMP/$side.data" -F comm,ip,sym --no-inline > "$RUNNER_TEMP/$side.script" 2>/dev/null || true
-            python3 bench/probe1313/report.py "$RUNNER_TEMP/$side.script" "$RUNNER_TEMP/out/$side-profile.txt" || true
-          done
-          head -130 "$RUNNER_TEMP"/out/*-profile.txt
+          for edit in $EDITS; do for pair in $PAIRS; do for side in $SIDES; do
+            echo "== $edit pair $pair $side"
+            K1313_EDIT="$edit" "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans | tee "$RUNNER_TEMP/out/$(basename "$edit")-$pair-$side.txt" | grep -E 'round|keys|RESULT'
+          done; done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: out, path: "${{ runner.temp }}/out", retention-days: 7 }

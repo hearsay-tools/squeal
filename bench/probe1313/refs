@@ -1,5 +1,5 @@
 SIDES="base head"
 base=27458eab922b317ae2043058fba99a93c1f25770
-head=343be13e7566fb7c346b99f6221d8344b197f7c7
-export EDIT=test/bench/beta-check-takeover.test.ts
-PAIRS="1"
+head=8374c60946a470e4f6290759a52a411aff3e9e45
+EDITS="test/bench/beta-check-takeover.test.ts src/core/fs/json.ts"
+PAIRS="1 2 3"
