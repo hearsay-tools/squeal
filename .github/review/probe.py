@@ -801,6 +801,7 @@ class Agent:
         return o
     def open(s): s.hook('session-start', 'SessionStart', source='startup'); s.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
     def poke(s): s.hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
+    def poke2(s): return s.hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
     def stop(s): s.hook('stop', 'Stop', stop_hook_active=False)
     def named(s, f): return [(('FAIL' if 'FAIL lint' in x else 'PASS'), (re.findall(r'the bad [^)]*?(\w+\.\d+)', x) or [''])[0]) for _, x in s.told if f in x and ('FAIL lint' in x or 'PASS lint' in x)]
 def chain(variant, cli, kind):
@@ -973,6 +974,51 @@ def both(variant, cli, group):
             say('BOTH', variant, group, i, f'f03 oxlint {"fail" if o3 else "pass"}, f04 eslint {"fail" if e4 else "pass"}, written for {T} s | right', first, '| before Stop or commit', keep, 'not right | then right after', late, wrong()[:4], '| told', [x[-190:] for _, x in a.told], '| transitions', t.query('select c.tool, c.path, t.kind from transitions t join checks c on c.id=t.check_id where t.id>?', last))
     except Exception as e: say('BOTH', variant, group, 'ERROR', repr(e), traceback.format_exc()[-500:])
     finally: t.stop()
+def register(variant, cli, kind):
+    """A session opens at one moment. Is the number of files with findings it is told the real one, and does it hear the rest later? Fresh oxlint is the judge."""
+    how, _, group = kind.partition('+'); more = {**FINE, 'src/f04.js': 'export const a = 4; // BAD f04.0\n', 'src/f01.js': 'export const a = 1; // BAD f01.0\n'}
+    if group: more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'{variant}-r-{kind}', cli, plugin=NEWS, more=more); r = t.root; c = r / 'generated/base.json'; f = r / 'src/f03.js'; halt = threading.Event(); w = None
+    def rows(): x = [v[0] for q in t.states().values() for v in q.values()]; return {k: x.count(k) for k in sorted(set(x))}
+    def meta(): return [(k[5:12], v[:110]) for k, v in t.query("select key, value from meta where key like 'lint-cursor%' or key like 'lint-quiet%' or key like 'lint-failed%'")]
+    def truth(): return sorted(k[4:-3] for k, m in t.fresh(r).items() if m)
+    def words(o): return [x.strip()[:230] for x in o.replace('\\n', '\n').split('\n') if 'lint' in x.lower()]
+    try:
+        own_config(t); t.start(); time.sleep(3)
+        for q in sorted(r.glob('src/**/*.js')): q.write_text(q.read_text().rstrip('\n') + ' // v\n')
+        t.git('add', '-A'); t.git('commit', '-qm', 'all'); say('REG', variant, kind, 'start', t.settle(60), rows(), truth())
+        for i in range(3):
+            time.sleep(1.5); other = json.loads(c.read_bytes()) == json.loads(BASECFG()); b0 = now()
+            for x in ('startedc', 'goc'): (t.hold / x).unlink(missing_ok=True)
+            bad = f'export const a = {i}; // BAD f03.{i}\n' if i % 2 == 0 else f'export const a = {i};\n'
+            if how != 'rest' and how != 'writer': (t.hold / 'armc').write_text('')
+            if how != 'rest': swap(c, OTHERCFG if other else BASECFG())
+            f.write_text(bad)
+            if how == 'rest': t.settle(20)
+            elif how == 'writer':
+                halt.clear()
+                def writer():
+                    while not halt.is_set(): swap(c, c.read_bytes()); halt.wait(.1)
+                w = threading.Thread(target=writer); w.start(); time.sleep(5)
+            else:
+                wait(t.hold / 'startedc', 12); time.sleep(.05)
+                if how in ('refused', 'refused-kill'):
+                    swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); b = now()
+                    while now() - b < .8 and not any('refused' in v for _, v in meta()) and 'unknown' not in rows(): time.sleep(.01)
+                if how.endswith('kill'): killall(t); (t.hold / 'goc').write_text(''); t.start()
+            at = rows(), meta(); a = Agent(t, cli, r, f'44444444-2222-4333-8444-{i:012}')
+            first = words(a.hook('session-start', 'SessionStart', source='startup')); after = rows(); first2 = words(a.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go'))
+            if how == 'held': (t.hold / 'goc').write_text('')
+            if how == 'writer': time.sleep(3); halt.set(); w.join()
+            later = []; b = now()
+            while now() - b < 12: later += [(round(now() - b, 1), x) for x in words(a.poke2())]; time.sleep(.3)
+            o = a.hook('stop', 'Stop', stop_hook_active=False); later += [('stop', x) for x in words(o)]; time.sleep(1); later += [('last', x) for x in words(a.poke2())]; real = truth()
+            told = [int(n) for x in first + first2 for n in re.findall(r'(\d+) files? with findings', x)]; fixed = any('files with findings' in x or 'file with findings' in x for _, x in later); names = sorted({n for _, x in later for n in re.findall(r'(?:FAIL|PASS) lint: src/(\w+)', x)})
+            say('REG', variant, kind, i, 'at the open', at[0], at[1], '| after the hook', after, '| SessionStart', first, '| UserPromptSubmit', first2, '| later', later, '| real', real, '| told number', told, 'real number', len(real), '| a later count', fixed, '| later names', names, '| states now', rows(), '| VERDICT', 'ok' if not told or fixed or not set(real) - set(names) or told[-1] >= len(set(real) - set(names)) else 'LEFT WITH A WRONG NUMBER')
+            t.settle(40)
+    except Exception as e: say('REG', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-500:])
+    finally:
+        halt.set(); (t.hold / 'goc').write_text(''); t.stop(); killall(t)
 deps = work / 'deps'; deps.mkdir(parents=True)
 (deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0', **({'eslint': '10.13.0'} if mode == 'both' else {})})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
@@ -993,6 +1039,7 @@ if mode == 'ordinary': todo = [lambda v=v, c=c, k=k: ordinary(v, c, k) for k in 
 if mode == 'chain': todo = [lambda v=variants[0]: planted(*v, '')] + [lambda v=v, c=c, k=k: chain(v, c, k) for k in os.environ['SEEDS'].split(',') for v, c in variants]
 if mode == 'versions': todo = [lambda k=k: versions(*variants[0], k) for k in ('edit-back', 'edit-stays', 'pause-back', 'commit-back')]
 if mode == 'both': todo = [lambda v=v, c=c, k=k: both(v, c, k) for k in ('edit', 'pause', 'commit', 'stop') for v, c in variants]
+if mode == 'register': todo = [lambda v=v, c=c, k=k: register(v, c, k) for k in os.environ['KINDS'].split(',') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:

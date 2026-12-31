@@ -7,61 +7,7 @@ env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
 jobs:
-  build:
-    name: build ${{ matrix.which }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    strategy:
-      matrix:
-        include:
-          - {which: now, sha: b5f5e222942fb11d2182f62d0f20ca040f6ee02b}
-          - {which: prev, sha: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8}
-    steps:
-      - uses: actions/checkout@v4
-        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
-      - &cargo
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - working-directory: rust
-        run: |
-          git rev-parse HEAD; git status --short
-          find crates -name '*.rs' -exec touch {} +
-          cargo build --locked --release -p squeal-cli
-          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"; sha256sum target/release/squeal
-      - uses: actions/upload-artifact@v4
-        with: {name: 'five-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 3}
-  daemon:
-    name: daemon tests the author did not show
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with: {ref: b5f5e222942fb11d2182f62d0f20ca040f6ee02b, persist-credentials: false}
-      - *cargo
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version: '22.19.0'}
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
-      - run: pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
-      - shell: bash
-        run: |
-          cd rust; git rev-parse HEAD; find crates -name '*.rs' -exec touch {} +
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; bad=0
-          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted --test registration_root_lock --test hook_process --test hook_protocol -- --include-ignored --test-threads=1 || bad=1
-          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test daemon_service --test hooks_and_settlement -- --skip registration --skip lint || bad=1
-          cargo test --locked --no-fail-fast -p squeal-states -p squeal-lint || bad=1
-          exit $bad
   probe:
-    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -70,20 +16,14 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {name: first cases, cmd: cases, v: now prev, kinds: 'touch-ignored-extends,stat-ignored-new,hardlink-config,stat,touch-config', modes: 'back,rename-back'}
-          - {name: own-1, cmd: 'unkeyed left', v: now prev}
-          - {name: own-2, cmd: 'ordinary turn', v: now prev}
-          - {name: chain-1, cmd: chain, v: now prev, seeds: 'edit:1,edit:2,edit:3,pause:4'}
-          - {name: chain-2, cmd: chain, v: now prev, seeds: 'edit:5,edit:6,commit:7,stop:8'}
-          - {name: versions, cmd: versions, v: now prev stable}
-          - {name: both, cmd: both, v: now prev}
-          - {name: late and backlog, cmd: 'three late', v: now prev}
-          - {name: random, cmd: random, v: now prev, seeds: '6,81,82,83'}
+          - {name: register-1, cmd: register, v: now prev stable, kinds: 'refused,rest'}
+          - {name: register-2, cmd: register, v: now prev stable, kinds: 'refused-kill,held-kill'}
+          - {name: register-3, cmd: register, v: now prev stable, kinds: 'writer,held,refused+pause'}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/download-artifact@v4
-        with: {merge-multiple: true, pattern: 'five-*', path: '${{ runner.temp }}/out'}
+        with: {merge-multiple: true, pattern: 'five-*', path: '${{ runner.temp }}/out', run-id: '52868847528', github-token: '${{ github.token }}'}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
