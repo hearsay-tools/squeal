@@ -65,16 +65,17 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             },
             _ => format!("{lead}: {reason}"),
         };
-        if let Some((outcome, at)) = f.seen {
-            let word = if outcome == Outcome::Fail {
+        if let Some(seen) = f.seen {
+            let at = seen.revision;
+            let word = if seen.outcome == Outcome::Fail {
                 "failed"
             } else {
                 "passed"
             };
-            // With a key, only a machine can say what counts (032-1263).
-            let not_saved = match f.row.key {
-                Some(_) => " here and was not saved, as the machine that runs it was not reached",
-                None => ", which is not a saved result",
+            let not_saved = if seen.lost {
+                " here and was not saved, as the machine that runs it was not reached"
+            } else {
+                ", which is not a saved result"
             };
             reason += &format!("; its last run, at revision {at}, {word}{not_saved}");
             insert(

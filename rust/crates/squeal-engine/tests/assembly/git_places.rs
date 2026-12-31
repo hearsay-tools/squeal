@@ -186,6 +186,7 @@ fn a_run_that_a_lost_machine_leaves_to_us_is_told_and_not_saved() {
         spec(&t, "a.test.mjs", &format!("{host_of}//edit\n"));
         e.reconcile();
         let file = result(&mut e, 0).files.remove(0);
+        assert!(file.there_only);
         assert_eq!((file.decision, file.remote), (Decision::Seen, None));
         let fails = file.states.iter().any(|s| s.outcome == Outcome::Fail);
         assert_eq!(fails, ours && !linked);

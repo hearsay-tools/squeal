@@ -181,6 +181,8 @@ pub struct FileOutcome {
     /// Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
+    /// It ran here, and only a run on the machine can give it a result (032-1263).
+    pub there_only: bool,
     pub(crate) cause: Option<squeal_scheduler::RestCause>,
     /// A proved result for a different machine. Never publish it as current.
     pub other: Option<(String, Vec<State>)>,
@@ -210,6 +212,7 @@ impl FileOutcome {
             unmade: vec![],
             key: s.key.clone(),
             decision: Decision::Stale,
+            there_only: false,
             cause: None,
             other: None,
             ignored_computed: false,
