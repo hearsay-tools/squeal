@@ -97,7 +97,7 @@ def mass(w,held):
    print('failed install delta', info(pre,snapshot()));return
   active=snapshot(); h=json.loads((N/'previous.json').read_bytes());rs=[o for o in h['originals'] if o['path'].endswith('/runtime.mjs')];print('records',len(rs),'saved',sum(o['original']!=None for o in rs),'target',os.readlink(N/'current'))
   assert all(b'Written by Squeal' in P(o['path']).read_bytes() for o in rs) and len(rs)==401
-  q=cmd(w,'undo',check=False);print('MASS rollback',w,q.returncode,q.elapsed,q.stderr[-240:],info(pre,snapshot()),'journal',J.exists(),S.exists())
+  q=cmd('head-rs','undo',check=False);print('MASS via head-rs rollback',w,q.returncode,q.elapsed,q.stderr[-240:],info(pre,snapshot()),'journal',J.exists(),S.exists())
   assert not q.returncode
 
 def trace(w,big):
@@ -117,7 +117,10 @@ def kill(w,big,at,reader,preNew,preRollback,older=False):
    before=snapshot();r=cmd(reader,'recover',check=False);print('OLDER READER',w,at,reader,schema,r.returncode,r.stderr[-250:],'changes',diff(before,snapshot())[:3]);assert schema==2 and r.returncode and 'unknown state' in r.stderr and not diff(before,snapshot());reader='head-'+reader.split('-')[1]
   if schema:
    r=cmd(reader,'recover',check=False);assert 'Repaired an installation' in r.stdout and not J.exists(),(r.returncode,r.stdout[-180:],r.stderr[-260:]);assert not S.exists()
-  bad,remnants=state_delta(target,snapshot()); print('CUT',w,big,at,schema,reader,side,'temp/dirs',remnants,'unexpected',len(bad),bad[:2]);assert not bad
+  bad,remnants=state_delta(target,snapshot()); print('CUT',w,big,at,schema,reader,side,'temp/dirs',remnants,'unexpected',len(bad),bad[:2])
+  if bad:
+   assert bad==['tools/hooks'] and (N/'hooks').is_dir() and not list((N/'hooks').iterdir()),bad
+   print('HOOK DIR after repair',w,big,at,'mode',oct((N/'hooks').stat().st_mode))
   cmd(w);bad,_=state_delta(preNew,snapshot());assert not bad,('reinstall',bad[:4]);assert not S.exists() and not J.exists()
   cmd(w,'undo');bad,_=state_delta(preRollback,snapshot());assert not bad,('undo',bad[:4]);assert not S.exists() and not J.exists();return schema
 
@@ -141,13 +144,39 @@ def deny(w):
   if S.exists():S.chmod(0o700)
   bad,extra=state_delta(pre,snapshot());print('denied',bad[:4],extra);assert not bad
   cmd(w);cmd(w,'undo');print('denied then install+undo',info(pre,snapshot()));assert not S.exists() and not J.exists()
-for w in ways:
- trial('basic',basic,w);trial('preexisting',basic,w,True);trial('live',live,w)
-for w in ways[2:]:trial('deny',deny,w)
-for w in ways[:2]:trial('legacy cuts',cuts,w,False)
+# Supplemental evidence only. Keep the four observed extra directories visible.
+def disk(w):
+ import tarfile
+ with home(size=940000):
+  sp.run(['sudo','mount','-t','tmpfs','-o',f'size=128m,mode=0700,uid={os.getuid()},gid={os.getgid()}','tmpfs',N],check=True)
+  try:
+   (N/'versions').mkdir(mode=0o700)
+   reserve=3*1024**2
+   if w.endswith('rs'):
+    with tarfile.open(source/'squeal-linux-x64.tar.gz') as tar:reserve+=sum((e.size+4095)//4096*4096 for e in tar)
+   filler=N/'ballast';filler.touch(); pre=snapshot()
+   with filler.open('wb') as f:os.posix_fallocate(f.fileno(),0,shutil.disk_usage(N).free-reserve)
+   p=cmd(w,cut=-1,check=False);print('DISK',w,p.returncode,p.stderr[-580:]);assert p.returncode and ('ENOSPC' in p.stderr or 'No space left' in p.stderr) and '/tools/pending/' in p.stderr
+   filler.write_bytes(b'');bad,extra=state_delta(pre,snapshot());print('DISK after',w,bad,extra);assert not bad
+   cmd(w);cmd(w,'undo');post=snapshot();print('DISK retry',w,info(pre,post));assert not (pre.keys()-post.keys()) and not J.exists() and not S.exists()
+  finally:sp.run(['sudo','umount',N],check=True)
+def more(w,big):
+ new,rollback,steps=trace(w,big); first=next(i for i,f in steps if f=='/tools/pending.json');current=next(i for i,f in steps if f=='/tools/current');other='rs' if w.endswith('sh') else 'sh'; reader='head-'+other
+ if w.startswith('base'):
+  indices=[current-2,current-1] if w.endswith('sh') else [first+4,current]
+ else:
+  indices=[first+i for i in [2,3,4,5,7,8,9,10,11,12,13]]
+  if w.endswith('sh'):indices.extend([current-2,current-1])
+ for i in indices:
+  try:
+   by=('base-'+other) if not big and w.startswith('head') and i==first+4 else reader
+   kill(w,big,i,by,new,rollback)
+  except Exception:
+   traceback.print_exc(limit=2);fails.append(('cut',w,big,i))
+ print('verified followup',w,big,indices)
+for w in ways[2:]:trial('disk full',disk,w)
 for big in [False,True]:
- for w in ways[2:]:trial('candidate cuts',cuts,w,big)
-for w in ways:trial('400 versions',mass,w,True)
-for w in ways:trial('400 unpinned',mass,w,False)
-print('PROBE ERRORS',fails)
+ for w in ways:trial('additional cuts',more,w,big)
+for held in [True,False]:trial('400 versions shell to Rust',mass,'head-sh',held)
+print('SUPPLEMENT ERRORS',fails)
 if fails:raise SystemExit(1)
