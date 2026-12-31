@@ -112,6 +112,7 @@ impl Worker<'_> {
         let start = Instant::now();
         self.queue.beats().fetch_add(1, Ordering::Relaxed);
         let mut effect = Effect::Unknown;
+        let mut proven = false;
         let version = fence.and_then(|_| data_version(db));
         // A TEMP trigger can expand even a contact-only write. The same
         // schema proof gates both narrow SQL and the successor epoch.
@@ -138,6 +139,7 @@ impl Worker<'_> {
                 let verified = epoch
                     .as_ref()
                     .is_some_and(|prior| prior.verified.contains(&job.root) && version.is_some());
+                proven = verified;
                 #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
                 let inputs = epoch
                     .as_ref()
@@ -201,6 +203,8 @@ impl Worker<'_> {
                         let held = Held {
                             store: self.store.kind,
                             kind: job.kind,
+                            from: job.from,
+                            proven,
                             whole,
                             commit: committed - before_commit,
                             rows,
