@@ -1,0 +1,61 @@
+name: Probe busy tests
+on: { push: { branches: ["probe/tests-1272"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { part: [diag] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 4 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.part != 'vitest'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: end1220-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            end1220-${{ matrix.part }}-
+            end1220-diag-
+            idle1220-diag-
+            end1220-engine-
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: |
+          cd rust && cargo test --locked -p squeal-engine --test assembly -- --include-ignored start_folders:: 2>&1 | tail -30; exit ${PIPESTATUS[0]}
+      - if: "!cancelled()"
+        run: |
+          cd rust && cargo fmt --all --check; cargo clippy --locked -p squeal-engine -p squeal-daemon -p squeal-cli --all-targets --features squeal-daemon/dev-harness -- -D warnings
+      - if: "!cancelled()"
+        run: |
+          set +e
+          for m in old nolook norecord once; do
+            git checkout -q -- rust; python3 startf.py $m; echo "=== $m"
+            (cd rust && cargo test --locked -p squeal-engine --test assembly -- --include-ignored start_folders:: 2>&1 | grep "^test .*\(ok\|FAILED\)$\|^error\|panicked" -A1 || true)
+            (cd rust && cargo test --locked -p squeal-cli --test cli first_look::folders -- --include-ignored 2>&1 | grep "^test .*\(ok\|FAILED\)$\|^error\|panicked" -A1 || true)
+          done
+          git checkout -q -- rust
+      - name: hunt with the three seeds
+        if: "!cancelled()"
+        run: |
+          set +e; cd rust/crates/squeal-daemon
+          run() { env "$@" cargo test --locked --features dev-harness --lib -- hunt::random_steps --exact --ignored --nocapture > $RUNNER_TEMP/log 2>&1; echo "== $* exit $?"; grep -a "HUNT\|ROW\|^error\|results compared" -A3 $RUNNER_TEMP/log | head -40; }
+          run HUNT_SEED=31765 HUNT_STEPS=10 HUNT_ONLY=new-file,new-source,deleted-file,restart,import,edit,folder
+          run HUNT_SEED=413201 HUNT_STEPS=28 HUNT_SHADOW=1
+          run HUNT_SEED=413213 HUNT_STEPS=28 HUNT_SHADOW=1
+      - if: "!cancelled()"
+        run: |
+          cd rust && cargo test --locked -p squeal-cli --test cli first_look:: -- --include-ignored 2>&1 | tail -30; exit ${PIPESTATUS[0]}
