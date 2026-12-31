@@ -27,7 +27,12 @@ impl Plan<'_> {
 pub(crate) fn holds(patches: &[Patch]) -> bool {
     patches.iter().any(|patch| {
         let (_, slot, prior, next) = patch.retained();
-        slot == Slot::Holds && (prior.is_none() || next.is_some())
+        // The marks of runners are no holds (032-1276).
+        let held = |v: Option<&squeal_json::Value>| {
+            let marks = v.and_then(|v| v.as_array()).into_iter().flatten();
+            marks.into_iter().any(|m| !crate::context::of_runner(m))
+        };
+        slot == Slot::Holds && (!held(prior) || held(next))
     })
 }
 

@@ -274,6 +274,9 @@ fn process_snapshot_is_bound_and_command_hold_needs_tell() {
 #[path = "warnings.rs"]
 mod warnings;
 
+#[path = "runners.rs"]
+mod runners;
+
 #[path = "settings.rs"]
 mod settings;
 

@@ -5,6 +5,7 @@
 use super::timing::Measurement;
 use super::*;
 use squeal_presence::DaemonView;
+use squeal_store::failed_runners::{FailedRunner, FailedRunners};
 use states::lanes::LaneReads;
 use std::collections::HashMap;
 
@@ -49,7 +50,13 @@ impl External {
         let told = slot(tx, pin, Slot::Holds)?;
         // Settings that did not load at the last hook too are no news.
         let settings = self.settings_hold().map(|(id, _)| id);
+        let failed = FailedRunners::read(s, id).map_err(store)?.runners;
+        let failed: Vec<_> = failed.iter().map(FailedRunner::json).collect();
+        if runners::Runners::read(&failed.into(), &told).changed {
+            return Ok(Err("a runner that cannot list"));
+        }
         let told = told.as_array().into_iter().flatten();
+        let told = told.filter(|h| !runners::marked(h));
         if !holds.is_empty()
             || !told
                 .map(|h| h["id"].as_js_str())

@@ -1,6 +1,7 @@
 use super::*;
 use crate::consumers::Change;
 use header::{Changes, Display, News};
+use runners::Runners;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -34,6 +35,8 @@ pub struct Delivery {
     pub silent: Vec<Patch>,
     pub notice: Option<J>,
     pub lookup_only: bool,
+    /// It names a runner that cannot list.
+    pub(crate) runner: bool,
     counts: bool,
     slow: bool,
     groups: Vec<J>,
@@ -96,7 +99,20 @@ impl External {
             .transpose()?;
         let h = &status.header;
         let stop = event == Event::Stop;
-        let changes = if event.live() {
+        let peek = event == Event::Peek;
+        let told = if peek {
+            Value::Null
+        } else {
+            slot(tx, pin, Slot::Holds)?
+        };
+        // Settings that do not load have a hold, which names the reason.
+        let failed = if peek || h.settings_held() {
+            &Value::Null
+        } else {
+            &status.raw["failedRunners"]
+        };
+        let runners = Runners::read(failed, &told);
+        let mut changes = if event.live() {
             let live = slot(tx, pin, Slot::Liveness)?;
             let mut raw = status.raw.as_object().ok_or(Error::InvalidQuery)?.clone();
             raw.insert("daemon", self.live.news.to_json());
@@ -118,7 +134,7 @@ impl External {
                     transitions: report.transitions,
                     rest: self.live.rest,
                     prior_live: &live,
-                    prior_holds: &slot(tx, pin, Slot::Holds)?,
+                    prior_holds: &runners.holds,
                     hold_ids: &status.hold_ids,
                     alone: report.alone,
                     queued: phases["queued"].as_i64().unwrap_or_default() as usize,
@@ -129,6 +145,8 @@ impl External {
         } else {
             Changes::default()
         };
+        let runner = runners.untold();
+        let marks = runners.join(&mut changes, display.command);
         let mut held = Vec::new();
         if let Some(v) = &changes.liveness {
             held.push(pin.patch(tx, Change::Liveness(v.clone()))?)
@@ -137,6 +155,9 @@ impl External {
             held.push(pin.patch(tx, Change::Holds(v.as_array().cloned().unwrap_or_default()))?)
         }
         let mut silent = Vec::new();
+        if let Some(marks) = marks {
+            silent.push(pin.patch(tx, Change::Holds(marks))?)
+        }
         let mut commit = false;
         if event.live()
             && !report.alone
@@ -220,6 +241,7 @@ impl External {
             changes,
             speaks,
             contact: event != Event::Idle,
+            runner,
             held,
             silent,
             lookup_only: self.policy.baseline_on_start() == "lookup-only",

@@ -83,6 +83,10 @@ impl<'a> Owner<'a> {
         self.scratch.validate_root(self.env.root())?;
         self.handle.hook_status(end)
     }
+    /// Then no publication covers the files that are kept without a key.
+    pub(crate) fn runner_fails(&self) -> bool {
+        self.handle.last().is_ok_and(|o| o.failed_runners > 0)
+    }
 }
 
 /// The evidence is private: a caller cannot substitute a pending inspection or mutate a key.
