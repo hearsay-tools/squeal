@@ -128,11 +128,12 @@ impl Pool {
     pub(super) fn reach(&self) -> Reach {
         let lanes = self.own_lanes();
         let states: Vec<_> = lanes.iter().map(|l| l.report().state).collect();
-        let lost = |s: &LaneState| matches!(s, LaneState::Unreachable | LaneState::Refused);
         if states.contains(&LaneState::Connecting) {
             Reach::Trying
-        } else if states.iter().any(lost) {
+        } else if states.contains(&LaneState::Unreachable) {
             Reach::Lost
+        } else if states.contains(&LaneState::Refused) {
+            Reach::Refused
         } else {
             Reach::Open
         }

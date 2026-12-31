@@ -221,7 +221,7 @@ impl Store {
             None => records::read(db.connection(), "retries").map_err(|e| db.error(e))?,
         };
         let key = row.key.as_ref();
-        let lost = key.is_some_and(|key| records::lost(&rows, file, key));
+        let lost = key.is_some_and(|key| records::ended(&rows, file, key, "lost"));
         *asked = Some(rows);
         Ok(Some(Seen {
             outcome,

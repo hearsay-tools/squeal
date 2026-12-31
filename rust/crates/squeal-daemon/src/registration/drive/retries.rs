@@ -10,7 +10,8 @@
 //!
 //! A wait's request for a file that only a lost machine can answer asks the
 //! machine and not for another run here. If that fails, the request ends as
-//! `lost`, so the next wait may ask again (032-1278).
+//! `lost`, so the next wait may ask again. A machine that answers and refuses
+//! is not lost: `refused` ends the asking (032-1278).
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
@@ -180,10 +181,12 @@ impl Drain {
                     }
                 }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
-                if e.awaits_machine(&key.0, &key.1)
+                if let Some(at) = awaited(e, &key)
+                    && at != Reach::Open
                     && let Value::Object(o) = &mut end
                 {
-                    o.insert("lost", true);
+                    let refused = at == Reach::Refused;
+                    o.insert(if refused { "refused" } else { "lost" }, true);
                 }
                 if let Some(k) = f.known.filter(|k| {
                     f.current
@@ -238,7 +241,8 @@ impl Drain {
                 waits = true;
             } else if claimed && !gated {
                 let idle = f.phase.is_none_or(|p| p == Phase::Unknown);
-                if idle && indices.iter().all(wait) && e.awaits_machine(&key.0, &key.1) {
+                let away = || awaited(e, &key).is_some_and(|at| at != Reach::Refused);
+                if idle && indices.iter().all(wait) && away() {
                     reach.push((key, run));
                 } else {
                     dispatch.push((key, run));
@@ -285,6 +289,12 @@ impl Drain {
         }
         Ok(())
     }
+}
+
+/// What the machine that has the last word on this file did at the last try.
+fn awaited(e: &WorktreeEngine, (file, key): &(TestFileRef, String)) -> Option<Reach> {
+    let remote = e.remote().filter(|_| e.awaits_machine(file, key))?;
+    Some(remote.reach())
 }
 
 fn active(

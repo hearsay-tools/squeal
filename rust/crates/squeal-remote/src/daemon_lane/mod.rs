@@ -116,8 +116,10 @@ impl DaemonOptions {
 pub enum Reach {
     /// A lane is connecting.
     Trying,
-    /// The last try of a lane failed, and none goes on.
+    /// The last try of a lane did not reach the machine, and none goes on.
     Lost,
+    /// The machine answered the last try, and does not take our work.
+    Refused,
     /// Connected, or asleep and not asked yet.
     Open,
 }
