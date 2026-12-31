@@ -1,56 +1,29 @@
 name: Random hunt
 on: workflow_dispatch
-run-name: "1313 independent C"
+run-name: "1313 independent A"
 permissions: {contents: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
-  HUNT_STEPS: '28'
   H: 534f6a463289d4a42b0b93239f9443e942ef28dd
   B: 27458eab922b317ae2043058fba99a93c1f25770
 jobs:
-  hunt:
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 8}
+        with: {fetch-depth: 15}
       - run: |
-          git checkout --detach "$H"
           mkdir -m700 "$RUNNER_TEMP/r"
           echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version, cache: pnpm}
-      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: pnpm run build && git diff --exit-code && git status --short
-      - name: Build and hunt
-        working-directory: rust
-        run: |
-          rustup toolchain install
-          export SQUEAL_NODE=$(command -v node)
-          result=0
-          for sha in "$H" "$B"; do
-            git checkout --detach "$sha"
-            git rev-parse HEAD
-            cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
-            program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
-            test -x "$program"
-            for seed in {31..38}; do
-              echo "CASE $sha $seed"
-              (cd crates/squeal-daemon && HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture) > "$TMPDIR/said" 2>&1 || result=1
-              cat "$TMPDIR/said"
-              grep -q 'HUNT CLEAN' "$TMPDIR/said" || result=1
-            done
-          done
-          exit "$result"
+          key: probe1313-${{ hashFiles('rust/Cargo.lock') }}
+      - run: bash bench/independent/A.sh
       - if: always()
         run: python3 -c "import shutil, os; shutil.rmtree(os.environ['TMPDIR'])"
