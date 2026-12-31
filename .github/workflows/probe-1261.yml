@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: fix2, sha: 631a851df2af6b72e616895c8115c0ea3f8bfae5 }
+          - { name: fix2, sha: 68c1146e4bb6dc25547b9162a87dcc68365b2450 }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
