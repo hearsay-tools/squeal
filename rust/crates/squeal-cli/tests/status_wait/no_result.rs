@@ -23,3 +23,25 @@ fn a_named_file_says_why_it_has_no_result_also_behind_the_listed_ones() {
         assert!(reason.starts_with(why), "{name}: {reason}");
     }
 }
+
+/// 032-1263: beside a saved pass, the answer was "no result: no reason was kept".
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_stale_file_has_a_saved_result_of_other_inputs() {
+    let r = Repo::new();
+    let config = r#"{"coverage":{"enabled":false},"nodeTest":[{"name":"app","include":["*.node.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","at":"manual"}]}"#;
+    fs::write(
+        r.root.join("m.node.mjs"),
+        "import test from 'node:test';import {x} from './lib.mjs';test('m',()=>{if(x!==1)throw Error('x')});\n",
+    )
+    .unwrap();
+    readers_with(&r, 0, 0, config);
+    r.run(&["status", "--wait=60000", "m.node.mjs"], 0);
+    fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
+    r.run(&["status", "--wait=60000", "lib.test.mjs"], 0);
+    let v = r.status(&["m.node.mjs"], 3);
+    let file = &v["selection"]["testFiles"][0];
+    assert_eq!(file["state"], "stale", "{file}");
+    let why = "its saved result is of other inputs, and what changed since then was not kept";
+    assert_eq!(file["reason"], why, "{file}");
+}
