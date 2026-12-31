@@ -5,6 +5,7 @@
 use super::*;
 use host::{Attempt, Polled, Worker};
 use squeal_remote::{lane::Lane, summary::LaneState};
+use squeal_wire::Method;
 use std::sync::Arc;
 
 const RETRY_MS: u64 = 1_000;
@@ -78,9 +79,17 @@ impl Withheld {
     }
 }
 
-/// One line for a person: no protocol prefix, no stack.
-pub(super) fn reason(error: &str) -> String {
-    let error = error.strip_prefix("runner host: ").unwrap_or(error);
+/// One line for a person: no protocol prefix, no stack. Beside a remote the
+/// call that failed is named too. A live host and the retry in a new one fail
+/// at two calls for one reason (032-1276).
+pub(super) fn reason(mut error: &str) -> String {
+    while let Some(rest) = error.strip_prefix("runner host: ") {
+        let call = rest.split_once(": ");
+        error = match call.filter(|(call, _)| Method::try_from(*call).is_ok()) {
+            Some((_, why)) => why,
+            None => rest,
+        };
+    }
     let line = error.lines().map(str::trim).find(|l| !l.is_empty());
     line.unwrap_or("no reason given")
         .chars()
@@ -556,5 +565,25 @@ impl WorktreeEngine {
             })
             .min()
             .unwrap_or(u64::MAX)
+    }
+}
+
+#[test]
+fn a_reason_names_neither_the_protocol_nor_the_call() {
+    for (error, why) in [
+        ("runner host: BROKEN", "BROKEN"),
+        ("runner host: invalidate: runner host: BROKEN", "BROKEN"),
+        (
+            "runner host: testFiles: runner host: BROKEN\n at x",
+            "BROKEN",
+        ),
+        (
+            "runner host: testFiles: remote box refused: a: b",
+            "remote box refused: a: b",
+        ),
+        ("runner host: Error: no config", "Error: no config"),
+        ("testFiles: of the project", "testFiles: of the project"),
+    ] {
+        assert_eq!(reason(error), why);
     }
 }

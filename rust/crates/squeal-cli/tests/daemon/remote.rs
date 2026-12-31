@@ -9,6 +9,7 @@ use std::{
 };
 
 mod asleep;
+mod broken_config;
 mod moved_node;
 mod status;
 
