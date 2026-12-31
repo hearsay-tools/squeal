@@ -1,0 +1,311 @@
+//! 032-1220: a worktree where nothing happens is looked at less and less often,
+//! and everything that happens there is still seen as soon as before.
+#![cfg(target_os = "linux")]
+use super::linked_folders::{npm, package, write};
+use super::linked_modules::node_test;
+use super::scratch::git;
+use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+const TICK: u64 = 30_000;
+
+struct Idle {
+    t: Scratch,
+    e: WorktreeEngine,
+    now: u64,
+    /// How far the clock of the wall is ahead of the other one.
+    ahead: i64,
+}
+
+impl Idle {
+    /// A commit, and a current result of its only test.
+    fn new(t: Scratch) -> Self {
+        Self::seeded(t, Seed::default())
+    }
+    fn seeded(t: Scratch, seed: Seed) -> Self {
+        commit(&t);
+        // It does what the test wants during the next `git status`, or after it.
+        let (tool, repo) = (t.0.join("git"), t.0.join("repo"));
+        let (tool, repo) = (tool.to_str().unwrap(), repo.to_str().unwrap());
+        let script = format!(
+            "#!/bin/sh\ncase \" $* \" in *' status '*)\n\
+             if [ -e {tool}.fails ]; then /bin/rm {tool}.fails; exit 3; fi\n\
+             if [ -e {tool}.event ]; then /bin/rm {tool}.event\n\
+             /usr/bin/git \"$@\"; code=$?; : > {repo}/came; /bin/rm {repo}/came; exit $code; fi;;\n\
+             esac\nexec /usr/bin/git \"$@\"\n"
+        );
+        fs::write(tool, script).unwrap();
+        fs::set_permissions(tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut e = WorktreeEngine::start(t.reg_with(tool.into()), seed, 0).unwrap();
+        let first = result(&mut e, 0);
+        assert_eq!(first.files[0].decision, Decision::Accepted);
+        let mut idle = Self {
+            t,
+            e,
+            now: 0,
+            ahead: 1_000,
+        };
+        idle.settle();
+        idle
+    }
+    /// All that there is to do at this moment. True: with a look at the tree.
+    #[track_caller]
+    fn settle(&mut self) -> bool {
+        let mut looked = false;
+        until(|| {
+            self.e.step(self.now, self.now as i64 + self.ahead).unwrap();
+            if let Some((token, write)) = self.e.pending() {
+                looked |= matches!(write, Write::Revision(_));
+                self.e.ack(token).unwrap();
+                return false;
+            }
+            let c = self.e.control();
+            c.ready && !c.running
+        });
+        looked
+    }
+    /// The next moment at which the engine asks for itself.
+    #[track_caller]
+    fn tick(&mut self) -> bool {
+        self.now += TICK;
+        self.settle()
+    }
+    /// Until the next look is five minutes away.
+    #[track_caller]
+    fn sleep(&mut self) {
+        let looks = (0..15).filter(|_| self.tick()).count();
+        assert!((3..=4).contains(&looks), "{looks}");
+    }
+    /// As the loop of the daemon does it, until the event is dealt with.
+    #[track_caller]
+    fn told(&mut self) {
+        let from = self.now;
+        until(|| {
+            self.now += 25;
+            assert!(self.now < from + TICK, "seen by its time only");
+            self.settle()
+        });
+    }
+    /// Seen at the next tick, and then nothing waits longer than before.
+    #[track_caller]
+    fn sees(&mut self, what: &str) {
+        assert!(self.tick(), "{what}");
+        assert!(self.tick(), "after {what}");
+        self.sleep();
+    }
+    #[track_caller]
+    fn ends(&mut self, wanted: &Outcome) {
+        let status = self.e.status();
+        let file = &status.files[0];
+        assert!(file.current, "{status:?}");
+        assert_eq!(&file.known.as_ref().unwrap().states[0].outcome, wanted);
+    }
+}
+
+fn commit(t: &Scratch) {
+    git(t, &["add", "."]);
+    let who = ["-c", "user.name=test", "-c", "user.email=test@example.org"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "one"];
+    git(t, &[&who[..], &commit[..]].concat());
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn each_look_that_finds_nothing_doubles_the_pause() {
+    for quiet in [false, true] {
+        let mut idle = Idle::new(Scratch::new("doubles"));
+        if quiet {
+            assert!(idle.e.quiet().unwrap());
+        }
+        let host = idle.e.status().hosts;
+        let looks: Vec<_> = (1..=45).filter(|_| idle.tick()).collect();
+        assert_eq!(looks, [1, 3, 7, 15, 25, 35, 45], "{quiet}");
+        assert_eq!(idle.e.control().quiet, quiet);
+        assert_eq!(idle.e.status().hosts, host);
+        idle.e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_during_a_long_pause_is_seen_at_once() {
+    let mut idle = Idle::new(Scratch::new("edit"));
+    idle.sleep();
+    assert!(!idle.tick());
+    idle.t.write("n.mjs", "export default 2;");
+    idle.told();
+    until(|| {
+        idle.settle();
+        idle.e.status().files[0].current
+    });
+    idle.ends(&Outcome::Fail);
+    assert!(idle.tick());
+    idle.e.shutdown().unwrap();
+}
+
+/// What came and went leaves no trace that a look could find.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_event_during_a_look_that_finds_nothing_ends_the_long_pause() {
+    let mut idle = Idle::new(Scratch::new("during"));
+    idle.sleep();
+    let event = idle.t.0.join("git.event");
+    fs::write(&event, "").unwrap();
+    let waited = (1..).find(|_| idle.tick()).unwrap();
+    assert_eq!(waited, 10);
+    assert!(!event.exists());
+    idle.told();
+    assert!(idle.tick());
+    idle.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_look_that_fails_or_that_somebody_asks_for_ends_the_long_pause() {
+    let mut idle = Idle::new(Scratch::new("asked"));
+    idle.sleep();
+    idle.e.reconcile();
+    assert!(idle.settle());
+    assert!(idle.tick());
+    idle.sleep();
+    let at = idle.now as i64 + idle.ahead;
+    assert!(idle.e.confirm_inputs(at).unwrap());
+    assert!(idle.tick());
+    idle.sleep();
+    let fails = idle.t.0.join("git.fails");
+    fs::write(&fails, "").unwrap();
+    idle.now += 10 * TICK;
+    until(|| {
+        idle.e.step(idle.now, idle.now as i64 + idle.ahead).unwrap();
+        !fails.exists()
+    });
+    assert!(!idle.e.control().ready);
+    idle.now += 1_000;
+    assert!(idle.settle());
+    assert!(idle.tick());
+    idle.e.shutdown().unwrap();
+}
+
+/// None of this brings an event: `.git` is not watched.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_another_git_does_is_seen_at_the_next_tick() {
+    let mut idle = Idle::new(Scratch::new("git-moves"));
+    idle.sleep();
+    commit(&idle.t);
+    idle.sees("a commit");
+    git(&idle.t, &["checkout", "-q", "-b", "other"]);
+    commit(&idle.t);
+    git(&idle.t, &["pack-refs", "--all"]);
+    idle.sees("a commit on another branch");
+    // The same files and the same index.
+    git(&idle.t, &["branch", "older", "HEAD~1"]);
+    git(&idle.t, &["symbolic-ref", "HEAD", "refs/heads/older"]);
+    idle.sees("another HEAD alone");
+    git(&idle.t, &["update-index", "--assume-unchanged", "n.mjs"]);
+    idle.sees("another index");
+    let info = idle.t.0.join("repo/.git/info");
+    fs::create_dir_all(&info).unwrap();
+    fs::write(info.join("exclude"), "nothing\n").unwrap();
+    idle.sees("another list of ignored files");
+    git(&idle.t, &["config", "core.excludesFile", "/none"]);
+    idle.sees("another setting");
+    assert!(!idle.tick());
+    idle.e.shutdown().unwrap();
+}
+
+/// Nothing tells of a list of ignored files that the settings name. Its look
+/// comes with the pause, and it is not the last one for so long.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_look_that_finds_something_ends_the_long_pause() {
+    let t = Scratch::new("finds");
+    let list = t.0.join("ignored");
+    fs::write(&list, "").unwrap();
+    git(&t, &["config", "core.excludesFile", list.to_str().unwrap()]);
+    let mut idle = Idle::new(t);
+    idle.t.write("extra", "");
+    idle.told();
+    assert!(idle.tick());
+    idle.sleep();
+    let revision = idle.e.status().revision;
+    fs::write(&list, "extra\n").unwrap();
+    let waited = (1..).find(|_| idle.tick()).unwrap();
+    assert!((2..=10).contains(&waited), "{waited}");
+    assert!(idle.e.status().revision > revision);
+    assert!(idle.tick());
+    idle.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_library_outside_the_worktree_is_still_seen_within_30_seconds() {
+    let t = node_test("library");
+    package(&t.0.join("dep"), "dep", "export default 1;");
+    npm(&t.0.join("repo"), "dep");
+    let mut idle = Idle::new(t);
+    idle.sleep();
+    for (n, wanted) in [(2, Outcome::Fail), (1, Outcome::Pass)] {
+        let index = idle.t.0.join("dep/index.js");
+        write(&index, &format!("export default {n};"));
+        assert!(idle.tick());
+        until(|| {
+            idle.settle();
+            idle.e.status().files[0].current
+        });
+        idle.ends(&wanted);
+        idle.sleep();
+    }
+    idle.e.shutdown().unwrap();
+}
+
+/// Nothing watches a folder that git ignores.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_name_in_an_ignored_folder_that_a_test_lists_is_seen_at_the_next_tick() {
+    let t = Scratch::new("lists");
+    t.write(".gitignore", "made/\n");
+    let made = t.0.join("repo/made");
+    fs::create_dir_all(made.join("deep")).unwrap();
+    let evidence = object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"app","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>array!["made/deep", "made/later"]}]};
+    let seed = Seed {
+        observed: Some(evidence),
+        ..Seed::default()
+    };
+    let mut idle = Idle::seeded(t, seed);
+    for change in ["file", "folder", "moved", "away"] {
+        // What changed just now has no times to compare.
+        std::thread::sleep(Duration::from_millis(100));
+        idle.sleep();
+        assert!(!idle.tick());
+        let key = idle.e.status().files[0].key.clone();
+        match change {
+            "file" => fs::write(made.join("deep/one"), "").unwrap(),
+            "folder" => fs::create_dir(made.join("later")).unwrap(),
+            "moved" => fs::rename(made.join("later"), made.join("aside")).unwrap(),
+            _ => fs::remove_file(made.join("deep/one")).unwrap(),
+        }
+        assert!(idle.tick(), "{change}");
+        until(|| {
+            idle.settle();
+            idle.e.status().files[0].current
+        });
+        assert_ne!(idle.e.status().files[0].key, key, "{change}");
+    }
+    idle.e.shutdown().unwrap();
+}
+
+/// The clock of the engine stands still while the computer sleeps.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn the_first_tick_after_a_sleep_looks_at_the_tree() {
+    let mut idle = Idle::new(Scratch::new("sleeps"));
+    idle.sleep();
+    idle.ahead += 3_600_000;
+    assert!(idle.tick());
+    // A clock that is set back delays nothing.
+    idle.ahead -= 7_200_000;
+    let waited = (1..).find(|_| idle.tick()).unwrap();
+    assert!(waited <= 10, "{waited}");
+    idle.e.shutdown().unwrap();
+}

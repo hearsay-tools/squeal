@@ -134,7 +134,8 @@ fn two_quiet_passes_then_stopped_ignored_add_reaches_revision_one() -> Result<()
     let expected = load(&db.transaction()?, &id)?.exact.unwrap();
     assert!(expected.names.iter().any(|name| name == LOCK.as_bytes()));
     assert!(e.quiet().unwrap());
-    for now in [30_000, 60_000] {
+    // The second look comes after twice the time.
+    for now in [30_000, 90_000] {
         let epoch = e.ledger().epoch();
         e.step(now, 1_000 + now as i64).unwrap();
         assert!(matches!(e.pending(), Some((_, Write::Revision(_)))));

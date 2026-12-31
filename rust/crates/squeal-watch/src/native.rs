@@ -102,6 +102,14 @@ impl Watch {
         self.limit.is_some() && self.native.is_none()
     }
 
+    /// The last batch came only because it was time, and an event tells of each
+    /// change here. So this full pass may wait (032-1220). It may not without
+    /// a watch, at a limit of the system, after a loss, or on a disk that
+    /// others can write to. What is outside the tree is the caller's to ask.
+    pub fn may_wait(&self) -> bool {
+        self.feed.regular && !self.rearm && self.native.as_ref().is_some_and(Native::tells_all)
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {

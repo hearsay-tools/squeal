@@ -428,6 +428,8 @@ mod root_entries;
 mod root_names;
 #[path = "assembly/scratch.rs"]
 mod scratch;
+#[path = "assembly/seldom.rs"]
+mod seldom;
 #[path = "assembly/start_cut.rs"]
 mod start_cut;
 #[path = "assembly/times.rs"]

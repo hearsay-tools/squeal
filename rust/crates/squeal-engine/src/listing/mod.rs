@@ -1,6 +1,7 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod declared;
 mod git;
+pub(crate) use git::Index as GitIndex;
 mod inspect;
 mod leads;
 mod missing;
@@ -11,6 +12,7 @@ mod still;
 mod subscription;
 mod top;
 mod trees;
+pub(crate) use trees::There;
 mod views;
 pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;

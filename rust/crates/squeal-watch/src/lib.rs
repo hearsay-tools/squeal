@@ -6,7 +6,8 @@ use std::path::{Component, Path, PathBuf};
 
 const MAX_HINTS: usize = 4096;
 const MAX_PATH: usize = 4096;
-const RECONCILE: u64 = 30_000;
+/// Between two regular full passes.
+pub const RECONCILE: u64 = 30_000;
 
 mod came;
 mod rules;
@@ -62,6 +63,10 @@ pub struct Feed {
     quiet: u64,
     limit: u64,
     full: u64,
+    /// Something else than the time wants the next full pass.
+    asked: bool,
+    /// Nothing but the time brought the last batch.
+    regular: bool,
     lost: Option<Loss>,
     // None: re-hinted, awaiting candidate processing. Keep the original deadline
     // through repeated writes and full passes, including while a retry is due.
@@ -78,6 +83,8 @@ impl Feed {
             now,
             spec,
             full: now,
+            asked: true,
+            regular: false,
             quiet: u64::MAX,
             limit: u64::MAX,
             pending: BTreeSet::new(),
@@ -147,6 +154,7 @@ impl Feed {
 
     pub fn request_reconcile(&mut self) {
         self.full = self.now;
+        self.asked = true;
     }
 
     pub fn next_wake(&self) -> u64 {
@@ -183,6 +191,8 @@ impl Feed {
                 *deadline = None;
             }
         }
+        let asked = reconcile && std::mem::take(&mut self.asked);
+        self.regular = reconcile && !asked && paths.is_empty() && self.lost.is_none();
         if reconcile {
             self.full = self.now.saturating_add(RECONCILE);
         }

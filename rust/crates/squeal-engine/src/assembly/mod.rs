@@ -45,6 +45,7 @@ pub(crate) use remote::remote_reason;
 mod saving;
 mod scan;
 mod second;
+mod seldom;
 mod shared_walks;
 pub use second::Asked;
 pub use shared_walks::{WalkPrint, WalkScope, WalkStore};
@@ -343,6 +344,7 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
+    seldom: seldom::Seldom,
     gather: gather::Gather,
     events: u64,
     restart: bool,
@@ -513,6 +515,7 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
+            seldom: Default::default(),
             gather: Default::default(),
             events: 0,
             restart: false,

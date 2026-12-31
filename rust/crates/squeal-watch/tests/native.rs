@@ -389,3 +389,71 @@ fn a_look_at_the_entries_of_the_root_loses_no_event_of_a_busy_folder() {
     }
     live.until(&names.iter().map(String::as_str).collect::<Vec<_>>());
 }
+
+/// 032-1220: the 30 s pass may be left out where an event tells of everything.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_regular_pass_may_wait_where_nothing_goes_unseen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let mut watch = Watch::start(&root, WatchSpec::default(), 0).unwrap();
+    let mut now = 0;
+    let mut pass = |watch: &mut Watch, ms: u64| {
+        now += ms;
+        let batch = watch.drain(now).unwrap();
+        assert!(batch.reconcile, "{batch:?}");
+        watch.may_wait()
+    };
+    assert!(!pass(&mut watch, 0), "the first one");
+    assert!(pass(&mut watch, 30_000));
+    watch.request_reconcile();
+    assert!(!pass(&mut watch, 1), "asked for");
+    fs::write(root.join("file"), "").unwrap();
+    assert!(!pass(&mut watch, 30_000), "with an event");
+    assert!(pass(&mut watch, 30_000));
+
+    // A folder behind a link to packages that is missing, and then there.
+    let outside = tempfile::tempdir().unwrap();
+    fs::create_dir(root.join("node_modules")).unwrap();
+    symlink(outside.path(), root.join("node_modules/dep")).unwrap();
+    let mut spec = WatchSpec::default();
+    spec.extra_files.insert("node_modules/dep/lib/input".into());
+    watch.update(spec).unwrap();
+    assert!(!pass(&mut watch, 1), "other rules");
+    assert!(pass(&mut watch, 30_000));
+    fs::create_dir(outside.path().join("lib")).unwrap();
+    assert!(!pass(&mut watch, 30_000), "a folder without a watch");
+}
+
+/// After a loss the watch can stand on another tree until it is made anew.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_pass_may_wait_after_a_loss() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap().join("root");
+    fs::create_dir(&root).unwrap();
+    let mut watch = Watch::start(&root, WatchSpec::default(), 0).unwrap();
+    watch.drain(0).unwrap();
+    fs::rename(&root, tmp.path().join("aside")).unwrap();
+    fs::create_dir(&root).unwrap();
+    assert!(watch.drain(30_000).unwrap().lost.is_some());
+    assert!(!watch.may_wait());
+    watch.drain(60_000).unwrap();
+    assert!(!watch.may_wait());
+    watch.update(WatchSpec::default()).unwrap();
+    watch.drain(60_001).unwrap();
+    assert!(!watch.may_wait());
+    watch.drain(90_001).unwrap();
+    assert!(watch.may_wait());
+}
+
+/// Others can write there, and no event tells.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_pass_may_wait_on_a_disk_that_is_not_known() {
+    let mut watch = Watch::start(Path::new("/proc/self/fdinfo"), WatchSpec::default(), 0).unwrap();
+    for now in [0, 30_000, 60_000] {
+        assert!(watch.drain(now).unwrap().reconcile);
+        assert!(!watch.may_wait());
+    }
+}
