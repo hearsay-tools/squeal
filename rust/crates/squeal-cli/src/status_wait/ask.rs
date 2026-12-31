@@ -30,6 +30,8 @@ pub(super) struct Wait {
     looked: bool,
     /// At these keys a run goes on or is asked for elsewhere.
     joined: Vec<(TestFileRef, String)>,
+    /// A row moved before the lock, and no run was asked since.
+    moved: bool,
     focused: Vec<TestFileRef>,
     pub committed: Vec<Ask>,
     own: move_up::Own,
@@ -200,11 +202,17 @@ impl Wait {
             .session
             .or_else(|| (io.env)("PI_SESSION_ID"))
             .unwrap_or_default();
-        let one_run::Recorded { asks, raced } =
-            one_run::record(live, store, &free, seen, &session, end)?;
+        let one_run::Recorded {
+            asks,
+            raced,
+            lost,
+            moved,
+        } = one_run::record(live, store, &free, seen, &session, end)?;
         self.settled &= raced.is_empty();
         self.joined.extend(raced);
         let asked = !asks.is_empty();
+        let again = moved && self.moved;
+        self.moved = !asked && (self.moved || moved);
         self.committed.extend(asks);
         if asked && let Err(e) = live.explicit(Explicit::Retries, end) {
             let _ = writeln!(
@@ -212,8 +220,11 @@ impl Wait {
                 "Run asked: stored, but the daemon did not acknowledge the request: {e}"
             );
         }
-        // A request that lost a race: the cut it was made from is old.
-        Ok(asked || !barred)
+        // Another look at once: the cut this was made from is old. But a row
+        // can move at each look, so from the second time on `pace` says when.
+        // A lost race needs no such limit: each one takes a new request or run
+        // of another worktree, and while that goes on the file is `Elsewhere`.
+        Ok(asked || !barred && (lost || !again))
     }
 }
 

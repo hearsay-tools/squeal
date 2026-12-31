@@ -93,6 +93,9 @@ pub(super) struct Recorded {
     /// look: a listing takes its key away for a moment (032-1255). Neither
     /// says anything about a verdict here, so they need another look.
     pub raced: Vec<(TestFileRef, String)>,
+    /// One of them for another wait's request, and one for its row alone.
+    pub lost: bool,
+    pub moved: bool,
 }
 
 /// Stores the requests of the files that still may have one, `seen` at the look.
@@ -135,6 +138,9 @@ pub(super) fn record(
         let since = kept.asked(file, key).is_some_and(|asked| asked >= seen);
         let state = match turn {
             turn if since || matches!(turn, Turn::Moved | Turn::Elsewhere) => {
+                let moved = !since && matches!(turn, Turn::Moved);
+                done.moved |= moved;
+                done.lost |= !moved;
                 done.raced.push((file.clone(), key.clone()));
                 continue;
             }
