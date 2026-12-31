@@ -17,9 +17,12 @@ def quiet(sec=5):
 def step(what, do, done):
     a, at = time.monotonic_ns(), int(time.time() * 1000); do(); ok = done(); quiet(); marks.append((what, a, time.monotonic_ns(), s.runs(at), ok))
 step('start', lambda: (s.start(), s.sq('run', '--all', '--wait', '100000')), lambda: s.until(full, 90))
-for i in range(10): step('edit', lambda: s.put(f'src/m{i:02}.mjs', f'export const v=1; // {i}\n'), lambda: (time.sleep(1), s.until(full, 60))[1])
+for i in range(3 if len(sys.argv) > 2 else 10): step('edit', lambda: s.put(f'src/m{i:02}.mjs', f'export const v=1; // {i}\n'), lambda: (time.sleep(1), s.until(full, 60))[1])
 for i in range(3):
     full[f'test/n{i}.test.mjs'] = 'pass'; step('new', lambda: s.put(f'test/n{i}.test.mjs', T + "it('n',()=>{});\n"), lambda: s.until(full, 60))
+if len(sys.argv) > 2:
+    for i in range(3): step('new-plain', lambda: s.put(f'src/plain{i}.mjs', 'export {};\n'), lambda: (time.sleep(2), s.until(full, 60))[1])
+    for i in range(2): step('new-test-again', lambda: (full.update({f'test/o{i}.test.mjs': 'pass'}), s.put(f'test/o{i}.test.mjs', T + "it('n',()=>{});\n")), lambda: s.until(full, 60))
 (out / 'stop').touch(); f.wait(30); s.sq('stop')
 w = list(rows.changes(out, s.state)); tot = collections.defaultdict(list); tab = collections.defaultdict(collections.Counter)
 for what, a, b, r, ok in marks:
