@@ -1,0 +1,31 @@
+name: Review1255Cases
+on:
+  push:
+    branches: [probe/review-1255-cases]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  cases:
+    strategy:
+      fail-fast: false
+      matrix: {kind: [edit, clock, three]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52874903955
+          path: ${{ runner.temp }}
+      - name: Compare
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/base/squeal" "$TMPDIR/head/squeal"
+          sha256sum "$TMPDIR/base/squeal" "$TMPDIR/head/squeal"
+          node -v
+          python3 -u review1255.py ${{ matrix.kind }}
