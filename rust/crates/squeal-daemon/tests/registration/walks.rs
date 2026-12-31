@@ -82,8 +82,15 @@ fn an_inventory_shares_its_lists_and_names_only_what_is_new() {
         panic!("a listing")
     };
     let reads = |walks: &Walks| {
-        let mut paths = walks.paths(&file, &key).unwrap();
-        paths.any(|p| p == "none/file.mjs")
+        let mut compared = 0;
+        let entries = walks.entries(|name| {
+            compared += 1;
+            name == "none/file.mjs"
+        });
+        // Each name once, however many lists have it (032-1264).
+        assert_eq!(compared, walks.named);
+        assert_eq!(walks.reads(&file, "another key", &entries), None);
+        walks.reads(&file, &key, &entries).unwrap()
     };
     let named = walks.named;
     walks.grow(e.ledger(), files).unwrap();

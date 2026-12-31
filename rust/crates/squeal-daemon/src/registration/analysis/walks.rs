@@ -37,6 +37,8 @@ impl Walk for List {
     }
 }
 type Lists = HashMap<TestFileRef, (String, Arc<List>)>;
+/// By slot of `Names`.
+pub(super) struct Entries(Vec<bool>);
 /// Longer lists of keys that stand.
 type Grown = Vec<(TestFileRef, Arc<List>)>;
 
@@ -124,6 +126,18 @@ impl Walks {
     pub fn of(&self, file: &TestFileRef, key: &str) -> Option<Arc<List>> {
         let (made, list) = self.lists.get(file)?;
         (made == key).then(|| list.clone())
+    }
+    /// The entries whose names `wanted` takes, for `reads`. A question about one
+    /// source compares each name once, not once for each test that loads it:
+    /// 2,000 tests with 1,300 imports each were 2.6 million texts (032-1264).
+    pub fn entries(&self, wanted: impl FnMut(&str) -> bool) -> Entries {
+        Entries(self.names.having(wanted))
+    }
+    /// Whether the list that made this key has one of them. `None`: no such list.
+    pub fn reads(&self, file: &TestFileRef, key: &str, entries: &Entries) -> Option<bool> {
+        let (made, list) = self.lists.get(file)?;
+        let has = |slot: usize| entries.0.get(slot) == Some(&true);
+        (made == key).then(|| list.own.slots().any(has))
     }
     pub fn paths(&self, file: &TestFileRef, key: &str) -> Option<impl Iterator<Item = &str>> {
         let (made, list) = self.lists.get(file)?;

@@ -561,7 +561,7 @@ impl Driver {
                 self.kept.keep(e, request).map(Response::Checkpoint)
             }
             Command::Explicit(Explicit::Page { revision, offset }) => {
-                let view = e.status_view();
+                let view = e.standing_view();
                 let c = view.control();
                 if c.revision != *revision || *offset as usize > c.files {
                     Err(io::ErrorKind::InvalidInput.into())
@@ -665,10 +665,11 @@ impl Driver {
         if let Command::Named(files) = &call.command {
             return Response::Evidence(evidence::capture_named(&e.named_view(), files));
         }
-        let view = if call.command.hook() {
-            e.hook_view()
-        } else {
-            e.status_view()
+        let view = match &call.command {
+            command if command.hook() => e.hook_view(),
+            // Compared before this answer (`finish_refresh`).
+            Command::Refresh(false) => e.standing_view(),
+            _ => e.status_view(),
         };
         if matches!(
             call.command,
