@@ -46,7 +46,26 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
       - run: pnpm install --frozen-lockfile && pnpm run build
-      - working-directory: rust
+      - if: matrix.job.module
+        run: uv --version || pipx install uv==0.12.2; uv python install 3.10 3.13
+      - if: matrix.job.module
+        working-directory: rust
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install && cargo fmt --check
+          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+          NEW=$(command -v node); OLD=$SQUEAL_PEER_NODE
+          if [ '${{ matrix.job.node }}' = floor ]; then export SQUEAL_NODE=$OLD SQUEAL_PEER_NODE=$NEW PATH="$(dirname "$OLD"):$PATH"; else export SQUEAL_NODE=$NEW; fi
+          node --version; "$SQUEAL_NODE" --version
+          export SQUEAL_BIN=$PWD/target/debug/squeal; mkdir -p target/tmp
+          cargo build --locked -p squeal-cli
+          set +e
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --lib --bins -- status_wait; a=$?
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait:: --include-ignored; b=$?
+          echo "MODULE unit=$a cli=$b"; [ $a = 0 ] && [ $b = 0 ]
+      - if: ${{ !matrix.job.module }}
+        working-directory: rust
         shell: bash
         run: |
           git rev-parse HEAD
