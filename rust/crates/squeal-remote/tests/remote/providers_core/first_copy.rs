@@ -23,12 +23,14 @@ impl Repo {
             r#"echo "$*" >> "$HOME/git.log"
 exec /usr/bin/git "$@""#,
         );
-        // With a file "cut", the connection is lost at the second bundle.
+        // With a file "cut", the connection is lost at the second bundle, with
+        // a file "half" in the middle of one.
         script(
             ssh.ssh.as_ref().unwrap(),
             r#"cd "$HOME" || exit 1
 for last do :; done
 case "$last" in *"git bundle"*)
+  if [ -f half ]; then head -c 1000000 > half; exit 255; fi
   if [ -f cut ]; then echo x >> cut; [ $(wc -l < cut) -lt 2 ] || exit 255; fi ;;
 esac
 exec /bin/sh -c "$last""#,
@@ -311,6 +313,23 @@ fn a_copy_cut_after_the_first_step_leaves_no_commit_and_starts_again() {
 }
 
 #[test]
+fn a_copy_lost_in_the_middle_of_the_history_is_sent_again_from_its_start() {
+    let r = Repo::new();
+    r.commit_noise("main", "large", 4 << 20);
+    r.copied("main", "m0");
+    r.worktree("a");
+    // The history of its own commit, then one that serves as a base.
+    for (tree, machine) in [("main", "m1"), ("a", "m2")] {
+        fs::write(r.path("half"), "").unwrap();
+        assert!(r.try_copy(tree, machine).is_err());
+        assert_eq!(fs::metadata(r.path("half")).unwrap().len(), 1_000_000);
+        fs::remove_file(r.path("half")).unwrap();
+        r.copied(tree, machine);
+    }
+    assert_eq!(r.full_packs(), 1);
+}
+
+#[test]
 fn a_cut_first_step_changes_nothing_of_a_repository_that_was_there() {
     let r = Repo::new();
     r.copied("main", "m0");
@@ -359,6 +378,8 @@ fn a_base_of_a_history_that_is_gone_here_is_not_sent() {
 #[test]
 fn a_damaged_base_falls_back_to_the_whole_history() {
     let r = Repo::new();
+    // More than a pipe holds: the machine has read far into the base.
+    r.commit_noise("main", "large", 1 << 20);
     r.copied("main", "m0");
     let [base] = &r.bundles()[..] else {
         panic!("one bundle")

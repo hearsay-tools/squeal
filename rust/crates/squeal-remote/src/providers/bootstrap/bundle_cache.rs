@@ -1,12 +1,13 @@
 //! One full history per repository, whose worktrees add what came after it.
-//! Validate the advertised refs before publication. A caller's hard link
-//! outlives cache pruning.
+//! Validate the advertised refs before publication. A caller holds its bundle
+//! open: that outlives cache pruning, and no copy goes to the temporary folder,
+//! which is often in memory (032-1295).
 use super::{GitState, check, git, git_state_of, pause};
 use crate::provider::MachineResult;
 use rusqlite::{Connection, ErrorCode};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    fs,
+    fs::{self, File},
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
     time::{Duration, Instant, SystemTime},
@@ -159,14 +160,13 @@ impl<'a> Cache<'a> {
         self.dir
             .join(format!("{}.{end}", full_bundle_key(self.local)))
     }
-    fn exact(&self, target: &Path) -> Option<GitState> {
+    fn exact(&self) -> Option<(GitState, File)> {
         let path = self.path();
         (path.is_file() && matches(self.env, &path, self.local, self.cancel)).then_some(())?;
-        pin(&path, target).ok()?;
-        Some(self.local.clone())
+        Some((self.local.clone(), File::open(path).ok()?))
     }
     /// The newest whole history whose HEAD this repository still has.
-    fn base(&self, target: &Path, refused: &[String]) -> Option<GitState> {
+    fn base(&self, refused: &[String]) -> Option<(GitState, File)> {
         if !self.whole {
             return None;
         }
@@ -178,19 +178,15 @@ impl<'a> Cache<'a> {
             (path.file_name()?.to_str()? == named && !refused.contains(&held.refs)).then_some(())?;
             let commit = format!("{}^{{commit}}", held.head);
             git::text(self.env, &["cat-file", "-e", &commit], self.cancel).ok()?;
-            pin(path, target).ok()?;
-            Some(held)
+            Some((held, File::open(path).ok()?))
         })
     }
-    /// What `target` holds afterwards: the local HEAD and tags or, unless
-    /// `refused` is None, a base that is not in it. Only packing takes the lock:
-    /// a copy that waited for another one's looks again before it packs its own.
-    pub(super) fn fill(
-        &self,
-        target: &Path,
-        refused: Option<&[String]>,
-    ) -> MachineResult<GitState> {
-        let find = || self.exact(target).or_else(|| self.base(target, refused?));
+    /// A bundle, open at its start, and what it holds: the local HEAD and tags
+    /// or, unless `refused` is None, a base that is not in it. Only packing takes
+    /// the lock: a copy that waited for another one's looks again before it packs
+    /// its own.
+    pub(super) fn fill(&self, refused: Option<&[String]>) -> MachineResult<(GitState, File)> {
+        let find = || self.exact().or_else(|| self.base(refused?));
         if let Some(held) = find() {
             return Ok(held);
         }
@@ -201,9 +197,9 @@ impl<'a> Cache<'a> {
         check(self.cancel)?;
         let path = self.path();
         self.pack(&path)?;
+        let file = File::open(&path)?;
         prune(&self.dir, &path);
-        pin(&path, target)?;
-        Ok(self.local.clone())
+        Ok((self.local.clone(), file))
     }
     fn pack(&self, path: &Path) -> MachineResult<()> {
         let (env, local, cancel) = (self.env, self.local, self.cancel);
@@ -223,34 +219,32 @@ impl<'a> Cache<'a> {
         Ok(())
     }
 }
-fn pin(cached: &Path, target: &Path) -> MachineResult<()> {
-    if fs::hard_link(cached, target).is_err() {
-        // Copy to a private name, never truncate a previous hard link.
-        let tmp = tempfile::NamedTempFile::new_in(target.parent().unwrap())?;
-        fs::copy(cached, tmp.path())?;
-        tmp.persist(target)?;
-    }
-    Ok(())
+/// Without the cache, which is optional: the repository can be read-only and
+/// the lock busy.
+pub(super) fn private_bundle(
+    env: &WorktreeEnv,
+    dir: &Path,
+    ms: u64,
+    cancel: Option<&AtomicBool>,
+) -> MachineResult<File> {
+    check(cancel)?;
+    let path = dir.join("full.bundle");
+    create_git_bundle(env, &path, &["HEAD", "--tags"], ms, cancel)?;
+    Ok(File::open(path)?)
 }
+/// The local HEAD and tags with their history, open at the start. `dir` is used
+/// only without the cache.
 pub fn shared_full_bundle(
     env: &WorktreeEnv,
     local: &GitState,
     dir: &Path,
     ms: u64,
     cancel: Option<&AtomicBool>,
-) -> MachineResult<PathBuf> {
+) -> MachineResult<File> {
     check(cancel)?;
-    let path = dir.join("full.bundle");
-    // A base that did not serve can be there.
-    let _ = fs::remove_file(&path);
-    // The cache is optional, including on read-only repositories and when busy.
-    if Cache::open(env, local, ms, cancel)
-        .and_then(|cache| cache.fill(&path, None))
-        .is_err()
-    {
-        check(cancel)?;
-        create_git_bundle(env, &path, &["HEAD", "--tags"], ms, cancel)?;
-    }
+    let file = Cache::open(env, local, ms, cancel)
+        .and_then(|cache| Ok(cache.fill(None)?.1))
+        .or_else(|_| private_bundle(env, dir, ms, cancel))?;
     check(cancel)?;
-    Ok(path)
+    Ok(file)
 }

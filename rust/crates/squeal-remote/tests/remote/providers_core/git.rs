@@ -128,8 +128,8 @@ exec /usr/bin/git "$@""#
     assert!(late.contains("did not finish within 300 ms"), "{late}");
 }
 #[test]
-fn cache_shares_only_the_head_and_tag_set_and_pins_across_pruning() {
-    use std::os::unix::fs::MetadataExt;
+fn cache_shares_only_the_head_and_tag_set_and_a_reader_outlives_pruning() {
+    use std::{io::Read, os::unix::fs::MetadataExt};
     let tmp = tempfile::tempdir().unwrap();
     let env = repo(tmp.path());
     let state = || local_git_state(&env, None).unwrap().unwrap();
@@ -142,15 +142,16 @@ fn cache_shares_only_the_head_and_tag_set_and_pins_across_pruning() {
     let b = tempfile::tempdir_in(tmp.path()).unwrap();
     let bundle =
         |dir: &Path, state: &GitState| shared_full_bundle(&env, state, dir, 5000, None).unwrap();
-    let (a_path, b_path) = std::thread::scope(|s| {
+    let (mut held, other) = std::thread::scope(|s| {
         let a = s.spawn(|| bundle(a.path(), &first));
         let b = s.spawn(|| bundle(b.path(), &next));
         (a.join().unwrap(), b.join().unwrap())
     });
-    assert_eq!(
-        fs::metadata(&a_path).unwrap().ino(),
-        fs::metadata(&b_path).unwrap().ino()
-    );
+    let inode = held.metadata().unwrap().ino();
+    assert_eq!(inode, other.metadata().unwrap().ino());
+    // One is read halfway before the cache drops its file, the other not at all.
+    let mut start = [0; 100];
+    held.read_exact(&mut start).unwrap();
     let cache = tmp.path().join(".git/squeal/remote-bundles");
     for tag in ["v1", "v2", "v3"] {
         git(&env, &["tag", tag]);
@@ -158,13 +159,24 @@ fn cache_shares_only_the_head_and_tag_set_and_pins_across_pruning() {
         assert_ne!(full_bundle_key(&current), full_bundle_key(&first));
         bundle(b.path(), &current);
     }
-    let count = fs::read_dir(cache)
+    let kept = fs::read_dir(cache)
         .unwrap()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|s| s == "bundle"))
-        .count();
-    assert_eq!(count, 2);
-    assert!(fs::read(a_path).unwrap().starts_with(b"# v2 git bundle"));
+        .map(|e| e.metadata().unwrap().ino())
+        .collect::<Vec<_>>();
+    assert_eq!(kept.len(), 2);
+    assert!(!kept.contains(&inode));
+    let rest = |mut file: fs::File, mut bytes: Vec<u8>| {
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let whole = rest(other, Vec::new());
+    assert!(whole.starts_with(b"# v2 git bundle") && whole.len() > start.len());
+    assert_eq!(rest(held, start.to_vec()), whole);
+    // Nothing of the cache was given another name or a copy.
+    assert_eq!(fs::read_dir(a.path()).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(b.path()).unwrap().count(), 0);
 }
 #[test]
 fn cancellation_while_waiting_does_not_leak_the_sqlite_lock() {
