@@ -364,6 +364,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/lost_temp.rs"]
 mod lost_temp;
+#[path = "assembly/made_there.rs"]
+mod made_there;
 #[path = "assembly/many_names.rs"]
 mod many_names;
 #[path = "assembly/memory.rs"]
@@ -414,8 +416,6 @@ mod pytest_plugins;
 mod pytest_stands;
 #[path = "assembly/quiet.rs"]
 mod quiet;
-#[path = "assembly/made_there.rs"]
-mod made_there;
 #[path = "assembly/random_there.rs"]
 mod random_there;
 #[path = "assembly/recovery.rs"]

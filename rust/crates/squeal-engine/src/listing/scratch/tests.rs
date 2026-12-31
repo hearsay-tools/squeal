@@ -614,7 +614,11 @@ fn only_a_name_that_a_guest_run_made_up_is_its_own() {
 fn a_folder_that_a_guest_run_made_new_is_its_own_and_stays_an_input() {
     let t = Tree::new("guest-made", ".tmp/\n", &["a", "b", "src/f"]);
     let there = || t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
-    let names = ["src/.tmp/out/none", "src/.tmp/out/x/none", "src/.tmp/old/none"];
+    let names = [
+        "src/.tmp/out/none",
+        "src/.tmp/out/x/none",
+        "src/.tmp/old/none",
+    ];
     let of = |file: &str, made: &[&str]| {
         let wrote = ["src/.tmp/out", "src/.tmp/out/f", "src/.tmp/g"];
         let row = row(file, &names, &["src/.tmp"], &wrote);
