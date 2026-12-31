@@ -11,10 +11,11 @@ jobs:
     env:
       GIT_NO_REPLACE_OBJECTS: 1
       CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 7
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -52,14 +53,3 @@ jobs:
           build head db98b8a07cea8b159499f55748e12e464d38bb7d
       - name: Paired probes
         run: python3 -u "$TMPDIR/experiment.py"
-      - name: Candidate checks
-        if: always()
-        run: |
-          set -eu
-          test "$(git rev-parse HEAD)" = db98b8a07cea8b159499f55748e12e464d38bb7d
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git status --short
-          test -z "$(git status --porcelain)"

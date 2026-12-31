@@ -29,7 +29,7 @@ def normalize(x):
 class Repo:
  def __init__(s,v,n=440,m=15,cov=False,copy=None,meter=False):
   s.v=v;s.h=P(tempfile.mkdtemp(dir=T,prefix='w'));s.w=s.h/'a';w=s.w;s.child=None;s.peers=[]
-  w.mkdir();git(w,'init','-qb','main');(w/'node_modules').mkdir();s.db=w/'.git/squeal/code.sqlite';s.log=s.h/'log'
+  w.mkdir();git(w,'init','-qb','main');(w/'node_modules').mkdir();s.db=w/'.git/squeal/code.sqlite';s.log=s.h/'log';s.log.touch()
   if copy:
    shutil.copytree(copy/'src',w/'src');shutil.copy(copy/'squeal.config.json',w);shutil.copy(copy/'x.test.mjs',w)
   else:
@@ -176,12 +176,37 @@ def perf(s):
  io=dict(line.split(': ') for line in P('/proc',str(s.child.pid),'io').read_text().splitlines());print('METER',s.v,'elapsed from stage',round(now()-start,2),'daemon io',io,'starts and publishes',s.rows('select k,w,count(*) from meter group by 1,2'),'cursor',s.rows("select w,json_extract(r,'$.revision') from meter where k='publish'"))
  for w in roots:
   x=s.read(w);test('perf '+s.v+w.name,len(x['files'])==1101 and len(x['states'])==22001)
-for name,op,options in [('session',session,dict(n=600,m=24)),('edits',random_case,dict()),('middle',lambda s:crash(s,'staged'),dict(cov=True)),('between',lambda s:crash(s,'gap'),dict(cov=True)),('perf',perf,dict(n=1100,m=20,meter=True)),('versions',mixed,dict(n=95))]:
+def serial(s):
+ def snapshot(x,race):
+  x.start()
+  if race:x.progress()
+  else:x.rest()
+  changes(x.w,random.Random(1261),0);x.rest();out=x.read();key=wid(x.w)
+  for table in ['files','states','counts','checks','transitions','meta','views','coverage','coverage_parts']:
+   data=[]
+   for row in x.rows('select * from '+table):
+    if table=='meta':
+     k,v=row
+     if k.startswith('recount:'):
+      obj=json.loads(v);obj.pop('at',None);v=json.dumps(obj,sort_keys=True)
+     row=(k.replace(key,'wt'),v)
+    if table=='counts':row=row[:-1]
+    if table=='states':row=row[:-1]+(row[-1]!=None,)
+    if table=='transitions':row=row[:-1]
+    data.append(tuple('wt' if a==key else a for a in row))
+   out['all '+table]=sorted(data,key=repr)
+  print('full',x.v,race,[(k,len(v),sig(v)) for k,v in out.items() if k.startswith('all ')])
+  return out
+ a=snapshot(s,True);ref=Repo(s.v)
+ try:b=snapshot(ref,False)
+ finally:ref.end()
+ match('all tables overlap-serial '+s.v,a,b)
+for name,op,options in [('serial',serial,{}),('session',session,dict(n=600,m=24)),('edits',random_case,dict()),('middle',lambda s:crash(s,'staged'),dict(cov=True)),('between',lambda s:crash(s,'gap'),dict(cov=True)),('perf',perf,dict(n=1100,m=20,meter=True)),('versions',mixed,dict(n=95))]:
  for v in (['stamp'] if name=='versions' else ['base','head']):
   print('BEGIN',name,v);s=Repo(v,**options)
   try:op(s)
   except Exception:
-   traceback.print_exc();bad.append(name+' '+v);print(s.info());print('status',s.cli('status','--json')[:700])
+   traceback.print_exc();bad.append(name+' '+v);print(s.info()) 
   finally:s.end()
 print('review recorded',bad)
 sys.exit(bool(bad))
