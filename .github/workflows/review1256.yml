@@ -1,0 +1,60 @@
+name: reader comparison 1256
+on:
+  push:
+    branches: ['probe/review-1256-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 481218b93e0ea182c87cf0cd57dbfa3e6f72d6c4
+  PART: window
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 5}
+      - run: |
+          cp .github/review1256.py "$RUNNER_TEMP/window.py"
+          git checkout --detach "$HEAD_PIN"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_PIN"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/evidence"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: First inventory vs old pass
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node) HUNT_ONLY=new-file,new-source,deleted-file,restart,import,edit,folder HUNT_STEPS=3 HUNT_SEED=31765
+          for sha in b88975dad32f434c55f2fbd7ce30b9799e1392e9 e33e32e0183bfba429ee4fe4d2be26fa885dd7e8 481218b93e0ea182c87cf0cd57dbfa3e6f72d6c4; do
+            git checkout --detach "$sha"
+            if [ "${sha:0:3}" = e33 ]; then
+              git restore --source=b88975dad32f434c55f2fbd7ce30b9799e1392e9 -- crates/squeal-daemon/tests/hunt/{mod,steps,world}.rs
+              sed -i '/squeal_store::withdrawn::hide/d;s/squeal_store::withdrawn::KEY/"dev.withdrawn."/' crates/squeal-daemon/tests/hunt/mod.rs
+            fi
+            python3 "$TMPDIR/window.py"
+            git diff --stat
+            for n in 1 2; do
+              cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/evidence/${sha:0:6}-$n.log" || true
+            done
+            git restore --source=HEAD -- crates/squeal-daemon/tests/hunt/{life,mod,steps,world}.rs
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: evidence, path: '${{ runner.temp }}/evidence', retention-days: 5}
