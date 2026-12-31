@@ -38,6 +38,8 @@ pub(super) const UNSYNCED: &str = "the daemon has not stored its pass over the l
 #[must_use]
 pub(crate) struct Look {
     synced: bool,
+    /// Not synced, and that is no fault: the comparison still goes on.
+    busy: bool,
 }
 
 /// Before a command reads the store.
@@ -48,11 +50,13 @@ pub(crate) fn status(cwd: &Path) -> Look {
     check(cwd, true)
 }
 fn check(cwd: &Path, resume: bool) -> Look {
-    let synced = !unseen(cwd, resume).unwrap_or(false);
+    let seen = unseen(cwd, resume).unwrap_or(Edits::Seen);
+    let synced = seen == Edits::Seen;
     if !synced {
         squeal_store::unsynced();
     }
-    Look { synced }
+    let busy = seen == Edits::Comparing;
+    Look { synced, busy }
 }
 
 /// For a status whose own `Refresh` got no answer.
@@ -81,19 +85,38 @@ impl Look {
     /// The exit code of a command that has no other complaint.
     pub(crate) fn code(self, code: u8) -> u8 {
         match code {
-            0 if !self.synced => 3,
+            0 if !self.synced && !self.busy => 3,
             code => code,
         }
     }
 }
 
 /// Whether the results can be older than the last edit.
-fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
+#[derive(PartialEq)]
+enum Edits {
+    Seen,
+    /// The daemon is in one step for a second and longer (`Blind::Busy`, 032-1273).
+    Comparing,
+    Unseen,
+}
+impl Edits {
+    fn of(answer: &Value) -> Self {
+        if failed(answer) {
+            Self::Unseen
+        } else if stuck(answer) {
+            Self::Comparing
+        } else {
+            Self::Seen
+        }
+    }
+}
+
+fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
     let root = squeal_store::layout::find_worktree_root(cwd)?;
     let end = Instant::now() + LOOK;
     let mut live = None;
     if before_first_look(&root, end, &mut live, resume) {
-        return Some(true);
+        return Some(Edits::Unseen);
     }
     if !limited(&root) {
         if let Some(live) = live
@@ -105,13 +128,16 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
                 let next = next.or_else(|_| live.status(false, Instant::now() + ANSWER));
                 seen = next.unwrap_or(seen);
             }
-            return Some(failed(&seen));
+            return Some(Edits::of(&seen));
         }
-        return Some(false);
+        return Some(Edits::Seen);
     }
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
-    Some(answer.map_or(true, |seen| failed(&seen)))
+    Some(match answer {
+        Ok(seen) if !failed(&seen) => Edits::Seen,
+        _ => Edits::Unseen,
+    })
 }
 
 /// Why the daemon has not compared the files with its results (032-1267).
@@ -130,7 +156,7 @@ pub(super) fn blind(live: &Live, refreshed: bool) -> Option<Blind> {
     let seen = live.status(false, Instant::now() + ANSWER).ok()?;
     let blind = if failed(&seen) {
         Blind::Failed
-    } else if !refreshed && seen["stuck"].as_bool() == Some(true) {
+    } else if !refreshed && stuck(&seen) {
         Blind::Busy
     } else {
         return None;
@@ -144,6 +170,10 @@ pub(super) fn blind(live: &Live, refreshed: bool) -> Option<Blind> {
 /// with the reason, and the others are as current as they say.
 fn failed(seen: &Value) -> bool {
     seen["lookFailed"].as_bool() == Some(true)
+}
+
+fn stuck(seen: &Value) -> bool {
+    seen["stuck"].as_bool() == Some(true)
 }
 
 /// Waits for the first look of a daemon that began just now. One that ended
