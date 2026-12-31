@@ -306,6 +306,10 @@ impl Hunt {
         for _ in 0..r.below(8) {
             self.trees[at].turn();
         }
+        if r.below(5) > 0 {
+            let looks = self.trees[at].doze();
+            self.count(format!("dozed with {} looks", looks.min(9)));
+        }
         self.now = step.name;
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
@@ -325,12 +329,8 @@ impl Hunt {
         for _ in 0..r.below(4) {
             self.trees[at].turn();
         }
-        let narrow = self.trees[at].look();
-        self.count(format!(
-            "{} {}",
-            if narrow.is_some() { "narrow" } else { "whole" },
-            step.name
-        ));
+        let looks = self.trees[at].tick();
+        self.count(format!("seen with {} looks", looks.min(9)));
         self.check(at, DIRECTLY, false);
         if r.below(4) == 0 {
             return self.count("left unsettled");

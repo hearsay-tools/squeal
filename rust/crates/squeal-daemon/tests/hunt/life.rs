@@ -143,6 +143,39 @@ impl Life {
         }
     }
 
+    /// The next moment at which the engine asks for itself, and all that comes
+    /// of it but the runs. How many looks at the whole tree it took.
+    pub fn tick(&mut self) -> usize {
+        // The events of a moment ago are in the kernel's queue by now.
+        self.skew += 30_500;
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut looks = 0;
+        loop {
+            assert!(Instant::now() < end, "no tick: {:?}", self.engine().status());
+            self.step();
+            looks += usize::from(matches!(self.engine().pending(),
+                Some((_, Write::Revision(r))) if r.trigger() == Trigger::Interval));
+            self.save();
+            if self.engine().control().ready {
+                return looks;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Until the next look is minutes away. The looks that it took.
+    pub fn doze(&mut self) -> usize {
+        let mut looks = 0;
+        for _ in 0..16 {
+            looks += self.tick();
+            let end = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < end && self.engine().control().running {
+                self.turn();
+            }
+        }
+        looks
+    }
+
     /// Until every one of `files` tests has a current answer. False when some
     /// still have none after three long waits.
     pub fn settle(&mut self, files: usize) -> bool {
