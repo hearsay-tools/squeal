@@ -8,7 +8,7 @@ use rusqlite::{Connection, Result, Transaction};
 
 /// The value says nothing. Only the worktree's own whole listing ends the row, or
 /// a write of the withdrawal into the rows themselves.
-const KEY: &str = "dev.withdrawn.";
+pub const KEY: &str = "dev.withdrawn.";
 
 /// `PRAGMA temp.schema_version` of a connection with these views and nothing else.
 pub const VIEWS: i64 = 2;

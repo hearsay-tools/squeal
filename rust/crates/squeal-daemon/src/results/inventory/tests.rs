@@ -6,7 +6,7 @@ use super::*;
 use rusqlite::Connection;
 use squeal_engine::outcomes::{Check, End, Provenance, State};
 
-mod withdrawn;
+mod hidden;
 
 /// Of a whole worktree, in its rows too: these tests read them.
 fn invalidate(tx: &Transaction<'_>, wt: &str, project: Option<&str>) -> Result<bool> {

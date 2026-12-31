@@ -34,7 +34,8 @@ fn everything() -> Connection {
             for wt in [ROOT, PEER] {
                 let sql = "INSERT INTO main.test_file_keys VALUES (?,'app',?,?,?,?)";
                 let path = format!("{n}{}.js", key.is_some());
-                db.execute(sql, params![wt, path, key, n, pending]).unwrap();
+                db.execute(sql, params![wt, path, key, n as i64, pending])
+                    .unwrap();
             }
         }
     }
