@@ -1,0 +1,35 @@
+name: Review1263Pair
+on:
+  push:
+    branches: ['probe/review-1263-pair*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52941637396
+          name: pair
+          path: ${{ runner.temp }}
+      - name: Compare
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cp review1263.py "$TMPDIR/compare.py"
+          git switch --detach fd37847fa2606557f27bbf4246e5bd3cde5fc0c2
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          sha256sum "$TMPDIR/base" "$TMPDIR/head"
+          git status --porcelain
+          node -v
+          python3 -u "$TMPDIR/compare.py"
