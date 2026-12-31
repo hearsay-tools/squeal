@@ -15,6 +15,8 @@ fn same_walk(stored: &[u8], packed: &Packed) -> bool {
     if stored == packed.bytes {
         return true;
     }
+    #[cfg(test)]
+    UNPACKED.set(UNPACKED.get() + 1);
     let Ok(raw) = decompress_to_vec(&packed.bytes) else {
         return false;
     };
@@ -27,6 +29,12 @@ fn same_walk(stored: &[u8], packed: &Packed) -> bool {
         inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF,
     );
     status == TINFLStatus::Done && read == stored.len() && prior[..written] == raw
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Walks that this thread unpacked to compare them.
+    pub(super) static UNPACKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub(super) struct Writer<'a> {

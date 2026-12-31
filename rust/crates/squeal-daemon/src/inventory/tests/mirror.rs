@@ -2,12 +2,13 @@
 //! as it was.
 use super::{
     super::{made::TEXTS, sweep::LOOKED},
-    super::{mirror, own},
+    super::{mirror, own, walks::UNPACKED},
     *,
 };
 use crate::{results, sql_budget::HOOKS_READ};
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
+mod graphs;
 mod peers;
 mod sequence;
 mod sweeps;
@@ -112,6 +113,54 @@ fn a_publication_writes_only_what_moved() {
     (store.other.execute("INSERT INTO meta VALUES ('x','y')", [])).unwrap();
     a.at += 1;
     assert_eq!(cost(&mut store, &a), (50, 100));
+}
+
+/// 032-1307. The first graph at a key wins, and worktrees of one commit can
+/// have different ones. Each publication of the others unpacked both again.
+#[test]
+fn another_graph_at_a_key_is_compared_once() {
+    let mut store = Store::new();
+    let (a, mut b) = (listing("a", 20), listing("b", 20));
+    let graph = |target| {
+        walks::view("", "", target).files[&walks::file()]
+            .walk
+            .clone()
+    };
+    b.files.values_mut().for_each(|f| f.walk = graph("other"));
+    let unpacked = |store: &mut Store, inv: &mut Inventory| {
+        UNPACKED.take();
+        inv.at += 1;
+        let tx = store.db.transaction().unwrap();
+        inv.prepare(&tx, 0, parts::far()).unwrap();
+        tx.commit().unwrap();
+        store.publish(inv);
+        UNPACKED.take()
+    };
+    let mut a = a;
+    assert_eq!(unpacked(&mut store, &mut a), 0);
+    assert_eq!(unpacked(&mut store, &mut b), 20);
+    assert_eq!(unpacked(&mut store, &mut b), 0);
+    assert_eq!(unpacked(&mut store, &mut a), 0);
+    assert_eq!(unpacked(&mut store, &mut b), 0);
+    // Yet another graph is a question of its own.
+    b.files.get_mut(&file(3)).unwrap().walk = graph("third");
+    assert_eq!(unpacked(&mut store, &mut b), 1);
+    // Once the winner is gone, the next one is stored and bound.
+    rekey(&mut a, 7, "new");
+    b.files.remove(&file(7));
+    unpacked(&mut store, &mut b);
+    unpacked(&mut store, &mut a);
+    let row = "SELECT count(*) FROM test_file_imports WHERE key='k7'";
+    assert_eq!(store.count(row), 0, "nobody has the key");
+    let mut b = listing("b", 20);
+    b.files.values_mut().for_each(|f| f.walk = graph("other"));
+    unpacked(&mut store, &mut b);
+    assert_eq!(store.count(row), 1);
+    let bound = "SELECT count(*) FROM test_file_list_walks WHERE list_updated_by='b'";
+    assert_eq!(store.count(bound), 1, "only the walk that is its own");
+    // Nothing is known after a commit of another process.
+    (store.other.execute("INSERT INTO meta VALUES ('x','y')", [])).unwrap();
+    assert_eq!(unpacked(&mut store, &mut b), 19);
 }
 
 /// A sweep goes on in jobs of its own, also after a withdrawal of the keys.

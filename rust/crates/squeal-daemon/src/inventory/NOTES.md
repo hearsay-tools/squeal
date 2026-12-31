@@ -186,6 +186,11 @@ value are, inside the transaction, as after the last job here. Any commit of
 another process, a new connection, a failed or ambiguous write or a restart
 loses it, and the next publication looks at every row.
 
+- It also remembers up to 16 walks of a file that the store was seen not to have
+  at their key (032-1307). The first graph at a key wins, and worktrees of one
+  commit can have different ones: each publication of the others unpacked both
+  graphs again, twice. No row of `test_file_imports` is ever updated, so only a
+  delete ends such an answer, and each delete here tells the mirror (`pruned`).
 - A file with everything in place is left as it is. After a foreign commit,
   `prepare` still compares the full list and stored walk. It can recover the
   producer only for the matching binding (writer, times, key and walk hash),
