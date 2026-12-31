@@ -65,6 +65,8 @@ WANTED += [
     ('a config with its own root', r'^answer: status|own.test.ts|config (attachmentsDir|coverage|root)$', r'^[01]$|"',
      'stable lists no test file there; after the edit of every file the test fails rightly (032-898)'),
     ('in one worker of three', r'^answer|"has its hook"', r'^0$|^\["pass"', 'the setup file runs for each test file as in Vitest (032-788)'),
+    ('unreadable production file', r'^answer: (run|status, first)$|^first: :value.test.ts (file|test) ', r'^0$|^\["pass"',
+     'its global setup writes .env again as it was; at times stable then withholds the run, Rust keeps it (032-1096)'),
     ('a configuration that sets variables', r'config env$', r'^"', 'the variables of the configuration are in it (032-1096)'),
 ]
 WANTED += [
