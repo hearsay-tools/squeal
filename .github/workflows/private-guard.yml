@@ -43,3 +43,77 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+  review1274:
+    needs: private
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1274: 8c89a1f1e886214da77eb2e816bcbbee590f2b4b
+      BASE1274: 4eccfab74afef09f0bbd77156d1f6df4139128c4
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: review1274, path: probe}
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c89a1f1e886214da77eb2e816bcbbee590f2b4b
+          path: tree
+          fetch-depth: 3
+          persist-credentials: false
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; test "$(git rev-parse HEAD)" = "$HEAD1274"; git log --oneline -3; git status --porcelain
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('tree/rust/rust-toolchain.toml', 'tree/rust/Cargo.lock') }}
+      - working-directory: tree/rust
+        env: {CARGO_PROFILE_DEV_DEBUG: '0'}
+        run: |
+          set -euxo pipefail
+          rustup toolchain install
+          mkdir "$TMPDIR/bins"
+          for pair in base:$BASE1274 head:$HEAD1274; do
+            git checkout --detach "${pair#*:}"
+            git rev-parse HEAD; test -z "$(git status --porcelain)"
+            cargo build --locked -p squeal-cli
+            cp target/debug/squeal "$TMPDIR/bins/${pair%:*}"
+            sha256sum "$TMPDIR/bins/${pair%:*}"
+          done
+          git diff --exit-code "$BASE1274" "$HEAD1274" -- ../../tree/plugins/claude-code/dist/cli
+          tar -cf "$TMPDIR/exes.tar" -C "$TMPDIR" bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exes1274
+          path: ${{ runner.temp }}/exes.tar
+          retention-days: 2
+      - working-directory: tree
+        continue-on-error: true
+        run: |
+          pnpm run lint && echo lint-ok
+          pnpm run typecheck && echo typecheck-ok
+          pnpm run build && echo build-ok
+          git status --porcelain; git diff --exit-code
+      - working-directory: tree
+        run: |
+          mkdir "$TMPDIR/kit"
+          cp test/fixtures/jest/jest-30/{package.json,pnpm-lock.yaml} "$TMPDIR/kit/"
+          cd "$TMPDIR/kit"; pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts --config.hoist=false
+      - working-directory: tree
+        run: python3 -uB ../probe/review1274/probe.py 1
