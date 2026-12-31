@@ -97,3 +97,63 @@ if sys.argv[1]=='1':
    x.inspect(case in ['shared','open']);x.db();x.finish()
  for x,end in rests:
   time.sleep(max(0,end-time.monotonic()));x.live();x.point(22);x.inspect(True);x.db();x.finish()
+
+def observer(x):
+ preload=x.h/'observe.cjs'
+ write(preload,r'''const fs=require('node:fs');
+if(process.argv.includes('runner-host') || process.argv.includes('--runner')) {
+ const runner=process.argv[process.argv.indexOf('--runner')+1];
+ const note=label=>fs.appendFileSync('TRACE',label+' '+runner+' '+process.pid+' '+process.version+' '+Date.now()+'\n');
+ note('host');const orig=process.stdin.emit;let carry='';
+ process.stdin.emit=function(ev,...args){if(ev==='data'){
+  const lines=(carry+args[0]).split('\n');carry=lines.pop();for (let s of lines){const m=s.match(/"m":"([^"]+)"/);if(m)note('wire:'+m[1]);}
+ }return orig.call(this,ev,...args)};
+}'''.replace('TRACE',str(x.trace)))
+ x.env['NODE_OPTIONS']='--require='+str(preload)
+def counts(x,stage):
+ x.log();say(x.label,stage,'cumulative',sorted(collections.Counter(' '.join(t.split()[:2]) for t in read(x.trace).splitlines()).items()))
+def remote(side):
+ x=Fixture('machine',side,'node');h=x.h
+ x.conf['baseline']['onStart']='lookup-only';x.conf['nodeTest'][0].pop('node');write(x.r/U,"import test from 'node:test';test('there',()=>{});");x.commit()
+ folder=h/'.config/squeal';folder.mkdir(parents=True)
+ wake='''echo wake >> "$HOME/traffic"; if [ -f "$HOME/lost" ]; then echo offline >&2; exit 1; fi; if [ -f "$HOME/hold" ]; then read token < "$HOME/release"; fi; echo '{"v":1,"id":"box","destination":"fake","sleepOnIdle":true}' '''
+ cfg={'provider':'command','providerConfig':{'acquire':['/bin/sh','-c',wake],'wake':['/bin/sh','-c',wake],'sleep':['/bin/sh','-c','echo sleep >> "$HOME/traffic"']},'start':'on-demand','runners':['node-test'],'lanes':'all','planning':'remote','whenLost':'not-run','diskCheck':{'enabled':False}}
+ write(folder/'pools.json',short({'repositories':{str(x.r):cfg}}));os.mkfifo(h/'release');x.release=os.open(h/'release',os.O_RDWR|os.O_NONBLOCK)
+ exe(h/'bin/ssh',r'''#!/bin/sh
+set -eu
+for cmd; do :; done
+traffic="$HOME/traffic"
+echo ssh >> "$traffic"
+export HOME="$HOME/there"
+mkdir -p "$HOME"; cd "$HOME"
+case "$cmd" in
+ *' runner-host '*)
+   echo host >> "$traffic"
+   while IFS= read -r line; do
+     case "$line" in *'"m":"testFiles"'*) echo listing >> "$traffic" ;; esac
+     printf '%s\n' "$line"
+   done | sh -c "$cmd"; exit $? ;;
+esac
+exec sh -c "$cmd"
+''');return x
+def traffic(x,stage):say(x.side,stage,'machine traffic',read(x.h/'traffic').splitlines())
+if sys.argv[1]=='2':
+ for mode in ['regular','shim','missing']:
+  for side in ['base','head']:
+   x=Fixture(mode,side,'js');observer(x)
+   if mode=='shim':
+    p=x.h/'bin/shim';exe(p,'#!/bin/sh\necho shim >> "'+str(x.trace)+'"\nexec "'+N[26]+'" "$@"\n');p.replace(x.link)
+   x.begin();counts(x,'baseline')
+   if mode=='missing':x.link.unlink();x.env['PATH']=str(x.h/'bin');(x.h/'bin/git').symlink_to('/usr/bin/git')
+   x.hook(True,'next');x.hook(False,'next');x.named(None);counts(x,'registration');x.edit([V]);x.named('5000');counts(x,'edit');x.ask('stop');time.sleep(.6);x.ask('start');x.named('5000');counts(x,'restart');x.finish()
+ for side in ['base','head']:
+  x=remote(side);x.ask('start');x.hook(True);x.ask('status','--json');x.hook();x.named(None);time.sleep(1);traffic(x,'dormant');x.named();traffic(x,'settled');x.ask('pools','sleep');traffic(x,'sleep');x.hook(True,'second');x.hook(False,'second');x.ask('status','--json');x.named(None);time.sleep(1);traffic(x,'after idle reads');x.finish()
+ for side in ['base','head']:
+  x=Fixture('upgrade to '+side,'prev','node');x.env.pop('SQUEAL_RUNNER_HOST');x.ask('--version')
+  for i in range(200):
+   path=x.r/('u%03d.test.mjs'%i if i else U);write(path,"import test from 'node:test';import fs from 'node:fs';test('ordinary-%d',()=>fs.appendFileSync('%s','file%d '+process.version+'\\n'));"%(i,x.trace,i))
+  x.commit();x.ask('start');x.ask('run','--fast','--wait','48000');x.ask('status','--json');x.ask('stop');before=read(x.trace).splitlines();time.sleep(.8);x.side=side;x.env['SQUEAL_RUNNER_HOST']=str(SRC/'plugins/claude-code/dist/cli/squeal.mjs');x.ask('--version');x.ask('start');x.ask('run','--fast','--wait','48000');x.ask('status','--json');x.finish();say('upgrade',side,'before',len(before),'unique',len(set(before)),'after',len(read(x.trace).splitlines()),'extra',read(x.trace).splitlines()[len(before):])
+if sys.argv[1]=='3':
+ for side in ['base','head']:
+  x=remote(side);x.ask('start');x.named();x.ask('pools','sleep');x.ask('stop');write(x.h/'hold','');x.ask('start');x.ask('status','--json');x.named(None);x.ask('status',U);traffic(x,'sleeping');x.named('1800');x.ask('status','--wait','1100',U);traffic(x,'connecting');(x.h/'hold').unlink();os.write(x.release,b'resume\n');x.named();x.ask('status',U);traffic(x,'awake');x.ask('pools','sleep');x.ask('stop');write(x.h/'lost','');x.ask('start');x.named('2100');x.ask('status','--wait','1100',U);x.ask('status','--json');traffic(x,'lost');x.finish()
+  x=Fixture('no machine',side,'node');x.conf['nodeTest'][0]['include']=['**/*.test.mjs'];x.commit();x.begin();x.ask('stop');exe(x.link.with_name('delay'),'#!/bin/sh\nsleep 4\nexec '+N[26]+' "$@"\n');x.link.with_name('delay').replace(x.link);x.ask('start');x.named('450');x.ask('status','--wait','450',U);x.finish()
