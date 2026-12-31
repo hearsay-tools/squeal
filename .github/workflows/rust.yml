@@ -46,8 +46,8 @@ jobs:
           cargo fmt --check || bad=1
           cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || bad=1
           daemon --lib context || bad=1
-          daemon --test context || bad=1
-          daemon --all-features --test hook_process -- --include-ignored uncovered many || bad=1
+          daemon --features dev-harness --test hooks_and_settlement -- --include-ignored --test-threads=4 context:: || bad=1
+          daemon --all-features --test hook_process -- --include-ignored --test-threads=1 uncovered many || bad=1
           cli daemon:: status_wait::pruned status_wait::edit || bad=1
           echo "== Node 22.19"
           export SQUEAL_PEER_NODE=$SQUEAL_NODE
