@@ -125,6 +125,18 @@ impl Pool {
     pub fn own_lanes(&self) -> Vec<Arc<Lane>> {
         self.tracked(|l| l.counted)
     }
+    pub(super) fn reach(&self) -> Reach {
+        let lanes = self.own_lanes();
+        let states: Vec<_> = lanes.iter().map(|l| l.report().state).collect();
+        let lost = |s: &LaneState| matches!(s, LaneState::Unreachable | LaneState::Refused);
+        if states.contains(&LaneState::Connecting) {
+            Reach::Trying
+        } else if states.iter().any(lost) {
+            Reach::Lost
+        } else {
+            Reach::Open
+        }
+    }
     pub(super) fn track(&self, lane: &Arc<Lane>, counted: bool, wakes: bool) {
         let mut lanes = self.lanes.lock().unwrap();
         lanes.retain(|l| l.lane.strong_count() > 0);

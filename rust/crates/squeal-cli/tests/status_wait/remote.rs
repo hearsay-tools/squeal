@@ -96,3 +96,140 @@ fn a_pathless_wait_beside_a_dormant_remote_is_quiet() {
     assert_eq!(v["wait"]["outcome"], "quiet", "{v}");
     assert!(v["queueUnknown"].is_null(), "{v}");
 }
+
+/// Commands reach a stand-in machine, unless the file `lost` is there.
+const SSH: &str = r#"#!/bin/sh
+set -eu
+[ ! -f "$HOME/lost" ] || exit 255
+for cmd; do :; done
+export HOME="$HOME/there"
+mkdir -p "$HOME"
+cd "$HOME"
+case "$cmd" in *" runner-host "*)
+  tree=$(printf '%s' "$cmd" | tr -d "'" | sed -n 's/.* runner-host \([^ ]*\) .*/\1/p')
+  mkdir -p "$tree"
+  [ -d "$tree/.git" ] || git -C "$tree" init -q -b "$(cat ../branch)" ;;
+esac
+exec sh -c "$cmd"
+"#;
+
+/// 032-1278: a test that reads the Git settings has its result only from the
+/// machine. A wait while that was lost left every later one without a try.
+#[test]
+#[ignore = "requires pnpm install"]
+fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
+    for when_lost in ["local", "not-run"] {
+        println!("whenLost {when_lost}");
+        let r = Repo::new();
+        let at = |name: &str| r.home.join(name);
+        let body = |edit: &str| {
+            let text = format!(
+                "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.readFileSync('.git/config');\
+                 const here=process.cwd()==='{root}';if(!here)fs.writeFileSync('{home}/host',String(process.ppid));\
+                 fs.appendFileSync('{home}/runs',here?'here ':'away ')}});//{edit}\n",
+                root = r.root.display(),
+                home = r.home.display()
+            );
+            fs::write(r.root.join("a.test.mjs"), text).unwrap();
+        };
+        fs::remove_file(r.root.join("x.test.mjs")).unwrap();
+        body("");
+        for (name, text) in [
+            (".gitignore", "node_modules/\n"),
+            ("package.json", r#"{"type":"module"}"#),
+            (
+                "vitest.config.mjs",
+                "export default {test:{cache:false,include:['*.test.mjs']}};",
+            ),
+            (
+                "squeal.config.json",
+                r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
+            ),
+        ] {
+            fs::write(r.root.join(name), text).unwrap();
+        }
+        for of in [&r.root, &r.home] {
+            fs::create_dir_all(of.join("node_modules")).unwrap();
+            let vitest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
+            let _ = std::os::unix::fs::symlink(vitest, of.join("node_modules/vitest"));
+        }
+        let git = |args: &[&str]| {
+            let id = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+            let out = r.cmd("git").args(id).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            out.stdout
+        };
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "files"]);
+        fs::write(at("branch"), git(&["branch", "--show-current"])).unwrap();
+        fs::create_dir_all(at("bin")).unwrap();
+        fs::write(at("bin/ssh"), SSH).unwrap();
+        let all = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(at("bin/ssh"), all).unwrap();
+        let pool = squeal_json::object! {
+            "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
+            "lanes"=>"all", "planning"=>"remote", "environmentMode"=>"remote-key",
+            "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
+        };
+        let root = r.root.to_str().unwrap();
+        let pools = squeal_json::object! {"repositories"=>squeal_json::object!{root=>pool}};
+        fs::create_dir_all(at(".config/squeal")).unwrap();
+        fs::write(
+            at(".config/squeal/pools.json"),
+            squeal_json::to_string(&pools),
+        )
+        .unwrap();
+        r.run(&["start"], 0);
+
+        let wait = |code| {
+            let start = Instant::now();
+            let v = r.status(&["--wait=30000", "a.test.mjs"], code);
+            println!("{:?} {}", start.elapsed(), v["selection"]);
+            v["selection"]["testFiles"][0].clone()
+        };
+        let runs = || fs::read_to_string(at("runs")).unwrap();
+        wait(0);
+        // The first run shows what the test looks at, so a second one can follow.
+        let before = runs();
+        assert!(!before.contains("here "), "{before}");
+
+        // The connection ends, and an edit follows.
+        fs::write(at("lost"), "").unwrap();
+        let host = fs::read_to_string(at("host")).unwrap();
+        let killed = Command::new("/bin/kill").args(["-9", &host]).status();
+        assert!(killed.unwrap().success());
+        body("edit");
+        let local = when_lost == "local";
+        let mut told = String::new();
+        for i in 0..4 {
+            let file = wait(3);
+            if i == 0 {
+                told = runs();
+                assert_eq!(told.contains("here "), local, "{told}");
+            }
+            // No other run here, however often somebody waits.
+            assert_eq!(runs(), told, "wait {i}: {file}");
+            let reason = file["reason"].as_str().unwrap();
+            let why = "passed here and was not saved, as the machine that runs it was not reached";
+            assert_eq!(reason.ends_with(why), local, "{reason}");
+        }
+        // Somebody who asks for a run gets one.
+        if local {
+            r.run(&["retry", "a.test.mjs"], 0);
+            told += "here ";
+            let end = Instant::now() + Duration::from_secs(20);
+            while runs() != told {
+                assert!(Instant::now() < end, "{}", runs());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+
+        // It is back, and the next wait has its verdict from there.
+        fs::remove_file(at("lost")).unwrap();
+        let file = wait(0);
+        assert_eq!(file["state"], "current", "{file}");
+        let after = runs();
+        let new = after.strip_prefix(&told).unwrap();
+        assert!(new.starts_with("away ") && !new.contains("here "), "{new}");
+    }
+}

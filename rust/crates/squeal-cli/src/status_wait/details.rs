@@ -58,7 +58,10 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         };
         let mut reason = match (unknown, f.state) {
             // It has a result, only not of the files as they are now.
-            (None, Validity::Stale) => STALE.into(),
+            (None, Validity::Stale) => match f.seen {
+                Some(_) => "no saved result is of the files as they are now".into(),
+                None => STALE.into(),
+            },
             _ => format!("{lead}: {reason}"),
         };
         if let Some((outcome, at)) = f.seen {
@@ -67,8 +70,12 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             } else {
                 "passed"
             };
-            reason +=
-                &format!("; its last run, at revision {at}, {word}, which is not a saved result");
+            // With a key, only a machine can say what counts (032-1263).
+            let not_saved = match f.row.key {
+                Some(_) => " here and was not saved, as the machine that runs it was not reached",
+                None => ", which is not a saved result",
+            };
+            reason += &format!("; its last run, at revision {at}, {word}{not_saved}");
             insert(
                 &mut entry,
                 "lastRun",

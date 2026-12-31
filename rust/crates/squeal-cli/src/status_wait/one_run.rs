@@ -4,6 +4,8 @@
 //! (032-1223): the result can be of a worktree whose failure does not count
 //! here (001-170), or one that the daemon cannot take. Only a request that gave
 //! no result stays the last one, or each wait would run such a file again.
+//! One that ended as `lost` met no machine, and bars none either: the daemon
+//! asks the machine again, and runs nothing here for it (032-1278).
 use super::{ask::Ask, *};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use squeal_states::{
@@ -51,7 +53,7 @@ impl Kept {
                 && r["testFile"]["path"] == file.path.as_str()
         })
     }
-    /// When a run was last asked for.
+    /// When a run was last asked for, if that asked the side with the last word.
     fn asked(&self, file: &TestFileRef, key: &str) -> Option<i64> {
         let facts = self
             .facts
@@ -59,7 +61,9 @@ impl Kept {
             .filter(|r| r[0] == file.project.as_str() && r[1] == file.path.as_str() && r[2] == key);
         let facts = facts.map(|r| r[3].as_i64());
         let rows = self.at(file, key).map(|r| r["askedAt"].as_i64());
-        facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max()
+        let last = facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max()?;
+        let lost = |r: &Value| r["askedAt"] == last && r["end"]["lost"].as_bool() == Some(true);
+        (!self.at(file, key).any(lost)).then_some(last)
     }
 }
 
@@ -155,7 +159,7 @@ pub(super) fn record(
         kept.rows.push(object! {
             "id"=>&id,"testFile"=>file.json(),"key"=>key,"session"=>session,
             "reason"=>"environment","askedAt"=>now,"askedIn"=>&store.id,
-            "claim"=>Value::Null,"end"=>Value::Null,"noResult"=>true
+            "claim"=>Value::Null,"end"=>Value::Null,"noResult"=>true,"wait"=>true
         });
         done.asks.push(Ask {
             file: file.clone(),
