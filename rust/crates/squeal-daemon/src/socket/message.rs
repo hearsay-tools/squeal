@@ -49,6 +49,13 @@ fn args(v: &Value) -> io::Result<&[Value]> {
 fn flag(v: &Value) -> io::Result<bool> {
     v.as_bool().ok_or_else(invalid)
 }
+/// The number of a comparison at rest, or none.
+fn compared(v: &Value) -> io::Result<Option<i64>> {
+    match v {
+        Value::Null => Ok(None),
+        v => v.as_i64().filter(|n| *n >= 0).map(Some).ok_or_else(invalid),
+    }
+}
 fn run_files(v: &Value, promote_ms: u32) -> io::Result<Vec<TestFileRef>> {
     let pairs = args(v)?;
     // Reject oversized arrays before allocating or copying their names.
@@ -299,7 +306,8 @@ impl Request {
                     q.selection,
                     q.analysis,
                     q.queue,
-                    q.files.iter().cloned().collect::<Vec<_>>()
+                    q.files.iter().cloned().collect::<Vec<_>>(),
+                    q.rest
                 ],
             ),
             Self::Stats => (STATS, Value::Null),
@@ -353,13 +361,27 @@ impl Request {
                     registration: registration(reg)?,
                     files: flag(files)?,
                 },
-                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, queue, files]) => {
+                (
+                    CHECKPOINT,
+                    [
+                        root,
+                        reg,
+                        wait,
+                        refresh,
+                        selection,
+                        analysis,
+                        queue,
+                        files,
+                        rest,
+                    ],
+                ) => {
                     let mut query = super::Checkpoint {
                         wait: flag(wait)?,
                         refresh: flag(refresh)?,
                         selection: flag(selection)?,
                         analysis: flag(analysis)?,
                         queue: flag(queue)?,
+                        rest: compared(rest)?,
                         ..Default::default()
                     };
                     for raw in args(files)? {

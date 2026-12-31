@@ -322,6 +322,7 @@ impl WorktreeEngine {
             }
             self.listed.publish();
             self.stands = Some(self.withdrawals);
+            self.remote.published();
             self.bare = false;
             self.grown.clear();
             self.keying.ack_globs();

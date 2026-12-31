@@ -150,6 +150,12 @@ impl Driver {
             }
             match result {
                 Ok(None) => return Ok(false),
+                Ok(Some(true))
+                    if matches!(call.command, Command::Rest) && !j.engine().rest_stands() =>
+                {
+                    self.refuse_comparison(j);
+                    return Ok(true);
+                }
                 Ok(Some(true)) => (),
                 Ok(Some(false)) => {
                     if refresh.try_confirm {

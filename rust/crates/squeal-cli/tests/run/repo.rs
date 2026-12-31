@@ -174,6 +174,7 @@ fn a_page_cannot_continue_across_revisions() {
                 action: Explicit::Page {
                     revision: 0,
                     offset,
+                    rest: None,
                 },
             },
             end,

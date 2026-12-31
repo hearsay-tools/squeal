@@ -10,6 +10,7 @@ use squeal_json::Value;
 use squeal_states::{NEWEST_RUN, newest_run};
 use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
+    cell::Cell,
     io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -22,6 +23,8 @@ pub(crate) struct Live {
     registration: String,
     /// This command registered it.
     ours: bool,
+    /// The last comparison at rest, which the reads after it name.
+    rest: Cell<Option<i64>>,
 }
 
 /// A failed connection that a running daemon can cause: busy, starting, of
@@ -164,6 +167,7 @@ impl Live {
                 root: root.into(),
                 registration,
                 ours: start && !joined,
+                rest: Cell::default(),
             },
             joined,
         ))
@@ -181,7 +185,8 @@ impl Live {
         .and_then(|reply| reply.map_err(serving::refused))
         .map_err(|e| serving::owned(e, self.ours))
     }
-    pub(crate) fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
+    pub(crate) fn checkpoint(&self, mut query: Checkpoint, end: Instant) -> io::Result<Value> {
+        query.rest = self.rest.get();
         self.call(end, |root, registration| Request::Checkpoint {
             root,
             registration,
@@ -214,6 +219,31 @@ impl Live {
             }
         })
         .map(|v| v["observation"].clone())
+    }
+    /// The look of a status that names its files. At rest it compares them and
+    /// opens no host (032-1264). What that refuses is listed again.
+    pub(super) fn look(&self, refresh: bool, end: Instant) -> io::Result<Value> {
+        self.rest.set(None);
+        let seen = self.status(false, end);
+        if !matches!(&seen, Ok(v) if v["quiet"].as_bool() == Some(true)) {
+            return if refresh {
+                self.status(true, end)
+            } else {
+                seen
+            };
+        }
+        let compared = self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Rest,
+        });
+        match compared {
+            Ok(reply) => {
+                self.rest.set(reply["rest"].as_i64());
+                Ok(reply["observation"].clone())
+            }
+            Err(_) => self.status(true, end),
+        }
     }
     pub(super) fn wake(&self, end: Instant, io: &mut crate::Io<'_>) {
         if Instant::now() < end
@@ -290,7 +320,11 @@ impl Live {
             let page = self.call(end, |root, registration| Request::Explicit {
                 root,
                 registration,
-                action: Explicit::Page { revision, offset },
+                action: Explicit::Page {
+                    revision,
+                    offset,
+                    rest: self.rest.get(),
+                },
             })?;
             if page["registration"] != self.registration.as_str() {
                 return Err(io::ErrorKind::NotConnected.into());

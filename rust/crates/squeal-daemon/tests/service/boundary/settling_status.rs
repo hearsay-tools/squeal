@@ -4,11 +4,11 @@
 use super::*;
 use crate::socket::{Checkpoint, Explicit};
 
-const A: &str = "a.test.mjs";
-const B: &str = "b.test.mjs";
+pub const A: &str = "a.test.mjs";
+pub const B: &str = "b.test.mjs";
 
 /// The question that compares with the disk, with the budget of a plain look.
-fn refresh(f: &Fixture, t: &Tree) -> Result<Value, Refusal> {
+pub fn refresh(f: &Fixture, t: &Tree) -> Result<Value, Refusal> {
     let request = Request::Refresh {
         root: t.root.clone(),
         registration: t.id.clone(),
@@ -17,7 +17,7 @@ fn refresh(f: &Fixture, t: &Tree) -> Result<Value, Refusal> {
     f.service
         .dispatch(request, Instant::now() + Duration::from_millis(750))
 }
-fn count(f: &Fixture, t: &Tree, query: Checkpoint) -> Value {
+pub fn count(f: &Fixture, t: &Tree, query: Checkpoint) -> Value {
     let request = Request::Checkpoint {
         root: t.root.clone(),
         registration: t.id.clone(),
@@ -25,7 +25,7 @@ fn count(f: &Fixture, t: &Tree, query: Checkpoint) -> Value {
     };
     f.service.dispatch(request, end()).unwrap()
 }
-fn named(name: &str) -> Checkpoint {
+pub fn named(name: &str) -> Checkpoint {
     Checkpoint {
         files: [name.to_owned()].into(),
         selection: true,
@@ -67,6 +67,7 @@ fn a_status_proves_its_files_beside_a_run_that_has_ended() {
         action: Explicit::Page {
             revision,
             offset: 0,
+            rest: None,
         },
     };
     f.service.dispatch(page, end()).unwrap();

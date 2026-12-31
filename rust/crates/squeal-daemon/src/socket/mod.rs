@@ -98,6 +98,8 @@ pub struct Checkpoint {
     pub analysis: bool,
     /// Also the keys of its queued and running files, for a status report.
     pub queue: bool,
+    /// The number that `Explicit::Rest` gave this caller.
+    pub rest: Option<i64>,
 }
 
 impl Checkpoint {
@@ -136,7 +138,13 @@ pub enum Explicit {
     Page {
         revision: i64,
         offset: u32,
+        /// As in `Checkpoint`.
+        rest: Option<i64>,
     },
+    /// Compares a worktree at rest with the disk and wakes nothing. The reply's
+    /// `rest` is the number of that comparison: only a read that gives it back
+    /// sees the results as current, until something moves (032-1264).
+    Rest,
     /// An independent all-files checkpoint with ignored-read observation.
     Warmup(i64),
     /// Durable run-all request. `fast` is an explicit lane, never inferred from its size.

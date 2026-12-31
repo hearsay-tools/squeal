@@ -144,10 +144,23 @@ impl WorktreeEngine {
             && !self.tentative_inventory()
     }
 
+    /// For a status that has compared a retired listing: a wake would make the
+    /// same keys (032-1264). No comparison of files tells what the keys have of
+    /// the repository, or that a machine has another Node by now. That is known
+    /// once a worktree of this clone has connected to it.
+    pub fn rest_stands(&self) -> bool {
+        self.keyed_git()
+            .is_none_or(|keyed| keyed.stands(self.reg.env.root()))
+            && self.remote.machines_stand()
+    }
+
     /// The view of a status that names its files, once its question has compared
-    /// the publication with the disk (032-1264). No rest: that question wakes it.
-    pub fn standing_view(&self) -> StatusView<'_> {
-        StatusView::new(self, self.standing() == Standing::Yes)
+    /// the publication with the disk (032-1264). `rest` is the number that the
+    /// comparison of a retired listing gave its caller. Any withdrawal since
+    /// ends it, and nobody else sees that listing as current.
+    pub fn standing_view(&self, rest: Option<i64>) -> StatusView<'_> {
+        let compared = rest == Some(self.withdrawals as i64) && self.can_compare_asleep();
+        StatusView::new(self, compared || self.standing() == Standing::Yes)
     }
 
     /// The view of a hook read. Only for a caller that compares it with disk.

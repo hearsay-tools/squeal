@@ -10,6 +10,9 @@ use tree::*;
 #[path = "settling_kept.rs"]
 mod kept;
 
+#[path = "settling_rest.rs"]
+mod rest;
+
 #[path = "settling_status.rs"]
 mod status;
 

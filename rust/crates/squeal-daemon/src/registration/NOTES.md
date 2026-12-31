@@ -173,6 +173,16 @@ alone cannot protect against replacement within one daemon.
   compares what stands (`Standing::Yes`), as a hook read does; the checkpoints
   without a wait and the phase pages show the same view (032-1264). The files
   of that run count as running, so none of them has a result meanwhile.
+  At rest `Refresh` opens the hosts, as before. A status that names its files
+  asks `Explicit::Rest` first (032-1264): the comparison of a hook
+  (`can_compare_asleep`), which wakes nothing. Two things that no comparison of
+  files tells are asked after it (`rest_stands`): what the keys have of the
+  repository, and which Node each machine has as far as this clone knows. What
+  moved is refused, and so is a rest that missed a stored result; the client
+  then sends `Refresh`. The reply's `rest` numbers the comparison (the
+  withdrawal counter). A checkpoint or a page that gives it back sees the
+  resting results until something is withdrawn. Without it the owner is quiet
+  and nothing is current: a reader that did not compare must not see a pass.
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
