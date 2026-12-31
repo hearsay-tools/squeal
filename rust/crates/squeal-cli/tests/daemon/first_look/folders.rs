@@ -71,12 +71,12 @@ fn a_name_that_git_ignores_and_that_comes_after_a_start_is_seen_by_the_next_look
     let text = linked.start();
     assert!(text.contains(ALL), "{text}");
     fs::write(repo.root.join("out/two"), "").unwrap();
-    // Nothing tells the daemon of that name. The one that asks makes it look.
-    say(&mut repo.cli(), &["status", "--wait", "1000", "a.test.mjs"]);
+    // Nothing tells the daemon of that name, so this waits for its regular
+    // look: every 30 s, also while a long first listing goes on.
     let changed = Instant::now();
     while say(&mut repo.cli(), &["status"]).1.contains(ALL) {
-        assert!(changed.elapsed() < BOUND, "nobody looked");
-        thread::sleep(Duration::from_millis(50));
+        assert!(changed.elapsed().as_secs() < 60, "nobody looked");
+        thread::sleep(Duration::from_millis(200));
     }
     fs::remove_file(&mute).unwrap();
     linked.settle(1);
