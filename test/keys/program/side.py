@@ -21,6 +21,9 @@ def write(root, files):
         new.write_text(text)
         new.replace(file)
 
+# In a list: a name that was looked for and is not there.
+ABSENT = 'not there'
+
 
 def flat(at, value, into):
     """`value` by path, with the JSON some fields hold as text."""
@@ -30,6 +33,8 @@ def flat(at, value, into):
     if isinstance(value, dict):
         for name, inner in value.items():
             flat(f'{at} {name}', inner, into)
+    elif at.endswith(' files') and isinstance(value, list):
+        into |= {f'{at} has {path}': text or ABSENT for path, text in value}
     else:
         into[at] = value
 
@@ -90,7 +95,7 @@ class Side:
             found[f'{r["file"]} waits'] = r['pending']
             found[f'{r["file"]} list complete'] = r['complete']
             for path in json.loads(r['closure_paths'] or '[]'):
-                found[f'{r["file"]} list has {path}'] = True
+                found[f'{r["file"]} list has {path}'] = True if os.path.lexists(self.root / path) else ABSENT
         for r in self.rows('''SELECT c.*, s.outcome, s.validity, s.fingerprint, r.outcome stored, r.fingerprint print
                 FROM known_states s JOIN checks c ON c.id = s.check_id
                 LEFT JOIN test_file_keys k ON k.project = c.project AND k.path = c.test_path

@@ -33,6 +33,7 @@ INNER = {
 # Cases left out by name.
 LEFT_OUT = {
     'whose log folder goes': 'the test removes the log folder of the harness, not that of a program',
+    'reports from two reporters': 'its conftest plays the reports of the plugin of stable, in which Rust has other fields',
     'cannot load the coverage provider': 'the harness hands over a provider that cannot be loaded',
 }
 # What the program decides by itself, or what the harness asks and the store shows; the case runs without.
@@ -42,14 +43,20 @@ DRIVEN = {'files', 'runs', 'include', 'argv', 'env', 'cwd', 'inherited', 'linked
           'venv', 'project', 'edits', 'named', 'touched', 'closures', 'closuresAfter', 'thereAndBack', 'exclude',
           'excludeProjects', 'install', 'linkedInstall', 'linkedPackages', 'hostWithDeniedEnv'}
 
-# Differences that are right as they are: part of the case's name, pattern of the
-# fact, pattern of what Rust has there (as JSON), reason.
+# Differences that are right as they are, or known: pattern of the case's kind and name,
+# of the fact and of what Rust has there (as JSON), reason.
 WANTED = [
-    ('', r'^\w+: environment validity adapterVersion$', r'.', 'raised for the names below, so no key is the same as in stable'),
+    ('', r' has ', r'^"not there"$', 'a name that was looked for and is not there is an input too (032-909; pytest: squeal-graph, python/graph.rs)'),
+    ('^node-test', r': environment validity adapterVersion$', r'.', 'raised for these names, so no key is the same as in stable'),
+    ('^pytest', r': environment validity (config hash|installedDependencies)$', r'^"[0-9a-f]{64}"$', 'the installed packages are in the key'),
+    ('^pytest', r': environment validity nodeVersion$', r'^"native"$', 'no Node takes part in a run of pytest'),
+    ('no (Python )?environment|is refused', r': environment ', r'^null$', 'a project that cannot run is not keyed at all'),
+    ('PDM', r'^answer|test_project.py .*(state|stored)$', r'^[01]$|"pass"|import file mismatch',
+     'three files of one name: which of them pytest cannot import depends on the files it gets in one run'),
+    ('a rooted PDM include', r'build/.*test_hidden.py', r'.',
+     'a broad include and one inside of a skipped folder: Rust lists what the second one names, stable does not'),
     ('a folder require is recorded', r'^answer|(state|stored)$', r'^0$|^\["pass"',
      'the test fails in stable, whose recorder loses the request (032-909)'),
-    ('a computed folder require', r'list has box', r'true', 'names that were looked for and not there are inputs too (032-909)'),
-    ('a tsx project', r'list has run/absent/y$', r'true', 'the same: tsx looks there first'),
     ('through a link that leads outside', r'^answer|key|(state|stored)$|list has src/', r'^3$|^true$|^"|^\[null|"stale"',
      'no result is saved of a file behind a link that leads outside; stable saves it and hears of no edit there (032-880)'),
     ('git metadata cannot be read', r'^answer: status,', r'^3$', 'stable ends with a stack trace, Rust with a sentence'),
@@ -84,7 +91,7 @@ def differences(name, stable, rust):
     found = []
     for fact in sorted(stable.keys() | rust.keys()):
         a, b = stable.get(fact), rust.get(fact)
-        wanted = (part in name and re.search(p, fact) and re.search(there, json.dumps(b)) for part, p, there, _ in WANTED)
+        wanted = (re.search(of, name) and re.search(p, fact) and re.search(there, json.dumps(b)) for of, p, there, _ in WANTED)
         if a == b or any(wanted):
             continue
         found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
@@ -97,7 +104,7 @@ def edit(side, edits):
         file = side.root / change['path']
         if 'text' in change and change['text'] is None:
             file.unlink()
-        elif 'text' in change or not change.get('named'):
+        elif 'text' in change or not change.get('named') and file.is_file():
             write(side.root, {change['path']: change['text'] if 'text' in change else file.read_text() + change.get('more', '')})
 
 
@@ -236,7 +243,7 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
             (side.root / case['hostWithDeniedEnv']).chmod(0)
         found[which] = through(side, case, kind == 'vitest')
         logs += side.log
-    bad = differences(name, found['stable'], found['rust'])
+    bad = differences(f'{kind}: {name}', found['stable'], found['rust'])
     results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]
     said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results)']
     said += [f'    {d}' for d in bad[:14]] + ([f'    and {len(bad) - 14} more'] if len(bad) > 14 else [])
