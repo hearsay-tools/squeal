@@ -105,7 +105,8 @@ impl Watch {
     /// The last batch came only because it was time, and an event tells of each
     /// change here. So this full pass may wait (032-1220). It may not without
     /// a watch, at a limit of the system, after a loss, on a disk that others can
-    /// write to, or where nobody says what is mounted. What is outside the tree is the caller's to ask.
+    /// write to, or where nobody says what is mounted. What is outside the tree
+    /// is the caller's to ask.
     pub fn may_wait(&self) -> bool {
         self.feed.regular && !self.rearm && self.native.as_ref().is_some_and(Native::tells_all)
     }
