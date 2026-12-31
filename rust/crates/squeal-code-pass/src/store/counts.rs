@@ -66,7 +66,12 @@ impl CountRow {
             errors: to_string(&json["errors"]),
         }
     }
-    pub fn decode(&self) -> Result<FileCount> {
+    /// Without the decisions: no judgement reads them, and for a whole tree
+    /// they are large.
+    pub fn judged(&self) -> Result<FileCount> {
+        self.decode().map(FileCount::judged)
+    }
+    fn decode(&self) -> Result<FileCount> {
         let language = match self.language.as_str() {
             "typescript" => Language::Typescript,
             "javascript" => Language::Javascript,

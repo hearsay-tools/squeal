@@ -5,7 +5,10 @@ mod install;
 mod kept;
 mod linked;
 mod owed;
-use crate::registration::{CoverageStats, coverage::Mapper};
+use crate::registration::{
+    CoverageStats,
+    coverage::{Mapper, Saved},
+};
 pub(crate) mod queue;
 mod shared;
 pub use queue::fence;
@@ -29,7 +32,7 @@ use std::{
     cell::RefCell,
     io,
     path::Path,
-    sync::{Arc, atomic::AtomicU64},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -71,7 +74,7 @@ pub struct Journal {
     unlooked: bool,
     /// Whether this worktree has a durable install wait to clear.
     awaiting_install: bool,
-    pub(crate) coverage_generation: Arc<AtomicU64>,
+    pub(crate) saved_records: Arc<Saved>,
     failed: bool,
     /// Files whose keys a newer write took before `Write::Kept` came.
     left: Vec<TestFileRef>,
@@ -244,7 +247,7 @@ impl Journal {
             logged_loss: None,
             unlooked,
             awaiting_install,
-            coverage_generation: Arc::default(),
+            saved_records: Arc::default(),
             failed: false,
             left: vec![],
         };

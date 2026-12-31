@@ -1,42 +1,69 @@
-use super::*;
+use super::{super::coverage::Saved, *};
+use crate::journal::queue::Request;
 use rustix::fs::{Mode, OFlags, open, openat};
 use squeal_code_pass::{
     crap::{self, Condition, Loader, Memory, Pending, Step, Unknown},
     pass::{self, Pass, Read, Source},
 };
 use squeal_json::{JsString, Value};
-use std::{
-    fs::File,
-    io::Read as _,
-    path::Path,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::{fs::File, io::Read as _, path::Path};
 
 /// One cursor per owner, sampled before queuing the lane, never on reply.
 /// A commit racing either of the CRAP snapshots must remain outstanding.
 pub(super) struct Coverage {
-    committed: Arc<AtomicU64>,
-    queued: u64,
+    saved: Arc<Saved>,
+    seen: u64,
+    newer: bool,
 }
 impl Coverage {
-    pub fn new(committed: Arc<AtomicU64>) -> Self {
+    pub fn new(saved: Arc<Saved>) -> Self {
         Self {
-            committed,
-            queued: 0,
+            saved,
+            seen: 0,
+            newer: false,
         }
     }
-    pub fn follow_up(&mut self, status: Progress) -> bool {
+    /// `last`: the tests of the input that was queued last.
+    pub fn follow_up(&mut self, status: Progress, last: &[Test]) -> bool {
         // A newly queued pass has no revision until it answers. Pending
         // *with* a revision can mean it is waiting for this very record.
-        (status.revision.is_some() || status.problem) && self.take()
+        let answered = status.revision.is_some() || status.problem;
+        let follows = answered && self.newer(last);
+        if follows {
+            self.take();
+        }
+        follows
     }
-    /// Records came that no queued pass has read.
-    pub fn newer(&self) -> bool {
-        self.committed.load(Ordering::Acquire) != self.queued
+    /// Records came that no queued pass has read, and `last` has a test of one.
+    /// A record of any other key says nothing to it. When a test gets that key
+    /// and a result, that is another input, whose pass reads the store.
+    pub fn newer(&mut self, last: &[Test]) -> bool {
+        if !self.newer {
+            let keys = last.iter().filter_map(|t| match condition(t) {
+                Condition::Ready(key) => Some(key),
+                _ => None,
+            });
+            (self.newer, self.seen) = self.saved.since(self.seen, keys);
+        }
+        self.newer
     }
-    pub fn take(&mut self) -> bool {
-        let current = self.committed.load(Ordering::Acquire);
-        std::mem::replace(&mut self.queued, current) != current
+    /// The next pass reads all that is saved now.
+    pub fn take(&mut self) {
+        (self.newer, self.seen) = (false, self.saved.count());
+    }
+}
+/// What a judgement can use of this test.
+fn condition(test: &Test) -> Condition<'_> {
+    if !test.keyed {
+        Condition::Unknown(Unknown::Unkeyed)
+    } else if !test.runner.records_coverage() {
+        Condition::Unknown(Unknown::NoRecord)
+    } else if !test.current {
+        Condition::Pending(Pending::Run)
+    } else if test.skipped {
+        Condition::Unknown(Unknown::Skipped)
+    } else {
+        Condition::Ready(&test.key)
     }
 }
 
@@ -101,21 +128,34 @@ fn read(root: &Path, path: &str, limit: i64) -> Read {
     }
 }
 /// The clone's counts, which the pass shares with the other worktrees.
-pub(super) struct Counts<'a>(pub &'a Backend);
+pub(super) struct Counts<'a> {
+    db: &'a Backend,
+    /// The last part, which the writer may still have.
+    open: Option<Request<()>>,
+}
+impl<'a> Counts<'a> {
+    pub fn new(db: &'a Backend) -> Self {
+        Self { db, open: None }
+    }
+    /// Always after a pass, also one that failed.
+    pub fn settle(&mut self) -> io::Result<()> {
+        self.db.settle(&mut self.open)
+    }
+}
 impl pass::Shelf for Counts<'_> {
     fn read(
         &mut self,
         look: &mut dyn FnMut(&rusqlite::Transaction<'_>) -> rusqlite::Result<()>,
     ) -> rusqlite::Result<()> {
         // What it counted is stored. The next pass goes on from there.
-        if self.0.stale() {
+        if self.db.stale() {
             return Err(shelf(io::ErrorKind::Interrupted.into()));
         }
-        self.0.read(|tx| look(tx)).map_err(shelf)
+        self.db.read(|tx| look(tx)).map_err(shelf)
     }
     fn write(&mut self, counts: pass::Shelved) -> rusqlite::Result<()> {
-        self.0
-            .write_always(move |tx| counts.apply(tx))
+        self.db
+            .keep(&mut self.open, move |tx| counts.apply(tx))
             .map_err(shelf)
     }
 }
@@ -177,18 +217,19 @@ impl Consumer for Code {
             .plan(cursor, &policy, input.revision, at)
             .map_err(io::Error::other)?;
         let snapshot = db.read(|tx| plan.read(tx))?;
-        let batch = snapshot
-            .compute(
-                |name| {
-                    if db.stale() {
-                        Read::Moved
-                    } else {
-                        read(input.env.root(), name, policy.max_file_bytes)
-                    }
-                },
-                &mut Counts(db),
-            )
-            .map_err(io::Error::other)?;
+        let mut counts = Counts::new(db);
+        let batch = snapshot.compute(
+            |name| {
+                if db.stale() {
+                    Read::Moved
+                } else {
+                    read(input.env.root(), name, policy.max_file_bytes)
+                }
+            },
+            &mut counts,
+        );
+        counts.settle()?;
+        let batch = batch.map_err(io::Error::other)?;
         if let Some(batch) = batch {
             let batch = Arc::new(batch);
             for i in 0..batch.stages() {
@@ -273,21 +314,10 @@ fn coverage(
             step.listed = false;
             continue;
         };
-        let condition = if !test.keyed {
-            Condition::Unknown(Unknown::Unkeyed)
-        } else if !test.runner.records_coverage() {
-            Condition::Unknown(Unknown::NoRecord)
-        } else if !test.current {
-            Condition::Pending(Pending::Run)
-        } else if test.skipped {
-            Condition::Unknown(Unknown::Skipped)
-        } else {
-            Condition::Ready(&test.key)
-        };
         step.tests.push(Loader {
             project: &test.project,
             test_path: &test.path,
-            condition,
+            condition: condition(test),
             until: (test.recorded_at).map(|then| wait_until(then, at, db.busy())),
             runner: Some(test.runner.name()),
             walk: walk.clone(),
@@ -304,9 +334,64 @@ fn coverage(
         let b = batch.clone();
         db.write(move |tx| b.stage(tx, i))?;
     }
-    let b = batch.clone();
-    db.write(move |tx| b.publish(tx))?;
+    if !batch.is_empty() {
+        let b = batch.clone();
+        db.write(move |tx| b.publish(tx))?;
+    }
     Ok(batch)
+}
+
+#[cfg(test)]
+fn ready(key: &str) -> Test {
+    Test {
+        project: "p".into(),
+        path: format!("{key}.test.ts"),
+        runner: Kind::Vitest,
+        key: key.into(),
+        current: true,
+        skipped: false,
+        keyed: true,
+        recorded_at: Some(1),
+        imports: None,
+    }
+}
+
+/// 032-1305. Every worktree of the clone hears of every record.
+#[test]
+fn a_record_of_a_key_that_no_result_here_has_is_no_news() {
+    let saved = Arc::new(Saved::default());
+    let mut own = Coverage::new(saved.clone());
+    let save = |key: &'static str| saved.save([key].into_iter()).committed();
+    let answered = Progress {
+        revision: Some(0),
+        ..Default::default()
+    };
+    // Its test still has to run, or has no use for a record.
+    let waits = Test {
+        current: false,
+        ..ready("later")
+    };
+    let skipped = Test {
+        skipped: true,
+        ..ready("skipped")
+    };
+    let last = [ready("a"), waits, skipped];
+    for key in ["of a peer", "later", "skipped"] {
+        save(key);
+        assert!(
+            !own.newer(&last) && !own.follow_up(answered, &last),
+            "{key}"
+        );
+    }
+    save("a");
+    save("of a peer");
+    // It stays news until a pass takes it, whatever comes after it.
+    assert!(own.newer(&last) && own.newer(&[]));
+    assert!(!own.follow_up(Progress::default(), &last));
+    assert!(own.follow_up(answered, &last) && !own.newer(&last));
+    // It ran again at the same key.
+    save("a");
+    assert!(own.follow_up(answered, &last));
 }
 
 /// The numbers of `crap/loaders.ts` in stable.
@@ -337,13 +422,14 @@ fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
     let scratch = Scratch::initialize(&root).unwrap();
     let writers = Writers::open(&scratch).unwrap();
     let writer = writers.writer(StoreKind::Code);
-    let generation = Arc::new(AtomicU64::default());
-    let mut peer = Coverage::new(generation.clone());
+    let saved = Arc::new(Saved::default());
+    let mut peer = Coverage::new(saved.clone());
     let mut progress = Progress {
         pending: true,
         ..Default::default()
     };
-    assert!(!peer.take());
+    let last = [ready("b")];
+    assert!(!peer.newer(&last));
     let step = Step::new("peer", 0, 1, 4.);
     let mut memory = Memory::default();
     let cursor =
@@ -355,17 +441,17 @@ fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
             tx.execute("INSERT INTO coverage VALUES(?,4,x'',1)", [key])?;
             Ok(())
         })
-        .signal_commit(&generation);
+        .signal_commit(saved.save([key].into_iter()));
         drop(writer.submit(job).unwrap());
     }
     fence(&writer, "producer").unwrap();
-    assert_eq!(generation.load(Ordering::Acquire), 2);
-    assert!(!peer.follow_up(progress));
+    assert_eq!(saved.count(), 2);
+    assert!(!peer.follow_up(progress, &last));
     let plan = cursor.plan(&mut memory);
     writer::snapshot(&scratch, StoreKind::Code, |tx| plan.read(tx)).unwrap();
     progress.revision = Some(0);
-    assert!(peer.follow_up(progress));
-    assert!(!peer.follow_up(progress));
+    assert!(peer.follow_up(progress, &last));
+    assert!(!peer.follow_up(progress, &last));
 }
 
 #[test]

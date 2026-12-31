@@ -1,7 +1,7 @@
 //! One number for each name of an input. A repository of 2,500 test files
 //! has 12,000 names in 1.6 million places, and every pass looks at each
 //! place several times (032-548).
-use super::{PathId, invalid, path};
+use super::{Directory, PathId, invalid, marker, path};
 use crate::{paths::validate, revision::Ledger};
 use squeal_keys::js::compare_utf16;
 use std::{collections::HashMap, io, sync::Arc};
@@ -31,7 +31,11 @@ pub(super) struct Names {
     reported: HashMap<Box<str>, Name>,
     /// By path id, and whether the path is a name that a closure can hold.
     ids: Vec<Option<(Name, bool)>>,
+    /// By path id, the listing of this folder.
+    folders: Vec<Option<Name>>,
+    /// The place of each name as JavaScript sorts them, and the name at each.
     order: Vec<u32>,
+    sorted: Vec<Name>,
     top: Option<Name>,
 }
 
@@ -90,6 +94,22 @@ impl Names {
         self.ids[slot] = Some(known);
         Ok(known)
     }
+    /// What `marker` says, as a name.
+    pub fn folder(&mut self, ledger: &Ledger, dir: Directory) -> io::Result<Name> {
+        let Some(id) = dir else {
+            return self.add(&marker(ledger, dir)?);
+        };
+        let slot = id.slot() as usize;
+        if let Some(&Some(known)) = self.folders.get(slot) {
+            return Ok(known);
+        }
+        let name = self.add(&marker(ledger, dir)?)?;
+        if self.folders.len() <= slot {
+            self.folders.resize(slot + 1, None);
+        }
+        self.folders[slot] = Some(name);
+        Ok(name)
+    }
     pub fn find(&self, text: &str) -> Option<Name> {
         self.slots.get(text).copied()
     }
@@ -107,22 +127,48 @@ impl Names {
         if self.order.len() == self.rows.len() {
             return;
         }
-        let mut names: Vec<_> = (0..self.rows.len()).collect();
-        names.sort_by(|&a, &b| compare_utf16(&self.rows[a].text, &self.rows[b].text));
+        let mut names: Vec<_> = (0..self.rows.len() as u32).map(Name).collect();
+        names.sort_by(|&a, &b| compare_utf16(self.text(a), self.text(b)));
         self.order = vec![0; names.len()];
-        for (rank, name) in names.into_iter().enumerate() {
-            self.order[name] = rank as u32;
+        for (rank, name) in names.iter().enumerate() {
+            self.order[name.slot()] = rank as u32;
         }
+        self.sorted = names;
     }
-    /// As JavaScript sorts the names.
-    pub fn sort(&self, names: &mut [Name]) {
-        names.sort_unstable_by_key(|n| self.order[n.0 as usize]);
+    /// As JavaScript sorts the names, each once. `bits` is empty, and is so again
+    /// after it. To mark the places and read them in their order takes a fifth of
+    /// the time of a sort, unless there are few names.
+    pub fn sort(&self, names: &mut Vec<Name>, bits: &mut Vec<u64>) {
+        let words = self.order.len().div_ceil(64);
+        if names.len() < words / 8 {
+            names.sort_unstable_by_key(|n| self.order[n.slot()]);
+            names.dedup();
+            return;
+        }
+        bits.resize(words, 0);
+        for name in names.drain(..) {
+            let at = self.order[name.slot()];
+            bits[at as usize / 64] |= 1 << (at % 64);
+        }
+        for (word, bits) in bits.iter_mut().enumerate() {
+            let mut left = std::mem::take(bits);
+            while left != 0 {
+                names.push(self.sorted[word * 64 + left.trailing_zeros() as usize]);
+                left &= left - 1;
+            }
+        }
     }
     pub fn count(&self) -> usize {
         self.rows.len()
     }
     pub fn marks(&self) -> Marks {
         Marks(vec![false; self.rows.len()])
+    }
+    pub fn mine(&self) -> Mine {
+        Mine {
+            seen: vec![0; self.rows.len()],
+            file: 0,
+        }
     }
     pub fn each<T>(&self) -> Each<T> {
         Each(
@@ -146,6 +192,28 @@ impl Marks {
     }
     pub fn contains(&self, name: Name) -> bool {
         self.0.get(name.0 as usize) == Some(&true)
+    }
+}
+
+/// The names of one file after the other. It forgets them without a look at each.
+pub(super) struct Mine {
+    /// By name: the last file that has it.
+    seen: Vec<u32>,
+    file: u32,
+}
+impl Mine {
+    pub fn next(&mut self) {
+        self.file += 1;
+    }
+    /// False if the file had it.
+    pub fn insert(&mut self, name: Name) -> bool {
+        if self.seen.len() <= name.slot() {
+            self.seen.resize(name.slot() + 1, 0);
+        }
+        std::mem::replace(&mut self.seen[name.slot()], self.file) != self.file
+    }
+    pub fn contains(&self, name: Name) -> bool {
+        self.seen.get(name.slot()) == Some(&self.file)
     }
 }
 
@@ -203,4 +271,37 @@ pub(super) fn normal(name: &str) -> io::Result<String> {
         return Err(invalid("empty closure input"));
     }
     Ok(path)
+}
+
+#[test]
+fn both_ways_to_sort_give_each_name_once_in_the_order_of_javascript() {
+    let mut table = Names::default();
+    // Not the order of the bytes: a surrogate comes before U+E000.
+    let text = |i: usize| ["b", "a/", "\u{e000}", "\u{10000}", "Z"][i % 5].repeat(1 + i % 7);
+    let all: Vec<_> = (0..4000)
+        .map(|i| format!("{}{}", text(i), i * 7919 % 4001))
+        .collect();
+    let all: Vec<_> = all.iter().map(|n| table.add(n).unwrap()).collect();
+    table.rank();
+    let mut bits = vec![];
+    for (count, step) in [
+        (0, 1),
+        (1, 1),
+        (5, 799),
+        (7, 531),
+        (8, 400),
+        (900, 3),
+        (4000, 1),
+    ] {
+        let mut names: Vec<_> = (0..count)
+            .map(|i| all[(i * step + 1) % all.len()])
+            .collect();
+        names.extend_from_within(..count / 2);
+        let mut wanted = names.clone();
+        wanted.sort_by(|&a, &b| compare_utf16(table.text(a), table.text(b)));
+        wanted.dedup();
+        table.sort(&mut names, &mut bits);
+        assert_eq!(names, wanted, "{count}");
+        assert!(bits.iter().all(|&word| word == 0));
+    }
 }

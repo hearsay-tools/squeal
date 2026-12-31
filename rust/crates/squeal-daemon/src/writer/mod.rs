@@ -110,10 +110,21 @@ pub struct Job<T> {
     behavior: TransactionBehavior,
     guard: Option<Box<Apply<T>>>,
     apply: Box<Mutation<T>>,
-    signal: Option<Arc<AtomicU64>>,
+    signal: Option<Arc<dyn Signal>>,
     /// The results that `apply` stores, for the other worktrees, and whether
     /// this one has more to run.
     stores: (Vec<(TestFileRef, String)>, bool),
+}
+
+/// Who hears of the commit of a job, on the writer's thread. No waits.
+pub(crate) trait Signal: Send + Sync {
+    fn committed(&self);
+}
+/// A shared generation that a commit advances.
+impl Signal for AtomicU64 {
+    fn committed(&self) {
+        self.fetch_add(1, Ordering::Release);
+    }
 }
 
 impl Effect {
@@ -299,10 +310,10 @@ impl<T> Job<T> {
         self
     }
 
-    /// Advance a shared invalidation generation after commit, even if the
-    /// submitter has already retired and dropped the ticket.
-    pub(crate) fn signal_commit(mut self, generation: &Arc<AtomicU64>) -> Self {
-        self.signal = Some(generation.clone());
+    /// Told after commit, even if the submitter has already retired and
+    /// dropped the ticket.
+    pub(crate) fn signal_commit(mut self, signal: Arc<dyn Signal>) -> Self {
+        self.signal = Some(signal);
         self
     }
 
@@ -452,10 +463,10 @@ impl Writer {
                     }
                     let signal = job.signal.clone();
                     let reply = worker.execute(job);
-                    if let Some(generation) = signal
+                    if let Some(signal) = signal
                         && matches!(reply, Completion::Committed(_))
                     {
-                        generation.fetch_add(1, Ordering::Release);
+                        signal.committed();
                     }
                     // A retired caller may have dropped the ticket. Still commit once.
                     let _ = send.send(reply);

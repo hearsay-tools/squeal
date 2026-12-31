@@ -608,6 +608,70 @@ fn only_a_name_that_a_guest_run_made_up_is_its_own() {
     assert!(t.own(&guest, &[seen]).is_empty());
 }
 
+/// 032-1308. A folder that its own `mkdir` made new is as good, by any name, but
+/// another run can find that name again.
+#[test]
+fn a_folder_that_a_guest_run_made_new_is_its_own_and_stays_an_input() {
+    let t = Tree::new("guest-made", ".tmp/\n", &["a", "b", "src/f"]);
+    let there = || t.listing.launch_there(&t.ledger, t.ledger.epoch()).unwrap();
+    let names = [
+        "src/.tmp/out/none",
+        "src/.tmp/out/x/none",
+        "src/.tmp/old/none",
+    ];
+    let of = |file: &str, made: &[&str]| {
+        let wrote = ["src/.tmp/out", "src/.tmp/out/f", "src/.tmp/g"];
+        let row = row(file, &names, &["src/.tmp"], &wrote);
+        let mut fields = row.as_object().unwrap().clone();
+        let made = made.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
+        fields.insert("made", made);
+        Value::Object(fields)
+    };
+    let a = of("a", &["src/.tmp/out"]);
+    let own = t.scratch(&there(), std::slice::from_ref(&a));
+    let own = &own.files[&TestFileRef::new("", "a")];
+    let mut inputs: Vec<_> = own
+        .iter()
+        .map(|(p, o)| (&**p, o.input.as_deref()))
+        .collect();
+    inputs.sort();
+    assert_eq!(
+        inputs,
+        [
+            ("src/.tmp/out", None),
+            ("src/.tmp/out/f", None),
+            ("src/.tmp/out/none", Some("src/.tmp/out")),
+            ("src/.tmp/out/x/none", Some("src/.tmp/out/x")),
+        ]
+    );
+    assert!(own.values().all(|o| !o.may_stay && !o.missed && !o.asked));
+    // An older recorder does not say it.
+    assert!(t.own(&there(), &[of("a", &[])]).is_empty());
+    // Git does not ignore it: a run that leaves it changes the project.
+    let open = row("a", &["new/none"], &["new"], &[]);
+    let mut fields = open.as_object().unwrap().clone();
+    fields.insert("made", array!["new"]);
+    assert!(t.own(&there(), &[Value::Object(fields)]).is_empty());
+    // Another run there wrote in the folder meanwhile, which it did not make. Only
+    // that folder is in doubt.
+    let mut beside = there();
+    beside.share(&t.scratch(&there(), &[of("b", &[])]));
+    assert!(t.own(&beside, std::slice::from_ref(&a)).is_empty());
+    let mut fields = row("a", &["src/.tmp/new/none"], &["src/.tmp"], &[])
+        .as_object()
+        .unwrap()
+        .clone();
+    fields.insert("made", array!["src/.tmp/new"]);
+    let new = [Value::Object(fields)];
+    assert_eq!(t.own(&beside, &new), ["a src/.tmp/new/none"]);
+    // It says nothing to a run here, nor what a run here wrote to one there.
+    let mut here = t.launch();
+    here.share(&t.scratch(&there(), std::slice::from_ref(&a)));
+    let b = row("b", &[], &[], &["src/.tmp/out", "src/.tmp/out/f"]);
+    let left = ["b src/.tmp/out", "b src/.tmp/out/f"];
+    assert_eq!(t.own(&here, &[b]), left);
+}
+
 /// What it wrote is on the other machine's disk. A run here that makes the same
 /// folder beside it keeps the folder as its own.
 #[test]

@@ -8,6 +8,7 @@ use super::{
 use crate::{results, sql_budget::HOOKS_READ};
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
+mod graphs;
 mod peers;
 mod sequence;
 mod sweeps;

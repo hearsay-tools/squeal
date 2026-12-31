@@ -1,28 +1,36 @@
 diff --git a/rust/crates/squeal-code-pass/src/crap/batch.rs b/rust/crates/squeal-code-pass/src/crap/batch.rs
-index 6248362053..376227d272 100644
+index 2cadb5932e..35e43f6caf 100644
 --- a/rust/crates/squeal-code-pass/src/crap/batch.rs
 +++ b/rust/crates/squeal-code-pass/src/crap/batch.rs
 @@ -83,6 +83,7 @@ impl Batch {
      }
      /// Submit in order. A committed switch must survive a later failed judgment.
      pub fn stage(&self, tx: &Transaction<'_>, index: usize) -> Result<()> {
-+        let _took = crate::Took("coverage stage", crate::cpu());
++let _took = crate::Took("coverage stage", crate::cpu());
          let db = StoreTx::new(tx);
          if index == 0
              && let Some(switch) = &self.switch
-@@ -115,6 +116,7 @@ impl Batch {
+@@ -122,6 +123,7 @@ impl Batch {
      }
      /// After every stage commits, publish states, transitions, evidence and cursor.
      pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
-+        let _took = crate::Took("coverage publish", crate::cpu());
++let _took = crate::Took("coverage publish", crate::cpu());
          self.judgment(tx, self.staged())
      }
      fn judgment(&self, tx: &Transaction<'_>, staged: bool) -> Result<()> {
+@@ -151,6 +153,7 @@ impl Batch {
+         }
+     }
+     pub fn cleanup(&self, tx: &Transaction<'_>) -> Result<()> {
++let _took = crate::Took("coverage cleanup", crate::cpu());
+         self.recount.clear(tx)
+     }
+     /// Standalone callers keep the judgment in one transaction without staging
 diff --git a/rust/crates/squeal-code-pass/src/lib.rs b/rust/crates/squeal-code-pass/src/lib.rs
-index d9f37ccc34..ed3deaa2f5 100644
+index d9f37ccc34..f1122655ec 100644
 --- a/rust/crates/squeal-code-pass/src/lib.rs
 +++ b/rust/crates/squeal-code-pass/src/lib.rs
-@@ -21,3 +21,24 @@ pub mod crap;
+@@ -21,3 +21,25 @@ pub mod crap;
  pub mod listings;
  pub mod pass;
  pub mod store;
@@ -41,182 +49,119 @@ index d9f37ccc34..ed3deaa2f5 100644
 +pub fn anon(label: &str) {
 +    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
 +    let kb = text.lines().find_map(|l| l.strip_prefix("RssAnon:")).map(|l| l.trim().trim_end_matches(" kB").parse::<u64>().unwrap_or(0)).unwrap_or(0);
-+    probe(&format!("anon {label} {}", kb / 1024));
++    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
++    probe(&format!("anon {at} {label} {}", kb / 1024));
 +}
 +pub struct Took(pub &'static str, pub u64);
 +impl Drop for Took {
 +    fn drop(&mut self) { probe(&format!("writer {} {}", self.0, cpu() - self.1)); }
 +}
 diff --git a/rust/crates/squeal-code-pass/src/pass/shelf.rs b/rust/crates/squeal-code-pass/src/pass/shelf.rs
-index eed36b0844..ceefeeae20 100644
+index 2480bbe7a3..90bcc623df 100644
 --- a/rust/crates/squeal-code-pass/src/pass/shelf.rs
 +++ b/rust/crates/squeal-code-pass/src/pass/shelf.rs
-@@ -17,6 +17,8 @@ impl Shelved {
+@@ -17,6 +17,7 @@ impl Shelved {
      /// One bounded writer job.
      pub fn apply(&self, tx: &Transaction<'_>) -> Result<()> {
          let db = StoreTx::new(tx);
-+        crate::probe(&format!("kept part {}", self.rows.len()));
-+        let _took = crate::Took("counts", crate::cpu());
++        crate::probe(&format!("kept part {}", self.rows.len()));let _took = crate::Took("counts", crate::cpu());
          for row in &self.rows {
              db.insert_count(row, self.at)?;
          }
 diff --git a/rust/crates/squeal-code-pass/src/pass/snapshot.rs b/rust/crates/squeal-code-pass/src/pass/snapshot.rs
-index c2303ae7be..91cb9e65c2 100644
+index c2303ae7be..f512555a4c 100644
 --- a/rust/crates/squeal-code-pass/src/pass/snapshot.rs
 +++ b/rust/crates/squeal-code-pass/src/pass/snapshot.rs
-@@ -230,6 +230,7 @@ impl Snapshot<'_> {
+@@ -228,6 +228,7 @@ impl Snapshot<'_> {
+         entries.sort_by(|a, b| compare_utf16(p.paths.get(a.id), p.paths.get(b.id)));
+         meta.big_files(p, &r, &entries, since);
          let mut retry = HashSet::new();
++        crate::anon("begun");
          let (all, wait) = (&mut entries, &mut retry);
          let counts = blobs::count_missing(p, &mut r, all, &mut meta, wait, read, shelf)?;
-+        crate::anon("counted");
          let files = entries.iter().filter_map(|e| e.file.clone()).collect();
-         let size = entries.len();
-         entries.retain(|e| !e.skipped);
-@@ -237,6 +238,7 @@ impl Snapshot<'_> {
+@@ -236,7 +237,9 @@ impl Snapshot<'_> {
+         for e in &mut entries {
              meta.judged(p, &r, e);
          }
++        crate::anon("counted");
          let judged = judge::judge(p, &r, &entries)?;
 +        crate::anon("judged");
          let mut batch = Batch::new(p, &r, judged, size, counts, &meta, self.1)?;
          batch.files = files;
          batch.retry = retry;
 diff --git a/rust/crates/squeal-code-pass/src/pass/stage.rs b/rust/crates/squeal-code-pass/src/pass/stage.rs
-index 504bd9d404..3d855366ac 100644
+index 504bd9d404..6b7a77f715 100644
 --- a/rust/crates/squeal-code-pass/src/pass/stage.rs
 +++ b/rust/crates/squeal-code-pass/src/pass/stage.rs
-@@ -143,6 +143,8 @@ impl Batch {
+@@ -143,6 +143,7 @@ impl Batch {
              )));
          }
          if let Some(counts) = self.counts.chunks(COUNT_LIMIT).nth(index) {
-+            crate::probe(&format!("kept {} {}", self.worktree, counts.len()));
-+            let _took = crate::Took("counts", crate::cpu());
++            crate::probe(&format!("kept {} {}", self.worktree, counts.len()));let _took = crate::Took("counts", crate::cpu());
              for count in counts {
                  db.insert_count(count, self.at)?;
              }
-@@ -155,6 +157,7 @@ impl Batch {
+@@ -155,6 +156,7 @@ impl Batch {
          }
          i -= self.resets();
          if let Some(files) = self.staged_files().chunks(self.limit).nth(i) {
-+            let _took = crate::Took("file rows", crate::cpu());
++let _took = crate::Took("file rows", crate::cpu());
              for f in files {
                  db.put_file(key, f)?;
              }
-@@ -162,6 +165,7 @@ impl Batch {
+@@ -162,6 +164,7 @@ impl Batch {
          }
          i -= self.staged_files().len().div_ceil(self.limit);
          if let Some(states) = self.states.chunks(self.state_limit()).nth(i) {
-+            let _took = crate::Took("states under the other name", crate::cpu());
++let _took = crate::Took("states, other name", crate::cpu());
              for state in states {
                  db.put_state(key, state)?;
              }
-@@ -182,6 +186,8 @@ impl Batch {
+@@ -182,6 +185,7 @@ impl Batch {
      }
      /// After every stage commits, publish the entire revision in one writer job.
      pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
-+        crate::anon("before publish");
-+        let _took = crate::Took("publish (files, states taken over)", crate::cpu());
++crate::anon("before-publish");let _took = crate::Took("publish", crate::cpu());
          let db = StoreTx::new(tx);
          let w = &self.worktree;
          let key = &self.recount.key;
-@@ -249,6 +255,7 @@ impl Batch {
+@@ -249,6 +253,7 @@ impl Batch {
          )
      }
      pub fn cleanup(&self, tx: &Transaction<'_>) -> Result<()> {
-+        let _took = crate::Took("cleanup", crate::cpu());
++let _took = crate::Took("cleanup", crate::cpu());
          self.recount.clear(tx)
      }
      /// Single-job alternative to `stage` + `publish`. The caller owns rollback.
 diff --git a/rust/crates/squeal-daemon/src/registration/analysis/code.rs b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
-index 8efd40ff36..760a3a9ad4 100644
+index d22b6532e0..112c5b3dd0 100644
 --- a/rust/crates/squeal-daemon/src/registration/analysis/code.rs
 +++ b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
-@@ -297,9 +297,12 @@ fn coverage(
+@@ -327,9 +327,12 @@ fn coverage(
          *memory = Memory::default();
      }
      let cursor = db.read(|tx| step.read(memory, tx))?;
-+    squeal_code_pass::anon("coverage read");
++    squeal_code_pass::anon("cov-read");
      let plan = cursor.plan(memory);
      let snapshot = db.read(|tx| plan.read(tx))?;
-+    squeal_code_pass::anon("coverage inputs");
++    squeal_code_pass::anon("cov-inputs");
      let batch = Arc::new(snapshot.compute().map_err(io::Error::other)?);
-+    squeal_code_pass::anon("coverage judged");
++    squeal_code_pass::anon("cov-judged");
      for i in 0..batch.stages() {
          let b = batch.clone();
          db.write(move |tx| b.stage(tx, i))?;
 diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
-index f1c067edf9..a8f195137d 100644
+index 6fb8991fea..c5e02eb9e5 100644
 --- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 +++ b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
-@@ -312,8 +312,16 @@ impl Backend {
-             if let Some(p) = &self.permits {
+@@ -313,7 +313,9 @@ impl Backend {
                  p.begin();
              }
--            let began = Instant::now();
-+            let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
+             let began = Instant::now();
++            let (t0, c0) = (Instant::now(), squeal_code_pass::cpu());
              let result = worker.run(&self, input);
-+            squeal_code_pass::probe(&format!(
-+                "pass {} {} {} {} {}",
-+                self.kind.file_name(),
-+                self.id,
-+                began.elapsed().as_micros(),
-+                squeal_code_pass::cpu() - cpu,
-+                if self.stale() { "cut" } else { "whole" }
-+            ));
++            squeal_code_pass::probe(&format!("pass {} {} {} {} {}", self.kind.file_name(), self.id, t0.elapsed().as_micros(), squeal_code_pass::cpu() - c0, if self.stale() { "cut" } else { "whole" }));
              if let Some(p) = &self.permits {
                  p.end(generation);
              }
-@@ -368,12 +376,20 @@ impl Backend {
-         let since = moved.writes.iter().filter(|(_, at)| **at > active);
-         since.map(|(path, _)| path.clone()).collect()
-     }
-+    #[track_caller]
-     pub fn read<T>(
-         &self,
-         f: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
-     ) -> io::Result<T> {
--        writer::snapshot(&self.scratch, self.kind, f)
-+        let at = std::panic::Location::caller();
-+        let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
-+        let done = writer::snapshot(&self.scratch, self.kind, f);
-+        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow read:{} {} {}", at.line(), began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
-+        }
-+        done
-     }
-+    #[track_caller]
-     pub fn write(
-         &self,
-         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
-@@ -381,6 +397,7 @@ impl Backend {
-         self.write_with(None, apply)
-     }
-     /// A superseded pass still stores what depends on nothing that moved.
-+    #[track_caller]
-     pub fn write_with(
-         &self,
-         needs: Option<Arc<LintNeeds>>,
-@@ -409,6 +426,7 @@ impl Backend {
-     }
-     /// Also when the pass is superseded: only for rows that are true of every
-     /// worktree and every revision.
-+    #[track_caller]
-     pub fn write_always(
-         &self,
-         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
-@@ -418,8 +436,15 @@ impl Backend {
-         }
-         self.commit(Job::new(self.id.clone(), Priority::Reconcile, apply))
-     }
-+    #[track_caller]
-     fn commit(&self, job: Job<()>) -> io::Result<()> {
--        match Request::new(job).wait(&self.writer) {
-+        let at = std::panic::Location::caller();
-+        let began = Instant::now();
-+        let done = Request::new(job).wait(&self.writer);
-+        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
-+            squeal_code_pass::probe(&format!("slow write:{} {} 0", at.line(), began.elapsed().as_micros()));
-+        }
-+        match done {
-             Ok(()) => Ok(()),
-             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
-             Err(e) => {

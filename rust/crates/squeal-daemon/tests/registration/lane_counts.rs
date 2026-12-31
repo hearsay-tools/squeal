@@ -44,6 +44,7 @@ fn a_superseded_count_is_stored_and_the_next_pass_goes_on_from_there() {
         let plan = pass.plan(cursor, &policy, 1, 1).unwrap();
         let snapshot = db.read(|tx| plan.read(tx)).unwrap();
         let mut read = 0;
+        let mut counts = code::Counts::new(&db);
         let batch = snapshot.compute(
             |path| {
                 if db.stale() {
@@ -56,8 +57,9 @@ fn a_superseded_count_is_stored_and_the_next_pass_goes_on_from_there() {
                 let n = path.split('.').next().unwrap().parse().unwrap();
                 Read::Bytes(text(n).into_bytes())
             },
-            &mut code::Counts(&db),
+            &mut counts,
         );
+        counts.settle().unwrap();
         (read, batch.is_ok())
     };
     assert_eq!(run(Some(CUT)), (CUT, false));

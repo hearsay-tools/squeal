@@ -113,6 +113,13 @@ impl Batch {
         i -= self.states.len().div_ceil(CHUNK);
         mark(&db, key, self.edits.chunks(CHUNK).nth(i).unwrap(), self.at)
     }
+    /// Nothing to publish: what is stored says the same.
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
+            && self.edits.is_empty()
+            && self.transitions.is_empty()
+            && self.updates.is_empty()
+    }
     /// After every stage commits, publish states, transitions, evidence and cursor.
     pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
         self.judgment(tx, self.staged())

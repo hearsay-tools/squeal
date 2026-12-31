@@ -7,7 +7,7 @@
 //! imports from there keeps no result, whether the file is there or not.
 use super::names::{Name, Names};
 use crate::listing::{Leads, Place};
-use std::{collections::HashMap, io};
+use std::io;
 
 #[derive(Clone)]
 pub(super) enum Input {
@@ -21,21 +21,30 @@ pub(super) enum Input {
 /// For one plan.
 pub(super) struct Linked<'a> {
     leads: &'a Leads,
-    names: HashMap<Name, Input>,
+    /// By name.
+    names: Vec<Option<Input>>,
 }
 
 impl<'a> Linked<'a> {
     pub fn new(leads: &'a Leads) -> Self {
         Self {
             leads,
-            names: HashMap::new(),
+            names: vec![],
         }
     }
+    /// False: `of` says `Plain` of every name.
+    pub fn any(&self) -> bool {
+        self.leads.leading()
+    }
     pub fn of(&mut self, table: &mut Names, name: Name) -> io::Result<&Input> {
-        if !self.leads.leading() || table.listing(name) {
+        if !self.any() || table.listing(name) {
             return Ok(&Input::Plain);
         }
-        if !self.names.contains_key(&name) {
+        let slot = name.slot();
+        if self.names.len() <= slot {
+            self.names.resize_with(slot + 1, || None);
+        }
+        if self.names[slot].is_none() {
             let text = table.text(name);
             let input = match self.leads.place(text) {
                 None => Input::Plain,
@@ -47,8 +56,8 @@ impl<'a> Linked<'a> {
                     Input::Linked(names.collect::<io::Result<_>>()?)
                 }
             };
-            self.names.insert(name, input);
+            self.names[slot] = Some(input);
         }
-        Ok(&self.names[&name])
+        Ok(self.names[slot].as_ref().unwrap_or(&Input::Plain))
     }
 }

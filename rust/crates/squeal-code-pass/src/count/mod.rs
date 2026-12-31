@@ -82,6 +82,12 @@ pub struct FileCount {
     pub errors: Vec<CodeRange>,
 }
 impl FileCount {
+    pub(crate) fn judged(mut self) -> Self {
+        for f in &mut self.functions {
+            f.decisions = Object::default();
+        }
+        self
+    }
     pub fn json(&self) -> Value {
         object! {
             "blob" => &self.blob,

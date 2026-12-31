@@ -55,7 +55,8 @@ pub fn key_from_segments<S: AsRef<str>>(
     if !runtime.is_empty() {
         head.push(Value::from(runtime));
     }
-    let joined: String = segments.iter().map(AsRef::as_ref).collect();
+    let mut joined = String::with_capacity(segments.iter().map(|s| s.as_ref().len()).sum());
+    segments.iter().for_each(|s| joined.push_str(s.as_ref()));
     sha256_hex(&[
         to_string(&Value::Array(head)).as_bytes(),
         b"\0",

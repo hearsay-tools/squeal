@@ -84,6 +84,7 @@ mod fixture;
 use fixture::{File, Root};
 #[path = "../common/isolation.rs"]
 mod isolation;
+mod kept;
 mod restart;
 
 #[test]

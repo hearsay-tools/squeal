@@ -100,7 +100,7 @@ def digest():
 
 def run(name, squeal, what, n, edit=False, after=False):
     shutil.rmtree(STORE, ignore_errors=True); LOG.write_text('')
-    w, began, done, ended = Watch(squeal), time.monotonic(), {}, []
+    w, began, zero, done = Watch(squeal), time.monotonic(), time.time() * 1000, {}
     starts = [sp.Popen([squeal, 'start'], cwd=t, env=ENV, stdout=sp.DEVNULL, stderr=sp.DEVNULL) for t in trees[:n]]
     at = told = None
     victim = trees[0] / 'src/vitest.config.ts'
@@ -136,7 +136,7 @@ def run(name, squeal, what, n, edit=False, after=False):
         if l[0] == 'writer':
             k = ' '.join(l[1:-1]); writer.setdefault(k, [0, 0]); writer[k][0] += 1; writer[k][1] += int(l[-1])
     print('   writer, s (jobs):', ', '.join(f'{k} {v / 1e6:.1f} ({c})' for k, (c, v) in sorted(writer.items(), key=lambda x: -x[1][1])))
-    print('   RssAnon MB:', ', '.join(' '.join(l[1:]) for l in lines if l[0] == 'anon'))
+    print('   RssAnon MB:', ', '.join(f'{l[2]} {l[3]} at {(int(l[1]) - zero) / 1000:.2f}' for l in lines if l[0] == 'anon'))
     if after:
         print('   rows', ask('SELECT measure,outcome,count(*) FROM states GROUP BY 1,2'), ask('SELECT count(*) FROM checks'), 'bytes', (STORE / 'code.sqlite').stat().st_size, ask('SELECT sum(length(functions)+length(errors)) FROM counts'), flush=True)
     for t in trees[:n]:
@@ -148,36 +148,13 @@ def run(name, squeal, what, n, edit=False, after=False):
     w.end(); victim.write_text(text)
 
 
-def single(w):
-    """What the pass of one edit reads and waits for, when nothing else goes on: a function more, then one less."""
-    LOG.write_text('')
-    more = "SELECT 1 FROM states JOIN checks ON check_id=id WHERE path=? AND qualified_name='hard' AND outcome='fail'"
-    for p in sorted((trees[0] / 'src/src').rglob('*.ts'))[:12]:
-        text, rel = p.read_text(), str(p.relative_to(trees[0]))
-        for what, new, there in (('more', text + HARD, True), ('less', text, False)):
-            with LOG.open('a') as log:
-                log.write(f'edit {what}\n')
-            p.write_text(new); at = time.monotonic()
-            while bool(ask(more, rel)) != there and time.monotonic() - at < 5:
-                time.sleep(.01)
-            with LOG.open('a') as log:
-                log.write(f'told {(time.monotonic() - at) * 1000:.0f}\n')
-            time.sleep(1.5)
-    out = []
-    for l in LOG.read_text().splitlines():
-        f = l.split()
-        if f[0] == 'edit': out.append(f[1] + ':')
-        elif f[0] == 'told': out[-1] += f' told {f[1]}'
-        elif f[0] == 'slow': out[-1] += f' {f[1]} {int(f[2]) // 1000}/{int(f[3]) // 1000}'
-        elif f[0] == 'pass' and f[1] == 'code.sqlite': out[-1] += f' PASS {int(f[3]) // 1000}/{int(f[4]) // 1000}{"!" if f[5] == "cut" else ""}'
-    print('   single edits, ms (time/processor), slow by line of the caller:', *out, sep='\n      ', flush=True)
-
-
 LOG.touch(); make()
 builds = [a.split('=') for a in sys.argv[1:]]
 for r in range(int(os.environ['ROUNDS'])):
-    for name, squeal in builds[r % len(builds):] + builds[:r % len(builds)]:
+    order = builds[r % len(builds):] + builds[:r % len(builds)]
+    for name, squeal in order:
         run(name, squeal, 'four together', 4)
-        run(name, squeal, 'one alone', 1, after=r == 0)
-        run(name, squeal, 'one alone', 1)
         run(name, squeal, 'one, edited meanwhile', 1, edit=True)
+    for i in range(8):
+        for name, squeal in order[::1 if i % 2 else -1]:
+            run(name, squeal, 'one alone', 1, after=r == i == 0)

@@ -100,6 +100,13 @@ impl Leads {
     }
     /// None for a name that no link of the project leads to.
     pub fn place(&self, name: &str) -> Option<Place> {
+        let named = |path: &str| {
+            let has = |link: &str| path != link && within(path, Path::new(link));
+            self.links.iter().any(|(link, _)| has(link)) || self.inside.iter().any(|l| has(&l.0))
+        };
+        if !named(name) {
+            return None;
+        }
         let below = |path: &Path, link: &str| path != Path::new(link) && path.starts_with(link);
         let (mut links, mut path) = (vec![], PathBuf::from(name));
         loop {
@@ -163,6 +170,16 @@ impl Leads {
     }
 }
 
+/// `Path::starts_with` for the name of an input. A plan asks it of each name for
+/// each link, and both are normal, so their bytes are enough.
+pub(crate) fn within(name: &str, dir: &Path) -> bool {
+    let dir = dir.as_os_str().as_encoded_bytes();
+    // Git ends the name of an ignored folder with one.
+    let dir = dir.strip_suffix(b"/").unwrap_or(dir);
+    let rest = name.as_bytes().strip_prefix(dir);
+    dir.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+}
+
 fn python(to: &Path) -> bool {
     to.join("pyvenv.cfg").is_file()
 }
@@ -171,4 +188,17 @@ fn temp() -> PathBuf {
 }
 pub(super) fn real(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
+}
+
+#[test]
+fn a_name_is_within_a_folder_by_its_bytes_as_by_its_parts() {
+    let names = [
+        "a", "a/", "a/b", "a/b/", "ab", "ab/c", "./", "b/a", "a.b", "é/a",
+    ];
+    for name in names {
+        for dir in ["", "a", "a/", "a/b", "ab", "b", "é", "a.b", "a/b/c"] {
+            let parts = Path::new(name).starts_with(dir);
+            assert_eq!(within(name, Path::new(dir)), parts, "{name} in {dir:?}");
+        }
+    }
 }
