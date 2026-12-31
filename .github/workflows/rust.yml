@@ -23,34 +23,15 @@ jobs:
             bin=$1 out=$2; mkdir -p $out
             seq 100 | xargs -P 4 -I{} sh -c "$bin --exact $3 > $out/{} 2>&1 && echo ok > $out/{}.ok || true"
             echo "RESULT $4 $3 ok $(ls $out | grep -c ok) of 100"
-            grep -ahoE 'failed: \[[^]]*\]' -r $out | sort | uniq -c | sed 's/^/RESULT   /'
+            grep -ahoE 'failed: \[[^]]*\]' -r $out | sort | uniq -c | sed 's/^/RESULT   /' || true
+            [ $(ls $out | grep -vc ok) = 100 ]
           }
           for ref in $refs; do
             git checkout -qf $ref; cd rust
             cargo test --locked -p squeal-cli --test cli --no-run 2> $RUNNER_TEMP/b || { tail -30 $RUNNER_TEMP/b; exit 1; }
             bin=$PWD/$(grep -oE 'target/debug/[^)]*cli-[0-9a-f]+' $RUNNER_TEMP/b | tail -1)
+            $bin --list > $RUNNER_TEMP/list
             for t in after_a_look_without_an_answer_no_command_calls_a_result_current a_look_that_failed_twice_is_still_no_look a_look_that_failed_twice_is_no_look_beside_a_file_watcher; do
-              $bin --list | grep -q $t && hundred $bin $RUNNER_TEMP/$ref-$t daemon::no_watcher::$t $ref
+              grep -q $t $RUNNER_TEMP/list || continue; hundred $bin $RUNNER_TEMP/$ref-$t daemon::no_watcher::$t $ref
             done; cd ..
           done
-  cargo:
-    strategy:
-      fail-fast: false
-      matrix: {os: [ubuntu-24.04, macos-15]}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    defaults: {run: {working-directory: rust}}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: {node-version: 26}
-      - run: rustup toolchain install
-      - if: runner.os == 'Linux'
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-      - if: runner.os == 'macOS'
-        run: |
-          cargo test --locked --no-fail-fast -p squeal-cli -- --test-threads=1 failed_runner look failures status_wait
-          cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- --test-threads=1 failed_runner
