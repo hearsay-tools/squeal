@@ -3,13 +3,12 @@ from w import *
 part = sys.argv[1]
 files = {'test/a.test.mjs': reads('a'), 'test/b.test.mjs': reads('b'), 'test/cfg.test.mjs': CFG, 'src/a.mjs': 'export const v=1;\n', 'src/b.mjs': 'export const v=1;\n'}
 s = World('rest', files, {}, trees=2)
-s.start()
-s.start(1)
+s.start(); r = s.sq('run', '--all', '--wait', '60000'); s.start(1); r = s.sq('run', '--all', '--wait', '60000', w=1)
 want = {'test/a.test.mjs': 'pass', 'test/b.test.mjs': 'pass', 'test/cfg.test.mjs': 'pass'}
 check(s.until(want, 90) is not None, 'first results', s.store())
-def rest(sec=165):
+def rest(sec=110):
     t = time.time(); time.sleep(sec); l = s.looks(t)
-    log(f'rested {sec}s; git status calls of both worktrees', l); return l
+    log('states', s.store()); log(f'rested {sec}s; git status calls of both worktrees', l); return l
 rest()
 if part == 'news':
     s.put('src/a.mjs', 'export const v=2;\n'); check((x := s.until({'test/a.test.mjs': 'fail'}, 40)) is not None and x < 15, 'an ordinary edit at rest', x)
