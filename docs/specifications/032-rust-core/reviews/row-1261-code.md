@@ -47,3 +47,30 @@ The first-pass exact-once check therefore failed on both. The initial summary se
 
 - Reserved rows remained distinct from the atomic publication. `code.rs:179,288-291` keeps generation checks for a batch needing refresh and for coverage writes. `mod.rs:149-162` and `lane.rs` retain explicit invalidation for holds, policy and retirement. The candidate tests exercise interruptions during first-fill writes but do not place a reader between two overtaking edit publications.
 - No other blockers or nits. Not tested here: live holds or retirement mid-write, a forced read mismatch before counting, real coverage-producing test results under sustained load, macOS, arm64, release builds or an installed rollback. No indefinite pass observed. The board and status at the pinned commit do not name 032-1261; the supplied brief defined this part's acceptance criteria.
+
+## Second look
+
+**FAIL 68c1146e4bb6dc25547b9162a87dcc68365b2450**. B1 is fixed for later passes. One proven blocker remains on the same publication path: the first count can tell a session about a failure already fixed. No new should-fix or nit. S1 is separate (032-1269).
+
+### Verification
+
+- `export GIT_NO_REPLACE_OBJECTS=1; git rev-parse HEAD; git status --porcelain`: the clean detached review checkout was at `68c1146e4bb6dc25547b9162a87dcc68365b2450`. The supplied worktree started at `d9324486e7`. There `squeal checks` listed no Rust suite and `squeal status` showed revision 0, remote dormant, tests not listed. No local builds or tests.
+- GitHub Linux x64 run **52944519129** failed. Reproduction scripts: `git show 9ee8a28e1c:.github/workflows/review-1261d.yml` and `git show 9ee8a28e1c:experiment.py` on `probe/review-1261d-paired`. The job checked clean detached heads and ran `cargo build --locked -p squeal-cli` at `e6b193722b` (base, 0.1.812) and the candidate (0.2.0-beta.261). `python3 -u "$TMPDIR/experiment.py"` ran each with its own bundle, synthetic repos, node:test lookup-only, coverage off, threshold 2. Exit 1. Assertions cover the first hook, the next after settlement, a prompt and another tool.
+
+### B1, first fill (proven, blocking under 032 D15)
+
+`experiment.py:198-250`, `fill(s, 'early')`:
+
+1. Register Codex at revision 0 with 650 files of 44 simple functions each, `old.ts` over the limit and `src/A.ts` containing `TRANSIENT` at 1. After 420 ms, before a live count, change its body to the B1 expression above. Both ledgers recorded revision 1 (`5330359d` to `9c18173b`).
+2. Wait for the reserved `TRANSIENT` state at 1, failing at 5. No live cursor or view yet. Restore `return x` and rewrite 160 other files with 80 simple functions each. At the first live cursor, read the ledger and call `hook codex post-tool-use`. Both ledgers already recorded the reverse blob change at revision 2.
+3. Base published 2, counted one over and stayed quiet. Candidate published 1. Its hook said `complexity counted at revision 2` and `Complexity counted: 2 functions over 2`. The view marked `TRANSIENT` told by count. `code --json` listed it at `changedAt: 1`; `status --json` gave `over: 2, pending: 0`. After settlement the next hook said `PASS complexity: TRANSIENT (src/A.ts:1) is 1, at or under 2`, also at revision 2. No named FAIL preceded it. Only the candidate stored `fail-to-pass`. Both ended with 34,362 states and one over.
+
+The same wrong count and recovery occurred only on the candidate in three more pairs. First published revision (base / candidate): already failing at registration (`entry`) 1 / 0; disable during staging, edit while off, re-enable, repair during the new fill (`toggle`) 4 / 3; SIGKILL during staging, edit offline, restart, repair during the new fill (`kill`) 2 / 1. The kill left 7,200 / 6,000 reserved states and no cursor.
+
+`rust/crates/squeal-code-pass/src/pass/snapshot.rs:19-23` proves only that no cursor exists. `rust/crates/squeal-daemon/src/registration/analysis/code.rs:177-189` lets that batch publish late, not just stage. `surfaces/code/summary.rs:22-27,82` then counts and seeds those stale failures. `surfaces/code/delta.rs:74-91` sees the seeded view and reports recovery. Keep publication generation-fenced even on the first fill. Reuse prepared work only after validating the inputs that moved. Test the first visible count, CLI and following hook, not just the final rows.
+
+### Controls and limits
+
+- `stale()` from `7de1375319`, with assertions: both versions published 2 after two broad edits and 3 after three, with no complexity alert or recovery. A surviving failure was named exactly once on each. The candidate failed a separate grouping assertion: its second 160-file rewrite split across revisions 2 to 10, not one revision. It delivered once at 10. When both edits followed staging of the original passing state (`both`), neither version gave a wrong count or recovery. Off/on with a prior live cursor (`retained`) also gave one over, then silence on both.
+- `serial()` from `55a27b56e6`, seed 3012261: all nine tables matched a fresh serial replay on the candidate after the same ID and clock normalization as above (`d51a11d52c37fc`). Base again folded the edit into its first count. `random_case()`, seed 3101261: both matched fresh current rows and normalized JSON at 6,584 / 7,093 / 7,127 states, sibling 6,601. Order and `changedAt` checked separately. Both caught the planted value change. No endless pass observed.
+- **Unverified:** after removing and recreating a linked worktree at the same path, both registrations reported stopped by request. The script omitted an explicit start and timed out awaiting staging. `cargo test --locked -p squeal-daemon --lib 'lane::tests::code_pass::'` exited 101 without the required allocator feature (`service` and test helpers unavailable). The subsequent pnpm checks did not run. Candidate private-material CI passed (52943121523); Rust 52943120637 and parity 52943124406 were pending at the read. No repeat of I/O measurements, benchmark, full suite, other platform or coverage tests. The coordinator accepted the blocker and stopped further runs.
