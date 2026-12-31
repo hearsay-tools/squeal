@@ -3,6 +3,7 @@
 use super::*;
 mod declared;
 pub(super) use declared::Declared;
+pub use declared::moved;
 use std::collections::hash_map::Entry;
 
 type Paths = HashMap<String, Vec<String>>;

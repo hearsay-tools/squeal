@@ -4,7 +4,7 @@ use super::*;
 
 type Identities = HashMap<TestFileRef, Option<String>>;
 type Outcomes = HashMap<TestFileRef, RekeyOutcome>;
-fn list_hash(paths: &[String]) -> String {
+pub(super) fn list_hash(paths: &[String]) -> String {
     sha256_text(&to_string(&sorted_unique(paths).into()))[..32].to_owned()
 }
 struct Placement<'a> {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::transfer::rows::list_hash;
 use squeal_policy::InputMatcher;
 
 /// Resolve each rule once against the commit, not the dirty working tree.
@@ -37,7 +38,7 @@ impl Declared {
         file: &TestFileRef,
         observed: &Value,
     ) -> Result<Option<Vec<String>>> {
-        let mut paths = if let Some(lists) = here.closures {
+        let paths = if let Some(lists) = here.closures {
             let Some(paths) = lists.get(file) else {
                 return Ok(None);
             };
@@ -55,25 +56,67 @@ impl Declared {
             }
             paths
         };
-        paths.push(file.path.clone());
-        let mut normalized = Vec::new();
-        for p in paths {
-            normalized.push(
-                normalize(&p)
-                    .ok_or_else(|| format!("invalid closure path {p} for {}", file.path))?,
-            );
-        }
-        normalized.extend(
-            strings(&observed["observed"])
-                .iter()
-                .filter(|p| !artifact(p))
-                .filter_map(|p| normalize(p)),
-        );
-        normalized.retain(|p| {
-            p.ends_with('/') || !(p.starts_with("node_modules/") || p.contains("/node_modules/"))
-        });
-        Ok(Some(sorted_unique(normalized)))
+        Ok(Some(whole(paths, file, &observed["observed"])?))
     }
+}
+/// What a re-key compares: `paths`, the file itself and the names in `observed`.
+fn whole(mut paths: Vec<String>, file: &TestFileRef, observed: &Value) -> Result<Vec<String>> {
+    paths.push(file.path.clone());
+    let mut normalized = Vec::new();
+    for p in paths {
+        normalized.push(
+            normalize(&p).ok_or_else(|| format!("invalid closure path {p} for {}", file.path))?,
+        );
+    }
+    normalized.extend(
+        strings(observed)
+            .iter()
+            .filter(|p| !artifact(p))
+            .filter_map(|p| normalize(p)),
+    );
+    normalized.retain(|p| {
+        p.ends_with('/') || !(p.starts_with("node_modules/") || p.contains("/node_modules/"))
+    });
+    Ok(sorted_unique(normalized))
+}
+
+/// Which of the files that a worktree re-keyed have another list now: `compared`
+/// has the hash each re-key left, `own` this worktree's lists. Both sides are
+/// whole lists, as in stable's `relisted`. With the bare imports on one side, a
+/// file whose runs observe a name outside them never matched, and each moved
+/// list took such files again (032-1261). One without a list here waits for it.
+pub fn moved(
+    db: &Connection,
+    mut compared: HashMap<TestFileRef, String>,
+    own: impl Fn(&TestFileRef) -> Option<Vec<String>>,
+) -> Result<HashSet<TestFileRef>> {
+    let mut moved = HashSet::new();
+    let mut judge = |file: TestFileRef, hash: String, observed: &Value| -> Result<()> {
+        if let Some(paths) = own(&file)
+            && list_hash(&whole(paths, &file, observed)?) != hash
+        {
+            moved.insert(file);
+        }
+        Ok(())
+    };
+    let projects: HashSet<_> = compared.keys().map(|f| f.project.clone()).collect();
+    // The map of a large project has tens of MB: one file's names at a time.
+    let mut names = db.prepare(
+        "SELECT n.key,n.value FROM meta m,json_each(m.value) n WHERE m.key=? AND n.type='array'",
+    )?;
+    for project in projects {
+        let mut rows = names.query([format!("observed.{project}")])?;
+        while let Some(row) = rows.next()? {
+            let file = TestFileRef::new(project.as_str(), row.get::<_, String>(0)?);
+            if let Some(hash) = compared.remove(&file) {
+                judge(file, hash, &parse(&row.get::<_, String>(1)?)?)?;
+            }
+        }
+    }
+    for (file, hash) in compared {
+        judge(file, hash, &Value::Null)?;
+    }
+    Ok(moved)
 }
 fn normalize(p: &str) -> Option<String> {
     if p.ends_with('/') {
