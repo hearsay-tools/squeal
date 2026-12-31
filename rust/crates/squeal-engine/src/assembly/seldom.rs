@@ -11,8 +11,7 @@
 //!
 //! What no event tells is still asked for every 30 s, without the whole tree.
 use super::*;
-use crate::listing::{GitIndex, There};
-use install_wait::{Stamp, stamp};
+use crate::listing::{GitIndex, IgnoreLists, There};
 use squeal_watch::{Batch, RECONCILE};
 
 const LONGEST: u64 = 300_000;
@@ -62,18 +61,16 @@ impl Default for Seldom {
 #[derive(PartialEq)]
 pub(super) struct Seen {
     index: GitIndex,
-    /// `info/exclude`, and the settings, which can name another such file.
-    ignores: [Option<Stamp>; 2],
+    ignores: IgnoreLists,
     /// The folders that tests list.
     folders: Vec<There>,
 }
 
 impl WorktreeEngine {
     pub(super) fn seen(&self) -> Option<Seen> {
-        let git = squeal_store::layout::resolve_common_dir(self.reg.env.root()).ok()??;
         Some(Seen {
             index: self.listing.git_index()?,
-            ignores: ["info/exclude", "config"].map(|name| stamp(&git.join(name))),
+            ignores: self.listing.ignore_lists()?,
             folders: self.listing.there(&self.ledger)?,
         })
     }
@@ -100,6 +97,16 @@ impl WorktreeEngine {
         let (now, wall) = self.seldom.last;
         let slept = u64::try_from(at.saturating_sub(wall)).unwrap_or(0);
         self.now.saturating_sub(now).max(slept)
+    }
+
+    /// Whether the look that is due only closes the listing for a run that has
+    /// ended. It can take the files that git named last (032-1220): the look that
+    /// judges the run asks again. Not if git was asked so long ago that the next
+    /// tick could be too late.
+    pub(super) fn may_know_files(&self, at: i64) -> bool {
+        self.state == State::Fence
+            && self.flights.iter().any(|f| f.covered && !f.aside)
+            && self.waited(at) + RECONCILE <= LONGEST
     }
 
     /// What the look in `batch` is for. Takes a regular one out while it is not
@@ -146,9 +153,13 @@ impl WorktreeEngine {
         if why == Why::Other {
             return self.stage(batch, at);
         }
-        let mut pause = self.seldom.pause;
-        let seen = self.seen();
+        let (mut pause, mut last) = (self.seldom.pause, self.seldom.last);
+        let (seen, asked) = (self.seen(), self.listing.git_looks());
         self.stage(batch, at)?;
+        // Without a question to git it finds less, so it ends no pause.
+        if self.listing.git_looks() != asked {
+            last = (self.now, at);
+        }
         if why == Why::Time {
             if !self.is_settled() {
                 return Ok(());
@@ -157,7 +168,7 @@ impl WorktreeEngine {
         }
         let same = |pass: &PendingPass| !pass.withdraws(&self.ledger);
         if self.pass.as_ref().is_some_and(same) {
-            self.seldom = Seldom::after(pause, (self.now, at), seen);
+            self.seldom = Seldom::after(pause, last, seen);
         }
         Ok(())
     }

@@ -68,7 +68,7 @@ impl Repository {
 
 // Cache only membership. Even a completely clean git status proves nothing
 // about file bytes, hard links, ignored inputs or registered directory views.
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum Index {
     Absent,
     Present {
@@ -116,8 +116,10 @@ fn index(root: &Path) -> Option<Index> {
     })
 }
 
+#[derive(Clone)]
 pub(super) struct Membership {
     index: Option<Index>,
+    lists: Option<IgnoreLists>,
     status: Vec<u8>,
     registration: Arc<()>,
     owner: Arc<()>,
@@ -142,8 +144,47 @@ impl super::Listing {
         self.repo.tree()?.head_matches(commit)
     }
 
+    pub(crate) fn ignore_lists(&self) -> Option<IgnoreLists> {
+        let git = squeal_store::layout::resolve_common_dir(&self.repo.root).ok()??;
+        Some(["info/exclude", "config"].map(|name| {
+            let m = std::fs::metadata(git.join(name)).ok()?;
+            Some((m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
+        }))
+    }
+
+    /// The files of the last accepted look, for one that comes while nobody
+    /// told of a change since (`knows_files`), and HEAD, the index and git's own
+    /// lists of ignored files are the same (032-1220).
+    fn known(&self, ledger: &Ledger) -> io::Result<Option<(Status, Arc<Membership>)>> {
+        let Some(old) = self.membership.as_ref().filter(|_| self.knows_files) else {
+            return Ok(None);
+        };
+        if !Arc::ptr_eq(&old.owner, ledger.owner())
+            || old.index.is_none()
+            || old.index != index(&self.repo.root)
+            || old.lists.is_none()
+            || old.lists != self.ignore_lists()
+        {
+            return Ok(None);
+        }
+        let status = Status::parse(&old.status)?;
+        let head = status.head.as_deref();
+        if !head.map_or(Ok(false), |head| self.head_is(head))? {
+            return Ok(None);
+        }
+        // Inputs that are new since then are looked at on disk.
+        let mut old = Membership::clone(old);
+        old.registration = self.registration.clone();
+        Ok(Some((status, Arc::new(old))))
+    }
+
     pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {
+        if let Some(known) = self.known(ledger)? {
+            return Ok(known);
+        }
+        self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
+        let lists = self.ignore_lists();
         let raw = self.repo.tree()?.raw_status()?;
         let status = Status::parse(&raw)?;
         if let Some(old) = &self.membership
@@ -151,6 +192,7 @@ impl super::Listing {
             && Arc::ptr_eq(&old.registration, &self.registration)
             && before.is_some()
             && old.index == before
+            && old.lists == lists
             && old.status == raw
             && index(&self.repo.root) == before
         {
@@ -190,6 +232,7 @@ impl super::Listing {
             status,
             Arc::new(Membership {
                 index,
+                lists,
                 status: raw,
                 registration: self.registration.clone(),
                 owner: ledger.owner().clone(),
@@ -207,6 +250,9 @@ impl Membership {
         matches!(self.index, Some(Index::Present { .. }))
     }
 }
+
+/// `info/exclude`, and the settings, which can name another such file.
+pub(crate) type IgnoreLists = [Option<(u64, i64, i64, u64)>; 2];
 
 pub(super) struct Status {
     pub head: Option<String>,
@@ -374,3 +420,6 @@ pub(super) fn ignored(
     }
     Ok(ignored)
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests;

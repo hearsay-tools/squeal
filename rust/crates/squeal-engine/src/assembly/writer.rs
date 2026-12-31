@@ -358,7 +358,12 @@ impl WorktreeEngine {
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
-        let mut pass = match self.observe_change(&batch, at) {
+        // A comparison for a hook or a wait asks git at any time, and so does
+        // the look before a result is saved.
+        self.listing.set_known(self.may_know_files(at));
+        let pass = self.observe_change(&batch, at);
+        self.listing.set_known(false);
+        let mut pass = match pass {
             Err(e) if self.looks_again(&e) => {
                 // Its hints go into the next look, which is a whole one.
                 self.deferred = Some(Batch {
@@ -556,8 +561,7 @@ impl WorktreeEngine {
         }
         // The list and the walks of this scan hold: it goes on to its keys.
         // So does the look that closes it, for names that it foresaw.
-        let closes = self.state == State::Fence && pass.moved().is_empty();
-        let first = (self.state == State::Key || closes)
+        let first = matches!(self.state, State::Fence | State::Key)
             && pass.first_seen()
             && self.keying.awaits_own_look(&self.ledger)
             && impact

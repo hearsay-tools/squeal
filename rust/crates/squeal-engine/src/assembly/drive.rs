@@ -653,7 +653,7 @@ impl WorktreeEngine {
     fn relist_ended(&mut self) {
         self.gather.begins();
         if self.can_regrow_routed() {
-            self.regrow_for_run();
+            self.regrow();
         } else {
             self.relist_run();
             self.state = State::Dirty;

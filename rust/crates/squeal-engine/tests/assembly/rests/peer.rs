@@ -210,34 +210,33 @@ fn reads(e: &WorktreeEngine, paths: &[&str], folders: &[&str]) -> squeal_json::V
     }]}
 }
 
-/// One look before the listing and one that closes it, which has the new names
-/// already. A plan made without them is made again after a third (032-1220).
+/// One look before the listing, as none came since the start, and one that
+/// closes it, which has the new names already. A plan made without them is made
+/// again after a third (032-1220).
 /// Every key is the one that a start with the same reads gives.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn watch_new_inputs_before_the_full_key_pass() {
     type Names = &'static [&'static str];
-    let cases: [(Names, Names, usize); 6] = [
-        (&[".tmp/input"], &[], 2),
-        (&[".tmp/input", ".tmp/peer-0", ".tmp/none"], &[], 2),
-        (&["later/none.txt"], &[], 2),
+    let cases: [(Names, Names); 8] = [
+        (&[".tmp/input"], &[]),
+        (&[".tmp/input", ".tmp/peer-0", ".tmp/none"], &[]),
+        (&["later/none.txt"], &[]),
         // No input of a key, and nothing to look at.
-        (&["node_modules/none/a.js", "../beyond"], &[], 2),
-        // Not foreseen: what a folder holds is looked at after the plan.
-        (&[], &[".tmp"], 3),
-        (&[".tmp/input"], &[".tmp"], 3),
+        (&["node_modules/none/a.js", "../beyond"], &[]),
+        (&[], &[".tmp"]),
+        (&[".tmp/input"], &[".tmp"]),
+        (&[], &["", "none/there"]),
+        (&[".tmp/none"], &["", ".tmp"]),
     ];
-    for (paths, folders, most) in cases {
+    for (paths, folders) in cases {
         let t = Scratch::new("growth");
         let mut e = lookup(&t, "");
         let key = e.status().files[0].key.clone();
         let evidence = reads(&e, paths, folders);
         assert!(e.merge_shared(Some(&evidence), &[]).unwrap());
         let looks = looks(&mut e);
-        assert!(
-            looks <= most,
-            "{looks} full passes for {paths:?} {folders:?}"
-        );
+        assert!(looks <= 2, "{looks} full passes for {paths:?} {folders:?}");
         let grown = e.status().files[0].key.clone();
         // A name without a file is in no key, but the file that comes is.
         let missing = paths == ["later/none.txt"];
@@ -267,15 +266,18 @@ fn watch_new_inputs_before_the_full_key_pass() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_of_a_foreseen_input_at_any_step_is_seen() {
-    for (path, text) in [
-        (".tmp/input", Some("other")),
-        (".tmp/none", Some("new")),
-        (".tmp/peer-0", None),
+    for (path, folders, text) in [
+        (".tmp/input", &[][..], Some("other")),
+        (".tmp/none", &[], Some("new")),
+        (".tmp/peer-0", &[], None),
+        (".tmp/none", &[".tmp"], Some("new")),
+        (".tmp/peer-0", &[".tmp"], None),
     ] {
         for at in 0..12 {
             let t = Scratch::new("foreseen");
             let mut e = lookup(&t, "");
-            let evidence = reads(&e, &[path], &[]);
+            let paths = if folders.is_empty() { &[path][..] } else { &[] };
+            let evidence = reads(&e, paths, folders);
             assert!(e.merge_shared(Some(&evidence), &[]).unwrap());
             let mut turns = 0;
             until(|| {
@@ -300,8 +302,58 @@ fn an_edit_of_a_foreseen_input_at_any_step_is_seen() {
             };
             let mut again = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
             ready(&mut again, 0);
-            assert_eq!(again.status().files[0].key, key, "{path} at {at}");
+            assert_eq!(
+                again.status().files[0].key,
+                key,
+                "{path} {folders:?} at {at}"
+            );
             again.shutdown().unwrap();
         }
+    }
+}
+
+/// A run elsewhere and a new glob here name the same folder. The runner lists
+/// it before the look does, so its walk is older than a file that came between.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_folder_that_a_new_glob_names_too_is_walked_after_its_first_look() {
+    for at in 0..16 {
+        let t = Scratch::new("globbed");
+        scratch::project(&t, "made/\n", &[], &["made/one.mjs"], "");
+        t.write(
+            "squeal.config.json",
+            r#"{"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+        );
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        ready(&mut e, 0);
+        t.write(
+            "a.test.mjs",
+            "import {it} from 'vitest';const all=import.meta.glob('./made/*.mjs');\
+             it('works',()=>{if(!all)throw 0});",
+        );
+        let evidence = reads(&e, &[], &["made"]);
+        assert!(e.merge_shared(Some(&evidence), &[]).unwrap());
+        e.reconcile();
+        let mut turns = 0;
+        until(|| {
+            if turns == at {
+                t.write("made/two.mjs", "export default 2;");
+            }
+            turns += 1;
+            assert!(pump(&mut e, 0).is_none());
+            turns > at && e.control().ready
+        });
+        e.reconcile();
+        ready(&mut e, 0);
+        let key = e.status().files[0].key.clone();
+        e.shutdown().unwrap();
+        let seed = Seed {
+            observed: Some(evidence),
+            ..Seed::default()
+        };
+        let mut again = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
+        ready(&mut again, 0);
+        assert_eq!(again.status().files[0].key, key, "at {at}");
+        again.shutdown().unwrap();
     }
 }
