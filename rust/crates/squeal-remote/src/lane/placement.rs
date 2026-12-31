@@ -75,11 +75,13 @@ impl Lane {
             if permits.queues() {
                 return Ok(returned(files));
             }
-            let Some(width) = permits.back(run) else {
+            let Some(grant) = permits.back(run) else {
                 run.abort_before_launch();
                 return Ok(cancelled());
             };
-            set(&mut request.options, "workers", width as i64)
+            if let Some(width) = grant {
+                set(&mut request.options, "workers", width as i64)
+            }
         }
         if !dir.is_empty() {
             request.logs.push(dir);

@@ -280,7 +280,7 @@ fn late_cancellation_strips_git_failure_and_remembers_local_placement() {
     struct NoFallback;
     impl Permits for NoFallback {
         fn away(&self) {}
-        fn back(&self, _: &RunRequest) -> Option<usize> {
+        fn back(&self, _: &RunRequest) -> Option<Option<usize>> {
             panic!("a cancelled run must not take back local permits");
         }
     }

@@ -88,10 +88,14 @@ fn whole(tree: &WorktreeEnv, started: &HostStarted) -> io::Result<()> {
 }
 
 fn run_options(logs: &Path, job: &Job) -> io::Result<Value> {
-    Ok(object! {
+    let mut options = object! {
         "runId"=>&job.run_id,"logDir"=>text(logs)?,"timeoutMs"=>job.timeout as i64,
-        "workers"=>job.workers as i64,"beforeForce"=>false
-    })
+        "beforeForce"=>false
+    };
+    if let (Value::Object(o), Some(workers)) = (&mut options, job.workers) {
+        o.insert("workers", workers as i64);
+    }
+    Ok(options)
 }
 
 /// Whether this host has the Node that the listing was read with.
