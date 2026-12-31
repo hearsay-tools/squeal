@@ -64,6 +64,8 @@ Counts are from `runs.test_files`. Each peer had at most two selections per step
 
 **Known 872 limit, proven wrong pass.** The direct reader throws if `fs.readFileSync('.git/HEAD','utf8').includes('broken')`. The wait after beta.260 exited **0**, `pass settled` in 120 ms. With all 204 files current the pass remained. HEAD said `ref: refs/heads/broken`; plain Vitest exited 1. Beta.260 never reported this direct read (`src/runners/observe/inputs.ts:114-119` on the base). The new `looked` condition at lines 86-92 needs an actual run. Replacing the shared walk (`squeal-daemon/src/walks.rs:28`) cannot recreate an unobserved runtime input. A safe migration without prior reader information would have to distrust ordinary passes too. Warn beta users to force a run of such tests.
 
+**Workaround confirmed, 52880838798.** Both versions kept the old PASS on `broken`. On the candidate one `run --all --force --wait 30000` in the one-test project gave FAIL (two more selections), then switching trunk/broken/trunk/broken gave PASS/FAIL/PASS/FAIL both immediately and 700 ms later. Beta.260 stayed FAIL on all four switches after forcing. This is a known limitation, not a new wrong pass under process 6d.
+
 ## Not tested yet
 
-Takeover workaround, remaining hunt seeds and paired edit cost.
+Remaining hunt seeds and paired edit cost.
