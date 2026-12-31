@@ -43,8 +43,9 @@ fn setup(n:usize,plugin:bool,case:&str)->Repo {
  if case.starts_with("hidden") {
     fs::create_dir(root.join("local")).unwrap();put(root,".gitignore","node_modules/\nlocal/\n");
     put(root,"plugin.mjs","export {default} from './local/flag.mjs';");
-    std::os::unix::fs::symlink("../flag.mjs",root.join("local/flag.mjs")).unwrap();
-    if case=="hidden-input" {let text=fs::read_to_string(root.join("squeal.config.json")).unwrap();put(root,"squeal.config.json",&text.replacen('{',r#"{"inputs":["local/flag.mjs"],"#,1));}
+    if case=="hidden-reverse" {put(root,"local/flag.mjs","export default true;");put(root,"off.mjs","export default false;");}else{std::os::unix::fs::symlink("../flag.mjs",root.join("local/flag.mjs")).unwrap();}
+    common::git(root,&["check-ignore","-q","local/flag.mjs"]);
+    if case=="hidden-input" || case=="hidden-reverse" {let text=fs::read_to_string(root.join("squeal.config.json")).unwrap();put(root,"squeal.config.json",&text.replacen('{',r#"{"inputs":["local/flag.mjs"],"#,1));}
  }
  if case=="alias" || case=="cjs" {
     fs::rename(root.join("flag.mjs"),root.join("real.mjs")).unwrap();
@@ -71,6 +72,7 @@ fn script(case:&str)->&'static str{match case{
  "delete"=>"echo edit > note.txt; /bin/mv other.txt ../deleted",
  "rename"=>"echo edit > note.txt; /bin/mv other.txt elsewhere.txt",
  "tosame"=>"/bin/mv other.txt ../backup; /bin/ln -s note.txt other.txt",
+ "hidden-reverse"=>"/bin/ln -s ../off.mjs ../newlink; /bin/mv -f ../newlink local/flag.mjs",
  "hidden"|"hidden-input"=>"echo 'export default false;' > ../newflag; /bin/mv -f ../newflag local/flag.mjs",
  "hidden-beside"=>"echo edit > note.txt; echo 'export default false;' > ../newflag; /bin/mv -f ../newflag local/flag.mjs",
  "alias"|"cjs"=>"echo 'export default false;' > ../newflag; /bin/mv -f ../newflag flag.mjs",
@@ -88,6 +90,7 @@ fn direct(case:&str){let r=setup(2,true,case);let root=&r.root;late::told(root);
  reg.env=squeal_worktree::WorktreeEnv::new(root.clone(),v.temp().into(),v.home().into(),root.with_file_name("git"),v.session_node().map(PathBuf::from),v.vars().clone()).unwrap();
  let mut e=WorktreeEngine::start(reg,Seed::default(),0).unwrap();let mut now=0;
  wait(||{e.step(now,1000).unwrap();if let Some((id,_))=e.pending(){e.ack(id).unwrap();return false}e.control().ready && !e.control().running});
+ if case.starts_with("hidden"){let present=e.ledger().paths().lookup(b"local/flag.mjs").and_then(|id|e.ledger().record(id)).is_some();println!("BEFORE {case} ledger={present}");}
  if case=="lost"{loss(root)}else{put(root,"../armed",script(case));e.reconcile();}
  let mut hits=0;let start=Instant::now();while start.elapsed()<Duration::from_secs(3){now+=25;e.step(now,1000+now as i64).unwrap();
  if let Some((id,w))=e.pending(){if let Write::Revision(rev)=w{let names=e.pending_writes();if !rev.updates().is_empty() || e.pending_pass_changed(){println!("LOOK {case} trigger={:?} named={names:?} updates={} changed={}",rev.trigger(),rev.updates().len(),e.pending_pass_changed());hits+=1;}}
@@ -114,5 +117,5 @@ fn backlog(round:usize){let r=setup(48,false,"backlog");let (pool,_)=single_slot
  for i in 0..50{put(&r.root,"note.txt",&i.to_string());writes+=1;thread::sleep((t+Duration::from_millis(writes*200)).saturating_duration_since(Instant::now()));count=keys(&r).iter().filter(|x|!old.contains(x)).count();if count==48{break}}
  let ms=t.elapsed().as_millis();let calls=starts(&r).lines().skip(before).map(|l|l.split(',').count()).collect::<Vec<_>>();println!("DRAIN round={round} writes={writes} ms={ms} new={count}/48 sizes={calls:?}");h.retire(end()).unwrap();}
 fn main(){let mut errors=0;let mut run=|label:&str,f:&dyn Fn()|{if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err(){println!("ERROR {label}");errors+=1;}};
- for c in ["alias","cjs","unlink","same","link","tosame","hidden-input","hidden","hidden-beside"]{if std::env::var("REVIEW_BASE").is_ok() && !c.starts_with("hidden") && c!="tosame"{continue;}run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
+ for c in ["alias","cjs","unlink","same","link","tosame","hidden-input","hidden-reverse","hidden","hidden-beside"]{if std::env::var("REVIEW_BASE").is_ok() && !c.starts_with("hidden") && c!="tosame"{continue;}run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
  assert_eq!(errors,0);}

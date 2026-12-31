@@ -16,12 +16,12 @@ jobs:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
-      CAND: 39e63581ce583cf679774838157d0c08c1af7fa8
+      CAND: ad34f66c6517810b4037d8c4306d48c5f585b4f9
       BASE: 856d9f2c7a1a301875cdeb8bc256b886b045a0ba
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 8
+          fetch-depth: 10
           persist-credentials: false
       - run: |
           export TMPDIR="$RUNNER_TEMP"
