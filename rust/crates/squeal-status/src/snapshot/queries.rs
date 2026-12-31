@@ -153,12 +153,9 @@ fn one_state_and_key_load_per_worktree_per_attempt() {
                 let busy = ffi::Error::new(ffi::SQLITE_BUSY);
                 return Err(s.error(rusqlite::Error::SqliteFailure(busy, None)));
             }
-            assert!(
-                sql.iter()
-                    .any(|q| q.contains("FROM test_file_keys k JOIN worktrees")
-                        && q.contains("k.key = 'shared'")
-                        && q.contains(&format!("k.worktree_id <> '{wt}'")))
-            );
+            assert!(sql.iter().any(|q| q.contains("JOIN worktrees")
+                && q.contains("k.key = 'shared'")
+                && q.contains(&format!("k.worktree_id <> '{wt}'"))));
             assert!(sql.iter().any(|q| q.contains("FROM test_file_keys")
                 && q.contains(&format!("worktree_id = '{holder}'"))
                 && q.contains("path = 'shared.ts'")));

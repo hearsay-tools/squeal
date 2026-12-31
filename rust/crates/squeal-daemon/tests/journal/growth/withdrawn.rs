@@ -4,6 +4,7 @@
 use super::kept::{Work, repo_with_imports};
 use super::*;
 use rusqlite::types::Value;
+use squeal_daemon::journal::Progress;
 
 /// The two tables as they are, not as a reader sees them.
 fn rows(repo: &Repo) -> Vec<Vec<Value>> {
