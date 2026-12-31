@@ -3,7 +3,10 @@
 //! text of a test is in it.
 use super::Scratch;
 use squeal_store::StoreKind;
-use std::time::{Duration, Instant};
+use std::{
+    panic::Location,
+    time::{Duration, Instant},
+};
 
 const LONG: Duration = Duration::from_millis(300);
 /// Of a stop. Whoever stops a daemon waits for all of it.
@@ -67,6 +70,9 @@ impl<'a> Start<'a> {
 pub(crate) struct Held {
     pub store: StoreKind,
     pub kind: &'static str,
+    pub from: &'static Location<'static>,
+    /// All states of the worktree were known to be right before it.
+    pub proven: bool,
     pub whole: Duration,
     pub commit: Duration,
     pub rows: u64,
@@ -121,11 +127,14 @@ impl Held {
     fn line(&self) -> Option<String> {
         (self.whole > LONG).then(|| {
             format!(
-                "long write: {} write lock held {} ms, {} of them for the commit, by {}; {} rows written",
+                "long write: {} write lock held {} ms, {} of them for the commit, by {} ({}:{}{}); {} rows written",
                 self.store.file_name(),
                 self.whole.as_millis(),
                 self.commit.as_millis(),
                 self.kind,
+                self.from.file().rsplit("src/").next().unwrap_or_default(),
+                self.from.line(),
+                if self.proven { ", proven" } else { "" },
                 self.rows
             )
         })
@@ -148,14 +157,17 @@ fn only_what_took_long_has_a_line() {
     let mut held = Held {
         store: StoreKind::Main,
         kind: "ledger",
+        from: Location::caller(),
+        proven: true,
         whole: LONG,
         commit: ms(290),
         rows: 7,
     };
     assert_eq!(held.line(), None);
     held.whole = ms(980);
-    assert_eq!(
-        held.line().unwrap(),
-        "long write: store.sqlite write lock held 980 ms, 290 of them for the commit, by ledger; 7 rows written"
+    let line = held.from.line();
+    let expected = format!(
+        "long write: store.sqlite write lock held 980 ms, 290 of them for the commit, by ledger (scratch/slow.rs:{line}, proven); 7 rows written"
     );
+    assert_eq!(held.line().unwrap(), expected);
 }
