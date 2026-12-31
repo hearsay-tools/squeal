@@ -1,0 +1,73 @@
+name: Review hunt 1220b
+on:
+  push:
+    branches: [probe/review-1220b-back]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HUNT_STEPS: '20'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e0a33e8bf99c15e83e1761cb9d112f765b475ed5
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+      - continue-on-error: true
+        run: pnpm run lint && pnpm run typecheck
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"
+          cp target/debug/squeal "$TMPDIR/bins/e0a"
+          sha256sum "$TMPDIR/bins/e0a"
+          git status --short
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed
+          path: ${{ runner.temp }}/bins
+          retention-days: 2
+      - working-directory: rust
+        continue-on-error: true
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 a_look_asked_for_in_the_pause a_lost_guest_must_prove the_machine_comes_back a_lane_that_stays_away a_connection_lost_while
+      - working-directory: rust
+        run: |
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+          cd crates/squeal-daemon
+          export SQUEAL_NODE=$(command -v node)
+          export program
+          seq 418301 418312 | xargs -P 3 -n1 bash -c '
+            export HUNT_SEED=$1 HUNT_MACHINE=$(($1 % 2))
+            log="$TMPDIR/log-$1"
+            "$program" hunt::random_steps --exact --ignored --nocapture > "$log" 2>&1 || { tail -55 "$log"; exit 1; }
+            echo "$1 machine=$HUNT_MACHINE $(grep -E "HUNT CLEAN|results compared|step withdrawal|step restart|step folder|not settled" "$log" | xargs)"
+          ' _
