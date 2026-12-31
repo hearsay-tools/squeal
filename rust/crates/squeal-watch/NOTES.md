@@ -44,6 +44,12 @@
    backend drop or error requests re-registration on that update. Registration
    precedes replacement; failure leaves the old watch in place, returns an
    error and requests reconciliation. Back off on persistent failures.
+   On Linux more exact inputs alone need no replacement (032-1312): the live
+   watch gets the folders on the way to them, and the full pass that follows
+   compares what is in them. Fewer inputs, other exclusions or hard links, a
+   loss, a limit, a mount, a root that stands elsewhere and any error replace it
+   as before. So do more new names than there are folders. FSEvents has one
+   stream for the tree, so macOS always replaces it.
 7. At a limit of the system (032-916) `start` and `update` are no error.
    `limit()` says which: `Watchers` (EMFILE, ENFILE) watches nothing,
    `Folders` (ENOSPC) a part of the tree. The full passes find the rest, and
