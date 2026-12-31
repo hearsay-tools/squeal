@@ -323,3 +323,143 @@ fn a_finished_run_keeps_the_other_walks_with_a_glob() {
     assert_eq!(walks, 1);
     e.shutdown().unwrap();
 }
+
+/// 032-1325. A lane, long after the last change, with the looks at the tree
+/// that found something or had to be written down.
+struct Rest {
+    t: Scratch,
+    e: WorktreeEngine,
+    now: u64,
+    looks: usize,
+    saved: usize,
+}
+
+impl Rest {
+    fn new(name: &str) -> Self {
+        let t = Scratch::new(name);
+        let e = listed(&t, &[]);
+        let mut rest = Self {
+            t,
+            e,
+            now: 0,
+            looks: 0,
+            saved: 0,
+        };
+        let looks = rest.ticks(15);
+        assert!((3..=4).contains(&looks.len()), "{looks:?}");
+        rest
+    }
+    fn step(&mut self) -> bool {
+        self.e.step(self.now, 1_000 + self.now as i64).unwrap();
+        let Some((token, write)) = self.e.pending() else {
+            return false;
+        };
+        self.looks += usize::from(matches!(write, Write::Revision(_)));
+        self.saved += usize::from(matches!(write, Write::Results(_)));
+        self.e.ack(token).unwrap();
+        true
+    }
+    #[track_caller]
+    fn settle(&mut self) {
+        until(|| {
+            let wrote = self.step();
+            let c = self.e.control();
+            !wrote && c.ready && !c.running
+        });
+    }
+    /// Those of the next moments, 30 s apart, that had a look.
+    #[track_caller]
+    fn ticks(&mut self, most: usize) -> Vec<usize> {
+        let looked = (1..=most).filter(|_| {
+            let before = self.looks;
+            self.now += 30_000;
+            self.settle();
+            self.looks > before
+        });
+        looked.collect()
+    }
+    /// The first file runs and reads `name`, which nobody asked for before.
+    /// How many looks its end takes, if `change` comes while it runs.
+    #[track_caller]
+    fn run(&mut self, name: &str, change: impl FnOnce(&Scratch)) -> usize {
+        let reads = object! {"w0.test.mjs"=>object!{"paths"=>array![name]}};
+        fs::write(self.t.0.join("reads"), to_string(&reads)).unwrap();
+        let gate = self.t.0.join("hold-run-w0.test.mjs");
+        fs::write(&gate, "").unwrap();
+        let calls = self.t.0.join("calls");
+        let opened = || {
+            fs::read_to_string(&calls)
+                .unwrap()
+                .matches("open w0")
+                .count()
+        };
+        let before = opened();
+        let one = self.e.status().files[0].file.clone();
+        self.e.request_live_forced(&[one]).unwrap();
+        until(|| {
+            self.now += 5;
+            self.step();
+            opened() > before
+        });
+        let (looks, saved) = (self.looks, self.saved);
+        change(&self.t);
+        fs::remove_file(gate).unwrap();
+        until(|| {
+            self.now += 5;
+            self.step();
+            self.saved > saved
+        });
+        for _ in 0..20 {
+            self.now += 25;
+            self.settle();
+        }
+        self.looks - looks
+    }
+}
+
+/// The listing for the run has begun when its look comes. The one that closes
+/// it is enough, and a name that was never there is no news of the tree.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_name_that_a_run_on_a_lane_missed_takes_one_look_and_no_pause() {
+    let mut rest = Rest::new("rest-missed");
+    let seen: Vec<_> = (0..3)
+        .map(|n| (rest.run(&format!("none/{n}"), |_| ()), rest.ticks(4)))
+        .collect();
+    assert_eq!(seen, [(1, vec![]), (1, vec![]), (1, vec![])]);
+    rest.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_moves_while_a_run_on_a_lane_misses_a_name_is_still_looked_for() {
+    let mut seen = vec![];
+    for what in ["edit", "file", "name", "HEAD"] {
+        let mut rest = Rest::new("rest-moved");
+        let looks = rest.run("none/0", |t| match what {
+            "edit" => t.write(
+                "w5.test.mjs",
+                "import test from 'node:test';test('works',()=>{});//",
+            ),
+            "file" => t.write("new.txt", ""),
+            // What the run asked for and did not find.
+            "name" => {
+                fs::create_dir(t.0.join("repo/none")).unwrap();
+                t.write("none/0", "");
+            }
+            // No event tells of this one.
+            _ => {
+                let who = ["-c", "user.name=t", "-c", "user.email=t@example.org"];
+                let commit = ["commit", "-q", "--allow-empty", "-m", "one"];
+                crate::scratch::git(t, &[&who[..], &commit[..]].concat());
+            }
+        });
+        seen.push((what, looks, rest.ticks(8)));
+        rest.e.shutdown().unwrap();
+    }
+    println!("looks after a change: {seen:?}");
+    for (what, looks, after) in seen {
+        assert!(looks > 1, "{what}: {looks}");
+        assert_eq!(after, [1, 3, 7], "{what}");
+    }
+}
