@@ -16,6 +16,7 @@ const LEN: u64 = 16;
 pub(super) const HUNG: &str = "hung";
 pub(super) const FULL: &str = "full";
 pub(super) const OTHER: &str = "other";
+pub(super) const DIFFERS: &str = "differs";
 
 /// Milliseconds since boot, suspend included. The clock of a process start.
 pub fn now_ms() -> i64 {
@@ -33,7 +34,7 @@ impl Slot {
     }
 
     pub(super) fn forget_marks(&self) -> io::Result<()> {
-        for name in [GOING, LATE, HUNG, OTHER, FULL] {
+        for name in [GOING, LATE, HUNG, OTHER, FULL, DIFFERS] {
             match fs::remove_file(self.mark(name)?) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => (),

@@ -291,6 +291,7 @@ impl Service {
             }),
             Request::Stats => Ok(self.stats()),
             Request::Locate(root) => Ok(self.stats_for(Some(&root))),
+            Request::Differs(settings) => self.differs(settings),
             // The desk answers these itself, only while Starting.
             Request::Intend { .. } | Request::Abandon => Err(Refusal::Invalid),
             Request::Resume { settings } => self.resume(settings, end),

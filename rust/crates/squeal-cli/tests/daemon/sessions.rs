@@ -137,21 +137,32 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
         ("PLUGIN_DATA", "/other"),
         ("NODE_COMPILE_CACHE", "/cache"),
     ] {
-        let refused = repo.hook_output(
-            "codex",
-            "d",
-            "session-start",
-            "SessionStart",
-            &[thread, proxy, changed],
+        // Each session hears once which variable it is, and no value.
+        let hook = |name, event| {
+            let env = [thread, proxy, changed];
+            repo.hook_output("codex", changed.0, name, event, &env)
+        };
+        let refused = hook("session-start", "SessionStart");
+        let said = String::from_utf8_lossy(&refused.stdout);
+        let line = format!(
+            "SQUEAL · No results in this session: `{}` differs here",
+            changed.0
         );
         assert!(
-            refused.status.success() && refused.stdout.is_empty(),
+            refused.status.success() && said.contains(&line) && !said.contains("production"),
             "{changed:?}: {refused:?}"
         );
-        assert!(
-            String::from_utf8_lossy(&refused.stderr).contains("validation settings conflict"),
-            "{changed:?}: {refused:?}"
-        );
+        for (name, event) in [
+            ("session-start", "SessionStart"),
+            ("post-tool-use", "PostToolUse"),
+            ("stop", "Stop"),
+        ] {
+            let again = hook(name, event);
+            assert!(
+                again.status.success() && again.stdout.is_empty(),
+                "{changed:?}/{name}: {again:?}"
+            );
+        }
         check_registration();
     }
     // A refusal must not poison the session or replace the engine.
