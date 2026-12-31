@@ -21,10 +21,10 @@ pub(crate) use history::{load_selected, load_with};
 pub(crate) use imported::{Mark, lost, mark};
 #[cfg(feature = "dev-harness")]
 pub use inventory::classified;
-pub use inventory::{reclassify, settle};
 pub(crate) use inventory::{
     Invalidation, invalidate, invalidate_files, reclassify_files, reclassify_partial,
 };
+pub use inventory::{reclassify, settle};
 pub use legacy::legacy_copied;
 pub(crate) use legacy::{copy_legacy, owe_legacy};
 use rusqlite::{Result, Transaction, params};

@@ -1,8 +1,7 @@
-diff --git a/rust/crates/squeal-store/src/withdrawn.rs b/rust/crates/squeal-store/src/withdrawn.rs
 --- a/rust/crates/squeal-store/src/withdrawn.rs
 +++ b/rust/crates/squeal-store/src/withdrawn.rs
-@@ -17,6 +17,7 @@ pub const VIEWS: i64 = 2;
- /// of the time there is no such worktree, and then a view costs next to nothing.
+@@ -16,6 +16,7 @@ pub const VIEWS: i64 = 2;
+ /// The first half is asked once for a statement, the second one for each row.
  const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
          WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')
 +    AND worktree_id NOT IN (SELECT worktree_id FROM main.known_states)
