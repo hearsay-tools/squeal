@@ -20,6 +20,9 @@ pub(super) const FILE: &str = "pending.json";
 /// by the hash of their base64 text, in a folder of this switch.
 const LARGE: usize = 32 * 1024 * 1024;
 
+/// For a person: an older Squeal only names the file.
+const NOTE: &str = "A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older cannot read this. A newer install.sh or squeal update finishes it.";
+
 pub(super) struct Journal {
     record: PathBuf,
     /// The folder's id and its files.
@@ -108,6 +111,7 @@ impl Journal {
         if let (Some((id, files)), Value::Object(record)) = (&self.saved, &mut record) {
             let files: Vec<Value> = files.iter().map(|f| f.as_str().into()).collect();
             record.insert("schemaVersion", 2);
+            record.insert("note", NOTE);
             record.insert("saved", object! {"id"=>id.as_str(),"files"=>files});
         }
         File(to_string(&record).into_bytes(), 0o600).replace(&self.record)
@@ -132,9 +136,12 @@ impl Journal {
     }
 
     /// Removes only what the record lists. Any other file stays, with the folder.
-    pub(super) fn settle(&self) -> Result<()> {
+    /// A record without changes stays as it is: the disk can be full.
+    pub(super) fn settle(&self, done: bool) -> Result<()> {
         if let (Some(folder), Some((_, files))) = (self.folder(), &self.saved) {
-            self.write(&[], None)?;
+            if done {
+                self.write(&[], None)?;
+            }
             if folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
                 for file in files {
                     let file = folder.join(file);
@@ -288,7 +295,7 @@ impl Paths {
             changes.reverse();
             self.put_back(&changes)?;
         }
-        journal.settle()?;
+        journal.settle(!changes.is_empty())?;
         Ok(true)
     }
 
@@ -367,7 +374,7 @@ mod tests {
             if stranger {
                 fs::write(folder.join("letter"), "mine").unwrap();
             }
-            again.settle().unwrap();
+            again.settle(true).unwrap();
             assert!(!native.join(FILE).exists());
             assert_eq!(folders().len(), usize::from(stranger));
             if stranger {

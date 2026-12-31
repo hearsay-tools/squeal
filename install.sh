@@ -1980,7 +1980,7 @@ function store(plan) {
   };
   const changes = plan.changes.map(({path,before,after})=>({path,before:put(before),after:put(after)}));
   saved = {id:randomBytes(16).toString('hex'),files:[...files.keys()]};
-  const record = {...plan,schemaVersion:2,saved};
+  const record = {note:'A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older cannot read this. A newer install.sh or squeal update finishes it.',...plan,schemaVersion:2,saved};
   // First a record that changes nothing: no kill leaves a folder without one.
   vacate(record);
   try { fs.mkdirSync(folder(),0o700); }
@@ -1998,9 +1998,10 @@ function load(node) {
   return {file:found.file,mode:node.mode};
 }
 // Removes only what the record lists. Any other file stays, with the folder.
-function settle() {
+// A record without changes stays as it is: the disk can be full.
+function settle(done=true) {
   if (saved) {
-    vacate({schemaVersion:2,pid:process.pid,saved});
+    if (done) vacate({schemaVersion:2,pid:process.pid,saved});
     if (stat(folder())?.isDirectory()) {
       for (const name of saved.files) fs.rmSync(join(folder(),name),{force:true});
       try { fs.rmdirSync(folder()); } catch (e) { if (!['ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
@@ -2055,7 +2056,7 @@ function recover() {
       if (ours && same(look(path),after)) write(path,before);
     }
   }
-  settle();
+  settle(changes.length>0);
   return true;
 }
 let locked = false;

@@ -503,7 +503,7 @@ esac
             Ok(_) => e,
             Err(again) => format!("{e}; {again}").into(),
         })?;
-        journal.settle()?;
+        journal.settle(true)?;
         Ok(Outcome::Activated {
             approve_codex: !restored.is_empty(),
         })

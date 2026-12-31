@@ -21,6 +21,7 @@ import {
 import { createServer } from "node:http";
 import { type AddressInfo, createConnection, createServer as createSocketServer } from "node:net";
 import { dirname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -704,19 +705,31 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
 
     // Row 032-1229: a session that never said it ended keeps its runtime, and
     // one without a pin can be in use too.
-    it("come back with hundreds of old runtimes", { timeout: 300000 }, () => {
+    it("come back with hundreds of old runtimes", { timeout: 300000 }, async () => {
       const t = world();
       const names = Array.from({ length: 384 }, (_, n) => `0.1.${100 + n}`);
       const fill = (name: string) => `${t.stable(name)}//${name.padEnd(385_000, "x")}\n`;
       for (const name of names) t.bulk(name, fill(name));
       t.publish(released);
       expect(t.hook()).toBe(`stable ${released} session-start\n`);
+      // A process that loads from an old one, which no pin names.
+      const load = `for await (const _ of process.stdin)
+        console.log(await import(process.argv[1] + "?" + Date.now()).then(() => "loaded", (e) => e.code));`;
+      const url = pathToFileURL(t.runtime("0.1.100")).href;
+      const reader = spawn(process.execPath, ["--input-type=module", "-e", load, url]);
+      onTestFinished(() => void reader.kill());
+      const reads = async () => {
+        reader.stdin.write("\n");
+        return String((await once(reader.stdout, "data"))[0]);
+      };
+      expect(await reads()).toBe("loaded\n");
       t.update(1);
       t.update(2, other);
       t.update(3);
       expect(t.hook()).toBe(t.answer(3));
       t.rollback();
       expect(t.hook()).toBe(`stable ${released} session-start\n`);
+      expect(await reads()).toBe("loaded\n");
       for (const name of names) expect(contents(t.runtime(name)) === fill(name), name).toBe(true);
     });
 
