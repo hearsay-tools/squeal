@@ -1,0 +1,59 @@
+name: repeat of one daemon test (032-1256)
+on:
+  push:
+    branches: ["probe/1263-*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ["481218b93e", "2c63860526"]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        working-directory: rust
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set +e
+          git checkout -q "$PART" -- ../rust ../src ../plugins ../scripts
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          (cd .. && pnpm run build >/dev/null)
+          cargo build --locked -p squeal-cli
+          T() { cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test store_and_engine -- "$@" --include-ignored; }
+          T --list >/dev/null
+          one=0; for _ in $(seq 25); do T stopped_ignored_add >out.txt 2>&1 || { one=$((one+1)); grep -A1 panicked out.txt; }; done
+          all=0; for _ in 1 2 3 4; do T journal:: >out.txt 2>&1 || { all=$((all+1)); grep -A1 panicked out.txt; }; done
+          echo "REPEAT $PART alone $one of 25, with the journal tests $all of 4"
