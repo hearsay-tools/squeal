@@ -182,6 +182,10 @@ impl WorktreeEngine {
         let listed = self.ended().next().is_some();
         let ended = self.poll_run(event)? && !listed;
         self.check_project_nodes();
+        // A listing that ends with it is asked below.
+        if self.state != State::Discover {
+            self.take_node_over()?;
+        }
         self.send_cuts()?;
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
@@ -403,6 +407,12 @@ impl WorktreeEngine {
                         return Ok(wake.min(soon));
                     }
                     let part = self.hosts.len();
+                    match self.node_is_known() {
+                        Ok(true) => (),
+                        Ok(false) => return Ok(wake.min(soon)),
+                        Err(e) if self.fail_part(part, &e.to_string()) => return Ok(now),
+                        Err(e) => return Err(e),
+                    }
                     if self.starts_failed(part) {
                         self.hosts.push(Host::Failed);
                         return Ok(now);
@@ -450,14 +460,18 @@ impl WorktreeEngine {
                     let budget = self.call_budget(part);
                     self.scan.withdrawals = self.withdrawals;
                     self.scan.first = self.inventory.lanes.clone();
-                    let polled = match self.scan.poll(
+                    let polled = self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,
                         self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
                         (&mut self.remote, &mut self.walks),
                         budget,
-                    ) {
+                    );
+                    if self.take_node_over()? {
+                        return Ok(now);
+                    }
+                    let polled = match polled {
                         Ok(polled) => polled,
                         Err(e) => {
                             if self.fail_part(self.scan.part(), &e.to_string()) {
@@ -525,6 +539,7 @@ impl WorktreeEngine {
                             }
                             self.scan.retry = None;
                             self.remote.listing = None;
+                            self.node_lists();
                             if !self.scanned_first() {
                                 return Ok(now);
                             }

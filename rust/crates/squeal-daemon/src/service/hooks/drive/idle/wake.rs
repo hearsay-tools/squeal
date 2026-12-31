@@ -33,7 +33,7 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
         lease.abandon();
         return step.defer(ctx, LOOK_MS);
     }
-    let mode = if unproven || runs(&status) {
+    let mode = if unproven || runs(&status) || owner.runner_fails() {
         Mode::History(owner.environment())
     } else {
         Mode::Fresh(owner)

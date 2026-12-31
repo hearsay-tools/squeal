@@ -112,7 +112,7 @@ impl Header {
     }
 
     /// Its hold names the reason, so nothing else repeats it.
-    pub(super) fn settings_held(&self) -> bool {
+    pub fn settings_held(&self) -> bool {
         let mut holds = self.holds.iter();
         holds.any(|h| matches!(h, Hold::Settings { partial: false, .. }))
     }

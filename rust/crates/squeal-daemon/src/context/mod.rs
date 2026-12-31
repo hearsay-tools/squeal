@@ -10,6 +10,7 @@ mod proof;
 #[cfg(feature = "daemon-allocator")]
 mod quiet;
 mod recorded;
+mod runners;
 mod seed;
 mod timing;
 mod warning;
@@ -23,6 +24,7 @@ pub use external::{External, Presence};
 #[cfg(test)]
 pub(crate) use external::{facts, inventory};
 pub use recorded::Recorded;
+pub(crate) use runners::{marked as of_runner, untold as runner_untold};
 #[cfg(test)]
 pub(crate) use seed::FEW;
 pub(crate) use seed::seed_key;
@@ -32,7 +34,7 @@ pub use warning::Existing;
 use crate::consumers::{Facts, Key, Patch, Pin, Slot};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::{Harness, header};
-use squeal_json::{JsString as J, Value, object, parse};
+use squeal_json::{JsString as J, Value, array, object, parse};
 use squeal_states::{
     self as states, PolicyView,
     model::{KeyRow, Validity},

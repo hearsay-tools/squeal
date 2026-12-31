@@ -103,7 +103,7 @@ impl Pool {
         }
         if config.lanes.is_empty() {
             if config.environment_mode == EnvironmentMode::RemoteKey {
-                let m = &self.o.machine;
+                let m = self.o.machine.lock().unwrap();
                 bound.local_core = Some(
                     object! {"nodeVersion"=>&m.node_version,"platform"=>&m.platform,"arch"=>&m.arch,"squealVersion"=>squeal_wire::BUNDLE_VERSION,"installedDependencies"=>"","env"=>object!{}},
                 )
@@ -113,7 +113,7 @@ impl Pool {
         let mut l = LaneOptions::new(
             self.o.env.clone(),
             config,
-            self.o.machine.clone(),
+            self.o.machine.lock().unwrap().clone(),
             spec.local.clone(),
             self.connector(spec.clone(), export),
         );

@@ -187,7 +187,7 @@ impl IdleWait {
                 .enumerate()
                 .filter_map(|(i, e)| idle.waited_for(e, files).then_some(i))
                 .collect();
-            if !eligible.is_empty() {
+            if !eligible.is_empty() || view.runner_untold {
                 return IdleAction::Wake(eligible);
             }
             trim = idle.trimmed(files);

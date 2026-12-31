@@ -207,12 +207,8 @@ impl Config {
                 Err(e) => bad.push((project["name"].as_str().unwrap_or_default().into(), e)),
             }
         }
-        if self.hosts.iter().any(|spec| matches!(spec, Spec::Js(..)))
-            && let Some(node) = self.effective.session_node()
-        {
-            // Watched as far as it can be read. A host that does not start on
-            // it says so itself.
-            let _ = capture(&mut nodes, self.effective.root(), node.into());
+        if self.hosts.iter().any(|spec| matches!(spec, Spec::Js(..))) {
+            nodes.append(&mut self.session_programs());
         }
         (nodes, bad)
     }
@@ -232,6 +228,15 @@ impl Config {
                 let mut own = vec![];
                 self.project_node(project, &mut own).is_ok() && is(&own)
             })
+    }
+    /// Watched as far as it can be read. A host that does not start on it says
+    /// so itself.
+    pub(super) fn session_programs(&self) -> Vec<Executable> {
+        let mut nodes = Vec::new();
+        if let Some(node) = self.effective.session_node() {
+            let _ = capture(&mut nodes, self.effective.root(), node.into());
+        }
+        nodes
     }
     pub(super) fn project_node(
         &self,
@@ -258,14 +263,18 @@ impl WorktreeEngine {
         {
             return true;
         }
-        // Once for each move, and before the next listing: what is stored
-        // stands no longer, also for a command that asks no engine.
+        self.node_moved();
+        false
+    }
+
+    /// Once for each move, and before the next listing: what is stored stands
+    /// no longer, also for a command that asks no engine.
+    pub(super) fn node_moved(&mut self) {
         if !self.restart {
             self.withdraw_next = true;
             self.reconcile();
         }
         self.invalidate_hosts();
-        false
     }
 
     pub(super) fn restart_hosts(&mut self) {

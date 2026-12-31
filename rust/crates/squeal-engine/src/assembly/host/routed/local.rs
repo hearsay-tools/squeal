@@ -147,6 +147,8 @@ pub(super) struct Opened {
     number: u64,
     /// When each run on it must have answered.
     runs: HashMap<i64, Instant>,
+    /// It started on another Node than its lanes have, and starts no more.
+    moved: Option<String>,
 }
 impl Opened {
     fn take(&mut self) -> Option<Client> {
@@ -165,7 +167,10 @@ pub(super) struct Local {
     pub(super) kind: HostRunner,
     pub(super) options: Value,
     pub(super) policy: Value,
+    /// What the lanes of this host compare with.
     pub(super) machine: MachineCore,
+    /// For a Node that is another one (`remote/node.rs`).
+    pub(super) said: crate::assembly::remote::Said,
     pub(super) pid: Arc<AtomicI64>,
     pub(super) call: Duration,
     pub(super) cancel: Duration,
@@ -192,6 +197,7 @@ impl Local {
             options: self.options.clone(),
             policy: self.policy.clone(),
             machine: self.machine.clone(),
+            said: self.said.clone(),
             pid: Arc::default(),
             call: self.call,
             cancel: self.cancel,
@@ -203,7 +209,15 @@ impl Local {
         })
     }
     fn open<'a>(&self, state: &'a mut Opened) -> Result<&'a mut Client> {
-        let Opened { client, number, .. } = state;
+        let Opened {
+            client,
+            number,
+            moved,
+            ..
+        } = state;
+        if let Some(text) = moved {
+            return Err(text.as_str().into());
+        }
         let slot = match client {
             Some(client) => return Ok(client),
             none => none,
@@ -228,12 +242,16 @@ impl Local {
         let host = &client.started().host;
         let (was, now) = (&self.machine, MachineCore::try_from(host)?);
         if now != *was {
-            // Read once, when the remote is set up. Only a new daemon reads it anew.
-            return Err(format!(
-                "Node here is now {} ({}) and was {} ({}) when the daemon set up the remote: run `squeal stop`, then `squeal start`",
+            // Its lanes hold the other one. The engine takes this one over and
+            // starts them again.
+            let text = format!(
+                "Node here is now {} ({}) and was {} ({}); Squeal starts its runners again",
                 now.node_version, now.arch, was.node_version, was.arch
-            )
-            .into());
+            );
+            let identity = Identity::host(client.started()).map_err(|e| e.to_string())?;
+            let program = executable::running(client.started().host.pid);
+            *self.said.lock().unwrap() = Some((now, identity, program));
+            return Err(moved.insert(text).as_str().into());
         }
         self.pid.store(host.pid, Ordering::Release);
         let values = &client.started().values;

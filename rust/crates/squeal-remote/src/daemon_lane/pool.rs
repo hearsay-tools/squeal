@@ -29,7 +29,9 @@ impl Pool {
         config: LanePool,
         ctx: Option<PoolContext>,
     ) -> Result<Arc<Self>> {
-        let node = &o.machine.node_version;
+        // Only for the text that a provider hands to its machine at its start: a
+        // Node that moves later (032-1275) does not reach this one.
+        let node = &o.machine.lock().unwrap().node_version.clone();
         let mut opts = if let Some(c) = &ctx {
             c.share_options(node)
         } else {

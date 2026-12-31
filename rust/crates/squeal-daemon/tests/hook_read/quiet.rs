@@ -399,7 +399,7 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     for seed in 1..=8u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
-        for _ in 0..120 {
+        for _ in 0..180 {
             if r.below(3) == 0 {
                 bed.change(&mut r);
             } else {
