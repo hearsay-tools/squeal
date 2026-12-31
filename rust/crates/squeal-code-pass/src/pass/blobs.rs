@@ -11,6 +11,8 @@ use std::{
     sync::Arc,
 };
 
+/// So many counts of others are read at once.
+const TAKEN: usize = 256;
 type Group = Vec<usize>;
 fn groups(entries: &[Entry]) -> Vec<Group> {
     let mut groups = Vec::<Group>::new();
@@ -160,18 +162,22 @@ pub(super) fn count_missing(
                 c.p.shelved = true;
             }
         }
-        // All in one walk (032-1271).
-        let keys: Vec<_> = taken.iter().map(|g| key(c.entries, g)).collect();
-        let mut rows = Shelved::rows(shelf, &keys)?;
+        // Now their text, in the order of the store: together that is one walk
+        // over it (032-1271), and only a part of it is in memory.
+        taken.sort_by_cached_key(|g| key(c.entries, g).0);
         rest = Vec::new();
-        for (group, key) in taken.into_iter().zip(keys) {
-            match rows.remove(&key) {
-                Some(row) => {
-                    c.give(&group, &row)?;
-                    done.files += 1;
+        for part in taken.chunks(TAKEN) {
+            let keys: Vec<_> = part.iter().map(|g| key(c.entries, g)).collect();
+            let rows = Shelved::rows(shelf, &keys)?;
+            for (group, key) in part.iter().zip(keys) {
+                match rows.get(&key) {
+                    Some(row) => {
+                        c.give(group, row)?;
+                        done.files += 1;
+                    }
+                    // It was there and is gone.
+                    None => rest.push(group.clone()),
                 }
-                // It was there and is gone.
-                None => rest.push(group),
             }
         }
     }

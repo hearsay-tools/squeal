@@ -42,7 +42,7 @@ impl Rows {
             blobs.push(file.blob.as_str());
             self.counts.insert((file.blob.clone(), lang), None);
         }
-        for (key, row) in db.counts_of(blobs.into_iter())? {
+        for (key, row) in db.counts_of(&blobs)? {
             if let Some(slot) = self.counts.get_mut(&key) {
                 *slot = Some(row);
             }

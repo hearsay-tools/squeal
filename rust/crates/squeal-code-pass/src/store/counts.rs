@@ -113,14 +113,21 @@ impl<C: super::Database> Store<C> {
     }
     /// Those of many blobs, in one walk. In a search by key SQLite takes each
     /// record that it passes with all its text: 591 MB for 5,462 files with
-    /// 24 MB of it (032-1271). The `+` keeps the planner from that search.
-    fn count_rows(&self, blobs: &str, version: i64) -> Result<Vec<CountRow>> {
+    /// 24 MB of it (032-1271). The `+` keeps the planner from that search. The
+    /// walk goes from the first of these blobs to the last.
+    fn count_rows(&self, blobs: &[&str], version: i64) -> Result<Vec<CountRow>> {
+        let ends = (blobs.iter().min(), blobs.iter().max());
+        let (Some(first), Some(last)) = ends else {
+            return Ok(Vec::new());
+        };
+        let list = to_string(&Value::Array(blobs.iter().map(|&b| b.into()).collect()));
         self.db
             .prepare(
                 "SELECT blob, language, functions, errors FROM counts NOT INDEXED
-                WHERE +blob IN (SELECT value FROM json_each(?)) AND counter_version=?",
+                WHERE blob BETWEEN ?1 AND ?2 AND +blob IN (SELECT value FROM json_each(?3))
+                AND counter_version=?4",
             )?
-            .query_map(params![blobs, version], |r| {
+            .query_map(params![first, last, list, version], |r| {
                 Ok(CountRow {
                     blob: r.get(0)?,
                     language: r.get(1)?,
@@ -140,12 +147,11 @@ impl<C: super::Database> Store<C> {
         Ok(found.is_some())
     }
     /// By blob and language, those of this counter.
-    pub(crate) fn counts_of<'a>(
+    pub(crate) fn counts_of(
         &self,
-        blobs: impl Iterator<Item = &'a str>,
+        blobs: &[&str],
     ) -> Result<HashMap<(String, Language), CountRow>> {
-        let blobs = Value::Array(blobs.map(Into::into).collect());
-        let rows = self.count_rows(&to_string(&blobs), COUNTER_VERSION)?;
+        let rows = self.count_rows(blobs, COUNTER_VERSION)?;
         let keyed = rows.into_iter().filter_map(|row| {
             let mut all = Language::ALL.into_iter();
             let lang = all.find(|l| l.as_str() == row.language)?;
