@@ -5,8 +5,9 @@ use crate::revision::Trigger;
 impl WorktreeEngine {
     /// The files that the pending pass found written, when that is all that
     /// happened: each was a file before and is one now. None for anything else,
-    /// as a new, a deleted or a renamed file, a folder, another HEAD, a lost
-    /// event or a full reconcile. A save by a temporary file is a write.
+    /// as a new, a deleted or a renamed file, a folder, another HEAD or a lost
+    /// event. A save by a temporary file is a write. So is one that a look at
+    /// all files finds before its event came.
     pub fn pending_writes(&self) -> Option<Vec<&str>> {
         let Some((_, Write::Revision(rev))) = self.pending() else {
             return None;
@@ -14,7 +15,8 @@ impl WorktreeEngine {
         let head = self.ledger.head()?;
         let merging = rev.head().unmerged.as_ref().is_some_and(|m| !m.is_empty());
         let same = head.head == rev.head().head && !merging;
-        if rev.trigger() != Trigger::Watch || !same || !self.pass.as_ref()?.only_files() {
+        let known = matches!(rev.trigger(), Trigger::Watch | Trigger::Interval);
+        if !known || !same || !self.pass.as_ref()?.only_files() {
             return None;
         }
         let mut paths = vec![];

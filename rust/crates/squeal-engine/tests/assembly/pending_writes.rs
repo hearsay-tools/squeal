@@ -77,8 +77,11 @@ fn only_a_pass_of_plain_writes_names_its_files() {
         t.write("another.txt", "1");
     };
     assert_eq!(after(&beside, false), None);
-    // A full look can stand for events that nobody saw.
-    assert_eq!(after(&write("note.txt", "5"), true), None);
+    // A look at all files can be there before the event of the write.
+    assert_eq!(after(&write("note.txt", "5"), true), one("note.txt"));
+    assert_eq!(after(&write("third.txt", "1"), true), None);
+    let remove = || fs::remove_file(root.join("third.txt")).unwrap();
+    assert_eq!(after(&remove, true), None);
     let commit = || {
         t.write("note.txt", "6");
         let git = |args: &[&str]| {
@@ -98,5 +101,13 @@ fn only_a_pass_of_plain_writes_names_its_files() {
         ]);
     };
     assert_eq!(after(&commit, false), None);
+    // The watch loses events when its folder is moved.
+    let lose = || {
+        let away = t.0.join("away");
+        fs::rename(&root, &away).unwrap();
+        fs::write(away.join("note.txt"), "7").unwrap();
+        fs::rename(&away, &root).unwrap();
+    };
+    assert_eq!(after(&lose, false), None);
     e.shutdown().unwrap();
 }

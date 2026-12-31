@@ -344,6 +344,8 @@ got none. Now a finished call may be stored although the revision moved:
   existed before and still does (`WorktreeEngine::pending_writes`). A save by a
   rename onto the file is such a write. A new, deleted or renamed file, a link, a
   folder, another HEAD, policy or environment and lost events refuse the call.
+  An event need not have told of the write: after an edit the engine looks at all
+  files, and on macOS that look often finds the next write before its event.
 - None of them is an input of the call (`LintNeeds`): a config or what it
   extends, a module of the plugin, a file that the plugin was seen to read or to
   look up (`ASKED` in `oxlint/spawn.rs`), or by its name a dot file, a package
