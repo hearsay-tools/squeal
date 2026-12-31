@@ -1,14 +1,13 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
-    keying::{Commit, FileKey, Head, NO_HEAD},
+    keying::{Commit, Config, FileKey, Head, NO_HEAD},
     listing::{Git, Own, Stamp, Unmoved},
     revision::Content,
 };
-use squeal_keys::digest::sha1_hex;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 type ListingRead = (Option<PathId>, String);
@@ -124,14 +123,6 @@ fn said<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> + use<
     said.into_iter().flatten().filter_map(Value::as_str)
 }
 
-/// The hash of the `config` that `git init` writes, which is all that Squeal does
-/// to the settings of the repository on a machine. Ours never goes there: it can
-/// hold a password. So a pass from there says what the test does with this text.
-static MACHINE_CONFIG: LazyLock<String> = LazyLock::new(|| {
-    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
-    sha1_hex(&[text.as_bytes()])
-});
-
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
@@ -157,6 +148,8 @@ pub struct Selection {
     git: bool,
     /// What the repository says, if the key has that too.
     head: Option<Arc<Head>>,
+    /// See `FileKey::there`.
+    there: Option<Arc<str>>,
 }
 
 impl Selection {
@@ -210,6 +203,10 @@ impl Selection {
     /// The run looked into `.git`, at nothing that the key has not, and all of it
     /// said the same all the time as the key does (032-1021).
     pub(super) fn saw_head(&self, row: &Value) -> bool {
+        // It is no result of this key, whatever it saw.
+        if self.runs_there_only() {
+            return true;
+        }
         let (Some(git), Some(own)) = (&self.unmoved.git, &self.head) else {
             return false;
         };
@@ -224,10 +221,11 @@ impl Selection {
             && all("heads", head, &|said| *said == *own.text)
             && (!has("configs")
                 || own.config.as_ref().is_some_and(|own| {
-                    // No other text there, also not ours: nothing here says when
-                    // the settings of a machine change.
-                    let plain = Some(MACHINE_CONFIG.as_str());
-                    let own = if there { plain } else { own.here.as_deref() };
+                    let own = match own {
+                        _ if there => self.there.as_deref(),
+                        Config::Own { here, .. } => here.as_deref(),
+                        Config::Machine => None,
+                    };
                     all("configs", config, &|said| own == Some(said))
                 }))
             && (!has("commits")
@@ -236,6 +234,14 @@ impl Selection {
                     let packed = |said: &str| !there && !own.loose && said == NO_HEAD;
                     all("commits", commit, &|said| said == own.id || packed(said))
                 }))
+    }
+
+    /// The key has the settings of a machine, but this run was here. A session is
+    /// told what it said, and none of it is kept (`Decision::Seen`), also not where
+    /// both have the same settings now (032-1263).
+    pub(super) fn runs_there_only(&self) -> bool {
+        let machine = |head: &Arc<Head>| head.config == Some(Config::Machine);
+        self.remote.is_none() && self.head.as_ref().is_some_and(machine)
     }
 
     /// Why that is not so, though the key has it, and at which looks.
@@ -346,6 +352,7 @@ impl Selection {
             never: HashSet::new(),
             git: false,
             head: None,
+            there: None,
         }
     }
 
@@ -353,6 +360,7 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.head.clone_from(&key.head);
+        self.there.clone_from(&key.there);
         self.facts = facts(environment, key);
         self.runtime.excluded.clone_from(&key.excluded);
         self.runtime.created.clone_from(&key.created);

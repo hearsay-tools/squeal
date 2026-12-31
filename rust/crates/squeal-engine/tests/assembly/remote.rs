@@ -81,7 +81,13 @@ pub(super) fn loopback_with(
     loopback_pool(t, seed, settings)
 }
 
-fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> WorktreeEngine {
+/// The machine is lost once there is a file `lost`. The clock of its pauses is ahead
+/// by the milliseconds in a file `ahead`.
+pub(super) fn loopback_pool(
+    t: &Scratch,
+    seed: Seed,
+    settings: squeal_json::Value,
+) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let _ = fs::remove_file(&ssh);
@@ -99,6 +105,7 @@ fn loopback_pool(t: &Scratch, seed: Seed, settings: squeal_json::Value) -> Workt
             br##"#!/bin/sh
 set -eu
 PATH="$PATH:/usr/bin:/bin"
+[ ! -f "${0%/*}/lost" ] || exit 255
 HOME="${0%/*}/there"
 export HOME
 mkdir -p "$HOME"
@@ -136,6 +143,12 @@ sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
             opts.launch.target.ssh = Some(ssh.clone());
             opts.launch.places.node = "node".into();
             squeal_remote::connect::start_remote_host(opts)
+        });
+        let ahead = t.0.join("ahead");
+        let wall = o.now.clone();
+        o.now = Arc::new(move || {
+            let ahead = fs::read_to_string(&ahead).ok();
+            wall() + ahead.map_or(0, |ms| ms.parse::<i64>().unwrap())
         });
         let home = t.0.clone();
         o.log = Arc::new(move |s| {

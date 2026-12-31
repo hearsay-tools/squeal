@@ -67,16 +67,22 @@ pub struct HostCore {
     pub arch: JsString,
     pub installed_dependencies: JsString,
     pub env: Object,
+    /// What the recorder says of the settings in the tree's `.git` (032-1263).
+    pub git_settings: Option<JsString>,
 }
 impl HostCore {
     pub fn json(&self) -> Value {
-        object! {
+        let mut core = object! {
             "nodeVersion" => &self.node_version,
             "platform" => &self.platform,
             "arch" => &self.arch,
             "installedDependencies" => &self.installed_dependencies,
             "env" => self.env.clone(),
+        };
+        if let (Value::Object(core), Some(settings)) = (&mut core, &self.git_settings) {
+            core.insert("gitSettings", settings);
         }
+        core
     }
     pub fn from_json(v: &Value) -> Result<Self, String> {
         let env = v["env"]
@@ -89,6 +95,7 @@ impl HostCore {
             arch: text(v, "arch")?,
             installed_dependencies: text(v, "installedDependencies")?,
             env: env.clone(),
+            git_settings: v["gitSettings"].as_js_str().cloned(),
         })
     }
 }

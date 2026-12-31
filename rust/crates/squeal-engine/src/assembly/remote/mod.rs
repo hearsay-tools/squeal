@@ -394,7 +394,9 @@ impl Remote {
     pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
         for file in &batch.files {
-            if recover && file.decision != crate::outcomes::Decision::Accepted {
+            // What a machine has to say, and a run here could not (032-1263).
+            let not_kept = file.decision == crate::outcomes::Decision::Seen;
+            if not_kept || recover && file.decision != crate::outcomes::Decision::Accepted {
                 self.retry.insert(file.file.clone());
             } else {
                 self.retry.remove(&file.file);

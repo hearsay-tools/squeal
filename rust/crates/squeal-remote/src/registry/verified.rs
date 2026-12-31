@@ -43,6 +43,13 @@ pub fn machine_record_meta_key(entry: &str, pool: &LanePool) -> String {
     )
 }
 
+/// What `places::text` says of the tree of one worktree there. None: no such worktree.
+pub fn places_meta_key(entry: &str, pool: &LanePool, root: &std::path::Path) -> Option<String> {
+    let id = squeal_store::layout::worktree_id_for(root).ok()?;
+    let machine = machine_record_meta_key(entry, pool);
+    Some(machine.replacen("remote-machine:", &format!("remote-git:{id}:"), 1))
+}
+
 /// The writer's result (including any error) goes back to the caller.
 pub fn record_verified_machine<T>(
     entry: &str,

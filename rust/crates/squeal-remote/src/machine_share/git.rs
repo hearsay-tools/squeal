@@ -71,15 +71,13 @@ impl SharedMachine {
             .as_ref()
             .is_some_and(|m| m.git_current)
     }
+    /// Squeal keeps a repository there, also while this one is behind ours.
+    pub fn manages_git(&self) -> bool {
+        let current = self.shared.current.lock().unwrap();
+        current.as_ref().is_some_and(|m| m.managed_git)
+    }
     pub fn git_lease(&self) -> GitLease {
-        if !self
-            .shared
-            .current
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|m| m.managed_git)
-        {
+        if !self.manages_git() {
             return GitLease(None);
         }
         let gate = &self.shared.git;

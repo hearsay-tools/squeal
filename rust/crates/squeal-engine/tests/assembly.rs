@@ -307,6 +307,8 @@ mod gathered;
 mod git_entry;
 #[path = "assembly/git_look.rs"]
 mod git_look;
+#[path = "assembly/git_places.rs"]
+mod git_places;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]

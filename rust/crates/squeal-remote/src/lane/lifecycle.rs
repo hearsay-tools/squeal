@@ -25,6 +25,8 @@ impl Lane {
             plans: 0,
             sleeping: false,
             sleeping_core: None,
+            also_here: vec![],
+            placed: None,
             connecting: false,
         };
         let lane = Arc::new(Self {
@@ -293,6 +295,8 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
+        // What ran here meanwhile can be owed a run there (032-1263).
+        s.outage |= self.when_lost() == WhenLost::Local;
         // A machine that was reached and refuses has answered. Its automatic
         // retries must not keep it awake.
         if refused && let Some(m) = self.o.share.as_ref().filter(|m| m.awake()) {

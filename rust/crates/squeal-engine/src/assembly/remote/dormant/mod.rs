@@ -5,8 +5,12 @@ use super::*;
 use crate::install::DiskInstall;
 use squeal_keys::packages::installed_dependencies;
 use squeal_remote::{
-    dormant::stack_dormant_machine, registry::verified_reader, settings::EnvironmentMode,
+    dormant::stack_dormant_machine,
+    pools::RemotePool,
+    registry::{places_meta_key, verified_reader},
+    settings::{EnvironmentMode, RemoteTier},
 };
+use squeal_wire::runner::Places;
 use std::{thread, time::SystemTime};
 
 type Walks =
@@ -37,6 +41,8 @@ pub(in crate::assembly) struct Dormant {
     pub inherited: HashMap<TestFileRef, Known>,
     enabled: bool,
     machine: Option<MachineCore>,
+    /// `squeal_remote::places::text`, with the lanes of that pool.
+    places: Option<(Option<String>, Vec<RemoteTier>)>,
     thread: Option<thread::JoinHandle<io::Result<Listed>>>,
     stop: Arc<AtomicBool>,
     revision: i64,
@@ -83,6 +89,14 @@ impl Dormant {
             return;
         }
         let read = verified_reader(|k| (options.get_meta)(k));
+        self.places = stack.pools.iter().find_map(|pool| {
+            let RemotePool::Remote(pool) = pool else {
+                return None;
+            };
+            let key = places_meta_key(entry, pool, options.env.root());
+            let kept = key.and_then(|key| (options.get_meta)(&key));
+            Some((kept, pool.lane.lanes.clone()))
+        });
         self.machine = stack_dormant_machine(Some(&read), entry, stack);
         self.enabled = self.machine.is_some()
             || stack.pools.iter().all(|p| {
@@ -165,6 +179,15 @@ impl WorktreeEngine {
                 specs: self.config.hosts.clone(),
                 policy: self.config.policy.clone(),
                 machine: d.machine.take(),
+                places: match d.places.take() {
+                    None => Places::default(),
+                    Some((kept, lanes)) => squeal_remote::places::known(
+                        kept.as_deref(),
+                        self.reg.env.root(),
+                        &lanes,
+                        &self.config.loaded,
+                    ),
+                },
                 walks: d.walks.clone(),
                 stop: d.stop.clone(),
             };

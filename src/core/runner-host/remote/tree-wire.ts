@@ -138,6 +138,8 @@ export interface HostCore {
   readonly installedDependencies: string;
   /** The allow-listed variables that are set, by name. */
   readonly env: Readonly<Record<string, string>>;
+  /** What the recorder says of the settings in the tree's `.git` (row 032-1263). Absent: no folder. */
+  readonly gitSettings?: string;
 }
 
 /** A run's log file, its path relative to the run's directory, its bytes base64. */

@@ -48,6 +48,7 @@ pub(crate) fn commit_report(id: &str, value: String) -> Job<()> {
 /// Its callback supplies a key, so do not assume future uses are as narrow.
 pub(crate) fn remote(id: &str, key: String, value: String) -> Job<()> {
     let known = key.starts_with("remote-machine:")
+        || key.starts_with("remote-git:")
         || key.starts_with("remote-pool:")
         || key.starts_with("remote-summary:")
         || key.starts_with("shared-refused:");

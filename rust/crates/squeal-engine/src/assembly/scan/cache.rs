@@ -424,6 +424,13 @@ impl Part {
                 .all(|((env, id), (e, i))| id == i && same_environment(env, e))
     }
 
+    /// And the lane places each test as before (`Environment::elsewhere`). That
+    /// changes no walk, but the keys.
+    pub(in crate::assembly) fn placed(&self, now: &[(Environment, Identity)]) -> bool {
+        let now = now.iter().map(|(env, _)| &env.elsewhere);
+        now.eq(self.environments.iter().map(|env| &env.elsewhere))
+    }
+
     pub(in crate::assembly) fn lists(&self, files: &[TestFileRef]) -> bool {
         !self.moved && self.files == files
     }
@@ -448,7 +455,7 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.observed_loads == b.observed_loads
         && a.filters_from == b.filters_from
         && a.optional_files == b.optional_files
-        && a.elsewhere == b.elsewhere
+        && a.elsewhere.is_some() == b.elsewhere.is_some()
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
         && same_imports(a.imports.as_deref(), b.imports.as_deref())
 }

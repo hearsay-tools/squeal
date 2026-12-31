@@ -160,6 +160,12 @@ impl Pool {
                 )
             }
         });
+        if let Some(key) = places_meta_key(&self.key, &self.config, self.o.env.root()) {
+            let (o, name) = (self.o.clone(), key.clone());
+            l.keep_places = Arc::new(move |text| (o.set_meta)(name.clone(), text));
+            let o = self.o.clone();
+            l.kept_places = Arc::new(move || (o.get_meta)(&key));
+        }
         let lane = Lane::new(l);
         bound._joined = Some(self.share.join(lane.clone()));
         self.track(&lane, counted, counted && self.o.eager(spec.runner));

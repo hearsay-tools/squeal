@@ -36,6 +36,7 @@ pub mod lease_wait;
 pub mod machine_gone;
 pub mod machine_share;
 pub mod package_manager;
+pub mod places;
 pub mod policy_remote;
 pub mod pool_router;
 pub mod pools;

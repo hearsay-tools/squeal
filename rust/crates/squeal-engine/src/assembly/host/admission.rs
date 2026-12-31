@@ -262,7 +262,7 @@ impl WorktreeEngine {
             };
             let listed = self.cache.get(part).zip(reply.ok().flatten());
             let same = listed.is_some_and(|(kept, (files, projects))| {
-                kept.lists(&files) && kept.matches_routed(&projects)
+                kept.lists(&files) && kept.matches_routed(&projects) && kept.placed(&projects)
             });
             asked.lanes.pop();
             if !same {

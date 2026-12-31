@@ -24,6 +24,8 @@ pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) 
     }
     entries
 }
+const STALE: &str = "its saved result is of other inputs, and what changed since then was not kept";
+
 pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) -> Value {
     let mut entry = f.row.test_file.json();
     insert(&mut entry, "state", f.state.as_str());
@@ -54,7 +56,11 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         } else {
             "no result"
         };
-        let mut reason = format!("{lead}: {reason}");
+        let mut reason = match (unknown, f.state) {
+            // It has a result, only not of the files as they are now.
+            (None, Validity::Stale) => STALE.into(),
+            _ => format!("{lead}: {reason}"),
+        };
         if let Some((outcome, at)) = f.seen {
             let word = if outcome == Outcome::Fail {
                 "failed"
