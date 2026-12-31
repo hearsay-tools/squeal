@@ -2,7 +2,9 @@
 //! own, new each time and not one that Squeal sees being made up. Nobody can say
 //! what stood there, so no run of it is saved. The second one is told, and no
 //! other follows until something changes or somebody asks.
+use super::missed_names::put;
 use super::missed_there::{FILES, held, repo, there};
+use super::scratch::{git, spec};
 use super::*;
 use squeal_engine::assembly::FileStatus;
 
@@ -182,6 +184,55 @@ if(fs.existsSync('fix/.tmp/'+n+'/v'))throw Error('found');"
     }
     assert_eq!(last, Decision::Accepted);
     e.shutdown().unwrap();
+}
+
+/// In its first two runs it makes a folder, and finds there what the other file
+/// wrote meanwhile. If that one does not run beside it, it only passes.
+const MEETS: &str = "fs.appendFileSync('OUT/ME-runs','x');\
+const n=fs.readFileSync('OUT/ME-runs','utf8').length;\
+const meet=at=>{fs.writeFileSync('OUT/ME'+at+n,'');try{execFileSync('sh',['-c',\
+'for i in $(seq 300);do [ -e \"$1\" ]&&exit 0;sleep .01;done;exit 1','sh','OUT/PEER'+at+n]);\
+return true}catch{return false}};\
+const own='fix/ME-'+n,his='fix/PEER-'+n;\
+if(n<3){fs.mkdirSync(own);if(meet('made')){fs.writeFileSync(his+'/ME','1');if(meet('put')){\
+const found=fs.existsSync(own+'/PEER');meet('read');\
+fs.unlinkSync(his+'/ME');if(found)throw Error('PEER was here')}}}";
+
+/// Later each of the two passes. No run in which they met may be the last one.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn files_that_write_into_the_new_folders_of_each_other_run_again() {
+    // It is not certain that the engine starts them together each time.
+    assert!((0..8).any(|_| both_pass_after_they_met_twice()));
+}
+
+fn both_pass_after_they_met_twice() -> bool {
+    let t = Scratch::new("unsaved-peers");
+    repo(&t, IGNORE, "");
+    put(&t, "fix/keep", "");
+    let config = "export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};";
+    t.write("vitest.config.mjs", config);
+    let out = t.0.display().to_string();
+    for (file, me, peer) in [(FILES[0], "A", "B"), (FILES[1], "B", "A")] {
+        let body = MEETS.replace("PEER", peer).replace("ME", me);
+        spec(&t, file, &body.replace("OUT", &out));
+    }
+    git(&t, &["add", "-A"]);
+    let mut e = there(&t);
+    let mut saved = 0;
+    while saved < 2 {
+        for file in result(&mut e, 0).files {
+            println!("{} {:?}", file.file.path, file.decision);
+            assert_ne!(file.decision, Decision::Seen, "{file:?}");
+            if file.decision == Decision::Accepted {
+                let mut states = file.states.iter();
+                assert!(states.all(|s| s.outcome == Outcome::Pass), "{file:?}");
+                saved += 1;
+            }
+        }
+    }
+    e.shutdown().unwrap();
+    t.0.join("Aread2").exists() && t.0.join("Bread2").exists()
 }
 
 /// An input changes while the second run goes on: it is told to nobody.
