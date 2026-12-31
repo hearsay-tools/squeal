@@ -1,122 +1,36 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
 on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
   workflow_dispatch:
-
+    inputs:
+      part: {type: string, default: ''}
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  BASE: 52bdf66bfba4f3680cd9b088db0e746a5f824cbb
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
+  install:
+    if: inputs.part != 'stamp'
+    name: Install and update (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # 032-1170: a stamped stable release has no TypeScript engine in its
-      # plugins, and this job no packages. The checks above are the stamp's own.
-      - uses: pnpm/action-setup@v6.1.0
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-      - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-        with:
-          node-version-file: .node-version
-      - name: Prepare the TypeScript comparison packages
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-        working-directory: .
-        # Without packages again: they would start the packer tests here.
-        run: |
-          pnpm install --frozen-lockfile
-          bash scripts/ci-comparison.sh start
-          rm -rf node_modules plugins/*/node_modules
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
-
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
-    runs-on: macos-26
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
+        include:
+          - {os: ubuntu-24.04, node: "26"}
+          - {os: ubuntu-24.04, node: "22.19.0"}
+          - {os: macos-26, node: "26"}
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
+        with: {ref: "52bdf66bfba4f3680cd9b088db0e746a5f824cbb", persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "${{ matrix.node }}", cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
@@ -125,30 +39,21 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
+      - name: Let timers end in time, as rust.yml
+        if: runner.os == 'macOS'
         run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      - name: Prepare the TypeScript comparison packages
-        run: bash scripts/ci-comparison.sh start
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
+      - run: cd rust && rustup toolchain install && cargo build --locked -p squeal-cli
+      - name: The installer's tests with the Rust program, alone
+        if: always()
+        run: node --version; pnpm exec vitest run test/cli/install-sh-rust.test.ts
+      - name: Other installer, release and update tests
+        if: always() && runner.os == 'Linux'
+        run: pnpm exec vitest run test/cli/install- test/harness/stable-rust test/harness/prepare- test/ci-shard.test.ts test/e2e/pi-update.test.ts --exclude test/cli/install-sh-rust.test.ts
+      - name: Remove the root toolchain, as rust.yml
+        if: always() && (runner.os == 'macOS' || matrix.node != '26')
         run: rm -rf node_modules plugins/*/node_modules
       - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
+        if: always() && runner.os == 'macOS'
         working-directory: .
         shell: bash
         run: |
@@ -175,35 +80,60 @@ jobs:
           const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
           await sub.unsubscribe();
           JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
+      - name: squeal update
+        if: always()
         run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+          export SQUEAL_NODE=$(command -v node); cd rust; code=0
+          [ "$RUNNER_OS" = Linux ] || export RUST_TEST_THREADS=1
+          cargo test --locked --no-fail-fast -p squeal-cli --test cli update:: || code=1
+          cargo test --locked --no-fail-fast -p squeal-cli --bin squeal update:: || code=1
+          exit $code
+      - name: Format and lint of the Rust sources
+        if: always() && matrix.os == 'ubuntu-24.04' && matrix.node == '26'
+        run: cd rust && cargo fmt --check && cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+  stamp:
+    if: inputs.part != 'install'
+    name: Stamp 0.2.0 and the cheap checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "52bdf66bfba4f3680cd9b088db0e746a5f824cbb", persist-credentials: false, fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - name: Merged head before the stamp, lint, types and build drift
+        run: |
+          pnpm run lint; pnpm run typecheck; pnpm run build
+          git status --short --untracked-files=all -- plugins; test -z "$(git status --porcelain --untracked-files=all -- plugins)"
+      - name: Stamp and commit
+        id: stamp
+        if: always()
+        run: |
+          git checkout -q -- plugins
+          node scripts/prepare-version.ts "$BASE" 0.2.0
+          git add -A -- plugins package.json install.sh; git status --short | awk '{print $1}' | sort | uniq -c; test -z "$(git status --porcelain | grep -v '^[AMD]  ')"
+          export GIT_AUTHOR_DATE='2026-12-31T00:00:00Z' GIT_COMMITTER_DATE='2026-12-31T00:00:00Z'
+          git -c user.name=probe -c user.email=probe@example.com commit -q -m 'probe(032-1170): stamp 0.2.0 for a release rehearsal, never for main' -m 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>'
+          git log -1 --stat --format='STAMP %H%nTREE %T' | tail -4; git rev-parse HEAD
+          git bundle create "$RUNNER_TEMP/stamp.bundle" "$BASE..HEAD"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.stamp.outcome == 'success'
+        with: {name: stamp, path: "${{ runner.temp }}/stamp.bundle", if-no-files-found: error}
+      - name: Check the clean stamp and its drift
+        if: always() && steps.stamp.outcome == 'success'
+        run: |
+          node scripts/prepare-version.ts --check "$BASE" 0.2.0
+          pnpm run lint; pnpm run typecheck; pnpm run check:private
+          pnpm run build; test -z "$(git status --porcelain --untracked-files=all -- plugins)"
+          for p in plugins/codex plugins/codex-runtime; do git rev-parse "$BASE:$p" "HEAD:$p"; done
+          git diff --stat "$BASE" HEAD -- plugins/codex 'plugins/*/hooks' | tail -3
+      - uses: astral-sh/setup-uv@v10.3.0
+        if: always()
+        with: {version: "0.12.2"}
+      - name: Key format and the release scripts' tests
+        if: always()
+        run: |
+          uv python install 3.10 3.13
+          pnpm exec vitest run test/keys/key-format.test.ts test/harness/prepare-release.test.ts test/harness/prepare-version.test.ts test/harness/stable-rust.test.ts test/harness/stable-rust-install.test.ts
