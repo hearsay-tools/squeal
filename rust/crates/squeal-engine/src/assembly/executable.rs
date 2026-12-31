@@ -258,6 +258,12 @@ impl WorktreeEngine {
         {
             return true;
         }
+        // Once for each move, and before the next listing: what is stored
+        // stands no longer, also for a command that asks no engine.
+        if !self.restart {
+            self.withdraw_next = true;
+            self.reconcile();
+        }
         self.invalidate_hosts();
         false
     }

@@ -255,7 +255,11 @@ for what does not ring: a lane on another machine, the events of a run, a
 deadline, a cut.
 
 One look has no event, so at rest it can be 1 s late (25 ms before): a
-replaced Node executable of a `nodeTest` project. An owner never rests with a
+replaced Node executable, of a `nodeTest` project or of the session under a
+Vitest or Jest host. It withdraws the stored results at once, before the
+listing on the other Node (032-1274): `squeal status` without a name and
+`squeal why` read the store alone, so within that second they still say what
+the Node from before said. An owner never rests with a
 remote lane, in a commit checkout, or on macOS, whose watch has no descriptor.
 
 While the system refuses a watch, the hook of each tool that is not read-only

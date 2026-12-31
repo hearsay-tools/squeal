@@ -181,3 +181,38 @@ fn a_node_that_is_gone_takes_the_results_along_until_it_is_back() {
     clock.ends(&mut e, &Outcome::Pass);
     e.shutdown().unwrap();
 }
+
+/// Nobody asks here. The regular look takes the results along at once, since
+/// a command that names no test reads only what is stored, and the listing on
+/// the other Node can need minutes.
+#[test]
+#[ignore = "requires SQUEAL_NODE, SQUEAL_PEER_NODE and pnpm install"]
+fn the_regular_look_withdraws_before_it_lists_on_another_node() {
+    let [old, new] = nodes();
+    let bed = Bed::vitest();
+    let mut clock = Clock::new();
+    for rests in [true, false] {
+        println!("rests {rests}");
+        point(&bed.node, &new);
+        let mut e = bed.passed(&clock, rests);
+        point(&bed.node, &old);
+        clock.pass();
+        // The first write that changes what is stored.
+        let mut withdraws = None;
+        until(|| {
+            let now = clock.now();
+            e.step(now, 1_000 + now as i64).unwrap();
+            if let Some((token, write)) = e.pending() {
+                withdraws = match write {
+                    Write::Revision(_) => e.pending_pass_changed().then_some(true),
+                    _ => Some(false),
+                };
+                e.ack(token).unwrap();
+            }
+            withdraws.is_some()
+        });
+        assert_eq!(withdraws, Some(true), "listed first");
+        clock.ends(&mut e, &Outcome::Fail);
+        e.shutdown().unwrap();
+    }
+}
