@@ -1,4 +1,5 @@
-SIDES="base"
-base=ab17eaa7ca37783fb5711490e909785d7a8e41bf
+SIDES="base head"
+base=27458eab922b317ae2043058fba99a93c1f25770
+head=343be13e7566fb7c346b99f6221d8344b197f7c7
 export EDIT=test/bench/beta-check-takeover.test.ts
 PAIRS="1"
