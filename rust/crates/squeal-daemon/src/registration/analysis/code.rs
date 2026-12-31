@@ -151,6 +151,7 @@ impl Consumer for Code {
         }
         let at = epoch()?;
         let cursor = db.read(|tx| pass.read(tx))?;
+        let first = cursor.first();
         let plan = pass
             .plan(cursor, &policy, input.revision, at)
             .map_err(io::Error::other)?;
@@ -170,11 +171,13 @@ impl Consumer for Code {
             // worktree wrote its 120,000 rows up to three times (032-1261). What
             // comes meanwhile is the next pass's, as if it came just after. But
             // a file that moved before it was counted has no state to compare
-            // that edit with: then the next pass is the first one.
-            let whole = !batch.needs_refresh();
+            // that edit with: then the next pass is the first one. A later pass
+            // brings news, which must not be of files that moved again: sessions
+            // read it as that of now.
+            let late = first && !batch.needs_refresh();
             let store = |step: fn(&pass::Batch, &rusqlite::Transaction<'_>, usize) -> _, i| {
                 let b = batch.clone();
-                match whole {
+                match late {
                     true => db.write_late(move |tx| step(&b, tx, i)),
                     false => db.write(move |tx| step(&b, tx, i)),
                 }
