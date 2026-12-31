@@ -1,0 +1,44 @@
+name: Probe status exit 1261
+on:
+  push:
+    branches: ["probe/status-exit-1261"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  runs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: base, ref: e6b193722ba68d9a1725c12d48eca93bfcf4ff0f }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: fe90a72131a0021ccfc86ce78764e3a0d7f6e28f }
+      - name: Build both test programs
+        run: |
+          set -euo pipefail
+          for v in base head; do
+            (cd $v/rust && rustup toolchain install >/dev/null && cargo test --locked --features squeal-daemon/dev-harness --test cli --no-run --message-format=json \
+              | python3 -c "import sys,json;[print(r['executable']) for r in map(json.loads,sys.stdin) if r.get('reason')=='compiler-artifact' and r.get('executable') and r['target']['name']=='cli' and r['profile']['test']]" | tail -1 > ../../$v.bin)
+            cat $v.bin
+          done
+      - name: Alternate them, with load beside
+        run: |
+          set -uo pipefail
+          nproc; mkdir out
+          for i in 1 2 3 4; do (while :; do sha256sum /dev/zero & p=$!; sleep 3000; kill $p; done) & done
+          one() { v=$1; n=$2; bin=$(cat "$v.bin"); root=$PWD
+            (cd $v/rust/crates/squeal-cli && timeout 300 "$bin" --exact daemon::no_watcher::after_a_look_without_an_answer_no_command_calls_a_result_current) > "$root/out/$v-$n.log" 2>&1; echo "$v $n exit $?"; }
+          export -f one
+          for n in $(seq 50); do echo base $n; echo head $n; done | xargs -P 3 -L 1 bash -c 'one "$0" "$1"' | tee runs.txt
+          for v in base head; do echo "== $v: $(grep -c "^$v .*exit 0" runs.txt) passed, $(grep "^$v" runs.txt | grep -vc 'exit 0') failed"; done
+          for f in $(grep -v "exit 0" runs.txt | awk '{print $1"-"$2}'); do echo "##### $f"; grep -v "^test \|^running" "out/$f.log" | head -40; done
+          pkill sha256sum || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.shard }}", path: out, retention-days: 5 }
