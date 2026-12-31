@@ -50,17 +50,20 @@ pub(super) fn starting(e: &io::Error) -> bool {
     !gone(e) && matches!(e.kind(), WouldBlock | InvalidData)
 }
 
+pub(super) fn listens(root: &Path) -> bool {
+    Scratch::open_live(root).is_ok_and(|s| socket::listens(&s))
+}
+
 /// Whether a live daemon serves this worktree, after a question that failed
 /// with `e` (032-1022). A daemon under load closes a connection at the limit
 /// just as one that ends does, so the error alone cannot tell: look once more.
 pub(super) fn lives(root: &Path, e: &io::Error) -> bool {
-    let listens = || Scratch::open_live(root).is_ok_and(|s| socket::listens(&s));
-    if gone(e) || !listens() {
+    if gone(e) || !listens(root) {
         return false;
     }
     match Live::connect(root, false, Instant::now() + LOOK) {
         Ok(_) => true,
-        Err(e) => !gone(&e) && listens(),
+        Err(e) => !gone(&e) && listens(root),
     }
 }
 /// A daemon that can prove that it does not serve this worktree does so at once.

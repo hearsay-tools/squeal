@@ -9,7 +9,11 @@
 //! 032-1085: a worktree at rest does not take what others store meanwhile. The
 //! daemon says when there is such a result, and a refresh brings it before the
 //! command reads the store. Without an answer it only stays unknown.
-use super::live::{Live, gone, starting};
+use super::{
+    SETTLE,
+    live::{Live, gone, listens, silent, starting},
+};
+use crate::serving::{AGAIN, is_busy, is_ended};
 use squeal_json::Value;
 use squeal_sections::daemon_notes::daemon_notes;
 use squeal_store::{
@@ -25,8 +29,6 @@ use std::{
 const LOOK: Duration = Duration::from_secs(2);
 /// For the daemon's answer whether it serves the worktree yet.
 const ANSWER: Duration = Duration::from_millis(250);
-/// Between two questions whether its first look is over.
-const AGAIN: Duration = Duration::from_millis(5);
 
 /// Why a named status without a verdict says so in JSON.
 pub(super) const REASON: &str = "unsynced";
@@ -95,7 +97,8 @@ impl Look {
 #[derive(PartialEq)]
 enum Edits {
     Seen,
-    /// The daemon is in one step for a second and longer (`Blind::Busy`, 032-1273).
+    /// The daemon is in one step for a second and longer (`Blind::Busy`, 032-1273),
+    /// or it lives and has no time to say.
     Comparing,
     Unseen,
 }
@@ -119,18 +122,13 @@ fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
         return Some(Edits::Unseen);
     }
     if !limited(&root) {
-        if let Some(live) = live
-            && let Ok(mut seen) = live.status(false, end)
-        {
-            if failed(&seen) || seen["missed"].as_bool() == Some(true) {
-                let next = live.status(true, end);
-                // The look can be over before the listing that follows it.
-                let next = next.or_else(|_| live.status(false, Instant::now() + ANSWER));
-                seen = next.unwrap_or(seen);
-            }
-            return Some(Edits::of(&seen));
-        }
-        return Some(Edits::Seen);
+        let seen = live?.and_then(|live| told(&live, end));
+        return Some(match seen {
+            Ok(seen) => Edits::of(&seen),
+            // It listens, and has no time to say.
+            Err(e) if silent(&e) && !is_ended(&e) && listens(&root) => Edits::Comparing,
+            Err(_) => Edits::Seen,
+        });
     }
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
@@ -138,6 +136,30 @@ fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
         Ok(seen) if !failed(&seen) => Edits::Seen,
         _ => Edits::Unseen,
     })
+}
+
+/// What the daemon knows of the edits, after another look if it owes one.
+fn told(live: &Live, end: Instant) -> io::Result<Value> {
+    let seen = ask(live, end - LOOK + SETTLE)?;
+    if !failed(&seen) && seen["missed"].as_bool() != Some(true) {
+        return Ok(seen);
+    }
+    let next = live.status(true, end);
+    // The look can be over before the listing that follows it.
+    let next = next.or_else(|_| ask(live, Instant::now() + ANSWER));
+    Ok(next.unwrap_or(seen))
+}
+
+/// The daemon answers four at a time and refuses the next one unread.
+fn ask(live: &Live, end: Instant) -> io::Result<Value> {
+    loop {
+        match live.status(false, end) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() + AGAIN < end => {
+                std::thread::sleep(AGAIN);
+            }
+            answer => return answer,
+        }
+    }
 }
 
 /// Why the daemon has not compared the files with its results (032-1267).
@@ -153,7 +175,7 @@ pub(super) enum Blind {
 /// At the end of a status that proved nothing. `refreshed`: it had an answer
 /// after a look.
 pub(super) fn blind(live: &Live, refreshed: bool) -> Option<Blind> {
-    let seen = live.status(false, Instant::now() + ANSWER).ok()?;
+    let seen = ask(live, Instant::now() + ANSWER).ok()?;
     let blind = if failed(&seen) {
         Blind::Failed
     } else if !refreshed && stuck(&seen) {
@@ -177,8 +199,15 @@ fn stuck(seen: &Value) -> bool {
 }
 
 /// Waits for the first look of a daemon that began just now. One that ended
-/// before it has left the mark, and nobody waits for that.
-fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>, resume: bool) -> bool {
+/// before it has left the mark, and nobody waits for that. `found` is a daemon
+/// that lives, or why it gave no answer.
+fn before_first_look(
+    root: &Path,
+    end: Instant,
+    found: &mut Option<io::Result<Live>>,
+    resume: bool,
+) -> bool {
+    let settled = end - LOOK + SETTLE;
     loop {
         let by = end.min(Instant::now() + ANSWER);
         let answer = if resume {
@@ -189,9 +218,10 @@ fn before_first_look(root: &Path, end: Instant, found: &mut Option<Live>, resume
         let waits = match answer {
             Err(e) if gone(&e) => return unlooked(root),
             Err(e) if starting(&e) => true,
-            // Also a daemon that is too busy to answer: the store tells.
+            // It refused, as others ask at the same time.
+            Err(e) if is_busy(&e) && Instant::now() + AGAIN < settled => true,
             answer => {
-                *found = answer.ok().map(|(live, _)| live);
+                *found = Some(answer.map(|(live, _)| live));
                 unlooked(root)
             }
         };
