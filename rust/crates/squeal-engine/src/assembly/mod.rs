@@ -313,6 +313,8 @@ pub struct WorktreeEngine {
     kept: Option<learn::Kept>,
     token: u64,
     withdrawals: u64,
+    /// The numbers of the comparisons in this rest, each with `withdrawals` then.
+    rest_numbers: Vec<(i64, u64)>,
     /// `withdrawals` at the last publication, until its keys are in doubt.
     stands: Option<u64>,
     /// Files whose inputs another worktree extended since that publication.
@@ -495,6 +497,7 @@ impl WorktreeEngine {
             kept: None,
             token: 0,
             withdrawals: 0,
+            rest_numbers: vec![],
             stands: None,
             grown: HashSet::new(),
             peer_growth: HashSet::new(),

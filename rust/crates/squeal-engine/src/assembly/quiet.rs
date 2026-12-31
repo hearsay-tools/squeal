@@ -81,6 +81,7 @@ impl WorktreeEngine {
         self.rest_later();
         self.keying.invalidate();
         self.state = State::Quiet;
+        self.rest_numbers.clear();
         self.keep_walks_for_others();
         // The next hosts go on from these walks (032-550).
         let mut cache = std::mem::take(&mut self.cache);

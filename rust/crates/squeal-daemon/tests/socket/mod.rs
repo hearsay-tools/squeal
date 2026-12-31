@@ -158,7 +158,8 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             ask(Request::Refresh {
                 registration: "cd".repeat(16),
                 root: "/peer".into(),
-                files: true
+                files: true,
+                rest: false
             })
             .unwrap()["files"][0],
             "test.js"

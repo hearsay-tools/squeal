@@ -108,6 +108,7 @@ fn a_failure_to_tell_asks_the_engine_first() {
         root: b.f.settings.root.clone(),
         registration: b.id.clone(),
         files: true,
+        rest: false,
     };
     b.f.service.dispatch(refresh, end()).unwrap();
     wait(|| b.count("SELECT count(*) FROM known_states WHERE outcome='fail'") > 0);

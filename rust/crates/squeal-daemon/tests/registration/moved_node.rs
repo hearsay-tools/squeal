@@ -6,6 +6,17 @@ use std::{fs, os::unix::fs::symlink, path::Path};
 #[test]
 #[ignore = "requires SQUEAL_NODE, SQUEAL_PEER_NODE and pnpm install"]
 fn a_hook_at_rest_confirms_no_result_of_the_node_from_before() {
+    // `published` is what a hook asks, and `rest` a status (032-1264).
+    moved(|h| h.published(end()).is_ok_and(|e| e.fresh));
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, SQUEAL_PEER_NODE and pnpm install"]
+fn a_status_at_rest_confirms_no_result_of_the_node_from_before() {
+    moved(|h| h.rest(end()).is_ok_and(|s| s.observation.rest.is_some()));
+}
+
+fn moved(confirms: impl Fn(&Handle) -> bool) {
     let test = "import {it} from 'vitest';it('works',()=>{if(!process.version.startsWith(process.env.WANTED))throw Error(process.version)});";
     let repo = moves::vitest(&[("a.test.mjs", test)]);
     let bin = repo.root.parent().unwrap().join("bin");
@@ -37,11 +48,10 @@ fn a_hook_at_rest_confirms_no_result_of_the_node_from_before() {
     let (key, passed) = now().unwrap();
     assert!(passed);
     wait(|| h.last().is_ok_and(|o| o.quiet));
-    assert!(h.published(end()).unwrap().fresh);
+    assert!(confirms(&h));
     assert!(h.last().unwrap().quiet);
     point("SQUEAL_PEER_NODE");
-    let fresh = h.published(end()).map(|e| e.fresh);
-    assert!(!matches!(fresh, Ok(true)), "{fresh:?}");
+    assert!(!confirms(&h));
     wait(|| now().is_some_and(|(next, passed)| next != key && !passed));
     assert!(!h.retire(end()).unwrap().failed);
 }

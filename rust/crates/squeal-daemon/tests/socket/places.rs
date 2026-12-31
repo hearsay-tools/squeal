@@ -103,6 +103,7 @@ fn commands_that_wait_take_no_place_of_a_hook() {
         registration: "cd".repeat(16),
         root: "/root".into(),
         files: false,
+        rest: false,
     };
     thread::scope(|scope| {
         for _ in 0..8 {

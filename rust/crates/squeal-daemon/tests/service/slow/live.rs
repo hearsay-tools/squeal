@@ -424,6 +424,7 @@ export default {test:{cache:false,include:['*.test.mjs']}};
             selection: false,
             analysis: false,
             queue: false,
+            rest: None,
         };
         h.checkpoint(query, end()).unwrap();
         assert_eq!(fs::read(&calls).unwrap(), before);

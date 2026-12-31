@@ -17,6 +17,8 @@ pub struct Observation {
     pub quiet: bool,
     /// At rest, and another worktree has stored a result that is not here.
     pub missed: bool,
+    /// The number of this comparison at rest, for its caller (032-1264).
+    pub rest: Option<i64>,
     pub running: bool,
     pub executing: bool,
     pub pending: bool,
@@ -61,6 +63,7 @@ impl Counters {
             first: c.first != Standing::No && !c.quiet,
             quiet: c.quiet,
             missed: c.missed,
+            rest: None,
             running: c.running,
             executing: c.executing,
             pending: c.pending,

@@ -65,7 +65,7 @@ edit that no look has seen: one came after it, or the daemon is new or gets no
 events. `listing` has `remote`, the line of the remote and its state, as a
 machine can take longer to wake than the wait lasts: ask again then. After a
 start of the daemon it always has to wake, since no runner has checked the list
-before that. `complete` is no proof: it only says that no test is missing from
+before that; a worktree at rest needs no machine for results that stand. `complete` is no proof: it only says that no test is missing from
 the answer. `running` counts the files that run. A snapshot asks for a source again
 while it has time. One such source makes the whole answer `complete: false`,
 though each named test can have its result. So that question must stay cheap:

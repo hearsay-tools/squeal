@@ -30,6 +30,7 @@ fn refresh(f: &Fixture, id: &str) {
                 root: f.settings.root.clone(),
                 registration: id.into(),
                 files: true,
+                rest: false,
             },
             end(),
         )
