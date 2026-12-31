@@ -80,8 +80,12 @@ impl WorktreeEngine {
 
     /// Nothing waits for a look, and the keys stand on the last one.
     fn is_settled(&self) -> bool {
-        matches!(self.state, State::Ready | State::Quiet)
-            && self.inventory.index.is_some()
+        matches!(self.state, State::Ready | State::Quiet) && self.rests_on_look()
+    }
+
+    /// The last inventory was made after a look, and nobody asks for more.
+    fn rests_on_look(&self) -> bool {
+        self.inventory.index.is_some()
             && !self.inventory.partial
             && !self.restart
             && !self.reconciling
@@ -91,22 +95,41 @@ impl WorktreeEngine {
             && !self.held()
     }
 
+    /// Since the last look that found nothing.
+    fn waited(&self, at: i64) -> u64 {
+        let (now, wall) = self.seldom.last;
+        let slept = u64::try_from(at.saturating_sub(wall)).unwrap_or(0);
+        self.now.saturating_sub(now).max(slept)
+    }
+
     /// What the look in `batch` is for. Takes a regular one out while it is not
-    /// due.
+    /// due, and the one before the listing for a run if it can find nothing.
+    /// The look that closes that listing comes before the keys in any case.
     pub(super) fn look_for(&mut self, batch: &mut Option<Batch>, at: i64) -> Why {
         let why = std::mem::take(&mut self.seldom.why);
+        if batch.is_some()
+            && why == Why::Run
+            && self.state == State::Dirty
+            && self.watch.may_skip()
+            && self.rests_on_look()
+            // The next tick is still in time.
+            && self.waited(at) + RECONCILE <= LONGEST
+            && !self.unseen_move().unwrap_or(true)
+        {
+            *batch = None;
+            // As after a look that found nothing: until the new keys are there,
+            // the old ones answer for no file that could have moved since.
+            self.keying.invalidate();
+        }
         if batch.is_none() || why != Why::Time {
             return why;
         }
         if !self.is_settled() {
             return Why::Other;
         }
-        let (now, wall) = self.seldom.last;
-        let slept = u64::try_from(at.saturating_sub(wall)).unwrap_or(0);
-        let waited = self.now.saturating_sub(now).max(slept);
         // The ticks come a little late, so half of one is close enough.
         let first = self.seldom.pause == RECONCILE && self.seldom.seen.is_none();
-        let left = self.seldom.pause.saturating_sub(waited);
+        let left = self.seldom.pause.saturating_sub(self.waited(at));
         if first || left <= RECONCILE / 2 {
             return Why::Time;
         }

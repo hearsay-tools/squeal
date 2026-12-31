@@ -203,7 +203,11 @@ There is no store connection, socket, shared capacity manager or runtime here.
   a failure, for a hook or a request. The passes for a run that ended (its
   listing, the look that judges it) leave the pause as it is while they find
   nothing, and it begins anew with them (032-1284). They can come between two
-  ticks, so the last tick of a pause comes early enough to end it in time. With no commit yet, during a merge,
+  ticks, so the last tick of a pause comes early enough to end it in time. The
+  listing for a run that ended needs one pass, the one that closes it: the one
+  before it is left out (`Watch::may_skip`) while no event came, the rules are
+  those of the last pass and nothing moved that a tick asks for. The look that
+  judges a run is always made. With no commit yet, during a merge,
   without a complete inventory, and where `Watch::may_wait` is false, each pass
   is made. A mount over a folder of the tree is a loss at the next tick. An hour
   that the computer slept counts by the wall clock. Three
