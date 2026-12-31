@@ -1,0 +1,96 @@
+name: Withdrawn row, the packages compared (032-1256)
+on:
+  push:
+    branches: ["probe/1256-*"]
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        who: [base, new]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, ref: "${{ matrix.who == 'base' && 'e33e32e0183bfba429ee4fe4d2be26fa885dd7e8' || github.sha }}" }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: rustup toolchain install && rustup target add "$TARGET"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-release-x86_64-unknown-linux-musl-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-release-x86_64-unknown-linux-musl-
+      - run: sudo apt-get update -q && sudo apt-get install -yq musl-tools
+      - name: Build and pack
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pack() { pnpm exec tsx scripts/package-rust-bundle.ts "$@"; }
+          pack --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          pack --extract new --archive bundles/squeal-linux-x64.tar.gz --descriptor bundles/squeal-linux-x64.sha256.json
+          cat new/bundle.json; grep -rlE 'known_states|test_file_keys' new || true
+          [ ${{ matrix.who }} = new ] || mv new ${{ matrix.who }}; tar czf new.tgz ${{ matrix.who }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "package-${{ matrix.who }}", path: new.tgz, retention-days: 5 }
+  probe:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ["pair:x:1", "pair:x:2"]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "package-*", path: "${{ runner.temp }}/in" }
+      - name: Packages
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"; for w in base new; do tar xzf in/package-$w/new.tgz; done; mkdir -p results
+          cd "$GITHUB_WORKSPACE"
+          bench/beta-check/load/package.sh squeal--v0.2.0-beta.260 "$RUNNER_TEMP/beta"
+          bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/stable"
+          command -v bpftrace || (sudo apt-get update -q && sudo apt-get install -yq bpftrace)
+      - name: Probe
+        shell: bash
+        run: |
+          T=$RUNNER_TEMP
+          IFS=: read -r what who n <<<"$PART"
+          case $what in
+            gap) python3 -uB .github/probe/gap.py gap $T/$who $T/w $T/results/$what-$who-$n.json ;;
+            back) python3 -uB .github/probe/gap.py back $T/new $T/w $T/results/$what-$who-$n.json $T/$who ;;
+            five) python3 -uB .github/probe/five.py $who $T/$who $T/w $T/results/$what-$who-$n.json ;;
+            pair) python3 -uB .github/probe/pair.py $T/base $T/new $T/w $T/results/$what-$who-$n.json ;;
+            big) python3 -uB .github/probe/big.py $who $T/$who $T/w $T/results/$what-$who-$n.json ;;
+          esac
+      - name: Name of the results
+        if: always()
+        run: echo "NAME=${PART//:/-}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "r-${{ env.NAME }}", path: "${{ runner.temp }}/results", if-no-files-found: ignore, retention-days: 14 }
