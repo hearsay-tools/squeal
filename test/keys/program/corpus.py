@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -18,20 +19,28 @@ from side import WAIT, Side, write  # noqa: E402
 from starts import START_NAMES, start  # noqa: E402
 
 # A field of a case that no project or command can express: the case is left out.
+CALLBACK = 'a callback of the harness, no output of a program'
+MOMENT = 'a run is stopped at a moment only the harness knows'
 INNER = {
     'gate': 'the slots of the gate are an option of the adapter',
     'storeGone': 'a run whose store is gone is started by a host whose daemon died',
-    'stop': 'a run is stopped at a moment only the harness knows',
+    'removeTempDir': 'the harness removes the folder of an open instance',
     'timeoutMs': 'the time limit waits for a sign of the harness',
+    'together': 'closures are asked for at one time',
+    'stop': MOMENT, 'cancel': MOMENT, 'cancelBefore': MOMENT,
+    'fileEndedThrows': CALLBACK, 'fileStarted': CALLBACK, 'teardown': CALLBACK,
 }
 # Cases left out by name.
 LEFT_OUT = {
     'whose log folder goes': 'the test removes the log folder of the harness, not that of a program',
+    'cannot load the coverage provider': 'the harness hands over a provider that cannot be loaded',
 }
-# What the program decides by itself; the case runs without.
-CHOSEN = {'lane', 'priority', 'workers', 'concurrency', 'checks', 'affected'}
+# What the program decides by itself, or what the harness asks and the store shows; the case runs without.
+CHOSEN = {'lane', 'priority', 'workers', 'concurrency', 'checks', 'affected', 'unwaited', 'environment', 'globalSetups',
+          'listing', 'observe'}
 DRIVEN = {'files', 'runs', 'include', 'argv', 'env', 'cwd', 'inherited', 'linkedOutside', 'coverage', 'outside', 'python',
-          'venv', 'project'}
+          'venv', 'project', 'edits', 'named', 'touched', 'closures', 'closuresAfter', 'thereAndBack', 'exclude',
+          'excludeProjects', 'install', 'linkedInstall', 'linkedPackages', 'hostWithDeniedEnv'}
 
 # Differences that are right as they are: part of the case's name, pattern of the
 # fact, pattern of what Rust has there (as JSON), reason.
@@ -62,12 +71,10 @@ def left_out(name, case):
     for part, why in LEFT_OUT.items():
         if part in name:
             return why
-    if case.get('coverage') is True:
-        return 'coverage records are handed to a callback of the harness'
     for field in {*case, *(field for run in case['runs'] for field in run)}:
         if field in INNER:
             return INNER[field]
-        if field not in DRIVEN | CHOSEN | {'edits', 'named'}:
+        if field not in DRIVEN | CHOSEN:
             sys.exit(f'{name}: field "{field}" is neither driven nor left out with a reason')
     return None
 
@@ -91,14 +98,30 @@ def edit(side, edits):
         if 'text' in change and change['text'] is None:
             file.unlink()
         elif 'text' in change or not change.get('named'):
-            write(side.root, {change['path']: change['text'] if 'text' in change else file.read_text()})
+            write(side.root, {change['path']: change['text'] if 'text' in change else file.read_text() + change.get('more', '')})
 
 
-def through(side, case):
+def meanwhile(side, touched, edits):
+    """The first run, in which a test waits until the files have changed."""
+    hold, started = side.place / 'hold', side.place / 'started'
+    hold.write_text('')
+    with ThreadPoolExecutor(1) as one:
+        run = one.submit(side.cli, 'run', '--all', '--wait', WAIT)
+        while not started.exists() and not run.done():
+            time.sleep(.05)
+        edit(side, [{'path': p, 'more': '\n'} for p in touched])
+        edit(side, edits)
+        time.sleep(1)
+        hold.unlink()
+        return run.result()
+
+
+def through(side, case, during):
     """What one program answers and stores: a first run, the edits of the case,
     an edit of every file, a new start."""
     answers, facts, keys = {}, {}, {}
-    tests = sorted({f for run in case['runs'] for f in run['files']})
+    asked = [f for run in case['runs'] for f in run['files']] + case.get('closures', [])
+    tests = sorted({f if isinstance(f, str) else f['path'] for f in asked})
 
     def look(moment):
         answers[f'status, {moment}'] = side.status([t for t in tests if (side.root / t).is_file()])
@@ -112,15 +135,22 @@ def through(side, case):
 
     try:
         answers['start'] = side.cli('start')
-        answers['run'] = side.cli('run', '--all', '--wait', WAIT)
+        first = case['runs'][0] if during and case['runs'] else {}
+        if first.get('touched') or first.get('edits'):
+            answers['run'] = meanwhile(side, first['touched'], first.get('edits', []))
+        else:
+            answers['run'] = side.cli('run', '--all', '--wait', WAIT)
         look('first')
         for i, run in enumerate(case['runs']):
-            edits = run.get('edits') or run.get('named')
-            if edits:
+            edits = run.get('edits') or run.get('named') or [{'path': p, 'more': '\n'} for p in run.get('touched', [])]
+            if edits and run is not first:
                 edit(side, edits)
                 look(f'edits {i}')
+        for i, change in enumerate(case.get('closuresAfter', {}).get('edits', []) + case.get('thereAndBack', [])):
+            edit(side, [change])
+            look(f'then {i}')
         names = {p for p in case['files'] if not p.startswith(('.git', 'node_modules/', 'meta/', 'env/'))}
-        write(side.root, {p: (side.root / p).read_text() + '\n' for p in names if (side.root / p).is_file()})
+        write(side.root, {p: (side.root / p).read_text() + '\n' for p in names if os.access(side.root / p, os.R_OK)})
         look('edited')
         side.stop()
         answers['start again'] = side.cli('start')
@@ -158,20 +188,53 @@ def pytest(case, pythons):
     return {'pytest': [{'include': ['**/test_*.py']} | own | case.get('project', {})]}
 
 
-KINDS = {'node-test': node_test, 'pytest': pytest}
+def vitest(case, _):
+    return {'vitest': {k: case[k] for k in ('exclude', 'excludeProjects') if k in case}}
+
+
+KINDS = {'node-test': node_test, 'pytest': pytest, 'vitest': vitest}
+
+
+def around(kind, case, place, pythons):
+    """The links of a project and the files beside it."""
+    links, beside = {}, {f'outside/{p}': t for p, t in {**case.get('outside', {}), **case.get('linkedOutside', {})}.items()}
+    if case.get('linkedOutside'):
+        links |= {'sub': place / 'outside', 'link.mjs': place / 'outside' / next(iter(case['linkedOutside']))}
+    if case.get('venv'):
+        links['.venv'] = f'{pythons}/{case["python"]}'
+    if kind == 'vitest':
+        own = (HERE.parents[2] / 'node_modules' / case.get('install', 'vitest')).resolve()
+        if 'linkedInstall' in case:
+            beside |= {f'elsewhere/node_modules/{p}': t for p, t in case['linkedInstall'].items()}
+            links |= {'node_modules': place / 'elsewhere/node_modules', 'node_modules/vitest': own}
+        else:
+            links['node_modules/vitest'] = own
+        for path, text in case.get('linkedPackages', {}).items():
+            package = path.split('/')[0]
+            beside[f'beside/{path}'] = text
+            links[f'node_modules/{package}'] = place / 'beside' / package
+    return links, beside
 
 
 def one_case(kind, name, case, cached, sides, place, pythons, plant):
     config = KINDS[kind](case, pythons)
     for entries in config.values():
-        entries[0]['name'] = 'validity'
+        if isinstance(entries, list):
+            entries[0]['name'] = 'validity'
+    if case.get('coverage') is True:
+        config['coverage'] = {'enabled': True}
     shell = case.get('inherited', {}) | ({'SQUEAL_OWN_COMPILE_CACHE': '1', 'NODE_COMPILE_CACHE': ''} if cached else {})
-    files = {p: t.replace('<outside>', str(place / 'outside')) for p, t in case['files'].items()}
-    links = {'.venv': f'{pythons}/{case["python"]}'} if case.get('venv') else {}
+    fill = {'<outside>': str(place / 'outside'), '$STARTED': json.dumps(f'{place}/started'), '$HOLD': json.dumps(f'{place}/hold')}
+    files = dict(case['files'])
+    for sign, text in fill.items():
+        files = {p: t.replace(sign, text) for p, t in files.items()}
+    links, beside = around(kind, case, place, pythons)
     found, logs = {}, []
     for which, command in sides.items():
-        side = Side(which, command, place, files, config, shell, case.get('linkedOutside'), links, case.get('outside'))
-        found[which] = through(side, case)
+        side = Side(which, command, place, files, config, shell, links, beside, 'node_modules\n' if kind == 'vitest' else '')
+        if 'hostWithDeniedEnv' in case:
+            (side.root / case['hostWithDeniedEnv']).chmod(0)
+        found[which] = through(side, case, kind == 'vitest')
         logs += side.log
     bad = differences(name, found['stable'], found['rust'])
     results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]

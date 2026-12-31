@@ -37,9 +37,11 @@ def flat(at, value, into):
 class Side:
     """`place` is the same for both programs, one after the other: a key may hold a path."""
 
-    def __init__(self, name, command, place, files, config, shell, linked=None, links=None, outside=None):
+    def __init__(self, name, command, place, files, config, shell, links=None, beside=None, ignored=''):
+        """`links`: path in the project to its target. `beside`: files outside of the project, below `place`."""
         shutil.rmtree(place, ignore_errors=True)
         self.name, self.command, self.root, self.log = name, command, place / 'worktree', []
+        self.place = place
         (place / 'home').mkdir(parents=True)
         (place / 'tmp').mkdir()
         self.root.mkdir()
@@ -48,15 +50,13 @@ class Side:
         self.shell = self.bare | shell
         off = {'coverage': {'enabled': False}, 'complexity': {'enabled': False}, 'baseline': {'onStart': 'lookup-only'}}
         write(self.root, files | {'squeal.config.json': json.dumps(off | config)})
-        write(place / 'outside', outside or {})
-        if linked:
-            write(place / 'outside', linked)
-            (self.root / 'sub').symlink_to(place / 'outside', target_is_directory=True)
-            (self.root / 'link.mjs').symlink_to(place / 'outside' / next(iter(linked)))
+        write(place, beside or {})
         for path, to in (links or {}).items():
-            (self.root / path).symlink_to(to, target_is_directory=True)
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).symlink_to(to)
         if '.git' not in files:
             self.do(['git', 'init', '-qb', 'main'], self.bare)
+            (self.root / '.git/info/exclude').write_text(ignored)
             self.do(['git', 'add', '-A'], self.bare)
             who = ['-c', 'user.name=validity', '-c', 'user.email=validity@example.com']
             self.do(['git', *who, 'commit', '-qm', 'case'], self.bare)
