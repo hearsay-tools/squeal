@@ -137,8 +137,9 @@ impl Lane {
         resent: &[JsString],
     ) -> Result<Split> {
         let mut differ = self.differing(reply, sent)?;
-        let mut observed = vec![];
+        let mut observed: Vec<(Value, Vec<JsString>)> = vec![];
         if !differ.is_empty() && reply.get("observed").is_some() {
+            let mut rows = vec![];
             for o in list(&reply["observed"]) {
                 let mut subset = o.clone();
                 let among = paths(&o["paths"])
@@ -149,10 +150,15 @@ impl Lane {
                     continue;
                 }
                 set(&mut subset, "paths", among);
-                observed.push((
-                    o["testFile"].clone(),
-                    (self.o.hooks.proven_observed)(&subset)?,
-                ));
+                rows.push(subset);
+            }
+            if !rows.is_empty() {
+                let kept = (self.o.hooks.proven_observed)(&rows)?;
+                if kept.len() != rows.len() {
+                    return Err("remote proof: not one answer for each test file".into());
+                }
+                let files = rows.iter().map(|o| o["testFile"].clone());
+                observed = files.zip(kept).collect();
             }
             differ.retain(|p| {
                 sent.iter().any(|(k, _)| k == p) || observed.iter().any(|(_, ps)| ps.contains(p))

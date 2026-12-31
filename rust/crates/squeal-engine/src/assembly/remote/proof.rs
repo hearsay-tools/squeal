@@ -58,7 +58,7 @@ impl Inputs {
     pub(super) fn attach(inputs: &Arc<Mutex<Self>>, hooks: &mut Hooks, env: Arc<WorktreeEnv>) {
         let current = inputs.clone();
         hooks.proven_observed =
-            Arc::new(move |o| Self::kept(&current, &env, o, None).map_err(Into::into));
+            Arc::new(move |rows| Self::kept(&current, &env, rows, None).map_err(Into::into));
         let current = inputs.clone();
         hooks.declared_inputs = Arc::new(move |f, id| {
             let current = current.lock().unwrap();
@@ -203,8 +203,8 @@ impl Inputs {
             && !rows.is_empty()
         {
             let mut rows = rows.clone();
-            for row in &mut rows {
-                let paths = Self::kept(current, env, row, Some(run))?;
+            let kept = Self::kept(current, env, &rows, Some(run))?;
+            for (row, paths) in rows.iter_mut().zip(kept) {
                 if let Value::Object(o) = row {
                     o.insert("paths", paths);
                 }
@@ -215,51 +215,24 @@ impl Inputs {
         }
         Ok(report)
     }
+    /// The paths of each row that stay evidence. Git here is asked once for all
+    /// rows, since its list can be that of the whole tree (032-1288).
     fn kept(
         current: &Mutex<Self>,
         env: &WorktreeEnv,
-        o: &Value,
+        rows: &[Value],
         run: Option<&JsString>,
-    ) -> io::Result<Vec<JsString>> {
-        let invalid = || io::Error::other("invalid observed inputs");
-        let file = TestFileRef::from_json(&o["testFile"]).ok_or_else(invalid)?;
-        let proof = {
-            let inputs = current.lock().unwrap();
-            match run {
-                Some(id) => inputs.runs.get(id).and_then(|s| s.files.get(&file)),
-                None => inputs.unique(&file),
-            }
-            .cloned()
-            .ok_or_else(invalid)?
-        };
-        let written = o["written"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect::<HashSet<_>>();
-        let mut paths = Vec::new();
-        let mut fresh = Vec::new();
-        for p in o["paths"].as_array().ok_or_else(invalid)? {
-            let path = p.as_str().ok_or_else(invalid)?;
-            let name = p.as_js_str().unwrap();
-            if proof.excluded.contains(name) {
-                continue;
-            }
-            if !proof.known.contains(name)
-                && path
-                    .match_indices('/')
-                    .any(|(i, _)| i > 0 && written.contains(&path[..i]))
-            {
-                crate::paths::validate(path.as_bytes())?;
-                fresh.push(name.clone());
-            }
-            paths.push(name.clone());
-        }
+    ) -> io::Result<Vec<Vec<JsString>>> {
+        let rows = rows.iter().map(|o| Self::read_there(current, o, run));
+        let mut rows = rows.collect::<io::Result<Vec<_>>>()?;
+        let mut fresh: Vec<_> = rows.iter().flat_map(|r| &r.fresh).cloned().collect();
+        fresh.sort_unstable();
+        fresh.dedup();
         if !fresh.is_empty() {
             let tracked = squeal_remote::tree::tree_paths_for(env, &fresh)?;
+            let tracked = tracked.into_iter().collect::<HashSet<_>>();
             let mut input = Vec::new();
-            for p in fresh.iter().filter(|p| !tracked.contains(p)) {
+            for p in fresh.iter().filter(|p| !tracked.contains(*p)) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_str().unwrap().as_bytes());
                 input.push(0);
@@ -277,8 +250,59 @@ impl Inputs {
                 .split(|&b| b == 0)
                 .filter_map(|s| s.strip_prefix(b"./"))
                 .collect::<HashSet<_>>();
-            paths.retain(|p| !ignored.contains(p.as_str().unwrap().as_bytes()));
+            for row in &mut rows {
+                // What one test wrote can be an input of another.
+                let own = &row.fresh;
+                row.paths.retain(|p| {
+                    !(own.contains(p) && ignored.contains(p.as_str().unwrap().as_bytes()))
+                });
+            }
         }
-        Ok(paths)
+        Ok(rows.into_iter().map(|row| row.paths).collect())
     }
+    fn read_there(current: &Mutex<Self>, o: &Value, run: Option<&JsString>) -> io::Result<Row> {
+        let invalid = || io::Error::other("invalid observed inputs");
+        let file = TestFileRef::from_json(&o["testFile"]).ok_or_else(invalid)?;
+        let proof = {
+            let inputs = current.lock().unwrap();
+            match run {
+                Some(id) => inputs.runs.get(id).and_then(|s| s.files.get(&file)),
+                None => inputs.unique(&file),
+            }
+            .cloned()
+            .ok_or_else(invalid)?
+        };
+        let written = o["written"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<HashSet<_>>();
+        let mut row = Row::default();
+        for p in o["paths"].as_array().ok_or_else(invalid)? {
+            let path = p.as_str().ok_or_else(invalid)?;
+            let name = p.as_js_str().unwrap();
+            if proof.excluded.contains(name) {
+                continue;
+            }
+            if !proof.known.contains(name)
+                && path
+                    .match_indices('/')
+                    .any(|(i, _)| i > 0 && written.contains(&path[..i]))
+            {
+                crate::paths::validate(path.as_bytes())?;
+                row.fresh.insert(name.clone());
+            }
+            row.paths.push(name.clone());
+        }
+        Ok(row)
+    }
+}
+
+/// What one test read there. `fresh` lies in a folder that its run wrote and
+/// was no input before, so it is the run's own product if Git ignores it here.
+#[derive(Default)]
+struct Row {
+    paths: Vec<JsString>,
+    fresh: HashSet<JsString>,
 }
