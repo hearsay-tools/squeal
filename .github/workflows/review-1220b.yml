@@ -1,0 +1,57 @@
+name: Review build 1220b
+on:
+  push:
+    branches: [probe/review-1220b-build]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  binaries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          mkdir "$TMPDIR/bins"
+          rustup toolchain install
+          for sha in 33b838b7281962ac48bcb89e53108be067111ac3 a4ea008847eb93aaabbcf7036529056153a920f3 539ce30fa9606c1c15ec4243860733dac70b9cd3; do
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            cargo build --locked -p squeal-cli
+            git status --short
+            cp target/debug/squeal "$TMPDIR/bins/${sha:0:3}"
+            nm target/debug/squeal | grep -E 'foresee|WorktreeEngine.*[0-9]loss|Watch.*[0-9]attach|Listing.*[0-9]known' | head -22 || :
+          done
+          sha256sum "$TMPDIR"/bins/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-bins
+          path: ${{ runner.temp }}/bins
+          retention-days: 2
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --lib a_look_takes_the_known
+          cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 known_files:: rests::peer::
