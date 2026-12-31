@@ -1,0 +1,81 @@
+name: Rest review 1264s
+on:
+  push:
+    branches: ['probe/review-1264s-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 89e817f9cc414e94a7effb99c59794e94c742a5d
+  BASE_SHA: abc9f77e295cdd1b49eca53debcd62b749bb44f8
+  OLD_SHA: 4d97584036f4e00d6e7612f576d963989289e6f2
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          git fetch origin --depth=1 "$OLD_SHA"
+          git checkout --detach "$HEAD_SHA"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned CLI binaries and matching test programs
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for side in old base head; do
+            ref=${side^^}_SHA
+            git checkout --detach "${!ref}"
+            git rev-parse HEAD
+            test "$(git rev-parse HEAD)" = "${!ref}"
+            test -z "$(git status --porcelain)"
+            cargo build --locked -p squeal-cli
+            cp target/debug/squeal "$TMPDIR/$side"
+            "$TMPDIR/$side" --version
+            if [ "$side" = old ]; then
+              cp ../plugins/claude-code/dist/cli/squeal.mjs "$TMPDIR/old.mjs"
+              continue
+            fi
+            cargo test --locked -p squeal-cli --test cli --no-run --message-format=json > "$TMPDIR/test.json"
+            cp "$(jq -r 'select(.target.name=="cli" and .executable!=null)|.executable' "$TMPDIR/test.json" | tail -1)" "$TMPDIR/$side-suite"
+            cp target/debug/squeal "$TMPDIR/$side-tested"
+          done
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/test.json"
+          cp "$(jq -r 'select(.target.name=="squeal_daemon" and .executable!=null)|.executable' "$TMPDIR/test.json" | tail -1)" "$TMPDIR/daemon-suite"
+          cd "$TMPDIR"
+          sha256sum old old.mjs head base head-tested base-tested head-suite base-suite daemon-suite | tee sums
+          tar cf "$RUNNER_TEMP/artifacts.tar" old old.mjs head base head-tested base-tested head-suite base-suite daemon-suite sums
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rest-1264s
+          path: ${{ runner.temp }}/artifacts.tar
+          retention-days: 1
+      - name: Repository checks
+        run: |
+          git rev-parse HEAD
+          (cd rust && cargo fmt --check)
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
