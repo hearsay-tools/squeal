@@ -1,0 +1,85 @@
+name: Bundle handles review 1295
+on:
+  push:
+    branches: ['probe/review-1295-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 1f0b1fcd0128ade6db1c35951baa69cc2eecb2f5
+  BASE_SHA: 16b60c2a74084835caf1631248448416f1eb198d
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - run: |
+          cp .github/{probe1295.rs,peer1295.py,measure1295.py} "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD HEAD~3
+          test "$(git rev-parse HEAD~3)" = "$BASE_SHA"
+          git diff --check HEAD~3 HEAD
+          /usr/bin/git --version
+          stat -c '%d %n' /dev/shm /tmp
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Paired transfers and faults
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/binaries" PEER="$RUNNER_TEMP/peer1295.py"
+          export GIT_AUTHOR_DATE='2026-01-01T10:00:00Z' GIT_COMMITTER_DATE='2026-01-01T10:00:00Z'
+          chmod +x "$PEER"
+          command -v strace || (sudo apt-get update -qq && sudo apt-get install -y strace)
+          t=crates/squeal-remote/tests/remote/providers_core/first_copy.rs
+          fail=0
+          for SIDE in base head; do
+            export SIDE
+            if [ "$SIDE" = head ]; then ref=$HEAD_SHA; else ref=$BASE_SHA; fi
+            git checkout --detach "$ref"
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            echo "SIDE $SIDE clean"
+            if [ "$SIDE" = head ]; then cargo fmt --check || fail=1; fi
+            cargo test --locked -p squeal-remote --test remote -- providers_core::git:: providers_core::first_copy:: agent37::git:: --test-threads=2 || fail=1
+            test -z "$(git status --porcelain)"
+            cat "$RUNNER_TEMP/probe1295.rs" >> "$t"
+            cargo test --locked -p squeal-remote --test remote --no-run --message-format=json > "$RUNNER_TEMP/built" || { tail -5 "$RUNNER_TEMP/built"; exit 1; }
+            exe=$(jq -r 'select(.executable != null and .target.name == "remote") | .executable' "$RUNNER_TEMP/built" | tail -1)
+            log="$RUNNER_TEMP/$SIDE"
+            strace -ff -yy -o "$log" -s 20 -e trace=write,writev,pwrite64,copy_file_range,sendfile,splice "$exe" review1295::grid --nocapture --test-threads=1 || fail=1
+            python3 "$RUNNER_TEMP/measure1295.py" "$log"
+            "$exe" review1295:: --skip review1295::grid --nocapture --test-threads=1 || fail=1
+            git restore -- "$t"
+            test -z "$(git status --porcelain)"
+          done
+          exit "$fail"
+      - name: Head gates
+        if: always()
+        run: |
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          test -z "$(git status --porcelain)"
+          echo 'GATES CLEAN'
