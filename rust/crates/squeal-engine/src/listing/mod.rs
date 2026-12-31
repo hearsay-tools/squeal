@@ -166,7 +166,7 @@ impl Listing {
     }
     /// Whether this present file is a link, or was one before the pass. The
     /// ledger has the two alike.
-    pub(crate) fn linked(&self, pass: &Pass, id: PathId) -> bool {
+    pub(crate) fn is_or_was_link(&self, pass: &Pass, id: PathId) -> bool {
         self.rules.link(id) || pass.rules.link(id)
     }
     fn exact(&self, id: PathId) -> bool {

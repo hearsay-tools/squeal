@@ -25,7 +25,7 @@ impl WorktreeEngine {
             let old = self.ledger.record(update.path)?;
             let new = update.record.as_ref()?;
             if old != new {
-                if pass.linked(&self.listing, update.path) {
+                if pass.is_or_was_link(&self.listing, update.path) {
                     return None;
                 }
                 let path = str::from_utf8(self.ledger.paths().resolve(update.path)?).ok()?;
