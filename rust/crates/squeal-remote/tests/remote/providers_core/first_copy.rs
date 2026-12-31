@@ -44,10 +44,13 @@ exec /bin/sh -c "$last""#,
         self.dir.path().join(name)
     }
     fn env(&self, tree: &str) -> WorktreeEnv {
+        self.env_with(tree, self.dir.path())
+    }
+    fn env_with(&self, tree: &str, temp: &Path) -> WorktreeEnv {
         let home = self.dir.path();
         WorktreeEnv::new(
             self.path(tree),
-            home.into(),
+            temp.into(),
             home.into(),
             self.path("git"),
             None,
@@ -66,6 +69,20 @@ exec /bin/sh -c "$last""#,
         fs::write(self.path(tree).join(text), text).unwrap();
         self.git(tree, &["add", "."]);
         self.git(tree, &["commit", "-qm", text]);
+    }
+    /// A commit that no pack makes smaller.
+    fn commit_noise(&self, tree: &str, text: &str, bytes: usize) {
+        let mut x = 1u64;
+        let noise = (0..bytes / 8)
+            .flat_map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x.to_le_bytes()
+            })
+            .collect::<Vec<_>>();
+        fs::write(self.path(tree).join("noise"), noise).unwrap();
+        self.commit(tree, text);
     }
     fn worktree(&self, name: &str) {
         let path = self.path(name);
@@ -391,21 +408,48 @@ fn a_shallow_history_neither_takes_nor_leaves_a_base() {
 fn a_base_that_fell_far_behind_is_written_again() {
     let r = Repo::new();
     r.copied("main", "m0");
-    // Not compressible, and more than what a stale base may cost each copy.
-    let mut x = 1u64;
-    let noise = (0..17 * 1024 * 128)
-        .flat_map(|_| {
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            x.to_le_bytes()
-        })
-        .collect::<Vec<_>>();
-    fs::write(r.path("main/noise"), noise).unwrap();
-    r.commit("main", "large");
+    // More than what a stale base may cost each copy.
+    r.commit_noise("main", "large", 17 << 20);
     r.copied("main", "m1");
     assert_eq!(r.full_packs(), 2);
     r.commit("main", "after");
     r.copied("main", "m2");
     assert_eq!(r.full_packs(), 2);
+}
+
+/// 032-1295: the temporary folder is often in memory, as /run/user is. What this
+/// thread writes is what it sends, and not a copy of the history there, too.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_first_copy_writes_no_second_history_to_another_filesystem() {
+    use std::os::unix::fs::MetadataExt;
+    let r = Repo::new();
+    let temp = tempfile::tempdir_in("/dev/shm").unwrap();
+    let device = |path: &Path| fs::metadata(path).unwrap().dev();
+    if device(r.dir.path()) == device(temp.path()) {
+        eprintln!("SKIPPED: /dev/shm and the temporary folder are one filesystem");
+        return;
+    }
+    let size = 4 << 20;
+    r.commit_noise("main", "large", size);
+    r.worktree("a");
+    let written = || {
+        let io = fs::read_to_string("/proc/thread-self/io").unwrap();
+        let line = io.lines().find_map(|l| l.strip_prefix("wchar: "));
+        line.unwrap().parse::<usize>().unwrap()
+    };
+    // It packs, it finds the pack of its own commit, it finds a base.
+    for (tree, machine) in [("main", "m0"), ("main", "m1"), ("a", "m2")] {
+        let env = r.env_with(tree, temp.path());
+        let before = written();
+        let sent = ensure_git_tree(&env, &r.ssh, machine, BOOTSTRAP_DEADLINES, None).unwrap();
+        let bytes = written() - before;
+        assert_eq!(sent.state(), local_git_state(&env, None).unwrap().as_ref());
+        assert!(
+            (size..size + size / 4).contains(&bytes),
+            "{machine}: {bytes} bytes for a history of {size}"
+        );
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
+    assert_eq!(r.full_packs(), 1);
 }
