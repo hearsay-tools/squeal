@@ -103,7 +103,7 @@ pub(in crate::keying) fn build(
         // Of an env file only the hash is known here, and one that is not there
         // adds nothing: a project without any has the keys of before (032-1096).
         let (mut optional, mut unsent) = (vec![], HashSet::new());
-        for name in &host.optional_files {
+        for name in host.optional_files.iter().filter(|name| nameable(name)) {
             let id = inputs.id(name)?;
             optional.push(id);
             if inputs.hash(name)?.is_some() {
