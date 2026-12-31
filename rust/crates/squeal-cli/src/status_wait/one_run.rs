@@ -61,9 +61,8 @@ impl Kept {
             .filter(|r| r[0] == file.project.as_str() && r[1] == file.path.as_str() && r[2] == key);
         let facts = facts.map(|r| r[3].as_i64());
         let rows = self.at(file, key).map(|r| r["askedAt"].as_i64());
-        let last = facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max()?;
-        let lost = |r: &Value| r["askedAt"] == last && r["end"]["lost"].as_bool() == Some(true);
-        (!self.at(file, key).any(lost)).then_some(last)
+        let last = facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max();
+        last.filter(|_| !records::lost(&self.rows, file, key))
     }
 }
 

@@ -2,6 +2,7 @@
 //! retry writer is private; the wait must guard a whole batch under one lock.
 use rusqlite::{Connection, OptionalExtension, Result};
 use squeal_json::{Value, array};
+use squeal_store::repos::TestFileRef;
 use std::collections::HashSet;
 
 pub(super) fn read(db: &Connection, name: &str) -> Result<Vec<Value>> {
@@ -13,6 +14,17 @@ pub(super) fn read(db: &Connection, name: &str) -> Result<Vec<Value>> {
         Some(Ok(Value::Array(rows))) => Ok(rows),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
+}
+/// Whether the last request for the file at this key ended without the machine that
+/// has the last word on it (032-1278).
+pub(super) fn lost(rows: &[Value], file: &TestFileRef, key: &str) -> bool {
+    let at = rows.iter().filter(|r| {
+        r["key"] == key
+            && r["testFile"]["project"] == file.project.as_str()
+            && r["testFile"]["path"] == file.path.as_str()
+    });
+    let last = at.max_by_key(|r| r["askedAt"].as_i64());
+    last.is_some_and(|r| r["end"]["lost"].as_bool() == Some(true))
 }
 fn save(db: &Connection, name: &str, rows: Vec<Value>) -> Result<()> {
     db.execute(
