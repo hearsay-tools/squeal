@@ -1,5 +1,5 @@
 """Black-box world for the review of beta.262. The truth of each step is known by construction."""
-import json, os, shutil, sqlite3, subprocess as sp, sys, time, contextlib, signal
+import json, os, re, shutil, sqlite3, subprocess as sp, sys, time, contextlib, signal
 from pathlib import Path
 PK = Path(os.environ['PACKAGES'])
 T0 = time.monotonic()
@@ -121,9 +121,8 @@ class World:
         for d in os.scandir('/proc'):
             if d.name.isdigit():
                 with contextlib.suppress(OSError):
-                    line = Path(d.path, 'cmdline').read_bytes().split(b'\0')
-                    env = Path(d.path, 'environ').read_bytes()
-                    if b'daemon' in line and str(s.b).encode() in env and str(PK).encode() in line[0] + b' '.join(line): return int(d.name)
+                    line = Path(d.path, 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace') + ' '
+                    if 'squeal' in line and re.search(r' (?:daemon|--serve-live(?:-inherited)?) ', line) and Path(d.path, 'stat').read_text().split()[2] != 'Z': return int(d.name)
     def kill(s):
         p = s.pid(); assert p, 'no daemon'; os.kill(p, signal.SIGKILL); time.sleep(.3); log('SIGKILL', p)
     def looks(s, since):

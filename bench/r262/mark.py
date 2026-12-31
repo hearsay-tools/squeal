@@ -38,6 +38,9 @@ for case in ('plain', 'import', 'kill', 'import+kill'):
     broken(True); s.put(f'test/new{n}.test.mjs', T + "it('n',()=>{});\n")
     truth = {L: 'fail', O: 'pass'}
     if 'import' in case:
+        for _ in range(200):
+            if s.marked(): break
+            time.sleep(.005)
         r = s.sq('import', s.b / 'ci.json.gz'); log(case, 'import', r[0], (r[1] + r[2])[-300:].replace('\n', ' | '), 'marked', s.marked())
         c, st, m = s.named(L); check(c != 0, f'{case}: named after the import', c, st, m)
     if 'kill' in case:
