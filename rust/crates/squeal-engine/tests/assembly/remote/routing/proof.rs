@@ -164,5 +164,7 @@ fn a_guest_run_that_an_edit_overtook_starts_again_at_once() {
 
 #[path = "proof/computed.rs"]
 mod computed;
+#[path = "proof/products.rs"]
+mod products;
 #[path = "proof/runtime.rs"]
 mod runtime;

@@ -207,7 +207,8 @@ impl From<Error> for ConnectError {
 pub type Connector =
     Arc<dyn Fn(&AtomicBool) -> std::result::Result<RemoteHost, ConnectError> + Send + Sync>;
 pub type Declared = Arc<dyn Fn(&Value, &JsString) -> Option<Vec<JsString>> + Send + Sync>;
-pub type Observed = Arc<dyn Fn(&Value) -> Result<Vec<JsString>> + Send + Sync>;
+/// For all rows of a reply at once: the paths of each that stay evidence.
+pub type Observed = Arc<dyn Fn(&[Value]) -> Result<Vec<Vec<JsString>>> + Send + Sync>;
 pub type Created = Arc<dyn Fn(&Value) -> Vec<JsString> + Send + Sync>;
 pub type CoverageSink = Arc<dyn Fn(&JsString, &TestFileRef, SharedRecord) + Send + Sync>;
 #[derive(Clone)]
@@ -224,7 +225,7 @@ impl Default for Hooks {
         Self {
             declared_inputs: Arc::new(|_, _| None),
             created_by_run: Arc::new(|_| vec![]),
-            proven_observed: Arc::new(|o| Ok(paths(&o["paths"]))),
+            proven_observed: Arc::new(|rows| Ok(rows.iter().map(|o| paths(&o["paths"])).collect())),
             coverage: Arc::new(|_, _, _| {}),
             outage_before: Arc::new(|| false),
             recovered: Arc::new(|| {}),
