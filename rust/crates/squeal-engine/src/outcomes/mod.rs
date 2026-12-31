@@ -479,7 +479,8 @@ impl Outcomes {
                     out.rest(previous, reason, &self.roots);
                 }
             }
-            if (outside || s.runs_there_only()) && out.decision == Decision::Accepted {
+            out.there_only = s.runs_there_only();
+            if (outside || out.there_only) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
             files.push(out);

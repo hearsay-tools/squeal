@@ -7,6 +7,11 @@
 //!
 //! What runs when it is asked began before the user's repair. So it is no
 //! answer, and the retry gets a run of its own after it (032-1046).
+//!
+//! A wait's request for a file that only a lost machine can answer asks the
+//! machine and not for another run here. If that fails, the request ends as
+//! `lost`, so the next wait may ask again. A machine that answers and refuses
+//! is not lost. `away` says what it was (032-1278).
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
@@ -15,6 +20,7 @@ use crate::{
 use rusqlite::{OptionalExtension, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_json::{Value, object};
+use squeal_remote::daemon_lane::Reach;
 use squeal_scheduler::Phase;
 use squeal_store::{StoreKind, repos::TestFileRef};
 use std::{
@@ -27,8 +33,14 @@ use std::{
 pub(super) struct Drain {
     next: Option<Instant>,
     write: Option<Request<usize>>,
-    // Run identity *before* each dispatch, including an inherited failure.
-    active: HashMap<(TestFileRef, String), Option<String>>,
+    active: HashMap<(TestFileRef, String), Active>,
+}
+
+struct Active {
+    /// Run identity *before* the dispatch, including an inherited failure.
+    previous: Option<String>,
+    /// Only the machine was asked so far, for no run.
+    reaching: bool,
 }
 
 impl Drain {
@@ -119,7 +131,7 @@ impl Drain {
         let at = epoch()?;
         let load = squeal_presence::host::host_load();
         let heavy = load.one_minute.is_some_and(|n| n >= load.cpus as f64);
-        let mut dispatch = Vec::new();
+        let (mut dispatch, mut reach) = (Vec::new(), Vec::new());
         let (mut changed, mut waits) = (false, false);
         let view = e.status_view();
         for f in view.files() {
@@ -144,7 +156,7 @@ impl Drain {
             if ours.is_empty() {
                 self.active.remove(&key);
             }
-            if let Some(previous) = self.active.get(&key) {
+            if let Some(Active { previous, reaching }) = self.active.get(&key) {
                 if f.phase == Some(Phase::Queued) {
                     // It has not begun, so it is an answer to them too.
                     for i in later {
@@ -158,7 +170,29 @@ impl Drain {
                 if f.looks_again || matches!(f.phase, Some(Phase::Running(_))) {
                     continue;
                 }
+                if *reaching {
+                    match e.remote().map_or(Reach::Open, |r| r.reach()) {
+                        Reach::Trying => continue,
+                        Reach::Open if !f.current && previous == &run => {
+                            dispatch.push((key, run));
+                            continue;
+                        }
+                        _ => (),
+                    }
+                }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
+                let away = match awaited(e, &key) {
+                    None | Some(Reach::Open) => None,
+                    Some(Reach::Trying) => {
+                        Some((true, "the machine that runs it was not reached".into()))
+                    }
+                    Some(Reach::Lost(why)) => Some((true, why)),
+                    Some(Reach::Refused(why)) => Some((false, why)),
+                };
+                if let (Some((lost, why)), Value::Object(o)) = (away, &mut end) {
+                    o.insert("lost", lost);
+                    o.insert("away", why);
+                }
                 if let Some(k) = f.known.filter(|k| {
                     f.current
                         && previous != &run
@@ -207,10 +241,17 @@ impl Drain {
             }
             // A file without a result has no failure to repair: its run counts.
             let answers = |&i: &usize| rows[i]["noResult"].as_bool() == Some(true);
+            let wait = |&i: &usize| rows[i]["wait"].as_bool() == Some(true);
             if matches!(f.phase, Some(Phase::Running(_))) && !indices.iter().all(answers) {
                 waits = true;
             } else if claimed && !gated {
-                dispatch.push((key, run));
+                let idle = f.phase.is_none_or(|p| p == Phase::Unknown);
+                let away = || awaited(e, &key).is_some_and(|at| !matches!(at, Reach::Refused(_)));
+                if idle && indices.iter().all(wait) && away() {
+                    reach.push((key, run));
+                } else {
+                    dispatch.push((key, run));
+                }
             }
         }
         // Only absent or re-keyed pairs remain. The durable claim may
@@ -240,13 +281,33 @@ impl Drain {
         if !dispatch.is_empty() {
             let files: Vec<_> = dispatch.iter().map(|((f, _), _)| f.clone()).collect();
             e.request_live_forced(&files)?;
-            self.active.extend(dispatch);
+            self.active.extend(active(dispatch, false));
+        }
+        if !reach.is_empty() {
+            if let Some(remote) = e.remote() {
+                remote.reach_now();
+            }
+            self.active.extend(active(reach, true));
         }
         if waits || !self.active.is_empty() {
             self.next = Some(Instant::now() + Duration::from_millis(100));
         }
         Ok(())
     }
+}
+
+/// What the machine that has the last word on this file did at the last try.
+fn awaited(e: &WorktreeEngine, (file, key): &(TestFileRef, String)) -> Option<Reach> {
+    let remote = e.remote().filter(|_| e.awaits_machine(file, key))?;
+    Some(remote.reach())
+}
+
+fn active(
+    asked: Vec<((TestFileRef, String), Option<String>)>,
+    reaching: bool,
+) -> impl Iterator<Item = ((TestFileRef, String), Active)> {
+    let one = move |previous| Active { previous, reaching };
+    asked.into_iter().map(move |(key, run)| (key, one(run)))
 }
 
 /// The pending rows that another open worktree runs itself: it asked, and has

@@ -263,7 +263,11 @@ impl WorktreeEngine {
         self.inventory.record_selection(&f, batch);
         if f.routed {
             self.remote.inputs.lock().unwrap().release(&f.run);
-            self.remote.remember(f.valid_report(), batch);
+            let sent = |&id| self.scheduler.selected(f.tier.id, id);
+            let keys = f.tier.files.iter().map(sent);
+            let keys = keys.map(|w| w.map_or(String::new(), |w| w.key.clone()));
+            self.remote
+                .remember(f.valid_report(), batch, keys.collect());
         }
         let pairs = batch.files.iter().zip(&f.tier.files);
         let still: Vec<_> = pairs
