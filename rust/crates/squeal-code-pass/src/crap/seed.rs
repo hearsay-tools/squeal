@@ -209,6 +209,27 @@ impl Checks {
     }
 }
 
+/// The new seed rows of one file.
+#[derive(Default)]
+pub(super) struct Seeds {
+    /// In the place of a stored state.
+    pub over: Vec<CodeState>,
+    /// The store has no state yet. The judgement of the same step takes its
+    /// place there, and a step that is cut before leaves nothing: the next
+    /// one seeds again.
+    pub new: Vec<CodeState>,
+}
+impl Seeds {
+    /// Without those that the same step judged.
+    pub fn left(mut self, judged: &[CodeState]) -> Vec<CodeState> {
+        let judged: HashSet<_> = judged.iter().map(|s| (&s.check, s.measure)).collect();
+        self.new
+            .retain(|s| !judged.contains(&(&s.check, s.measure)));
+        self.over.append(&mut self.new);
+        self.over
+    }
+}
+
 /// Overlay new seed rows on the prior states so a first failure stays quiet
 /// without writing and re-reading anything during computation.
 pub(super) fn seed(
@@ -217,8 +238,8 @@ pub(super) fn seed(
     count: &FileCount,
     prior: &mut Prior,
     reset: bool,
-    seeds: &mut Vec<CodeState>,
-) {
+) -> Seeds {
+    let mut seeds = Seeds::default();
     let mut existing = std::collections::HashMap::new();
     for (i, s) in prior.states.iter().enumerate() {
         existing.insert((s.check.clone(), s.measure), i);
@@ -244,12 +265,14 @@ pub(super) fn seed(
                 counted_at: step.revision,
                 changed_at: step.revision,
             };
-            seeds.push(state.clone());
             if let Some(&i) = old {
+                seeds.over.push(state.clone());
                 prior.states[i] = state;
             } else {
+                seeds.new.push(state.clone());
                 prior.states.push(state);
             }
         }
     }
+    seeds
 }

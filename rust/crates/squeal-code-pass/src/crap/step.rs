@@ -4,7 +4,7 @@ use super::{
     Batch, Loader, Memory, Names, Snapshot,
     evidence::{Evidence, Indexed, Sources},
     judge::judge,
-    seed::seed,
+    seed::{Seeds, seed},
 };
 use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
 use rusqlite::Result;
@@ -144,13 +144,15 @@ impl Snapshot<'_> {
                 return Ok(batch);
             }
             let count = input.count.take().map(|row| row.judged()).transpose()?;
+            let mut own = Seeds::default();
             if let Some(c) = &count
                 && (start || reseed)
             {
                 let reset = start && !summary.is_null();
-                seed(step, &input.file, c, &mut input.prior, reset, &mut seeds);
+                own = seed(step, &input.file, c, &mut input.prior, reset);
             }
             if counting.is_some() {
+                seeds.append(&mut own.left(&[]));
                 continue;
             }
             let file = &input.file;
@@ -184,6 +186,7 @@ impl Snapshot<'_> {
                     }
                     batch.report.judged += usize::from(update.judged);
                     batch.report.transitions += update.transitions.len();
+                    seeds.append(&mut own.left(&update.states));
                     batch.add(path, update);
                 } else if !e.early() {
                     continue;
