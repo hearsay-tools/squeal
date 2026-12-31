@@ -58,14 +58,10 @@ struct Counter<'a, 'p, R> {
 }
 impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
     fn give(&mut self, group: &[usize], row: &CountRow) -> Result<()> {
-        self.keep(group, row.decode()?);
+        self.keep(group, row.judged()?);
         Ok(())
     }
-    /// A judgement needs no list of decisions, which is large for a whole tree.
-    fn keep(&mut self, group: &[usize], mut count: FileCount) {
-        for f in &mut count.functions {
-            f.decisions = Default::default();
-        }
+    fn keep(&mut self, group: &[usize], count: FileCount) {
         let count = Arc::new(count);
         for &i in group {
             self.entries[i].count = Some(count.clone());
@@ -84,7 +80,7 @@ impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
                 let count = count_file(text, lang, Some(&blob));
                 let row = CountRow::encode(&count);
-                self.keep(group, count);
+                self.keep(group, count.judged());
                 return Some(row);
             }
             Some(Read::Link) => {

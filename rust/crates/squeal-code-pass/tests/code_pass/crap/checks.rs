@@ -169,3 +169,42 @@ fn all_off_keeps_prior_policy_and_only_unrelated_waiting_paths() {
         assert_eq!(format!("{summary}\n{notice}\n"), raw);
     }
 }
+
+#[test]
+fn a_file_without_a_count_yet_leaves_the_quiet_rows_before_it_and_no_judgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    let mut pass = Pass::new("w", ObjectFormat::Sha1);
+    for path in ["a.ts", "c.ts"] {
+        count_source(&mut pass, &db, path, TEXT);
+    }
+    let waits = CodeFile {
+        path: "b.ts".into(),
+        blob: "0".repeat(40),
+        language: "typescript".into(),
+        counter_version: 6,
+        size: 1,
+        revision: 1,
+        too_big: false,
+    };
+    db.put_file("w", &waits).unwrap();
+    let mut step = Step::new("w", 1, 1, 3.);
+    let report = step.run(&db).unwrap();
+    assert_eq!((report.judged, report.counting), (0, true));
+    assert!(db.meta("coverage:w").unwrap().is_none());
+    let rows = |path| {
+        let states = db.states("w", path).unwrap();
+        (states.iter().filter(|s| s.measure != Measure::Complexity))
+            .map(|s| (s.measure, s.outcome))
+            .collect::<Vec<_>>()
+    };
+    let quiet = [Measure::Crap, Measure::Uncovered].map(|m| (m, Outcome::Pending));
+    assert_eq!((rows("a.ts"), rows("c.ts")), (quiet.to_vec(), vec![]));
+
+    let file = count_source(&mut pass, &db, "b.ts", TEXT);
+    assert_ne!(file.blob, waits.blob);
+    step.revision = 2;
+    let report = step.run(&db).unwrap();
+    assert_eq!((report.judged, report.counting), (3, false));
+    assert!(rows("a.ts").iter().all(|r| r.1 != Outcome::Pending));
+}

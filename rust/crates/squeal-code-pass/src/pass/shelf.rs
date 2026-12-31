@@ -49,7 +49,7 @@ impl Shelved {
 pub trait Shelf {
     /// Calls `look` once, in a read of its own.
     fn read(&mut self, look: &mut dyn FnMut(&Transaction<'_>) -> Result<()>) -> Result<()>;
-    /// Returns when `Shelved::apply` is committed.
+    /// `Shelved::apply` is committed before anything that is written later.
     fn write(&mut self, counts: Shelved) -> Result<()>;
 }
 impl Shelf for &Store {

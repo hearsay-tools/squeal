@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     bell::Bell,
-    journal::queue::Request,
+    journal::queue::{Request, Step},
     writer::{Job, Priority, Writer},
 };
 use squeal_lint::store::LintNeeds;
@@ -405,21 +405,36 @@ impl Backend {
             apply(tx)?;
             Ok(shared.stands(active, needs.as_deref()).then_some(()))
         });
-        self.commit(job)
+        self.outcome(Request::new(job).wait(&self.writer))
     }
     /// Also when the pass is superseded: only for rows that are true of every
-    /// worktree and every revision.
-    pub fn write_always(
+    /// worktree and every revision. It waits for the one before, not for this
+    /// one: `settle` does.
+    pub fn keep(
         &self,
+        open: &mut Option<Request<()>>,
         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
     ) -> io::Result<()> {
+        self.settle(open)?;
         if self.broken.load(Ordering::Acquire) {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        self.commit(Job::new(self.id.clone(), Priority::Reconcile, apply))
+        let job = Job::new(self.id.clone(), Priority::Reconcile, apply);
+        let begun = Request::new(job).poll(&self.writer);
+        self.outcome(begun.map(|step| {
+            if let Step::Pending(request) = step {
+                *open = Some(request);
+            }
+        }))
     }
-    fn commit(&self, job: Job<()>) -> io::Result<()> {
-        match Request::new(job).wait(&self.writer) {
+    pub fn settle(&self, open: &mut Option<Request<()>>) -> io::Result<()> {
+        match open.take() {
+            Some(request) => self.outcome(request.wait(&self.writer)),
+            None => Ok(()),
+        }
+    }
+    fn outcome(&self, result: io::Result<()>) -> io::Result<()> {
+        match result {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
             Err(e) => {
