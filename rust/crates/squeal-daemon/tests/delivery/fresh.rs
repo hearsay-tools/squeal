@@ -16,7 +16,7 @@ use squeal_keys::files::ObjectFormat;
 use squeal_store::repos::TestFileRef;
 const M: StoreKind = StoreKind::Main;
 const EDIT: &str = r#"INSERT INTO revisions VALUES('@wt',1,10,NULL,0,'watch','[{"path":"x.ts"}]');
-INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL);
+INSERT INTO main.test_file_keys VALUES('@wt','app','x','K',1,NULL);
 INSERT INTO meta VALUES('rekeyed.@wt','{"app\u0000x":[1,1]}'),('edit-timings:@wt','{"tierSize":1,"widths":{},"firsts":[{"revision":1,"delayMs":20}]}')"#;
 // Use a real local witness: matching SQL counts or a fabricated run id do not suffice.
 fn publish(r: &Rig, fail: bool) -> Known {
@@ -156,7 +156,7 @@ fn a_closed_edit_without_a_proof_does_not_hide_another_files_failure() {
     // Stable closed y's edit before the switch back. Only x has a beta proof.
     r.sql(
         M,
-        r#"INSERT INTO test_file_keys VALUES('@wt','app','y','Y',1,NULL);
+        r#"INSERT INTO main.test_file_keys VALUES('@wt','app','y','Y',1,NULL);
         UPDATE meta SET value='{"app\u0000y":[null,1]}' WHERE key='rekeyed.@wt'"#,
     );
     for phase in [None, Some(Phase::Queued)] {
@@ -229,7 +229,7 @@ fn queued_late_rejected_then_accepted_and_caught_up_only_with_a_whole_witness() 
     r.book.verdict(&p, &id, true, 56, end()).unwrap();
     let q = read(&r, &c, Event::Tool, 57, Some(&k)).unwrap();
     assert!(!q.prepared.vote);
-    r.sql(M, "UPDATE test_file_keys SET key=NULL");
+    r.sql(M, "UPDATE main.test_file_keys SET key=NULL");
     assert!(!r.read(|tx| q.guard.revalidate(tx)));
     assert!(read(&r, &c, Event::Tool, 58, Some(&k)).is_err());
     r.writers.close().unwrap();

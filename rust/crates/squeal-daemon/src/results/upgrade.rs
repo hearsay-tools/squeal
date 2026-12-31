@@ -132,11 +132,11 @@ pub(crate) fn apply(tx: &Transaction<'_>, configured: bool) -> Result<()> {
     let mut get = tx.prepare("SELECT value FROM meta WHERE key=?")?;
     let mut put = tx.prepare("UPDATE meta SET value=?2 WHERE key=?1")?;
     let mut owe = tx.prepare(
-        "UPDATE test_file_keys SET key=NULL,pending='queued'
+        "UPDATE main.test_file_keys SET key=NULL,pending='queued'
         WHERE worktree_id=? AND project=? AND path=?",
     )?;
     let mut pending = tx.prepare(
-        "UPDATE known_states SET validity='pending',pending_phase='queued'
+        "UPDATE main.known_states SET validity='pending',pending_phase='queued'
         WHERE worktree_id=? AND check_id IN (SELECT id FROM checks
         WHERE project=? AND test_path=? AND kind IN ('test','file'))",
     )?;

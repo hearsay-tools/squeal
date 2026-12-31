@@ -12,12 +12,12 @@ fn a_failure_whose_key_comes_back_during_the_stop_is_told() {
         b.hold();
         b.store(
             "CREATE TEMP TABLE kept AS SELECT * FROM test_file_keys;
-             UPDATE test_file_keys SET key=NULL",
+             UPDATE main.test_file_keys SET key=NULL",
         );
         let back = b.clone();
         BEFORE_LOOK.set(Some(Box::new(move || {
             back.store(
-                "UPDATE test_file_keys SET key=(SELECT key FROM kept
+                "UPDATE main.test_file_keys SET key=(SELECT key FROM kept
                  WHERE kept.project=test_file_keys.project AND kept.path=test_file_keys.path)",
             );
         })));

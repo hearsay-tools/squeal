@@ -79,7 +79,7 @@ fn history(w: &Writers, main: &Key) {
             [],
         )?;
         tx.execute(
-            "INSERT INTO known_states(worktree_id,check_id,outcome,validity,summary)
+            "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,summary)
              VALUES(?,1,'fail','stale','first failure')",
             [&wt],
         )?;
@@ -143,7 +143,7 @@ fn stop_captures_the_restored_closure_before_the_stores_move_without_saving_debt
         assert!(matches!(stop(&main), Err(Refusal::Conflict)));
         write(&w, StoreKind::Main, |tx| {
             tx.execute("UPDATE test_files SET updated_by='different'", [])?;
-            tx.execute("DELETE FROM known_states", [])?;
+            tx.execute("DELETE FROM main.known_states", [])?;
             tx.execute(
                 "INSERT INTO revisions SELECT worktree_id,3,17,NULL,0,'watch','[]'
                  FROM revisions WHERE number=2",
@@ -184,7 +184,10 @@ fn oversized_stop_history_rolls_back_the_open() {
     let main = key(&settings, "main");
     history(&w, &main);
     write(&w, StoreKind::Main, |tx| {
-        tx.execute("UPDATE known_states SET summary=?", ["x".repeat(1 << 20)])?;
+        tx.execute(
+            "UPDATE main.known_states SET summary=?",
+            ["x".repeat(1 << 20)],
+        )?;
         Ok(())
     });
     let stop = || before_engine(&s, &settings, |env| capture(&owner, &s, &guard, env, &main));
@@ -195,7 +198,7 @@ fn oversized_stop_history_rolls_back_the_open() {
             .is_none()
     );
     write(&w, StoreKind::Main, |tx| {
-        tx.execute("UPDATE known_states SET summary='fits'", [])?;
+        tx.execute("UPDATE main.known_states SET summary='fits'", [])?;
         Ok(())
     });
     assert_eq!(stop().unwrap().1.summary, "fits");

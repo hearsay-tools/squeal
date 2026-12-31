@@ -255,7 +255,7 @@ fn a_result_that_changes_before_it_is_adopted_stands_as_it_was_found() {
     for sql in [
         "DELETE FROM results",
         "UPDATE results SET outcome='fail'",
-        "UPDATE known_states SET outcome='fail'",
+        "UPDATE main.known_states SET outcome='fail'",
     ] {
         let two = Two::new(Pytest, pass(Pytest));
         let first = two.start(&two.repo.root);

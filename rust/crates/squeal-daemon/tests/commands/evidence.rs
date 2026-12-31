@@ -66,7 +66,7 @@ fn seed(writers: &Writers, root: &Path) -> Pin {
             [&wt],
         )?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES (?, 'p', 'x.js','K',2,NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?, 'p', 'x.js','K',2,NULL)",
             [&wt],
         )?;
         results::apply(tx, &batch)?;
@@ -207,16 +207,16 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
     });
     for (mutation, restore) in [
         (
-            "UPDATE test_file_keys SET pending='queued'",
-            "UPDATE test_file_keys SET pending=NULL",
+            "UPDATE main.test_file_keys SET pending='queued'",
+            "UPDATE main.test_file_keys SET pending=NULL",
         ),
         (
-            "UPDATE known_states SET validity='stale' WHERE outcome='fail'",
-            "UPDATE known_states SET validity='current'",
+            "UPDATE main.known_states SET validity='stale' WHERE outcome='fail'",
+            "UPDATE main.known_states SET validity='current'",
         ),
         (
-            "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
-            "UPDATE known_states SET outcome='fail' WHERE check_id IN (SELECT id FROM checks WHERE kind='test')",
+            "UPDATE main.known_states SET outcome='pass' WHERE outcome='fail'",
+            "UPDATE main.known_states SET outcome='fail' WHERE check_id IN (SELECT id FROM checks WHERE kind='test')",
         ),
         (
             "INSERT INTO meta VALUES('dev.inventory.growth','1')",
@@ -230,7 +230,7 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
         assert!(writer::snapshot(&scratch, Main, |tx| guard.check(tx)).unwrap());
     }
     write(&writers, wt, |tx| {
-        tx.execute("UPDATE test_file_keys SET key=NULL", [])
+        tx.execute("UPDATE main.test_file_keys SET key=NULL", [])
     });
     assert!(!write(&writers, wt, move |tx| guard.check(tx)));
     assert!(prepare!(&view).is_none());
@@ -240,7 +240,7 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
     })
     .unwrap();
     write(&writers, wt, |tx| {
-        tx.execute("UPDATE test_file_keys SET key='K'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K'", [])?;
         tx.execute(
             "UPDATE meta SET value=hex(zeroblob(524288)) WHERE key LIKE 'dev.results.%'",
             [],

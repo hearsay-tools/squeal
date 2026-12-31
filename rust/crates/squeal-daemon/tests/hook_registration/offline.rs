@@ -17,7 +17,7 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
                 [&id],
             )?;
             tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','test',0,1)",[])?;
-            tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,summary) VALUES(?,1,'fail','current','old failure')",[&id])?;
+            tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,summary) VALUES(?,1,'fail','current','old failure')",[&id])?;
             Ok(())
         });
         let wt = key(&settings, "main").identity().worktree_id.clone();
@@ -76,7 +76,7 @@ fn offline_resume_uses_private_inputs_and_survives_lifetime_change() {
             "INSERT INTO revisions SELECT worktree_id,2,2,NULL,0,'watch','[]' FROM revisions",
             [],
         )?;
-        tx.execute("DELETE FROM known_states", [])?;
+        tx.execute("DELETE FROM main.known_states", [])?;
         Ok(())
     });
     write(&w, StoreKind::Lint, |tx| {

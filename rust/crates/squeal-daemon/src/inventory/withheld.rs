@@ -101,7 +101,7 @@ impl Failed {
             projects.insert(project);
         }
         let mut withdraw = tx.prepare(
-            "UPDATE test_file_keys SET key=NULL,pending=NULL,revision=?3
+            "UPDATE main.test_file_keys SET key=NULL,pending=NULL,revision=?3
              WHERE worktree_id=?1 AND project=?2
              AND (key IS NOT NULL OR pending IS NOT NULL OR revision<>?3)",
         )?;

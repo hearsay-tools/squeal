@@ -209,7 +209,7 @@ fn a_quick_refusal_of_an_unknown_begins_no_pause() {
     let (f, t, _git) = begun();
     crash(&f, &t);
     let writer = f.service.writers[0].clone();
-    let sql = "UPDATE known_states SET observed_at=observed_at+1 WHERE outcome='unknown'";
+    let sql = "UPDATE main.known_states SET observed_at=observed_at+1 WHERE outcome='unknown'";
     let moved = move || super::busy::write(&writer, sql);
     crate::hook_read::AFTER_QUIET.set(Some(Box::new(moved)));
     let before = ASKED.get();

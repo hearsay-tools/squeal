@@ -43,8 +43,10 @@ pub fn claimant_of(
 ) -> Result<Option<String>, StoreError> {
     let claimed = query(
         s,
-        "SELECT 1 AS one FROM test_file_keys k JOIN worktrees w ON w.id = k.worktree_id
-         WHERE k.key = ?1 AND k.pending = 'running' AND k.worktree_id <> ?2
+        "SELECT 1 AS one FROM main.test_file_keys r
+         CROSS JOIN test_file_keys k USING (worktree_id, project, path)
+         JOIN worktrees w ON w.id = k.worktree_id
+         WHERE r.key = ?1 AND k.key = ?1 AND k.pending = 'running' AND k.worktree_id <> ?2
            AND w.daemon_socket IS NOT NULL
            AND w.daemon_heartbeat_at >= ?3 - ?4 * w.daemon_heartbeat_interval_ms LIMIT 1",
         (key, wt, now, HEARTBEAT_GRACE_INTERVALS),

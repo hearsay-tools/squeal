@@ -79,17 +79,19 @@ pub(super) fn hand_over(
     handover: Handover,
     scheduled: bool,
 ) -> io::Result<Vec<TestFileRef>> {
-    if !scheduled && handover == Handover::default() {
-        return Ok(vec![]);
-    }
     let root = root.to_owned();
+    let nothing = !scheduled && handover == Handover::default();
     let job = Job::new(root.clone(), Priority::Ledger, move |tx| {
+        results::settle(tx, &root)?;
+        if nothing {
+            return Ok(vec![]);
+        }
         if scheduled {
             ledger::unanswered::settled(tx, &root)?;
         }
         // A withdrawn key (NULL until an inventory proves it) keeps the
         // queue intent without restoring the key or claiming freshness.
-        let scope = "UPDATE test_file_keys SET pending='queued'
+        let scope = "UPDATE main.test_file_keys SET pending='queued'
             WHERE worktree_id=?1 AND project=?2 AND path=?3";
         let keyed = format!("{scope} AND (key=?4 OR key IS NULL)");
         let mut claimed = tx.prepare(&format!(

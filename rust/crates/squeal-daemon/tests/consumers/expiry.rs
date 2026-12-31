@@ -9,7 +9,7 @@ fn exact_idle_thresholds_distinguish_park_from_backstop() {
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES('root','app','x','K',1,NULL)",
             [],
         )?;
         let c = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
@@ -25,7 +25,7 @@ fn exact_idle_thresholds_distinguish_park_from_backstop() {
         assert!(!c.expire(tx, 600_012, &free)?);
         assert!(p.expire(tx, 600_011, &free)?);
         assert!(peer().registration(tx)?.is_none());
-        tx.execute("UPDATE test_file_keys SET key='K2'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K2'", [])?;
         let back = open(tx, &peer(), &start("resume"), &facts(600_011 + DAY_HALF))?.consumer;
         assert_eq!(back.keys(tx)?["app\0x"], "K");
         assert_eq!(

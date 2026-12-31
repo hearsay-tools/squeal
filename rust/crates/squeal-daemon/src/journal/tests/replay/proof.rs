@@ -12,15 +12,15 @@ use squeal_hooks::{Lifecycle, stop::Idle};
 const STATES: &str = "
     INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
         VALUES (1,'test','app','x.js','case',0,1);
-    INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+    INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
         VALUES ('own',1,'pass','current'),('other',1,'pass','current');
-    INSERT INTO test_file_keys
+    INSERT INTO main.test_file_keys
         VALUES ('own','app','x.js','A',1,NULL),('other','app','x.js','B',1,NULL);";
 
 const TOUCH: [&str; 3] = [
-    "UPDATE test_file_keys SET key=NULL WHERE worktree_id='own'",
-    "UPDATE known_states SET validity='stale' WHERE worktree_id='own'",
-    "DELETE FROM known_states WHERE worktree_id='own'",
+    "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='own'",
+    "UPDATE main.known_states SET validity='stale' WHERE worktree_id='own'",
+    "DELETE FROM main.known_states WHERE worktree_id='own'",
 ];
 
 fn rows(scratch: &Scratch) -> (Option<String>, String) {

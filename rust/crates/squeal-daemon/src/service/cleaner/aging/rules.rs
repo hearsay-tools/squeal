@@ -24,7 +24,7 @@ pub(super) struct Rule {
 // The same tests under the lock for ageing and size eviction.
 macro_rules! unused {
     () => {
-        "NOT EXISTS (SELECT 1 FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
+        "NOT EXISTS (SELECT 1 FROM main.test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
             WHERE k.key=?3)"
     };
 }

@@ -170,7 +170,7 @@ fn every_other_write_ends_the_finished_read() {
         (
             "anything",
             "w",
-            "UPDATE known_states SET outcome='fail'",
+            "UPDATE main.known_states SET outcome='fail'",
             || Effect::Unknown,
         ),
     ] {
@@ -215,7 +215,7 @@ fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
         let sql = format!(
             "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                 VALUES ({id},'test','p','{id}.js','case',0,1);
-             INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+             INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
                 VALUES ('w',{id},'pass','stale');"
         );
         db.execute_batch(&sql).unwrap();
@@ -226,8 +226,8 @@ fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
         inventory: None,
     };
     for sql in [
-        "UPDATE known_states SET outcome='fail' WHERE check_id=1",
-        "UPDATE known_states SET outcome='pass' WHERE check_id=1",
+        "UPDATE main.known_states SET outcome='fail' WHERE check_id=1",
+        "UPDATE main.known_states SET outcome='pass' WHERE check_id=1",
     ] {
         write(&writers, "w", sql, result);
         assert_eq!(counted(&s), 1, "{sql}");
@@ -235,7 +235,7 @@ fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
     write(
         &writers,
         "peer",
-        "UPDATE known_states SET outcome='pass' WHERE worktree_id='peer'",
+        "UPDATE main.known_states SET outcome='pass' WHERE worktree_id='peer'",
         result,
     );
     assert_eq!(counted(&s), 0);
@@ -243,12 +243,12 @@ fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
     write(
         &writers,
         "w",
-        "UPDATE known_states SET validity='unknown'",
+        "UPDATE main.known_states SET validity='unknown'",
         || Effect::Worktree,
     );
     assert_eq!(counted(&s), 8);
     // Another process, and a new daemon.
-    db.execute_batch("UPDATE known_states SET validity='stale'")
+    db.execute_batch("UPDATE main.known_states SET validity='stale'")
         .unwrap();
     assert_eq!(counted(&s), 8);
     drop(writers);
@@ -261,7 +261,7 @@ fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
 fn other_engine_evidence_ends_the_finished_read() {
     use crate::registration::evidence::Evidence;
     let (tmp, s, writers, db, pin, _) = fixture();
-    db.execute_batch("DELETE FROM known_states; DELETE FROM test_file_keys")
+    db.execute_batch("DELETE FROM main.known_states; DELETE FROM main.test_file_keys")
         .unwrap();
     let policy = Arc::new(squeal_policy::load_bounded_policy(tmp.path()).unwrap());
     let read = |withdrawals| {
@@ -331,7 +331,7 @@ fn a_decode_beside_the_hooks_counts_first_what_it_will_read() {
         WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<=54000)
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
             SELECT i,'test','p','x.js','case '||i,0,1 FROM n;
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
             SELECT 'w',id,'pass','stale' FROM checks WHERE id BETWEEN 2 AND 54000;
         INSERT INTO consumer_views VALUES ('w','a','main',54001,'pass',NULL,1);
         COMMIT",
@@ -344,7 +344,7 @@ fn a_decode_beside_the_hooks_counts_first_what_it_will_read() {
         write(
             &writers,
             "w",
-            "UPDATE known_states SET validity='stale' WHERE check_id=1",
+            "UPDATE main.known_states SET validity='stale' WHERE check_id=1",
             || Effect::Files {
                 dirty: vec![TestFileRef::new("p", "x.js")],
                 inventory: None,

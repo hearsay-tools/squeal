@@ -18,7 +18,7 @@ fn delayed_first() -> (Fixture, Hook, FirstResume) {
         panic!("missing grace")
     };
     assert!(turn(&f, &h).is_none());
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     (f, h, state)
 }
 

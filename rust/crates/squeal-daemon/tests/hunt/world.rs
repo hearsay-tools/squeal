@@ -83,6 +83,10 @@ pub fn create(root: &Path) {
     );
     put(root, "pick.test.mjs", &say(pick));
     put(root, "conf.test.mjs", &say("even(__CONF__)".into()));
+    // As `vx`, but git and the listing see a new name here.
+    put(root, "src/near.js", "export default 2;\n");
+    let import = "import v from './src/near';\ntest('t',()=>even(v));\n";
+    put(root, "near.test.mjs", &test(import));
     ignored(root);
 }
 
@@ -150,6 +154,7 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let first = text(&format!("{LISTED}/vx.mjs"));
                 even(first.or_else(|| text(&format!("{LISTED}/vx.js"))))
             }
+            "near" => even(text("src/near.mjs").or_else(|| text("src/near.js"))),
             "out" => even(text(".build/out.txt")),
             "pick" => {
                 let n = text("src/pick.txt").unwrap();

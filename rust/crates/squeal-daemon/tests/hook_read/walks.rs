@@ -11,7 +11,7 @@ fn publish(tx: &Transaction<'_>, id: &str, key: Option<&str>) -> Result<()> {
         [],
     )?;
     tx.execute(
-        "INSERT OR REPLACE INTO test_file_keys(worktree_id,project,path,key,revision,pending)
+        "INSERT OR REPLACE INTO main.test_file_keys(worktree_id,project,path,key,revision,pending)
          SELECT 'peer',project,path,coalesce(?2,key),revision,NULL FROM test_file_keys WHERE worktree_id=?1",
         (id, key),
     )?;
@@ -32,7 +32,7 @@ fn unkeyed(tx: &Transaction<'_>, id: &str, same: bool) -> Result<()> {
             [],
         )?;
     }
-    let sql = "UPDATE test_file_keys SET key=NULL WHERE worktree_id='peer'";
+    let sql = "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id='peer'";
     assert_eq!(tx.execute(sql, [])?, 1);
     Ok(())
 }
@@ -49,7 +49,7 @@ fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
         })
     };
     let before = read()?;
-    let sql = "UPDATE test_file_keys SET revision=revision+?2 WHERE worktree_id=?1";
+    let sql = "UPDATE main.test_file_keys SET revision=revision+?2 WHERE worktree_id=?1";
     assert_eq!(tx.execute(sql, (id, by))?, 1);
     assert_eq!(read()?, (before.0 + by, before.1));
     Ok(())
@@ -130,10 +130,10 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
         assert_eq!(after(&|| unkeyed(tx, id, false))?, refused, "other text");
         for sql in [
             "DELETE FROM test_files WHERE updated_by=?",
-            "UPDATE test_file_keys SET key='moved' WHERE worktree_id=?",
-            "UPDATE test_file_keys SET key=NULL WHERE worktree_id=?",
-            "UPDATE test_file_keys SET revision=revision+1 WHERE worktree_id=?",
-            "UPDATE test_file_keys SET pending='running' WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET revision=revision+1 WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=?",
             "INSERT OR REPLACE INTO meta(key,value) VALUES('dev.ledger.'||?||'.stamp','999999')",
         ] {
             let change = || {
@@ -155,7 +155,7 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
     write(&repo, move |tx, id| {
         assert!(tool.revalidate(tx)? && facts.revalidate(tx)?);
         tx.execute(
-            "UPDATE test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id=?)
+            "UPDATE main.test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id=?)
              WHERE worktree_id='peer'",
             [id],
         )?;

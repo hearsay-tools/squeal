@@ -34,7 +34,7 @@ fn registered_fast_rotates_then_offers_only_on_the_original_epoch() {
         Some(Refusal::Conflict)
     );
     clock.check(None, false); // spent ID, not an expired matching slot
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     clock.advance(100);
     h.action = Action::Poll(next);
     let (

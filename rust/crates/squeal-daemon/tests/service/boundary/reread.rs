@@ -418,7 +418,7 @@ fn results_that_catch_up_with_the_publication_are_read_again() {
         let wt = wt.clone();
         p.sql(move |tx| {
             tx.execute(
-                "UPDATE known_states SET outcome=?2 WHERE worktree_id=?1 AND check_id=
+                "UPDATE main.known_states SET outcome=?2 WHERE worktree_id=?1 AND check_id=
                  (SELECT min(check_id) FROM known_states WHERE worktree_id=?1)",
                 [wt.as_str(), outcome],
             )

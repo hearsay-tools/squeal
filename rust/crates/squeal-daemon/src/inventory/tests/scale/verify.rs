@@ -69,7 +69,8 @@ pub(super) fn committed(
         let path = text(&f.path);
         let key = text(row.key.as_ref().unwrap());
         let walk = row.walk.as_ref().unwrap();
-        let at = Sql::Integer(inv.at);
+        // The first file has another key each time. What the others share stays.
+        let at = Sql::Integer(if i == 0 { inv.at } else { 100 });
         assert_eq!(
             after["test_file_keys"][i],
             [
@@ -138,6 +139,8 @@ pub(super) fn committed(
         meta.retain(|r| r[0] != key);
         meta.push(row.clone());
     }
+    let withdrawn = Sql::Text(format!("{}{ROOT}", squeal_store::withdrawn::KEY));
+    meta.retain(|r| r[0] != withdrawn);
     let listed = Sql::Text(format!("dev.ledger.{ROOT}.listed"));
     meta.retain(|r| r[0] != listed);
     meta.push(vec![listed, Sql::Text(inv.revision.to_string())]);
@@ -166,8 +169,8 @@ pub(super) fn committed(
     if inv.revision == 2 {
         assert_eq!(states.len(), inv.files.len() * 7);
     }
-    for r in states.iter_mut().skip(7) {
-        r[3] = Sql::Text("current".into());
+    for (i, r) in states.iter_mut().enumerate() {
+        r[3] = Sql::Text(if i < 7 { "stale" } else { "current" }.into());
     }
     assert!(after["known_states"] == states);
 }

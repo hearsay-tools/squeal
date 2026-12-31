@@ -246,7 +246,7 @@ pub fn ledger_rows(repo: &Store, root: &Path) -> i64 {
 pub fn claim_running(repo: &Store, root: &Path) {
     repo.fault_db()
         .execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x.test.mjs','K',1,'running')",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x.test.mjs','K',1,'running')",
             [id(root)],
         )
         .unwrap();

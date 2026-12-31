@@ -205,7 +205,7 @@ fn inspected_is_not_current_and_only_changed_told_fingerprints_hold() {
         &repo.writer,
         Job::new("root", Priority::Edit, move |tx| {
             assert!(check(tx)?);
-            tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+            tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
             assert!(!check(tx)?);
             Ok(())
         }),

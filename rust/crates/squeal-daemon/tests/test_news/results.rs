@@ -119,7 +119,7 @@ fn accept(w: &Writers, held: Prepared) {
 
 fn start(w: &Writers, scratch: &Scratch) -> (Pin, Pin) {
     write(w, |tx| {
-        tx.execute_batch("INSERT INTO revisions VALUES('root',1,10,NULL,1,'watch','[]'); INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL);")
+        tx.execute_batch("INSERT INTO revisions VALUES('root',1,10,NULL,1,'watch','[]'); INSERT INTO main.test_file_keys VALUES('root','app','x','K',1,NULL);")
     });
     publish(w, scratch, "pass", None);
     write(w, |tx| Ok((register(tx, "a")?, register(tx, "b")?)))
@@ -175,7 +175,7 @@ fn old_peek_records_only_a_then_b_unknown_pass_and_retirement() {
     let last = publish(&w, &scratch, "four", Some("C"));
     accept(&w, plan(&b, &last, true, &[PassToFail]));
     write(&w, move |tx| {
-        tx.execute("DELETE FROM test_file_keys", [])?;
+        tx.execute("DELETE FROM main.test_file_keys", [])?;
         results::reclassify(tx, "root", &[TestFileRef::new("app", "x")])?;
         let read = test_news::read(tx, &b, 40, None)?;
         let roots = news::TempRoots::new(&["/tmp"]);

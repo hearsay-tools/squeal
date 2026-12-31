@@ -216,13 +216,13 @@ impl Part {
 /// statement, `IN (SELECT ... LIMIT)` reads the whole table for some keys.
 fn statements(tx: &Transaction<'_>, table: &str) -> Result<[String; 2]> {
     let (key, marks): (String, String) = tx.query_row(
-        "SELECT group_concat(name),group_concat('?') FROM pragma_table_info(?) WHERE pk>0",
+        "SELECT group_concat(name),group_concat('?') FROM pragma_table_info(?,'main') WHERE pk>0",
         [table],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     Ok([
-        format!("SELECT {key} FROM {table} WHERE worktree_id=? LIMIT {PART}"),
-        format!("DELETE FROM {table} WHERE ({key})=({marks})"),
+        format!("SELECT {key} FROM main.{table} WHERE worktree_id=? LIMIT {PART}"),
+        format!("DELETE FROM main.{table} WHERE ({key})=({marks})"),
     ])
 }
 

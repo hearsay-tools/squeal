@@ -145,7 +145,7 @@ fn pass_matches_only_recorded_keys_and_pending_work_is_not_a_pass() {
     vote(&c, &epoch, id.unwrap(), true);
     write(
         &c.f,
-        "INSERT INTO test_file_keys VALUES('@id','app','pending.test.mjs','K',1,'queued')",
+        "INSERT INTO main.test_file_keys VALUES('@id','app','pending.test.mjs','K',1,'queued')",
     );
     for _ in 0..2 {
         let (text, id) = block(offer(&c).unwrap().0);
@@ -160,7 +160,7 @@ fn pass_matches_only_recorded_keys_and_pending_work_is_not_a_pass() {
     }
     write(
         &c.f,
-        "UPDATE test_file_keys SET key='other' WHERE path='x.test.mjs'",
+        "UPDATE main.test_file_keys SET key='other' WHERE path='x.test.mjs'",
     );
     assert!(matches!(offer(&c), Err(Refusal::Unavailable)));
 }

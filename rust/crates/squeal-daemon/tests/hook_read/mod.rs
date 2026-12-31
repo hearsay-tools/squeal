@@ -63,7 +63,7 @@ fn fresh_failure_and_withdrawal() {
         && peek.revalidate(tx)?)));
     write(&repo, move |tx, id| {
         let withdrawn = tx.execute(
-            "UPDATE test_file_keys SET key=NULL WHERE worktree_id=?",
+            "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=?",
             [id],
         )?;
         assert_eq!(withdrawn, 1);

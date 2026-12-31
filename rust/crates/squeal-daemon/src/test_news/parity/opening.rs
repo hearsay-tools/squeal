@@ -51,9 +51,9 @@ impl Bed {
             db.execute_batch(&format!(
                 "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                     VALUES ({id},'test','p','{id}.js','case',0,1);
-                 INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+                 INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
                     VALUES ('{wt}',{id},'pass','stale');
-                 INSERT INTO test_file_keys VALUES ('{wt}','p','{id}.js','A',1,NULL);"
+                 INSERT INTO main.test_file_keys VALUES ('{wt}','p','{id}.js','A',1,NULL);"
             ))
             .unwrap();
         }
@@ -164,7 +164,7 @@ fn a_start_after_another_daemon_reads_the_store_again() {
     let next = Writers::open(&bed.s).unwrap();
     drop(std::mem::replace(&mut bed.writers, next));
     let path = writer::snapshot(&bed.s, Main, |tx| Ok(tx.path().unwrap().to_owned())).unwrap();
-    let sql = "UPDATE known_states SET outcome='fail',validity='current' WHERE check_id=2";
+    let sql = "UPDATE main.known_states SET outcome='fail',validity='current' WHERE check_id=2";
     let db = Connection::open(path).unwrap();
     assert_eq!(db.execute(sql, []).unwrap(), 1);
     bed.open("third", None);

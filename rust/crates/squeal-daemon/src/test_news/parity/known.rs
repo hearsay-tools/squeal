@@ -13,7 +13,7 @@ fn messages(files: usize, fixed: usize, checks: usize) -> (String, String, usize
     let (_tmp, s, _writers, mut db, pin, _) = fixture();
     let tx = db.transaction().unwrap();
     tx.execute_batch(
-        "DELETE FROM known_states; DELETE FROM test_file_keys;
+        "DELETE FROM main.known_states; DELETE FROM main.test_file_keys;
         INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
     )
     .unwrap();
@@ -39,7 +39,7 @@ fn messages(files: usize, fixed: usize, checks: usize) -> (String, String, usize
     let ran = ran.collect();
     for i in 0..files {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES ('w','p',?,'A',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES ('w','p',?,'A',1,NULL)",
             [name(i)],
         )
         .unwrap();

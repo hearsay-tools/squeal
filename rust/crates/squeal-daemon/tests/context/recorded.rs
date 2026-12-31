@@ -10,17 +10,17 @@ fn populated(tx: &Transaction<'_>, root: &str) -> Result<String> {
     )?;
     for (n, name) in [(21, "x.test.mjs"), (1, "slow.test.mjs")] {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app',?,'K',7,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app',?,'K',7,NULL)",
             [id.as_str(), name],
         )?;
         for i in 0..n {
             tx.execute("INSERT INTO checks(kind,project,test_path,full_name,templated,first_seen_at) VALUES('test','app',?,?,0,1)", (name,format!("case{i}")))?;
             let outcome = if n == 1 { "pass" } else { "fail" };
-            tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind) VALUES(?,last_insert_rowid(),?,'current',7,?,'own')", (&id,outcome,"x".repeat(300)))?;
+            tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind) VALUES(?,last_insert_rowid(),?,'current',7,?,'own')", (&id,outcome,"x".repeat(300)))?;
         }
     }
-    tx.execute_batch("UPDATE known_states SET origin_kind='inherited',origin_worktree='peer',origin_commit='commit' WHERE check_id=1;
-        UPDATE known_states SET origin_kind=NULL,origin_worktree='import:ci' WHERE check_id=2;")?;
+    tx.execute_batch("UPDATE main.known_states SET origin_kind='inherited',origin_worktree='peer',origin_commit='commit' WHERE check_id=1;
+        UPDATE main.known_states SET origin_kind=NULL,origin_worktree='import:ci' WHERE check_id=2;")?;
     Ok(id)
 }
 
@@ -147,7 +147,7 @@ fn recorded_marks_survive_repeat_payment_and_stop_then_report_real_not_run_once(
             0
         );
 
-        tx.execute("UPDATE known_states SET validity='stale'", [])?;
+        tx.execute("UPDATE main.known_states SET validity='stale'", [])?;
         let tell = || {
             ext.delivery(
                 tx,
@@ -206,7 +206,7 @@ fn a_start_beside_any_number_of_failures_is_recorded_with_their_exact_count() {
                 (n as i64, "x".repeat(name), name as i64),
             )?;
             tx.execute(
-                "INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind)
+                "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind)
                 SELECT ?1,id,'fail',iif(id%2,'current','stale'),7,?2,'own' FROM checks WHERE id>=1000",
                 (&id, "é".repeat(300)),
             )?;

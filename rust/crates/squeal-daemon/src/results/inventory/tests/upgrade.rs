@@ -29,7 +29,7 @@ fn a_remote_pass_and_its_inherited_copy_are_owed_even_after_a_kill() {
     let tx = db.transaction().unwrap();
     for wt in [ROOT, PEER] {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?,'app','idle.js',?,3,NULL)",
             [wt, K],
         )
         .unwrap();
@@ -64,7 +64,7 @@ fn only_the_first_open_decides_and_a_second_upgrade_keeps_the_replacement() {
         let mut db = database();
         let tx = db.transaction().unwrap();
         tx.execute(
-            "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+            "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
             [K],
         )
         .unwrap();
@@ -87,7 +87,7 @@ fn only_the_first_open_decides_and_a_second_upgrade_keeps_the_replacement() {
         tx.commit().unwrap();
         let tx = db.transaction().unwrap();
         if !keep {
-            tx.execute("UPDATE test_file_keys SET key=?,pending=NULL", [K])
+            tx.execute("UPDATE main.test_file_keys SET key=?,pending=NULL", [K])
                 .unwrap();
             save(&tx, "0123456789abcdef0123456789abcdef-2", true);
         }
@@ -101,7 +101,7 @@ fn a_stable_run_stays_even_in_a_configured_clone() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
         [K],
     )
     .unwrap();
@@ -118,7 +118,7 @@ fn a_told_failure_is_neither_a_recovery_nor_news_again() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
         [K],
     )
     .unwrap();
@@ -144,7 +144,7 @@ fn a_told_failure_is_neither_a_recovery_nor_news_again() {
     assert_eq!(known.len(), 1);
     assert!(known[0].1.key.is_none());
     b.changes[0].transitions = transitions(&known[0].1.states, &b.changes[0].states, &roots);
-    tx.execute("UPDATE test_file_keys SET key=?,pending=NULL", [K])
+    tx.execute("UPDATE main.test_file_keys SET key=?,pending=NULL", [K])
         .unwrap();
     assert!(
         apply(&tx, &b.with_run("0123456789abcdef0123456789abcdef-2"))
@@ -170,7 +170,7 @@ fn older_and_other_machine_keys_go_too_but_unrelated_checks_stay() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
         [K],
     )
     .unwrap();
@@ -209,7 +209,7 @@ fn two_worktrees_opening_together_have_one_decision() {
         .unwrap();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
         [K],
     )
     .unwrap();
@@ -223,7 +223,7 @@ fn two_worktrees_opening_together_have_one_decision() {
         upgrade(&tx, true).unwrap();
         let first = keys(&tx, ROOT)[0].1.is_none();
         if first {
-            tx.execute("UPDATE test_file_keys SET key=?,pending=NULL", [K])
+            tx.execute("UPDATE main.test_file_keys SET key=?,pending=NULL", [K])
                 .unwrap();
             save(&tx, "0123456789abcdef0123456789abcdef-2", true);
         }
@@ -242,7 +242,7 @@ fn a_missing_run_is_not_signed_back_into_existence() {
     let mut db = database();
     let tx = db.transaction().unwrap();
     tx.execute(
-        "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
         [K],
     )
     .unwrap();
@@ -273,7 +273,7 @@ fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
         let mut db = database();
         let tx = db.transaction().unwrap();
         tx.execute(
-            "INSERT INTO test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
+            "INSERT INTO main.test_file_keys VALUES ('root','app','idle.js',?,3,NULL)",
             [K],
         )
         .unwrap();
@@ -283,7 +283,7 @@ fn a_broken_pool_file_cannot_make_the_one_time_decision_local() {
         tx.commit().unwrap();
         let tx = db.transaction().unwrap();
         if drop {
-            tx.execute("UPDATE test_file_keys SET key=?,pending=NULL", [K])
+            tx.execute("UPDATE main.test_file_keys SET key=?,pending=NULL", [K])
                 .unwrap();
             save(&tx, "0123456789abcdef0123456789abcdef-2", false);
         }

@@ -15,7 +15,7 @@ fn open(path: &Path) -> Connection {
 fn reset(db: &mut Connection) {
     let tx = db.transaction().unwrap();
     tx.execute_batch(
-        "DELETE FROM known_states; DELETE FROM checks; DELETE FROM test_file_keys;
+        "DELETE FROM main.known_states; DELETE FROM checks; DELETE FROM main.test_file_keys;
         DELETE FROM results; DELETE FROM imports; DELETE FROM runs; DELETE FROM meta;
         DELETE FROM environments; DELETE FROM worktree_environment_hashes;
         INSERT INTO environments VALUES ('h','{\"project\":\"app\",\"runnerName\":\"node\"}',1);
@@ -73,30 +73,32 @@ fn sequence(db: &mut Connection, other: &mut Connection, path: &Path, n: u64) {
                 )
                 .unwrap();
                 sql(
-                    "UPDATE OR REPLACE test_file_keys SET project='lib' WHERE worktree_id=? AND path=?",
+                    "UPDATE OR REPLACE main.test_file_keys SET project='lib' WHERE worktree_id=? AND path=?",
                 );
             }
             "claim" => {
                 sql(
-                    "UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND path=? AND key IS NOT NULL",
+                    "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=? AND path=? AND key IS NOT NULL",
                 );
             }
             "queue" => {
-                sql("UPDATE test_file_keys SET pending='queued' WHERE worktree_id=? AND path=?");
+                sql(
+                    "UPDATE main.test_file_keys SET pending='queued' WHERE worktree_id=? AND path=?",
+                );
             }
             "lost key" => {
-                sql("UPDATE test_file_keys SET key=NULL WHERE worktree_id=? AND path=?");
+                sql("UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=? AND path=?");
             }
             "damage" => {
                 sql(
-                    "UPDATE known_states SET validity='current',summary='changed' WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)",
+                    "UPDATE main.known_states SET validity='current',summary='changed' WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)",
                 );
             }
             "remove" | "rename" => {
-                sql("DELETE FROM test_file_keys WHERE worktree_id=? AND path=?");
+                sql("DELETE FROM main.test_file_keys WHERE worktree_id=? AND path=?");
                 if action == "rename" {
                     tx.execute(
-                        "INSERT INTO test_file_keys VALUES (?,'app',?,'other',5,NULL)",
+                        "INSERT INTO main.test_file_keys VALUES (?,'app',?,'other',5,NULL)",
                         [ROOT, &run],
                     )
                     .unwrap();
@@ -106,13 +108,13 @@ fn sequence(db: &mut Connection, other: &mut Connection, path: &Path, n: u64) {
             }
             "restore" => {
                 tx.execute(
-                    "INSERT OR REPLACE INTO test_file_keys VALUES (?,'app',?,?,6,NULL)",
+                    "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'app',?,?,6,NULL)",
                     [ROOT, file, r.of(&[K, "other"])],
                 )
                 .unwrap();
             }
             "pass" | "cut" => {
-                sql("INSERT OR IGNORE INTO test_file_keys VALUES (?,'app',?,NULL,6,NULL)");
+                sql("INSERT OR IGNORE INTO main.test_file_keys VALUES (?,'app',?,NULL,6,NULL)");
                 if action == "cut" {
                     invalidate_files(&tx, ROOT, &one).unwrap();
                 }

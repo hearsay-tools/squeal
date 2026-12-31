@@ -64,7 +64,7 @@ fn an_entry_of_another_key_or_of_a_file_that_left_is_not_kept() {
     assert_eq!(record(&db).len(), 1);
     inventory(&mut db, "w", None);
     db.execute(
-        "INSERT INTO test_file_keys VALUES ('w','q','y.js','C',1,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('w','q','y.js','C',1,NULL)",
         [],
     )
     .unwrap();
@@ -130,7 +130,7 @@ fn an_entry_without_a_key_stands_while_the_file_has_none() {
     let late = keyless(&mut db, "late");
     apply(&mut db, &late);
     assert!(record(&db).is_empty());
-    db.execute("UPDATE test_file_keys SET key=NULL", [])
+    db.execute("UPDATE main.test_file_keys SET key=NULL", [])
         .unwrap();
     let run = keyless(&mut db, "run");
     apply(&mut db, &run);

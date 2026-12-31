@@ -68,6 +68,7 @@ impl Two {
         self.edits(&self.repo.root.clone(), true);
         let id = self.own.engine().worktree().to_owned();
         let db = self.repo.fault_db();
+        squeal_store::withdrawn::hide(&db, false).unwrap();
         let sql = "SELECT path FROM test_file_keys
             WHERE worktree_id=? AND key IS NULL ORDER BY path";
         let mut rows = db.prepare(sql).unwrap();

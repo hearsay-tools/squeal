@@ -122,7 +122,7 @@ fn a_mark_speaks_for_one_session_in_one_worktree() {
     // A hook lives too short for a run of the other worktree beside it. A new
     // time without its run would make these results doubtful.
     let peer = squeal_store::layout::worktree_id_of_real_path(second.root.to_str().unwrap());
-    let written = "UPDATE known_states SET observed_at=observed_at WHERE worktree_id=?";
+    let written = "UPDATE main.known_states SET observed_at=observed_at WHERE worktree_id=?";
     quiet(&f, &t, || {
         let job = Job::journal(peer.clone(), Priority::Edit, move |tx, _| {
             Ok((tx.execute(written, [&peer])?, writer::Effect::Worktree))

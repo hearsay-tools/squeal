@@ -129,6 +129,7 @@ fn a_walk_that_a_late_sweep_dropped_is_stored_again() {
         a.replace_tracked(&tx).unwrap();
         let sweep = a.sweep(&tx).unwrap().unwrap();
         results::invalidate(&tx, "a", None).unwrap();
+        assert!(results::settle(&tx, "a").unwrap());
         assert!(sweep.until(&tx, parts::far()).unwrap().is_none());
         tx.commit().unwrap();
         let kept = "SELECT count(*) FROM test_file_imports WHERE key='new'";

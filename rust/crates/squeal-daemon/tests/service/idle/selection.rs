@@ -68,10 +68,10 @@ fn quiet_does_not_need_lifetime_or_release_waiter() {
     p.quiet(&f);
     sql(
         &f,
-        "UPDATE test_file_keys SET pending=NULL; UPDATE known_states SET validity='pending'",
+        "UPDATE main.test_file_keys SET pending=NULL; UPDATE main.known_states SET validity='pending'",
     );
     p.quiet(&f);
-    sql(&f, "UPDATE known_states SET validity='stale'");
+    sql(&f, "UPDATE main.known_states SET validity='stale'");
     p.observe(&f); // Settled, even without news.
     assert_eq!(before, s.contact());
     assert!(waiter_lock::acquire(scratch, key).unwrap().is_none());
@@ -87,7 +87,7 @@ fn rekey_requests_immediate_trim_but_only_the_guarded_read_can_trim() {
     let scope = s.idle();
     let contact = s.contact();
     p.quiet(&f);
-    sql(&f, "UPDATE test_file_keys SET key='L'");
+    sql(&f, "UPDATE main.test_file_keys SET key='L'");
     p.observe(&f);
     assert_eq!(s.idle(), scope);
     peer(&f, &p.hook, Some(&p.stamp), |ctx| {
@@ -99,7 +99,7 @@ fn rekey_requests_immediate_trim_but_only_the_guarded_read_can_trim() {
     })
     .unwrap();
     assert!(s.idle().unwrap().owed.is_empty());
-    sql(&f, "UPDATE test_file_keys SET key='K'");
+    sql(&f, "UPDATE main.test_file_keys SET key='K'");
     sql(&f, RED);
     p.quiet(&f);
     peer(&f, &p.hook, Some(&p.stamp), |ctx| {
@@ -122,7 +122,7 @@ fn history_is_not_a_heartbeat_or_a_cache_of_the_last_hint() {
     p.observe(&f);
     sql(
         &f,
-        "UPDATE known_states SET outcome='pass',fingerprint=NULL",
+        "UPDATE main.known_states SET outcome='pass',fingerprint=NULL",
     );
     peer(&f, &p.hook, Some(&p.stamp), |ctx| {
         assert!(matches!(
@@ -135,7 +135,7 @@ fn history_is_not_a_heartbeat_or_a_cache_of_the_last_hint() {
     p.quiet(&f);
     sql(
         &f,
-        "UPDATE known_states SET outcome='unknown',validity='unknown'",
+        "UPDATE main.known_states SET outcome='unknown',validity='unknown'",
     );
     p.wake(&f, "UNKNOWN");
 }
@@ -156,9 +156,12 @@ fn new_unlisted_stale_failure_only_through_the_saved_revision() {
     sql(&f, RED); // Regression, not a birth.
     sql(&f, "INSERT INTO revisions VALUES('@wt',2,2,NULL,0,'watch','[]');
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (2,'test','app','y','inside',0,2);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES ('@wt',2,'fail','stale',2,'Y')");
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES ('@wt',2,'fail','stale',2,'Y')");
     p.quiet(&f);
-    sql(&f, "UPDATE known_states SET observed_at=1 WHERE check_id=2");
+    sql(
+        &f,
+        "UPDATE main.known_states SET observed_at=1 WHERE check_id=2",
+    );
     p.wake(&f, "inside");
 }
 
@@ -169,11 +172,11 @@ fn saved_null_waits_for_present_null_not_missing_or_other_project() {
     idle.owed.insert(X.into(), Saved::Key(None));
     let s = seed(&f, Harness::ClaudeCode, Some(idle));
     let p = Poll::new(&s);
-    sql(&f, "UPDATE test_file_keys SET key=NULL");
+    sql(&f, "UPDATE main.test_file_keys SET key=NULL");
     p.quiet(&f);
-    sql(&f, "UPDATE test_file_keys SET project='other'");
+    sql(&f, "UPDATE main.test_file_keys SET project='other'");
     p.observe(&f); // Trim hint, not a match by path.
-    sql(&f, "UPDATE test_file_keys SET project='app'");
+    sql(&f, "UPDATE main.test_file_keys SET project='app'");
     sql(&f, RED);
     p.wake(&f, "PASS -> FAIL");
 }
@@ -290,7 +293,7 @@ fn legacy_keyless_scope_can_still_wake_an_unlisted_failure() {
     let mut idle = at_k();
     idle.owed.insert(X.into(), Saved::Legacy);
     let s = seed(&f, Harness::ClaudeCode, Some(idle));
-    sql(&f, "DELETE FROM test_file_keys");
+    sql(&f, "DELETE FROM main.test_file_keys");
     sql(&f, RED);
     Poll::new(&s).wake(&f, "PASS -> FAIL");
 }

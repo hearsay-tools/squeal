@@ -29,8 +29,8 @@ pub(super) fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin
     let mut db = Connection::open(scratch.database(Main).unwrap()).unwrap();
     let tx = db.transaction().unwrap();
     tx.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (1,'test','p','x.js','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','stale');
-        INSERT INTO test_file_keys VALUES ('w','p','x.js','A',1,NULL);").unwrap();
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','stale');
+        INSERT INTO main.test_file_keys VALUES ('w','p','x.js','A',1,NULL);").unwrap();
     let [a, b] = ["a", "b"].map(|session| {
         consumers::open_at_stop(
             &tx,
@@ -91,7 +91,7 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
     let guard = g.clone();
     let job = Job::new("other", Priority::Edit, move |tx| -> Result<()> {
         assert!(guard.revalidate(tx)?);
-        tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
         assert!(!guard.revalidate(tx)?);
         Err(Error::InvalidQuery)
     });
@@ -106,11 +106,11 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
     assert_ne!(states(&next), states(&snapshot(&s, &a)));
     for change in [
         "INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2)",
-        "UPDATE test_file_keys SET key='B'",
-        "UPDATE test_file_keys SET key=NULL",
-        "UPDATE known_states SET summary=printf('%*s', 8500000, 'x')",
-        "UPDATE known_states SET summary=NULL",
-        "DELETE FROM known_states; DELETE FROM test_file_keys",
+        "UPDATE main.test_file_keys SET key='B'",
+        "UPDATE main.test_file_keys SET key=NULL",
+        "UPDATE main.known_states SET summary=printf('%*s', 8500000, 'x')",
+        "UPDATE main.known_states SET summary=NULL",
+        "DELETE FROM main.known_states; DELETE FROM main.test_file_keys",
     ] {
         db.execute_batch(change).unwrap();
         check(&mut db, &a);
@@ -130,9 +130,9 @@ fn inherited_checks_share_one_read_of_their_peer() {
             (VALUES(2) UNION ALL SELECT value+1 FROM n WHERE value<40) SELECT value FROM n;
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
             SELECT value,'test','p','x.js','case '||value,0,1 FROM n;
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
             SELECT 'w',value,'pass','stale' FROM n;
-        UPDATE known_states SET origin_kind='inherited',origin_worktree='peer';",
+        UPDATE main.known_states SET origin_kind='inherited',origin_worktree='peer';",
     )
     .unwrap();
     db.authorizer(Some(|c: AuthContext<'_>| {
@@ -157,7 +157,7 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let writer = writers.writer(Main);
     writer::snapshot(&s, Main, |old| {
         let job = Job::new("linked", Priority::Edit, |tx| {
-            tx.execute("UPDATE test_file_keys SET key='peer'", [])
+            tx.execute("UPDATE main.test_file_keys SET key='peer'", [])
         });
         assert!(matches!(
             writer
@@ -180,7 +180,7 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let job = Job::new("linked", Priority::Edit, move |tx| {
         assert!(!g.unchanged(tx));
         let valid = g.revalidate(tx)?;
-        tx.execute_batch("SAVEPOINT s; UPDATE test_file_keys SET key=NULL;")?;
+        tx.execute_batch("SAVEPOINT s; UPDATE main.test_file_keys SET key=NULL;")?;
         let changed = g.revalidate(tx)?;
         tx.execute_batch("ROLLBACK TO s; RELEASE s;")?;
         Ok((valid, changed, g.unchanged(tx), g.revalidate(tx)?))
@@ -193,7 +193,7 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
         Completion::Committed((true, false, false, true))
     ));
     let current = snapshot(&s, &a);
-    db.execute("UPDATE test_file_keys SET key=NULL", [])
+    db.execute("UPDATE main.test_file_keys SET key=NULL", [])
         .unwrap();
     let full = db.transaction().unwrap();
     assert!(!current.guard().revalidate(&full).unwrap());
@@ -214,7 +214,8 @@ fn uncounted_schema_change_cannot_reuse_guard() {
     let job = Job::new("linked", Priority::Edit, move |tx| {
         let before = tx.total_changes();
         tx.execute_batch(
-            "CREATE TEMP TABLE test_file_keys AS SELECT * FROM main.test_file_keys WHERE 0;",
+            "DROP VIEW temp.test_file_keys;
+             CREATE TEMP TABLE test_file_keys AS SELECT * FROM main.test_file_keys WHERE 0;",
         )?;
         let ok = tx.total_changes() == before && !g.unchanged(tx) && !g.revalidate(tx)?;
         tx.execute_batch("DROP TABLE temp.test_file_keys")?;
@@ -235,7 +236,8 @@ fn review_temp_schema_uncertain() {
     let (_tmp, s, writers, _db, pin, _) = fixture();
     let job = Job::new("w", Priority::Edit, |tx| {
         tx.execute_batch(
-            "CREATE TEMP TRIGGER changed AFTER UPDATE ON main.consumers
+            "DROP VIEW temp.test_file_keys;
+             CREATE TEMP TRIGGER changed AFTER UPDATE ON main.consumers
              BEGIN UPDATE test_file_keys SET key='changed'; END;",
         )
     });
@@ -385,12 +387,12 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     };
     inventory(false);
     inventory(true);
-    db.execute("UPDATE known_states SET summary='tampered'", [])
+    db.execute("UPDATE main.known_states SET summary='tampered'", [])
         .unwrap();
     inventory(false);
     assert!(matches!(
         run(Job::new("w", Priority::Edit, |tx| {
-            tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+            tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
             Ok(true)
         })),
         Completion::Committed(true)
@@ -430,7 +432,7 @@ fn verified_inventory_lineage_outlives_a_rest_but_no_foreign_write() {
         assert!(writer.stats().shrinks > before, "no rest");
     };
     let foreign = |summary: &str| {
-        let sql = "UPDATE known_states SET summary=?";
+        let sql = "UPDATE main.known_states SET summary=?";
         assert_eq!(db.execute(sql, [summary]).unwrap(), 1);
     };
     assert!(!inventory());
@@ -453,7 +455,7 @@ fn verified_inventory_lineage_outlives_a_rest_but_no_foreign_write() {
     std::fs::copy(&store, &copy).unwrap();
     let before = std::fs::metadata(&store).unwrap();
     let other = rusqlite::Connection::open(&copy).unwrap();
-    let sql = "UPDATE known_states SET summary='restored'; PRAGMA wal_checkpoint(TRUNCATE);";
+    let sql = "UPDATE main.known_states SET summary='restored'; PRAGMA wal_checkpoint(TRUNCATE);";
     other.execute_batch(sql).unwrap();
     drop(other);
     std::fs::write(&store, std::fs::read(&copy).unwrap()).unwrap();
@@ -533,8 +535,8 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
     use writer::Effect;
     let (_tmp, s, writers, db, pin, _) = fixture();
     db.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES (2,'file','p','a.js','',0,1),(3,'test','p','x.js','gone',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',2,'pass','stale');
-        INSERT INTO test_file_keys VALUES ('w','p','a.js','A',1,NULL);").unwrap();
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES ('w',2,'pass','stale');
+        INSERT INTO main.test_file_keys VALUES ('w','p','a.js','A',1,NULL);").unwrap();
     let writer = writers.writer(Main);
     let mut previous = snapshot(&s, &pin);
     for (sql, dirty, revision) in [
@@ -544,17 +546,17 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
             None,
         ),
         (
-            "UPDATE test_file_keys SET key=NULL WHERE path='x.js'",
+            "UPDATE main.test_file_keys SET key=NULL WHERE path='x.js'",
             true,
             None,
         ),
         (
-            "UPDATE test_file_keys SET revision=2; UPDATE test_file_keys SET key='new' WHERE path='x.js'",
+            "UPDATE main.test_file_keys SET revision=2; UPDATE main.test_file_keys SET key='new' WHERE path='x.js'",
             true,
             Some(2),
         ),
         (
-            "UPDATE known_states SET summary='changed',outcome='fail' WHERE check_id=1",
+            "UPDATE main.known_states SET summary='changed',outcome='fail' WHERE check_id=1",
             true,
             None,
         ),

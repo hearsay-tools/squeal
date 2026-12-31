@@ -120,7 +120,7 @@ fn scan(
     let mut q = tx.prepare(&format!(
         "SELECT k.project,k.path,k.key,t.closure_paths,t.updated_by,p.key,{KEY_REVISION}
         FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
-        LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+        LEFT JOIN main.test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
         WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
     ))?;
     let mut rows = q.query([wt])?;

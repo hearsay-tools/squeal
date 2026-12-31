@@ -181,7 +181,7 @@ impl External {
         let mut q = tx.prepare(
             "SELECT k.path,t.closure_paths,k.key IS NOT NULL AND (t.updated_by=?1 OR p.key IS k.key)
              FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
-             LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+             LEFT JOIN main.test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
              WHERE k.worktree_id=?1",
         )?;
         let mut rows = q.query([&self.id])?;

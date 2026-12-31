@@ -213,6 +213,7 @@ fn what_the_hooks_keep_in_memory_ends_with_a_first_part() {
     });
     let stored = squeal_store::StoreKind::Main;
     let mut db = rusqlite::Connection::open(repo.scratch.database(stored).unwrap()).unwrap();
+    squeal_store::withdrawn::hide(&db, false).unwrap();
     let stored = test_news::read(&db.transaction().unwrap(), &pin, 1, None).unwrap();
     assert!(read().guard().same_digest(stored.guard()));
     release.send(()).unwrap();

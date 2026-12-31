@@ -101,7 +101,7 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
             [&id],
         )?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x','K',1,NULL)",
             [&id],
         )?;
         put(
@@ -177,7 +177,7 @@ fn first_edit_late_and_caught_up_are_held_and_not_repeated() {
     let id = pin.key().identity().worktree_id.clone();
     write(&w, move |tx| {
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','ok',0,1)",[])?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES(?,1,'pass','current')",[&id])?;
         put(
             tx,
             &format!("rekeyed.{id}"),

@@ -12,7 +12,7 @@ fn a_rekey_during_claim_must_trim_before_sleep_even_if_k_returns() {
     let before = s.contact();
     peer(&f, &hook, Some(&stamp), |ctx| {
         let decision = ctx.history_idle(&hook, end(), || {
-            sql(&f, "UPDATE test_file_keys SET key='L'");
+            sql(&f, "UPDATE main.test_file_keys SET key='L'");
             true
         })?;
         assert!(matches!(decision, Continue(_)));
@@ -23,7 +23,7 @@ fn a_rekey_during_claim_must_trim_before_sleep_even_if_k_returns() {
     let after = s.idle().unwrap();
     assert!(after.owed.is_empty());
     assert_eq!(after.handoff_ms, Some(2));
-    sql(&f, "UPDATE test_file_keys SET key='K'");
+    sql(&f, "UPDATE main.test_file_keys SET key='K'");
     peer(&f, &hook, Some(&stamp), |ctx| {
         assert!(matches!(
             ctx.history_idle(&hook, end(), || panic!())?,
@@ -42,12 +42,12 @@ fn cancellation_and_movement_do_not_commit_tentative_trims() {
     let hook = s.hook(s.wait());
     let before = s.idle();
     let contact = s.contact();
-    sql(&f, "UPDATE test_file_keys SET key='L'");
+    sql(&f, "UPDATE main.test_file_keys SET key='L'");
     for cancel in [true, false] {
         let result = peer(&f, &hook, None, |ctx| {
             let _ = ctx.history_idle(&hook, end(), || {
                 if !cancel {
-                    sql(&f, "UPDATE test_file_keys SET key='K'");
+                    sql(&f, "UPDATE main.test_file_keys SET key='K'");
                 }
                 !cancel
             })?;
@@ -56,7 +56,7 @@ fn cancellation_and_movement_do_not_commit_tentative_trims() {
         assert_eq!(result, Err(Refusal::Conflict));
         assert_eq!(before, s.idle());
     }
-    sql(&f, "DELETE FROM test_file_keys");
+    sql(&f, "DELETE FROM main.test_file_keys");
     peer(&f, &hook, None, |ctx| {
         assert!(matches!(
             ctx.history_idle(&hook, end(), || true)?,
@@ -169,7 +169,7 @@ fn peer_pays_only_the_first_observation_through_the_saved_refinement_cut() {
     sql(&f, "INSERT INTO revisions VALUES('@wt',2,2,NULL,0,'watch','[]');
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES
         (2,'test','app','y','inside',0,2),(3,'test','app','z','outside',0,2);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint) VALUES
         ('@wt',2,'fail','current',1,'Y'),('@wt',3,'fail','current',2,'Z')");
     let mut vote = None;
     let access = HistoryAccess(&f.service);
@@ -262,10 +262,14 @@ fn a_queued_timeout_cannot_touch_after_the_extra_two_seconds() {
 
 #[test]
 fn saved_null_needs_inventory_while_legacy_owed_files_do_not() {
-    let missing = "DELETE FROM test_file_keys";
+    let missing = "DELETE FROM main.test_file_keys";
     for (saved, inventory, wakes) in [
         (Saved::Key(None), missing, false),
-        (Saved::Key(None), "UPDATE test_file_keys SET key=NULL", true),
+        (
+            Saved::Key(None),
+            "UPDATE main.test_file_keys SET key=NULL",
+            true,
+        ),
         (Saved::Legacy, missing, true),
     ] {
         let f = Fixture::new();

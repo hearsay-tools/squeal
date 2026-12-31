@@ -216,7 +216,7 @@ fn compare(modes: &[&str]) {
         }
         s.connection()
             .execute(
-                "INSERT INTO test_file_keys SELECT 'w',project,path,key,1,NULL FROM import_files",
+                "INSERT INTO main.test_file_keys SELECT 'w',project,path,key,1,NULL FROM import_files",
                 [],
             )
             .unwrap();

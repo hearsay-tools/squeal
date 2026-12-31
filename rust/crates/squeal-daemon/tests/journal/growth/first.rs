@@ -39,7 +39,7 @@ fn the_first_inventory_after_a_full_withdrawal_checks_only_the_key_it_brings() {
     let mut tree = listed(&repo);
     // Another writer invalidates the proof. The revision must take all keys.
     let db = repo.fault_db();
-    db.execute("UPDATE known_states SET summary='changed'", [])
+    db.execute("UPDATE main.known_states SET summary='changed'", [])
         .unwrap();
     assert_eq!(tree.edit("x.test.mjs", &reads(1)).len(), FILES);
     drive(&mut tree.j, |j| {

@@ -26,11 +26,14 @@ fn openings(f: impl Fn(usize) + 'static) -> Rc<Cell<usize>> {
 fn short_run(c: &Rc<Case>) {
     c.sql(
         StoreKind::Main,
-        "UPDATE test_file_keys SET pending='running'",
+        "UPDATE main.test_file_keys SET pending='running'",
     );
     let c = c.clone();
     BEFORE_FRESH.set(Some(Box::new(move || {
-        c.sql(StoreKind::Main, "UPDATE test_file_keys SET pending=NULL");
+        c.sql(
+            StoreKind::Main,
+            "UPDATE main.test_file_keys SET pending=NULL",
+        );
     })));
 }
 

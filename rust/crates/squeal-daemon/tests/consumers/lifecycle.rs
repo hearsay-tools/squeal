@@ -24,7 +24,7 @@ fn parked_session_keeps_keys_head_edits_and_gap_not_away_scan() {
     write(&writers, |tx| {
         rev(tx, 1)?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES('root','app','x','K',1,NULL)",
             [],
         )?;
         let mut f = facts(10);
@@ -65,7 +65,7 @@ fn parked_session_keeps_keys_head_edits_and_gap_not_away_scan() {
             r#"{"session\nmain":{"since":1,"gaps":[],"scanned":7,"head":"abc","leftAt":2,"leftTime":20,"said":true,"uncovered":["a"],"editsSince":1}}"#
         );
         rev(tx, 3)?;
-        tx.execute("UPDATE test_file_keys SET key='K2'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K2'", [])?;
         let mut next = facts(30);
         next.head = Some("def".into());
         next.scanned = Some(8);
@@ -237,15 +237,15 @@ fn live_reregistration_keeps_first_keys_despite_unnumbered_key_change() {
     let writers = Writers::open(&scratch).unwrap();
     write(&writers, |tx| {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES('root','app','x','K',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES('root','app','x','K',1,NULL)",
             [],
         )?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES('root','app',?,?,1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES('root','app',?,?,1,NULL)",
             ["quote\"\n", "\\Z"],
         )?;
         let c = open(tx, &main_key(), &start("startup"), &facts(1))?.consumer;
-        tx.execute("UPDATE test_file_keys SET key='K2'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K2'", [])?;
         let p = open(tx, &peer(), &start("startup"), &facts(2))?.consumer;
         let d = open(tx, &main_key(), &start("resume"), &facts(2))?.consumer;
         assert!(!c.current(tx)?);

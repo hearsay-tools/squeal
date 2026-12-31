@@ -28,7 +28,7 @@ fn a_run_committed_between_snapshot_and_import_stays_protected() {
     db.execute_batch(
         "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
         VALUES(1,'file','unit','a.test.mjs','',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
         VALUES('w',1,'fail','current');",
     )
     .unwrap();

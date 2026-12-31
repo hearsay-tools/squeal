@@ -26,10 +26,10 @@ fn a_guard_ends_with_its_own_slot_and_not_with_that_of_another() {
     write(&writers, |tx| {
         tx.execute_batch(
             "INSERT INTO revisions VALUES ('root',1,10,NULL,1,'watch','[]');
-            INSERT INTO test_file_keys VALUES ('root','app','x','A',1,NULL);",
+            INSERT INTO main.test_file_keys VALUES ('root','app','x','A',1,NULL);",
         )?;
         let first = register(tx, "first")?;
-        tx.execute("UPDATE test_file_keys SET key='K'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K'", [])?;
         let own = register(tx, "own")?;
         let read = test_news::read(tx, &own, 40, None)?;
         let same = |tx: &Transaction<'_>| read.guard().revalidate(tx);

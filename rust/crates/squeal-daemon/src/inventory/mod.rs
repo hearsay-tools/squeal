@@ -27,7 +27,7 @@ use mirror::Mirror;
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::keying::Packed;
 use squeal_json::{Value, to_string};
-use squeal_store::repos::TestFileRef;
+use squeal_store::{repos::TestFileRef, withdrawn};
 use std::{collections::HashMap, sync::Arc};
 
 /// One retryable full publication. Membership is local, closures and walks are not.
@@ -78,11 +78,18 @@ impl Inventory {
         &self,
         tx: &Transaction<'_>,
     ) -> Result<(Vec<TestFileRef>, Vec<TestFileRef>)> {
+        // Compare with the rows as they are. A first part lifts only its own.
+        let kept = if self.partial {
+            crate::results::settle(tx, &self.worktree)?;
+            false
+        } else {
+            withdrawn::end(tx, &self.worktree)?
+        };
         let mut mirror = Mirror::take(tx)?;
         self.environments(tx)?;
         let files = self.sorted();
         let mut dirty = Vec::new();
-        let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
+        let removed = self.membership(tx, &files, &mut dirty, &mut mirror, kept)?;
         if !self.partial {
             let key = format!("runtimeFiles.{}", self.worktree);
             if let Some(record) = &self.runtime {
@@ -165,6 +172,7 @@ impl Inventory {
         files: &[(&TestFileRef, &File)],
         dirty: &mut Vec<TestFileRef>,
         mirror: &mut Mirror,
+        kept: bool,
     ) -> Result<Vec<TestFileRef>> {
         let mut current = tx.prepare(
             "SELECT project,path,key,revision,pending FROM test_file_keys
@@ -198,7 +206,7 @@ impl Inventory {
             let old = row.get_ref(2)?.as_str_or_null()?;
             if row.get_ref(4)?.as_str_or_null()? != entry.pending || old != entry.key.as_deref() {
                 if old != entry.key.as_deref() {
-                    if self.tentative && old.is_some() {
+                    if (self.tentative || kept) && old.is_some() {
                         handover.file(tx, &self.worktree, project, path)?;
                     }
                     mirror.moved(file, old, entry.key.as_deref());
@@ -218,14 +226,15 @@ impl Inventory {
                 }
             }
         }
-        let mut delete =
-            tx.prepare("DELETE FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
+        let mut delete = tx.prepare(
+            "DELETE FROM main.test_file_keys WHERE worktree_id=? AND project=? AND path=?",
+        )?;
         for file in &removed {
             handover.file(tx, &self.worktree, &file.project, &file.path)?;
             delete.execute([&self.worktree, &file.project, &file.path])?;
         }
         let mut upsert = tx.prepare(
-            "INSERT INTO test_file_keys(worktree_id,project,path,key,revision,pending)
+            "INSERT INTO main.test_file_keys(worktree_id,project,path,key,revision,pending)
             VALUES (?,?,?,?,?,?) ON CONFLICT(worktree_id,project,path) DO UPDATE SET
             key=excluded.key,revision=excluded.revision,pending=excluded.pending",
         )?;

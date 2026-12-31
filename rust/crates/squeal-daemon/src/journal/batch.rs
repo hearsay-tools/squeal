@@ -126,7 +126,7 @@ impl Journal {
                         Effect::Worktree
                     };
                     if missing.is_some() && revoke {
-                        tx.execute("UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND pending IS NOT NULL", [&id])?;
+                        tx.execute("UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=? AND pending IS NOT NULL", [&id])?;
                         let before = ledger::refined::applied(tx, &cursor)?;
                         ledger::unanswered::note(tx, &cursor, before, true)?;
                     }
@@ -342,7 +342,7 @@ impl Journal {
                     let mut dirty = results.touched();
                     if !claims.is_empty() {
                         let mut clear = tx.prepare(
-                            "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?
+                            "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=?
                         AND project=? AND path=? AND key=? AND pending='running'",
                         )?;
                         let mut cleared = vec![];
@@ -368,7 +368,7 @@ impl Journal {
                     // mark stays `queued` up to this run's own commit.
                     if !settled.is_empty() {
                         let mut owed = tx.prepare(
-                            "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?
+                            "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=?
                         AND project=? AND path=? AND key=? AND pending='queued'",
                         )?;
                         for (f, key) in &settled {

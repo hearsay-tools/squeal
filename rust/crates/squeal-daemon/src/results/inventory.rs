@@ -4,6 +4,7 @@ use crate::inventory::Handover;
 pub(crate) use partial::reclassify_partial;
 use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_json::{object, parse};
+use squeal_store::withdrawn;
 use std::fmt::Write;
 
 const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE project=?2 AND test_path=?3 AND kind IN ('test','file'))";
@@ -13,12 +14,12 @@ const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE
 /// Withdraw the key but keep real demand as `queued` at the same revision,
 /// as stable's predecessor rows (011-491, 032-404). NULL is never a claim.
 /// An idle or malformed row gets no demand; kept intent is no change.
-const KEYS: &str = "UPDATE test_file_keys SET key=NULL,
+const KEYS: &str = "UPDATE main.test_file_keys SET key=NULL,
                     pending=CASE WHEN pending IN ('queued','running') THEN 'queued' END
                     WHERE worktree_id=?1 AND (key IS NOT NULL OR pending<>'queued')";
 
 const WITHDRAW: &str =
-    "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
+    "UPDATE main.known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
     pending_phase=NULL WHERE worktree_id=?1
     AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
     AND EXISTS (SELECT 1 FROM checks WHERE id=known_states.check_id AND kind IN ('test','file')
@@ -78,7 +79,8 @@ impl<'a> Invalidation<'a> {
 }
 
 /// Withdraw claims, not membership or history. Even a late result must
-/// classify against NULL until inventory can prove the key again.
+/// classify against NULL until inventory can prove the key again. A whole
+/// worktree loses them by one row, and `settle` puts that into its rows.
 pub(crate) fn invalidate(
     tx: &Transaction<'_>,
     worktree: &str,
@@ -89,6 +91,15 @@ pub(crate) fn invalidate(
         let changed = batch.project(worktree, project)?;
         batch.finish()?;
         return Ok(changed);
+    }
+    withdrawn::withdraw(tx, worktree)
+}
+
+/// Before a write that lifts only some files, and before another version may
+/// read the store: it knows only the rows (032-1256).
+pub fn settle(tx: &Transaction<'_>, worktree: &str) -> Result<bool> {
+    if !withdrawn::end(tx, worktree)? {
+        return Ok(false);
     }
     let mut handover = Handover::default();
     handover.all(tx, worktree)?;
@@ -116,7 +127,7 @@ fn drop_files<'a>(
     handover: &mut Handover<'a>,
 ) -> Result<bool> {
     let mut keys = tx.prepare(&format!("{KEYS} AND project=?2 AND path=?3"))?;
-    let mut states = tx.prepare(&format!("UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END, pending_phase=NULL WHERE {SCOPE} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)"))?;
+    let mut states = tx.prepare(&format!("UPDATE main.known_states SET validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END, pending_phase=NULL WHERE {SCOPE} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)"))?;
     let (stale, _) = classify(Outcome::Pass, None, None, None);
     let (unknown, _) = classify(Outcome::Unknown, None, None, None);
     let mut changed = false;
@@ -156,7 +167,7 @@ fn reconcile(
     files: Files<'_>,
 ) -> Result<()> {
     let mut forget = tx.prepare("DELETE FROM meta WHERE key=?")?;
-    let mut remove = tx.prepare(&format!("DELETE FROM known_states WHERE {SCOPE}"))?;
+    let mut remove = tx.prepare(&format!("DELETE FROM main.known_states WHERE {SCOPE}"))?;
     for f in delisted {
         remove.execute(params![worktree, f.project, f.path])?;
         forget.execute([history::name(worktree, f)])?;
@@ -187,7 +198,7 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str, files: Files<'_>) -> Res
     let mut current = String::from("[");
     let matched = "CASE WHEN outcome='unknown' THEN 'unknown' ELSE 'current' END";
     let mut restore = tx.prepare(&format!(
-        "UPDATE known_states SET validity={matched},pending_phase=NULL
+        "UPDATE main.known_states SET validity={matched},pending_phase=NULL
          WHERE worktree_id=? AND check_id IN (SELECT value FROM json_each(?))
          AND (validity<>{matched} OR pending_phase IS NOT NULL)"
     ))?;
@@ -199,7 +210,7 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str, files: Files<'_>) -> Res
     };
     let validity = "CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END";
     let mut update = tx.prepare(&format!(
-        "UPDATE known_states SET validity={validity},pending_phase=?6
+        "UPDATE main.known_states SET validity={validity},pending_phase=?6
          WHERE {SCOPE} AND (validity IS NOT {validity} OR pending_phase IS NOT ?6)"
     ))?;
     let mut visit = |row: &rusqlite::Row<'_>| -> Result<()> {

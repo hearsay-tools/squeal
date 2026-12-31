@@ -109,10 +109,10 @@ macro_rules! saved {
 macro_rules! restored {
     ($name:literal) => {
         concat!(
-            "DELETE FROM known_states; INSERT INTO known_states SELECT * FROM ",
+            "DELETE FROM main.known_states; INSERT INTO main.known_states SELECT * FROM ",
             $name,
             "_states;",
-            "DELETE FROM test_file_keys; INSERT INTO test_file_keys SELECT * FROM ",
+            "DELETE FROM main.test_file_keys; INSERT INTO main.test_file_keys SELECT * FROM ",
             $name,
             "_keys;",
             "DELETE FROM transitions; INSERT INTO transitions SELECT * FROM ",

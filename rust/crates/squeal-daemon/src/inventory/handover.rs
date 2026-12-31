@@ -13,7 +13,7 @@ pub(crate) struct Handover<'a> {
 
 // Read through the withdrawing worktree's primary key, then the list's.
 // Don't make an older binding match by renaming either side of it.
-const OWNED: &str = "SELECT k.project,k.path,k.key FROM test_file_keys k
+const OWNED: &str = "SELECT k.project,k.path,k.key FROM main.test_file_keys k
     CROSS JOIN test_files t USING(project,path)
     LEFT JOIN test_file_list_walks w USING(project,path)
     WHERE k.worktree_id=?1 AND k.key IS NOT NULL AND t.updated_by=k.worktree_id
@@ -82,7 +82,7 @@ impl<'a> Handover<'a> {
             return Ok(());
         }
         let mut peer = tx.prepare(
-            "SELECT worktree_id FROM test_file_keys INDEXED BY test_file_keys_by_key
+            "SELECT worktree_id FROM main.test_file_keys INDEXED BY test_file_keys_by_key
             WHERE key=?1 AND project=?2 AND path=?3 LIMIT 1",
         )?;
         let mut list =

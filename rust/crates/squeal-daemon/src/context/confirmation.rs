@@ -66,7 +66,7 @@ pub(super) fn witness(
     let mut walk_bytes = WALK_HASH_BYTES;
     let mut q = tx.prepare("SELECT k.project,k.path,t.closure_paths,t.updated_by,p.key
         FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
-        LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+        LEFT JOIN main.test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
         WHERE k.worktree_id=? ORDER BY k.project,k.path")?;
     let mut rows = q.query([wt])?;
     while let Some(row) = rows.next()? {

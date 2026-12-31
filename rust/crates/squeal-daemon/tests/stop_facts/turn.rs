@@ -37,7 +37,7 @@ fn rekey_trims_only_the_changed_file_and_the_next_snapshot_observes_a_failure() 
         tx.execute("INSERT INTO meta VALUES(?,'0')", [format!("refined.{id}")])?;
         for path in ["b", "a"] {
             tx.execute(
-                "INSERT INTO test_file_keys VALUES(?,'app',?,'K',1,'queued')",
+                "INSERT INTO main.test_file_keys VALUES(?,'app',?,'K',1,'queued')",
                 (&id, path),
             )?;
         }
@@ -81,7 +81,7 @@ fn rekey_trims_only_the_changed_file_and_the_next_snapshot_observes_a_failure() 
         *before.idle.as_ref().unwrap()
     );
     write(&w, |tx| {
-        tx.execute("UPDATE test_file_keys SET key='L' WHERE path='b'", [])
+        tx.execute("UPDATE main.test_file_keys SET key='L' WHERE path='b'", [])
     });
     assert!(
         !writer::snapshot(&s, StoreKind::Main, |tx| before.guard.revalidate(tx, &ext)).unwrap()
@@ -116,9 +116,12 @@ fn rekey_trims_only_the_changed_file_and_the_next_snapshot_observes_a_failure() 
     });
     let id = ext.worktree().to_owned();
     write(&w, move |tx| {
-        tx.execute("UPDATE test_file_keys SET pending=NULL WHERE path='a'", [])?;
+        tx.execute(
+            "UPDATE main.test_file_keys SET pending=NULL WHERE path='a'",
+            [],
+        )?;
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','a','case',0,1)",[])?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary) VALUES(?,1,'fail','stale',1,'failed')",[&id])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,summary) VALUES(?,1,'fail','stale',1,'failed')",[&id])?;
         crate::prove::prove(tx, &id)
     });
     let after = read();
@@ -176,14 +179,14 @@ fn a_queued_file_without_a_key_is_not_a_pending_check() {
     write(&w, move |tx| {
         let id = ext.worktree();
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','a',NULL,0,'queued')",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','a',NULL,0,'queued')",
             [id],
         )?;
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','a','case',0,1)",[])?;
-        tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary) VALUES(?,1,'fail','stale',0,'failed')",[id])?;
+        tx.execute("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,summary) VALUES(?,1,'fail','stale',0,'failed')",[id])?;
         let f = history(tx, &pin, &ext, &policy)?;
         assert!(f.end_turn(true, None).owed.is_empty());
-        tx.execute("UPDATE known_states SET validity='pending'", [])?;
+        tx.execute("UPDATE main.known_states SET validity='pending'", [])?;
         let next = history(tx, &pin, &ext, &policy)?;
         assert_eq!(
             next.end_turn(true, None).owed[&"app\0a".into()],
@@ -214,7 +217,7 @@ fn first_fast_poll_yields_to_the_matching_waiter_before_news() {
             [&id],
         )?;
         tx.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','a','K',1,'queued')",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','a','K',1,'queued')",
             [&id],
         )
     });

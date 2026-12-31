@@ -172,7 +172,7 @@ fn a_queued_row_at_a_withdrawn_key_runs_once_after_start() {
     );
     db(&repo)
         .execute(
-            "UPDATE test_file_keys SET key=NULL WHERE worktree_id=?1 AND path='x.test.mjs'",
+            "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=?1 AND path='x.test.mjs'",
             [worktree(&repo)],
         )
         .unwrap();

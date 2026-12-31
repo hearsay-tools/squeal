@@ -78,7 +78,7 @@ fn sixth_lint_failure_remains_required_even_when_stopped_and_others_are_open() {
 #[test]
 fn refinement_only_lists_all_groups_in_policy_order_and_keeps_runner_names() {
     let rig = Rig::new();
-    rig.sql(StoreKind::Main, "DELETE FROM test_file_keys");
+    rig.sql(StoreKind::Main, "DELETE FROM main.test_file_keys");
     rig.inspect(false, |f, s, d| {
         let text = stop_text::fast(&report(f, false), f, s, d, None).unwrap();
         let text = text.as_str().unwrap();
