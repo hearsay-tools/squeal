@@ -85,6 +85,8 @@ initial='root nested info outside default worktree intent index indexed unhide c
 def setup(t,case):
  h=t.h;r=t.r
  t.put(N,body);t.put('main','old');t.put('file','old');t.put('flat/a','old');t.put('deep/sub/a','old');t.put('noise-a','');t.put('pick','old' if case.startswith('peer') else 'new');t.put('aux/anchor','old');t.put('src/v','old')
+ if case in initial or case=='repo':
+  cfg=json.loads(read(r/'squeal.config.json'));cfg['inputs']=['aux/**'];t.put('squeal.config.json',json.dumps(cfg))
  if case=='index':t.put('aux/visible','new');t.put('.gitignore','node_modules/\n*.tmp\nvisible\n')
  if case=='unhide':t.put('.gitignore','node_modules/\n*.tmp\nvisible\n')
  if case=='glob':t.put('glob/one.mjs','export default 1');t.put(N,"const g=import.meta.glob('./glob/**/*.mjs');\n"+body.replace('const ok=', 'const ok=Object.keys(g).length===1 && '))
@@ -141,11 +143,14 @@ def mutate(t,c):
 def project(side,phase,case):
  lab=side+':'+phase+':'+case
  with tempfile.TemporaryDirectory(dir=T,prefix='b') as tmp:
-  h=Path(tmp);t=Trial(h,side);setup(t,case);peer=case.startswith('peer');debug=phase in ('foresee','full_pass','overflow','first','grow_files','key') or peer
+  h=Path(tmp);t=Trial(h,side);setup(t,case);peer=case.startswith('peer');debug=phase in ('foresee','full_pass','overflow','first','grow_files','key','warm') or peer
   gate='p-' if peer else 'r-';before=h/(gate+'before.wait');after=h/(gate+'after.wait');before.touch();after.touch()
   if phase=='first':(h/'arm-foresee').touch()
   try:
    t.start(debug)
+   if phase=='warm':
+    before.unlink();after.unlink();until(lambda:t.current(),16);time.sleep(.4)
+    (h/'r-before').unlink();(h/'r-after').unlink();before.touch();after.touch();t.put('pick','new2')
    if peer:
     until(lambda:t.current(),16);p=t.cmd('start',root=t.peer);assert p.returncode==0,p.stderr
    if phase=='first':
@@ -153,7 +158,8 @@ def project(side,phase,case):
    until(lambda:(h/(gate+'before')).exists(),15)
    if phase=='before':mutate(t,case)
    before.unlink();until(lambda:(h/(gate+'after')).exists())
-   if phase in ('after','peerafter'):mutate(t,case)
+   if phase in ('after','peerafter','warm'):mutate(t,case)
+   if phase=='warm':t.put('pick','new3')
    if phase in ('foresee','full_pass','overflow','grow_files','key'):
     (h/('arm-'+('foresee' if phase=='overflow' else phase))).touch();after.unlink();until(lambda:(h/'here').exists(),7)
     if phase=='overflow':
@@ -174,7 +180,8 @@ def project(side,phase,case):
     time.sleep(.015)
    asks=len(read(h/'asks').splitlines())-calls
    warm=t.check();peerwarm=t.status(True,root=t.peer) if peer else None
-   trace=[k for s,k in (l.split() for l in read(h/'trace').splitlines()) if float(s)>changed-.6];t.stop()
+   timed=[(round((float(s)-changed)*1000),k) for s,k in (l.split() for l in read(h/'trace').splitlines()) if float(s)>changed-.012];trace=[k for _,k in timed];t.stop()
+   if phase in ('overflow','first','warm') or case in ('outside','worktree','default','mount','still'):print('TIMES',lab,' '.join(str(d)+':'+k for d,k in timed[:65]))
    hot=read(h/'r-samples');ph=read(h/'p-samples');(t.r/'.git/squeal').rename(h/'old-store')
    # Independent direct run and fresh daemon on these very paths.
    plain=sp.run(['node',src/'node_modules/vitest/vitest.mjs','run',N],cwd=t.r,env=t.env,capture_output=True,text=True,timeout=20)
@@ -202,7 +209,7 @@ def project(side,phase,case):
    if hasattr(t,'proc') and t.proc.poll() is None:t.stop()
    if (t.r/'src').is_mount() or os.path.ismount(t.r/'src') or case=='mount' and (h/'over').stat().st_ino==(t.r/'src').stat().st_ino:sp.run(['sudo','-n','umount',t.r/'src'],check=True)
 
-cases={'before':'file flat sub delete gone swap','after':'file flat sub delete gone rename swap tmp glob mount still','foresee':'file flat sub tmp glob root nested unhide outside default info worktree changed index indexed intent commit branch repo still','full_pass':'file flat sub outside worktree default nested commit','first':'flat sub outside','key':'file flat sub outside worktree','overflow':'nested commit sub','grow_files':'peerfile peerflat peersub','peerafter':'peerfile peerflat peersub'}
+cases={'before':'file flat sub delete gone swap','after':'file flat sub delete gone rename swap tmp glob mount still outside worktree','foresee':'file flat sub tmp glob root nested unhide outside default info worktree changed index indexed intent commit branch repo still','full_pass':'file flat sub outside worktree default nested commit','first':'flat sub outside','key':'file flat sub outside worktree','overflow':'nested commit sub root', 'warm':'mount mount mount','grow_files':'peerfile peerflat peersub','peerafter':'peerfile peerflat peersub'}
 def runB():
  global symbols
  symbols={side:marks(T/side/'squeal') for side in ['base','head']}
@@ -259,13 +266,13 @@ def idle(side,case):
  with tempfile.TemporaryDirectory(dir=T,prefix='i') as tmp:
   h=Path(tmp);t=Trial(h,side);setup(t,case);t.start()
   try:
-   until(lambda:t.current(),16);time.sleep(.4);old=read(h/'asks').splitlines();begin=time.time();mutate(t,case)
+   init=until(lambda:t.current(),16);time.sleep(.4);old=read(h/'asks').splitlines();begin=time.time();mutate(t,case)
    while time.time()-begin<330:
     s=t.rows()
     if s and ('aux/visible',) in s[-1]:break
     time.sleep(.09)
    dur=round(time.time()-begin,3);asks=[round(float(l.split()[0])-begin,3) for l in read(h/'asks').splitlines()[len(old):]]
-   print('IDLE',side,case,dur,asks,read(h/'r-samples'),s,t.check(),flush=True)
+   print('IDLE',side,case,dur,asks,read(h/'r-samples'),init,s,t.check(),flush=True)
   finally:t.stop()
 if sys.argv[1]=='smoke':
  symbols={'head':marks(T/'head'/'squeal')}
