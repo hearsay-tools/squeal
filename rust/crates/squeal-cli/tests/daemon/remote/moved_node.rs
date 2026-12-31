@@ -184,6 +184,25 @@ fn the_same_program_with_another_node_is_taken_over_when_a_host_starts() {
     }
 }
 
+/// Which Node a version manager's entry starts depends on the folder. The first
+/// question is asked where the hosts start, or it gets the global version and
+/// the first host has to correct it.
+#[test]
+fn the_first_question_gets_the_node_of_the_project() {
+    let starts = |project: Option<&str>| {
+        let bed = Bed::new(false, "local", "remote-key");
+        bed.says(project);
+        let pick = fs::read_to_string(bed.repo.runtime.join("pick")).unwrap();
+        let root = bed.repo.root.display();
+        bed.pick(&format!("case \"$PWD\" in '{root}'*) :\n{pick};; esac\n"));
+        bed.hook("one", "session-start", "SessionStart");
+        let (code, text) = bed.named();
+        assert_eq!(code, Some(i32::from(project.is_some())), "{text}");
+        bed.starts()
+    };
+    assert_eq!(starts(Some(NEXT)), starts(None));
+}
+
 /// Another one at each start never lists. It waits as any failure does.
 #[test]
 fn another_node_at_each_start_is_no_loop() {

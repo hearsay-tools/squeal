@@ -87,7 +87,7 @@ esac"#,
     script(
         &probe,
         &format!(
-            r#"if [ "$PWD" = "$HOME/repo" ] && [ "$3" = runner-host ]; then
+            r#"if [ "$4" = "$HOME/repo" ] && [ "$3" = runner-host ]; then
  echo "$5" >> "$HOME/local"
  if [ -f "$HOME/block" ]; then echo $$ > "$HOME/pid"; exec /bin/sleep 8; fi
  if [ -f "$HOME/local-peer" ]; then cd "$HOME" && exec node peer.cjs; fi

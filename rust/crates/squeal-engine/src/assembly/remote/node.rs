@@ -21,7 +21,9 @@ pub(super) struct Look {
 
 impl WorktreeEngine {
     /// Protocol 1 always builds an adapter during start. Use an inert node:test
-    /// handshake in our private temp directory, never a project.
+    /// handshake that serves our private temp directory, never a project. Only
+    /// its program starts in the project, as that of a host does: the entry of
+    /// a version manager picks the Node by that folder.
     fn ask_node(&self) -> io::Result<impl FnOnce() -> io::Result<Node> + Send + 'static> {
         let env = &self.config.effective;
         let project = object! {
@@ -41,14 +43,18 @@ impl WorktreeEngine {
             nice: squeal_hosts::process::runner_nice(&self.config.loaded),
             sweeps: false,
         };
+        let runner = squeal_wire::HostRunner::NodeTest;
+        let mut launch = launch.command(runner).map_err(io::Error::other)?;
+        launch.current_dir(self.reg.env.root());
         let (call, close) = (self.reg.call_timeout, self.reg.close_timeout);
         Ok(move || {
-            let probe = squeal_wire::Client::start(
+            let probe = squeal_wire::Client::start_as(
                 launch,
-                squeal_wire::HostRunner::NodeTest,
+                runner,
                 object! {"childEnv"=>object!{},"process"=>object!{"project"=>project}},
                 object! {},
                 call,
+                &AtomicBool::new(false),
             )
             .map_err(io::Error::other)?;
             let machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;

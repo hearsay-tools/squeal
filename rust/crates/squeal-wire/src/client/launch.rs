@@ -20,7 +20,8 @@ pub struct Launch {
 }
 
 impl Launch {
-    pub(super) fn command(mut self, runner: HostRunner) -> Result<Command, ClientError> {
+    /// For `Client::start_as`, when more than the launch has to be said.
+    pub fn command(mut self, runner: HostRunner) -> Result<Command, ClientError> {
         for path in [&self.program, &self.cli, &self.cwd, &self.temp] {
             if !path.is_absolute() {
                 return Err(ClientError::Invalid(format!(

@@ -14,7 +14,7 @@ fn listing(repo: &Repo, enabled: bool, block: bool) -> Settings {
         &probe,
         format!(
             r#"#!/bin/sh
-if {{ [ "$PWD" = "$HOME/repo" ] || [ "$PWD" = "$HOME/peer" ]; }} && [ "$3" = runner-host ]; then
+if {{ [ "$4" = "$HOME/repo" ] || [ "$4" = "$HOME/peer" ]; }} && [ "$3" = runner-host ]; then
  echo start >> "$HOME/listed"
  if [ '{block}' = true ]; then while [ ! -f "$HOME/go" ]; do /bin/sleep .05; done; fi
 fi
