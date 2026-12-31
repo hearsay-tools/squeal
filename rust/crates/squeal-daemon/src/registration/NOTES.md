@@ -346,17 +346,31 @@ A coverage step reads the times of all records and judges all files, so its
 work grows with the project. One for each run would take more of a processor
 than the runs' own coverage. While files still run or are due,
 `analysis/pace.rs` lets new results and records wait for the pass that runs,
-and then for three times as long as it took, at most 5 s. The status says
+and then for three times as long as it took, at least 1 s and at most 5 s. The status says
 `pending` meanwhile. This is stable's `Pace`, with the engine's own numbers for
 runs that gather (`assembly/gather.rs`).
 
 Nothing that somebody waits for is part of it: a new revision, HEAD or policy,
-a question to this worktree (`asked`), the result of an edit, of a failed run or
-of the last run of a wait (`pending_hurries`) and the record that the helper
-makes of such a run (`Stats::hurried`). They take the place of the pass that
-runs, as before. The earlier results of a wait for many files are not among them.
-A record of another worktree waits like one of this one. `Analysis::still` is
-false while something waits, so the owner does not rest before it is judged.
+a question to this worktree (`asked`), the result of an edit's own run or of the
+last run of a wait (`Haste::Now`) and the record that the helper makes of such a
+run (`Stats::hurried`). They take the place of the pass that runs, as before.
+The earlier results of a wait for many files are not among them. `Analysis::still`
+is false while something waits, so the owner does not rest before it is judged.
+
+An edit of a module that hundreds of tests import has hundreds of results, and a
+broken one hundreds of failures (032-1305). Only its first runs have a place of
+their own. The others (`Work::many`) and failed runs are `Haste::Soon`: they let
+a pass that runs end, and end the time after it 400 ms after the first of them.
+The end of the runs is judged at once, so the last of them is never left out.
+
+### Whose scores a record can change (032-1305)
+
+All worktrees of a clone save records in one code store, and each hears of every
+save. `coverage/saved.rs` keeps the hashed keys of the last 4,096 records. A
+worktree starts a pass only for a key that one of the ready tests in its last
+input has. A record of any other key changes none of its scores: once a test here
+gets that key and a result, its input is another one, and that pass reads the
+store. Who has not looked for longer than the kept keys starts a pass.
 
 A runner without records (`records_coverage`: pytest) changes no score with a
 result. `publish` leaves its results, times and keys out of the lane's input,

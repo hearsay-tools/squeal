@@ -50,6 +50,8 @@ impl Journal {
         eprintln!("coverage for {}: {e}", self.engine.worktree());
     }
     fn record_job(&self, runs: Timed) -> Job<()> {
+        let all = runs.iter().flat_map(|(_, r)| r);
+        let saved = self.saved_records.save(all.map(|(key, _)| key.as_str()));
         Job::new(
             self.engine.worktree().to_owned(),
             Priority::Ledger,
@@ -72,7 +74,7 @@ impl Journal {
                 }
                 Ok(())
             },
-        ).signal_commit(&self.coverage_generation)
+        ).signal_commit(saved)
     }
     pub(super) fn save_coverage(&mut self, saving: Saving) -> io::Result<Progress> {
         match saving.request.poll(&saving.writer) {

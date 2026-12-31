@@ -6,6 +6,7 @@ use super::lanes::{FAIL, PASS, Watched};
 use super::native::registration;
 use super::python::python;
 use super::*;
+use squeal_engine::assembly::Haste;
 use squeal_store::repos::TestFileRef;
 
 const LONG: Duration = Duration::from_secs(60);
@@ -340,7 +341,7 @@ fn keep_running(e: &mut WorktreeEngine, ms: u64) {
 /// The daemon is told of each result whether what follows from it can wait.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
+fn a_result_of_an_edit_waits_for_none_and_a_failure_a_little() {
     let (t, mut e) = project("gather-hurries", Node, 2, 7);
     (0..7).for_each(|n| hold(&t, n));
     let end = Instant::now() + Duration::from_secs(20);
@@ -350,7 +351,7 @@ fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
         e.step(now(), 1000).unwrap();
         if let Some((token, write)) = e.pending() {
             if let Write::Results(batch) = write {
-                told.push((batch.files[0].file.path.clone(), e.pending_hurries()));
+                told.push((batch.files[0].file.path.clone(), e.pending_haste()));
             }
             e.ack(token).unwrap();
         }
@@ -365,9 +366,52 @@ fn a_result_of_an_edit_and_a_failure_hurry_and_the_others_do_not() {
         std::thread::sleep(Duration::from_millis(3));
     }
     let own = own.unwrap();
-    for (file, hurries) in &told {
-        assert_eq!(*hurries, own.contains(file), "{file} of {own:?}: {told:?}");
+    for (file, haste) in &told {
+        let expected = match own.iter().position(|o| o == file) {
+            Some(0) => Haste::Soon,
+            Some(_) => Haste::Now,
+            None => Haste::None,
+        };
+        assert_eq!(*haste, expected, "{file} of {own:?}: {told:?}");
     }
+    e.shutdown().unwrap();
+}
+
+/// 032-1305. An edit of a module that very many tests import: the first ones run
+/// for the edit, and the results of the others wait a little for each other.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn of_an_edit_that_reaches_very_many_only_the_first_results_wait_for_none() {
+    const FILES: usize = 60;
+    let (t, e) = project("gather-many", Node, 2, FILES);
+    drop(e);
+    t.write("shared.mjs", "export const n = 1;");
+    for n in 0..FILES {
+        let text = "import './shared.mjs';export const N=1;";
+        t.write(&module(Node, n), text);
+    }
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    w.settled();
+    let mut e = w.e;
+    t.write("shared.mjs", "export const n = 2;");
+    let end = Instant::now() + Duration::from_secs(120);
+    let mut told = vec![];
+    while told.len() < FILES || e.control().running {
+        assert!(Instant::now() < end, "{told:?}");
+        e.step(now(), 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            if let Write::Results(batch) = write {
+                let files = batch.files.len();
+                told.extend(std::iter::repeat_n(e.pending_haste(), files));
+            }
+            e.ack(token).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let count = |haste| told.iter().filter(|h| **h == haste).count();
+    assert!(count(Haste::Now) > 0, "{told:?}");
+    assert!(count(Haste::Soon) > FILES / 2, "{told:?}");
+    assert_eq!(count(Haste::None), 0, "{told:?}");
     e.shutdown().unwrap();
 }
 
@@ -382,12 +426,12 @@ fn of_many_named_files_the_last_result_hurries() {
     e.gather_for(NONE, ROOM);
     (0..9).for_each(|n| hold(&t, n));
     let end = Instant::now() + Duration::from_secs(60);
-    let step = |e: &mut WorktreeEngine, told: &mut Vec<(String, bool)>| {
+    let step = |e: &mut WorktreeEngine, told: &mut Vec<(String, Haste)>| {
         assert!(Instant::now() < end, "{told:?}");
         e.step(now(), 1000).unwrap();
         if let Some((token, write)) = e.pending() {
             if let Write::Results(batch) = write {
-                told.push((batch.files[0].file.path.clone(), e.pending_hurries()));
+                told.push((batch.files[0].file.path.clone(), e.pending_haste()));
             }
             e.ack(token).unwrap();
         }
@@ -419,8 +463,9 @@ fn of_many_named_files_the_last_result_hurries() {
     let of_wait = |path: &String| named.iter().any(|f| f.path == *path);
     let last = told.iter().rposition(|(path, _)| of_wait(path)).unwrap();
     assert_eq!(last, 6, "the named files go first: {told:?}");
-    for (i, (path, hurries)) in told.iter().enumerate() {
-        assert_eq!(*hurries, i == last || *path == one.path, "{path}: {told:?}");
+    for (i, (path, haste)) in told.iter().enumerate() {
+        let ends = i == last || *path == one.path;
+        assert_eq!(*haste == Haste::Now, ends, "{path}: {told:?}");
     }
     e.shutdown().unwrap();
 }
