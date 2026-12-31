@@ -137,6 +137,8 @@ struct Shared {
     /// A command asked for a status before there was one.
     asked: AtomicBool,
     last: Mutex<Option<Observation>>,
+    /// Since when the engine is in its step.
+    step: Mutex<Option<Instant>>,
     /// `WorktreeEngine::keyed_git`.
     keyed_git: Mutex<Option<KeyedGit>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
@@ -208,6 +210,7 @@ impl Handle {
             stopped: Default::default(),
             asked: Default::default(),
             last: Default::default(),
+            step: Default::default(),
             keyed_git: Default::default(),
             compared: Default::default(),
             after_rest: Default::default(),
@@ -316,7 +319,11 @@ impl Handle {
         self.0.shared.pauses.lock().unwrap().remove(consumer);
     }
     pub fn last(&self) -> io::Result<Observation> {
-        let last = *self.0.shared.last.lock().unwrap();
+        let mut last = *self.0.shared.last.lock().unwrap();
+        let step = *self.0.shared.step.lock().unwrap();
+        if let Some(last) = &mut last {
+            last.stuck = step.is_some_and(|s| s.elapsed() >= Duration::from_secs(1));
+        }
         self.live()?;
         last.ok_or_else(|| io::ErrorKind::WouldBlock.into())
     }

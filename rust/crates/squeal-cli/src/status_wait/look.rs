@@ -100,7 +100,10 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
             && let Ok(mut seen) = live.status(false, end)
         {
             if failed(&seen) || seen["missed"].as_bool() == Some(true) {
-                seen = live.status(true, end).unwrap_or(seen);
+                let next = live.status(true, end);
+                // The look can be over before the listing that follows it.
+                let next = next.or_else(|_| live.status(false, Instant::now() + ANSWER));
+                seen = next.unwrap_or(seen);
             }
             return Some(failed(&seen));
         }
@@ -109,6 +112,18 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
     Some(answer.map_or(true, |seen| failed(&seen)))
+}
+
+/// At the end of a status that proved nothing. `refreshed`: it had an answer
+/// after a look. Without one, a daemon that is stuck has not looked (032-1267).
+pub(super) fn blind(live: &Live, refreshed: bool) -> bool {
+    let seen = live.status(false, Instant::now() + ANSWER);
+    let blind =
+        seen.is_ok_and(|seen| failed(&seen) || !refreshed && seen["stuck"].as_bool() == Some(true));
+    if blind {
+        squeal_store::unsynced();
+    }
+    blind
 }
 
 /// The daemon answers that git, say, gave it none, so it has not looked

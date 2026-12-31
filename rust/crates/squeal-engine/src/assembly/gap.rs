@@ -11,8 +11,6 @@ const REASON_CHARS: usize = 400;
 
 pub(super) struct Gap {
     reason: String,
-    /// The pass over the files failed, not this runner: nobody has looked.
-    unseen: bool,
     /// A remote lane answered without a listing. Its adapter is still live.
     pub(super) unplanned: bool,
     delay: u64,
@@ -199,12 +197,8 @@ impl WorktreeEngine {
         if !named && self.failures > 0 && self.problem.as_deref() == Some(message) {
             for part in 0..self.config.hosts.len() {
                 self.record_gap(part, message);
-                self.gaps.get_mut(&part).unwrap().unseen = true;
             }
         }
-    }
-    pub(super) fn look_failed(&self) -> bool {
-        self.gaps.values().any(|gap| gap.unseen)
     }
 
     /// Try the failed runners again now, not at their next backoff.
@@ -336,7 +330,6 @@ impl WorktreeEngine {
             .and_modify(|g| g.delay = g.delay.saturating_mul(2).min(RETRY_CAP_MS))
             .or_insert(Gap {
                 reason: String::new(),
-                unseen: false,
                 unplanned: false,
                 delay: RETRY_MS,
                 due: 0,
@@ -348,7 +341,6 @@ impl WorktreeEngine {
             });
         // The request had its try. The machine knows if a wake is still owed.
         gap.asked = false;
-        gap.unseen = false;
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         let early = self.remote.handle.as_ref().and_then(|r| r.wake_retry_in());

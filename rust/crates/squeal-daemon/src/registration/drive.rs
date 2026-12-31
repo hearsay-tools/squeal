@@ -180,7 +180,10 @@ impl Owner {
                 driver.active(j.engine_mut());
             }
             driver.turns.expire(j.engine_mut(), self.pool.now());
-            let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            self.mail.steps(Some(Instant::now()));
+            let stepped = driver.step(j.engine_mut(), &self.pool, admission);
+            self.mail.steps(None);
+            let mut wake = stepped?;
             if driver.turns.answer(self, j.engine_mut()) {
                 wake = self.pool.now();
             }

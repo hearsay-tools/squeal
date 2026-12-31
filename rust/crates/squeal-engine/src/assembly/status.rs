@@ -38,7 +38,8 @@ pub struct Control<'a> {
     pub missed: bool,
     /// Runners with no listing because they failed. `ready` covers the others.
     pub failed_runners: usize,
-    /// They failed because the pass over the files did (032-1267).
+    /// The last comparison with the files failed (032-1267). Not one that is
+    /// only due, and no matter how the runners stand.
     pub look_failed: bool,
     /// One of them is being tried again now.
     pub retrying: bool,
@@ -237,7 +238,7 @@ impl WorktreeEngine {
             missed: self.state == State::Quiet && self.later.missed,
             pending,
             failed_runners,
-            look_failed: self.look_failed(),
+            look_failed: self.look_failed,
             retrying,
             files: self.inventory.len(),
             hosts: self.hosts.len(),

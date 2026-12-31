@@ -513,9 +513,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 squeal_store::until(Instant::now() + REREAD);
             }
             let mut as_of = None;
+            let blind = !synced
+                && kept.is_none()
+                && live.as_ref().is_some_and(|l| look::blind(l, refreshed));
+            if blind && opts.paths.is_empty() {
+                outcome = Some(look::REASON);
+            }
             // The read above was for the wait: it says current of what no look confirmed.
-            if gone || (!refreshed && !look::confirmed(&root, no_daemon)) {
-                if opts.paths.is_empty() {
+            if gone || blind || (!refreshed && !look::confirmed(&root, no_daemon)) {
+                if opts.paths.is_empty() && !blind {
                     let _ = writeln!(io.stderr, "No verdict: {}.", look::UNSYNCED);
                 }
                 match reread(&store, &readers, &mut asks, (opts, told), io) {

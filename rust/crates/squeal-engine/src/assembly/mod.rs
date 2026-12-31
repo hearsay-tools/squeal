@@ -329,6 +329,8 @@ pub struct WorktreeEngine {
     last_loss: Option<String>,
     remarks: Vec<String>,
     problem: Option<String>,
+    /// `Control::look_failed`: from the first that fails until one is taken in.
+    look_failed: bool,
     /// Runners with no listing because they failed, by host part.
     gaps: BTreeMap<usize, gap::Gap>,
     /// Parts that must not start: their project's own Node is not verified.
@@ -504,6 +506,7 @@ impl WorktreeEngine {
             last_loss: None,
             remarks: vec![],
             problem: None,
+            look_failed: false,
             gaps: BTreeMap::new(),
             barred: HashSet::new(),
             unlisted: None,
