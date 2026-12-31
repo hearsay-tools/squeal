@@ -89,8 +89,9 @@ pub(super) fn turns(
 #[derive(Default)]
 pub(super) struct Recorded {
     pub asks: Vec<Ask>,
-    /// Another wait was faster at these keys. That says nothing about a
-    /// verdict here, so they need another look.
+    /// Another wait was faster at these keys, or the row has moved since the
+    /// look: a listing takes its key away for a moment (032-1255). Neither
+    /// says anything about a verdict here, so they need another look.
     pub raced: Vec<(TestFileRef, String)>,
 }
 
@@ -133,8 +134,7 @@ pub(super) fn record(
         // One that was asked since the look can have ended by now, too.
         let since = kept.asked(file, key).is_some_and(|asked| asked >= seen);
         let state = match turn {
-            Turn::Moved => continue,
-            turn if since || matches!(turn, Turn::Elsewhere) => {
+            turn if since || matches!(turn, Turn::Moved | Turn::Elsewhere) => {
                 done.raced.push((file.clone(), key.clone()));
                 continue;
             }

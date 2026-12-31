@@ -216,6 +216,32 @@ fn waits_that_start_together_all_get_a_verdict() {
     }
 }
 
+/// 032-1255: between the look of a wait and its turn at the lock the row can
+/// change for a moment, as while the daemon lists the worktree again. The wait
+/// then looks again, and asks once the row is back.
+#[test]
+fn a_row_that_moves_before_the_lock_gets_another_look() {
+    let two = Trees::two("import test from 'node:test'; test('x',()=>{});");
+    let db = rusqlite::Connection::open(two.r.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let id = squeal_store::layout::worktree_id_for(&two.roots[1]).unwrap();
+    let set = |pending: Option<&str>| {
+        let sql = "UPDATE test_file_keys SET pending=?1 WHERE worktree_id=?2";
+        assert_eq!(db.execute(sql, (pending, &id)).unwrap(), 1);
+    };
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let b = two.ask_b("--wait=30000");
+    // It has looked by now, and waits for the lock.
+    std::thread::sleep(Duration::from_millis(1500));
+    set(Some("running"));
+    db.execute_batch("COMMIT").unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(two.runs(), 0);
+    set(None);
+    ended(b, 0);
+    assert_eq!(two.runs(), 1);
+}
+
 /// The stable release writes the states anew and leaves their proof as it was.
 /// After the way back the stored result counts again, without a run.
 #[test]
