@@ -92,7 +92,7 @@ fn who_has_not_looked_for_long_looks_at_the_store() {
             .committed();
     }
     let last = MOST as u64 + 1;
-    let mut none = || saved.since(0, ["x"].into_iter());
+    let none = || saved.since(0, ["x"].into_iter());
     assert_eq!(none(), (true, last), "the key of the first is not kept");
     assert_eq!(saved.since(1, ["x"].into_iter()), (false, last));
     assert_eq!(saved.since(1, ["k1"].into_iter()), (true, last));

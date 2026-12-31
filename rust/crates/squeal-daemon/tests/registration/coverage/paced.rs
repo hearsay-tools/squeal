@@ -130,9 +130,10 @@ fn a_record_of_another_worktree_is_no_pass_where_no_test_has_its_key() {
     let a = pool.start(s.clone()).unwrap();
     let judged = |h: &Handle, revision| {
         wait(|| {
-            let o = h.last().unwrap();
-            let p = o.analysis[0];
-            !o.running && !o.coverage.pending && p.revision == Some(revision) && !p.pending
+            h.last().is_ok_and(|o| {
+                let p = o.analysis[0];
+                !o.running && !o.coverage.pending && p.revision == Some(revision) && !p.pending
+            })
         });
     };
     judged(&a, 0);
