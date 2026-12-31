@@ -197,6 +197,7 @@ impl WorktreeEngine {
                 && !f.routed
                 && !f.bar_all
                 && f.barred.is_empty()
+                && f.by_run.is_empty()
                 && self.scheduler.in_slot(id)
                 && !self.scheduler.is_edit(id)
                 && self.scheduler.batches_of(id).all(|b| batches.contains(&b))

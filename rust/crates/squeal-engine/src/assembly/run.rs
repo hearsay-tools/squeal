@@ -132,6 +132,9 @@ impl WorktreeEngine {
             splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };
         self.outcomes.words(f.sequence, words);
+        let ignores = |name: &str| self.listing.git_ignores(name);
+        self.outcomes
+            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores);
         let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
@@ -151,12 +154,14 @@ impl WorktreeEngine {
                 {
                     return None;
                 }
+                let by_run = f.by_run.contains(&id);
                 // Another choice of tests is due at any key.
                 let settled = f.settled(f.machines.contains_key(file));
                 let chosen = settled.is(inv.selection(&file.project));
                 let top = self.listing.top();
                 let of_key = |current: Current| {
-                    let current = current.with_top(top);
+                    let mut current = current.with_top(top);
+                    current.by_run = by_run;
                     let current = if chosen { current } else { current.exact() };
                     if unmoved { current.unmoved() } else { current }
                 };

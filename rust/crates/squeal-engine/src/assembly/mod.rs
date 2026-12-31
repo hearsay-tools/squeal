@@ -1,5 +1,6 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
 mod asked;
+mod by_run;
 mod complete;
 mod config;
 mod confirm;
@@ -70,6 +71,7 @@ use crate::{
     paths::PathId,
     revision::{Ledger, Record, Staged},
 };
+use by_run::Moves;
 use config::Config;
 use plan::Inventory;
 use run::Flight;

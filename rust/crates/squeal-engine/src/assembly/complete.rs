@@ -304,6 +304,7 @@ impl WorktreeEngine {
         f.withdrawals == self.withdrawals
             && !f.bar_all
             && f.barred.is_empty()
+            && f.by_run.is_empty()
             && !f.cutting()
             && self.current_host(f)
             && (f.active() || f.clean())
@@ -390,7 +391,12 @@ impl WorktreeEngine {
         let whole = self.can_confirm_refresh();
         let asked = |f: &Flight| whole || self.proving.as_ref().is_some_and(|p| p.is_for(f));
         let others = self.flights.iter().skip(1).map(|f| {
-            !f.active() && f.barred.is_empty() && asked(f) && self.stood(f) && self.selected(f)
+            !f.active()
+                && f.barred.is_empty()
+                && f.by_run.is_empty()
+                && asked(f)
+                && self.stood(f)
+                && self.selected(f)
         });
         let others: Vec<_> = others.collect();
         let now = Some((self.ledger.epoch(), self.withdrawals));
