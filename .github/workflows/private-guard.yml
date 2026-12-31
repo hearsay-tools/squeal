@@ -43,3 +43,86 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+
+  review1280:
+    needs: private
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1280: a4d0e013280b81b4776c3c99f3e910ca15c195ed
+      BASE1280: cf4bbc468c44040d15d5c57428bec08e2ea71a5b
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1280, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: 'a4d0e013280b81b4776c3c99f3e910ca15c195ed', fetch-depth: 2, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$HEAD1280"
+          git diff --exit-code "$BASE1280" "$HEAD1280" -- plugins/claude-code/dist
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('tree/rust/rust-toolchain.toml', 'tree/rust/Cargo.lock') }}
+      - working-directory: tree/rust
+        run: |
+          set -euxo pipefail
+          rustup toolchain install
+          mkdir "$TMPDIR/bins"
+          for SIDE in base head; do
+          target=$HEAD1280
+          if [ "$SIDE" = base ]; then target=$BASE1280; fi
+          git checkout --detach "$target"; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$target"; test -z "$(git status --porcelain)"
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/bins/$SIDE"
+          sha256sum "$TMPDIR/bins/$SIDE"
+          done
+          tar -cf "$TMPDIR/binaries.tar" -C "$TMPDIR" bins
+      - uses: actions/upload-artifact@v4
+        with: {name: 'binaries', path: '${{ runner.temp }}/binaries.tar', retention-days: 1}
+      - working-directory: tree
+        continue-on-error: true
+        run: |
+          pnpm run lint && echo lint-ok
+          pnpm run typecheck && echo typecheck-ok
+          pnpm run build && echo build-ok
+          git status --porcelain; git diff --exit-code --stat
+      - working-directory: tree
+        run: |
+          set -o pipefail
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          python3 -uB ../probe/review1280/probe.py | tee "$TMPDIR/overview.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'results'
+          path: |
+            ${{ runner.temp }}/observations.jsonl
+            ${{ runner.temp }}/overview.log
+          retention-days: 1
+      - working-directory: tree/rust
+        run: |
+          export SQUEAL_NODE="$N26" SQUEAL_PEER_NODE="$N22"
+          cargo fmt --check -p squeal-engine -p squeal-cli -p squeal-remote -p squeal-wire -p squeal-worktree && echo fmt-ok
+          cargo test --locked -p squeal-worktree --test pins -- --include-ignored --nocapture || echo pins-failed
+          cargo test --locked -p squeal-cli --test cli daemon::remote::moved_node -- --nocapture || echo moved-node-failed
+          git status --porcelain
