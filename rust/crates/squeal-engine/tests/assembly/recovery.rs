@@ -104,6 +104,43 @@ fn host_death_is_visible_and_cannot_settle_selected_work() {
     e.shutdown().unwrap();
 }
 
+/// The pause takes the request in. No later listing has to ask for it again.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_look_asked_for_in_the_pause_after_a_loss_is_not_owed_for_ever() {
+    let t = Scratch::new("pause");
+    let test = |n: u8| format!("import test from 'node:test'; test('a{n}',()=>{{}});");
+    t.write("a.test.mjs", &test(1));
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let at = Instant::now();
+    let drive = |e: &mut WorktreeEngine, done: fn(&WorktreeEngine) -> bool| {
+        until(|| {
+            pump(e, at.elapsed().as_millis() as u64);
+            done(e)
+        });
+    };
+    let settled = |e: &WorktreeEngine| {
+        let s = e.status();
+        s.ready && s.files.iter().all(|f| f.current)
+    };
+    drive(&mut e, settled);
+    // First nothing is left to run after the pause, then the edited file.
+    for edit in [false, true] {
+        let pid = e.status().hosts[0].to_string();
+        let kill = Command::new("/bin/kill").args(["-KILL", &pid]).status();
+        assert!(kill.unwrap().success());
+        if edit {
+            t.write("a.test.mjs", &test(2));
+        } else {
+            e.reconcile();
+        }
+        drive(&mut e, |e| e.control().problem.is_some());
+        e.reconcile();
+        drive(&mut e, settled);
+    }
+    e.shutdown().unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
