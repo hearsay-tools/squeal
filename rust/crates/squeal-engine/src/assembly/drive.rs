@@ -110,6 +110,7 @@ impl WorktreeEngine {
         let longer = self.failures.saturating_sub(2).min(5);
         let delay = (1_000 << longer).min(30_000);
         let early = self.remote().and_then(|r| r.wake_retry_in());
+        self.ask_at = u64::MAX;
         self.retry_at = self
             .now
             .saturating_add(early.map_or(delay, |ms| ms.min(delay)));
@@ -117,6 +118,15 @@ impl WorktreeEngine {
     }
     /// An edit can repair what failed, so it ends a long pause.
     fn wait_for_edit(&mut self) -> u64 {
+        if self.now >= self.ask_at {
+            // Without a look at the tree. The lane has its own pauses, and a
+            // new install closes it (`check_install`).
+            if self.has_prospect() || self.gate.moved() {
+                self.retry_at = self.now;
+                return self.now;
+            }
+            self.ask_at = self.now.saturating_add(1_000);
+        }
         if let Some(mut next) = self.watch.drain(self.now) {
             if let Some(old) = self.deferred.take() {
                 next.reconcile |= old.reconcile;
@@ -133,7 +143,10 @@ impl WorktreeEngine {
         if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
             self.retry_at = self.retry_at.min(self.retry_from);
         }
-        self.retry_at.min(self.watch.next_wake()).max(self.now)
+        self.retry_at
+            .min(self.ask_at)
+            .min(self.watch.next_wake())
+            .max(self.now)
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
@@ -499,7 +512,16 @@ impl WorktreeEngine {
                             }
                             self.last_loss = Some(error.to_string());
                             self.problem = Some(error.to_string());
-                            return Ok(self.retry_discovery());
+                            // The machine answers no sooner for a look here
+                            // each second (032-1282).
+                            self.failures = self.failures.saturating_add(1);
+                            self.retry_discovery();
+                            self.ask_at = now.saturating_add(1_000);
+                            if !self.flights.is_empty() {
+                                // Nobody polls a run during the pause.
+                                self.retry_at = self.retry_at.min(self.ask_at);
+                            }
+                            return Ok(self.retry_at.min(self.ask_at));
                         }
                         scan::Poll::Progressed => {
                             self.note_new_tests();

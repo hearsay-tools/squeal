@@ -164,12 +164,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     let mut pauses = still::Rest::default();
     if named_wait && let Some(l) = &live {
-        match wake::dormant(&store, end) {
-            Some(true) if wake::relevant(&root, &store, end) => {
+        match wake::remote(&store, end) {
+            Some(wake::Remote::Other) => (),
+            Some(remote) if wake::relevant(&root, &store, end) => {
                 l.wake(end, io);
-                wake_pending = false;
+                wake_pending = remote != wake::Remote::Dormant;
             }
-            Some(false) => (),
+            Some(wake::Remote::Lost) => (),
             _ => short_probe = true,
         }
     }

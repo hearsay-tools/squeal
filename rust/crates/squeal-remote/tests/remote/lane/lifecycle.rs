@@ -5,6 +5,7 @@ use squeal_remote::{
 };
 use squeal_wire::Method;
 use squeal_worktree::WorktreeEnv;
+use std::sync::atomic::AtomicI64;
 
 pub struct Here;
 impl Adapter for Here {
@@ -39,6 +40,51 @@ pub fn env(d: &std::path::Path) -> Arc<WorktreeEnv> {
         .unwrap(),
     )
 }
+/// 032-1282: they are extra, however many come. A run asks as before.
+#[test]
+fn tries_for_waits_do_not_move_the_next_one() {
+    let d = tempfile::tempdir().unwrap();
+    let n = Arc::new(AtomicUsize::new(0));
+    let clock = Arc::new(AtomicI64::new(1_000));
+    let (count, now) = (n.clone(), clock.clone());
+    let mut config = lane_of(&object! {"target"=>"box"}).unwrap().0;
+    config.planning = Planning::Remote;
+    config.when_lost = WhenLost::NotRun;
+    let mut opts = LaneOptions::new(
+        env(d.path()),
+        config,
+        MachineCore::default(),
+        Arc::new(Here),
+        Arc::new(move |_| {
+            count.fetch_add(1, SeqCst);
+            Err(Error::Other("offline".into()).into())
+        }),
+    );
+    opts.eager = false;
+    opts.now = Arc::new(move || now.load(SeqCst));
+    let lane = Lane::new(opts);
+    assert_eq!(lane.first_connect().retry_at, Some(31_000));
+    for tries in 2..=5 {
+        clock.fetch_add(1_000, SeqCst);
+        lane.reach_for_wait();
+        assert_eq!(lane.first_connect().retry_at, Some(31_000));
+        assert_eq!(n.load(SeqCst), tries);
+        assert!(!lane.has_prospect());
+    }
+    clock.store(31_000, SeqCst);
+    assert!(lane.has_prospect());
+    let _ = lane.plan(Method::TestFiles, vec![]);
+    assert_eq!(lane.report().retry_at, Some(91_000));
+    lane.reach_now();
+    assert_eq!(lane.first_connect().retry_at, Some(151_000));
+    assert_eq!(n.load(SeqCst), 7);
+    // One that comes when the lane is due stands for its own try.
+    clock.store(151_000, SeqCst);
+    lane.reach_for_wait();
+    assert_eq!(lane.first_connect().retry_at, Some(451_000));
+    lane.close().unwrap();
+}
+
 #[test]
 fn a_lost_connect_backs_off_until_an_explicit_reach_and_closes_planning() {
     let d = tempfile::tempdir().unwrap();
