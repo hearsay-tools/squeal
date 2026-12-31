@@ -150,9 +150,26 @@ fn beta_install_and_restore() {
 }
 
 // Rust-only CI doesn't install the TypeScript build toolchain. The real
-// cross-runtime proofs require the repo's pnpm install and both runtimes.
+// cross-runtime proofs require the repo's pnpm install and both runtimes:
+// rust.yml's installer job. Elsewhere each names itself in the file of
+// SQUEAL_TESTS_NOT_RUN, since a test that returns early counts as passed.
 fn has_packer() -> bool {
-    root().join("node_modules/.bin/tsx").is_file()
+    present("packer", root().join("node_modules/.bin/tsx").is_file())
+}
+
+fn present(what: &str, found: bool) -> bool {
+    use std::io::Write;
+    if !found && let Some(list) = std::env::var_os("SQUEAL_TESTS_NOT_RUN") {
+        let test = std::thread::current();
+        let line = format!("no {what}: {}\n", test.name().unwrap_or("?"));
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(list)
+            .unwrap();
+        file.write_all(line.as_bytes()).unwrap();
+    }
+    found
 }
 
 mod harness;
