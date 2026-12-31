@@ -179,7 +179,12 @@ alone cannot protect against replacement within one daemon.
   installs, the Node here and what the keys have of the repository. Not whether
   each machine is what the listing was made on: `rest_compared` asks that after
   it. The listing's own record is compared with what a worktree of this clone
-  found on the machine last; unknown is refused. Only JS runners qualify. What
+  found on the machine last; unknown is refused. Only JS runners qualify, and
+  only while each `node` that they start is itself the program that the hosts
+  were (`running`: the process says its id, and Linux says which file it
+  runs). A starter (asdf, mise, volta, a script) stays the same file when
+  another Node is selected. So with a starter, with a project whose Node is
+  not the session's and on macOS, a status at rest lists as before. What
   is refused is listed in the same call, as without `rest`, and so is a rest
   that missed a stored result. The observation's `rest` is a new number for each
   comparison. A checkpoint or a page that gives it back sees the resting

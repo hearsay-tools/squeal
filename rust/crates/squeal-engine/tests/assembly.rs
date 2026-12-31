@@ -420,6 +420,8 @@ mod random_there;
 mod recovery;
 #[path = "assembly/reloaded.rs"]
 mod reloaded;
+#[path = "assembly/rest_program.rs"]
+mod rest_program;
 #[path = "assembly/rests.rs"]
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]

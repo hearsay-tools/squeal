@@ -140,6 +140,8 @@ impl WorktreeEngine {
             .map_err(io::Error::other)?;
             machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;
             self.remote.identity = Some(crate::keying::Identity::host(probe.started())?);
+            // With a machine, perhaps no other Node ever starts here.
+            self.program = executable::running(probe.started().host.pid);
             probe
                 .close(self.reg.close_timeout)
                 .map_err(io::Error::other)?;

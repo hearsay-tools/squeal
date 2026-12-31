@@ -315,6 +315,8 @@ pub struct WorktreeEngine {
     withdrawals: u64,
     /// The numbers of the comparisons in this rest, each with `withdrawals` then.
     rest_numbers: Vec<(i64, u64)>,
+    /// The Node that the JS hosts were, when one last rested.
+    program: Option<executable::Stamp>,
     /// `withdrawals` at the last publication, until its keys are in doubt.
     stands: Option<u64>,
     /// Files whose inputs another worktree extended since that publication.
@@ -498,6 +500,7 @@ impl WorktreeEngine {
             token: 0,
             withdrawals: 0,
             rest_numbers: vec![],
+            program: None,
             stands: None,
             grown: HashSet::new(),
             peer_growth: HashSet::new(),

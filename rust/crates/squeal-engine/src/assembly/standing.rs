@@ -152,7 +152,7 @@ impl WorktreeEngine {
     /// hook does: a number that lets its caller alone read these results
     /// (032-1264). None: a wake could make other keys. No comparison of files
     /// tells whether a machine is as it was. That is what a worktree of this
-    /// clone found there last.
+    /// clone found there last. Nor does one tell which Node a starter chooses.
     pub fn rest_compared(&mut self) -> Option<i64> {
         static LAST: AtomicI64 = AtomicI64::new(0);
         let index = self.inventory.index.as_ref()?;
@@ -160,6 +160,7 @@ impl WorktreeEngine {
         if !self.can_compare_asleep()
             || !hosts.iter().all(|spec| matches!(spec, Spec::Js(..)))
             || !self.remote.machines_stand(index)
+            || !(self.program.as_ref()).is_some_and(|node| self.config.nodes_are(node))
         {
             return None;
         }
