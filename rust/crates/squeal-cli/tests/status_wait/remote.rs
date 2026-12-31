@@ -113,6 +113,56 @@ esac
 exec sh -c "$cmd"
 "#;
 
+/// A Vitest project whose tests all run on the stand-in machine.
+fn stand_in(r: &Repo, when_lost: &str, planning: &str) {
+    let at = |name: &str| r.home.join(name);
+    for (name, text) in [
+        (".gitignore", "node_modules/\n.tmp/\n"),
+        ("package.json", r#"{"type":"module"}"#),
+        (
+            "vitest.config.mjs",
+            "export default {test:{cache:false,include:['*.test.mjs']}};",
+        ),
+        (
+            "squeal.config.json",
+            r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
+        ),
+    ] {
+        fs::write(r.root.join(name), text).unwrap();
+    }
+    for of in [&r.root, &r.home] {
+        fs::create_dir_all(of.join("node_modules")).unwrap();
+        let vitest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
+        let _ = std::os::unix::fs::symlink(vitest, of.join("node_modules/vitest"));
+    }
+    let git = |args: &[&str]| {
+        let id = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+        let out = r.cmd("git").args(id).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "files"]);
+    fs::write(at("branch"), git(&["branch", "--show-current"])).unwrap();
+    fs::create_dir_all(at("bin")).unwrap();
+    fs::write(at("bin/ssh"), SSH).unwrap();
+    let all = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    fs::set_permissions(at("bin/ssh"), all).unwrap();
+    let pool = squeal_json::object! {
+        "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
+        "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
+        "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
+    };
+    let root = r.root.to_str().unwrap();
+    let pools = squeal_json::object! {"repositories"=>squeal_json::object!{root=>pool}};
+    fs::create_dir_all(at(".config/squeal")).unwrap();
+    fs::write(
+        at(".config/squeal/pools.json"),
+        squeal_json::to_string(&pools),
+    )
+    .unwrap();
+}
+
 /// 032-1278: a test that reads the Git settings has its result only from the
 /// machine. A wait while that was lost left every later one without a try.
 #[test]
@@ -135,51 +185,7 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         };
         fs::remove_file(r.root.join("x.test.mjs")).unwrap();
         body("");
-        for (name, text) in [
-            (".gitignore", "node_modules/\n"),
-            ("package.json", r#"{"type":"module"}"#),
-            (
-                "vitest.config.mjs",
-                "export default {test:{cache:false,include:['*.test.mjs']}};",
-            ),
-            (
-                "squeal.config.json",
-                r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
-            ),
-        ] {
-            fs::write(r.root.join(name), text).unwrap();
-        }
-        for of in [&r.root, &r.home] {
-            fs::create_dir_all(of.join("node_modules")).unwrap();
-            let vitest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
-            let _ = std::os::unix::fs::symlink(vitest, of.join("node_modules/vitest"));
-        }
-        let git = |args: &[&str]| {
-            let id = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
-            let out = r.cmd("git").args(id).args(args).output().unwrap();
-            assert!(out.status.success(), "{out:?}");
-            out.stdout
-        };
-        git(&["add", "-A"]);
-        git(&["commit", "-qm", "files"]);
-        fs::write(at("branch"), git(&["branch", "--show-current"])).unwrap();
-        fs::create_dir_all(at("bin")).unwrap();
-        fs::write(at("bin/ssh"), SSH).unwrap();
-        let all = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-        fs::set_permissions(at("bin/ssh"), all).unwrap();
-        let pool = squeal_json::object! {
-            "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
-            "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
-            "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
-        };
-        let root = r.root.to_str().unwrap();
-        let pools = squeal_json::object! {"repositories"=>squeal_json::object!{root=>pool}};
-        fs::create_dir_all(at(".config/squeal")).unwrap();
-        fs::write(
-            at(".config/squeal/pools.json"),
-            squeal_json::to_string(&pools),
-        )
-        .unwrap();
+        stand_in(&r, when_lost, planning);
         r.run(&["start"], 0);
 
         let wait = |code| {
@@ -243,4 +249,53 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             }
         }
     }
+}
+
+/// 032-1262: each run makes a folder with a new name on the machine, so none is
+/// saved. The machine was reached, and no wait asks for the same run again.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_says_what_a_run_saw_that_no_key_can_hold() {
+    let r = Repo::new();
+    fs::remove_file(r.root.join("x.test.mjs")).unwrap();
+    let runs = r.home.join("runs");
+    let text = format!(
+        "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.appendFileSync('{}','x');\
+         const d='.tmp/s-'+Math.random();if(fs.existsSync(d))throw Error('found');\
+         fs.mkdirSync(d,{{recursive:true}});fs.rmdirSync(d)}});\n",
+        runs.display()
+    );
+    fs::write(r.root.join("a.test.mjs"), text).unwrap();
+    stand_in(&r, "not-run", "remote");
+    r.run(&["start"], 0);
+    let count = || fs::read(&runs).map_or(0, |b| b.len());
+    let wait = || {
+        let v = r.status(&["--wait=30000", "a.test.mjs"], 3);
+        println!("{}", v["selection"]);
+        let file = &v["selection"]["testFiles"][0];
+        assert_eq!(file["lastRun"]["result"], "passed", "{file}");
+        assert_eq!(file["lastRun"]["saved"].as_bool(), Some(false), "{file}");
+        file["reason"].as_str().unwrap().to_owned()
+    };
+    let first = wait();
+    assert_eq!(count(), 2);
+    let why = "ran, nothing recorded: its result is not saved, as each run makes files or folders";
+    assert!(first.starts_with(why), "{first}");
+    assert!(
+        first.ends_with(", passed, which is not a saved result"),
+        "{first}"
+    );
+    for _ in 0..2 {
+        assert_eq!(wait(), first);
+    }
+    assert_eq!(count(), 2);
+    // Somebody who asks for a run gets one.
+    r.run(&["retry", "a.test.mjs"], 0);
+    let end = Instant::now() + Duration::from_secs(20);
+    while count() < 3 {
+        assert!(Instant::now() < end, "no run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(wait(), first);
+    assert_eq!(count(), 3);
 }
