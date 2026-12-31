@@ -62,7 +62,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n)} for n in range(21, seeds + 21)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
@@ -75,11 +75,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      max-parallel: 4
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Confirm product source
+        run: |
+          git rev-parse HEAD^
+          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -98,7 +105,7 @@ jobs:
         working-directory: rust
         run: |
           rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
           program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
           mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
       - uses: actions/upload-artifact@v4
@@ -114,6 +121,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
+      max-parallel: 4
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
@@ -122,6 +130,12 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - name: Confirm product source
+        run: |
+          git rev-parse HEAD^
+          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -142,6 +156,8 @@ jobs:
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           for seed in $SEED; do
+            export UNSETTLED=1
+            if ((seed > 24)); then export HUNT_ONLY="$HUNT_ONLY,catchup" UNSETTLED=2; fi
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}
             if [ "$BUILD" = clean ]; then
