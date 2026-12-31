@@ -1,0 +1,53 @@
+name: Probe copied folder
+on: { push: { branches: ["probe/copied-folder-1220"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", T: x86_64-unknown-linux-musl }
+jobs:
+  copy:
+    strategy: { fail-fast: false, matrix: { code: [stable, beta264, head] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: echo "NOW=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"; mkdir /home/runner/pkg
+      - if: matrix.code == 'stable'
+        run: git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
+      - if: matrix.code == 'beta264'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download squeal--v0.2.0-beta.264 -p squeal-linux-x64.tar.gz && tar xzf squeal-linux-x64.tar.gz -C /home/runner/pkg
+      - if: matrix.code == 'head'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1220-${{ github.sha }}
+          restore-keys: probe1220-
+      - if: matrix.code == 'head'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          tar xzf bundles/squeal-linux-x64.tar.gz -C /home/runner/pkg
+      - run: |
+          /home/runner/pkg/bin/squeal --version; ls /home/runner/pkg
+          for n in "$FLOOR" "$NOW"; do
+            python3 -u copy.py ${{ matrix.code }} /home/runner/pkg "$n" || echo "FAILED $n"
+            pkill -f /home/runner/pkg/ || true; sleep 3; chmod -R u+w /home/runner/w; rm -rf /home/runner/w
+          done
