@@ -72,10 +72,22 @@ fn a_run_that_read_something_new_asks_git_once() {
     for (name, change) in cases {
         println!("{name}");
         let (t, mut e) = waits(&format!("known-{name}"));
+        // Only a regular look that found nothing lets the listing after the run
+        // begin without one. The clock stands from then on, so no other comes.
+        let (mut at, looks) = (0, e.git_looks());
+        until(|| {
+            at = now();
+            assert!(pump(&mut e, at).is_none());
+            e.git_looks() > looks
+        });
+        until(|| {
+            assert!(pump(&mut e, at).is_none());
+            e.pending().is_none()
+        });
         let before = e.git_looks();
         change(&t);
         goes_on(&t);
-        let first = result(&mut e, now()).files[0].decision;
+        let first = result(&mut e, at).files[0].decision;
         let looks = e.git_looks() - before;
         let said = format!("{name}: {looks} looks, {first:?}");
         match name {

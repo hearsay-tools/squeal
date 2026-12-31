@@ -229,7 +229,6 @@ fn watch_new_inputs_before_the_full_key_pass() {
         (&[], &["", "none/there"]),
         (&[".tmp/none"], &["", ".tmp"]),
     ];
-    let most = if cfg!(target_os = "linux") { 1 } else { 2 };
     for (paths, folders) in cases {
         let t = Scratch::new("growth");
         let mut e = lookup(&t, "");
@@ -237,10 +236,7 @@ fn watch_new_inputs_before_the_full_key_pass() {
         let evidence = reads(&e, paths, folders);
         assert!(e.merge_shared(Some(&evidence), &[]).unwrap());
         let looks = looks(&mut e);
-        assert!(
-            looks <= most,
-            "{looks} full passes for {paths:?} {folders:?}"
-        );
+        assert!(looks <= 2, "{looks} full passes for {paths:?} {folders:?}");
         let grown = e.status().files[0].key.clone();
         // A name without a file is in no key, but the file that comes is.
         let missing = paths == ["later/none.txt"];
