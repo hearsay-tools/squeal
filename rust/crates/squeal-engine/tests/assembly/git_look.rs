@@ -688,3 +688,209 @@ if(fs.readFileSync('.git/config','utf8').includes('secret'))throw Error('ours');
         e.shutdown().unwrap();
     }
 }
+
+/// What the text of the shared settings is, wherever they are.
+fn settings(t: &Scratch) -> String {
+    let own = t.0.join("repo/.git/config");
+    fs::read_to_string(own)
+        .unwrap_or_else(|_| fs::read_to_string(t.0.join("metadata/config")).unwrap())
+}
+/// Another worktree of the repository, with a branch that has no upstream yet.
+fn beside(t: &Scratch) {
+    commit(t, "one");
+    git(t, &["init", "-q", "--bare", "../origin.git"]);
+    git(t, &["remote", "add", "origin", "../origin.git"]);
+    git(t, &["worktree", "add", "-q", "../other", "-b", "other"]);
+}
+/// Each writes a section of another branch into the settings, or takes it out.
+const ELSEWHERE: [&[&str]; 3] = [
+    &["-C", "../other", "push", "-q", "-u", "origin", "other"],
+    &["branch", "-q", "--track", "third", "origin/other"],
+    &["branch", "-q", "-D", "third"],
+];
+const STAT: &str = "fs.statSync('.git');fs.statSync('.git/config',{throwIfNoEntry:false});";
+
+/// 032-1263. The machine has the settings that Squeal makes there, whatever is in
+/// ours. In a clone with many worktrees these change all the time.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_push_in_another_worktree_leaves_a_pass_from_a_machine_alone() {
+    for (look, linked) in [(TOOL, true), (TOOL, false), (STAT, true), (STAT, false)] {
+        println!("linked {linked} {look}");
+        let t = Scratch::new("git-push");
+        let body = held(&t, look, "");
+        project(&t, "", &[], &[], &body);
+        switch(&t, "one");
+        plain_settings(&t);
+        // The folder moves away with it, and the other worktrees need its place.
+        if linked {
+            link(&t);
+        }
+        beside(&t);
+        fs::write(t.0.join("guest-head"), ONE).unwrap();
+        let dir = if linked { "metadata" } else { "repo/.git" };
+        fs::copy(t.0.join(dir).join("refs/heads/one"), t.0.join("guest-ref")).unwrap();
+        // The machine starts for an edit only.
+        spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
+        let mut e = there(&t);
+        saves(&mut e);
+        let saved = key(&e);
+        for args in ELSEWHERE {
+            let was = settings(&t);
+            git(&t, args);
+            assert_ne!(settings(&t), was, "{args:?}");
+            stays(&mut e);
+        }
+        assert_eq!(key(&e), saved);
+        // And while the run lasts.
+        fs::remove_file(t.0.join("entered")).unwrap();
+        fs::write(t.0.join("gate"), "").unwrap();
+        spec(&t, "a.test.mjs", &format!("{body}//next\n"));
+        e.reconcile();
+        paused(&t, &mut e);
+        git(&t, &["branch", "-q", "--track", "late", "origin/other"]);
+        fs::remove_file(t.0.join("gate")).unwrap();
+        let file = result(&mut e, 0).files.remove(0);
+        assert_eq!(file.decision, Decision::Accepted);
+        assert_eq!(file.remote.as_deref(), Some("fake"));
+        stays(&mut e);
+        e.shutdown().unwrap();
+    }
+}
+
+/// Here a linked worktree has no settings below its `.git`, which is a file. A run in
+/// the main checkout can still tell it that this test looks at them (no case here):
+/// then its key has ours, and a push ends its pass.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_push_in_another_worktree_leaves_a_pass_in_a_linked_one_alone() {
+    const COMMON: &str = "const dir=/gitdir: (.*)/.exec(fs.readFileSync('.git','utf8'))[1];\
+fs.statSync(dir+'/config');if(!fs.readFileSync(dir+'/config','utf8').includes('[core]'))throw Error('none');";
+    for body in [TOOL, STAT, COMMON] {
+        println!("{body}");
+        let (t, mut e) = with_git("git-push-here", true, body);
+        switch(&t, "one");
+        beside(&t);
+        e.reconcile();
+        saves(&mut e);
+        for args in ELSEWHERE {
+            let was = settings(&t);
+            git(&t, args);
+            assert_ne!(settings(&t), was, "{args:?}");
+            stays(&mut e);
+        }
+        e.shutdown().unwrap();
+    }
+}
+
+/// 032-1263. The machine is lost, and its run takes place here (`whenLost`). The key
+/// says the settings of the machine, so what passes with others is no result of it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_run_that_a_lost_machine_leaves_to_us_counts_only_with_its_settings() {
+    for (ours, linked) in [(true, false), (false, false), (true, true)] {
+        println!("ours {ours} linked {linked}");
+        let t = Scratch::new("git-lost");
+        let host = t.0.join("host");
+        // The host that started the worker of this test.
+        let body = format!(
+            "fs.writeFileSync('{}',String(process.ppid));fs.statSync('.git');\
+try{{fs.readFileSync('.git/config')}}catch{{}}",
+            host.display()
+        );
+        project(&t, "", &[], &[], &body);
+        switch(&t, "one");
+        fs::write(t.0.join("guest-head"), ONE).unwrap();
+        plain_settings(&t);
+        if ours {
+            git(&t, &["config", "test.secret", "ours"]);
+        }
+        if linked {
+            link(&t);
+        }
+        let repo = t.0.join("repo");
+        let settings = squeal_json::object! {"repositories"=>squeal_json::object!{repo.to_str().unwrap()=>squeal_json::object!{
+            "target"=>"fake", "runners"=>squeal_json::array!["vitest"], "lanes"=>"all", "planning"=>"remote", "environmentMode"=>"remote-key",
+            "whenLost"=>"local", "diskCheck"=>squeal_json::object!{"enabled"=>false}
+        }}};
+        let mut e = remote::loopback_pool(&t, Seed::default(), settings);
+        saves(&mut e);
+        fs::write(t.0.join("lost"), "").unwrap();
+        let pid = fs::read_to_string(&host).unwrap();
+        assert!(
+            Command::new("/bin/kill")
+                .args(["-9", &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        spec(&t, "a.test.mjs", &format!("{body}//edit\n"));
+        e.reconcile();
+        if ours || linked {
+            for _ in 0..3 {
+                let file = result(&mut e, 0).files.remove(0);
+                assert_ne!(file.decision, Decision::Accepted);
+                assert_eq!(file.remote, None);
+            }
+            let file = &e.status().files[0];
+            assert!(!file.current);
+            let state = file.known.as_ref().unwrap().states[0].clone();
+            assert_eq!(state.outcome, Outcome::Unknown);
+            let why =
+                "3 runs in a row ran here, and their key has the Git settings of the test machine";
+            let summary = state.summary.as_ref().unwrap().to_string_lossy();
+            assert!(summary.starts_with(why), "{summary}");
+        } else {
+            let file = result(&mut e, 0).files.remove(0);
+            assert_eq!(file.decision, Decision::Accepted);
+            assert_eq!(file.remote, None);
+        }
+        e.shutdown().unwrap();
+    }
+}
+
+/// The store and an export find a result by its key alone. So that of a pass on a
+/// machine is the same for all worktrees that use one, and no other has it: not one
+/// that runs its tests here, whatever its settings are, and not `squeal ci`, whose
+/// keys have nothing of `.git`.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_pass_from_a_machine_has_a_key_that_no_run_here_has() {
+    let of = |look: &str, machine: bool, ours: bool| {
+        let t = Scratch::new("git-keys");
+        project(&t, "", &[], &[], look);
+        switch(&t, "one");
+        fs::write(t.0.join("guest-head"), ONE).unwrap();
+        plain_settings(&t);
+        if ours {
+            git(&t, &["config", "test.secret", "ours"]);
+        }
+        spec(&t, "a.test.mjs", &format!("{look}//edit\n"));
+        let mut e = if machine {
+            // Its own environment would be in the key, and tell them apart anyway.
+            let repo = t.0.join("repo");
+            let settings = squeal_json::object! {"repositories"=>squeal_json::object!{repo.to_str().unwrap()=>squeal_json::object!{
+                "target"=>"fake", "runners"=>squeal_json::array!["vitest"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"remote",
+                "environmentMode"=>"match-local", "whenLost"=>"not-run", "diskCheck"=>squeal_json::object!{"enabled"=>false}
+            }}};
+            remote::loopback_pool(&t, Seed::default(), settings)
+        } else {
+            WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+        };
+        let first = result(&mut e, 0).files.remove(0);
+        assert_ne!(first.decision, Decision::Accepted, "it has not learned yet");
+        let file = result(&mut e, 0).files.remove(0);
+        assert_eq!(file.decision, Decision::Accepted);
+        assert_eq!(file.remote.is_some(), machine);
+        e.shutdown().unwrap();
+        [first.key, file.key]
+    };
+    // Without a look at the settings, one key is for both.
+    assert_eq!(of(READ_HEAD, true, true)[1], of(READ_HEAD, false, false)[1]);
+    let [exported, there] = of(STAT, true, false);
+    assert_eq!(of(STAT, true, true)[1], there);
+    assert_ne!(exported, there);
+    for ours in [false, true] {
+        assert!(!of(STAT, false, ours).contains(&there));
+    }
+}
