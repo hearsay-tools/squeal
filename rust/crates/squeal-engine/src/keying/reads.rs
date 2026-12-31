@@ -116,8 +116,9 @@ impl Inputs<'_> {
             false => hash,
         })
     }
-    /// A machine has a folder `.git` and the branch in a file of its own. Where that is not so here, what passed there is no result for a
-    /// worktree that runs its tests here, nor the other way round (032-1252).
+    /// A machine has a folder `.git` and the branch in a file of its own. Where that
+    /// is not so here, what passed there is no result for a worktree that runs its
+    /// tests here, nor the other way round (032-1252).
     fn other_there(&self, p: &str) -> bool {
         self.sides.is_some()
             && match p {
