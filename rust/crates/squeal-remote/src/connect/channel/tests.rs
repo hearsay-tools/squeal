@@ -8,14 +8,7 @@ fn ended() -> Channel {
         next: AtomicI64::new(1),
         send: None,
         done: Mutex::new(done),
-        state: Arc::new(State {
-            runner: HostRunner::Vitest,
-            on_loss: Mutex::default(),
-            lost: OnceLock::new(),
-            values: Mutex::default(),
-            exit: Arc::default(),
-            abandoned: AtomicBool::default(),
-        }),
+        state: Arc::new(State::new(HostRunner::Vitest, Arc::default()).unwrap().0),
         deadlines: Deadlines::default(),
     }
 }

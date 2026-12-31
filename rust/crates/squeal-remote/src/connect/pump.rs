@@ -4,21 +4,33 @@ use super::{
     exit::Exit,
 };
 use crate::ssh::SshChild;
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{OFlags, fcntl_getfl, fcntl_setfl},
+    io::Errno,
+};
 use squeal_wire::{Event, LineReader, MARKER, Message, Method, Notice, WireError, encode_line};
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::net::UnixStream},
     sync::{Arc, mpsc},
-    thread,
     time::{Duration, Instant},
 };
+
+/// What tells nothing is looked at this often: that the daemon stops
+/// (`State::abandon`), and a guest whose exit leaves its pipes open.
+const LONGEST: Duration = Duration::from_millis(250);
+/// Its last words and its exit come within moments.
+const ENDING: Duration = Duration::from_millis(3);
 
 pub(super) struct Force {
     pub hook: BeforeForceHook,
     pub send: mpsc::Sender<Outgoing>,
 }
+
+#[cfg(test)]
+thread_local!(static TURNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 struct Pump {
     force: Force,
@@ -36,6 +48,7 @@ struct Pump {
 pub(super) fn pump(
     mut child: SshChild,
     recv: mpsc::Receiver<Outgoing>,
+    wake: UnixStream,
     state: Arc<State>,
     deadlines: Deadlines,
     hook: EventHook,
@@ -53,7 +66,7 @@ pub(super) fn pump(
         exit: Exit::default(),
         closing: false,
     };
-    let result = pump.drive(&mut child, &recv);
+    let result = pump.drive(&mut child, &recv, wake);
     if let Err(e) = result {
         let error = match e {
             Error::Lost { .. } => e,
@@ -93,7 +106,19 @@ impl Pump {
         }
     }
 
-    fn drive(&mut self, child: &mut SshChild, recv: &mpsc::Receiver<Outgoing>) -> Result<()> {
+    /// How long nothing is due, if no pipe and no caller has news.
+    fn rest(&self) -> Duration {
+        let ending = self.closing || self.exit.draining();
+        let calls = self.pending.values().map(|p| p.left(self.deadlines));
+        calls.fold(if ending { ENDING } else { LONGEST }, Duration::min)
+    }
+
+    fn drive(
+        &mut self,
+        child: &mut SshChild,
+        recv: &mpsc::Receiver<Outgoing>,
+        mut wake: UnixStream,
+    ) -> Result<()> {
         nonblocking(child.stdin.as_ref().unwrap())?;
         let mut stdout = child.stdout.take().unwrap();
         nonblocking(&stdout)?;
@@ -102,14 +127,22 @@ impl Pump {
         let mut buf = [0; 65536];
         let mut exiting = None;
         loop {
+            #[cfg(test)]
+            TURNS.set(TURNS.get() + 1);
+            // Before the look at what it tells of: a later one ends the sleep.
+            let _ = wake.read(&mut buf);
             if self.state.lost().is_some() || self.state.abandon(&mut exiting) {
                 return Ok(());
             }
+            let mut progress = false;
             if self.closing || self.exit.draining() {
                 child.stdin.take();
             } else {
                 match recv.try_recv() {
-                    Ok(item) => self.enqueue(item),
+                    Ok(item) => {
+                        self.enqueue(item);
+                        progress = true;
+                    }
                     Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                     Err(mpsc::TryRecvError::Empty) => (),
                 }
@@ -125,7 +158,7 @@ impl Pump {
             }
             let err = attempt(stderr.read(&mut buf))?;
             self.exit.append(&buf[..err.unwrap_or_default()]);
-            let mut progress = err.is_some_and(|n| n > 0);
+            progress |= err.is_some_and(|n| n > 0);
             if let Some(stdin) = &mut child.stdin
                 && !self.input.is_empty()
             {
@@ -171,21 +204,21 @@ impl Pump {
             if progress {
                 continue;
             }
-            if self.pending.is_empty()
-                && self.input.is_empty()
-                && !self.closing
-                && !self.exit.draining()
-            {
-                // A serial planner submits the next closure just after we send
-                // its predecessor's reply. Wake on submission, but still poll
-                // unsolicited events and child exit on an idle connection.
-                match recv.recv_timeout(Duration::from_millis(15)) {
-                    Ok(item) => self.enqueue(item),
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                    Err(mpsc::RecvTimeoutError::Timeout) => (),
-                }
-            } else {
-                thread::sleep(Duration::from_millis(3));
+            // An end is readable for ever.
+            let mut fds = vec![PollFd::new(&wake, PollFlags::IN)];
+            if out != Some(0) {
+                fds.push(PollFd::new(&stdout, PollFlags::IN));
+            }
+            if err != Some(0) {
+                fds.push(PollFd::new(&stderr, PollFlags::IN));
+            }
+            if let Some(stdin) = child.stdin.as_ref().filter(|_| !self.input.is_empty()) {
+                fds.push(PollFd::new(stdin, PollFlags::OUT));
+            }
+            let limit = Timespec::try_from(self.rest()).map_err(io::Error::other)?;
+            match poll(&mut fds, Some(&limit)) {
+                Ok(_) | Err(Errno::INTR) => (),
+                Err(e) => return Err(io::Error::from(e).into()),
             }
         }
     }
@@ -221,6 +254,7 @@ impl Pump {
                 if let Event::BeforeForce { run, env } = event {
                     let line = encode_line(Message::Notice(Notice::Forced(run)))?;
                     let send = self.force.send.clone();
+                    let state = self.state.clone();
                     let done = Box::new(move || {
                         // A reading may outlive this host. Never forward a
                         // late completion to its replacement.
@@ -228,6 +262,7 @@ impl Pump {
                             line,
                             pending: None,
                         });
+                        state.knock();
                     });
                     (self.force.hook)(run, &env, done);
                 }
@@ -253,3 +288,6 @@ fn decode(line: &[u8]) -> std::result::Result<Vec<Message>, WireError> {
     }
     result
 }
+
+#[cfg(test)]
+mod tests;

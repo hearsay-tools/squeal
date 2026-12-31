@@ -43,7 +43,7 @@ sha2 = { version = "0.11.3", default-features = false }
 # Runner-host gzip tree writes and raw-deflate coverage records.
 miniz_oxide = "0.8.9"
 # POSIX filesystem and process operations, platform constants.
-rustix = { version = "1", features = ["fs", "process", "system"] }
+rustix = { version = "1", features = ["event", "fs", "process", "system"] }
 libc = "0.2.191"
 
 # Date.toISOString in recorded summaries.
