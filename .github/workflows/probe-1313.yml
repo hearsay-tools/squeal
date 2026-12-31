@@ -53,9 +53,9 @@ jobs:
           git -C project fetch -q origin "refs/squeal/$PROJECT"
           git -C project show FETCH_HEAD:squeal-results.json.gz > "$RUNNER_TEMP/r.json.gz"
           python3 bench/probe1313/prep.py "$RUNNER_TEMP/r.json.gz" project "$RUNNER_TEMP/in.json"
-          export K1313_ROOT="$PWD/project" K1313_IN="$RUNNER_TEMP/in.json" K1313_N=8 K1313_EDIT=src/core/fs/json.ts
+          export K1313_ROOT="$PWD/project" K1313_IN="$RUNNER_TEMP/in.json" K1313_N=8 K1313_EDIT="$EDIT"
           mkdir "$RUNNER_TEMP/out"; lscpu | head -20
-          for pair in 1 2 3; do for side in $SIDES; do
+          for pair in $PAIRS; do for side in $SIDES; do
             echo "== pair $pair $side"
             "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans | tee "$RUNNER_TEMP/out/$pair-$side.txt" | grep -E 'round|keys|RESULT'
           done; done

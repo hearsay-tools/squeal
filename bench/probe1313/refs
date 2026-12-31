@@ -1,2 +1,4 @@
 SIDES="base"
 base=ab17eaa7ca37783fb5711490e909785d7a8e41bf
+export EDIT=test/bench/beta-check-takeover.test.ts
+PAIRS="1"
