@@ -115,3 +115,45 @@ fn a_failure_does_not_wait_for_a_pass_of_the_scores() {
     wait(|| pass.passes() >= 2);
     pass.ends();
 }
+
+/// 032-1305. All worktrees hear of each record. One whose tests have other keys
+/// judges nothing again for it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_record_of_another_worktree_is_no_pass_where_no_test_has_its_key() {
+    let repo = joined::node_tests(3);
+    crate::common::git(&repo.root, &["add", "."]);
+    crate::common::git(&repo.root, &["commit", "-qm", "tests"]);
+    let peer = repo.linked();
+    let (pool, _) = single_slot(&repo);
+    let mut s = settings(&repo.root);
+    let a = pool.start(s.clone()).unwrap();
+    let judged = |h: &Handle, revision| {
+        wait(|| {
+            let o = h.last().unwrap();
+            let p = o.analysis[0];
+            !o.running && !o.coverage.pending && p.revision == Some(revision) && !p.pending
+        });
+    };
+    judged(&a, 0);
+    s.root = peer;
+    let b = pool.start(s).unwrap();
+    let files = b.refresh(true, end()).unwrap().detail.unwrap().files;
+    assert!(files.len() == 3 && files.iter().all(|f| f.current));
+    judged(&b, 0);
+    let (saves, passes) = (
+        a.last().unwrap().coverage.commits,
+        b.last().unwrap().coverage.passes,
+    );
+    let edited = repo.root.join("n1.check.mjs");
+    let text = fs::read_to_string(&edited).unwrap();
+    fs::write(edited, format!("{text}\n// newer")).unwrap();
+    wait(|| a.last().unwrap().coverage.commits > saves);
+    judged(&a, 1);
+    // The other one hears of the commit in the same moment.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(b.last().unwrap().coverage.passes, passes);
+    for h in [a, b] {
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}
