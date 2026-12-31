@@ -125,6 +125,8 @@ impl WorktreeEngine {
                 next.paths.sort();
                 next.paths.dedup();
             }
+            // Taken in, as in `drive`: `deferred` is owed the look from here.
+            self.reconciling &= !next.reconcile;
             self.deferred = Some(next);
             self.seldom.regular = false;
         }
