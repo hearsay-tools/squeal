@@ -125,8 +125,9 @@
 - `there` asks what is at each listed folder, for `seldom.rs`. It is no part of
   a look and proves nothing for one. It walks as the comparison at the end of a
   look does (`Way` in `again.rs`): path order, each folder opened once, and each
-  name on the way asked once more on the way back. If one of these moved, it has
-  no answer, and the look is not left out (032-1306).
+  name on the way asked once more on the way back. Deeper than 15 folders the way
+  is not kept: there each name opens it again. If one of these moved, it has no
+  answer, and the look is not left out (032-1306).
 
 ## Recursive reads (032-530)
 
