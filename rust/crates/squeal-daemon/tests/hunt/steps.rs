@@ -106,7 +106,7 @@ fn commit(h: &mut Hunt, at: usize, _: &mut Random) -> String {
 fn checkout(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     commit(h, at, r);
     let to = h.heads[r.below(h.heads.len())].clone();
-    git(&h.root(at), &["checkout", "-qf", &to]);
+    git(&h.root(at), &["checkout", "-qf", "-b", &format!("probe{}",h.fresh()), &to]);
     to
 }
 

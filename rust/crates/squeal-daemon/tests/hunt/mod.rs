@@ -113,12 +113,12 @@ impl Hunt {
     fn agent(&self, id: &str) -> Pin {
         let of = id.to_owned();
         let job = Job::new(id.to_owned(), Priority::Edit, move |tx| {
-            let key = consumers::Key::new(&of, "s", "main")?;
+            let key = consumers::Key::new(&of, &of, "main")?;
             let facts = consumers::Facts::new(100, Harness::ClaudeCode);
             let origin = Origin::Start { source: None };
             Ok(consumers::open(tx, &key, &origin, &facts)?.consumer)
         });
-        let Ok(mut ticket) = self.repo.writer.submit(job) else {
+        let Ok(mut ticket) = self.repo.writer.submit(job.declared(crate::writer::Effect::no_result)) else {
             panic!("no session")
         };
         loop {
@@ -309,13 +309,36 @@ impl Hunt {
         whole
     }
 
+    fn session(&mut self, at: usize) {
+        use crate::{receipts::{Authority,Route},settlement::{Held,Action,Bundle},lifecycle};
+        use squeal_hooks::{Hook, Lifecycle, stop::Idle};
+        let c = self.agents[at].clone();
+        let root = self.root(at);
+        let book = Authority::<Held, ()>::new(Route{server:"a".repeat(32),registration:"b".repeat(32),root:root.to_str().unwrap().into()},&self.repo.writers);
+        let end = || Instant::now()+Duration::from_secs(10);
+        let mut pin = book.enroll(Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:c.generation().clone()}).unwrap();
+        for action in [Action::Prompt,Action::End{idle:Idle::default(),at_revision:None}]{
+            pin=book.immediate(&pin,&c,action,end(),|_| Ok(true)).unwrap();
+        }
+        let bundle=self.repo.read(|tx| Bundle::new(&c).heard(tx,true));
+        let vote=book.offer(book.reserve(&pin,end()).unwrap(),bundle).unwrap();
+        book.verdict(&pin,&vote,true,105,end()).unwrap().unwrap();
+        let owner=lifecycle::Owner::new(&self.repo.scratch,&self.repo.writers,crate::context::forget);
+        let hook=Hook{harness:Harness::ClaudeCode,session:self.trees[at].id.as_str().into(),agent:"main".into(),action:Lifecycle::EndSession{generation:Some(c.generation().clone())}};
+        assert_eq!(owner.end(&root,&hook,110,&mut lifecycle::Offline,end()).unwrap().len(),1);
+        self.agents[at]=self.agent(&self.trees[at].id);
+        self.count("peer session cycles");
+    }
     fn step(&mut self, step: &Step, r: &mut Random) {
         let at = r.below(self.trees.len());
         // Sometimes in the middle of what the last step began.
         for _ in 0..r.below(8) {
             self.trees[at].turn();
         }
+        self.session(1-at);
+        self.news("after sibling prompt and stop");
         self.now = step.name;
+        eprintln!("order {} step {}",(self.seed-1)%4,step.name);
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
         self.count(if nothing {
@@ -349,7 +372,7 @@ impl Hunt {
             self.trees[at].turn();
             turns -= 1;
         }
-        if r.below(4) == 0 {
+        if r.below(4) < number("UNSETTLED", 1) {
             return self.count("left unsettled");
         }
         self.settle(at);
@@ -413,6 +436,7 @@ fn random_steps() {
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
     let mut first = steps.clone();
+    let mut order = Random::seeded(10_000 + (seed - 1) % 4);
     let bag: Vec<&Step> = steps
         .iter()
         .flat_map(|s| std::iter::repeat_n(*s, s.weight))
@@ -421,7 +445,7 @@ fn random_steps() {
     for _ in 0..count {
         let step = match first.len() {
             0 => r.of(&bag),
-            n => first.swap_remove(r.below(n)),
+            n => first.swap_remove(order.below(n)),
         };
         h.step(step, &mut r);
     }
