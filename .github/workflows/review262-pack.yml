@@ -1,0 +1,53 @@
+name: Review 262 packages
+on: {push: {branches: [probe/review-262-pack]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  GH_TOKEN: ${{ github.token }}
+  SRC: 4eccfab74afef09f0bbd77156d1f6df4139128c4
+  TARGET: x86_64-unknown-linux-musl
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          mkdir "$RUNNER_TEMP/packages"
+          bench/beta-check/load/package.sh squeal--v0.1.812 "$RUNNER_TEMP/packages/stable"
+          bench/beta-check/load/package.sh squeal--v0.2.0-beta.261 "$RUNNER_TEMP/packages/previous"
+      - uses: actions/checkout@v4
+        with: {ref: "${{ env.SRC }}", path: candidate, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: candidate/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: candidate/.node-version}
+      - name: Build
+        working-directory: candidate
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SRC"
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "rust/target/$TARGET/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$SRC"
+          mkdir "$RUNNER_TEMP/packages/candidate"
+          tar xzf bundles/squeal-linux-x64.tar.gz -C "$RUNNER_TEMP/packages/candidate"
+          tar cf packages.tar -C "$RUNNER_TEMP" packages
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: candidate/packages.tar, retention-days: 3}
+      - name: Source checks
+        working-directory: candidate
+        run: |
+          rm -rf bundles packages.tar
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code
