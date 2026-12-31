@@ -346,7 +346,7 @@ A coverage step reads the times of all records and judges all files, so its
 work grows with the project. One for each run would take more of a processor
 than the runs' own coverage. While files still run or are due,
 `analysis/pace.rs` lets new results and records wait for the pass that runs,
-and then for three times as long as it took, at least 1 s and at most 5 s. The status says
+and then for three times as long as it took, at least 400 ms and at most 5 s. The status says
 `pending` meanwhile. This is stable's `Pace`, with the engine's own numbers for
 runs that gather (`assembly/gather.rs`).
 

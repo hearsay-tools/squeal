@@ -387,8 +387,9 @@ fn of_an_edit_that_reaches_very_many_only_the_first_results_wait_for_none() {
     drop(e);
     t.write("shared.mjs", "export const n = 1;");
     for n in 0..FILES {
-        let text = "import './shared.mjs';export const N=1;";
-        t.write(&module(Node, n), text);
+        let file = path(Node, n);
+        let text = fs::read_to_string(t.0.join("repo").join(&file)).unwrap();
+        t.write(&file, &format!("import './shared.mjs';\n{text}"));
     }
     let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
     w.settled();

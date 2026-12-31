@@ -12,10 +12,10 @@ use std::time::Instant;
 /// So many times what the last pass took, as the runs wait for each other
 /// (`assembly/gather.rs`), at least and at most this.
 const ROUNDS: u32 = 3;
-const LEAST: Duration = Duration::from_secs(1);
+const LEAST: Duration = Duration::from_millis(400);
 const LONGEST: Duration = Duration::from_secs(5);
 /// What waits only a little ends that time.
-const SOON: Duration = Duration::from_millis(400);
+const SOON: Duration = LEAST;
 
 /// What the worker says of its last pass.
 #[derive(Clone, Copy, Default)]
@@ -87,12 +87,12 @@ fn past(at: Instant, took: u64) -> Past {
 }
 
 #[test]
-fn a_pass_gives_three_times_its_time_back_at_least_one_second_and_at_most_five() {
+fn a_pass_gives_three_times_its_time_back_at_least_400_ms_and_at_most_5_s() {
     let at = Instant::now();
     let pace = Pace::default();
     let lets = |took, ms| pace.lets(past(at, took), at + Duration::from_millis(ms));
-    // 1,000 quick files give no more than one pass a second.
-    assert!(lets(0, 999) && !lets(0, 1_000));
+    // 1,000 quick files give no more than 2.5 passes a second.
+    assert!(lets(0, 399) && !lets(0, 400));
     assert!(lets(600, 1_799) && !lets(600, 1_800));
     assert!(lets(9_000, 4_999) && !lets(9_000, 5_000));
     // One that still runs is not cut, however long it takes.
