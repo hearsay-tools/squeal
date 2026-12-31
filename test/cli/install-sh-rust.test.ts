@@ -446,15 +446,14 @@ for (const way of ["install.sh", "squeal update"]) {
   process.stdout.write("stable ${name} " + event + "\\n");
 }
 `;
-      const publish = (name: string, current = true) => {
+      const publish = (name: string, current = true, text = stable(name)) => {
         const tree = join(data, "versions", name);
         rmSync(tree, { recursive: true, force: true });
         cpSync("plugins/codex/seed", tree, { recursive: true });
-        writeFileSync(runtime(name), stable(name));
+        writeFileSync(runtime(name), text);
         for (const file of ["runtime.json", ".codex-plugin/plugin.json"]) {
           const value = { ...doc(join(tree, file)), version: name };
-          if (value.files)
-            value.files["dist/runtime.mjs"].sha256 = digest(Buffer.from(stable(name)));
+          if (value.files) value.files["dist/runtime.mjs"].sha256 = digest(Buffer.from(text));
           writeFileSync(join(tree, file), `${JSON.stringify(value, null, 2)}\n`);
         }
         if (!current) return;
@@ -462,6 +461,25 @@ for (const way of ["install.sh", "squeal update"]) {
         writeFileSync(
           join(data, "runtime/current.json"),
           JSON.stringify({ schema: 1, version: name }),
+        );
+      };
+      // Only what the installers read of an old tree, and the adapter's own pin.
+      const bulk = (name: string, text: string) => {
+        mkdirSync(dirname(runtime(name)), { recursive: true });
+        writeFileSync(runtime(name), text);
+        const files = { "dist/runtime.mjs": { sha256: digest(Buffer.from(text)), mode: 0o644 } };
+        writeFileSync(
+          join(data, "versions", name, "runtime.json"),
+          JSON.stringify({ schema: 1, version: name, nodeFloor: "22.19.0", files }),
+        );
+      };
+      const pin = (name: string, sessionId = `session ${name}`) => {
+        const sessions = join(data, "runtime/sessions");
+        mkdirSync(sessions, { recursive: true });
+        const file = `${digest(Buffer.from(sessionId))}.json`;
+        writeFileSync(
+          join(sessions, file),
+          JSON.stringify({ schema: 1, sessionId, version: name }),
         );
       };
       // The hook's event, its input and the plugin folder it was told.
@@ -559,6 +577,8 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         stable,
         refresh,
         publish,
+        bulk,
+        pin,
         update,
         earlier,
         rollback,
@@ -650,6 +670,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
     }, () => {
       const t = world();
       t.publish("0.1.700");
+      t.hook("session-start", "old");
       t.publish(released);
       t.hook();
       const before = theirs(t);
@@ -675,6 +696,72 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       }
       expect(at).toBeGreaterThan(5);
     });
+
+    // Row 032-1229: stable keeps the runtime of each session that never said it ended.
+    it.each([
+      ["a session holds each", 384, 385_000],
+      ["no session holds them", 384, 385_000],
+    ])("come back with hundreds of old runtimes, %s", { timeout: 300000 }, (held, count, size) => {
+      const t = world();
+      const names = Array.from({ length: count }, (_, n) => `0.1.${100 + n}`);
+      const fill = (name: string) => `${t.stable(name)}//${name.padEnd(size, "x")}\n`;
+      for (const name of names) {
+        t.bulk(name, fill(name));
+        if (held === "a session holds each") t.pin(name);
+      }
+      t.publish(released);
+      expect(t.hook()).toBe(`stable ${released} session-start\n`);
+      t.update(1);
+      t.update(2, other);
+      t.update(3);
+      const saved = doc(join(t.env.SQUEAL_NATIVE_HOME, "previous.json")).originals;
+      const copies = saved.filter(
+        ({ path, original }: { path: string; original: unknown }) =>
+          original && path.endsWith("/dist/runtime.mjs"),
+      );
+      const kept = held === "a session holds each" ? names : [];
+      expect(copies).toHaveLength(kept.length + 1);
+      expect(t.hook()).toBe(t.answer(3));
+      t.rollback();
+      expect(t.hook()).toBe(`stable ${released} session-start\n`);
+      for (const name of names)
+        if (kept.length) expect(contents(t.runtime(name)) === fill(name), name).toBe(true);
+        else expect(existsSync(t.runtime(name)), name).toBe(false);
+    });
+
+    it.skipIf(way !== "install.sh")(
+      "are whole again after a first switch with a large journal that was killed",
+      {
+        timeout: 900000,
+      },
+      () => {
+        const t = world();
+        const names = ["0.1.700", "0.1.701"];
+        for (const name of names) {
+          t.bulk(name, `${t.stable(name)}//${name.padEnd(6_000_000, "x")}\n`);
+          t.pin(name);
+        }
+        t.publish(released);
+        t.hook();
+        t.update(1);
+        t.rollback();
+        const before = theirs(t);
+        let at = 0;
+        let large = 0;
+        const journal = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
+        for (; t.crash(at, () => t.update(1)); at++) {
+          if (existsSync(journal) && doc(journal).schemaVersion === 2) large++;
+          // The next one repairs it, whichever it is.
+          t.update(1, at % 2 ? way : other);
+          expect(t.hook(), `killed at ${at}`).toBe(t.answer(1));
+          t.rollback();
+          expect(theirs(t), `killed at ${at}, rolled back`).toEqual(before);
+          expect(existsSync(join(t.env.SQUEAL_NATIVE_HOME, "pending"))).toBe(false);
+        }
+        expect(at).toBeGreaterThan(5);
+        expect(large).toBeGreaterThan(5);
+      },
+    );
 
     it("are whole again after an update, a rollback or an uninstall that was killed", {
       timeout: 300000,
