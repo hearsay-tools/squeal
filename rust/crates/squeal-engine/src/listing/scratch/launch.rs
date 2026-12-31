@@ -37,6 +37,8 @@ pub(crate) struct Launch {
     pub(super) read: Vec<Folder>,
     /// Names an overlapping run says it wrote.
     shared: BTreeSet<PathBuf>,
+    /// The same of two runs that are both on another machine (032-1308).
+    beside: BTreeSet<PathBuf>,
     pub(crate) git: Option<Git>,
     /// See `Launch::watched`.
     pub(super) never: HashSet<String>,
@@ -153,6 +155,14 @@ impl Launch {
         self.views.get(&dir).is_some_and(|h| h == digest)
     }
 
+    /// Did another run on another machine write in this folder meanwhile? It can
+    /// have been the same machine, and the same tree on it.
+    pub(super) fn used_there(&self, dir: &Path) -> bool {
+        let dir = fold(dir);
+        let next = self.beside.range(dir.clone()..).next();
+        next.is_some_and(|p| p.starts_with(&dir))
+    }
+
     #[cfg(test)]
     pub fn elsewhere(&self) -> bool {
         self.there.is_some()
@@ -162,6 +172,9 @@ impl Launch {
     /// wrote on another machine's disk takes nothing from this one (032-1220).
     pub fn share(&mut self, scratch: &Scratch) {
         if scratch.there {
+            if self.there.is_some() {
+                self.beside.extend(scratch.wrote.iter().cloned());
+            }
             return;
         }
         let own = scratch.files.values().flatten();
@@ -304,6 +317,7 @@ impl Listing {
             names: self.names.clone()?,
             read: vec![],
             shared: BTreeSet::new(),
+            beside: BTreeSet::new(),
             // The lane can run it here after all (`Outcomes::own_scratch`).
             git: Git::settled(&self.repo.root),
             never: HashSet::new(),
@@ -366,6 +380,7 @@ impl Listing {
             names,
             read,
             shared: BTreeSet::new(),
+            beside: BTreeSet::new(),
             git,
             never: HashSet::new(),
             views: HashMap::new(),

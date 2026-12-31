@@ -12,8 +12,8 @@
 // script enters the key (011-60). A path reached through a symlink
 // is recorded with its target too, when the target is kept (task 001-135):
 // the link's spelling and the bytes read both key the file. Never changes a
-// call's arguments or result, except two. A promise of `open` or `mkdtemp` is the
-// one after Node's own (`after` in `fs.cjs`). And the env of a child: at every
+// call's arguments or result, except two. A promise of `open`, `mkdtemp` or `mkdir` is
+// the one after Node's own (`after` in `fs.cjs`). And the env of a child: at every
 // valid spawn, sync or async, and every Worker, it puts itself into the child's
 // `NODE_OPTIONS` and its settings into `SQUEAL_OBSERVE`, whatever env
 // the caller passed (`env: {}` too), so grandchildren are recorded
@@ -43,7 +43,9 @@
 // `config` for a look at it, `e` what the ref file of the branch said. `u` names the first
 // looks at anything else in the folder `.git`, which no key can hold. `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
-// this process got from `randomUUID` (032-784). `a` holds a name that was not there when
+// this process got from `randomUUID` (032-784). `b` holds, after the time and a space, a
+// folder that a `mkdir` of the test's own process made and that was not there before
+// (032-1308, `making`). `a` holds a name that was not there when
 // Node looked for it, and is in `f` only if another read asked for it too. Not only at
 // exit: Vitest stops a fork with SIGTERM and a thread with `terminate()`, and
 // neither runs an exit hook. Also at once before a process or thread sends a
@@ -80,7 +82,28 @@ const LOOKS = 3;
 const NOT_PLAIN = ["commondir", "config.worktree", "reftable/tables.list"];
 /** Squeal's own runtimes, beside this file's folder. */
 const OWN = path.dirname(__dirname) + path.sep;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "k", "h", "c", "e", "u", "n", "a", "o", "v", "x"];
+const KINDS = [
+  "f",
+  "l",
+  "r",
+  "w",
+  "d",
+  "m",
+  "g",
+  "k",
+  "h",
+  "c",
+  "e",
+  "u",
+  "n",
+  "b",
+  "a",
+  "o",
+  "v",
+  "x",
+];
+/** What a test can know of a folder that it did not make. */
+const LOOK_KINDS = ["f", "l", "r", "d", "m", "a"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -163,7 +186,10 @@ function install(settings) {
     );
   let output = outputIn(settings.out);
 
-  /** test file -> { f, l, r, w, d }: every path seen, and the ones not written out yet. */
+  /**
+   * test file -> { f, l, r, w, d }: every path seen, and the ones not written out yet. Beside
+   * them `changed` and `looked` hold each path written or read, with the folders above it.
+   */
   const seen = new Map();
   const pending = new Map();
   let scheduled = false;
@@ -230,10 +256,13 @@ function install(settings) {
         e: new Set(),
         u: new Set(),
         n: new Set(),
+        b: new Set(),
         a: new Set(),
         o: new Set(),
         v: new Set(),
         x: new Set(),
+        changed: new Set(),
+        looked: new Set(),
       };
       seen.set(file, known);
     }
@@ -246,6 +275,9 @@ function install(settings) {
     }
     if (known[kind].has(abs)) return false;
     known[kind].add(abs);
+    const at = kind === "w" ? known.changed : LOOK_KINDS.includes(kind) ? known.looked : null;
+    for (let up = abs; at !== null && up.length > top.length && !at.has(up); up = path.dirname(up))
+      at.add(up);
     let sets = pending.get(file);
     if (sets === undefined) {
       sets = Object.fromEntries(KINDS.map((each) => [each, []]));
@@ -455,6 +487,37 @@ function install(settings) {
     };
   };
 
+  /**
+   * 032-1308. Before a `mkdir` of `abs`: what to call with its result once it succeeded. A folder
+   * that it made held nothing before, so what the run finds there is its own, whatever its
+   * name. Not one that this file wrote to before: what it removed can be what it saw. Nor one
+   * that it looked at before it started a process, which can have removed it unseen. What a
+   * process or thread of the test makes is not told apart from what stood there.
+   */
+  const making = (abs, recursive) => {
+    const file = current();
+    if (typeof file !== "string" || settings.started) return;
+    const known = seen.get(file);
+    const clean = [];
+    for (let at = abs; at.length > top.length; at = path.dirname(at)) {
+      if (known?.changed.has(at) || (branched.has(file) && known?.looked.has(at))) break;
+      clean.push(at);
+      if (!recursive) break;
+    }
+    if (clean.length === 0) return;
+    const cwd = path.resolve(".");
+    return (result) => {
+      // With `recursive` it is the first folder made, in the spelling of the call.
+      if (recursive && typeof result !== "string") return;
+      const first = recursive ? path.resolve(cwd, result) : abs;
+      // Not through a link, which can lead to a folder of another name.
+      if (realpath(abs) !== realRoot + abs.slice(root.length)) return;
+      for (const at of clean) {
+        if (at === first || at.startsWith(withSep(first))) add(file, "b", `${now()} ${at}`);
+      }
+    };
+  };
+
   /** Records `p`, and the kept target of any symlink on its way; `real` when it is one already. */
   const record = (kind, p, real = false) => {
     if (kind === "s") recordKinds(["f"], p, real, true);
@@ -475,7 +538,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, calls });
+  wrapFs({ scoped, record, proof, making, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();

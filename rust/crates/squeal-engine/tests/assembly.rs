@@ -414,6 +414,8 @@ mod pytest_plugins;
 mod pytest_stands;
 #[path = "assembly/quiet.rs"]
 mod quiet;
+#[path = "assembly/made_there.rs"]
+mod made_there;
 #[path = "assembly/random_there.rs"]
 mod random_there;
 #[path = "assembly/recovery.rs"]

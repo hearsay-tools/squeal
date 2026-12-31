@@ -556,6 +556,13 @@ export interface ObservedInputs {
    */
   readonly temporary?: readonly RelativePath[];
   /**
+   * Row 032-1308: of `written`, the folders that a `mkdir` of the test's own process made and
+   * that nothing had where the run took place, by any name, unless another test file of the
+   * run used one too. What is below one is the run's own. Another run can find the same name
+   * again. Absent: none, or the runner does not tell.
+   */
+  readonly made?: readonly RelativePath[];
+  /**
    * Of `paths`, the names that were not there at the moment the run asked for
    * them, each time it did (032-886). Absent: none, or the runner cannot tell.
    */

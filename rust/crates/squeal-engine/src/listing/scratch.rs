@@ -23,6 +23,8 @@ pub(crate) struct Scratch {
     pub unmoved: HashMap<TestFileRef, Unmoved>,
     /// The run was on another machine, so nothing of this was written here.
     pub(super) there: bool,
+    /// If so, what it says that it wrote there, also what is not its own.
+    pub(super) wrote: Vec<PathBuf>,
 }
 
 /// A name that the run made or did not find.
@@ -56,8 +58,9 @@ enum Kind {
     /// report says.
     Below { again: Option<PathBuf> },
     /// Of a run elsewhere: it holds a random part that this run made up, so nobody
-    /// but the run can have made it there (032-1220). `again` as above.
-    Random { again: Option<PathBuf> },
+    /// but the run can have made it there (032-1220), or it lies in a folder that
+    /// the run saw itself make (032-1308). `again` as above.
+    Made { again: Option<PathBuf> },
     /// A load looked for it, and it was not there (032-886). `again` as above.
     Missed { again: Option<PathBuf> },
 }
@@ -154,12 +157,22 @@ impl Listing {
             // No later run asks for a name that holds a random part of this one,
             // and nobody else can have made it.
             let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
+            // Nothing had these where the run took place. Another run can find such a
+            // name there, so it stays an input as after a run here (032-1308).
+            let made = strings(row, "made").map(Path::new);
+            let made: HashSet<_> = made.filter(|dir| !launch.used_there(dir)).collect();
+            let its = |p: &str, fixed: Option<&Path>| {
+                let name = Path::new(p);
+                fixed != Some(name) || name.ancestors().any(|dir| made.contains(dir))
+            };
             for p in strings(row, "rewritten") {
                 if seen.insert(p) {
                     let fixed = fixed(p, &random);
                     let kind = match launch.there {
-                        Some(_) if fixed != Some(Path::new(p)) => Kind::Random {
-                            again: fixed.filter(|_| !loads).map(Path::to_owned),
+                        Some(_) if its(p, fixed) => Kind::Made {
+                            // No input if it wrote this very name, as after a run here.
+                            again: (fixed.filter(|&part| !loads && part != Path::new(p)))
+                                .map(Path::to_owned),
                         },
                         _ => Kind::Rewritten {
                             unlisted: unlisted.contains(p),
@@ -201,7 +214,7 @@ impl Listing {
                     let again = fixed.filter(|_| !loads && !there.contains(p));
                     let again = again.map(Path::to_owned);
                     let kind = match launch.there {
-                        Some(_) if fixed != Some(Path::new(p)) => Kind::Random { again },
+                        Some(_) if its(p, fixed) => Kind::Made { again },
                         _ => Kind::Below { again },
                     };
                     claims.push((file.clone(), p, kind));
@@ -216,12 +229,18 @@ impl Listing {
         }
         // Of a run elsewhere nothing here says what stood there. A name that nobody
         // else can have needs no such proof (032-1220).
+        let mut wrote = vec![];
         if launch.there.is_some() {
-            claims.retain(|(_, _, kind)| matches!(kind, Kind::Missed { .. } | Kind::Random { .. }));
+            wrote.extend(writers.keys().cloned());
+            claims.retain(|(_, _, kind)| matches!(kind, Kind::Missed { .. } | Kind::Made { .. }));
             asked.clear();
         }
         if claims.is_empty() && asked.is_empty() {
-            return Ok(Scratch::default());
+            return Ok(Scratch {
+                there: launch.there.is_some(),
+                wrote,
+                ..Scratch::default()
+            });
         }
         let stood = Stood::new(ledger, launch)?;
         let root = Root::open(&self.repo.root)?;
@@ -261,7 +280,7 @@ impl Listing {
             if top.is_none() && !verified {
                 continue;
             }
-            if verified || matches!(kind, Kind::Below { .. } | Kind::Random { .. }) {
+            if verified || matches!(kind, Kind::Below { .. } | Kind::Made { .. }) {
                 input.extend_from_slice(b"./");
                 input.extend_from_slice(p.as_bytes());
                 input.push(0);
@@ -292,7 +311,7 @@ impl Listing {
             let missed = matches!(kind, Kind::Missed { .. });
             let (ask, again) = match kind {
                 Kind::Rewritten { .. } => (false, None),
-                Kind::Below { again } | Kind::Random { again } => (true, again),
+                Kind::Below { again } | Kind::Made { again } => (true, again),
                 Kind::Missed { again } => (false, again),
             };
             let ignored = ignored.contains(p.as_bytes());
@@ -330,6 +349,7 @@ impl Listing {
             files,
             unmoved,
             there: launch.there.is_some(),
+            wrote,
         })
     }
 }
