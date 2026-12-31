@@ -165,10 +165,22 @@ if(fs.existsSync(d+'/no'))throw Error('there');fs.rmSync(d,{recursive:true});";
             let mut e = start(&t, "tmp/\n", &[], &["tmp/old"], &body);
             let start = Instant::now();
             for n in 0..4 {
+                // The engine knows this name by now, and sees it come and go in
+                // the run: that PASS is still refused (032-1324). Nothing cuts
+                // its three runs, so no folder is in the way of the next one.
+                let refused = n > 0 && make.contains("'tmp/s'") && !wait.is_empty();
+                let most = if refused { 3 } else { 2 };
                 let mut seen = vec![];
-                while seen.last() != Some(&Decision::Accepted) {
-                    assert!(seen.len() < 2, "{n} {seen:?}");
-                    seen.push(next(&mut e, start).files[0].decision);
+                while seen.last() != Some(&Decision::Accepted) && !(refused && seen.len() == most) {
+                    assert!(seen.len() < most, "{n} {seen:?}");
+                    let out = next(&mut e, start).files.remove(0);
+                    assert!(
+                        out.states.iter().all(|s| s.outcome != Outcome::Fail),
+                        "{n} {:?}",
+                        out.states
+                    );
+                    assert!(!refused || out.decision == Decision::Stale);
+                    seen.push(out.decision);
                 }
                 println!("{seen:?}");
                 let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
