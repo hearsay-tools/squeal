@@ -21,7 +21,10 @@ pub(in crate::keying) fn build(
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let named = |path| names.find(path).is_some();
     let wants = Wants {
-        config: named(GIT_CONFIG_PATH),
+        config: match named(GIT_CONFIG_PATH) {
+            false => Settings::None,
+            true => Settings::Own,
+        },
         commit: named(GIT_COMMIT_PATH),
     };
     let (git, head) = index.observe_git(listing.root(), wants);

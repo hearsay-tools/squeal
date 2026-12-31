@@ -264,7 +264,7 @@ mod patch;
 mod stands;
 use patch::PatchDelta;
 pub use stands::KeyedGit;
-pub(crate) use stands::{Commit, Head, NO_HEAD, Wants};
+pub(crate) use stands::{Commit, Config, Head, MACHINE_CONFIG, NO_HEAD, Settings, Wants};
 
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {

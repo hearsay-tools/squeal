@@ -2,7 +2,7 @@
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
     FileKey, Index, ProjectKey, directory,
-    index::{ClosurePath, Head, Wants},
+    index::{ClosurePath, Config, Head, MACHINE_CONFIG, Settings, Wants},
     invalid,
     names::{Each, Name, Names, nameable},
     plan::{File, Plan, Project},
@@ -139,8 +139,11 @@ impl Inputs<'_> {
             return Ok(Some(git_head_hash(&self.head.pointer, &self.head.text)));
         }
         if p == GIT_CONFIG_PATH {
-            let config = self.head.config.as_ref();
-            return Ok(Some(git_config_hash(config.map_or("", |c| &c.hash))));
+            return Ok(Some(git_config_hash(match &self.head.config {
+                _ if self.elsewhere => &MACHINE_CONFIG,
+                Some(Config::Own { hash, .. }) => hash,
+                _ => "",
+            })));
         }
         if p == GIT_COMMIT_PATH {
             let commit = self.head.commit.as_ref();
@@ -396,7 +399,11 @@ impl Inputs<'_> {
             head: (closure.contains(&ClosurePath::Head)).then(|| {
                 let has = |path| closure.contains(&path);
                 let wants = Wants {
-                    config: has(ClosurePath::Config),
+                    config: match has(ClosurePath::Config) {
+                        false => Settings::None,
+                        true if self.elsewhere => Settings::Machine,
+                        true => Settings::Own,
+                    },
                     commit: has(ClosurePath::Commit),
                 };
                 self.head.of(wants).into()

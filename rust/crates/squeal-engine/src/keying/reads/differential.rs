@@ -1,5 +1,5 @@
 //! Exercise the private completion entry point with and without a remote key.
-use super::{Index, Inputs, Names, Wants};
+use super::{Index, Inputs, Names, Settings, Wants};
 use crate::keying::{Head, Identity, Keying, Observation, OtherMachine, Others, Producer};
 use crate::{listing::Listing, revision::Ledger};
 use squeal_keys::environment::RunnerEnvironment;
@@ -262,7 +262,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
         ALL.iter().map(|name| differs(git, name)).collect()
     };
     let wants = Wants {
-        config: true,
+        config: Settings::Own,
         commit: true,
     };
     let git = index.observe_git(&root, wants);
