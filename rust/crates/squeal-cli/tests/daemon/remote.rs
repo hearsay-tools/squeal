@@ -29,6 +29,8 @@ pub(crate) fn configure(root: &Path, home: &Path, planning: &str) -> std::ffi::O
 set -eu
 for cmd; do :; done
 printf '%s\n' "$cmd" >> "$HOME/ssh.log"
+if [ -f "$HOME/gone" ]; then echo 'Connection refused' >&2; exit 255; fi
+if [ -d "$HOME/older" ]; then PATH="$HOME/older:$PATH"; export PATH; fi
 HOME="$HOME/there"
 export HOME
 mkdir -p "$HOME"

@@ -242,3 +242,17 @@ fn an_install_ends_the_pause_of_a_refusal() {
     assert!(at.is_some_and(|at| at <= 122_000), "{at:?}");
     w.e.shutdown().unwrap();
 }
+
+/// The lane itself would try again at 210 s. One that refused has answered.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn who_waits_asks_only_a_machine_that_was_not_reached() {
+    for (file, asks) in [("fail-pass", true), ("refuse-pass", false)] {
+        let mut w = standing(Scratch::new("waits"), file);
+        fs::remove_file(w.t.0.join(file)).unwrap();
+        w.e.reach_lost();
+        let at = w.first(130_000, |w| w.e.failed_runners().is_empty());
+        assert_eq!(at.is_some_and(|at| at <= 101_000), asks, "{file} {at:?}");
+        w.e.shutdown().unwrap();
+    }
+}

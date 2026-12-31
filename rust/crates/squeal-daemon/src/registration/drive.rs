@@ -624,6 +624,8 @@ impl Driver {
                     if e.remote().is_some_and(|r| r.dormant()) {
                         e.admit_remote_wake();
                         e.reconcile();
+                    } else {
+                        e.reach_lost();
                     }
                     Ok(())
                 }

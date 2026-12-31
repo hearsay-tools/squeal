@@ -4,7 +4,7 @@
 //! of that runner is published, so no reader can take the rest for everything.
 use super::*;
 use host::{Attempt, Polled, Worker};
-use squeal_remote::lane::Lane;
+use squeal_remote::{lane::Lane, summary::LaneState};
 use std::sync::Arc;
 
 const RETRY_MS: u64 = 1_000;
@@ -229,6 +229,18 @@ impl WorktreeEngine {
             }
         }
         self.retry_at = self.retry_at.min(self.retry_from);
+    }
+    /// Somebody waits for an answer. A lane that listed nothing because it did
+    /// not reach its machine tries now, not at the time of its own next try. A
+    /// machine that refuses has answered, and a wait changes nothing there.
+    pub fn reach_lost(&mut self) {
+        let unplanned = self.gaps.iter().filter(|(_, gap)| gap.unplanned);
+        let mut lost: Vec<_> = unplanned.filter_map(|(&p, _)| self.lane(p)).collect();
+        lost.retain(|lane| lane.report().state == LaneState::Unreachable);
+        if !lost.is_empty() {
+            self.retry_failed();
+            lost.iter().for_each(|lane| lane.reach_now());
+        }
     }
     /// New code can repair a runner, so its backoff starts over too.
     pub(super) fn note_gap_edit(&mut self) {
