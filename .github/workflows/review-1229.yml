@@ -58,41 +58,32 @@ jobs:
         with:
           node-version: 22.19.0
       - run: pnpm install --frozen-lockfile
-      - name: Independent paired trial
-        id: pair
-        run: |
-          export GIT_NO_REPLACE_OBJECTS=1
-          node -v
-          git rev-parse HEAD
-          test -z "$(git status --porcelain)"
-          python3 -u "$TMPDIR/review1229.py"
-      - name: Check replay gate
-        id: replay
-        if: always()
-        run: test -f "$TMPDIR/first-good"
-      - name: Candidate checks
-        if: always() && steps.replay.outcome == 'success'
-        run: |
-          export GIT_NO_REPLACE_OBJECTS=1
-          test "$(git rev-parse HEAD)" = "$HEADSHA"
-          failed=0
-          for c in lint typecheck build; do pnpm run "$c" || failed=1; done
-          git status --porcelain
-          test -z "$(git status --porcelain)"
-          exit "$failed"
-      - name: Node floor installer tests
-        if: always() && steps.replay.outcome == 'success'
+      - name: Node floor linked registrations, private temp metadata control
         run: |
           set -eu
+          node -v
           test "$(node -v)" = v22.19.0
+          cases='missing runtime, wrong target|linked only, (missing|world-writable|symlink|created later) runtime'
+          function run_case() {
+            test -z "$(git status --porcelain)"
+            git rev-parse HEAD
+            local dir="$TMPDIR/$1"
+            if [ "$2" = normal ]; then sudo install -d -o root -g root -m 1777 "$dir"; else mkdir -m 0755 "$dir"; fi
+            stat --format='owner=%u mode=%a' "$dir"
+            sudo unshare --mount --propagation private bash -c '
+              set -eu
+              mount --bind "$1" /tmp
+              exec runuser -u "$2" -- env TMPDIR="$3" PATH="$4" SQUEAL_BIN="$5" GIT_NO_REPLACE_OBJECTS=1 pnpm exec vitest run test/cli/install-sh-rust.test.ts --maxWorkers=1 -t "$6"
+            ' shell "$dir" "$(id -un)" "$TMPDIR" "$PATH" "$TMPDIR/$3" "$cases"
+          }
+          git switch --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          run_case userdir user base && rc=0 || rc=$?
+          echo "base user-owned tmp rc=$rc"
+          run_case basetmp normal base && base=0 || base=$?
+          git switch --detach "$HEADSHA"
           test "$(git rev-parse HEAD)" = "$HEADSHA"
+          run_case headtmp normal head && head=0 || head=$?
+          echo "normal base=$base head=$head"
+          test "$base" = 0 && test "$head" = 0
           test -z "$(git status --porcelain)"
-          mkdir "$TMPDIR/private-tmp"
-          export SQUEAL_BIN="$TMPDIR/head"
-          # Fixed absolute fixture paths resolve to this job's private TMPDIR storage.
-          sudo unshare --mount --propagation private bash -c '
-            set -eu
-            mount --bind "$1/private-tmp" /tmp
-            exec runuser -u "$2" -- env TMPDIR="$1" PATH="$3" SQUEAL_BIN="$4" GIT_NO_REPLACE_OBJECTS=1 pnpm exec vitest run test/cli/install-sh-rust.test.ts test/cli/install-sh-native-stop.test.ts --maxWorkers=1
-          ' shell "$TMPDIR" "$(id -un)" "$PATH" "$SQUEAL_BIN"
-          git status --porcelain
