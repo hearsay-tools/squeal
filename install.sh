@@ -2030,8 +2030,8 @@ function recover() {
   return true;
 }
 function settle() {
-  fs.rmSync(pending,{force:true});
-  fs.rmSync(saved,{recursive:true,force:true});
+  if (stat(pending)) fs.unlinkSync(pending);
+  if (stat(saved)) fs.rmSync(saved,{recursive:true});
 }
 let locked = false;
 function ownSwitch(before) {
@@ -2405,7 +2405,7 @@ async function commit(gate,afterSwitch,processes) {
   let plan = {schemaVersion:1,pid:process.pid,...planned};
   const journal = made => write(pending,regular(JSON.stringify({...plan,made}),0o600));
   try {
-    fs.rmSync(saved,{recursive:true,force:true});
+    if (stat(saved)) fs.rmSync(saved,{recursive:true});
     if (size>large) plan = {...plan,schemaVersion:2,
       changes:planned.changes.map(({path,before,after})=>({path,before:save(before),after:save(after)}))};
     if (seals.length) journal([]);

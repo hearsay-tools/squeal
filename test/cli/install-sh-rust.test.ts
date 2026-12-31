@@ -828,6 +828,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
     }, () => {
       const t = world();
       t.publish("0.1.700");
+      t.hook("session-start", "old");
       t.publish(released);
       const before = theirs(t);
       const pending = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
