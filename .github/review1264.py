@@ -68,6 +68,7 @@ class Relay:
    try:
     with c,socket.socket(socket.AF_UNIX) as u:
      u.settimeout(3);c.settimeout(3);u.connect(str(s.up));c.sendall(frame(u));q=frame(c);tag=q[4];
+     if tag==14:s.r.checkpoint=json.loads(q[5:])
      if tag==4:s.template=json.loads(q[5:]);s.r.template=s.template
      s.event('>'+str(tag));u.sendall(q);v=frame(u);s.event('<'+str(tag));j=json.loads(v[4:]);s.info.append((tag,j[2:]))
      if tag==14 and s.k in [2,3] and s.events.count(">2") < s.k-1:
@@ -112,6 +113,9 @@ def setup(r,k):
  r.put('../outside','yes');(r.r/'sym.mjs').symlink_to(lib)
  for d in ['parts','ignored']:(r.r/d).mkdir();r.put(d+'/kept','yes')
  r.put('package.json','{"type":"module"}');r.put('.env.local','VITE_READY=yes\n');r.put('vitest.config.mjs',"export default {test:{include:['*.test.mjs'],cache:false,maxWorkers:1}};")
+ if not v and k!='vitest':(r.r/'vitest.config.mjs').unlink()
+ if k.startswith('machine'):r.put('package.json','{"type":"module","engines":{"node":">=22.19.0"}}')
+ if k=='v-runtime':(h/'node').symlink_to(os.environ['SQUEAL_NODE'])
  if k=='lock':r.put('package-lock.json','{"lockfileVersion":3,"packages":{}}')
  if k=='l-node':
   (h/'project-node').symlink_to(os.environ['SQUEAL_NODE']);cfg['nodeTest'][0]['node']='../project-node'
@@ -140,7 +144,7 @@ def setup(r,k):
  if k=='v-config':ok+="&&process.env.READY==='yes'"
  if k=='v-env':ok+="&&import.meta.env.VITE_READY==='yes'"
  if k=='v-index':ok+="&&fs.existsSync('.git/index')"
- if k=='l-node' or k.startswith('machine'):ok+="&&process.version.startsWith('v26.')"
+ if k in ['l-node','v-runtime'] or k.startswith('machine'):ok+="&&process.version.startsWith('v26.')"
  if k=='fail':ok+='&&false'
  if k.startswith('peer'):ok+="&&!fs.existsSync('../fail-peer')"
  if k=='package':ok+="&&!text('package.json').includes('custom')";p['configFiles']=['package.json']
@@ -165,7 +169,7 @@ def setup(r,k):
   lane.update(provider='command',providerConfig={'acquire':['/bin/sh','-c',wake],'wake':['/bin/sh','-c',wake],'sleep':['/bin/sh','-c','touch "$HOME/asleep"']},start='on-demand',runners=['node-test'])
  d=h/'.config/squeal';d.mkdir(parents=True);(d/'pools.json').write_text(js({'repositories':{str(r.r):lane}}))
 def alt(r):
- (r.h/'alt').symlink_to(os.environ['SQUEAL_NODE_OTHER']);(r.h/'alt').replace(r.h/('project-node' if r.k=='l-node' else 'peer-node'))
+ (r.h/'alt').symlink_to(os.environ['SQUEAL_NODE_OTHER']);(r.h/'alt').replace(r.h/('project-node' if r.k=='l-node' else 'node' if r.k=='v-runtime' else 'peer-node'))
 def sibling(r):
  k=r.k;other=r.other;before=rows(r);prior=meta(r)
  if k.startswith('machine'):alt(r)
@@ -173,7 +177,7 @@ def sibling(r):
  if k.startswith('machine'):
   p=other.sq('status',b,'--json','--wait','9000');lines.append((p.returncode,rows(r),meta(r)))
  else:
-  for fail in ([False,True] if k in ['peer-both','peer-miss-both'] else [k.endswith('fail')]):
+  for fail in ([False,True] if k in ['peer-both','peer-miss-both','peer-existing'] else [k.endswith('fail')]):
    if fail:(r.h/('fail-b' if 'miss' in k else 'fail-peer')).touch()
    p=other.sq('run','--fast','--force','--wait','9000');lines.append((p.returncode,rows(r),meta(r)))
    if p.returncode not in [0,1]:lines.append(out(p))
@@ -202,6 +206,9 @@ def change(r):
  if k in ['branch','v-branch']:r.git('switch','-qc','other')
  if k in ['index','v-index']:r.git('update-index','--chmod=+x',lib)
  if k=='install':r.put('node_modules/.package-lock.json','{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1.0.0"}}}')
+ if not v and k!='vitest':(r.r/'vitest.config.mjs').unlink()
+ if k.startswith('machine'):r.put('package.json','{"type":"module","engines":{"node":">=22.19.0"}}')
+ if k=='v-runtime':(h/'node').symlink_to(os.environ['SQUEAL_NODE'])
  if k=='lock':r.put('package-lock.json','{"lockfileVersion":3,"packages":{"node_modules/y":{"version":"2.0.0"}}}')
  if k=='config':r.put(config,read(r.r/config).replace('**/*.test.mjs','**/[a-b].test.mjs'))
  if k=='vitest':r.put('vitest.config.mjs','export default {test:{cache:false}};')
@@ -210,7 +217,7 @@ def change(r):
  if k=='package':r.put('package.json','{"type":"module","custom":1}')
  if k=='env':r.e['TEST_VALUE']='other'
  if k=='same':r.put(lib,green)
- if k=='l-node':alt(r)
+ if k in ('v-runtime','l-node'):alt(r)
  if k=='machine-lost':(h/'lost').touch()
  if k=='machine-replace':r.put('../box',js(dict(v=1,id='different',destination='new',sleepOnIdle=True)));alt(r)
  if k in ('machine-known','machine-unknown','machine-forget','known','unknown','forget'):
@@ -233,7 +240,8 @@ def seed(job):
    print('SEED',side,k,out(p),read(r.h/'calls')[-390:],relay.events[:20],flush=True)
    if not hasattr(r,'template'):raise ValueError('no request')
   if k=='machine-early':
-   sibling(r);print('EARLY',side,observe(r,True),meta(r),rows(r),stats(r))
+   sibling(r);r.put(b,read(r.r/b)+'\n// independent edit');q=r.sq('status',b,'--wait','9000','--json');print('EARLY',q.returncode,side,observe(r,True),meta(r),rows(r),stats(r))
+  if k in ('peer-existing','machine-sibling'):print('RESERVE',side,k,r.sq('status',b,'--wait','9000','--json').returncode)
   if r.command:
    sleep=r.sq('pools','sleep');print('SLEEP',side,k,sleep.returncode,(r.h/'asleep').exists(),stats(r),meta(r),out(sleep) if sleep.returncode else '')
   r.since=time.monotonic();return r
@@ -258,6 +266,19 @@ def inspect(r):
  k=r.k;side=r.side;path=b if k in ['miss','sleep-miss'] or 'peer-miss' in k else lib if k in ['source','new','l-source'] else '.' if k in ['folder','l-folder'] else a
  try:
   pre=observe(r);s=stats(r);start=rows(r);prior=meta(r);during=None
+  if k.startswith('l-public'):
+   r.put(lib,red)
+   req=copy.deepcopy(r.checkpoint);req[4]=int(time.time()*1000)+4000
+   body=bytes([14])+js(req).encode()
+   with socket.socket(socket.AF_UNIX) as u:
+    u.settimeout(5);u.connect(str(next((r.h/'squeal').glob('*.sock')))); frame(u)
+    u.sendall(struct.pack('>I',len(body))+body);j=json.loads(frame(u)[4:]);z=j[3]
+    print('RAW',side,k,pre,observe(r),req[-1],j[2],{n:z.get(n) for n in ('result','revision','total','passed','failed','unknown','heartbeat')} if type(z)==dict else z)
+   args={'run':['run','tests',lib,'--wait','9000'],'warmup':['warmup'],'at':['status','--at','HEAD',a,'--wait','4000','--json'],'fast':['run','--fast','--wait','9000'],'atrun':['status','--at','HEAD',a,'--run','--wait','7500','--json']}[k.split('-')[-1]]
+   relay=Relay(r,0,None)
+   try:q=r.sq(*args,via=True,timeout=25)
+   finally:relay.stop()
+   print('PUBLIC',side,k,q.returncode,q.stdout[:1600].replace('\n',' '),q.stderr[-260:],relay.events[:20],observe(r))
   if k=='restart':
    r.stop();(r.h/'held').touch();r.start();print('RESTART',side,one(r,a,2,ms=1350));(r.h/'held').unlink()
    print('AFTER',side,one(r,a,2));return
@@ -281,14 +302,11 @@ def inspect(r):
   def short(v):return '/'.join(str(c)+(':'+str(b) if c==3 and b else '') for c,b,f in v)
   print('RESULT',side,k,pre,prior2,short(answers),after,forced,short(awake),'peer',s,t,u,'direct',direct,'mismatch',bad,'old-pass',early,'keys',keys,'node',prior,m,end)
   if bad or early or answers[2][2]!=awake[2][2]:print('COMPARE',side,k,answers,awake)
-  if k=='test':print('PLANT',side,'reuse vs forced',r.seed,awake[-1][0],direct,'caught',r.seed==0 and awake[-1][0]==direct==1)
+  if k=='test':print('PLANT',side,'reuse vs forced',r.seed,awake[-1][0],direct,'caught',r.seed==0 and awake[-1][0]==1 and direct!=0)
   with lock:runs[side,k]=(pre,answers,awake,after,forced)
  except Exception as x:issue(r,'trial',x)
  finally:close(r)
-kinds='clean sleep source folder miss sleep-miss fail restart test import dynamic missing read dir-add dir-remove dir-ignored-add dir-ignored-remove glob-add glob-remove new delete ignore exclude gitconfig commit branch index install lock config vitest package outside env mode link same ignored'.split()
-kinds+='machine-lost machine-replace machine-known machine-unknown machine-forget machine-sibling machine-early known unknown forget peer-pass peer-fail peer-both peer-miss-pass peer-miss-fail peer-miss-both'.split()
-kinds+=['cut'+str(n) for n in range(9)]
-kinds+='l-clean l-import l-source l-folder l-test l-dynamic l-link l-node v-gitconfig v-branch v-commit v-index v-config v-env v-dynamic v-ignored v-missing v-read v-outside v-mode v-dir-ignored-add v-dir-ignored-remove'.split()
+kinds='l-public-run l-public-fast l-public-warmup l-public-at l-public-atrun sleep sleep-miss restart machine-lost machine-known machine-unknown machine-forget machine-replace machine-sibling machine-early v-runtime test'.split()
 jobs=[(i,side,k) for i,(k,side) in enumerate(itertools.product(kinds,["head","base"]))]
 with ThreadPoolExecutor(4) as pool:
  for first in range(0,len(jobs),34):

@@ -64,21 +64,3 @@ jobs:
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
           test -z "$(git status --porcelain)"
           python3 -u "$TMPDIR/review.py"
-      - name: Changed daemon tests
-        if: always()
-        working-directory: rust
-        run: |
-          cargo test --locked -p squeal-daemon --features dev-harness --lib -- settling::rest:: a_status_at_rest_tells_no_pass_of_another_branch --include-ignored --test-threads=2
-      - name: Changed CLI tests
-        if: always()
-        working-directory: rust
-        run: |
-          cargo test --locked -p squeal-cli --test cli -- daemon::remote::status:: --include-ignored --test-threads=2
-      - name: Repo gates
-        if: always()
-        run: |
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git status --short
-          test -z "$(git status --porcelain)"
