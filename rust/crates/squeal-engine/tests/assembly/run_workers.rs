@@ -2,6 +2,7 @@
 //! says so. An edit's run has no grant: its runner takes its own default, as
 //! with 0.1.812, and not one process for each file.
 use super::*;
+use squeal_scheduler::Kind;
 
 /// The real host, which notes of each run how many processes it was told and
 /// how many files it has.
@@ -89,6 +90,40 @@ fn an_edit_leaves_the_number_to_its_runner() {
         assert_eq!(edited(&t, &mut e), ["none of 4"], "{runner}");
         e.shutdown().unwrap();
     }
+}
+
+/// An edit's run beside a batch has a Vitest of its own, which 0.1.812 starts
+/// with `runner.tierSize`, however few files the edit reaches.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_beside_a_batch_has_the_size_of_a_tier() {
+    let t = Scratch::new("beside");
+    let body = "while(n===1&&fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,10));";
+    let mut e = engine(&t, "vitest", "", "", body);
+    current(&mut e, TESTS);
+    let first = runs(&t).len();
+    fs::write(t.0.join("gate"), "").unwrap();
+    let batch = e.status().files[0].file.clone();
+    e.request_forced(std::slice::from_ref(&batch), 60_000)
+        .unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        runs(&t).len() > first
+    });
+    t.write(
+        "t3.test.mjs",
+        "import {it} from 'vitest';it('edited',()=>{});",
+    );
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        runs(&t).len() > first + 1
+    });
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
+    fs::remove_file(t.0.join("gate")).unwrap();
+    current(&mut e, TESTS);
+    assert_eq!(runs(&t)[first..], ["1 of 1", "4 of 1"]);
+    e.shutdown().unwrap();
 }
 
 /// The most tests of the last `TESTS` that ran at the same time.
