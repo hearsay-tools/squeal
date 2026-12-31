@@ -250,7 +250,8 @@ impl Repo {
             .collect::<Result<_, _>>()
             .unwrap();
         if !marks.is_empty() && !script.ends_with("prune.mjs") {
-            store = tmp.path().join("copy.sqlite");
+            // On a Mac the folder is behind a link, and this store follows none.
+            store = tmp.path().canonicalize().unwrap().join("copy.sqlite");
             db.execute("VACUUM INTO ?", [store.to_str().unwrap()])
                 .unwrap();
             let mut copy = rusqlite::Connection::open(&store).unwrap();
