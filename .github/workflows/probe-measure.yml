@@ -1,7 +1,7 @@
 name: Probe busy measure
 on:
   push:
-    branches: ["probe/busy-measure-1220-j"]
+    branches: ["probe/busy-measure-1220-u"]
 permissions:
   contents: read
   actions: read
@@ -11,9 +11,16 @@ env:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    strategy: { fail-fast: false, matrix: { order: [stable], n: [1, 2], junk: [0], loop: ['1'], secs: [420] } }
-    env: { JUNK: "${{ matrix.junk }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", LOOP: "${{ matrix.loop }}" }
-    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'a b c stable' }
+          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'c stable a b' }
+          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'b a stable c' }
+    env: { JUNK: "0", TREES: "${{ matrix.trees }}", IDLE: "${{ matrix.idle }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", SKIP: "${{ matrix.skip }}", LOOP: "${{ matrix.loop }}", PERF: "${{ matrix.perf }}" }
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -24,7 +31,7 @@ jobs:
         with: { node-version-file: project/.node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         timeout-minutes: 45
-        run: gh run download 52800035935 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/cnext.tar.gz .
+        run: gh run download 52960607150 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/a.tar.gz new/b.tar.gz new/c.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
@@ -33,14 +40,29 @@ jobs:
           corepack --version || true; (cd project && pnpm install --frozen-lockfile)
           git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
           git -C project show FETCH_HEAD:squeal-results.json.gz > results.json.gz
+          sudo mv /usr/bin/git /usr/bin/git.real
+          sudo tee /usr/bin/git >/dev/null <<'W'
+          #!/bin/bash
+          TIMEFORMAT='%U %S'
+          exec 3>&1 4>&2
+          t=$( { time /usr/bin/git.real "$@" >&3 2>&4 3>&- 4>&-; } 2>&1 ); r=$?
+          c=$(cat /proc/$PPID/comm 2>/dev/null)
+          a="$*"; printf '%s\t%s\t%s\t%s\t%s\n' "$EPOCHREALTIME" "$t" "$PWD" "$c" "${a:0:300}" >> /home/runner/git.log
+          exit $r
+          W
+          sudo chmod 755 /usr/bin/git; git --version; tail -1 /home/runner/git.log
           for CODE in $ORDER; do
+            : > /home/runner/git.log
             mkdir /home/runner/pkg; : > /home/runner/probe.log
             if [ "$CODE" = stable ]; then git -C project archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C /home/runner/pkg
             else tar xzf "$CODE.tar.gz" -C /home/runner/pkg; fi
             python3 -uB bench/probe1220/run.py "$CODE" /home/runner/pkg ${{ matrix.secs }} "$RUNNER_TEMP/out/$CODE" || echo "failed $CODE"
+            cp /home/runner/git.log "$RUNNER_TEMP/out/$CODE/git.log"
             sudo pkill -f /home/runner/pkg/ || true; sleep 5
             chmod -R u+w /home/runner/w; rm -rf /home/runner/w /home/runner/pkg /home/runner/perf.data
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "out-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7 }
+      - if: always()
+        run: '[ ! -f /usr/bin/git.real ] || sudo mv /usr/bin/git.real /usr/bin/git'
