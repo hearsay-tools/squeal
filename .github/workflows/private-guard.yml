@@ -43,3 +43,92 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+
+  review1278:
+    needs: private
+    permissions: {contents: read, actions: read}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {side: [base, head]}
+    timeout-minutes: 22
+    env:
+      SIDE: ${{ matrix.side }}
+      GIT_NO_REPLACE_OBJECTS: '1'
+      HEAD1278: ca259306051808eafefbca31ea1b467d2e5a238a
+      BASE1278: 4eccfab74afef09f0bbd77156d1f6df4139128c4
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1278, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: 'ca259306051808eafefbca31ea1b467d2e5a238a', fetch-depth: 15, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd tree; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$HEAD1278"
+          git diff --exit-code "$BASE1278" "$HEAD1278" -- plugins/claude-code/dist
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          echo "N26=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; "$N22" -v
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('tree/rust/rust-toolchain.toml', 'tree/rust/Cargo.lock') }}
+      - working-directory: tree/rust
+        run: |
+          set -euxo pipefail
+          rustup toolchain install
+          mkdir "$TMPDIR/bins"
+          target=$HEAD1278
+          if [ "$SIDE" = base ]; then target=$BASE1278; fi
+          git checkout --detach "$target"; git rev-parse HEAD; test "$(git rev-parse HEAD)" = "$target"; test -z "$(git status --porcelain)"
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/bins/$SIDE"
+          sha256sum "$TMPDIR/bins/$SIDE"
+          tar -cf "$TMPDIR/binaries.tar" -C "$TMPDIR" bins
+      - uses: actions/upload-artifact@v4
+        with: {name: 'binaries-${{ matrix.side }}', path: '${{ runner.temp }}/binaries.tar', retention-days: 1}
+      - working-directory: tree/rust
+        if: matrix.side == 'head'
+        continue-on-error: true
+        run: |
+          export SQUEAL_NODE="$N26" SQUEAL_PEER_NODE="$N22"
+          cargo fmt --check -p squeal-engine -p squeal-cli -p squeal-daemon -p squeal-remote -p squeal-text && echo fmt-ok
+          cargo test --locked -p squeal-cli --test cli status_wait::remote:: -- --ignored --nocapture || echo remote-failed
+          cargo test --locked -p squeal-cli --test cli status_wait::shared::a_file_that_never -- --ignored --nocapture || echo shared-failed
+          cargo test --locked -p squeal-text a_lost_machine_is_one -- --nocapture || echo remote-text-failed
+          git status --porcelain
+      - working-directory: tree
+        if: matrix.side == 'head'
+        continue-on-error: true
+        run: |
+          pnpm run lint && echo lint-ok
+          pnpm run typecheck && echo typecheck-ok
+          pnpm run build && echo build-ok
+          git status --porcelain; git diff --exit-code --stat
+      - working-directory: tree
+        run: |
+          set -o pipefail
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          python3 -uB ../probe/review1278/probe.py | tee "$TMPDIR/overview.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'results-${{ matrix.side }}'
+          path: |
+            ${{ runner.temp }}/observations.jsonl
+            ${{ runner.temp }}/overview.log
+          retention-days: 1
