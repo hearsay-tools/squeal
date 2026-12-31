@@ -2217,7 +2217,9 @@ function saveHistory(before,version) {
   }
   // One text holds them all, and Node's longest has 512 MB (032-1229).
   const size = originals.reduce((sum,o)=>sum+(o.original?.file?.length ?? 0),0);
-  check(size<=360<<20,'the files to keep for a rollback take '+(size>>20)+' MB, and Squeal can keep 360 MB; most are old Codex runtimes in plugins/data/squeal-hearsay/versions');
+  const runtimes = originals.map(o=>/^(.*)\/[^/]+\/dist\/runtime\.mjs$/.exec(o.path)?.[1]).find(dir=>dir);
+  check(size<=360<<20,'the old files that a rollback needs take '+(size>>20)+' MB, and Squeal can keep 360 MB. Nothing was changed.'+
+    (runtimes ? ' Close Codex, delete the folders of the oldest versions in '+runtimes+' and try again. Only a Codex conversation that began with one of them must then be started anew.' : ''));
   replace(history,before,regular(JSON.stringify({schemaVersion:1,version,originals}),0o600));
 }
 function manage(path,next,allow=false,before=snapshot(path)) {

@@ -150,8 +150,13 @@ pub(super) fn record(originals: Originals, changes: &[Change], version: &str) ->
     // As install.sh, which could not read more in one text (032-1229).
     let size = originals.values().map(|(o, _)| length(o)).sum::<usize>();
     if size > 360 << 20 {
+        let versions = originals.keys().find_map(|path| {
+            let dir = path.to_str()?.strip_suffix("/dist/runtime.mjs")?;
+            Path::new(dir).parent()
+        });
+        let hint = versions.map_or_else(String::new, |dir| format!(" Close Codex, delete the folders of the oldest versions in {} and try again. Only a Codex conversation that began with one of them must then be started anew.", dir.display()));
         let size = size >> 20;
-        return Err(format!("the files to keep for a rollback take {size} MB, and Squeal can keep 360 MB; most are old Codex runtimes in plugins/data/squeal-hearsay/versions").into());
+        return Err(format!("the old files that a rollback needs take {size} MB, and Squeal can keep 360 MB. Nothing was changed.{hint}").into());
     }
     let mut records = vec![];
     for (path, (value, now)) in originals {

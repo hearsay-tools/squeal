@@ -720,15 +720,24 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       for (const name of names) expect(contents(t.runtime(name)) === fill(name), name).toBe(true);
     });
 
-    it("stay when there is more to keep than one record can hold", { timeout: 120000 }, () => {
+    it("stay when there is more to keep than one record can hold", { timeout: 300000 }, () => {
       const t = world();
       for (const name of ["0.1.700", "0.1.701", "0.1.702", "0.1.703", "0.1.704"])
         t.bulk(name, name.padEnd(60_000_000, "x"));
       t.publish(released);
       const before = theirs(t);
-      expect(() => t.update(1)).toThrow(/for a rollback take 381 MB, and Squeal can keep 360 MB/);
+      const versions = join(t.data, "versions");
+      const text = `take 381 MB, and Squeal can keep 360 MB. Nothing was changed. Close Codex, delete the folders of the oldest versions in ${versions} and try again.`;
+      expect(() => t.update(1)).toThrow(text);
       expect(theirs(t)).toEqual(before);
       expect(existsSync(join(t.env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
+      // The way out that it names.
+      rmSync(join(versions, "0.1.700"), { recursive: true });
+      const fewer = theirs(t);
+      t.update(1);
+      expect(t.hook()).toBe(t.answer(1));
+      t.rollback();
+      expect(theirs(t)).toEqual(fewer);
     });
 
     it("are whole again after a first switch with a large journal that was killed", {
