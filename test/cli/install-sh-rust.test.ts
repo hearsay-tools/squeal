@@ -45,6 +45,41 @@ const brief = (path: string) => {
 };
 const beta = ["--prerelease", "--version", version, "--yes"];
 
+// CI kills an installer at each of its steps. Elsewhere a test takes the first
+// step, the last one and every fourth between them, from an offset that differs
+// between the tests: all of them take many minutes (032-1298).
+const everyStep = Boolean(process.env.CI) || process.env.INSTALLER_KILL_STEPS === "all";
+class KillSteps {
+  /** The step of the next try; -1 after the last try. */
+  at = 0;
+  /** The tries before this one. With all steps this is `at`. */
+  turn = 0;
+  /** The first step that no try reached: how many there are. */
+  end = Number.POSITIVE_INFINITY;
+  private last = -1;
+  private kills = 0;
+  constructor(private readonly offset: number) {}
+  next(killed: boolean) {
+    this.turn++;
+    if (killed) {
+      this.kills++;
+      this.last = this.at;
+      if (this.end < Number.POSITIVE_INFINITY) this.at = -1;
+      else if (everyStep) this.at++;
+      else this.at = this.at === 0 ? this.offset : this.at + 4;
+    } else {
+      this.end = this.at;
+      // Back to the last step, which nothing tells before.
+      this.at = this.end - 1 > this.last ? this.end - 1 : -1;
+    }
+    if (this.at >= 0) return;
+    const rest = "the others are left out here; INSTALLER_KILL_STEPS=all takes them, as CI does";
+    console.log(
+      `Killed at ${this.kills} of ${this.end} steps${this.kills < this.end ? `: ${rest}` : ""}.`,
+    );
+  }
+}
+
 it("pins the same closed schema-1 inventory as squeal update", () => {
   const inventory = contents("rust/crates/squeal-cli/src/update/inventory.txt");
   expect(inventory.trimEnd().split("\n")).toHaveLength(47);
@@ -688,25 +723,32 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       const before = theirs(t);
       t.update(1);
       expect(theirs(t)).not.toEqual(before);
-      let at = 0;
-      const killed = () => {
+      const kills = new KillSteps(1);
+      const kill = (at: number) => {
         for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
           rmSync(dir, { recursive: true, force: true });
         return t.crash(at, () => t.update(1));
       };
       t.rollback();
-      for (; killed(); at++) {
-        if (at % 3 === 0) {
+      while (kills.at >= 0) {
+        const { at, turn } = kills;
+        const killed = kill(at);
+        kills.next(killed);
+        if (!killed) {
+          if (kills.at >= 0) t.rollback();
+          continue;
+        }
+        if (turn % 3 === 0) {
           t.rollback();
           expect(theirs(t), `killed at ${at}, rolled back`).toEqual(before);
-          killed();
+          kill(at);
         }
-        t.update(1, at % 2 ? way : other);
+        t.update(1, turn % 2 ? way : other);
         expect(t.hook(), `killed at ${at}, repeated`).toBe(t.answer(1));
         t.rollback();
         expect(theirs(t), `killed at ${at}, repeated, rolled back`).toEqual(before);
       }
-      expect(at).toBeGreaterThan(5);
+      expect(kills.end).toBeGreaterThan(5);
     });
 
     // Row 032-1229: a session that never said it ended keeps its runtime, and
@@ -777,15 +819,22 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         t.hook();
         const letters = drafts(t);
         const before = theirs(t);
-        let at = 0;
+        const kills = new KillSteps(size === "large" ? 3 : 2);
         let large = 0;
         const journal = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
-        for (; t.crash(at, () => t.update(1)); at++) {
+        while (kills.at >= 0) {
+          const { at, turn } = kills;
+          const killed = t.crash(at, () => t.update(1));
+          kills.next(killed);
+          if (!killed) {
+            if (kills.at >= 0) t.rollback();
+            continue;
+          }
           const record = existsSync(journal) ? doc(journal) : {};
           if (record.schemaVersion === 2) large++;
           letters();
           // The next one repairs it, whichever it is.
-          t.update(1, at % 2 ? way : other);
+          t.update(1, turn % 2 ? way : other);
           expect(t.hook(), `killed at ${at}`).toBe(t.answer(1));
           // The one folder that stays: beside a record that names no change yet.
           if (record.changes?.length === 0)
@@ -799,8 +848,8 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
           ]);
           letters();
         }
-        expect(at).toBeGreaterThan(5);
-        if (size === "large") expect(large).toBeGreaterThan(5);
+        expect(kills.end).toBeGreaterThan(5);
+        if (size === "large") expect(large).toBeGreaterThan(everyStep ? 5 : 1);
         else expect(large).toBe(0);
       },
     );
@@ -813,18 +862,22 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       const before = theirs(t);
       let steps = 0;
       const acts = { update: () => t.update(2), rollback: t.rollback, uninstall: t.uninstall };
-      for (const [name, act] of Object.entries(acts)) {
+      for (const [i, [name, act]] of Object.entries(acts).entries()) {
         // The Rust program has no uninstall.
         if (name === "uninstall" && way !== "install.sh") continue;
-        for (let at = 0, killed = true; killed; at++, steps++) {
-          t.update(1, at % 2 ? other : way);
-          killed = t.crash(at, act);
-          if (at % 2) t.update(3);
-          if (at % 2 || killed || name === "update") t.rollback();
+        const kills = new KillSteps(way === "install.sh" ? i + 1 : i + 3);
+        while (kills.at >= 0) {
+          const { at, turn } = kills;
+          t.update(1, turn % 2 ? other : way);
+          const killed = t.crash(at, act);
+          kills.next(killed);
+          if (turn % 2) t.update(3);
+          if (turn % 2 || killed || name === "update") t.rollback();
           expect(theirs(t), `${name}, ${at}`).toEqual(before);
           for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
             rmSync(dir, { recursive: true, force: true });
         }
+        steps += kills.end + 1;
       }
       expect(steps).toBeGreaterThan(8);
     });
@@ -847,10 +900,13 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         const again = () => t.run("--uninstall");
         const first = () => t.update(1);
         let steps = 0;
-        for (const act of [again, first])
-          for (let at = 0, killed = true; killed; at++, steps++) {
+        for (const act of [again, first]) {
+          const kills = new KillSteps(act === again ? 1 : 4);
+          while (kills.at >= 0) {
+            const { at } = kills;
             if (act === again) first();
-            killed = t.crash(at, act);
+            const killed = t.crash(at, act);
+            kills.next(killed);
             // Nothing is left to repair after an uninstall that ended.
             if (killed || act === first) again();
             expect(all(), `${act === again ? "uninstall" : "update"}, ${at}`).toEqual(before);
@@ -858,6 +914,8 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
             rmSync(t.env.SQUEAL_NATIVE_HOME, { recursive: true, force: true });
             mine();
           }
+          steps += kills.end + 1;
+        }
         expect(steps).toBeGreaterThan(8);
         // Asked once more, it removes the stable one as well.
         again();
@@ -874,15 +932,16 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       const before = theirs(t);
       const pending = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
       const aside = join(t.home, "aside.json");
-      let steps = 0;
-      for (let at = 0, killed = true; killed; at++, steps++) {
+      const kills = new KillSteps(4);
+      while (kills.at >= 0) {
+        const { at, turn } = kills;
         t.earlier(1);
-        killed = t.crash(at, () => t.update(2));
+        let killed = t.crash(at, () => t.update(2));
         if (killed && existsSync(pending)) {
           // It does not read the record, so it leaves it there.
           renameSync(pending, aside);
           try {
-            if (at % 3 === 2) t.run("--rollback", "--yes");
+            if (turn % 3 === 2) t.run("--rollback", "--yes");
             else t.earlier(3);
           } catch (error) {
             // Our records have moved: it changes nothing, and the next one ends the switch.
@@ -891,13 +950,14 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
           }
           renameSync(aside, pending);
         }
-        if (at % 3 === 1) t.update(4);
+        kills.next(killed);
+        if (turn % 3 === 1) t.update(4);
         t.rollback();
         expect(theirs(t), `${at}`).toEqual(before);
         for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
           rmSync(dir, { recursive: true, force: true });
       }
-      expect(steps).toBeGreaterThan(8);
+      expect(kills.end + 1).toBeGreaterThan(8);
     });
 
     it("never save our own runtime as the original", { timeout: 60000 }, () => {
