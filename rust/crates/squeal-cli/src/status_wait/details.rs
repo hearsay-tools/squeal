@@ -24,6 +24,7 @@ pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) 
     }
     entries
 }
+const NOT_RUN: &str = r#"not run here (whenLost "not-run")"#;
 const STALE: &str = "its saved result is of other inputs, and what changed since then was not kept";
 
 pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) -> Value {
@@ -51,6 +52,10 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             .and_then(|v| v["reason"].as_str())
             .or(f.why.as_deref())
             .unwrap_or("no reason was kept");
+        // The last try can have met something else than the last run did.
+        let last_try = f.away.as_ref().filter(|_| reason.contains(NOT_RUN));
+        let last_try = last_try.map(|a| format!("{}; {NOT_RUN}", a.text));
+        let reason = last_try.as_deref().unwrap_or(reason);
         let lead = if unknown.is_some_and(|v| yes(&v["ran"])) {
             "ran, nothing recorded"
         } else {
@@ -58,7 +63,10 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         };
         let mut reason = match (unknown, f.state) {
             // It has a result, only not of the files as they are now.
-            (None, Validity::Stale) => STALE.into(),
+            (None, Validity::Stale) => match f.seen {
+                Some(_) => "no saved result is of the files as they are now".into(),
+                None => STALE.into(),
+            },
             _ => format!("{lead}: {reason}"),
         };
         if let Some((outcome, at)) = f.seen {
@@ -67,8 +75,17 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             } else {
                 "passed"
             };
-            reason +=
-                &format!("; its last run, at revision {at}, {word}, which is not a saved result");
+            let not_saved = match &f.away {
+                Some(away) => {
+                    let why = match away.lost {
+                        true => "the machine that runs it was not reached",
+                        false => &away.text,
+                    };
+                    format!(" here and was not saved, as {why}")
+                }
+                None => ", which is not a saved result".into(),
+            };
+            reason += &format!("; its last run, at revision {at}, {word}{not_saved}");
             insert(
                 &mut entry,
                 "lastRun",

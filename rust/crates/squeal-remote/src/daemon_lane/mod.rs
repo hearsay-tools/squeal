@@ -112,6 +112,19 @@ impl DaemonOptions {
     }
 }
 
+/// What a run would meet on the machine. The texts say which machine and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// A lane is connecting.
+    Trying,
+    /// The last try of a lane did not reach the machine, and none goes on.
+    Lost(String),
+    /// The machine answered the last try, and does not take our work.
+    Refused(String),
+    /// Connected, or asleep and not asked yet.
+    Open,
+}
+
 pub enum DaemonRemote {
     Legacy(Arc<Pool>),
     Stack(PoolRouter<Pool>),
@@ -184,6 +197,13 @@ impl DaemonRemote {
         match self {
             Self::Legacy(p) => p.reach_now(),
             Self::Stack(r) => r.reach_now(),
+        }
+    }
+    /// What a run would meet there now.
+    pub fn reach(&self) -> Reach {
+        match self {
+            Self::Legacy(p) => p.reach(),
+            Self::Stack(r) => r.remote().map_or(Reach::Open, |p| p.reach()),
         }
     }
     fn shared_machine(&self) -> Option<Arc<SharedMachine>> {

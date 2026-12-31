@@ -45,7 +45,7 @@ impl Lane {
         }
         lane
     }
-    pub(super) fn target(&self) -> &str {
+    pub(crate) fn target(&self) -> &str {
         self.o.config.label()
     }
     pub(super) fn when_lost(&self) -> WhenLost {
