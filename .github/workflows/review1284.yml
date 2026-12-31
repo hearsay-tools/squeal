@@ -1,0 +1,83 @@
+name: Two look changes 1284
+on:
+  push:
+    branches: ['probe/review-1284-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 3e4e53575d9340ec5818a571dde8bf081633b91d
+  BASE_SHA: f2d0c29aa480eba81d72a8c117ad62c1637f0658
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          cp .github/phase4.rs "$RUNNER_TEMP/r/"
+          git checkout --detach "$HEAD_SHA"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned repository gates
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          (cd rust && rustup toolchain install && cargo fmt --check)
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+      - name: Compare both engines
+        working-directory: rust
+        run: |
+          set -o pipefail
+          fail=0
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          for SIDE in base head; do
+            export SIDE
+            ref=${SIDE^^}_SHA
+            git checkout --detach "${!ref}"
+            git rev-parse HEAD
+            test "$(git rev-parse HEAD)" = "${!ref}"
+            test -z "$(git status --porcelain)"
+            echo "SIDE $SIDE clean"
+            t=crates/squeal-engine/tests/assembly/seldom.rs
+            if [ "$SIDE" = head ]; then
+              sed 's/grants:0}/grants:0,looks:0}/' "$TMPDIR/phase4.rs" >> "$t"
+            else
+              cat "$TMPDIR/phase4.rs" >> "$t"
+            fi
+            cargo test --locked -p squeal-engine --test assembly -- seldom::review_phase --nocapture || fail=1
+            git restore -- "$t"
+            test -z "$(git status --porcelain)"
+          done
+          for sha in "$HEAD_SHA" "$BASE_SHA"; do
+            git checkout --detach "$sha"
+            git rev-parse HEAD
+            cargo test --locked -p squeal-engine --test assembly -- seldom:: --include-ignored --nocapture --test-threads=2 || fail=1
+            cargo test --locked -p squeal-watch --test native -- --nocapture || fail=1
+            test -z "$(git status --porcelain)"
+          done
+          exit "$fail"
