@@ -166,16 +166,24 @@ impl Consumer for Code {
             .map_err(io::Error::other)?;
         if let Some(batch) = batch {
             let batch = Arc::new(batch);
+            // Begun again after each result and edit, the first pass over a new
+            // worktree wrote its 120,000 rows up to three times (032-1261). What
+            // comes meanwhile is the next pass's, as if it came just after. But
+            // a file that moved before it was counted has no state to compare
+            // that edit with: then the next pass is the first one.
+            let whole = !batch.needs_refresh();
+            let store = |step: fn(&pass::Batch, &rusqlite::Transaction<'_>, usize) -> _, i| {
+                let b = batch.clone();
+                match whole {
+                    true => db.write_late(move |tx| step(&b, tx, i)),
+                    false => db.write(move |tx| step(&b, tx, i)),
+                }
+            };
             for i in 0..batch.stages() {
-                let b = batch.clone();
-                db.write(move |tx| b.stage(tx, i))?;
+                store(pass::Batch::stage, i)?;
             }
-            let b = batch.clone();
-            db.write(move |tx| b.publish(tx))?;
-            self.published(&batch, at, || {
-                let b = batch.clone();
-                db.write(move |tx| b.cleanup(tx))
-            })?;
+            store(|b, tx, _| b.publish(tx), 0)?;
+            self.published(&batch, at, || store(|b, tx, _| b.cleanup(tx), 0))?;
         } else {
             self.sources.ack();
         }
