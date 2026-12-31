@@ -96,7 +96,7 @@ impl Batch {
         !self.retry.is_empty()
     }
     fn staged(&self) -> bool {
-        !self.fresh && (self.report.mode != "edit" || self.report.files > self.limit)
+        self.report.mode != "edit" || self.report.files > self.limit
     }
     // A first fill has the file rows in memory already. Write them once
     // with the cursor, not also under the recount key (032-1156).
@@ -151,7 +151,11 @@ impl Batch {
             }
             return Ok(());
         }
-        let key = &self.recount.key;
+        let key = if self.fresh {
+            &self.worktree
+        } else {
+            &self.recount.key
+        };
         let mut i = index - self.counts.len().div_ceil(COUNT_LIMIT);
         if i < self.resets() {
             return self.recount.clear(tx);
@@ -210,7 +214,9 @@ impl Batch {
         for c in &self.report.removed {
             db.remove_states(w, c)?;
         }
-        if self.staged() {
+        if self.fresh {
+            // Its rows are there already.
+        } else if self.staged() {
             self.recount
                 .check("states", db.adopt_states(w, key)?, self.states.len())?;
             self.recount.check(
@@ -241,7 +247,7 @@ impl Batch {
     }
     /// After publication commits, remove only reserved rows, before the next round.
     pub fn cleanups(&self) -> usize {
-        if !self.staged() {
+        if self.fresh || !self.staged() {
             return 0;
         }
         Recount::chunks(
