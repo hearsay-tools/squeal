@@ -645,8 +645,9 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       },
     );
 
+    // Node 22 deletes a folder file by file in JavaScript: many more steps.
     it("are whole again after a first switch that was killed at any step", {
-      timeout: 300000,
+      timeout: 900000,
     }, () => {
       const t = world();
       t.publish("0.1.700");
@@ -676,8 +677,9 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       expect(at).toBeGreaterThan(5);
     });
 
+    // Node 22 deletes a folder file by file in JavaScript: many more steps.
     it("are whole again after an update, a rollback or an uninstall that was killed", {
-      timeout: 300000,
+      timeout: 900000,
     }, () => {
       const t = world();
       t.publish(released);
