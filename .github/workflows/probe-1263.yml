@@ -1,0 +1,94 @@
+name: Withdrawn row, tests (032-1263)
+on:
+  push:
+    branches: ["probe/1263-*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        part: ["own:squeal-engine:lib:", "own:squeal-engine:keying:", "own:squeal-engine:outcomes:"]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 6 }
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.19.0", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: { version: "0.12.2" }
+      - run: uv python install 3.10 3.13
+      - name: Test
+        working-directory: rust
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case $PART in both:*) set +e ;; esac
+          plain() { cargo test --locked --no-fail-fast "$@"; }
+          case $PART in
+            plain-daemon) plain -p squeal-daemon --features squeal-daemon/dev-harness; exit ;;
+            plain-daemon-lib) plain -p squeal-daemon --features squeal-daemon/dev-harness --lib; exit ;;
+            plain-daemon-rest) plain -p squeal-daemon --features squeal-daemon/dev-harness --test '*' --bins; exit ;;
+            plain-small) plain -p squeal-store -p squeal-states -p squeal-status -p squeal-ci -p squeal-ps -p squeal-scheduler; exit ;;
+            plain-cli-daemon) plain -p squeal-cli -- daemon::; exit ;;
+            plain-cli-rest) plain -p squeal-cli -- --skip daemon::; exit ;;
+            clippy) cargo fmt --check; cargo clippy --locked --workspace --all-targets -- -D warnings; exit ;;
+          esac
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          case $PART in
+            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
+            # The tests on HEAD, then the same on the product code before: both told.
+            both:*) IFS=: read -r _ base filter <<<"$PART"
+              go() { cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- $filter --include-ignored --test-threads=2; }
+              go; new=$?; git checkout -q "$base" -- crates/squeal-engine/src; go; echo "NEW $new OLD $?"; exit $new ;;
+            # The new test on the text before: it must fail.
+            redcli:*) IFS=: read -r _ base filter <<<"$PART"
+              git checkout -q "$base" -- crates/squeal-cli/src
+              if cargo test --locked -p squeal-cli --test cli -- $filter --include-ignored --test-threads=1; then echo "RED no"; exit 1; else echo "RED yes"; fi ;;
+            # Each fault in the new code must be found.
+            faults) all=0; E=crates/squeal-engine/src
+              one() { name=$1 file=$2 from=$3 to=$4 test=$5
+                python3 -c 'import sys;p,a,b=sys.argv[1:];s=open(p).read();assert s.count(a)==1,(p,a);open(p,"w").write(s.replace(a,b))' "$E/$file" "$from" "$to"
+                cargo build --locked -p squeal-engine
+                if cargo test --locked -p squeal-engine --test assembly -- "$test" --include-ignored --test-threads=1; then echo "FAULT $name MISSED"; all=1; else echo "FAULT $name found"; fi
+                git checkout -q HEAD -- "$E"; }
+              one a-run-here-counts outcomes/report.rs 'if selected.has_our_settings(self.observed)' 'if false && selected.has_our_settings(self.observed)' a_run_that_a_lost_machine
+              one the-key-of-a-run-here keying/reads.rs '_ if self.elsewhere => &MACHINE_CONFIG' '_ => &MACHINE_CONFIG' a_pass_from_a_machine_has_a_key
+              one the-pass-answers-here outcomes/selection.rs 'Config::Own { here, .. } if !there => here.as_deref()' 'Config::Own { here, .. } if !there && false => here.as_deref()' git_look::
+              exit $all ;;
+            # One CLI test many times, on HEAD and on the product code before.
+            repeat:*) IFS=: read -r _ base n filter <<<"$PART"
+              many() { bad=0; for _ in $(seq $n); do cargo test --locked -q -p squeal-cli --test cli -- $filter --include-ignored >out.txt 2>&1 || { bad=$((bad+1)); grep panicked out.txt; }; done; echo "REPEAT $1 failed $bad of $n"; }
+              cargo test --locked -p squeal-cli --test cli --no-run; many new
+              git checkout -q "$base" -- crates/squeal-cli/src crates/squeal-engine/src crates/squeal-daemon/src
+              cargo build --locked -p squeal-cli; cargo test --locked -p squeal-cli --test cli --no-run; many old ;;
+            own:*) IFS=: read -r _ crate target filter <<<"$PART"
+              args=(-p "$crate"); [ "$crate" = squeal-daemon ] && args+=(--features dev-harness)
+              [ "$target" = lib ] && args+=(--lib) || args+=(--test "$target")
+              cargo test --locked --no-fail-fast "${args[@]}" -- $filter --include-ignored --test-threads=1 ;;
+          esac
