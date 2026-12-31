@@ -1,0 +1,31 @@
+name: Real pause review
+on:
+  push:
+    branches: ['probe/review-idle-382b81bf-*']
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0' }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - name: Verify unchanged candidate Rust and build CLI
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git diff --exit-code 382b81bf8469d4ff9995d94e7fa2828b8da0b99d -- rust plugins
+          cd rust
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+      - name: Stop the disposable daemon for 305 seconds
+        run: TMPDIR="$RUNNER_TEMP" python3 -u pause.py
