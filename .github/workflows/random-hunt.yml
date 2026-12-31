@@ -1,67 +1,61 @@
 name: Random hunt
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      which:
+        type: choice
+        options: [smoke, B, C, both]
+run-name: Review 1220 B ${{ inputs.which }}
 permissions:
   contents: read
+  actions: read
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
-  HUNT_STEPS: '28'
-  HUNT_SHADOW: '1'
-  TMPDIR: ${{ github.workspace }}/../r1220
 jobs:
-  hunt:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        side: [base, head]
+        part: ${{ fromJSON(inputs.which == 'both' && '["B","C"]' || format('["{0}"]', inputs.which)) }}
     steps:
-      - run: mkdir -p "$TMPDIR"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.side == 'base' && 'a8816c8a51afe3cd74ef82b6224b98c2809de717' || 'b69a31ba49014d320703456cbe05a13dc4e357b6' }}
+          persist-credentials: false
+      - run: |
+          d=$(mktemp -d "$RUNNER_TEMP/rvXXXXXX")
+          echo "TMPDIR=$d" >> "$GITHUB_ENV"
+          cp .github/workflows/{study,gate}.py "$d/"
+      - uses: actions/checkout@v4
+        with:
+          ref: b69a31ba49014d320703456cbe05a13dc4e357b6
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build && git status --short
-      - uses: actions/cache/restore@v4
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && git status --short
+      - uses: actions/download-artifact@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build
+          github-token: ${{ github.token }}
+          run-id: 53030777173
+          path: ${{ env.TMPDIR }}
+      - name: Live
+        run: |
+          chmod +x "$TMPDIR/base/squeal" "$TMPDIR/head/squeal"
+          command -v gdb || sudo apt-get install -y gdb
+          node -v; cat /proc/sys/fs/inotify/max_queued_events
+          python3 -u "$TMPDIR/study.py" ${{ matrix.part }}
+      - if: ${{ always() && matrix.part == 'C' }}
         working-directory: rust
         run: |
+          export SQUEAL_NODE=$(command -v node) CARGO_TARGET_DIR="$TMPDIR/target"
           rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
-          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
-          cp "$program" "$TMPDIR/hunt"
-          cargo build --locked -p squeal-cli
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.side }}
-          path: rust/target/debug/squeal
-          retention-days: 1
-      - name: Hunt
-        working-directory: rust/crates/squeal-daemon
-        run: |
-          export SQUEAL_NODE=$(command -v node)
-          rc=0
-          for s in 1 2 3 4 5 6 7 8; do
-            echo "seed $s"
-            HUNT_SEED=$s "$TMPDIR/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/said" || rc=1
-            grep -q 'HUNT CLEAN' "$TMPDIR/said" || rc=1
-          done
-          exit "$rc"
-      - if: ${{ always() && matrix.side == 'head' }}
-        run: pnpm run lint && pnpm run typecheck && git status --short
+          cargo test --locked -p squeal-engine --lib a_look_takes_the_known
+          cargo test --locked -p squeal-engine --test assembly -- --include-ignored --test-threads=2 --nocapture known_files:: seldom:: rests::peer:: a_comparison_before_the_closing_look
       - if: always()
-        run: python3 -c 'import shutil,os; shutil.rmtree(os.path.realpath(os.environ["TMPDIR"]))'
+        run: python3 -c 'import shutil,os; shutil.rmtree(os.environ["TMPDIR"])'
