@@ -74,6 +74,9 @@ pub struct Outcomes {
     /// Failed in a run that can have lost a process, each at this key. The
     /// next failure counts, so that a real one never waits for longer.
     doubted: HashMap<Id, String>,
+    /// Refused on another machine, each at this key, with the folders that its
+    /// run wrote there (032-1262).
+    wrote: HashMap<Id, (String, HashSet<String>)>,
 }
 
 impl Outcomes {
@@ -87,6 +90,7 @@ impl Outcomes {
             known: HashMap::new(),
             pending: None,
             doubted: HashMap::new(),
+            wrote: HashMap::new(),
         }
     }
 
@@ -448,6 +452,23 @@ impl Outcomes {
                     } else {
                         Decision::Unstable
                     };
+                    let wrote = self.wrote.remove(&id);
+                    if out.decision == Decision::Unstable
+                        && certified
+                        && s.remote.is_some()
+                        && stood(&s.inputs, &s.absent(ledger), &stable)
+                    {
+                        let wrote = wrote.filter(|(key, _)| *key == s.key);
+                        let now_wrote = reply.make(&s.file, ledger, wrote.map(|(_, names)| names));
+                        let mut told = FileOutcome::new(&s, id.1);
+                        let as_if =
+                            reply.decide(&mut told, &s, &now, ledger, previous, &self.roots);
+                        if as_if == Decision::Accepted {
+                            told.decision = Decision::Seen;
+                            out = told;
+                        }
+                        self.wrote.insert(id.clone(), (s.key.clone(), now_wrote));
+                    }
                     // A failed runtime proof already has its per-file reason.
                     if out.decision != Decision::Unknown || out.states.is_empty() {
                         out.compare(previous, reply.failure.as_ref(), &self.roots);
