@@ -12,8 +12,8 @@
 // script enters the key (011-60). A path reached through a symlink
 // is recorded with its target too, when the target is kept (task 001-135):
 // the link's spelling and the bytes read both key the file. Never changes a
-// call's arguments or result, except two. A promise of `open`, `mkdtemp` or `mkdir` is
-// the one after Node's own (`after` in `fs.cjs`). And the env of a child: at every
+// call's arguments or result, except two. A promise of `open` or `mkdtemp` is the
+// one after Node's own (`after` in `fs.cjs`). And the env of a child: at every
 // valid spawn, sync or async, and every Worker, it puts itself into the child's
 // `NODE_OPTIONS` and its settings into `SQUEAL_OBSERVE`, whatever env
 // the caller passed (`env: {}` too), so grandchildren are recorded
@@ -494,7 +494,7 @@ function install(settings) {
    * that it looked at before it started a process, which can have removed it unseen. What a
    * process or thread of the test makes is not told apart from what stood there.
    */
-  const making = (abs, recursive) => {
+  const making = (abs, bare) => {
     const file = current();
     if (typeof file !== "string" || settings.started) return;
     const known = seen.get(file);
@@ -502,14 +502,15 @@ function install(settings) {
     for (let at = abs; at.length > top.length; at = path.dirname(at)) {
       if (known?.changed.has(at) || (branched.has(file) && known?.looked.has(at))) break;
       clean.push(at);
-      if (!recursive) break;
+      if (bare) break;
     }
     if (clean.length === 0) return;
     const cwd = path.resolve(".");
     return (result) => {
-      // With `recursive` it is the first folder made, in the spelling of the call.
-      if (recursive && typeof result !== "string") return;
-      const first = recursive ? path.resolve(cwd, result) : abs;
+      // A name is the first folder made, in the spelling of the call. None can also mean
+      // that with `recursive` all of them stood there.
+      if (typeof result !== "string" && !bare) return;
+      const first = typeof result === "string" ? path.resolve(cwd, result) : abs;
       // Not through a link, which can lead to a folder of another name.
       if (realpath(abs) !== realRoot + abs.slice(root.length)) return;
       for (const at of clean) {

@@ -164,7 +164,7 @@
       "mode": 420
     },
     "dist/observe/fs.cjs": {
-      "sha256": "c71e414ad8da3286fddbd828eddaa9a94dd0bb04b62a4ecba8f32c687cafb4b2",
+      "sha256": "c3e2784ffc633b87984246290a0e1f5191333219841d0cd7da5b73c2b7cca89e",
       "mode": 420
     },
     "dist/observe/preloads.cjs": {
@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "fd938a59aef64f3aad441bbd54508ff4277a6ca9d54b9743a9c8bfdffe208306",
+      "sha256": "8e5b061f8999ab2150d806596f3209af00808a924704d8442b7004816802afd9",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {
