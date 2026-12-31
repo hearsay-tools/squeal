@@ -15,12 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: r1256, sha: 9390690e447e83149f610cff0dc87f163d29dc86 }
+          - { name: r1256, sha: 4d97584036f4e00d6e7612f576d963989289e6f2 }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
       - uses: actions/checkout@v4
-        with: { path: s, ref: "${{ matrix.sha }}" }
+        with: { path: s, ref: "${{ matrix.sha }}", fetch-depth: 0 }
       - uses: pnpm/action-setup@v6.1.0
         with: { package_json_file: s/package.json }
       - uses: actions/setup-node@v4
@@ -46,6 +46,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq musl-tools
           pnpm install --frozen-lockfile
           (cd rust && rustup toolchain install && rustup target add "$T")
+          git -c user.name=x -c user.email=x@example.org merge -q --no-edit -X ours 9390690e447e83149f610cff0dc87f163d29dc86
           python3 ../probe/bench/probe1261/patch.py
           (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
           pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
