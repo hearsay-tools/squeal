@@ -32,7 +32,7 @@ impl Tree {
         std::thread::sleep(Duration::from_millis(70));
     }
     fn asked(&self) -> Option<Vec<There>> {
-        there(&Root::open(&self.0).unwrap(), &names())
+        there(&Root::open(&self.0).unwrap(), &names(), |_| ())
     }
 }
 impl Drop for Tree {
@@ -165,7 +165,7 @@ fn each_listed_folder_is_opened_once() {
         "own/in/it",
     ];
     let before = OPENS.get();
-    assert!(there(&root, &names.map(Path::new)).is_some());
+    assert!(there(&root, &names.map(Path::new), |_| ()).is_some());
     assert_eq!(OPENS.get() - before, names.len());
 }
 
@@ -175,4 +175,42 @@ fn a_folder_that_changed_just_now_proves_nothing() {
     assert!(tree.asked().is_some());
     fs::write(tree.0.join("a/b/new"), "").unwrap();
     assert!(tree.asked().is_none());
+}
+
+/// What is below a folder is asked through the open one, so a change on the way
+/// there may not be missed: the names after it are of the folder before.
+#[test]
+fn a_way_that_changes_while_it_is_asked_proves_nothing() {
+    let changes: [Change; 4] = [
+        ("another one", |a| {
+            fs::rename(a, a.with_file_name("aside")).unwrap();
+            fs::create_dir_all(a.join("b/c")).unwrap();
+        }),
+        ("a link to where it is now", |a| {
+            fs::rename(a, a.with_file_name("aside")).unwrap();
+            symlink("aside", a).unwrap();
+        }),
+        ("gone", |a| {
+            fs::rename(a, a.with_file_name("aside")).unwrap()
+        }),
+        ("a repository", |a| fs::create_dir(a.join(".git")).unwrap()),
+    ];
+    for (what, change) in changes {
+        // `z` comes after `a`, and nothing comes after `a/b/e`.
+        for (after, names) in [
+            ("a/b", &["a", "a/b", "a/b/c", "z"][..]),
+            ("a/b/e", &["a/b/c", "a/b/e"]),
+        ] {
+            let tree = Tree::new("during");
+            let root = Root::open(&tree.0).unwrap();
+            let names: Vec<_> = names.iter().map(Path::new).collect();
+            assert!(there(&root, &names, |_| ()).is_some());
+            let found = there(&root, &names, |name| {
+                if name == Path::new(after) {
+                    change(&tree.0.join("a"));
+                }
+            });
+            assert!(found.is_none(), "{what} after {after}");
+        }
+    }
 }

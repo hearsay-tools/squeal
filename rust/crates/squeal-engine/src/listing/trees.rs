@@ -199,8 +199,8 @@ impl Pass {
     }
 }
 
-/// In the order of `names`, but asked in path order.
-fn there(root: &Root, names: &[&Path]) -> Option<Vec<There>> {
+/// In the order of `names`, but asked in path order. `asked` comes after each.
+fn there(root: &Root, names: &[&Path], mut asked: impl FnMut(&Path)) -> Option<Vec<There>> {
     let mut order: Vec<_> = (0..names.len()).collect();
     order.sort_unstable_by_key(|&at| names[at]);
     let mut found: Vec<_> = names.iter().map(|_| There::Nothing).collect();
@@ -219,6 +219,7 @@ fn there(root: &Root, names: &[&Path]) -> Option<Vec<There>> {
             // It came between two questions.
             Some(Entry::Directory(_)) => return None,
         };
+        asked(name);
     }
     way.end().ok()?;
     Some(found)
@@ -269,7 +270,7 @@ impl Listing {
         let root = Root::open(&self.repo.root).ok()?;
         let dirs = self.views.keys().chain(self.trees.roots.keys());
         let names = dirs.map(|&dir| Some(Path::new(bare(ledger, dir).ok()?)));
-        there(&root, &names.collect::<Option<Vec<_>>>()?)
+        there(&root, &names.collect::<Option<Vec<_>>>()?, |_| ())
     }
 
     /// Did the last pass list every directory a recursive read reaches?

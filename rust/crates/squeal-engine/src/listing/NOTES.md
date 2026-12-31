@@ -115,10 +115,18 @@
   order and omit out-of-scope names before sending the batch. Keep the
   root pinned and ancestor stamps across Git to detect swaps. Collect all
   reusable leaf stats and hard-link rules after Git, never from that probe.
-  The walk retains at most 15 parents plus one directory leaf. Before Git
+  The walk retains at most 15 parents plus one directory leaf. When it needs
+  room it keeps the way to the next name open (032-1306), but not in a moving
+  pass, which has no comparison at its end. Before Git
   and ledger staging, close all cached parents. Verify their stamps through
   fresh no-follow descent after staging. Listed reads need only the current
   and next parent; only ordinary link resolution needs a stack for `..`.
+
+- `there` asks what is at each listed folder, for `seldom.rs`. It is no part of
+  a look and proves nothing for one. It walks as the comparison at the end of a
+  look does (`Way` in `again.rs`): path order, each folder opened once, and each
+  name on the way asked once more on the way back. If one of these moved, it has
+  no answer, and the look is not left out (032-1306).
 
 ## Recursive reads (032-530)
 
