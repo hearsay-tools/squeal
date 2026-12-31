@@ -9,12 +9,15 @@ use super::{
     bundle::{Bundle, digest},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use pending::Journal;
 use squeal_json::{Value, object, to_string};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
+    sync::LazyLock,
+    time::SystemTime,
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -95,9 +98,7 @@ impl Node {
         }
         let parent = path.parent().ok_or("missing install parent")?;
         fs::create_dir_all(parent)?;
-        let temp = tempfile::Builder::new()
-            .prefix(".squeal-")
-            .tempdir_in(parent)?;
+        let temp = room(parent)?;
         let file = temp.path().join("new");
         match self {
             Link(target) => symlink(target, &file)?,
@@ -110,6 +111,22 @@ impl Node {
         fs::rename(file, path)?;
         Ok(())
     }
+}
+
+/// Every write of this process makes a folder of this one name beside its file.
+/// The record of the switch holds it, so a repair finds what a kill left there
+/// without a search: another name with the same start is the user's (032-1229).
+fn temp() -> &'static str {
+    static NAME: LazyLock<String> = LazyLock::new(|| {
+        let id = format!("{} {:?}", std::process::id(), SystemTime::now());
+        format!(".squeal-{}", &digest(id.as_bytes())[..32])
+    });
+    &NAME
+}
+/// Fails where the name is there already.
+pub(super) fn room(parent: &Path) -> std::io::Result<tempfile::TempDir> {
+    let mut exact = tempfile::Builder::new();
+    exact.prefix(temp()).rand_bytes(0).tempdir_in(parent)
 }
 
 pub(super) enum Target {
@@ -349,9 +366,7 @@ esac
                 return Err("unsafe versions directory".into());
             }
             let dir = versions.join(&bundle.version);
-            let stage = tempfile::Builder::new()
-                .prefix(".squeal-")
-                .tempdir_in(&versions)?;
+            let stage = room(&versions)?;
             bundle.write(stage.path())?;
             bundle.check_version(stage.path())?;
             if dir.try_exists()? {
@@ -478,36 +493,31 @@ esac
             .iter()
             .position(|c| c.path == current)
             .unwrap_or(changes.len());
+        let start = seals.len();
+        let mut all = seals;
+        all.extend(changes);
         let done = (|| {
-            if !seals.is_empty() {
-                pending::write(&self.native, &seals, None)?;
-                for seal in &seals {
+            let journal = Journal::open(&self.native, &all)?;
+            if start > 0 {
+                journal.write(&all[..start], None)?;
+                for seal in &all[..start] {
                     seal.apply()?;
                 }
             }
             let guards = stop()?;
-            let start = seals.len();
-            let mut all = seals;
-            all.extend(changes);
-            pending::write(
-                &self.native,
-                &all,
-                publish.as_ref().map(|(_, dir)| dir.as_path()),
-            )?;
+            journal.write(&all, publish.as_ref().map(|(_, dir)| dir.as_path()))?;
             if let Some((stage, dir)) = &publish {
                 fs::rename(stage.path(), dir)?;
             }
             commit(&all[start..], usable, gate)?;
-            Ok::<_, Box<dyn std::error::Error>>(guards)
+            Ok::<_, Box<dyn std::error::Error>>((guards, journal))
         })();
-        if let Err(e) = done {
+        let (_guards, journal) = done.map_err(|e| match self.recover_locked() {
             // Also takes the published version back.
-            return Err(match self.recover_locked() {
-                Ok(_) => e,
-                Err(again) => format!("{e}; {again}").into(),
-            });
-        }
-        fs::remove_file(self.native.join(pending::FILE))?;
+            Ok(_) => e,
+            Err(again) => format!("{e}; {again}").into(),
+        })?;
+        journal.settle(true)?;
         Ok(Outcome::Activated {
             approve_codex: !restored.is_empty(),
         })
