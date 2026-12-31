@@ -13,6 +13,8 @@ mod observed;
 mod plan;
 mod policy;
 mod reads;
+#[cfg(test)]
+mod bench1313;
 
 use crate::{
     listing::Listing,

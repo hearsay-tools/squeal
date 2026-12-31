@@ -1,0 +1,72 @@
+name: Probe keys 1313
+on:
+  push:
+    branches: ["probe/keys-1313*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_STRIP: none
+  CARGO_PROFILE_RELEASE_DEBUG: "1"
+  PROJECT: 1c4034343015b754f5892789f8f02141aeeb48ca
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: project/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: project/.node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: probe1313-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Build
+        run: |
+          set -euo pipefail
+          . bench/probe1313/refs
+          (cd rust && rustup toolchain install && rustc --version)
+          for side in $SIDES; do
+            sha=$(eval echo \$$side)
+            git worktree add -q "../$side" "$sha"
+            cp rust/crates/squeal-engine/src/keying/bench1313.rs "../$side/rust/crates/squeal-engine/src/keying/"
+            grep -q bench1313 "../$side/rust/crates/squeal-engine/src/keying/mod.rs" || sed -i 's/^mod reads;$/mod reads;\n#[cfg(test)]\nmod bench1313;/' "../$side/rust/crates/squeal-engine/src/keying/mod.rs"
+            (cd "../$side/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/t-$side" cargo test --release --locked -p squeal-engine --lib --no-run)
+            cp $(find "$RUNNER_TEMP/t-$side" -type f -name 'squeal_engine-*' -perm -u+x | head -1) "$RUNNER_TEMP/$side.bin"
+          done
+      - name: Measure
+        run: |
+          set -euo pipefail
+          . bench/probe1313/refs
+          sudo apt-get update -q && sudo apt-get install -yq "linux-tools-$(uname -r)" linux-tools-common
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          (cd project && pnpm install --frozen-lockfile --ignore-scripts)
+          git -C project fetch -q origin "refs/squeal/$PROJECT"
+          git -C project show FETCH_HEAD:squeal-results.json.gz > "$RUNNER_TEMP/r.json.gz"
+          python3 bench/probe1313/prep.py "$RUNNER_TEMP/r.json.gz" project "$RUNNER_TEMP/in.json"
+          export K1313_ROOT="$PWD/project" K1313_IN="$RUNNER_TEMP/in.json" K1313_N=8 K1313_EDIT=src/core/fs/json.ts
+          mkdir "$RUNNER_TEMP/out"; lscpu | head -20
+          for pair in 1 2 3; do for side in $SIDES; do
+            echo "== pair $pair $side"
+            "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans | tee "$RUNNER_TEMP/out/$pair-$side.txt" | grep -E 'round|keys|RESULT'
+          done; done
+          for side in $SIDES; do
+            K1313_N=12 perf record -q -F 499 --call-graph dwarf,16384 -o "$RUNNER_TEMP/$side.data" -- "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans > /dev/null || true
+            K1313_N=12 perf record -q -F 997 -g -o "$RUNNER_TEMP/$side.flat" -- "$RUNNER_TEMP/$side.bin" --ignored --nocapture whole_plans > /dev/null || true
+            perf report -i "$RUNNER_TEMP/$side.flat" --stdio --no-children --sort symbol -g none --percent-limit 0.3 > "$RUNNER_TEMP/out/$side-flat.txt" 2>/dev/null || true
+            timeout 600 perf script -i "$RUNNER_TEMP/$side.data" -F comm,ip,sym --inline > "$RUNNER_TEMP/$side.script" 2>/dev/null || true
+            python3 bench/probe1313/report.py "$RUNNER_TEMP/$side.script" "$RUNNER_TEMP/out/$side-profile.txt" || true
+          done
+          head -130 "$RUNNER_TEMP"/out/*-profile.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: "${{ runner.temp }}/out", retention-days: 7 }
