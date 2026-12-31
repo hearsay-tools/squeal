@@ -23,6 +23,8 @@ squeal-wire = { path = "../squeal-wire" }
 squeal-worktree = { path = "../squeal-worktree" }
 
 [dev-dependencies]
+# `hooks`: a test acts between two statements of one read.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks"] }
 tempfile = "3"
 
 [lints]

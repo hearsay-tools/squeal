@@ -67,12 +67,19 @@ pub type Protected = HashMap<String, HashSet<String>>;
 /// a failure, or made in a different worktree. Ask for these files only: a list
 /// of every current state read 425 MB of a used store, once more under the
 /// writer's lock (032-1261).
+///
+/// All its reads see one moment. While a current state moves from one worktree
+/// to another, the list of worktrees and their states would each miss it.
 pub fn current_files(db: &Connection, bundle: &Value) -> rusqlite::Result<Protected> {
     let mut protected = Protected::new();
     let files = items(&bundle["testFiles"]);
     if files.is_empty() {
         return Ok(protected);
     }
+    let read = db
+        .is_autocommit()
+        .then(|| db.unchecked_transaction())
+        .transpose()?;
     let holders = holders(db)?;
     let mut current = db.prepare(&format!("{CURRENT} AND c.test_path=?3)"))?;
     for f in files {
@@ -81,6 +88,9 @@ pub fn current_files(db: &Connection, bundle: &Value) -> rusqlite::Result<Protec
             let paths = protected.entry(project.to_owned()).or_default();
             paths.insert(path.to_owned());
         }
+    }
+    if let Some(read) = read {
+        read.commit()?;
     }
     Ok(protected)
 }

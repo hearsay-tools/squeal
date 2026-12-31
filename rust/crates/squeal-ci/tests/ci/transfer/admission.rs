@@ -1,5 +1,9 @@
 //! 032-1120: a local run can commit between the reader snapshot and writer admission.
-use squeal_ci::transfer::{ScratchStore, Upload};
+use rusqlite::{
+    Connection,
+    hooks::{AuthAction, AuthContext, Authorization},
+};
+use squeal_ci::transfer::{ImportOptions, Rekeying, ScratchStore, Upload, import_at};
 use squeal_json::{array, object};
 
 #[test]
@@ -148,4 +152,63 @@ fn the_files_of_the_export_are_protected_by_a_current_state_of_any_worktree() {
     .unwrap();
     let tx = db.unchecked_transaction().unwrap();
     assert!(!upload.begin(&tx, &protected, &maps).unwrap());
+}
+
+/// 032-1261. One worktree's failure gets stale in the moment in which another
+/// one publishes the same failure, both after the list of worktrees was read. At
+/// no moment was the file without a current state.
+#[test]
+fn a_state_that_moves_to_another_worktree_during_the_read_still_protects() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    let bundle = |files: squeal_json::Value| {
+        object! {
+            "format"=>"squeal-results/1", "header" => super::header(&"a".repeat(40)),
+            "testFiles" => files, "observedStartup"=>array![], "environments"=>array![],
+            "results"=>array![]
+        }
+    };
+    let options = ImportOptions {
+        import_id: "empty",
+        file_hash: "h",
+        now: 1,
+        dry_run: false,
+    };
+    let here = Rekeying::new("w", dir.path(), None);
+    import_at(&path, &bundle(array![]), options, &here).unwrap();
+    let peer = Connection::open(&path).unwrap();
+    peer.execute_batch(
+        "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+           VALUES(1,'file','unit','a.test.mjs','',0,1);
+         INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+           VALUES('a',1,'fail','current');",
+    )
+    .unwrap();
+    // The statement that reads the states is prepared after the worktrees are read.
+    let mut db = Connection::open(&path).unwrap();
+    let (moved, seen) = std::sync::mpsc::channel();
+    let mut peer = Some(peer);
+    db.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if let AuthAction::Read { table_name, .. } = ctx.action
+            && table_name == "checks"
+            && let Some(peer) = peer.take()
+        {
+            let sql = "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+                         VALUES('b',1,'fail','current');
+                       UPDATE known_states SET validity='stale' WHERE worktree_id='a';";
+            moved.send(peer.execute_batch(sql)).unwrap();
+        }
+        Authorization::Allow
+    }))
+    .unwrap();
+    let files = array![object! {
+        "project"=>"unit", "path"=>"a.test.mjs",
+        "observed"=>object! {"observed"=>array!["runtime.mjs"]}
+    }];
+    let upload = Upload::new(bundle(files), "h".into(), "imp".into(), 10).unwrap();
+    let protected = upload.protected(&db).unwrap();
+    seen.try_recv().unwrap().unwrap();
+    assert!(protected.contains_key("unit"), "{protected:?}");
+    assert!(db.is_autocommit(), "the read ended");
+    assert!(upload.protected(&db).unwrap()["unit"].contains("a.test.mjs"));
 }
