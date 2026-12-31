@@ -61,8 +61,8 @@ jobs:
           export SQUEAL_BIN=$PWD/target/debug/squeal; mkdir -p target/tmp
           cargo build --locked -p squeal-cli
           set +e
-          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --lib --bins -- status_wait; a=$?
-          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- status_wait:: --include-ignored; b=$?
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --bins -- status_wait; a=$?
+          cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- ${{ matrix.job.filter || 'status_wait::' }} --include-ignored; b=$?
           echo "MODULE unit=$a cli=$b"; [ $a = 0 ] && [ $b = 0 ]
       - if: ${{ !matrix.job.module }}
         working-directory: rust
