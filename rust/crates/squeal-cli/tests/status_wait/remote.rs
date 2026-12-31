@@ -192,6 +192,13 @@ impl Away {
         );
         fs::write(self.root.join("a.test.mjs"), text).unwrap();
     }
+    /// The connection ends, and an edit follows.
+    fn cut(&self, edit: &str) {
+        let host = fs::read_to_string(self.at("host")).unwrap();
+        let killed = Command::new("/bin/kill").args(["-9", &host]).status();
+        assert!(killed.unwrap().success());
+        self.body(edit);
+    }
     fn wait(&self, code: i32) -> Value {
         let start = Instant::now();
         let v = self.status(&["--wait=30000", "a.test.mjs"], code);
@@ -218,13 +225,9 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         let before = r.runs();
         assert!(!before.contains("here "), "{before}");
 
-        // The connection ends, and an edit follows.
         let lose = |edit: &str| {
             fs::write(r.at("lost"), "").unwrap();
-            let host = fs::read_to_string(r.at("host")).unwrap();
-            let killed = Command::new("/bin/kill").args(["-9", &host]).status();
-            assert!(killed.unwrap().success());
-            r.body(edit);
+            r.cut(edit);
         };
         lose("edit");
         let local = when_lost == "local";
@@ -276,8 +279,6 @@ fn waits_leave_a_machine_that_refuses_alone() {
     let peer = PathBuf::from(std::env::var_os("SQUEAL_PEER_NODE").unwrap());
     for (when_lost, planning) in [("local", "remote"), ("not-run", "local")] {
         let r = Away::new(when_lost, planning);
-        let node = peer.parent().unwrap().to_str().unwrap();
-        fs::write(r.at("node"), node).unwrap();
         fs::write(
             r.root.join("b.test.mjs"),
             "import {it} from 'vitest';it('b',()=>{});",
@@ -291,7 +292,12 @@ fn waits_leave_a_machine_that_refuses_alone() {
             assert!(reason.contains("remote fake refused (Node v"), "{reason}");
             assert!(!reason.contains("reach"), "{reason}");
         };
-        // The first run shows what the test looks at, so a second one can follow.
+        r.wait(0);
+
+        // It gets another Node. The first wait can find the run of the edit done.
+        let node = peer.parent().unwrap().to_str().unwrap();
+        fs::write(r.at("node"), node).unwrap();
+        r.cut("edit");
         r.wait(3);
         r.wait(3);
         let line = r.status(&[], 0)["remote"].to_string();
