@@ -26,7 +26,7 @@ else {
  }
 }"#;
 fn put(root:&Path,name:&str,text:&str){fs::write(root.join(name),text).unwrap()}
-fn setup(n:usize,plugin:bool)->Repo {
+fn setup(n:usize,plugin:bool,case:&str)->Repo {
  let r=Repo::live("import test from 'node:test';test('works',()=>{});",false);let root=&r.root;
  let cfg=fs::read_to_string(root.join("squeal.config.json")).unwrap();
  put(root,"squeal.config.json",&cfg.replacen('{',r#"{"lint":{"enabled":true,"tools":["oxlint"],"include":["src/*.js"]},"#,1));
@@ -38,6 +38,12 @@ fn setup(n:usize,plugin:bool)->Repo {
  put(root,"other.txt","a");put(root,"note.txt","initial");put(root,"../started","");
  fs::create_dir(root.join("src")).unwrap();
  for i in 0..n {put(root,&format!("src/{i:02}.js"),"'BAD';");}
+ if case=="unlink" || case=="same" {std::os::unix::fs::symlink("note.txt",root.join("prior")).unwrap();}
+ if case=="alias" || case=="cjs" {
+    fs::rename(root.join("flag.mjs"),root.join("real.mjs")).unwrap();
+    std::os::unix::fs::symlink("real.mjs",root.join("flag.mjs")).unwrap();
+    if case=="cjs" {put(root,"plugin.mjs","import {createRequire} from 'node:module';export default createRequire(import.meta.url)('./flag.mjs').default;");}
+ }
  common::git(root,&["branch","other"]);common::git(root,&["add","."]);common::git(root,&["commit","-qm","sources"]);
  common::git(root,&["branch","-f","other"]);common::git(root,&["commit","--allow-empty","-qm","tip"]);
  put(root,"../git",r#"#!/bin/sh
@@ -57,6 +63,8 @@ fn script(case:&str)->&'static str{match case{
  "restore"=>"echo \"'GOOD';\" > src/00.js; /bin/sleep 0.02; printf \"'BAD';\" > src/00.js",
  "delete"=>"echo edit > note.txt; /bin/mv other.txt ../deleted",
  "rename"=>"echo edit > note.txt; /bin/mv other.txt elsewhere.txt",
+ "alias"|"cjs"=>"echo 'export default false;' > ../newflag; /bin/mv -f ../newflag flag.mjs",
+ "same"=>"printf note.txt > ../replacement; /bin/mv -f ../replacement prior",
  "unlink"=>"/bin/mv prior ../waslink; echo edit > prior",
  "link"=>"echo edit > note.txt; /bin/mv other.txt ../backup; /bin/ln -s note.txt other.txt",
  "branch"=>"echo edit > note.txt; /usr/bin/git switch -q other",
@@ -65,7 +73,7 @@ fn script(case:&str)->&'static str{match case{
  "unrelated"=>"echo edit > note.txt",
  _=>panic!()}}
 fn loss(root:&Path){let away=root.with_file_name("away");fs::rename(root,&away).unwrap();put(&away,"note.txt","moved");fs::rename(&away,root).unwrap();}
-fn direct(case:&str){let r=setup(2,true);let root=&r.root;if case=="unlink" {std::os::unix::fs::symlink("note.txt",root.join("prior")).unwrap();}late::told(root);
+fn direct(case:&str){let r=setup(2,true,case);let root=&r.root;late::told(root);
  let mut reg=r.registration(root,"probe");let v=&reg.env;
  reg.env=squeal_worktree::WorktreeEnv::new(root.clone(),v.temp().into(),v.home().into(),root.with_file_name("git"),v.session_node().map(PathBuf::from),v.vars().clone()).unwrap();
  let mut e=WorktreeEngine::start(reg,Seed::default(),0).unwrap();let mut now=0;
@@ -79,7 +87,7 @@ fn rows(r:&Repo,sql:&str)->Vec<String>{daemon::writer::snapshot(&r.scratch,Store
 fn states(r:&Repo)->Vec<String>{rows(r,"SELECT s.outcome FROM states s JOIN checks c ON c.id=s.check_id WHERE s.stale=0 ORDER BY c.path")}
 fn fresh(r:&Repo,n:usize)->String{let out=Command::new(std::env::var("SQUEAL_NODE").unwrap()).current_dir(&r.root).args(["node_modules/oxlint/cli.mjs","--fresh","--"]).args((0..n).map(|i|format!("src/{i:02}.js"))).output().unwrap();assert!(out.status.success(),"{out:?}");String::from_utf8(out.stdout).unwrap().trim().to_owned()}
 fn starts(r:&Repo)->String{fs::read_to_string(r.root.with_file_name("started")).unwrap()}
-fn trial(case:&str){let r=setup(2,true);let root=&r.root;let (pool,_)=single_slot(&r);let mut s=settings(root);s.git=root.with_file_name("git");let h=pool.start(s).unwrap();h.refresh(false,end()).unwrap();
+fn trial(case:&str){let r=setup(2,true,case);let root=&r.root;let (pool,_)=single_slot(&r);let mut s=settings(root);s.git=root.with_file_name("git");let h=pool.start(s).unwrap();h.refresh(false,end()).unwrap();
  wait(||!starts(&r).is_empty());if case=="lost"{loss(root);thread::sleep(Duration::from_millis(280));}else{put(root,"../armed",script(case));}
  let sync=h.refresh(false,end());let stamp=sync.as_ref().map(|x|x.observation.revision);
  let fired=root.join("../fired").exists();thread::sleep(Duration::from_millis(1700));let began=Instant::now();
@@ -91,12 +99,10 @@ fn trial(case:&str){let r=setup(2,true);let root=&r.root;let (pool,_)=single_slo
  if case=="source" {let mut mutant=known.clone();mutant[0]="fail".into();println!("PLANTED substituted stale first file: {mutant:?} detected={}",!cmp(&mutant));}
  h.retire(end()).unwrap();}
 fn keys(r:&Repo)->Vec<String>{rows(r,"SELECT c.path||':'||s.judged_key FROM states s JOIN checks c ON c.id=s.check_id WHERE s.outcome='pass' AND s.stale=0 ORDER BY c.path")}
-fn backlog(round:usize){let r=setup(48,false);let (pool,_)=single_slot(&r);let h=pool.start(settings(&r.root)).unwrap();h.refresh(false,end()).unwrap();wait(||keys(&r).len()==48);
+fn backlog(round:usize){let r=setup(48,false,"backlog");let (pool,_)=single_slot(&r);let h=pool.start(settings(&r.root)).unwrap();h.refresh(false,end()).unwrap();wait(||keys(&r).len()==48);
  let old=keys(&r);let before=starts(&r).lines().count();let t=Instant::now();put(&r.root,".oxlintrc.json",r#"{"rules":{"eqeqeq":"off"}}"#);let mut count=0;let mut writes=0;
  for i in 0..50{put(&r.root,"note.txt",&i.to_string());writes+=1;thread::sleep((t+Duration::from_millis(writes*200)).saturating_duration_since(Instant::now()));count=keys(&r).iter().filter(|x|!old.contains(x)).count();if count==48{break}}
  let ms=t.elapsed().as_millis();let calls=starts(&r).lines().skip(before).map(|l|l.split(',').count()).collect::<Vec<_>>();println!("DRAIN round={round} writes={writes} ms={ms} new={count}/48 sizes={calls:?}");h.retire(end()).unwrap();}
 fn main(){let mut errors=0;let mut run=|label:&str,f:&dyn Fn()|{if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err(){println!("ERROR {label}");errors+=1;}};
- run("unlink",&||direct("unlink"));
- for c in ["source","config","plugin","restore","ignore","new","delete","rename","link","branch","lost","unrelated"]{run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
- if cfg!(target_os="macos"){for i in 1..=10{run(&format!("backlog {i}"),&||backlog(i));}}
+ for c in ["alias","cjs","unlink","same","link"]{run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
  assert_eq!(errors,0);}

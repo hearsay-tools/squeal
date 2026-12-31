@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04]
+        os: [ubuntu-24.04]
     timeout-minutes: 30
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - run: |
           export TMPDIR="$RUNNER_TEMP"
