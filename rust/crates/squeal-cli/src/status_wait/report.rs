@@ -131,11 +131,12 @@ pub(super) fn print(
             "runner-failed" => format!("Returned {after}: no runner here can list test files"),
             "on-hold" => merge_line(status)
                 .unwrap_or_else(|| format!("Returned on hold at revision {rev} {after}")),
+            look::REASON => format!("No verdict {after}: {}", look::UNSYNCED),
             _ => format!("Returned on timeout {after}: {}", left(status, rev)),
         };
         if let Some(edit) = &a.edit {
             insert(&mut payload, "edit", edit.payload());
-            if a.outcome != "on-hold" {
+            if !matches!(a.outcome, "on-hold" | look::REASON) {
                 line = edit.line(status, a.outcome, &after);
             }
         }
@@ -153,8 +154,12 @@ pub(super) fn print(
             }
         }
         insert(&mut json, "wait", payload);
+        if a.outcome == look::REASON {
+            insert(&mut json, "result", "none");
+            insert(&mut json, "reason", look::REASON);
+        }
         (
-            if matches!(a.outcome, "on-hold" | "runner-failed") {
+            if matches!(a.outcome, "on-hold" | "runner-failed" | look::REASON) {
                 3
             } else {
                 0

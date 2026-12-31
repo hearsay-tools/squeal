@@ -97,16 +97,53 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
     }
     if !limited(&root) {
         if let Some(live) = live
-            && let Ok(seen) = live.status(false, end)
-            && seen["missed"].as_bool() == Some(true)
+            && let Ok(mut seen) = live.status(false, end)
         {
-            let _ = live.status(true, end);
+            if failed(&seen) || seen["missed"].as_bool() == Some(true) {
+                let next = live.status(true, end);
+                // The look can be over before the listing that follows it.
+                let next = next.or_else(|_| live.status(false, Instant::now() + ANSWER));
+                seen = next.unwrap_or(seen);
+            }
+            return Some(failed(&seen));
         }
         return Some(false);
     }
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
-    Some(answer.is_err())
+    Some(answer.map_or(true, |seen| failed(&seen)))
+}
+
+/// Why the daemon has not compared the files with its results (032-1267).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Blind {
+    /// Its last comparison failed.
+    Failed,
+    /// It has been in one step for a while. Git can hang, or a large project
+    /// on a loaded computer takes its time: nobody can tell before git's limit.
+    Busy,
+}
+
+/// At the end of a status that proved nothing. `refreshed`: it had an answer
+/// after a look.
+pub(super) fn blind(live: &Live, refreshed: bool) -> Option<Blind> {
+    let seen = live.status(false, Instant::now() + ANSWER).ok()?;
+    let blind = if failed(&seen) {
+        Blind::Failed
+    } else if !refreshed && seen["stuck"].as_bool() == Some(true) {
+        Blind::Busy
+    } else {
+        return None;
+    };
+    squeal_store::unsynced();
+    Some(blind)
+}
+
+/// The daemon answers that git, say, gave it none, so it has not looked
+/// either (032-1267). A runner that cannot list is an answer: its files wait,
+/// with the reason, and the others are as current as they say.
+fn failed(seen: &Value) -> bool {
+    seen["lookFailed"].as_bool() == Some(true)
 }
 
 /// Waits for the first look of a daemon that began just now. One that ended

@@ -191,6 +191,9 @@ impl Mailbox {
     pub fn keyed_git(&self, keyed: Option<KeyedGit>) {
         *self.shared.keyed_git.lock().unwrap() = keyed;
     }
+    pub fn steps(&self, since: Option<Instant>) {
+        *self.shared.step.lock().unwrap() = since;
+    }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
     }

@@ -43,6 +43,12 @@ pub(super) fn observation(o: Observation) -> Value {
         row.insert("failedRunners", o.failed_runners as i64);
         row.insert("failedRetrying", o.retrying);
     }
+    // 032-1267: nobody has compared the files since, or not for a second.
+    for (key, set) in [("lookFailed", o.look_failed), ("stuck", o.stuck)] {
+        if set && let Value::Object(row) = &mut row {
+            row.insert(key, true);
+        }
+    }
     // As rare (032-1085).
     if o.missed
         && let Value::Object(row) = &mut row
@@ -285,6 +291,8 @@ mod tests {
             last_loss: false,
             idle_due: false,
             failed_runners: 0,
+            look_failed: false,
+            stuck: false,
             retrying: false,
             unsatisfiable: None,
             analysis: Default::default(),

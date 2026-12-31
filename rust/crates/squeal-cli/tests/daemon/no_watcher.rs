@@ -189,61 +189,225 @@ pub(super) const DOUBT: [(&[&str], i32); 15] = [
     (&["setup", "--check", "--json"], 0),
 ];
 
-/// The daemon looks through git, which gives it no answer while `deaf` is there.
+/// The daemon looks through git, which gives it no answer while git fails.
 #[test]
 fn after_a_look_without_an_answer_no_command_calls_a_result_current() {
+    deaf(false, false);
+}
+
+/// 032-1267: the second look that fails is stored as the failure of the
+/// runners, and the daemon answers with it. Nobody has looked then either.
+#[test]
+fn a_look_that_failed_twice_is_still_no_look() {
+    deaf(false, true);
+}
+#[test]
+fn a_look_that_failed_twice_is_no_look_beside_a_file_watcher() {
+    deaf(true, true);
+}
+
+/// A daemon whose git does what `git` in the temporary folder says: `ok`,
+/// `exit`, `once`, `slow` or `hang`. It writes `failed` when it gives no answer
+/// at once.
+fn moody(watched: bool, vitest: bool) -> Repo {
     let repo = project();
-    let (bin, deaf) = (
-        repo._temp.path().join("bin"),
-        repo._temp.path().join("deaf"),
-    );
-    fs::create_dir(&bin).unwrap();
-    let git = bin.join("git");
+    let at = repo._temp.path().to_owned();
+    if vitest {
+        let config = "// vitest\nthrow Error('bad config');";
+        fs::write(repo.root.join("vite.config.mjs"), config).unwrap();
+        let spec = "import {it} from 'vitest'; it('v',()=>{});";
+        fs::write(repo.root.join("v.spec.mjs"), spec).unwrap();
+    }
+    fs::create_dir(at.join("bin")).unwrap();
+    let git = at.join("bin/git");
     let path = std::env::var("PATH").unwrap();
     let body = format!(
-        "#!/bin/sh\n[ -e '{}' ] && exit 1\nPATH='{path}' exec git \"$@\"\n",
-        deaf.display()
+        "#!/bin/sh\ncd_=$PWD; cd '{}'; read -r mood < mood; case $mood in\nexit) : > failed; exit 1 ;;\nonce) mkdir once 2>/dev/null && {{ : > failed; exit 1; }} ;;\nslow) : > failed; sleep 3 ;;\nhang) : > failed; exec sleep 19 ;;\nesac\ncd \"$cd_\"; PATH='{path}' exec git \"$@\"\n",
+        at.display()
     );
     fs::write(&git, body).unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    mood(&repo, "ok");
     let mut start = repo.cli();
-    start.env("PATH", format!("{}:{path}", bin.display()));
-    refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    start.env("PATH", format!("{}:{path}", at.join("bin").display()));
+    if !watched {
+        refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    }
     assert_eq!(say(&mut start, &["start"]).0, Some(0));
+    repo
+}
+fn mood(repo: &Repo, mood: &str) {
+    let at = repo._temp.path();
+    fs::write(at.join("new"), format!("{mood}\n")).unwrap();
+    fs::rename(at.join("new"), at.join("mood")).unwrap();
+}
+const ASKED: [&str; 4] = ["status", "--wait", "20000", "a.test.mjs"];
+/// The test passes, git is in this mood, and an edit has broken the test.
+/// Returns as soon as git has given no answer.
+fn broken_unseen(repo: &Repo, how: &str) {
+    write(repo, " ");
+    let (code, text) = say(&mut repo.cli(), &ASKED);
+    assert_eq!(code, Some(0), "{text}");
+    let failed = repo._temp.path().join("failed");
+    let _ = fs::remove_file(&failed);
+    mood(repo, how);
+    write(repo, "throw Error('broken')");
+    let by = Instant::now() + Duration::from_secs(20);
+    while !failed.exists() {
+        assert!(Instant::now() < by, "nobody has looked");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+const WAITS: [&[&str]; 2] = [
+    &["status", "--wait", "1600"],
+    &["status", "--wait", "1600", "--json"],
+];
+
+/// 032-1267: not only the second failure that the runners get as a reason.
+#[test]
+fn the_first_look_that_fails_already_leaves_no_result_current() {
+    let repo = moody(true, false);
+    broken_unseen(&repo, "exit");
+    std::thread::sleep(Duration::from_millis(100));
+    for args in [&["status"][..], &["why", "a"]] {
+        told(repo.cli(), args, 3);
+    }
+}
+
+/// The reason of a runner that failed before does not hide the look's.
+#[test]
+fn a_look_that_fails_beside_a_failed_runner_leaves_no_result_current() {
+    let repo = moody(true, true);
+    broken_unseen(&repo, "exit");
+    std::thread::sleep(Duration::from_secs(3));
+    // `--at` lists the commit itself, and refuses where a runner cannot.
+    for (args, exit) in DOUBT
+        .into_iter()
+        .filter(|(args, _)| args[1..] != ["--at", "HEAD"])
+    {
+        told(repo.cli(), args, exit);
+    }
+    for args in WAITS {
+        told(repo.cli(), args, 3);
+    }
+    mood(&repo, "ok");
+    assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+    // The other runner is failed as before, and its reason is an answer.
+    let (code, text) = say(&mut repo.cli(), &["status"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("could not list"), "{text}");
+}
+
+/// A slow git is no fault, and before its limit nobody can tell it from one
+/// that hangs: such a wait claims nothing and times out as ever.
+#[test]
+fn a_wait_beside_a_git_that_hangs_is_no_verdict() {
+    for how in ["slow", "hang"] {
+        let repo = moody(true, false);
+        broken_unseen(&repo, how);
+        std::thread::scope(|all| {
+            for args in WAITS {
+                let mut cmd = repo.cli();
+                all.spawn(move || {
+                    let (code, text) = say(&mut cmd, args);
+                    assert_eq!(code, Some(0), "{how}: {text}");
+                    assert!(text.contains("No verdict: the daemon has not"), "{text}");
+                    for claim in [", current", "file current", r#""validity": "current""#] {
+                        assert!(!text.contains(claim), "{how}: {text}");
+                    }
+                });
+            }
+        });
+        if how == "hang" {
+            // Beyond the limit of 5 s that the daemon gives it.
+            std::thread::sleep(Duration::from_secs(5));
+            for args in WAITS {
+                told(repo.cli(), args, 3);
+            }
+        }
+        mood(&repo, "ok");
+        assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+    }
+}
+
+/// As beside the lock of a commit: the next look is soon, and right.
+#[test]
+fn one_look_that_fails_costs_no_more_than_the_next_look() {
+    let repo = moody(true, false);
+    broken_unseen(&repo, "once");
+    let by = Instant::now() + Duration::from_secs(4);
+    loop {
+        let (code, text) = say(&mut repo.cli(), &["status"]);
+        if code == Some(0) {
+            assert!(
+                !text.contains("all 1 test file current") || text.contains("broken"),
+                "{text}"
+            );
+            break;
+        }
+        assert!(code == Some(3) && Instant::now() < by, "{code:?} {text}");
+    }
+    assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+    assert_eq!(say(&mut repo.cli(), &["status"]).0, Some(0));
+}
+
+fn deaf(watched: bool, stored: bool) {
+    let repo = moody(watched, false);
     for (body, exit, edit) in [
         (" ", 0, "throw Error('broken')"),
         ("throw Error('broken')", 1, " "),
     ] {
         write(&repo, body);
-        let asked = ["status", "--wait", "20000", "a.test.mjs"];
-        let (code, text) = say(&mut repo.cli(), &asked);
+        let (code, text) = say(&mut repo.cli(), &ASKED);
         assert_eq!(code, Some(exit), "{text}");
-        fs::write(&deaf, "").unwrap();
+        mood(&repo, "exit");
         write(&repo, edit);
+        if stored {
+            let by = Instant::now() + Duration::from_secs(40);
+            while !say(&mut repo.cli(), &["status"])
+                .1
+                .contains("could not list")
+            {
+                assert!(Instant::now() < by, "no status names the failure");
+            }
+            // One by one: many at once put the next look off.
+            for (args, exit) in DOUBT {
+                told(repo.cli(), args, exit);
+            }
+            mood(&repo, "ok");
+            assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+            return;
+        }
         std::thread::scope(|all| {
             for (args, exit) in DOUBT {
-                let mut cmd = repo.cli();
-                all.spawn(move || {
-                    let out = cmd.args(args).output().unwrap();
-                    // Not on stderr: who reads the result reads stdout.
-                    let text = String::from_utf8(out.stdout).unwrap();
-                    assert_eq!(out.status.code(), Some(exit), "{args:?}: {text}");
-                    doubted(args, &text);
-                });
+                let cmd = repo.cli();
+                all.spawn(move || told(cmd, args, exit));
             }
         });
-        fs::remove_file(&deaf).unwrap();
+        mood(&repo, "ok");
     }
+}
+
+fn told(mut cmd: Command, args: &[&str], exit: i32) {
+    let out = cmd.args(args).output().unwrap();
+    // Not on stderr: who reads the result reads stdout.
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(exit), "{args:?}: {text}");
+    doubted(args, &text);
 }
 
 pub(super) fn doubted(args: &[&str], text: &str) {
     for claim in [", current", "file current", "1 unchanged"] {
         assert!(!text.contains(claim), "{args:?}: {text}");
     }
+    // For a named file the stored failure is the closer reason.
+    let named = args.contains(&"a.test.mjs");
     if args.contains(&"--json") {
         let report = squeal_json::parse(text).unwrap();
         let told = |v: &squeal_json::Value| {
-            v["result"].as_str() == Some("none") && v["reason"].as_str() == Some("unsynced")
+            let why = v["reason"].as_str();
+            v["result"].as_str() == Some("none")
+                && (why == Some("unsynced") || named && why == Some("runner-failed"))
         };
         assert!(told(&report) || told(&report["selection"]), "{text}");
         assert!(!text.contains(r#""validity": "current""#), "{text}");
@@ -253,7 +417,8 @@ pub(super) fn doubted(args: &[&str], text: &str) {
         assert!(text.contains("1 unknown"), "{text}");
     } else {
         let why = "the daemon has not stored its pass over the latest edits";
-        assert!(text.contains(why), "{args:?}: {text}");
+        let failed = named && text.contains("could not list");
+        assert!(failed || text.contains(why), "{args:?}: {text}");
     }
 }
 

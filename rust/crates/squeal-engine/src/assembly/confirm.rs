@@ -296,9 +296,14 @@ impl WorktreeEngine {
         let closed = self.state == State::Quiet;
         let hinted = closed && !batch.paths.is_empty();
         self.listing.set_deadline(Some(end));
+        let failed = self.look_failed;
         let pass = self.observe(&batch, at);
-        if pass.is_err() {
+        if let Err(e) = &pass {
             self.deferred = Some(batch);
+            // The caller had no more time. The next look has.
+            if e.kind() == io::ErrorKind::TimedOut {
+                self.look_failed = failed;
+            }
         }
         self.listing.set_deadline(None);
         // A timeout cannot erase evidence already observed before the disk pass.

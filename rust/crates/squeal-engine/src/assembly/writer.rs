@@ -456,6 +456,17 @@ impl WorktreeEngine {
         Ok(check)
     }
     pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
+        let seen = self.observe_files(batch, at);
+        match &seen {
+            // It is only due again.
+            Err(e) if self.looks_again(e) => (),
+            Err(_) => self.look_failed = true,
+            // One with news counts when it is taken in.
+            Ok(pass) => self.look_failed &= self.pass_moved(pass),
+        }
+        seen
+    }
+    fn observe_files(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         self.seldom = Default::default();
         self.cut_on_hint(batch)?;
         if let Some(loss) = &batch.lost {
@@ -680,6 +691,7 @@ impl WorktreeEngine {
             }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
+        self.look_failed = false;
         if batch.revealed && !self.hosts.is_empty() {
             self.invalidate_hosts();
         }

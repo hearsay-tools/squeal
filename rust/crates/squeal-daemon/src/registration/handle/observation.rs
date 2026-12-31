@@ -29,6 +29,9 @@ pub struct Observation {
     pub last_loss: bool,
     pub idle_due: bool,
     pub failed_runners: usize,
+    pub look_failed: bool,
+    /// The engine is in one step for a second and longer: git hangs, say.
+    pub stuck: bool,
     pub retrying: bool,
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
@@ -70,6 +73,8 @@ impl Counters {
             last_loss: c.last_loss.is_some(),
             idle_due: c.idle_due,
             failed_runners: c.failed_runners,
+            look_failed: c.look_failed,
+            stuck: false,
             retrying: c.retrying,
             unsatisfiable: self.unsatisfiable,
             analysis: self.analysis,

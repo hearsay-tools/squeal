@@ -95,6 +95,13 @@ text begins with `No verdict: ...`, its JSON has `result: "none"` and
 only: an edit that no hook named during a long wait shows with the next pass
 over all files, within 30 s.
 
+At its end a `status --wait` that proved nothing asks once more what the daemon
+knows. After a comparison that failed it says `No verdict` and exits 3, without
+paths too. While the engine is in one step for a second and longer and no look
+has answered, the wait claims nothing as current either, but without paths it
+stays a timeout with exit 0: git may hang, or a large project may only be slow,
+and nobody can tell before the 5 s that git has (032-1267).
+
 ## D15 differences and bounds
 
 - The clone protocol has no per-check request. As agreed with the wave
