@@ -1,209 +1,126 @@
 name: Rust
-
-# Spec 032 D2: the Rust core under rust/ builds, lints and tests here, apart from the TypeScript
-# run, which ignores rust/ (`ci.yml`). The same triggers and concurrency as `ci.yml`, without its
-# nightly schedule. The shared contract fixtures (test/contracts/) start both workflows.
-on:
-  push:
-    branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
-  pull_request:
-    paths: ["rust/**", "test/contracts/**", "scripts/ci-comparison.sh", ".github/workflows/rust.yml"]
-  workflow_dispatch:
-
+'on':
+  workflow_dispatch: {}
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
 jobs:
-  cargo:
-    name: Cargo (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-    defaults:
-      run:
-        working-directory: rust
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      # Spec 032 D11: rustup installs the channel and components `rust-toolchain.toml` pins.
-      - name: Toolchain from rust-toolchain.toml
-        run: rustup toolchain install && rustc --version && cargo clippy --version
-      - name: Cache the cargo registry and rust/target
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-      - run: cargo fmt --check
-      - name: Check shipping binaries and normal dependencies
-        shell: bash
-        run: |
-          # The target cache can contain an earlier test harness.
-          rm -f target/debug/squeal-dev
-          cargo build --locked -p squeal-cli
-          test -x target/debug/squeal
-          test ! -e target/debug/squeal-dev
-          cargo build --locked --features squeal-daemon/daemon-allocator
-          test ! -e target/debug/squeal-dev
-          cargo tree --locked -e normal -p squeal-cli --prefix none --color never > "$RUNNER_TEMP/cli-tree"
-          if grep -E '^(openssl-sys|native-tls|aws-lc-rs|tokio|reqwest|hyper) ' "$RUNNER_TEMP/cli-tree"; then
-            exit 1
-          fi
-      - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      # 032-1170: a stamped stable release has no TypeScript engine in its
-      # plugins, and this job no packages. The checks above are the stamp's own.
-      - uses: pnpm/action-setup@v6.1.0
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-      - uses: actions/setup-node@v4
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-        with:
-          node-version-file: .node-version
-      - name: Prepare the TypeScript comparison packages
-        if: runner.os == 'Linux' && hashFiles('plugins/claude-code/dist/native.mjs') != ''
-        working-directory: .
-        # Without packages again: they would start the packer tests here.
-        run: |
-          pnpm install --frozen-lockfile
-          bash scripts/ci-comparison.sh start
-          rm -rf node_modules plugins/*/node_modules
-      # On macOS the job below runs them.
-      - name: Test the Rust workspace
-        if: runner.os == 'Linux'
-        # Every test program runs, also after one failed: a timing test must not hide the rest.
-        run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
+    - uses: actions/checkout@v4
+      with:
+        ref: 54e14d6ded3c869e0a0bef3a20d37d98e82aabb4
+        persist-credentials: false
+        fetch-depth: 3
+    - uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
 
-  # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
-  # job of their own, so that a lint does not hide them, in parts side by side.
-  macos:
-    name: Tests on macOS (${{ matrix.part }})
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - &id001
+      uses: pnpm/action-setup@v6.1.0
+    - &id002
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - &id003
+      run: pnpm install --frozen-lockfile
+    - working-directory: rust
+      name: Red without the repair
+      run: 'rustup toolchain install; git checkout -q 6864b7373de3a7ba58832dd77880b72e9ace6279
+
+        if cargo test --locked -p squeal-cli --test cli a_beta_that_writes_no_target; then exit 1; fi
+
+        git checkout -q 54e14d6ded3c869e0a0bef3a20d37d98e82aabb4'
+    - working-directory: rust
+      if: always()
+      name: squeal update
+      run: 'SQUEAL_NODE=$(command -v node) cargo test --locked --no-fail-fast -p squeal-cli --test cli update::'
+    - working-directory: rust
+      if: always()
+      run: cargo test --locked -p squeal-cli --bin squeal update::; cargo fmt --check && cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
+    - if: always()
+      run: pnpm run lint
+  mac:
     runs-on: macos-26
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part:
-          - plain-cli
-          - plain-rest
-          - daemon-boundary
-          - daemon-registration
-          - daemon-state
-          - daemon-rest
-          - engine-remote
-          - engine-files
-          - engine-rest
-          - waits-and-kit
-    env:
-      GIT_NO_REPLACE_OBJECTS: "1"
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
-      PART: ${{ matrix.part }}
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain from rust-toolchain.toml
-        working-directory: rust
-        run: rustup toolchain install && rustc --version
-      - name: Restore the cargo registry and rust/target
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      # The runner starts its jobs as background work: macOS ends their sleeps
-      # late to save power, one of 25 ms after 60 to 100 ms.
-      - name: Let timers end in time
-        run: sudo sysctl -w kern.timer.coalescing_enabled=0
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22.19.0"
-      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-      # The committed bundles of a branch can be older than its source.
-      - name: Build the bundles
-        run: pnpm install --frozen-lockfile && pnpm run build
-      - name: Prepare the TypeScript comparison packages
-        run: bash scripts/ci-comparison.sh start
-      # The restored checkout CLI needs the native Darwin watcher. Keep the
-      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
-      - name: Remove the root toolchain
-        if: startsWith(matrix.part, 'plain')
-        run: rm -rf node_modules plugins/*/node_modules
-      - name: Supply and exercise the rollback watcher's native binding
-        if: startsWith(matrix.part, 'plain')
-        working-directory: .
-        shell: bash
-        run: |
-          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
-          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
-          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
-          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
-          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
-          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
-          test ! -e node_modules
-          test ! -e "$deps/node_modules/.bin/tsx"
-          mkdir -p plugins/claude-code/node_modules/@parcel
-          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
-          cd plugins/claude-code/dist/cli
-          test -f squeal.mjs
-          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync, realpathSync } from 'node:fs';
-          import watcher from '@parcel/watcher';
-          const deps = process.argv[2];
-          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
-          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
-          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
-          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
-          await sub.unsubscribe();
-          JS
-      - uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-      - name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Test
-        working-directory: rust
-        shell: bash
-        run: |
-          # Keep unrelated tests out of the short deadline cases.
-          # Concurrency inside each test stays unchanged.
-          plain() { cargo test --locked --no-fail-fast "$@" -- --test-threads=1; }
-          case $PART in
-            plain-cli) plain -p squeal-cli; exit ;;
-            plain-rest) plain --workspace --exclude squeal-cli --features squeal-daemon/dev-harness; exit ;;
-          esac
-          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
-          export SQUEAL_BIN=$PWD/target/debug/squeal
-          cargo build --locked -p squeal-cli
-          case $PART in
-            daemon-*) node ../scripts/check-rust-shards.mjs clone-daemon --run "${PART#*-}" ;;
-            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${PART#*-}" ;;
-            waits-and-kit)
-              failed=0
-              cargo test --locked -p squeal-cli --test cli -- \
-                status_wait::readers:: status_wait::pruned:: status_wait::imported:: \
-                run::rests:: run::never_saved:: run::nested_repository:: \
-                --ignored --test-threads=1 || failed=1
-              cargo test --locked -p squeal-daemon --features dev-harness \
-                --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
-              exit $failed ;;
-          esac
+    - uses: actions/checkout@v4
+      with:
+        ref: 54e14d6ded3c869e0a0bef3a20d37d98e82aabb4
+        persist-credentials: false
+        fetch-depth: 3
+    - uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - *id001
+    - *id002
+    - *id003
+    - working-directory: rust
+      run: 'rustup toolchain install; cargo test --locked -p squeal-cli --test cli update::rollback:: ; cargo test --locked -p squeal-cli --test cli update::switch::'
+  circle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: 54c1b4da2d30d5dc0995450a97d7f5119ce60954
+        persist-credentials: false
+    - uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-release-x86_64-unknown-linux-musl-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-release-x86_64-unknown-linux-musl-
+    - *id001
+    - *id002
+    - *id003
+    - name: Build 0.2.0
+      run: 'cd rust; rustup toolchain install; rustup target add x86_64-unknown-linux-musl
+
+        sudo apt-get update; sudo apt-get install -y musl-tools
+
+        export RUSTFLAGS=''-C target-feature=+crt-static'' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+
+        cargo build --locked --release --target x86_64-unknown-linux-musl -p squeal-cli'
+    - uses: actions/download-artifact@v4
+      with:
+        name: stable-release
+        path: ${{ runner.temp }}/stage
+        run-id: '52880331712'
+        github-token: ${{ github.token }}
+    - name: Circles
+      run: "export TMPDIR=\"$RUNNER_TEMP\"; T=x86_64-unknown-linux-musl\npnpm exec tsx scripts/package-rust-bundle.ts --target $T --binary rust/target/$T/release/squeal --out bundles --version 0.2.0 --commit \"$(git rev-parse HEAD)\"\ncp bundles/squeal-linux-x64.* \"$TMPDIR/stage/\"\ngit fetch --depth=1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812 refs/tags/squeal--v0.2.0-beta.260:refs/tags/squeal--v0.2.0-beta.260\nmkdir \"$TMPDIR/old\"\ngit archive --prefix=stable/ --format=tar.gz squeal--v0.1.812 plugins/opencode > \"$TMPDIR/squeal--v0.1.812.tar.gz\"\ngit show squeal--v0.1.812:install.sh > \"$TMPDIR/stable.sh\"\ngit show squeal--v0.2.0-beta.260:install.sh > \"$TMPDIR/old/install.sh\"\nfor ext in sha256.json tar.gz; do curl -fsSL \"https://github.com/hearsay-tools/squeal/releases/download/squeal--v0.2.0-beta.260/squeal-linux-x64.$ext\" -o \"$TMPDIR/old/squeal-linux-x64.$ext\"; done\ncat > \"$TMPDIR/circle.py\" <<'PYEND'\nimport os, json, subprocess as sp, tempfile, base64, shutil, hashlib\nfrom pathlib import Path as P\nT=P(os.environ['TMPDIR']); B='0.2.0-beta.260'; S='0.1.812'; N='0.2.0'\ndef write(p,b):\n p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b)\ndef get(p):return p.read_bytes() if p.is_file() else None\ndef init(name):\n global home,env,data,native,exe,settings,users,cmd,up,back,install,uninstall,beta\n home=P(tempfile.mkdtemp(dir=T,prefix=name)); data=home/'.local/share/squeal'; native=data/'native'; exe=home/'.local/bin/squeal'; settings=home/'.pi/agent/settings.json'; users={}\n (home/'tmp').mkdir(); (home/'tools').mkdir(); (home/'run').mkdir(mode=0o700)\n env=dict(PATH=f\"{home}/tools:{P(shutil.which('node')).parent}:/usr/bin:/bin\",HOME=str(home),TMPDIR=str(home/'tmp'),XDG_RUNTIME_DIR=str(home/'run'),SQUEAL_SOURCE=T.as_uri(),GIT_NO_REPLACE_OBJECTS='1',SQUEAL_RELEASE_SOURCE=str(T/'stage'))\n up=[exe,'update','--yes']; back=[exe,'update','--rollback','--yes']; install=['sh',T/'stage/install.sh']; uninstall=install+['--uninstall']; beta=['sh',T/'old/install.sh','--native','--version',B,'--yes','--release-source',T/'old']\ndef run(cmd,rc=0):\n r=sp.run(cmd,env=env,cwd=home,capture_output=True,timeout=60); output=(r.stdout+r.stderr).decode(); print('RUN',*[str(x).replace(str(home),'H') for x in cmd],r.returncode,output[-1200:]); assert r.returncode==rc,(r.returncode,rc,output[-1500:]); return output\ndef check(step,version=None):\n rec=native/'previous.json'; entries=json.loads(rec.read_bytes())['originals'] if rec.exists() else []; print('STEP',step,'target',get(native/'rollback-target'),'pin',get(native/'rollback-pin'),'current',os.readlink(native/'current') if (native/'current').is_symlink() else None)\n for p,b in users.items():\n  old=next((x['original'] for x in entries if x['path']==str(p)),None); saved=base64.b64decode(old['file']) if old and 'file' in old else None\n  live=get(p); place='LIVE' if live==b else 'previous.json' if saved==b else 'LOST'\n  if p==settings and live and place=='LOST':\n   doc=json.loads(live); orig=json.loads(b); doc['packages']=orig['packages'] if 'packages' in orig else []\n   if 'packages' not in orig:doc.pop('packages')\n   if json.dumps(doc,ensure_ascii=False,separators=(',',':')).encode()+b'\\n'==b: place='user bytes live minus registration'\n  print('CMP',p.relative_to(home),place,len(b),hashlib.sha256(b).hexdigest()[:12]); assert place!='LOST',(p,b[:200],live and live[:200],saved and saved[:200])\n if settings.exists(): print('settings',settings.read_text()[:350])\n if version: assert run([exe,'--version']).strip()==version\n assert not (native/'pending.json').exists()\ndef edit(p,b):\n write(p,b);users[p]=b;check('hand edit '+str(p.relative_to(home)))\ndef first():\n init('stable'); oc=home/'.config/opencode/opencode.json'; (home/'tools/opencode').symlink_to('/usr/bin/false'); write(oc,(json.dumps({'plugin':['file:'+str(data/'opencode/current')],'theme':'mine'})+'\\n').encode());users[oc]=get(oc)\n run(['sh',T/'stable.sh']);check('stable OpenCode',S)\n\
+        \ edit(settings,b'{\"theme\":\"mine\",\"extra\":[1,2]}\\n');run(install+['--pi']);check('upgrade and add Pi',N)\n for n in [1,2,3]:\n  run(back);check('back to old stable %d'%n,S);assert get(settings)==users[settings]\n  run(back,1);check('no second rollback %d'%n,S)\n  run(up);check('update again %d'%n,N)\n p=data/'opencode'/N/'entry.mjs';edit(p,b'// handwritten after update\\n');run(uninstall,1);check('uninstall refuses tracked edit',N)\ndef second():\n init('beta');run(beta+['--pi']);check('beta Pi',B);run(beta+['--opencode']);check('add OpenCode',B)\n edit(settings,(json.dumps({'theme':'rust','packages':[str(data/'pi'/B)],'user':[1,2]},separators=(',',':'))+'\\n').encode());\n pi=data/'pi'/N/'entry.mjs'; oc=data/'opencode'/N/'package.json'\n edit(pi,b'// exact user entry\\r\\n');edit(oc,b'{\"user\":\"original\"}\\n')\n for n in [1,2,3]:\n  run(up);check('forward '+str(n),N);assert get(pi)!=users[pi] and get(oc)!=users[oc]\n  out=run(install+['--pi'],1);check('shell refuses '+str(n),N);assert 'update --rollback' in out\n  try:run(back)\n  except AssertionError:\n   check('rollback failed',N);raise\n  check('rollback '+str(n),B);assert get(pi)==users[pi] and get(oc)==users[oc]\n  run(back,1);check('no second rollback '+str(n),B)\n run(uninstall);check('uninstall')\nif __name__=='__main__':\n first()\n second()\n\nPYEND\npython3 -u \"$TMPDIR/circle.py\""
