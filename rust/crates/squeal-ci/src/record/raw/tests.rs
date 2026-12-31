@@ -52,7 +52,7 @@ fn a_look_into_git_is_an_input_and_a_question_for_its_kind_is_said() {
     let root = dir.path();
     let abs = |name: &str| root.join(name).display().to_string();
     let names = ["config", "head", "kind", "commit", "never"];
-    let git = array![abs(".git")];
+    let git = || array![abs(".git")];
     let line = |name: &str, more: Value| {
         let mut line = object! {"t"=>abs(&format!("{name}.test.ts"))};
         for (k, v) in more.as_object().unwrap().iter() {
@@ -64,21 +64,21 @@ fn a_look_into_git_is_an_input_and_a_question_for_its_kind_is_said() {
         // Only a name below it, as `readFileSync('.git/config')` leaves it.
         line(
             "config",
-            object! {"g"=>&git,"k"=>array!["readFileSync .git/config"],"h"=>array!["ref: x"],"c"=>array!["1"]},
+            object! {"g"=>git(),"k"=>array!["readFileSync .git/config"],"h"=>array!["ref: x"],"c"=>array!["1"]},
         ),
         line(
             "head",
-            object! {"f"=>&git,"g"=>&git,"k"=>array!["readdirSync .git"],"h"=>array!["ref: x"]},
+            object! {"f"=>git(),"g"=>git(),"k"=>array!["readdirSync .git"],"h"=>array!["ref: x"]},
         ),
-        line("kind", object! {"f"=>&git}),
+        line("kind", object! {"f"=>git()}),
         line(
             "commit",
-            object! {"g"=>&git,"k"=>array!["readFileSync .git/refs/heads/x"],"e"=>array!["1"]},
+            object! {"g"=>git(),"k"=>array!["readFileSync .git/refs/heads/x"],"e"=>array!["1"]},
         ),
         // The command that got the name may never look.
         line(
             "never",
-            object! {"f"=>array![abs("a")],"g"=>&git,"k"=>array!["spawnSync .git"]},
+            object! {"f"=>array![abs("a")],"g"=>git(),"k"=>array!["spawnSync .git"]},
         ),
     ];
     fs::write(root.join("observe/1.ndjson"), lines.join("\n")).unwrap();
