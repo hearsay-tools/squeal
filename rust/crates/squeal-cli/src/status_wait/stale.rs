@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 /// A broad edit leaves many files stale, for the same reason.
 const FILES: usize = 50;
 const NAMES: usize = 3;
+const SINCE: &str = "; changed since then: ";
 
 /// A saved result, and which of the inputs of its test changed after it.
 struct Saved {
@@ -69,7 +70,7 @@ fn whys(db: &Snapshot<'_>, wt: &str, rows: &[&KeyRow]) -> rusqlite::Result<Vec<O
     let moves = moves.ok().flatten();
     let moves = moves.and_then(|raw| squeal_json::parse(&raw).ok());
     for (name, words) in [
-        (GIT_CONFIG_PATH, "the Git settings of the repository"),
+        (GIT_CONFIG_PATH, "the Git config file of the repository"),
         (GIT_HEAD_PATH, "the checked-out branch"),
         (GIT_COMMIT_PATH, "the commit of the branch"),
     ] {
@@ -110,8 +111,14 @@ fn told(saved: &Saved) -> String {
     let since = format!("its saved result is from revision {}", saved.revision);
     match told.is_empty() {
         true => format!("{since}, and what changed since then was not kept"),
-        false => format!("{since}; changed since then: {}", told.join(", ")),
+        false => format!("{since}{SINCE}{}", told.join(", ")),
     }
+}
+
+/// What `told` named in this reason, for the plain text of `details`.
+pub(super) fn cause(reason: &str) -> Option<&str> {
+    let (_, names) = reason.split_once(SINCE)?;
+    names.split("; its last run").next()
 }
 
 fn strings(of: &Value) -> impl Iterator<Item = String> + '_ {

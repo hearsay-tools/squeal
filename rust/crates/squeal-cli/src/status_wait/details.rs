@@ -214,13 +214,26 @@ pub(super) fn classes(files: &[Value], running: i64, lines: &mut Vec<String>) {
             waits(&group, running, lines);
             continue;
         }
+        let mut told: Vec<(&str, String)> = vec![];
         for f in group {
-            let word = f["verdict"].as_str().unwrap_or_else(|| s(&f["reason"]));
+            let verdict = f["verdict"].as_str();
+            let word = verdict.unwrap_or_else(|| s(&f["reason"]));
+            // Many files are stale for one change: it is named once. A cause that
+            // leaves names out can be another one.
+            let cause = verdict.and_then(|_| stale::cause(s(&f["reason"])));
+            let since = cause.map_or(String::new(), |cause| {
+                let same = told.iter().find(|(c, _)| *c == cause);
+                if let Some((_, first)) = same.filter(|_| !cause.ends_with(" more")) {
+                    return format!("; same change as {first}");
+                }
+                told.push((cause, label(f)));
+                format!("; changed since then: {cause}")
+            });
             let next = f["next"]
                 .as_str()
                 .map(|n| format!("; {n}"))
                 .unwrap_or_default();
-            lines.push(format!("  {}: {}{next}", plural(1., word), label(f)));
+            lines.push(format!("  {}: {}{since}{next}", plural(1., word), label(f)));
         }
     }
 }
@@ -247,5 +260,36 @@ mod tests {
         lines.clear();
         classes(&files[..1], 0, &mut lines);
         assert_eq!(lines, ["Pending (1):", "  1 queued: t00"]);
+    }
+
+    /// 032-1266
+    #[test]
+    fn stale_files_say_on_their_line_what_changed_and_the_same_once() {
+        let file = |path: &str, why: &str| object! {"project"=>"","path"=>path,"state"=>"stale","verdict"=>"pass","reason"=>format!("its saved result is from revision 2{why}"),"next"=>"`x`"};
+        let files = [
+            file(
+                "a",
+                "; changed since then: b.mjs, c.mjs; its last run, at revision 3, passed",
+            ),
+            file("b", "; changed since then: b.mjs, c.mjs"),
+            file("c", ", and what changed since then was not kept"),
+            file("d", "; changed since then: b.mjs"),
+            file("e", "; changed since then: b.mjs, c.mjs"),
+            file("f", "; changed since then: b.mjs, c.mjs, d.mjs, 2 more"),
+            file("g", "; changed since then: b.mjs, c.mjs, d.mjs, 2 more"),
+        ];
+        let mut lines = vec![];
+        classes(&files, 0, &mut lines);
+        let want = [
+            "Stale (7):",
+            "  1 pass: a; changed since then: b.mjs, c.mjs; `x`",
+            "  1 pass: b; same change as a; `x`",
+            "  1 pass: c; `x`",
+            "  1 pass: d; changed since then: b.mjs; `x`",
+            "  1 pass: e; same change as a; `x`",
+            "  1 pass: f; changed since then: b.mjs, c.mjs, d.mjs, 2 more; `x`",
+            "  1 pass: g; changed since then: b.mjs, c.mjs, d.mjs, 2 more; `x`",
+        ];
+        assert_eq!(lines, want);
     }
 }

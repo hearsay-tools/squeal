@@ -28,21 +28,80 @@ fn a_named_file_says_why_it_has_no_result_also_behind_the_listed_ones() {
     }
 }
 
-const NAMED: [&str; 3] = ["status", "--json", "m.test.mjs"];
+const SUITE: &str =
+    r#"{"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","at":"manual"}]}"#;
+const SINCE: &str = "; changed since then: ";
+
+/// The reason of the stale `m.test.mjs`, once it has `part`. What changed in
+/// `.git` is written beside the new keys, not with them.
+fn reason(r: &Repo, part: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let named = ["status", "--json", "m.test.mjs"];
+        let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(named).output();
+        let v = parse(std::str::from_utf8(&out.unwrap().stdout).unwrap()).unwrap();
+        let file = &v["selection"]["testFiles"][0];
+        let reason = file["reason"].as_str().unwrap_or_default();
+        if file["state"] == "stale" && reason.contains(part) {
+            return reason.to_owned();
+        }
+        assert!(Instant::now() < end, "no {part}: {file}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// 032-1266: `git gc` moves the branch into another file, at the same commit.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_packed_branch_is_no_new_commit() {
+    let r = Repo::new();
+    let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
+    let commit = || {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.org"];
+        git(&[&who[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
+    };
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    commit();
+    fs::write(
+        r.root.join("m.test.mjs"),
+        "import {test} from 'vitest';import fs from 'node:fs';import {x} from './lib.mjs';\
+         test('m',()=>{fs.readFileSync('.git/HEAD');fs.readFileSync('.git/refs/heads/main');\
+         if(x!==1)throw Error('x')});\n",
+    )
+    .unwrap();
+    readers_with(&r, 0, 0, SUITE);
+    r.run(&["run", "suite", "--wait", "60000"], 0);
+    git(&["pack-refs", "--all"]);
+    for _ in 0..20 {
+        let said = reason(&r, "its saved result is from revision ");
+        assert!(!said.contains(SINCE), "{said}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let lib = "export const x = 1; // edited\n";
+    fs::write(r.root.join("lib.mjs"), lib).unwrap();
+    let said = reason(&r, "lib.mjs");
+    assert!(said.ends_with("; changed since then: lib.mjs"), "{said}");
+    let plain = r.run(&["status", "m.test.mjs"], 3);
+    let line = "  1 pass: m.test.mjs; changed since then: lib.mjs; `";
+    assert!(plain.contains(line), "{plain}");
+    commit();
+    let said = reason(&r, "commit");
+    let both = "; changed since then: the commit of the branch, lib.mjs";
+    assert!(said.ends_with(both), "{said}");
+}
 
 /// 032-1263, 032-1266: beside a saved pass, the answer was "no result: no reason was kept".
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_stale_file_says_which_input_changed_since_its_result() {
     let r = Repo::new();
-    let config = r#"{"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","at":"manual"}]}"#;
     fs::write(
         r.root.join("m.test.mjs"),
         "import {test} from 'vitest';import fs from 'node:fs';import {x} from './lib.mjs';\
          test('m',()=>{fs.readFileSync('.git/config');if(x!==1)throw Error('x')});\n",
     )
     .unwrap();
-    readers_with(&r, 0, 0, config);
+    readers_with(&r, 0, 0, SUITE);
     let set = |value: &str| {
         let set = r.cmd("git").args(["config", "probe.x", value]).status();
         assert!(set.unwrap().success());
@@ -51,19 +110,7 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
     // Nothing runs it by itself, and a moment later the daemon knows of the change.
     let why = |change: &dyn Fn()| {
         change();
-        let end = Instant::now() + Duration::from_secs(20);
-        loop {
-            let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(NAMED).output();
-            let v = parse(std::str::from_utf8(&out.unwrap().stdout).unwrap()).unwrap();
-            let file = &v["selection"]["testFiles"][0];
-            // What changed in `.git` is written beside the new keys, not with them.
-            let reason = file["reason"].as_str().unwrap_or_default();
-            if file["state"] == "stale" && reason.contains("changed since then: ") {
-                return reason.to_owned();
-            }
-            assert!(Instant::now() < end, "{file}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        reason(&r, SINCE)
     };
     ran();
     let said = why(&|| set("hidden-value"));
@@ -72,7 +119,7 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
         "{said}"
     );
     assert!(
-        said.ends_with("; changed since then: the Git settings of the repository"),
+        said.ends_with("; changed since then: the Git config file of the repository"),
         "{said}"
     );
     let lib = |text: &str| fs::write(r.root.join("lib.mjs"), text).unwrap();
@@ -88,7 +135,7 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
     };
     let said = why(&edit);
     assert!(
-        said.ends_with("the Git settings of the repository, lib.mjs"),
+        said.ends_with("the Git config file of the repository, lib.mjs"),
         "{said}"
     );
     // A new result has only what came after it.
