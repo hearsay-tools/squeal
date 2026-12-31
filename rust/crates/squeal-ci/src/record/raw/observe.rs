@@ -1,5 +1,6 @@
 //! Observations are per absolute test path, shared across Vitest projects.
 use super::*;
+use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH};
 
 pub(super) fn written_above(
     root: &Path,
@@ -26,6 +27,16 @@ pub(super) struct Reads {
     written: HashSet<String>,
     direct: HashSet<String>,
     modules: HashSet<String>,
+    git: Git,
+}
+/// What the recorder says of the worktree's `.git` (`recorder.cjs`).
+#[derive(Default)]
+struct Git {
+    /// More of it was asked for than its presence or kind.
+    used: HashSet<String>,
+    looks: HashSet<String>,
+    configs: HashSet<String>,
+    commits: HashSet<String>,
 }
 pub(super) fn read_all(dir: &Path) -> HashMap<String, Reads> {
     let mut out = HashMap::<String, Reads>::new();
@@ -49,6 +60,10 @@ pub(super) fn read_all(dir: &Path) -> HashMap<String, Reads> {
                 ("w", &mut entry.written),
                 ("d", &mut entry.direct),
                 ("m", &mut entry.modules),
+                ("g", &mut entry.git.used),
+                ("k", &mut entry.git.looks),
+                ("c", &mut entry.git.configs),
+                ("e", &mut entry.git.commits),
             ] {
                 values.extend(
                     strings(&line[key])
@@ -82,13 +97,34 @@ impl Reads {
                     }),
             )
         };
-        let files = relative(&self.files, false, true);
+        let mut files = relative(&self.files, false, true);
         let mut listed = relative(&self.listed, false, false);
         // 032-910: the worktree itself, as `observedInputs` names it (`inputs.ts`).
         if self.listed.contains(root.to_string_lossy().as_ref()) {
             listed.insert(0, String::new());
         }
         let rewritten = relative(&self.files, true, false);
+        let recursive = relative(&self.recursive, false, false);
+        let asks = |names: &[String]| names.iter().any(|p| p == GIT_ENTRY_PATH);
+        // As `observedInputs` decides it, and the names that the daemon then has as
+        // inputs. An import takes no pass over that has one of them (032-1270).
+        let looked = !self.git.used.is_empty()
+            && ([&files, &listed, &rewritten, &recursive]
+                .map(|names| asks(names))
+                .contains(&true)
+                || self.git.looks.iter().any(|look| look.contains(" .git/")));
+        let kind = asks(&files) && !looked;
+        if looked {
+            listed.retain(|p| p != GIT_ENTRY_PATH);
+            files.push(GIT_HEAD_PATH.into());
+            for (seen, path) in [
+                (&self.git.configs, GIT_CONFIG_PATH),
+                (&self.git.commits, GIT_COMMIT_PATH),
+            ] {
+                files.extend((!seen.is_empty()).then(|| path.to_owned()));
+            }
+            files = sorted_unique(files);
+        }
         if files.is_empty() && listed.is_empty() && rewritten.is_empty() {
             return None;
         }
@@ -101,11 +137,14 @@ impl Reads {
         };
         let kept = files.iter().chain(&listed).cloned().collect::<Vec<_>>();
         let mut v = object! {"paths"=>&files,"directories"=>listed};
-        nonempty(&mut v, "recursive", relative(&self.recursive, false, false));
+        nonempty(&mut v, "recursive", recursive);
         nonempty(&mut v, "written", written_above(root, &kept, &self.written));
         nonempty(&mut v, "rewritten", rewritten);
         nonempty(&mut v, "direct", subset(&self.direct));
         nonempty(&mut v, "modules", subset(&self.modules));
+        if kind {
+            set(&mut v, "gitKind", true);
+        }
         Some(v)
     }
 }
