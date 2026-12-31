@@ -143,8 +143,9 @@ if sys.argv[1]=='2':
    x=Fixture(mode,side,'js');observer(x)
    if mode=='shim':
     p=x.h/'bin/shim';exe(p,'#!/bin/sh\necho shim >> "'+str(x.trace)+'"\nexec "'+N[26]+'" "$@"\n');p.replace(x.link)
+   if mode=='missing':x.env['PATH']=str(x.h/'bin');(x.h/'bin/git').symlink_to('/usr/bin/git')
    x.begin();counts(x,'baseline')
-   if mode=='missing':x.link.unlink();x.env['PATH']=str(x.h/'bin');(x.h/'bin/git').symlink_to('/usr/bin/git')
+   if mode=='missing':x.link.unlink()
    x.hook(True,'next');x.hook(False,'next');x.named(None);counts(x,'registration');x.edit([V]);x.named('5000');counts(x,'edit');x.ask('stop');time.sleep(.6);x.ask('start');x.named('5000');counts(x,'restart');x.finish()
  for side in ['base','head']:
   x=remote(side);x.ask('start');x.hook(True);x.ask('status','--json');x.hook();x.named(None);time.sleep(1);traffic(x,'dormant');x.named();traffic(x,'settled');x.ask('pools','sleep');traffic(x,'sleep');x.hook(True,'second');x.hook(False,'second');x.ask('status','--json');x.named(None);time.sleep(1);traffic(x,'after idle reads');x.finish()
