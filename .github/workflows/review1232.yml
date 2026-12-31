@@ -1,0 +1,92 @@
+name: Joined review
+on:
+  push:
+    branches: ['probe/review-1232-second-one*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 279ec82ba6afd52b4f9bc488b807ae29000189c0
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_PIN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          export TMPDIR="$RUNNER_TEMP"
+          node -v
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {side: head, probe: again}
+          - {side: head, probe: joint}
+          - {side: base, probe: again}
+    env:
+      WH: ${{ matrix.side }}
+      REV: ${{ matrix.side == 'head' && '279ec82ba6afd52b4f9bc488b807ae29000189c0' || 'e33e32e0183bfba429ee4fe4d2be26fa885dd7e8' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 28
+          persist-credentials: false
+      - run: |
+          cp .github/${{ matrix.probe }}.py "$RUNNER_TEMP/"
+          git checkout --detach "$REV"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          github-token: ${{ github.token }}
+          run-id: 52867018075
+          path: ${{ runner.temp }}
+      - run: |
+          pnpm install --frozen-lockfile
+          tar -xf "$TMPDIR/bin.tar" -C rust
+          test "$(cat rust/target/review/sha)" = "$REV"
+          mkdir -p rust/target/tmp
+          test -z "$(git status --porcelain)"
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$PWD/rust/target/debug/squeal" --out "$TMPDIR/assets" --version 0.1.812
+          python3 -u "$TMPDIR/${{ matrix.probe }}.py"
+          if [[ "${{ matrix.side }}" == head ]]; then
+            export SQUEAL_NODE=$(command -v node)
+            if [[ "${{ matrix.probe }}" == joint ]]; then
+              cd rust/crates/squeal-engine
+              ../../target/review/assembly git_look:: failed_runner:: --include-ignored --test-threads=2
+              ../../target/review/keying outside_files:: --include-ignored
+            else
+              cd rust/crates/squeal-cli
+              ../../target/review/cli update::writers:: --include-ignored --test-threads=2
+            fi
+          fi
