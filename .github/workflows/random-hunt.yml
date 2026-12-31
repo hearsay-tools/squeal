@@ -1,7 +1,7 @@
 name: Random hunt
 
 # Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on: {push: {branches: [probe/review-262-finalhunt]}}
+on: {push: {branches: [probe/review-262-hunt2]}}
 run-name: Random hunt on ${{ github.ref_name }}
 
 permissions:
@@ -11,8 +11,8 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  SEEDS: "8"
-  HUNT_STEPS: "16"
+  SEEDS: "12"
+  HUNT_STEPS: "20"
   HUNT_ONLY: "edit,commit,checkout,new-file,new-source,deleted-file,restart,withdrawal,import,foreign-writer"
   SHADOW: "false"
   MACHINE: "false"
@@ -35,7 +35,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n + 16)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n + 24)} for n in range(1, seeds + 1)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
@@ -54,10 +54,10 @@ jobs:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 2, persist-credentials: false}
+        with: {fetch-depth: 3, persist-credentials: false}
       - run: |
-          test "$(git rev-parse HEAD^)" = 4eccfab74afef09f0bbd77156d1f6df4139128c4
-          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          test "$(git rev-parse HEAD^^)" = 4eccfab74afef09f0bbd77156d1f6df4139128c4
+          git diff --exit-code HEAD^^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Put the known fault in
         if: matrix.build != 'clean'
@@ -102,10 +102,10 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 2, persist-credentials: false}
+        with: {fetch-depth: 3, persist-credentials: false}
       - run: |
-          test "$(git rev-parse HEAD^)" = 4eccfab74afef09f0bbd77156d1f6df4139128c4
-          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          test "$(git rev-parse HEAD^^)" = 4eccfab74afef09f0bbd77156d1f6df4139128c4
+          git diff --exit-code HEAD^^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -128,7 +128,9 @@ jobs:
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           for seed in $SEED; do
             export UNSETTLED=1
-            if ((seed > 20)); then export HUNT_ONLY="$HUNT_ONLY,catchup" UNSETTLED=2; fi
+            if ((seed > 28)); then export HUNT_ONLY="$HUNT_ONLY,catchup" UNSETTLED=2; fi
+            if ((seed > 32)); then export HUNT_MACHINE=1; fi
+            echo "ARM only=$HUNT_ONLY unsettled=$UNSETTLED machine=${HUNT_MACHINE:-0}"
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}
             if [ "$BUILD" = clean ]; then
