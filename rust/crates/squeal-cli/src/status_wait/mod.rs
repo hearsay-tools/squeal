@@ -48,6 +48,7 @@ mod records;
 mod report;
 mod selection;
 mod snapshot;
+mod stale;
 mod still;
 mod unseen;
 mod wake;
@@ -556,6 +557,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             };
             // Decide tests first: even a busy lint store cannot invalidate a
             // timely verdict. If we wait for lint, re-prove the whole cut.
+            let answer = stale::explain(&store, answer);
             let decided = report::decide(&answer, opts, Instant::now);
             let revision = n(&answer.status["revision"]);
             let asked_lint = Instant::now();
@@ -617,6 +619,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     asked: std::mem::take(&mut asks.committed),
                     as_of,
                 };
+                let answer = stale::explain(&store, answer);
                 let decided = report::decide(&answer, opts, Instant::now);
                 asks.unheard(io);
                 return report::print(&answer, opts, io, decided, lint);

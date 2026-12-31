@@ -24,6 +24,7 @@ impl Driver {
         let still = self.refresh.is_none()
             && self.remote.still()
             && self.notes.still()
+            && self.git.still()
             && !self.checkpoint.busy()
             && self.claims.still()
             && self.claim_wait.still()

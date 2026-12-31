@@ -57,8 +57,8 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             "no result"
         };
         let mut reason = match (unknown, f.state) {
-            // It has a result, only not of the files as they are now.
-            (None, Validity::Stale) => STALE.into(),
+            // A result is there, only not of the files as they are now.
+            (None, Validity::Stale) => f.why.clone().unwrap_or_else(|| STALE.into()),
             _ => format!("{lead}: {reason}"),
         };
         if let Some((outcome, at)) = f.seen {
