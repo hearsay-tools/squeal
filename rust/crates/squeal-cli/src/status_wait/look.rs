@@ -13,7 +13,7 @@ use super::{
     SETTLE,
     live::{Live, gone, listens, silent, starting},
 };
-use crate::serving::{AGAIN, is_busy, is_ended};
+use crate::serving::{AGAIN, cut_short, is_busy, is_ended};
 use squeal_json::Value;
 use squeal_sections::daemon_notes::daemon_notes;
 use squeal_store::{
@@ -125,8 +125,15 @@ fn unseen(cwd: &Path, resume: bool) -> Option<Edits> {
         let seen = live?.and_then(|live| told(&live, end));
         return Some(match seen {
             Ok(seen) => Edits::of(&seen),
-            // It listens, and has no time to say.
-            Err(e) if silent(&e) && !is_ended(&e) && listens(&root) => Edits::Comparing,
+            // It listens, and has no time to say. The limit can have cut the
+            // question short, which does not say that the daemon ended.
+            Err(e)
+                if silent(&e)
+                    && (!is_ended(&e) || cut_short(&e, end - LOOK + SETTLE))
+                    && listens(&root) =>
+            {
+                Edits::Comparing
+            }
             Err(_) => Edits::Seen,
         });
     }
