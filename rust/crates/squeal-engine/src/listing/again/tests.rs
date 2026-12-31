@@ -161,3 +161,88 @@ fn a_folder_that_is_swapped_during_the_second_look_is_noticed() {
         assert_eq!(rest.unwrap_err().kind(), io::ErrorKind::WouldBlock);
     }
 }
+
+/// `a` and `a/b` are compared, `change` puts something else in the place of
+/// `a`, and the walk goes back up.
+fn changed_at_the_end(dir: &Path, change: impl FnOnce(&Path)) -> io::Result<()> {
+    let root = Root::open(dir).unwrap();
+    let folders = ["a", "a/b"].map(PathBuf::from).map(|at| {
+        let stat = fstat(fs::File::open(dir.join(&at)).unwrap()).unwrap();
+        (at, stat)
+    });
+    let mut again = Again {
+        root: &root,
+        nested: false,
+        way: Vec::new(),
+    };
+    for (path, before) in &folders {
+        again.folder(path, before).unwrap();
+    }
+    change(&dir.join("a"));
+    again.leave(0)
+}
+
+/// The change time of a folder that is renamed goes on with a clock that ticks
+/// every few milliseconds. So its times can stay as they are.
+#[test]
+fn a_folder_that_moves_within_one_tick_is_noticed_by_its_name() {
+    for link in [false, true] {
+        for n in 0..100 {
+            let tmp = std::env::temp_dir().canonicalize().unwrap();
+            let dir = tmp.join(format!(
+                "squeal-again-tick-{link}-{n}-{}",
+                std::process::id()
+            ));
+            for folder in ["other/b", "a/b"] {
+                fs::create_dir_all(dir.join(folder)).unwrap();
+            }
+            let end = changed_at_the_end(&dir, |a| {
+                fs::rename(a, dir.join("aside")).unwrap();
+                match link {
+                    true => symlink("aside", a).unwrap(),
+                    false => fs::rename(dir.join("other"), a).unwrap(),
+                }
+            });
+            fs::remove_dir_all(&dir).unwrap();
+            let kind = end.map_err(|e| e.kind());
+            assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "link {link}, try {n}");
+        }
+    }
+}
+
+/// What is mounted over a folder changes nothing at the folder. A mount needs
+/// a user namespace, so the test runs again in one.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_folder_that_is_mounted_over_is_noticed_by_its_name() {
+    use std::process::Command;
+    const OWN: &str = "SQUEAL_TEST_OWN_MOUNTS";
+    if std::env::var_os(OWN).is_none() {
+        let inside = |args: &[&str]| {
+            let mut cmd = Command::new("unshare");
+            cmd.args(["--user", "--map-root-user", "--mount"]);
+            cmd.args(args).env(OWN, "1").output()
+        };
+        if !inside(&["true"]).is_ok_and(|out| out.status.success()) {
+            eprintln!("not tested: this host allows no user namespace");
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        let name = "listing::again::tests::a_folder_that_is_mounted_over_is_noticed_by_its_name";
+        let out = inside(&[exe.to_str().unwrap(), "--exact", name]).unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let tree = Tree::new("mounted");
+    let run = |args: &[&Path]| {
+        let done = Command::new(args[0]).args(&args[1..]).status().unwrap();
+        assert!(done.success(), "{args:?}");
+    };
+    let (a, z) = (tree.0.join("a"), tree.0.join("z"));
+    let end = changed_at_the_end(&tree.0, |at| {
+        run(&["mount".as_ref(), "--bind".as_ref(), &z, at]);
+    });
+    run(&["umount".as_ref(), &a]);
+    assert_eq!(end.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+}

@@ -28,7 +28,7 @@ pub(super) const FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW);
-const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
+pub(super) const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
 
 pub(super) struct Root {
     pub(super) fd: OwnedFd,
