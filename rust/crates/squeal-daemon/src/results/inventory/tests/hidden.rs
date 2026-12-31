@@ -113,10 +113,10 @@ fn a_kept_row_counts_again_when_the_mark_ends() {
 fn a_write_to_a_bare_name_fails() {
     let db = everything();
     for sql in [
-        "UPDATE main.known_states SET outcome=outcome",
-        "DELETE FROM main.known_states",
-        "UPDATE main.test_file_keys SET key=NULL",
-        "INSERT INTO main.test_file_keys VALUES ('w','p','x','k',1,NULL)",
+        "UPDATE known_states SET outcome=outcome",
+        "DELETE FROM known_states",
+        "UPDATE test_file_keys SET key=NULL",
+        "INSERT INTO test_file_keys VALUES ('w','p','x','k',1,NULL)",
     ] {
         let error = db.execute(sql, []).unwrap_err().to_string();
         assert!(error.contains("because it is a view"), "{sql}: {error}");

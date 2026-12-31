@@ -142,6 +142,7 @@ impl Bed {
         let (root, path, key) = (r.of(&ROOTS), r.of(&FILES), r.of(&["A", "B"]));
         let revision = self.revision;
         self.submit(root, move |tx| {
+            results::settle(tx, root)?;
             let row = "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'p',?,?,?,NULL)";
             tx.execute(row, rusqlite::params![root, path, key, revision])?;
             let dirty = vec![TestFileRef::new("p", path)];
@@ -169,6 +170,7 @@ impl Bed {
                 let key = r.of(&["A", "B"]);
                 let known = known(r, key);
                 self.submit(root, move |tx| {
+                    results::settle(tx, root)?;
                     results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
                     let keys = "UPDATE main.test_file_keys SET key=?1,pending=NULL";
                     let one = format!("{keys} WHERE worktree_id=?2 AND path=?3");
@@ -214,6 +216,7 @@ impl Bed {
                 self.revision += 1;
                 let (revision, gone, all) = (self.revision, r.of(&FILES), r.below(4) == 0);
                 self.submit(root, move |tx| {
+                    results::settle(tx, root)?;
                     let delete = "DELETE FROM main.test_file_keys WHERE worktree_id=? AND path=?";
                     tx.execute(delete, [root, gone])?;
                     let list = "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'p',?,'B',0,NULL)";
@@ -242,6 +245,7 @@ impl Bed {
                 let other = if root == "w" { "peer" } else { "w" };
                 let (some, all) = (r.below(3) != 0, r.below(2) == 0);
                 self.submit(root, move |tx| {
+                    squeal_store::withdrawn::end(tx, root)?;
                     tx.execute(
                         "UPDATE main.test_file_keys SET key='A' WHERE worktree_id=?",
                         [root],

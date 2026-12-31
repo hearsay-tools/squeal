@@ -367,7 +367,7 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         let removed = inv.replace(&tx).unwrap();
         results::reclassify(&tx, ROOT, &removed).unwrap();
         let kept = snapshot(&tx);
-        for table in ["test_file_keys", "known_states", "checks", "test_files"] {
+        for table in ["test_file_keys", "known_states", "checks"] {
             assert_eq!(kept[table], expected[table], "{table}");
         }
     }

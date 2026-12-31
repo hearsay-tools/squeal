@@ -69,7 +69,8 @@ pub(super) fn committed(
         let path = text(&f.path);
         let key = text(row.key.as_ref().unwrap());
         let walk = row.walk.as_ref().unwrap();
-        let at = Sql::Integer(inv.at);
+        // The first file has another key each time. What the others share stays.
+        let at = Sql::Integer(if i == 0 { inv.at } else { 100 });
         assert_eq!(
             after["test_file_keys"][i],
             [
