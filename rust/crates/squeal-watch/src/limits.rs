@@ -13,8 +13,11 @@ thread_local! {
     /// Instances to give out, and folders in all of them.
     static LEFT: Cell<(usize, usize)> = const { Cell::new((usize::MAX, usize::MAX)) };
 }
-fn left(instances: usize, folders: usize) {
+pub(super) fn left(instances: usize, folders: usize) {
     LEFT.set((instances, folders));
+}
+pub(super) fn folders_left() -> usize {
+    LEFT.get().1
 }
 
 pub(super) fn init(flags: CreateFlags) -> Result<OwnedFd, Errno> {
