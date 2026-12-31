@@ -1,0 +1,86 @@
+name: Review hunt since 1220b
+on:
+  push:
+    branches: [probe/review-1220b-since]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HUNT_STEPS: '28'
+  HUNT_SHADOW: '1'
+jobs:
+  since:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [e33e32e0183bfba429ee4fe4d2be26fa885dd7e8, e6b193722ba68d9a1725c12d48eca93bfcf4ff0f, ce0090305959cb79de8c9a83a93892ffae5e2062]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+          path: original-hunt
+          sparse-checkout: rust/crates/squeal-daemon/tests/hunt
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          export SQUEAL_NODE=$(command -v node)
+          sha=${{ matrix.sha }}
+          git rev-parse HEAD
+          h=crates/squeal-daemon/tests/hunt
+          cp ../original-hunt/rust/$h/{mod,steps,world}.rs "$h/"
+          git diff --stat
+          cat > "$TMPDIR/follow" <<'END'
+                          eprintln!("FIRST {what} worktree={at} {when} seed={}",self.seed);
+                          let stored = |h:&Hunt| -> Option<bool> { h.repo.read(|tx| tx.query_row("SELECT min(s.outcome='pass') FROM known_states s JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.validity='current' AND c.test_path=?", (&id,file), |row| row.get(0))) };
+                          let start=Instant::now(); let mut last=stored(self);
+                          eprintln!("STORE +0ms {last:?}");
+                          for _ in 0..1800 {
+                              self.trees[at].turn();
+                              let now=stored(self);
+                              if now!=last { eprintln!("STORE +{}ms {now:?}",start.elapsed().as_millis()); last=now; }
+                              if now.as_ref()==right || start.elapsed()>=Duration::from_secs(8) {break}
+                          }
+                          eprintln!("NATURAL +{}ms {:?}",start.elapsed().as_millis(),stored(self));
+                          self.trees[at].look();
+                          eprintln!("NEXT LOOK +{}ms {:?}",start.elapsed().as_millis(),stored(self));
+                          let settled=self.trees[at].settle(truth.len());
+                          eprintln!("SETTLED {settled} +{}ms {:?} plain={:?}",start.elapsed().as_millis(),stored(self),world::plain(&self.root(at)).get(file));
+          END
+          sed -i '/let what = format!("OLD KEY /r '"$TMPDIR/follow" "$h/mod.rs"
+          grep 'FIRST ' "$h/mod.rs"
+          fail=0
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+          pushd crates/squeal-daemon
+          seeds='413201 413213'
+          for seed in $seeds; do
+            echo "$sha seed=$seed"
+            HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/log" 2>&1 || fail=1
+            tail -90 "$TMPDIR/log"
+          done
+          exit "$fail"
