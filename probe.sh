@@ -1,0 +1,78 @@
+set +e
+if [ "$1" = cost ]; then
+cargo build --locked -p squeal-cli
+P=$RUNNER_TEMP/r; mkdir -p $P; base64 -d > $P/cost.py <<'B'
+IiIiRG9lcyBgc3F1ZWFsIHN0YXR1cyAtLWpzb24gPGZpbGVzPmAgYW5zd2VyLCBvciB3YWl0IG91
+dCBpdHMgMC43NSBzPyBVbnRvdWNoZWQgc3RvcmVzLCBsaXZlIGRhZW1vbi4iIiIKaW1wb3J0IG9z
+LGpzb24sc3FsaXRlMyxzdWJwcm9jZXNzIGFzIHNwLHRpbWUsc3RhdGlzdGljcyBhcyBzdApmcm9t
+IHBhdGhsaWIgaW1wb3J0IFBhdGggYXMgUApUPVAob3MuZW52aXJvblsnVE1QRElSJ10pOyBXPVAu
+Y3dkKCk7IE49NTA7IG5hbWVzPVtmJ3R7aTowMn0udGVzdC5tanMnIGZvciBpIGluIHJhbmdlKE4p
+XQpjbGFzcyBSOgogZGVmIF9faW5pdF9fKHMsdGFnLGNmZyxjbGkpOgogIHMuY2xpPXN0cihUL2Ns
+aSk7cy50YWc9dGFnKycvJytjbGk7cy5oPVQvKCdoLScrdGFnK2NsaSk7cy5yPXMuaC8ncmVwbyc7
+cy5yLm1rZGlyKHBhcmVudHM9VHJ1ZSkKICBzLmVudj1kaWN0KEhPTUU9c3RyKHMuaCksVE1QRElS
+PXN0cihzLmgpLFhER19SVU5USU1FX0RJUj1zdHIocy5oKSxQQVRIPW9zLmVudmlyb25bJ1BBVEgn
+XSxHSVRfQ09ORklHX05PU1lTVEVNPScxJyxTUVVFQUxfUlVOTkVSX0hPU1Q9c3RyKFcvJ3BsdWdp
+bnMvY2xhdWRlLWNvZGUvZGlzdC9jbGkvc3F1ZWFsLm1qcycpKQogIHI9cy5yOyhyLycuZ2l0aWdu
+b3JlJykud3JpdGVfdGV4dCgnbm9kZV9tb2R1bGVzL1xuJyk7KHIvJ3BhY2thZ2UuanNvbicpLndy
+aXRlX3RleHQoJ3sidHlwZSI6Im1vZHVsZSJ9Jyk7KHIvJ2xpYi5tanMnKS53cml0ZV90ZXh0KCdl
+eHBvcnQgY29uc3QgeD0xO1xuJyk7KHIvJ290aGVyLm1qcycpLndyaXRlX3RleHQoJ2V4cG9ydCBj
+b25zdCB5PTE7XG4nKQogIChyLyd2aXRlc3QuY29uZmlnLm1qcycpLndyaXRlX3RleHQoImV4cG9y
+dCBkZWZhdWx0IHt0ZXN0OntjYWNoZTpmYWxzZSxpc29sYXRlOmZhbHNlLGluY2x1ZGU6WycqLnRl
+c3QubWpzJ119fTsiKQogIChyLydzcXVlYWwuY29uZmlnLmpzb24nKS53cml0ZV90ZXh0KGpzb24u
+ZHVtcHMoZGljdCh7J2NvdmVyYWdlJzp7J2VuYWJsZWQnOkZhbHNlfX0sKipjZmcpKSkKICBmb3Ig
+aSxuIGluIGVudW1lcmF0ZShuYW1lcyk6KHIvbikud3JpdGVfdGV4dCgiaW1wb3J0IHt0ZXN0fSBm
+cm9tICd2aXRlc3QnO2ltcG9ydCAqIGFzIG0gZnJvbSAnLi8lcy5tanMnO3Rlc3QoJ3QnLCgpPT57
+aWYoIW0pdGhyb3cgMX0pO1xuIiUoJ2xpYicgaWYgaTw0OSBlbHNlICdvdGhlcicpKQogIChyLydu
+b2RlX21vZHVsZXMnKS5ta2RpcigpOyhyLydub2RlX21vZHVsZXMvdml0ZXN0Jykuc3ltbGlua190
+byhXLydub2RlX21vZHVsZXMvdml0ZXN0JykKICBmb3IgYSBpbiAoWydpbml0JywnLXEnLCctYics
+J21haW4nXSxbJ2FkZCcsJy1BJ10sWyctYycsJ3VzZXIubmFtZT1UJywnLWMnLCd1c2VyLmVtYWls
+PXRAZXhhbXBsZS5vcmcnLCdjb21taXQnLCctcW0nLCd4J10pOnMucnVuKCdnaXQnLCphKQogZGVm
+IHJ1bihzLCphKTpyZXR1cm4gc3AucnVuKGEsY3dkPXMucixlbnY9cy5lbnYsdGV4dD1UcnVlLGNh
+cHR1cmVfb3V0cHV0PVRydWUpCiBkZWYgc3EocywqYSk6cmV0dXJuIHMucnVuKHMuY2xpLCphKQog
+ZGVmIHNob3cocyxsYWJlbCxmaWxlcyxuPTcpOgogIHQ9W10KICBmb3IgXyBpbiByYW5nZShuKToK
+ICAgYj10aW1lLnBlcmZfY291bnRlcigpO289cy5zcSgnc3RhdHVzJywnLS1qc29uJywqZmlsZXMp
+O3QuYXBwZW5kKCh0aW1lLnBlcmZfY291bnRlcigpLWIpKjFlMykKICB2PWpzb24ubG9hZHMoby5z
+dGRvdXQpO2U9di5nZXQoJ3NlbGVjdGlvbicpIG9yIHt9O2Y9ZS5nZXQoJ3Rlc3RGaWxlcycpIG9y
+IFtdCiAgcHJpbnQoJ1NFVFRMRScscy50YWcsbGFiZWwsbGVuKGZpbGVzKSwnZmlsZXM6Jyxyb3Vu
+ZChzdC5tZWRpYW4odCksMSksJ21zIG1lZGlhbicscm91bmQobWluKHQpLDEpLCdiZXN0OycsZS5n
+ZXQoJ291dGNvbWUnKSwnd2FpdGVkJyxlLmdldCgnd2FpdGVkTXMnKSwnY29tcGxldGUnLGUuZ2V0
+KCdjb21wbGV0ZScpLHNvcnRlZCh7eFsnc3RhdGUnXSBmb3IgeCBpbiBmfSksJ2xpc3RlZCcsdi5n
+ZXQoJ3Rlc3RGaWxlc0xpc3RlZCcpLCdwYXJ0Jyx2LmdldCgncnVubmVyUGFydFBlbmRpbmcnKSwn
+aG9sZHMnLHYuZ2V0KCdob2xkcycpLCdwaGFzZScsdi5nZXQoJ3Rlc3RGaWxlc0J5UGhhc2UnKSxv
+LnN0ZGVyci5zdHJpcCgpWzoyMDBdKQptYW51YWw9eydjaGVja3MnOlt7J25hbWUnOidzdWl0ZScs
+J3J1bm5lcic6J3ZpdGVzdCcsJ2F0JzonbWFudWFsJ31dfQpmb3IgY2xpIGluICgnb2xkJywnbmV3
+Jyk6CiBhPVIoJ21hbnVhbCcsbWFudWFsLGNsaSk7YS5zcSgnc3RhcnQnKTthLnNxKCdzdGF0dXMn
+LCctLXdhaXQnLCcyMDAwMCcpO2Euc2hvdygnbmV2ZXIgcmFuJyxuYW1lc1s6MV0pO2Euc2hvdygn
+bmV2ZXIgcmFuJyxuYW1lcykKIGEuc3EoJ3J1bicsJ3N1aXRlJywnLS13YWl0JywnNjAwMDAnKTt0
+aW1lLnNsZWVwKDEpO2Euc2hvdygnY3VycmVudCcsbmFtZXNbOjFdKTthLnNob3coJ2N1cnJlbnQn
+LG5hbWVzKQogKGEuci8nbGliLm1qcycpLndyaXRlX3RleHQoJ2V4cG9ydCBjb25zdCB4PTE7Ly9c
+bicpO3RpbWUuc2xlZXAoMykKIGEuc2hvdygnc3RhbGUnLG5hbWVzWzoxXSk7YS5zaG93KCdzdGFs
+ZScsbmFtZXNbOjQ5XSk7YS5zaG93KCdzdGFsZSBhbmQgY3VycmVudCcsbmFtZXMpO2Euc2hvdygn
+bm8gcGF0aCcsW10pO2Euc2hvdygnc291cmNlJyxbJ2xpYi5tanMnXSkKIHRpbWUuc2xlZXAoMyk7
+YS5zaG93KCdzdGFsZSwgbGF0ZXInLG5hbWVzWzoxXSkKIGRiPXNxbGl0ZTMuY29ubmVjdChhLnIv
+Jy5naXQvc3F1ZWFsL3N0b3JlLnNxbGl0ZScsdGltZW91dD0zMCkKIGZvciAodCwpIGluIGRiLmV4
+ZWN1dGUoInNlbGVjdCBuYW1lIGZyb20gc3FsaXRlX21hc3RlciB3aGVyZSB0eXBlPSd0cmlnZ2Vy
+JyIpLmZldGNoYWxsKCk6ZGIuZXhlY3V0ZShmJ2Ryb3AgdHJpZ2dlciAie3R9IicpCiBkYi5leGVj
+dXRlKCd1cGRhdGUgcmVzdWx0cyBzZXQgcmVjb3JkZWRfYXQ9cmVjb3JkZWRfYXQtMzYwMDAwMCcp
+O2RiLmNvbW1pdCgpO2Euc2hvdygnc3RhbGUsIHN0b3JlIGNoYW5nZWQgYnkgaGFuZCcsbmFtZXNb
+OjFdKQogYS5zcSgnc3RvcCcpO2Euc2hvdygnc3RhbGUsIG5vIGRhZW1vbicsbmFtZXNbOjFdKQog
+Yj1SKCdsb29rdXAnLHsnYmFzZWxpbmUnOnsnb25TdGFydCc6J2xvb2t1cC1vbmx5J319LGNsaSk7
+Yi5zcSgnc3RhcnQnKTtiLnNxKCdzdGF0dXMnLCctLXdhaXQnLCcyMDAwMCcpO2Iuc2hvdygnZWRp
+dCBncm91cCwgbmV2ZXIgcmFuJyxuYW1lc1s6MV0pO2Iuc3EoJ3N0b3AnKQo=
+B
+export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+cargo build -q --release --locked -p squeal-cli && cp target/release/squeal $P/new
+git checkout -q 4eccfab74a -- crates && cargo build -q --release --locked -p squeal-cli && cp target/release/squeal $P/old; git checkout -q HEAD -- crates
+(cd .. && TMPDIR=$P timeout 300 python3 -u $P/cost.py)
+exit
+fi
+P=$RUNNER_TEMP/r; mkdir -p $P
+cargo test --locked --no-fail-fast -p squeal-cli --test cli -- status_wait::no_result status_wait::remote --include-ignored; a=$?
+cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
+cargo fmt --check; f=$?
+t() { l=$1; shift; "$@" >$P/$l.log 2>&1; r=$?; grep -E '^test result|\.\.\. FAILED|panicked|^error' $P/$l.log | cut -c1-300; [ $r = 0 ] || grep -A12 'panicked' $P/$l.log | head -60; return $r; }
+t cli cargo test --locked --no-fail-fast -p squeal-cli --test cli -- status_wait:: daemon::remote --include-ignored --test-threads=4; w=$?
+t daemon cargo test --locked --no-fail-fast -p squeal-daemon --features squeal-daemon/dev-harness --lib -- registration:: --include-ignored --test-threads=4; d=$?
+t engine cargo test --locked --no-fail-fast -p squeal-engine --test assembly -- git_ nowhere:: --include-ignored --test-threads=2; e=$?
+echo "RESULT new $a clippy $c fmt $f cli $w daemon $d engine $e"
+[ $a$c$f$w$d$e = 000000 ]
