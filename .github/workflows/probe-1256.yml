@@ -1,0 +1,38 @@
+name: Replay of the review (032-1263)
+on:
+  push:
+    branches: ["probe/1263-*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Build both
+        run: |
+          mkdir "$RUNNER_TEMP/r"
+          (cd rust && cargo build -q --locked -p squeal-cli && cp target/debug/squeal "$RUNNER_TEMP/r/head")
+          git worktree add -q "$RUNNER_TEMP/base-tree" fd37847fa2606557f27bbf4246e5bd3cde5fc0c2
+          (cd "$RUNNER_TEMP/base-tree/rust" && CARGO_TARGET_DIR=$GITHUB_WORKSPACE/rust/target-base cargo build -q --locked -p squeal-cli && cp "$GITHUB_WORKSPACE/rust/target-base/debug/squeal" "$RUNNER_TEMP/r/base")
+          sha256sum "$RUNNER_TEMP"/r/*
+      - name: Replay
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r"
+          sed 's/^for run in .*/for run in [placed,needsrepo]:/' .github/probe/pair2.py > "$TMPDIR/one.py"
+          sed 's/^for run in .*/for run in [template,setup]:/' .github/probe/pair3.py > "$TMPDIR/two.py"
+          sed 's/^for run in .*/for run in [report,update]:/' .github/probe/pair3.py > "$TMPDIR/three.py"
+          for part in one two three; do timeout 900 python3 -u "$TMPDIR/$part.py"; done
