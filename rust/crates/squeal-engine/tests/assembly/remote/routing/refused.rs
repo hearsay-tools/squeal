@@ -180,6 +180,13 @@ done"#,
     assert!(seen.iter().all(calm), "{seen:?}");
 }
 
+/// This clock runs ahead of the real one, and macOS tells of a file later.
+fn arrive() {
+    if cfg!(target_os = "macos") {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
 fn refused(t: Scratch) -> Rest {
     let w = standing(t, "refuse-pass");
     assert!(w.e.failed_runners()[0].reason.contains("refused"));
@@ -211,24 +218,19 @@ fn the_end_of_a_refusal_is_seen_at_the_next_try() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_or_a_request_ends_the_pause_of_a_refusal() {
-    // The events of files come later there, and this clock is a fast one.
-    let soon = if cfg!(target_os = "macos") {
-        5_000
-    } else {
-        1_000
-    };
     let mut w = refused(Scratch::new("refused"));
     let looks = w.looks();
     let revision = w.e.control().revision;
     w.t.write("n.mjs", "export default 2;");
+    arrive();
     let at = w.first(110_000, |w| w.e.control().revision > revision);
-    assert!(at.is_some_and(|at| at <= 100_000 + soon), "{at:?}");
+    assert!(at.is_some_and(|at| at <= 101_000), "{at:?}");
     assert!(w.looks() > looks);
     w.rest(130_000);
     let failures = w.e.listing_failures();
     w.e.retry_failed();
     let at = w.first(140_000, |w| w.e.listing_failures() > failures);
-    assert!(at.is_some_and(|at| at <= 130_000 + soon), "{at:?}");
+    assert!(at.is_some_and(|at| at <= 131_000), "{at:?}");
     w.e.shutdown().unwrap();
 }
 
@@ -248,6 +250,7 @@ fn an_install_ends_the_pause_of_a_refusal() {
     w.rest(120_000);
     assert!(!w.t.0.join("calls").exists());
     w.t.write(LOCK, r#"{"lockfileVersion":3}"#);
+    arrive();
     let at = w.first(150_000, |w| w.t.0.join("calls").exists());
     assert!(at.is_some_and(|at| at <= 122_000), "{at:?}");
     w.e.shutdown().unwrap();
@@ -297,6 +300,7 @@ fn waits_in_vain_leave_the_next_try_where_it_was() {
         let before = tries(&w);
         fs::remove_file(w.t.0.join("no-ssh")).unwrap();
         w.t.write("n.mjs", "export default 2;");
+        arrive();
         let asked = w.first(100_000, |w| tries(w) > before);
         let told = match beside {
             true => asked,
