@@ -238,8 +238,7 @@ const name='./n.cjs';test('works',async()=>{{createRequire(import.meta.url)(name
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_or_request_ends_even_a_long_rest_after_unchanged_refusals() {
     let t = Scratch::new("unchanged");
-    let body =
-        "read('.tmp/old','old');fs.writeFileSync('.tmp/old','old');throw Error('refused failure');";
+    let body = "read('.tmp/old','old');fs.writeFileSync('.tmp/old','old');";
     let mut e = start(&t, ".tmp/\n", &[], &[".tmp/old"], body);
     let now = rests(&mut e, 0) + 30_000;
     assert!(refused(&mut e, now));
@@ -273,6 +272,36 @@ fn an_edit_or_request_ends_even_a_long_rest_after_unchanged_refusals() {
     let out = result(&mut e, now + HOLD).files.remove(0);
     assert_eq!(out.decision, Decision::Accepted);
     assert!(out.states.iter().any(|s| s.outcome == Outcome::Fail));
+    e.shutdown().unwrap();
+}
+
+/// 032-1318. The same test with a failure: the first run tells it, and after one more
+/// run the file rests until an edit, or until somebody asks for it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_failure_after_a_write_over_an_input_is_told_and_rests() {
+    let t = Scratch::new("told");
+    let body = "read('.tmp/old','old');fs.writeFileSync('.tmp/old','old');throw Error('told');";
+    let mut e = start(&t, ".tmp/\n", &[], &[".tmp/old"], body);
+    let told = |e: &mut WorktreeEngine, now| {
+        let out = result(e, now).files.remove(0);
+        assert_eq!(out.decision, Decision::Seen);
+        assert!(out.states.iter().any(|s| s.outcome == Outcome::Fail));
+    };
+    told(&mut e, 0);
+    told(&mut e, 0);
+    for now in [31_000, HOLD, 3_600_000, 10_800_000] {
+        quiet(&mut e, now);
+        assert!(!e.status().files[0].current);
+    }
+    let file = e.status().files[0].file.clone();
+    e.request(&[file], 10_800_000).unwrap();
+    told(&mut e, 10_800_000);
+    super::scratch::spec(&t, "a.test.mjs", "read('.tmp/old','old');");
+    e.reconcile();
+    let out = result(&mut e, 10_800_000 + HOLD).files.remove(0);
+    assert_eq!(out.decision, Decision::Accepted);
+    assert!(out.states.iter().all(|s| s.outcome == Outcome::Pass));
     e.shutdown().unwrap();
 }
 
