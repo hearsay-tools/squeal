@@ -236,7 +236,7 @@ impl Bed {
 
     pub fn change(&mut self, r: &mut Random) {
         self.at += r.of(&[1, 400, 5_000, 70_000]);
-        let what = r.below(30);
+        let what = r.below(33);
         self.log.push(format!("{} {what}", self.at));
         match what {
             0..3 => {
@@ -341,6 +341,16 @@ impl Bed {
                     self.runs(path, Outcome::Pass);
                     self.runs(path, Outcome::Fail);
                 }
+            }
+            // A runner fails, or none does.
+            30..33 => {
+                let runner = |name: &str, reason: &str| object! {"runner"=>name,"reason"=>reason};
+                let one = runner("vitest", "config is broken");
+                let two = array![one.clone(), runner("pytest", "no python3")];
+                let failed = [None, Some(array![one]), Some(two)][r.below(3)].clone();
+                let row =
+                    |runners| object! {"v"=>1,"runners"=>runners,"projects"=>array![],"files"=>0};
+                self.meta("failed-runners.", failed.map(row));
             }
             // A session more, or one whose start had no vote.
             _ if self.agents.len() < 6 => {

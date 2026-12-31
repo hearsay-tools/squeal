@@ -153,6 +153,14 @@ impl Header {
         })
     }
 
+    /// Whether the text of a start says why a runner has no listing. As
+    /// `daemon_text` and `with_failed`.
+    pub fn names_failed(&self) -> bool {
+        let silent = |d: &Down| d.start_slow || d.start_stopped || gone(d);
+        !self.settings_held()
+            && (self.listed || !matches!(&self.daemon, Some(Daemon::Down(d)) if silent(d)))
+    }
+
     pub(super) fn daemon_text(&self, c: &J, recorded_failures: bool) -> Result<J, InvalidTime> {
         if !self.listed {
             if let Some(Daemon::Down(d)) = &self.daemon {

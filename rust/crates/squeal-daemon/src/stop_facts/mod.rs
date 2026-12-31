@@ -15,7 +15,7 @@ pub use tree::clean_head;
 
 use crate::{
     consumers::{Pin, Slot},
-    context::{External, Status},
+    context::{self, External, Status},
     hook_read::Moved,
     registration::evidence::Evidence,
     settlement, test_news,
@@ -56,6 +56,7 @@ pub struct Facts<'a> {
     revision: u64,
     daemon: stop::Daemon,
     endpoint: bool,
+    runner_untold: bool,
     files: files::Files<'a>,
     tests: Vec<&'a str>,
     lint: Vec<&'a str>,
@@ -185,6 +186,7 @@ fn project<'a>(
         revision: unsigned(status.revision)?,
         daemon: daemon(status, stored.is_some())?,
         endpoint: i.endpoint,
+        runner_untold: context::runner_untold(tx, i.pin, raw)?,
     })
 }
 
@@ -216,6 +218,7 @@ impl Facts<'_> {
             revision: self.revision,
             daemon: self.daemon,
             endpoint: self.endpoint,
+            runner_untold: self.runner_untold,
             edits: self.guard.edits.edits(clean_head),
         }
     }

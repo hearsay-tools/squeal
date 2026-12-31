@@ -123,6 +123,8 @@ fn a_node_that_moves_to_and_fro_beside_a_remote_is_taken_over() {
         assert_eq!(code, Some(right), "{says:?}: {text}");
         let (_, full) = bed.run(&["status", "--full"]);
         let start = bed.hook("two", "session-start", "SessionStart");
+        let tool = bed.hook("one", "post-tool-batch", "PostToolBatch");
+        assert!(!tool.contains("could not list"), "{tool}");
         for text in [text, full, start] {
             assert!(!text.contains("Node here is now"), "{text}");
             assert!(!text.contains("squeal stop"), "{text}");

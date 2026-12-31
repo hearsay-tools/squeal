@@ -68,7 +68,7 @@ impl Draft<'_> {
 
     /// Whether a read beside a busy engine has something to tell already.
     pub(crate) fn tells_failures(&self) -> bool {
-        self.entries
+        self.entries || self.projection.context.runner
     }
 
     /// What a read beside a busy engine holds back: the passes, and at the end
