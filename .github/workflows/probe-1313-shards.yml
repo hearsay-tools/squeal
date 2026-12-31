@@ -34,4 +34,6 @@ jobs:
       - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
       - name: squeal update, with the packer
         working-directory: rust
-        run: cargo build --locked -p squeal-cli && cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
+        run: |
+          cargo build --locked -p squeal-cli
+          cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
