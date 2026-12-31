@@ -1,0 +1,65 @@
+name: reader comparison 1256
+on:
+  push:
+    branches: ['probe/review-1256-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 481218b93e0ea182c87cf0cd57dbfa3e6f72d6c4
+  PART: first
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 3}
+      - run: |
+          cp .github/review1256.py "$RUNNER_TEMP/compare.py"
+          git checkout --detach "$HEAD_PIN"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_PIN"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/evidence"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact binary
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          target/debug/squeal --version
+      - name: Reference binaries
+        if: env.PART == 'first'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$TMPDIR"
+          mkdir beta stable
+          gh release download -R hearsay-tools/squeal squeal--v0.2.0-beta.261 -p squeal-linux-x64.tar.gz
+          tar xzf squeal-linux-x64.tar.gz -C beta
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/hearsay-tools/squeal/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe -o stable.tgz
+          if [ -e stable.tgz ]; then tar xzf stable.tgz -C stable --strip-components=1 --wildcards '*/plugins/claude-code/*'; else git -C "$GITHUB_WORKSPACE" archive ace84ed8f3eb094a23aca0bf28fb20aa36366dfe plugins/claude-code | tar x -C stable; fi
+          cat beta/bundle.json | head -c 1000
+      - name: Install debugger
+        if: env.PART == 'first'
+        run: command -v gdb || (sudo apt-get update -qq && sudo apt-get -y -qq install gdb) || true
+      - name: Disk and SQL readers
+        run: python3 -Bu "$TMPDIR/compare.py" | tee "$TMPDIR/evidence/readers.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: evidence, path: '${{ runner.temp }}/evidence', retention-days: 5}
