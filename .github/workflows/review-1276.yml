@@ -1,0 +1,44 @@
+name: Review 1276 Linux
+on:
+  push:
+    branches: ['probe/review-1276-08288439*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - name: Pinned Linux comparison
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r7"
+          mkdir -m700 "$TMPDIR"
+          cp .github/review1276.py "$TMPDIR/p.py"
+          node -v
+          (cd rust; rustup toolchain install; rustc -V)
+          for side in base head; do
+            sha=f782dbad16aa5726b3d2a5eff3da8402ab762cbe
+            if [ "$side" = head ]; then sha=e854e06f79f80d4552c10599912bc3fdac4858bd; fi
+            git switch --detach "$sha"
+            test "$(git rev-parse HEAD)" = "$sha"
+            test -z "$(git status --porcelain)"
+            (cd rust; cargo build --locked -p squeal-cli --quiet)
+            python3 -u "$TMPDIR/p.py" "$side" || echo "::warning::Probe needs inspection ($side)"
+          done
