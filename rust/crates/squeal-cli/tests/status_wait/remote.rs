@@ -118,7 +118,8 @@ exec sh -c "$cmd"
 #[test]
 #[ignore = "requires pnpm install"]
 fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
-    for when_lost in ["local", "not-run"] {
+    // Beside a lost machine that also lists the files, `not-run` has no file to ask for.
+    for (when_lost, planning) in [("local", "remote"), ("not-run", "local")] {
         println!("whenLost {when_lost}");
         let r = Repo::new();
         let at = |name: &str| r.home.join(name);
@@ -168,7 +169,7 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         fs::set_permissions(at("bin/ssh"), all).unwrap();
         let pool = squeal_json::object! {
             "target"=>"fake", "start"=>"eager", "runners"=>squeal_json::array!["vitest"],
-            "lanes"=>"all", "planning"=>"remote", "environmentMode"=>"remote-key",
+            "lanes"=>"all", "planning"=>planning, "environmentMode"=>"remote-key",
             "whenLost"=>when_lost, "diskCheck"=>squeal_json::object!{"enabled"=>false}
         };
         let root = r.root.to_str().unwrap();
@@ -194,11 +195,14 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         assert!(!before.contains("here "), "{before}");
 
         // The connection ends, and an edit follows.
-        fs::write(at("lost"), "").unwrap();
-        let host = fs::read_to_string(at("host")).unwrap();
-        let killed = Command::new("/bin/kill").args(["-9", &host]).status();
-        assert!(killed.unwrap().success());
-        body("edit");
+        let lose = |edit: &str| {
+            fs::write(at("lost"), "").unwrap();
+            let host = fs::read_to_string(at("host")).unwrap();
+            let killed = Command::new("/bin/kill").args(["-9", &host]).status();
+            assert!(killed.unwrap().success());
+            body(edit);
+        };
+        lose("edit");
         let local = when_lost == "local";
         let mut told = String::new();
         for i in 0..4 {
@@ -217,17 +221,6 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             };
             assert_eq!(reason.contains(why), local, "{reason}");
         }
-        // Somebody who asks for a run gets one.
-        if local {
-            r.run(&["retry", "a.test.mjs"], 0);
-            told += "here ";
-            let end = Instant::now() + Duration::from_secs(20);
-            while runs() != told {
-                assert!(Instant::now() < end, "{}", runs());
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-
         // It is back, and the next wait has its verdict from there.
         fs::remove_file(at("lost")).unwrap();
         let file = wait(0);
@@ -235,5 +228,19 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         let after = runs();
         let new = after.strip_prefix(&told).unwrap();
         assert!(new.starts_with("away ") && !new.contains("here "), "{new}");
+
+        // Somebody who asks for a run gets one, also here.
+        if local {
+            lose("edit again");
+            wait(3);
+            let told = runs();
+            assert!(told.ends_with("here "), "{told}");
+            r.run(&["retry", "a.test.mjs"], 0);
+            let end = Instant::now() + Duration::from_secs(20);
+            while runs() != format!("{told}here ") {
+                assert!(Instant::now() < end, "{}", runs());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
     }
 }
