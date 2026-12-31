@@ -490,7 +490,12 @@ impl WorktreeEngine {
             && !self.scan.left_out
             && !self.tentative_inventory()
             && read.is_some_and(|o| o["runtimeInputs"] == Value::Bool(true))
-            && self.keying.foresee(&self.ledger, &mut self.listing)?;
+            && self.keying.foresee(
+                &mut self.ledger,
+                &mut self.listing,
+                &self.scan.environments,
+                &self.scan.closures,
+            )?;
         if new {
             self.listing.watch_extras(&self.ledger, &mut self.watch)?;
             self.watch.look_after_run();
@@ -628,7 +633,7 @@ impl WorktreeEngine {
         self.watch.forget(oldest);
         self.outcomes.own_scratch(sequence, scratch, launch);
         if growth && self.state == State::Ready {
-            self.regrow_for_run();
+            self.regrow();
         }
         Ok(())
     }

@@ -556,8 +556,7 @@ impl WorktreeEngine {
         }
         // The list and the walks of this scan hold: it goes on to its keys.
         // So does the look that closes it, for names that it foresaw.
-        let closes = self.state == State::Fence && pass.moved().is_empty();
-        let first = (self.state == State::Key || closes)
+        let first = matches!(self.state, State::Fence | State::Key)
             && pass.first_seen()
             && self.keying.awaits_own_look(&self.ledger)
             && impact

@@ -668,6 +668,14 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   (`await_files`, `all_wait`), as with the files that a named wait moved up. A wait
   has no answer before that, so one for many files does not end each hold. While somebody asks, no more ended runs are kept than there are
   slots (`saves_first`): a hook still needs a moment without any.
+- **One plan for the keys of a run that read something new** (`foresee`,
+  032-1220). It took a second one, with one more look, for the names that the
+  first plan found. The names and folders that the run read are registered
+  before the look that closes the listing, so one plan does. Not the folders if a
+  walk or a glob names one that nobody looked at yet (`walks_name_new`): the
+  runner can have listed it earlier and seen others there. Only the plan finds
+  that, and asks it to list again. The look before the listing is left out for
+  news from another worktree too, by the same rule (`look_for`).
 - **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
   cut ends the warm worker, and the edit's run then starts a cold one, about
   600 ms more. So a second look that should end within a second may end. Its
