@@ -37,6 +37,8 @@ In billions.
 
 ## Processor seconds, quiet arms only
 
+**These seconds are too low for the betas; do not use them against stable.** They sum the living threads every 2 s and miss threads that end in between. Estimated: 6 to 22 % of the daemon for both betas, for stable probably nothing. A round with the time of the whole process follows. The instructions above are complete: ended threads are in them.
+
 Processor time taken by other customers of the same machine (steal) makes seconds useless above a few percent: stable needed 223 seconds in round 8 and 81 in round 9 for the same instructions. So only arms of rounds 9 and 10 with steal below 3 % are here.
 
 | Round | Version | Daemon | Children | Hooks | All | Remote machine | Steal |
