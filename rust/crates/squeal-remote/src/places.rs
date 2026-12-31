@@ -91,7 +91,7 @@ fn what_a_session_left_holds_while_nothing_makes_it_anew() {
     assert_eq!(says(setup), left);
     // Not all runs are there.
     let some = known(Some(&kept), &root, &[RemoteTier::Edit], &policy(setup));
-    assert_eq!(some.either, ["**".into()]);
+    assert_eq!(some.either, ["**"]);
     assert_eq!(
         known(None, &root, RemoteTier::ALL, &policy(setup)),
         Places::default()
