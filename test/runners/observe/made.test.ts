@@ -107,7 +107,7 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     const main = [
       'import * as fs from "node:fs";',
       "const said = [];",
-      "const failed = (e) => e.code + " " + e.message;",
+      'const failed = (e) => e.code + " " + e.message;',
       "const cb = (...args) => new Promise((r) => fs.mkdir(...args, (...a) => r(a.map((v) => (v instanceof Error ? failed(v) : v)))));",
       'said.push(fs.mkdirSync("a/b", { recursive: true }), fs.mkdirSync("a/b", { recursive: true }), fs.mkdirSync("c"));',
       'try { fs.mkdirSync("c"); } catch (e) { said.push(failed(e)); }',
