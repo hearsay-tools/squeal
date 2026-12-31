@@ -1,0 +1,99 @@
+name: Review look c4fe
+on:
+  push:
+    branches: [probe/review-1225-look-c4fe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-24.04]
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CAND: 075784c867db9363be0caab2f714ab5ec2a4e148
+      BASE: 856d9f2c7a1a301875cdeb8bc256b886b045a0ba
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cp .github/workflows/look.rs "$TMPDIR/driver.rs"
+          git checkout --detach "$CAND"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$TMPDIR/look-target" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - name: Gate
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint && echo lint-ok
+          pnpm run typecheck && echo type-ok
+          pnpm run build && echo build-ok
+          git status --short
+          git diff --exit-code --stat
+          git restore --source=HEAD --worktree -- plugins
+      - name: Prepare
+        run: |
+          cd rust
+          rustup toolchain install
+          rustc --version
+          cat > "$TMPDIR/make.py" <<'PY'
+          import os,json,subprocess,pathlib
+          t=pathlib.Path(os.environ['TMPDIR']); manifest=pathlib.Path.cwd()/'crates/squeal-daemon'
+          os.environ['CARGO_MANIFEST_DIR']=str(manifest)
+          (t/'look.rs').write_text((t/'driver.rs').read_text().replace('FIX/',str(manifest/'tests')+'/'))
+          deps={}; search=set()
+          for line in (t/'build.json').read_text().splitlines():
+            a=json.loads(line)
+            if a['reason']=='compiler-artifact':
+              for f in a['filenames']:
+                if f.endswith('.rlib'): deps[a['target']['name']]=f
+            for lib in a.get('linked_paths',[]):search.add(lib)
+          args=['rustc','--edition=2024',str(t/'look.rs'),'-o',str(t/'look'),'-L','dependency='+str(t/'look-target/debug/deps')]
+          for dep in 'squeal_daemon squeal_engine squeal_scheduler squeal_watch squeal_worktree squeal_store rusqlite tempfile'.split():args+=['--extern',dep+'='+deps[dep]]
+          for path in search:args+=['-L',path]
+          subprocess.run(args,check=True)
+          PY
+      - name: Probe each clean SHA
+        shell: bash
+        run: |
+          cd rust
+          err=0
+          for sha in "$CAND" "$BASE"; do
+            git checkout --detach "$sha"
+            git rev-parse HEAD
+            git status --short
+            test -z "$(git status --porcelain)"
+            cargo build --locked -p squeal-daemon --lib --message-format=json-render-diagnostics > "$TMPDIR/build.json"
+            python3 "$TMPDIR/make.py"
+            "$TMPDIR/look" || err=1
+          done
+          git checkout --detach "$CAND"
+          exit "$err"
+      - name: Changed test
+        if: always()
+        run: |
+          git checkout --detach "$CAND"
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly pending_writes -- --ignored --nocapture
