@@ -174,7 +174,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let exact = evidence().exact.unwrap();
     assert!(exact.names.iter().any(|name| name == LOCK.as_bytes()));
     assert!(a.engine_mut().quiet().unwrap());
-    for t in [30001, 60001] {
+    for t in [30001, 90001] {
         a.engine_mut().step(t, t as i64 + 1000).unwrap();
         commit_noop(&repo, &mut a);
         assert!(a.engine().control().quiet);
@@ -203,7 +203,7 @@ fn stopped_ignored_add_survives_two_noops_but_not_incompatible_unnumbered_writes
     let read = |expected| repo.reader("journal/read.mjs", &[&id, &pass.key, expected]);
     let stationary = evidence().cursor;
     assert!(b.engine_mut().quiet().unwrap());
-    for t in [30001, 60001] {
+    for t in [30001, 90001] {
         b.engine_mut().step(t, t as i64 + 1000).unwrap();
         commit_noop(&repo, &mut b);
         assert!(b.engine().control().quiet);
