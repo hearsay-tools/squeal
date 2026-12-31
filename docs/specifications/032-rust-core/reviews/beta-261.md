@@ -23,6 +23,26 @@ Reported immediately under D15 with base not yet known. **Reclassified as a hunt
 
 **52877157736**, test-only extension `c9330cc721` on the same product. Four fixed first-step orders (1–4), then those orders with catch-up on both trees (5–20), 16 steps each. All 20 raw logs show `HUNT CLEAN` and `1 passed`, a commit, new file, branch checkout and engine restart each. 320 sibling prompt/Stop/session cycles and 26 catch-up steps. This run was already underway before the timing diagnostic was supplied. It used the stricter immediate check and had no mismatch to diagnose. The hunt restarts journals and engines, not the process.
 
+## 2. Git reads, alias and recursive list
+
+**52877341955** checked out the exact source, installed from the frozen lockfile and built `cargo build --locked -p squeal-cli`. The following jobs reuse that executable and the source's committed runner host. The unstamped native binary prints `0.1.812`, so its version string alone is not the build identity.
+
+The first fixture linked to a **directory**. All 21 comparisons returned no result on both sides, not the expected test verdict. The runner said `inputs changed during 3 runs in a row` even at rest. The warm file could reach six selections across two explicit waits. This is not a savable test: `squeal-engine/src/listing/NOTES.md:136-142` refuses a recursive walk that follows a directory link. The generic reason is unhelpful here. No false pass.
+
+**52878568093** used a link to a **file** instead. A Vitest test reads `.git/HEAD` (follows the gitdir pointer in two linked peers), the loose branch file on `next`, recursively lists `walk`, and tries a missing `~/later` alias. Only the main tree changed. At each step `status --wait 16000 --json joint.test.mjs` in each tree, a fresh clone with a new store and the same branch, then the original tree again: **21/21 agree**, `MISMATCHES []`. Walk files had `squeal walks 2`. The peers stayed green. Main, in order:
+
+| State | Verdict | File selections, warm / cold |
+| --- | --- | --- |
+| initial | pass | 2 / 2 |
+| switch to bad | fail | 2 / 3 |
+| switch to next | pass | 2 / 2 |
+| empty commit | fail | 2 / 3 |
+| back to trunk | pass | 1 / 2 |
+| add alias target | fail | 2 / 3 |
+| fix target | pass | 1 / 2 |
+
+Counts are from `runs.test_files`. Each peer had at most two selections per step. No test needed a fourth selection for a verdict.
+
 ## Not tested yet
 
-Combined key cases, live daemon loss, listing and wait scenarios, both store round trips and the paired edit cost.
+Live daemon loss, listing and wait scenarios, both store round trips and the paired edit cost.
