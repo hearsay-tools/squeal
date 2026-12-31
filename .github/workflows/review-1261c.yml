@@ -49,7 +49,6 @@ jobs:
             git diff --exit-code --stat
           }
           build base e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
-          build stamp 4d97584036f4e00d6e7612f576d963989289e6f2
           build head db98b8a07cea8b159499f55748e12e464d38bb7d
       - name: Paired probes
         run: python3 -u "$TMPDIR/experiment.py"

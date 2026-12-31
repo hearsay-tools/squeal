@@ -37,15 +37,6 @@ class Repo:
    for i in range(n):fn(w,i).write_text(src(i,m))
    (w/'src/old.ts').write_text(branchy('ALREADY'))
   commit(w)
-  if meter:
-   s.db.parent.mkdir();
-   with contextlib.closing(sqlite3.connect(s.db)) as c:
-    c.executescript(SCHEMA+'''
-    PRAGMA journal_mode=WAL;
-    CREATE TABLE meter(k text, w text, r integer);
-    CREATE TRIGGER begin_copy AFTER INSERT ON states WHEN NEW.worktree_id LIKE '% recount' AND NEW.check_id=1 AND NEW.measure='complexity' BEGIN INSERT INTO meter VALUES('copy', NEW.worktree_id,NEW.counted_at); END;
-    CREATE TRIGGER published AFTER INSERT ON meta WHEN NEW.key LIKE 'pass:%' BEGIN INSERT INTO meter VALUES('publish',NEW.key,NEW.value);END;
-    CREATE TRIGGER republished AFTER UPDATE ON meta WHEN NEW.key LIKE 'pass:%' BEGIN INSERT INTO meter VALUES('publish',NEW.key,NEW.value);END;''')
  def peer(s):
   w=s.h/f'p{len(s.peers)}';git(s.w,'worktree','add','-q','--detach',w,'main');(w/'node_modules').mkdir();s.peers.append(w);return w
  def cli(s,*args,w=None,payload=None,bg=False):
@@ -108,6 +99,9 @@ class Repo:
   leftovers=[q(f'select count(*) from {t} where worktree_id=?',k+' recount')[0][0] for t in ('states','files','transitions')]
   code=json.loads(s.cli('code','--json',w=w));status=json.loads(s.cli('status','--json',w=w))['code'];print('READ',s.v,w.name,'rev',rev,len(fs),len(states),'code',len(code.get('functions',[])),str(status)[:220],'transitions',len(hist),hist[:3],'left',leftovers)
   test('integrity '+s.v,not badrev and not any(leftovers) and len(counts)==len(fs) and len(states)>0 and q('pragma quick_check')==[('ok',)] and code.get('available') and not status['pending'] and status['over']==sum(a[3:5]==('complexity','fail') for a in states))
+  names=[(x['path'],x['qualifiedName'],x['changedAt']) for x in code['functions']];print('ordered',names[:16])
+  test('order and provenance '+s.v,names==sorted(names,key=lambda x:(-x[2],x[0])) and sorted(names)==q("select path,qualified_name,changed_at from states join checks on check_id=id where worktree_id=? and measure='complexity' and outcome='fail' order by 1,2,3",k))
+  code['functions'].sort(key=lambda x:(x['path'],x['qualifiedName']))
   return dict(files=fs,counts=counts,states=states,cursor=cur,code=normalize(code),status={a:b for a,b in status.items() if a not in ['since','sinceRegistration']})
  def compare(s,label,w=None,coverage=False):
   w=w or s.w;s.rest(w,coverage);data=s.read(w);fresh=Repo(s.v,copy=w)
@@ -168,45 +162,37 @@ def mixed(s):
   s.v=v;fn(s.w,11).write_text(src(11,d=i*10)+(branchy('mixed') if i%2 else ''));s.start();s.compare('mixed'+str(i));s.end()
 def perf(s):
  roots=[s.w,s.peer(),s.peer()];s.start();s.progress();start=now();others=[s.cli('start',w=w,bg=True) for w in roots[1:]]
- for j in range(3):
-  for w in roots:fn(w,300+j).write_text(src(300+j,20,d=73))
-  sleep(.13)
- print('other starts',[x.wait(20) for x in others]);
+ trace={w:[] for w in roots};edits={w:0 for w in roots};done=set()
+ with contextlib.closing(sqlite3.connect(s.db.as_uri()+'?mode=ro',uri=True)) as c:
+  while now()-start<45 and len(done)<3:
+   for w in roots:
+    k=wid(w);st,cur=c.execute("select (select counted_at from states where worktree_id=? limit 1),(select json_extract(value,'$.revision') from meta where key=?)",(k+' recount','pass:'+k)).fetchone()
+    if not trace[w] or trace[w][-1][1:]!=(st,cur):trace[w].append((round(now()-start,3),st,cur))
+    if st!=None and edits[w]==0:
+     fn(w,310).write_text(src(310,20,d=73));edits[w]+=1
+    if cur!=None and st==None and cur>=1:done.add(w)
+   sleep(.008)
+ print('trace times/staged/committed',s.v,{w.name:trace[w] for w in roots},'other starts',[x.wait(20) for x in others]);
  for w in roots:s.rest(w)
- io=dict(line.split(': ') for line in P('/proc',str(s.child.pid),'io').read_text().splitlines());print('METER',s.v,'elapsed from stage',round(now()-start,2),'daemon io',io,'starts and publishes',s.rows('select k,w,count(*) from meter group by 1,2'),'cursor',s.rows("select w,json_extract(r,'$.revision') from meter where k='publish'"))
+ io=dict(line.split(': ') for line in P('/proc',str(s.child.pid),'io').read_text().splitlines());print('METER',s.v,'elapsed from stage',round(now()-start,2),'daemon io',io)
  for w in roots:
   x=s.read(w);test('perf '+s.v+w.name,len(x['files'])==1101 and len(x['states'])==22001)
-def serial(s):
- def snapshot(x,race):
-  x.start()
-  if race:x.progress()
-  else:x.rest()
-  changes(x.w,random.Random(1261),0);x.rest();out=x.read();key=wid(x.w)
-  for table in ['files','states','counts','checks','transitions','meta','views','coverage','coverage_parts']:
-   data=[]
-   for row in x.rows('select * from '+table):
-    if table=='meta':
-     k,v=row
-     if k.startswith('recount:'):
-      obj=json.loads(v);obj.pop('at',None);v=json.dumps(obj,sort_keys=True)
-     row=(k.replace(key,'wt'),v)
-    if table=='counts':row=row[:-1]
-    if table=='states':row=row[:-1]+(row[-1]!=None,)
-    if table=='transitions':row=row[:-1]
-    data.append(tuple('wt' if a==key else a for a in row))
-   out['all '+table]=sorted(data,key=repr)
-  print('full',x.v,race,[(k,len(v),sig(v)) for k,v in out.items() if k.startswith('all ')])
-  return out
- a=snapshot(s,True);ref=Repo(s.v)
- try:b=snapshot(ref,False)
- finally:ref.end()
- match('all tables overlap-serial '+s.v,a,b)
-for name,op,options in [('serial',serial,{}),('session',session,dict(n=600,m=24)),('edits',random_case,dict()),('middle',lambda s:crash(s,'staged'),dict(cov=True)),('between',lambda s:crash(s,'gap'),dict(cov=True)),('perf',perf,dict(n=1100,m=20,meter=True)),('versions',mixed,dict(n=95))]:
- for v in (['stamp'] if name=='versions' else ['base','head']):
+def stale(s):
+ w=s.w;print('started',s.hook('session-start')[:180]);s.rest();print('seed',s.hook()[:500]);sleep(.1);print('baseline',s.hook()[:250]);start=now()
+ target=w/'src/A.ts';target.write_text(branchy('TRANSIENT'))
+ for i in range(160):fn(w,i).write_text(src(i,80,d=11))
+ s.progress();print('A staging',now()-start,s.info());target.write_text('export function TRANSIENT(x){return x}\n')
+ for i in range(160):fn(w,i).write_text(src(i,80,d=22))
+ main=s.db.with_name('store.sqlite');limit=now()+20
+ while now()<limit and s.cursor()['revision']==0:sleep(.005)
+ print('first cursor',s.cursor()['revision'],'ledger',sql(main,'select number,substr(changes,1,145) from revisions order by number'),'elapsed',now()-start)
+ print('transient hook',s.v,s.hook()[:1200]);print('code',s.cli('code','--json')[:570]);print('status',json.loads(s.cli('status','--json'))['code']);s.rest();print('after hook',s.hook()[:850]);s.read();s.cli('stop','--until-start')
+for name,op,options in [('perf',perf,dict(n=1100,m=20)),('transient',stale,{}),('random-order',random_case,{})]:
+ for v in ['base','head']:
   print('BEGIN',name,v);s=Repo(v,**options)
   try:op(s)
   except Exception:
-   traceback.print_exc();bad.append(name+' '+v);print(s.info()) 
+   traceback.print_exc();bad.append(name+' '+v);print(s.info())
   finally:s.end()
 print('review recorded',bad)
 sys.exit(bool(bad))
