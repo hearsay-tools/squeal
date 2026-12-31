@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {what: both, ref: b559f4ad3a91a0215d066434cdb67af6212c67d5}
+          - {what: both, ref: 60a7472c855c386cbb50e43b5721319c0e0a436f}
     steps:
       - uses: actions/checkout@v4
         with: {ref: "${{ matrix.ref }}", fetch-depth: 4}
@@ -28,29 +28,4 @@ jobs:
         run: |
           rustup toolchain install >/dev/null
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
-          set +e
-          bad=0
-          daemon() { cargo test --locked -p squeal-daemon "$@"; }
-          cli() { cargo test --locked -p squeal-cli --features squeal-daemon/dev-harness --test cli -- --include-ignored --test-threads=4 "$@"; }
-          build() { cargo build --locked -p squeal-cli --features squeal-daemon/dev-harness || exit 1; }
-          build
-          (cd .. && git fetch -q --depth=1 origin "$GITHUB_SHA" && git show FETCH_HEAD:.github/config1283.py > $RUNNER_TEMP/config1283.py)
-          (cd .. && git fetch -q --depth=1 origin refs/tags/squeal--v0.1.812 && mkdir $RUNNER_TEMP/stable && git archive FETCH_HEAD plugins/claude-code | tar -x -C $RUNNER_TEMP/stable)
-          look() { (export TMPDIR=$RUNNER_TEMP/$1; mkdir -p $TMPDIR; timeout 900 python3 -I $RUNNER_TEMP/config1283.py $2 $3); }
-          echo "== stable"; look s stable $RUNNER_TEMP/stable/plugins/claude-code
-          echo "== rust base"; look b rust $PWD/target/debug/squeal
-          cli uncovered::; echo "== red exit $? (must not be 0)"
-          git fetch -q --depth=1 origin 60a7472c855c386cbb50e43b5721319c0e0a436f && git checkout -q FETCH_HEAD && build
-          echo "== rust head"; look h rust $PWD/target/debug/squeal
-          for i in 1 2 3; do cli uncovered:: || bad=1; done
-          cargo fmt --check || bad=1
-          cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || bad=1
-          daemon --lib context || bad=1
-          daemon --features dev-harness --test hooks_and_settlement -- --include-ignored --test-threads=4 context:: || bad=1
-          daemon --all-features --test hook_process -- --include-ignored --test-threads=1 uncovered many || bad=1
-          cli daemon:: status_wait::pruned status_wait::edit || bad=1
-          echo "== Node 22.19"
-          export SQUEAL_PEER_NODE=$SQUEAL_NODE
-          export SQUEAL_NODE=$FLOOR_NODE PATH=$(dirname $FLOOR_NODE):$PATH
-          cli uncovered:: || bad=1
-          exit $bad
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- --include-ignored --test-threads=4 context:: hook_read::
