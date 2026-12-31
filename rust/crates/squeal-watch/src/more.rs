@@ -97,8 +97,8 @@ fn one_more_input_costs_its_own_folders_and_a_full_pass() {
 fn other_rules_replace_the_watch() {
     let tmp = tree();
     let root = tmp.path();
-    let old = spec(&["out"], &["out/a/in", "d1/in"]);
-    let mut links = spec(&["out"], &["out/a/in", "d1/in", "d2/in"]);
+    let old = spec(&["out"], &["out/a/in", "d1/in", "z"]);
+    let mut links = spec(&["out"], &["out/a/in", "d1/in", "d2/in", "z"]);
     fs::write(root.join("d2/in"), "").unwrap();
     fs::hard_link(root.join("d2/in"), root.join("d3/in")).unwrap();
     let inode = std::os::unix::fs::MetadataExt::ino(&fs::metadata(root.join("d2/in")).unwrap());
@@ -106,10 +106,11 @@ fn other_rules_replace_the_watch() {
     for new in [
         spec(&["out"], &["out/a/in"]),
         spec(&["out"], &["d1/in"]),
-        spec(&["out"], &["d1/in", "out/a", "out/a/in/deep"]),
-        spec(&["out"], &["out/a/in", "d2/in"]),
-        spec(&["out", "d1"], &["out/a/in", "d1/in", "d2/in"]),
-        spec(&[], &["out/a/in", "d1/in", "d2/in"]),
+        spec(&["out"], &["d1/in", "out/a", "out/a/in/deep", "z"]),
+        spec(&["out"], &["out/a/in", "d1/in", "d2/in"]),
+        spec(&["out"], &["out/a/in", "d2/in", "z"]),
+        spec(&["out", "d1"], &["out/a/in", "d1/in", "d2/in", "z"]),
+        spec(&[], &["out/a/in", "d1/in", "d2/in", "z"]),
         links,
     ] {
         let mut watch = start(root, old.clone());
@@ -223,6 +224,21 @@ fn what_is_noted_below_a_folder_that_was_replaced_says_nothing_of_the_new_one() 
     let names = ["out/b/c/came", "out/b/c/not"].map(PathBuf::from);
     let never = watch.never(names.map(|n| (n, mark)).into_iter());
     assert_eq!(never, [PathBuf::from("out/b/c/not")].into());
+
+    // Nothing is named `c` in the next one, until later.
+    let mut watch = start(root, spec(&["out"], &[]));
+    for dir in ["out", "out/b", "out/b/c"] {
+        note(&mut watch, root, dir);
+    }
+    fs::rename(root.join("out/b"), root.join("again")).unwrap();
+    fs::create_dir(root.join("out/b")).unwrap();
+    watch.entries();
+    watch.update(spec(&["out"], &["out/in"])).unwrap();
+    fs::create_dir(root.join("out/b/c")).unwrap();
+    note(&mut watch, root, "out/b");
+    let mark = watch.mark();
+    let name = [(PathBuf::from("out/b/c/came"), mark)];
+    assert!(watch.never(name.into_iter()).is_empty());
 }
 
 /// A folder behind a link to packages that came is no longer one that nobody
