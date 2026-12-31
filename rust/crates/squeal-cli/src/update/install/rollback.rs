@@ -7,6 +7,8 @@ use std::path::Path;
 const TARGET: &str = "rollback-target";
 const PIN: &str = "rollback-pin";
 const TS: &str = "0.1.812";
+const INSTALLER: &str =
+    "https://github.com/hearsay-tools/squeal/releases/latest/download/install.sh";
 
 #[derive(PartialEq)]
 pub(in crate::update) struct Rollback {
@@ -24,6 +26,16 @@ fn native_version(link: &Path) -> Result<&str> {
         .to_str()
         .filter(|v| release::valid(v))
         .ok_or_else(|| "invalid current version".into())
+}
+
+// `squeal update --version` never goes back, so this is the way to a beta.
+fn unclear(why: &str) -> Box<dyn std::error::Error> {
+    format!(
+        "cannot identify the previous beta: {why}. To go back to one that you choose, run these two:\n  \
+         curl -fsSL {INSTALLER} | sh -s -- --uninstall\n  \
+         curl -fsSL {INSTALLER} | sh -s -- --prerelease --version 0.2.0-beta.<number> --yes"
+    )
+    .into()
 }
 
 impl Paths {
@@ -60,7 +72,9 @@ impl Paths {
                         .iter()
                         .any(|b| !kept.split(',').any(|k| k == b))
                 {
-                    return Err("another beta was installed since the last rollback; cannot identify the previous beta".into());
+                    return Err(unclear(
+                        "another beta was installed since the last rollback",
+                    ));
                 }
                 if !release::valid(version) || from == version {
                     return Err("invalid rollback version".into());
@@ -106,9 +120,7 @@ impl Paths {
                 continue;
             }
             if backup.is_some() {
-                return Err(
-                    "multiple old beta bundles; cannot identify the previous version".into(),
-                );
+                return Err(unclear("multiple old beta bundles"));
             }
             let hash = entry["hashes"]["bundle.json"]
                 .as_str()
@@ -117,7 +129,7 @@ impl Paths {
         }
         let beta_count = self.betas()?.len();
         if beta_count > 1 || (beta_count == 1 && backup.is_none()) {
-            return Err("cannot identify the previous beta; no unique recorded checksum".into());
+            return Err(unclear("no unique recorded checksum"));
         }
         Ok(backup)
     }
