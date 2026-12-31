@@ -148,14 +148,6 @@ impl Pump {
                 }
             }
             let runner = self.state.runner.as_str();
-            if !self.exit.draining()
-                && let Some(error) = self
-                    .pending
-                    .values()
-                    .find_map(|p| p.expiry(self.deadlines, runner))
-            {
-                return Err(error);
-            }
             let err = attempt(stderr.read(&mut buf))?;
             self.exit.append(&buf[..err.unwrap_or_default()]);
             progress |= err.is_some_and(|n| n > 0);
@@ -200,6 +192,16 @@ impl Pump {
             } else if self.exit.finished(status, out == Some(0), err == Some(0)) {
                 self.state.record_loss(self.exit.reason(runner), status);
                 return Ok(());
+            }
+            // Only now: the sleep can have hidden an answer or an exit that
+            // came in time.
+            if !self.exit.draining()
+                && let Some(error) = self
+                    .pending
+                    .values()
+                    .find_map(|p| p.expiry(self.deadlines, runner))
+            {
+                return Err(error);
             }
             if progress {
                 continue;

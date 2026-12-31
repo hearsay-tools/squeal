@@ -1,4 +1,5 @@
 use super::*;
+use rustix::process::{WaitId, WaitIdOptions, waitid};
 use std::{process::Command, sync::atomic::AtomicI64, thread};
 
 /// A guest that is this shell script, and the pump on a thread of its own.
@@ -6,6 +7,7 @@ use std::{process::Command, sync::atomic::AtomicI64, thread};
 struct Guest {
     send: mpsc::Sender<Outgoing>,
     state: Arc<State>,
+    pid: u32,
     pump: thread::JoinHandle<usize>,
 }
 fn guest(script: &str) -> Guest {
@@ -19,7 +21,7 @@ fn guest(script: &str) -> Guest {
         send: send.clone(),
     };
     let child = SshChild::spawn(command.stdin(piped()).stdout(piped()).stderr(piped())).unwrap();
-    let shared = state.clone();
+    let (shared, pid) = (state.clone(), child.id());
     let pump = thread::spawn(move || {
         pump(
             child,
@@ -32,7 +34,12 @@ fn guest(script: &str) -> Guest {
         );
         TURNS.get()
     });
-    Guest { send, state, pump }
+    Guest {
+        send,
+        state,
+        pid,
+        pump,
+    }
 }
 fn piped() -> std::process::Stdio {
     std::process::Stdio::piped()
@@ -138,4 +145,25 @@ fn an_exit_that_leaves_the_pipes_open_is_found() {
     assert!(start.elapsed() < Duration::from_secs(2));
     let lost = guest.state.lost().unwrap().to_string();
     assert!(lost.contains("exited (code 7)"), "{lost}");
+}
+
+/// The exit is found by the same look as the end of the time. The lane tries
+/// again after an exit, and not after a timeout.
+#[test]
+fn a_guest_that_has_ended_did_not_run_out_of_time() {
+    let guest = guest("sleep 3 & exit 7");
+    let pid = rustix::process::Pid::from_raw(guest.pid as i32).unwrap();
+    // Without taking the status from the pump.
+    let ended = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+    waitid(WaitId::Pid(pid), ended).unwrap();
+    let (item, reply) = bounded(Method::Environment, Duration::ZERO);
+    guest.send.send(item).unwrap();
+    guest.state.knock();
+    guest.pump.join().unwrap();
+    drop(reply);
+    let Some(Error::Lost { reason, timed_out }) = guest.state.lost() else {
+        panic!()
+    };
+    assert!(!timed_out, "{reason}");
+    assert!(reason.to_string().contains("exited (code 7)"), "{reason}");
 }
