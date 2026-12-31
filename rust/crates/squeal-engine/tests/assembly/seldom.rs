@@ -53,8 +53,10 @@ impl Idle {
         idle.settle();
         idle
     }
-    /// Tests of which none may run yet. Each has `body` in it.
-    fn held(t: Scratch, body: &str) -> Self {
+    /// Tests of which none may run yet. Each has `body` in it. `lists`: and all
+    /// of them list the folder `made`, which git ignores. A run of node:test
+    /// says nothing of folders, so the store does.
+    fn held(t: Scratch, body: &str, lists: bool) -> Self {
         t.write(".gitignore", "made/\n");
         t.write(
             "squeal.config.json",
@@ -62,7 +64,11 @@ impl Idle {
             "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
         );
         fs::create_dir(t.0.join("repo/made")).unwrap();
+        let mut rows = vec![];
         for n in ["a", "b", "c"] {
+            let file = object! {"project"=>"p","path"=>format!("{n}.test.mjs")};
+            let row = object! {"testFile"=>file,"paths"=>array![],"directories"=>array!["made"]};
+            rows.push(row);
             t.write(&format!("late-{n}.mjs"), "export default 1;");
             let test = format!(
                 "import test from 'node:test';import fs from 'node:fs';const n='{n}';
@@ -71,7 +77,14 @@ impl Idle {
             t.write(&format!("{n}.test.mjs"), &test);
         }
         commit(&t);
-        let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let observed = object! {"observed"=>rows};
+        let seed = Seed {
+            observed: lists.then_some(observed),
+            ..Seed::default()
+        };
+        // What changed just now has no times to compare.
+        std::thread::sleep(Duration::from_millis(100));
+        let e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
         let mut idle = Self {
             t,
             e,
@@ -80,8 +93,6 @@ impl Idle {
             grants: 0,
         };
         idle.settle();
-        // What changed just now has no times to compare.
-        std::thread::sleep(Duration::from_millis(100));
         idle
     }
     /// One of them runs, and all that follows from it is done.
@@ -190,15 +201,13 @@ fn each_look_that_finds_nothing_doubles_the_pause() {
 #[ignore = "requires SQUEAL_NODE"]
 fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
     let mut seen = vec![];
-    for (what, body) in [
-        ("nothing", ""),
-        (
-            "a module",
-            "await import(['.','late-'+n+'.mjs'].join('/'));",
-        ),
-        ("a folder", "fs.readdirSync('made');"),
+    let module = "await import(['.','late-'+n+'.mjs'].join('/'));";
+    for (what, body, lists) in [
+        ("nothing", "", false),
+        ("a module", module, false),
+        ("a module beside a folder", module, true),
     ] {
-        let mut idle = Idle::held(Scratch::new("runs"), body);
+        let mut idle = Idle::held(Scratch::new("runs"), body, lists);
         idle.sleep();
         let looks = |idle: &mut Idle, ticks: usize| {
             let looks = (1..=ticks).filter(|_| idle.tick());
