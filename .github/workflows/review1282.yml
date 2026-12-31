@@ -1,0 +1,83 @@
+name: Remote retry review 1282
+on:
+  push:
+    branches: ['probe/review-1282-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 9a44994c92119b5c9fdc438bb6b0904f513ce73a
+  BASE_SHA: f782dbad16aa5726b3d2a5eff3da8402ab762cbe
+  MID_SHA: 865eb997372ffae8d7f77be69d512fc87d9bf4ab
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          cp .github/repair.py .github/idle.py "$RUNNER_TEMP/r/"
+          git checkout --detach "${REF_CHECK:-$HEAD_SHA}"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52978801687
+          name: retry-1282
+          path: ${{ runner.temp }}/r
+      - run: |
+          cd "$TMPDIR"
+          tar xf artifacts.tar
+          sha256sum -c sums
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build the repair
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/fixed"
+          sha256sum "$TMPDIR/fixed"
+      - name: Reproduce B1 first, all four binaries
+        run: python3 -u "$TMPDIR/repair.py" edge fixed
+      - name: Count while idle and repeat on separate fixtures
+        run: |
+          python3 -u "$TMPDIR/idle.py" idle fixed &
+          counted=$!
+          python3 -u "$TMPDIR/repair.py" repeat fixed
+          wait "$counted"
+      - name: Gates
+        run: |
+          (cd rust && cargo fmt --check)
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
