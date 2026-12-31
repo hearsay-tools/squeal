@@ -8,6 +8,33 @@ use squeal_text::{
 
 const NOT_LISTED: &str = "not a test file any runner here lists";
 
+/// What an answer without proof waits for, if that is not an edit (032-1264).
+/// A caller cannot tell it from the files: each can have its result.
+fn waits(a: &Answer, reason: Option<&str>) -> Option<(Value, String)> {
+    let sel = &a.selected;
+    if a.synced || reason != Some(look::REASON) || !sel.unseen.is_empty() {
+        return None;
+    }
+    if sel.unready {
+        let running = n(&a.status["testFilesByPhase"]["running"]);
+        let text = "the daemon has not confirmed its list of test files yet; it looks again after each edit and each run";
+        let runs = match running {
+            0 => String::new(),
+            k => format!(" ({} running)", plural(k as f64, "test file")),
+        };
+        let value = object! {"what"=>"listing","running"=>running};
+        return Some((value, format!("{text}{runs}")));
+    }
+    let (first, more) = (sel.unanswered.first()?, sel.unanswered.len() - 1);
+    let more = match more {
+        0 => String::new(),
+        k => format!(" and {}", plural(k as f64, "other path")),
+    };
+    let text = format!("the daemon has not told yet which test files read {first}{more}");
+    let value = object! {"what"=>"readers","paths"=>sel.unanswered.clone()};
+    Some((value, text))
+}
+
 pub(super) fn named(
     a: &Answer,
     decision: Decision<'_>,
@@ -132,6 +159,10 @@ pub(super) fn named(
     let mut payload = object! {"outcome"=>outcome,"waitedMs"=>ms,"code"=>code,"result"=>result};
     if let Some(reason) = reason {
         insert(&mut payload, "reason", reason);
+    }
+    let (waits, awaited) = waits(a, reason).unzip();
+    if let Some(waits) = waits {
+        insert(&mut payload, "waitsFor", waits);
     }
     if outcome == "timeout" || a.outcome != "settled" || counts[0] != total as i64 {
         if let Some(at) = &since {
@@ -262,7 +293,7 @@ pub(super) fn named(
                     "{} still pending at revision {rev}",
                     plural(counts[1] as f64, "test file")
                 ),
-                look::REASON => look::UNSYNCED.into(),
+                look::REASON => awaited.unwrap_or_else(|| look::UNSYNCED.into()),
                 "unlisted" => {
                     format!("the runner has not listed the test files of revision {rev} yet")
                 }

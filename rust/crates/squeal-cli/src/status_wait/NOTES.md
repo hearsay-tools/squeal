@@ -57,6 +57,14 @@ also reports stored readers and `unsynced`, but can call a path without
 stored readers unmatched when its sync times out. The Rust engine alone
 can know some readers, such as those of an env file (032-1096).
 
+`selection.waitsFor` says what an `unsynced` answer lacks when no edit is known
+(032-1264): `{"what":"readers","paths":[...]}` for sources whose readers the
+daemon did not tell in time, `{"what":"listing","running":n}` when it did not
+confirm its list of the tests. One such source makes the whole answer
+`complete: false`, though each named test can have its result. So that question
+must stay cheap: while it compared names as text, 40 sources never fitted into
+the 750 ms in a project with 1,948 tests and 2.2 million imports.
+
 The snapshot's 750 ms covers discovery, `Refresh`, each source checkpoint
 in turn, and the two checkpoints around the status read. The engine can
 spend that budget before `Refresh` answers. The published rows cannot

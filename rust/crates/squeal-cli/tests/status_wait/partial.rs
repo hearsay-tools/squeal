@@ -124,6 +124,14 @@ fn only_an_answered_empty_query_is_unmatched() {
     assert_eq!(stored["paths"][0]["kind"], "source");
     assert_eq!(stored["complete"].as_bool(), Some(false));
     let (sel, text) = partial(&r, &relay, &[TEST, "other.md"]);
+    // It says what it waits for, not that an edit is on its way (032-1264).
+    assert_eq!(sel["waitsFor"]["what"], "readers", "{sel}");
+    assert_eq!(sel["waitsFor"]["paths"][0], "other.md", "{sel}");
+    assert!(sel["waitsFor"]["paths"][1].is_null(), "{sel}");
+    assert!(
+        text.contains("told yet which test files read other.md"),
+        "{text}"
+    );
     assert_eq!(sel["paths"][1]["kind"], "pending-discovery", "{sel}");
     assert_eq!(sel["complete"].as_bool(), Some(false));
     assert!(sel["unmatched"].as_array().unwrap().is_empty());

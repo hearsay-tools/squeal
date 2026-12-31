@@ -63,6 +63,8 @@ fn alive_without_a_verdict(r: &Repo, relay: impl Fn() -> Relay) {
         if named {
             assert_eq!(told["selection"]["reason"], "unsynced", "{why}");
             assert_eq!(told["selection"]["result"], "none", "{why}");
+            let waits = &told["selection"]["waitsFor"];
+            assert_eq!(waits["what"], "listing", "{why}");
         }
         let (code, text) = said(r, &relay.runtime(), &r.root, args);
         assert_eq!(code, Some(if named { 3 } else { 0 }), "{text}");
