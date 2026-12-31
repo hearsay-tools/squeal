@@ -244,6 +244,11 @@ impl Native {
         false
     }
 
+    /// Nobody asks here, since not each change is told.
+    pub fn standing(&self) -> Vec<&Path> {
+        vec![]
+    }
+
     /// Nobody asks here. No full pass waits, so it finds what is mounted.
     pub fn remounted(&mut self) -> bool {
         false

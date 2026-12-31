@@ -6,7 +6,7 @@ use crate::{
 };
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
-use squeal_watch::Watch;
+use squeal_watch::{Standing, Watch};
 use std::{
     collections::{BTreeSet, HashMap, HashSet, hash_map},
     ffi::OsStr,
@@ -212,6 +212,45 @@ pub(super) fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<(
     Ok(())
 }
 
+/// The folders whose swap the watch tells until the look ends (032-1326).
+pub(super) struct Told {
+    all: Standing,
+    guarded: HashSet<PathBuf>,
+}
+impl Told {
+    /// None: open each folder before Git and compare it after.
+    pub fn begin(root: &Root, watch: &mut Watch) -> Option<Self> {
+        // A moving pass compares no folder with what it was.
+        let all = if root.moving { None } else { watch.standing() }?;
+        Some(Self {
+            all,
+            guarded: HashSet::new(),
+        })
+    }
+
+    /// With each folder above it, as `guard` does.
+    fn guards(&mut self, folder: &Path) -> bool {
+        if !self.all.has(folder) {
+            return false;
+        }
+        for path in folder.ancestors() {
+            if path.as_os_str().is_empty() || self.guarded.contains(path) {
+                break;
+            }
+            self.guarded.insert(path.to_owned());
+        }
+        true
+    }
+
+    pub fn verify(self, watch: &mut Watch) -> io::Result<()> {
+        if watch.stood(&self.guarded) {
+            Ok(())
+        } else {
+            Err(moved())
+        }
+    }
+}
+
 // Leave one slot for a directory leaf, even on a cache hit.
 pub(super) const MAX_PARENTS: usize = 15;
 
@@ -244,7 +283,8 @@ impl Walk {
         watch: &mut Watch,
         now: u64,
         held: &mut BTreeSet<PathId>,
-    ) -> io::Result<(Vec<u8>, BTreeSet<PathId>)> {
+    ) -> io::Result<(Vec<u8>, BTreeSet<PathId>, Option<Told>)> {
+        let mut told = Told::begin(root, watch);
         let mut input = Vec::new();
         let mut outside = BTreeSet::new();
         let mut guarded = None;
@@ -257,10 +297,13 @@ impl Walk {
                 Some(self.inspect(root, rel)?)
             } else {
                 // Tracked files cannot be held. Guard only their parents
-                // against swaps during Git, saving the leaf stat for later.
+                // against swaps during Git, saving the leaf stat for later. The
+                // watch can tell of them too, without a visit.
                 let parent = rel.parent().unwrap();
                 if guarded != Some(parent.as_os_str()) {
-                    self.guard(root, parent)?;
+                    if !told.as_mut().is_some_and(|told| told.guards(parent)) {
+                        self.guard(root, parent)?;
+                    }
                     guarded = Some(parent.as_os_str());
                 }
                 None
@@ -281,7 +324,7 @@ impl Walk {
             }
         }
         self.spill();
-        Ok((input, outside))
+        Ok((input, outside, told))
     }
 
     /// What `inspect` says of all these, on several threads. None: ask again

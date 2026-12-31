@@ -73,6 +73,105 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
     Ok(())
 }
 
+/// Opens of `src` during one look that finds nothing.
+#[cfg(target_os = "linux")]
+fn opens(repo: &Repo, e: &mut Engine) -> io::Result<usize> {
+    use rustix::fs::inotify;
+    let fd = inotify::init(inotify::CreateFlags::NONBLOCK)?;
+    // The same event twice in a row counts once, so also ask for what is between.
+    let each = inotify::WatchFlags::OPEN | inotify::WatchFlags::CLOSE_NOWRITE;
+    inotify::add_watch(&fd, repo.0.join("src"), each)?;
+    let pass = e.stage(&full(), 0)?;
+    assert_eq!(pass.revision().changes().len(), 0);
+    let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut read = inotify::Reader::new(&fd, &mut buf);
+    let mut count = 0;
+    while let Ok(event) = read.next() {
+        let opened = event.events().contains(inotify::ReadFlags::OPEN);
+        count += usize::from(opened && event.file_name().is_none());
+    }
+    Ok(count)
+}
+
+/// 032-1326. The files are known, so no folder is opened to ask git.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_watch_saves_a_visit_of_each_folder_before_git() -> io::Result<()> {
+    let repo = Repo::new();
+    repo.write("src/one", "one");
+    repo.git(&["add", "."]);
+    let mut e = with_ignore(&repo, ":")?;
+    e.start()?;
+    let told = opens(&repo, &mut e)?;
+    e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
+    assert_eq!(opens(&repo, &mut e)?, told + 1);
+    Ok(())
+}
+
+#[test]
+fn a_swap_while_git_answers_is_found_with_and_without_the_watch() -> io::Result<()> {
+    for (label, swap) in [
+        ("rename", "mv src old; mkdir src; mv old/sub src/sub"),
+        ("link", "mv src old; ln -s old src"),
+        ("back", "mv src old; mv old src"),
+        ("inner", "mv src/sub old; mkdir src/sub; mv old/* src/sub"),
+        ("nested", "mkdir src/sub/.git"),
+        ("nested-file", "echo > src/.git"),
+        ("new", "echo > src/sub/new"),
+        ("gone", "rm src/sub/two"),
+        ("nothing", ":"),
+        ("edit", "echo more >> src/sub/one"),
+        ("elsewhere", "mkdir -p none/made; echo > none/made/file"),
+    ] {
+        for watched in [true, false] {
+            let repo = Repo::new_named(&format!("{label}-{watched}"));
+            repo.write("src/sub/one", "one");
+            repo.write("src/sub/two", "two");
+            repo.write("none/made/one", "1");
+            repo.write(".gitignore", "made\n");
+            repo.git(&["add", "."]);
+            let mut e = with_ignore(
+                &repo,
+                &format!("if [ -f .git/now ]; then rm .git/now; {swap}; fi"),
+            )?;
+            e.start()?;
+            if !watched {
+                e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
+            }
+            repo.write(".git/now", "");
+            let done = e.stage(&full(), 1).map(|_| ());
+            assert!(!repo.0.join(".git/now").exists(), "{label}");
+            let kept = matches!(label, "nothing" | "edit" | "elsewhere");
+            let kind = done.as_ref().map_err(io::Error::kind);
+            let wanted = if kept {
+                Ok(&())
+            } else {
+                Err(io::ErrorKind::WouldBlock)
+            };
+            assert_eq!(kind, wanted, "{label} {watched}: {done:?}");
+            // The next one is about what is there now.
+            let batch = e.watch.drain(1_000).unwrap_or(full());
+            let next = e.stage(
+                &Batch {
+                    reconcile: true,
+                    ..batch
+                },
+                1_000,
+            )?;
+            e.apply(next)?;
+            let there = fs::read(repo.0.join("src/sub/one"))?;
+            let seen =
+                e.hash("src/sub/one") == Content::Present(&blob_hash(&there, ObjectFormat::Sha1));
+            assert_eq!(
+                seen,
+                !matches!(label, "link" | "nested" | "nested-file"),
+                "{label} {watched}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn inspected_files_match_disk_and_a_linked_folder_stays_opaque() -> io::Result<()> {
     let repo = Repo::new();
