@@ -749,7 +749,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       const versions = join(t.data, "versions");
       // `squeal update` also keeps files of the other programs that it finds.
       expect(() => t.update(1)).toThrow(
-        /take 38\d MB, and Squeal can keep 360 MB\. Nothing was changed\./,
+        /take 38\d MB, and Squeal can keep 360 MB\. No installed files were changed\./,
       );
       const text = `Close Codex, delete the folders of the oldest versions in ${versions} and try again.`;
       expect(() => t.update(1)).toThrow(text);

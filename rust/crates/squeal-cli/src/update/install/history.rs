@@ -155,8 +155,8 @@ pub(super) fn record(originals: Originals, changes: &[Change], version: &str) ->
             Path::new(dir).parent()
         });
         let hint = versions.map_or_else(String::new, |dir| format!(" Close Codex, delete the folders of the oldest versions in {} and try again. Only a Codex conversation that began with one of them must then be started anew.", dir.display()));
-        let size = size >> 20;
-        return Err(format!("the old files that a rollback needs take {size} MB, and Squeal can keep 360 MB. Nothing was changed.{hint}").into());
+        let size = size.div_ceil(1 << 20);
+        return Err(format!("the old files that a rollback needs take {size} MB, and Squeal can keep 360 MB. No installed files were changed.{hint}").into());
     }
     let mut records = vec![];
     for (path, (value, now)) in originals {
