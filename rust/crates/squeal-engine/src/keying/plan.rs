@@ -5,7 +5,7 @@ use super::{
     instead::Instead,
     invalid,
     linked::{Input, Linked},
-    modules::{Graph, Known, Modules},
+    modules::{First, Graph, Known, Modules},
     names::{Marks, Name, Names, nameable, normal},
     observed::{Folders, Observed},
     path,
@@ -19,7 +19,7 @@ use crate::{
     revision::{Content, Ledger},
 };
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
-use squeal_wire::runner::{Closure, Environment, FileImports};
+use squeal_wire::runner::{Closure, Environment};
 use std::sync::Arc;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -55,7 +55,7 @@ pub(super) struct File<'a> {
     loaded: Vec<Name>,
     pub imports: Option<Graph>,
     /// The modules in `imports` that no file of the project had before it.
-    pub first: Vec<(&'a FileImports, PathId)>,
+    pub first: First<'a>,
     pub runtime: BTreeMap<String, bool>,
     pub conflicts: Vec<(String, &'static str)>,
     /// Observed reads that no closure can hold, which its key names instead
@@ -120,8 +120,7 @@ impl<'a> Plan<'a> {
         observed: &mut Observed,
         table: &mut Names,
         selection: &mut Selection,
-        modules: &mut Modules,
-        memo: &Memo,
+        (modules, memo): (&mut Modules, &Memo),
     ) -> io::Result<Self> {
         let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;

@@ -234,8 +234,7 @@ impl Keying {
             &mut self.observed,
             &mut self.names,
             &mut self.selection,
-            &mut self.modules,
-            &self.memo,
+            (&mut self.modules, &self.memo),
         )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = listing.declare(&self.selection.reach);

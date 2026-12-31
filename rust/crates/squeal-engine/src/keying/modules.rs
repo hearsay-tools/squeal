@@ -17,6 +17,9 @@ pub struct Imports {
 /// The rows of one walk, in its order.
 pub(super) type Graph = Arc<[Arc<Imports>]>;
 
+/// Modules that no walk before had, and where their files are.
+pub(super) type First<'a> = Vec<(&'a FileImports, PathId)>;
+
 /// Below this number of rows, a look for unused ones is not worth it.
 const FEW: usize = 1024;
 
@@ -66,7 +69,7 @@ impl<'a> Rows<'_, 'a> {
         imports: &'a Option<Vec<Arc<FileImports>>>,
         prior: Option<&Graph>,
         known: &mut Known,
-    ) -> io::Result<(Option<Graph>, Vec<(&'a FileImports, PathId)>)> {
+    ) -> io::Result<(Option<Graph>, First<'a>)> {
         let Some(imports) = imports else {
             return Ok((None, vec![]));
         };
@@ -160,9 +163,7 @@ mod tests {
         let ((one, first), (two, second)) = (of(&one), of(&two));
         let (one, two) = (one.unwrap(), two.unwrap());
         // `b` twice: the runner made the other one anew, with bytes of its own.
-        let paths = |new: Vec<(&FileImports, _)>| {
-            new.iter().map(|m| m.0.path.to_string()).collect::<Vec<_>>()
-        };
+        let paths = |new: First<'_>| new.iter().map(|m| m.0.path.to_string()).collect::<Vec<_>>();
         assert_eq!(
             (paths(first), paths(second)),
             (vec!["a1".into(), "b".into()], vec!["a2".into(), "b".into()])
