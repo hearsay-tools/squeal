@@ -1,0 +1,43 @@
+name: Code counts 1271
+on:
+  push:
+    branches: ['probe/review-1271-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 0004ac9ffea6fd67ab615bf0e27f480a9f116125
+  BASE_SHA: ce0090305959cb79de8c9a83a93892ffae5e2062
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          cp .github/review1271.rs .github/review1271.py "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: drivers
+          github-token: ${{ github.token }}
+          run-id: 52967262835
+          path: ${{ runner.temp }}/r
+      - name: Confirm exact binaries and repeat borderline case
+        run: |
+          cd "$TMPDIR"
+          sha256sum -c <<EOF
+          29310d950a905ba868559abfff979a2703d50b2e9e1b2df338c6b94d8401c15b  pass-base
+          855c3f6870cb98a3680b92b912b26d2f6183e6f9ed0ac8934d940657a6f180ea  pass-head
+          EOF
+          chmod 700 pass-base pass-head
+          cd "$GITHUB_WORKSPACE"
+          git rev-parse HEAD
+          python3 -u "$RUNNER_TEMP/review1271.py"
