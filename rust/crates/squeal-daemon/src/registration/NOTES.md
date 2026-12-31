@@ -343,7 +343,8 @@ got none. Now a finished call may be stored although the revision moved:
 - Every path that changed since the call began is known, and each is a file that
   existed before and still does (`WorktreeEngine::pending_writes`). A save by a
   rename onto the file is such a write. A new, deleted or renamed file, a link, a
-  folder, another HEAD, policy or environment and lost events refuse the call.
+  file that was a link, a folder, another HEAD, policy or environment and lost
+  events refuse the call.
   An event need not have told of the write: after an edit the engine looks at all
   files, and on macOS that look often finds the next write before its event.
 - None of them is an input of the call (`LintNeeds`): a config or what it
