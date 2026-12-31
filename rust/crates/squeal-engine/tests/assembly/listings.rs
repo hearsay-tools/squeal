@@ -52,7 +52,7 @@ pub(super) enum Edit {
     Link,
 }
 impl Edit {
-    fn make(self, dir: &std::path::Path) {
+    pub(super) fn make(self, dir: &std::path::Path) {
         match self {
             Self::Added | Self::Reverted => fs::write(dir.join("new.txt"), "x").unwrap(),
             Self::Directory => fs::create_dir(dir.join("new")).unwrap(),

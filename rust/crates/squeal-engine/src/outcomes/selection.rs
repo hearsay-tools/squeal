@@ -62,11 +62,16 @@ impl Listings {
     }
 
     /// `covers`, for a recursive read: each directory it can reach was
-    /// listed at both ends, and all of them the same (032-530).
+    /// listed at both ends, and all of them the same (032-530). The key of the
+    /// start need not say that it was a recursive read: an import and what the
+    /// stable release stored name the folders one by one (032-1309). Nothing can
+    /// have been in one of them that the names at the end do not have, except
+    /// through a link.
     pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
         self.covers(now, ledger, start, dir) && self.reads == now.reads && {
             let dir = ledger.paths().lookup(dir.as_bytes());
-            self.trees.contains(&dir) && now.trees.contains(&dir)
+            now.trees.contains(&dir)
+                && (self.trees.contains(&dir) || !now.linked.contains(&dir))
         }
     }
 

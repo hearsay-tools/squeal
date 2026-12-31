@@ -114,7 +114,10 @@ needs that of every directory it can reach (032-523), including the ones no
 ledger file names. Its root is in `FileKey.trees` at both ends only if the
 listing followed the whole tree, and the listings of the two keys must be
 equal (032-530). A directory made later is then in one of them, or moved its
-parent. A key that grew has the root from the key at the end (032-566), but not
+parent. If the key of the start had each of these folders, but not the root in
+`FileKey.trees`, the same holds (032-1309): the store does not say that a read was
+recursive, so each such test ran twice after an import, an update from the stable
+release and each start. A key that grew has the root from the key at the end (032-566), but not
 if the tree has a link: that can have led to another directory at launch, whose
 names Node lists too, and no listing says so (032-1220).
 A guest's reads follow the same rule, after the lane's tree proof
