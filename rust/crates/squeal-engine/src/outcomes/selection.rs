@@ -70,8 +70,7 @@ impl Listings {
     pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
         self.covers(now, ledger, start, dir) && self.reads == now.reads && {
             let dir = ledger.paths().lookup(dir.as_bytes());
-            now.trees.contains(&dir)
-                && (self.trees.contains(&dir) || !now.linked.contains(&dir))
+            now.trees.contains(&dir) && (self.trees.contains(&dir) || !now.linked.contains(&dir))
         }
     }
 
