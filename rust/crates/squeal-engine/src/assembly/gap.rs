@@ -18,6 +18,8 @@ pub(super) struct Gap {
     delay: u64,
     due: u64,
     asked: bool,
+    /// A wait asked. If that brings nothing, it is no failure of its own.
+    for_wait: bool,
     pub(super) attempt: Option<Attempt>,
     /// The session that failed, until it has ended.
     pub(super) old: Option<Worker>,
@@ -231,15 +233,21 @@ impl WorktreeEngine {
         self.retry_at = self.retry_at.min(self.retry_from);
     }
     /// Somebody waits for an answer. A lane that listed nothing because it did
-    /// not reach its machine tries now, not at the time of its own next try. A
-    /// machine that refuses has answered, and a wait changes nothing there.
+    /// not reach its machine tries now too, and not only at the time of its own
+    /// next try, which stays. A machine that refuses has answered, and a wait
+    /// changes nothing there.
     pub fn reach_lost(&mut self) {
         let unplanned = self.gaps.iter().filter(|(_, gap)| gap.unplanned);
-        let mut lost: Vec<_> = unplanned.filter_map(|(&p, _)| self.lane(p)).collect();
-        lost.retain(|lane| lane.report().state == LaneState::Unreachable);
-        if !lost.is_empty() {
-            self.retry_failed();
-            lost.iter().for_each(|lane| lane.reach_now());
+        let lanes = unplanned.filter_map(|(&part, _)| Some((part, self.lane(part)?)));
+        let mut lost: Vec<_> = lanes.collect();
+        lost.retain(|(_, lane)| lane.report().state == LaneState::Unreachable);
+        if lost.is_empty() {
+            return;
+        }
+        self.retry_failed();
+        for (part, lane) in lost {
+            self.gaps.get_mut(&part).unwrap().for_wait = true;
+            lane.reach_for_wait();
         }
     }
     /// New code can repair a runner, so its backoff starts over too.
@@ -341,13 +349,18 @@ impl WorktreeEngine {
         let gap = self
             .gaps
             .entry(part)
-            .and_modify(|g| g.delay = g.delay.saturating_mul(2).min(RETRY_CAP_MS))
+            .and_modify(|g| {
+                if !g.for_wait {
+                    g.delay = g.delay.saturating_mul(2).min(RETRY_CAP_MS);
+                }
+            })
             .or_insert(Gap {
                 reason: String::new(),
                 unplanned: false,
                 delay: RETRY_MS,
                 due: 0,
                 asked: false,
+                for_wait: false,
                 attempt: None,
                 old: None,
                 recovering: false,
@@ -358,7 +371,12 @@ impl WorktreeEngine {
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         let early = self.remote.handle.as_ref().and_then(|r| r.wake_retry_in());
-        gap.due = now.saturating_add(early.map_or(gap.delay, |ms| ms.min(gap.delay)));
+        // Then `poll_gaps` asks the lane, as it would have without the wait.
+        let delay = match std::mem::take(&mut gap.for_wait) {
+            true => RETRY_MS,
+            false => gap.delay,
+        };
+        gap.due = now.saturating_add(early.map_or(delay, |ms| ms.min(delay)));
     }
     /// Projects whose own Node cannot be verified fail before they start. When
     /// that leaves no runner, the discovery ends here, with every one on record.

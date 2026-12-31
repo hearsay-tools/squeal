@@ -327,6 +327,8 @@ struct State {
     since: i64,
     retry: i64,
     waiting_for_wake: bool,
+    /// The try under way is one for a wait (`reach_for_wait`).
+    for_wait: bool,
     failures: usize,
     not_run: usize,
     outage: bool,

@@ -52,6 +52,16 @@ impl Rest {
     fn lane(t: Scratch, target: &str) -> Self {
         Self::on(t, lane(target, "not-run"), object! {})
     }
+    /// Only the tests of pytest are for `target`. The others are listed here.
+    fn beside(t: Scratch, target: &str) -> Self {
+        t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+        t.write("test_sample.py", "def test_case(): assert True\n");
+        let Value::Object(mut entry) = lane(target, "not-run") else {
+            unreachable!()
+        };
+        entry.insert("runners", array!["pytest"]);
+        Self::on(t, entry.into(), object! {})
+    }
     /// A machine from a provider, whose hooks fail once `$HOME/down` exists.
     fn pool(t: Scratch, when_full: &str) -> Self {
         let provider = t.0.join("provider");
@@ -144,12 +154,6 @@ done"#,
     let reg = here.reg_cli(counted(&here), "/no/squeal.mjs".into());
     let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     let beside = Scratch::new("beside");
-    beside.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
-    beside.write("test_sample.py", "def test_case(): assert True\n");
-    let Value::Object(mut entry) = lane("refused", "not-run") else {
-        unreachable!()
-    };
-    entry.insert("runners", array!["pytest"]);
     let kinds = [
         ("refused", Rest::lane(Scratch::new("refused"), "refused")),
         ("offline", Rest::lane(Scratch::new("offline"), "down")),
@@ -157,7 +161,7 @@ done"#,
         ("no machine", none("none", "not-run")),
         ("waits for one", none("waits", "wait")),
         ("fails here", Rest::alone(here, e, Arc::default())),
-        ("beside", Rest::on(beside, entry.into(), object! {})),
+        ("beside", Rest::beside(beside, "refused")),
     ];
     let mut seen = vec![];
     for (kind, mut w) in kinds {
@@ -207,18 +211,24 @@ fn the_end_of_a_refusal_is_seen_at_the_next_try() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_or_a_request_ends_the_pause_of_a_refusal() {
+    // The events of files come later there, and this clock is a fast one.
+    let soon = if cfg!(target_os = "macos") {
+        5_000
+    } else {
+        1_000
+    };
     let mut w = refused(Scratch::new("refused"));
     let looks = w.looks();
     let revision = w.e.control().revision;
     w.t.write("n.mjs", "export default 2;");
     let at = w.first(110_000, |w| w.e.control().revision > revision);
-    assert!(at.is_some_and(|at| at <= 101_000), "{at:?}");
+    assert!(at.is_some_and(|at| at <= 100_000 + soon), "{at:?}");
     assert!(w.looks() > looks);
     w.rest(130_000);
     let failures = w.e.listing_failures();
     w.e.retry_failed();
     let at = w.first(140_000, |w| w.e.listing_failures() > failures);
-    assert!(at.is_some_and(|at| at <= 131_000), "{at:?}");
+    assert!(at.is_some_and(|at| at <= 130_000 + soon), "{at:?}");
     w.e.shutdown().unwrap();
 }
 
@@ -254,5 +264,51 @@ fn who_waits_asks_only_a_machine_that_was_not_reached() {
         let at = w.first(130_000, |w| w.e.failed_runners().is_empty());
         assert_eq!(at.is_some_and(|at| at <= 101_000), asks, "{file} {at:?}");
         w.e.shutdown().unwrap();
+    }
+}
+
+/// Each asks once. The lane tries by itself at 30 s, and an edit that comes
+/// before is told then: a wait in vain must not put that off.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn waits_in_vain_leave_the_next_try_where_it_was() {
+    let mut seen = vec![];
+    for (beside, waits) in [(false, 0), (false, 1), (false, 4), (true, 1), (true, 4)] {
+        let t = Scratch::new("in-vain");
+        fs::write(t.0.join("no-ssh"), "").unwrap();
+        let mut w = match beside {
+            true => Rest::beside(t, "box"),
+            false => Rest::lane(t, "box"),
+        };
+        let tries = |w: &Rest| {
+            let calls = fs::read_to_string(w.t.0.join("ssh-tries")).unwrap();
+            calls.lines().count()
+        };
+        w.rest(16_000);
+        assert_eq!(tries(&w), 1);
+        for n in 1..=waits {
+            w.e.reach_lost();
+            // The lane has a thread of its own for it.
+            until(|| w.e.remote().unwrap().summary().contains("unreachable"));
+            assert_eq!(tries(&w), 1 + n as usize, "{beside}");
+            w.rest(16_000 + 200 * n);
+        }
+        w.rest(17_000);
+        let before = tries(&w);
+        fs::remove_file(w.t.0.join("no-ssh")).unwrap();
+        w.t.write("n.mjs", "export default 2;");
+        let asked = w.first(100_000, |w| tries(w) > before);
+        let told = match beside {
+            true => asked,
+            false => w.first(100_000, Rest::is_current),
+        };
+        seen.push((beside, waits, before, asked, told));
+        w.e.shutdown().unwrap();
+    }
+    println!("beside, waits, tries, asked at, told at: {seen:?}");
+    for (beside, waits, tries, asked, told) in seen {
+        assert_eq!(tries, 1 + waits as usize);
+        let soon = |at: Option<u64>| at.is_some_and(|at| (30_000..=31_100).contains(&at));
+        assert!(soon(asked) && soon(told), "{beside} {waits}");
     }
 }

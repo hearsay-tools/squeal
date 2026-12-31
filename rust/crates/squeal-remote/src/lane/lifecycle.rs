@@ -14,6 +14,7 @@ impl Lane {
             since: (o.now)(),
             retry: 0,
             waiting_for_wake: false,
+            for_wait: false,
             failures: 0,
             not_run: 0,
             outage: false,
@@ -83,10 +84,15 @@ impl Lane {
         self.state.lock().unwrap().grant
     }
     pub fn connect_now(self: &Arc<Self>) {
-        self.start(false, true)
+        self.start(false, true, false)
     }
     pub fn reach_now(self: &Arc<Self>) {
-        self.start(true, false)
+        self.start(true, false, false)
+    }
+    /// One try more, for somebody who waits. If it reaches nobody, the next
+    /// one comes when it would have come without it.
+    pub fn reach_for_wait(self: &Arc<Self>) {
+        self.start(true, false, true)
     }
     pub fn first_connect(self: &Arc<Self>) -> LaneReport {
         self.connect_now();
@@ -145,7 +151,7 @@ impl Lane {
                 || (fresh || s.waiting_for_wake) && m.has_wake_retry(fresh)
         })
     }
-    fn start(self: &Arc<Self>, force: bool, first: bool) {
+    fn start(self: &Arc<Self>, force: bool, first: bool, for_wait: bool) {
         let mut s = self.state.lock().unwrap();
         let state = s.report.state;
         if self.ending()
@@ -162,6 +168,7 @@ impl Lane {
         }
         s.report = LaneReport::new(LaneState::Connecting);
         s.connecting = true;
+        s.for_wait = for_wait;
         s.pending.clear();
         drop(s);
         self.touch(false);
@@ -195,7 +202,7 @@ impl Lane {
         if run.is_some_and(RunRequest::interrupted) {
             return None;
         }
-        self.start(false, false);
+        self.start(false, false, false);
         if wait {
             self.wait_while(run, |s| s.connecting);
         }
@@ -266,6 +273,7 @@ impl Lane {
             return;
         }
         s.report = LaneReport::new(LaneState::Ready);
+        s.for_wait = false;
         s.commands = Some(session.commands.clone());
         s.session = s.comparing.take();
         s.sleeping_core = None;
@@ -329,9 +337,11 @@ impl Lane {
         }
         s.waiting_for_wake =
             recheck.is_none() && self.o.share.as_ref().is_some_and(|m| m.wake_failed());
+        let for_wait = std::mem::take(&mut s.for_wait);
         s.retry = recheck.unwrap_or_else(|| {
-            // A failed early wake must not push the ordinary deadline out.
-            if s.waiting_for_wake && now < s.retry {
+            // A failed early wake must not push the ordinary deadline out, nor
+            // a try for a wait, or an edit after it is told a minute late.
+            if (s.waiting_for_wake || for_wait) && now < s.retry {
                 return s.retry;
             }
             s.failures += 1;
