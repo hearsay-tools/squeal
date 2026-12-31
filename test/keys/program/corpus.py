@@ -34,15 +34,17 @@ LEFT_OUT = {
 CHOSEN = {'lane', 'priority', 'workers', 'timeoutMs', 'concurrency'}
 DRIVEN = {'files', 'include', 'argv', 'env', 'cwd', 'inherited', 'linkedOutside', 'coverage', 'runs'}
 
-# Differences that are right as they are: part of the case's name, pattern of the fact, reason.
+# Differences that are right as they are: part of the case's name, pattern of the
+# fact, pattern of what Rust has there (as JSON), reason.
 WANTED = [
-    ('', r'^\w+: environment validity adapterVersion$', 'raised for the names below, so no key is the same as in stable'),
-    ('a folder require is recorded', r'^answer|(state|stored)$', 'the test fails in stable, whose recorder loses the request (032-909)'),
-    ('a computed folder require', r'list has box', 'names that were looked for and not there are inputs too (032-909)'),
-    ('a tsx project', r'list has run/absent/y$', 'the same: tsx looks there first'),
-    ('through a link that leads outside', r'^answer|key|(state|stored)$|list has src/',
+    ('', r'^\w+: environment validity adapterVersion$', r'.', 'raised for the names below, so no key is the same as in stable'),
+    ('a folder require is recorded', r'^answer|(state|stored)$', r'^0$|^\["pass"',
+     'the test fails in stable, whose recorder loses the request (032-909)'),
+    ('a computed folder require', r'list has box', r'true', 'names that were looked for and not there are inputs too (032-909)'),
+    ('a tsx project', r'list has run/absent/y$', r'true', 'the same: tsx looks there first'),
+    ('through a link that leads outside', r'^answer|key|(state|stored)$|list has src/', r'^3$|^true$|^"|^\[null|"stale"',
      'no result is saved of a file behind a link that leads outside; stable saves it and hears of no edit there (032-880)'),
-    ('git metadata cannot be read', r'^answer: status', 'stable ends with a stack trace, Rust with a sentence and exit 3'),
+    ('git metadata cannot be read', r'^answer: status', r'^3$', 'stable ends with a stack trace, Rust with a sentence'),
 ]
 # Cases in which neither program stores a result.
 NO_RESULT = {
@@ -73,7 +75,8 @@ def differences(name, stable, rust):
     found = []
     for fact in sorted(stable.keys() | rust.keys()):
         a, b = stable.get(fact), rust.get(fact)
-        if a == b or any(part in name and re.search(p, fact) for part, p, _ in WANTED):
+        wanted = (part in name and re.search(p, fact) and re.search(there, json.dumps(b)) for part, p, there, _ in WANTED)
+        if a == b or any(wanted):
             continue
         found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
     return found
@@ -109,7 +112,7 @@ def through(side, files, tests):
     return {f'answer: {k}': v for k, v in answers.items()} | facts
 
 
-def planted(name, side, good):
+def planted(side):
     """Two faults written into the store of the Rust program have to be seen."""
     said = []
     row = side.rows('SELECT project, path, closure_paths FROM test_files ORDER BY path LIMIT 1')[0]
@@ -121,7 +124,7 @@ def planted(name, side, good):
         before = {f'again: {k}': v for k, v in side.facts().items()}
         side.rows(query, change=True)
         after = {f'again: {k}': v for k, v in side.facts().items()}
-        seen = len(differences(name, before, after))
+        seen = len(differences('', before, after))
         said.append(f'  planted, {what}: {seen} differences')
         if not seen:
             said.append('  RED: a planted fault was not seen')
@@ -145,7 +148,7 @@ def one_case(name, case, cached, sides, place, plant):
     said += [f'    | {line}' for line in logs] if bad else []
     if not results and not any(part in name for part in NO_RESULT):
         said.append('  RED: nothing was stored, so nothing was compared')
-    return said + (planted(name, side, found['rust']) if plant else [])
+    return said + (planted(side) if plant else [])
 
 
 def main():
