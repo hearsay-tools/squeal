@@ -19,5 +19,7 @@ registerHooks({
 const { CASES } = await import("../validity/cases/index.ts");
 const wanted = CASES.filter((c) => c.kind === process.argv[2]);
 process.stdout.write(
-  JSON.stringify(wanted.map(({ name, input, ownCompileCache }) => ({ name, input, ownCompileCache }))),
+  JSON.stringify(
+    wanted.map(({ name, input, ownCompileCache }) => ({ name, input, ownCompileCache })),
+  ),
 );
