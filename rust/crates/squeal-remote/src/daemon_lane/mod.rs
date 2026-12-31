@@ -112,12 +112,15 @@ impl DaemonOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a run would meet on the machine. The texts say which machine and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reach {
     /// A lane is connecting.
     Trying,
-    /// The last try of a lane failed, and none goes on.
-    Lost,
+    /// The last try of a lane did not reach the machine, and none goes on.
+    Lost(String),
+    /// The machine answered the last try, and does not take our work.
+    Refused(String),
     /// Connected, or asleep and not asked yet.
     Open,
 }
