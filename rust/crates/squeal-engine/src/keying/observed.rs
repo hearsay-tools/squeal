@@ -151,12 +151,6 @@ impl Directories {
     pub fn has_top(&self) -> bool {
         self.named.contains(&None)
     }
-    pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
-        self.named
-            .iter()
-            .map(|&id| super::marker(ledger, id))
-            .collect()
-    }
 }
 fn rows<'a>(v: &'a Value, name: &str) -> io::Result<&'a [Value]> {
     match v.get(name) {
@@ -327,8 +321,8 @@ impl Module {
         self.dirs
             .expand(ledger, folders, |id| self.pending.push(id))
     }
-    pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
-        self.dirs.markers(ledger)
+    pub fn directories(&self) -> impl Iterator<Item = Directory> + '_ {
+        self.dirs.iter()
     }
 }
 

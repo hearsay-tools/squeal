@@ -2,7 +2,6 @@
 //! read (`scheduler/walk-view.ts`, row 025-49).
 
 use crate::digest::{base64, sha256};
-use sha2::{Digest, Sha256};
 
 /// Raised when the view's content changes; an earlier record then matches no view.
 pub const VIEW_ENCODING: &str = "squeal-walk-view/7";
@@ -33,18 +32,34 @@ pub fn walk_view<S: AsRef<str>>(
     list: &[S],
     mut read: impl FnMut(&str) -> ViewRead,
 ) -> Option<String> {
-    let mut view = Sha256::new();
-    view.update(format!("{VIEW_ENCODING}\0{environment}\0{installed}\0"));
+    let mut lines = String::new();
     for path in list {
         let path = path.as_ref();
-        let hash = match read(path) {
-            ViewRead::Hash(hash) => hash,
-            ViewRead::Absent => "-".to_owned(),
-            ViewRead::Unknown => return None,
-        };
-        view.update(format!("{path}\0{hash}\n"));
+        lines.push_str(&view_line(path, read(path))?);
     }
-    Some(base64(&view.finalize()))
+    view_of_lines(environment, installed, [Some(&*lines)])
+}
+
+/// What one listed path adds to a view. `None`: there is no view.
+pub fn view_line(path: &str, read: ViewRead) -> Option<String> {
+    Some(match read {
+        ViewRead::Hash(hash) => format!("{path}\0{hash}\n"),
+        ViewRead::Absent => format!("{path}\0-\n"),
+        ViewRead::Unknown => return None,
+    })
+}
+
+/// [`walk_view`] for a caller that keeps the lines: many lists name the same paths.
+pub fn view_of_lines<'a>(
+    environment: &str,
+    installed: &str,
+    lines: impl IntoIterator<Item = Option<&'a str>>,
+) -> Option<String> {
+    let mut view = format!("{VIEW_ENCODING}\0{environment}\0{installed}\0");
+    for line in lines {
+        view.push_str(line?);
+    }
+    Some(base64(&sha256(&[view.as_bytes()])))
 }
 
 #[cfg(test)]
