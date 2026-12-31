@@ -3,7 +3,7 @@
 use super::{
     Repo,
     busy::not_absent,
-    relay::{CHECKPOINT, Instead, REFRESH, Relay, STATS},
+    relay::{CHECKPOINT, Instead, REFRESH, Relay, STATS, STATUS},
 };
 use squeal_daemon::{
     scratch::Scratch,
@@ -237,4 +237,65 @@ fn many_commands_at_once_all_find_the_daemon_alive() {
     }
     r.stop();
     daemon.wait().unwrap();
+}
+
+const READS: [&[&str]; 3] = [PLAIN, &["why", "pass"], &["failures"]];
+const PENDING: &str = "No verdict: the daemon has not stored its pass over the latest edits";
+
+/// 032-1273: the daemon answers four questions of this kind at a time and
+/// refuses the next one unread. That is no word of the edits.
+#[test]
+fn a_read_that_the_daemon_refuses_to_answer_calls_nothing_current() {
+    let (r, mut daemon) = passed();
+    for args in READS {
+        // It has no time at all, or only not for the first questions.
+        for refusals in [usize::MAX, 3] {
+            let relay = Relay::replying(&r, move |c, before| {
+                let asked = before.iter().filter(|c| c.tag == STATUS).count();
+                (c.tag == STATUS && asked < refusals).then_some(Instead::Refuse(Refusal::Busy))
+            });
+            let start = Instant::now();
+            let (code, text) = said(&r, &relay.runtime(), &r.root, args);
+            let took = start.elapsed();
+            println!("{args:?} refused {refusals}: {took:?}");
+            let why = format!("{args:?} {refusals} {took:?} {text}\n{}", relay.timeline());
+            assert_eq!(code, Some(0), "{why}");
+            assert_eq!(text.contains(PENDING), refusals > 3, "{why}");
+            assert!(refusals == 3 || !text.contains(", current"), "{why}");
+            // It gives up after 750 ms. A plain status asks for more than this.
+            assert!(args == PLAIN || took < Duration::from_millis(1500), "{why}");
+        }
+    }
+    r.stop();
+    daemon.wait().unwrap();
+}
+
+/// Nor is silence, while somebody listens there.
+#[test]
+fn a_read_beside_a_frozen_daemon_calls_nothing_current() {
+    let (r, mut daemon) = passed();
+    let signal = |name: &str| {
+        let pid = daemon.id().to_string();
+        assert!(r.cmd("kill").args([name, &pid]).status().unwrap().success());
+    };
+    signal("-STOP");
+    let told = READS.map(|args| {
+        let start = Instant::now();
+        let (code, text) = said(&r, &r.home, &r.root, args);
+        println!("{args:?} frozen: {:?}", start.elapsed());
+        (code, text)
+    });
+    signal("-CONT");
+    for (code, text) in told {
+        assert_eq!(code, Some(0), "{text}");
+        assert!(
+            text.contains(PENDING) && !text.contains(", current"),
+            "{text}"
+        );
+    }
+    r.stop();
+    daemon.wait().unwrap();
+    // Nobody is there: the results are as of the last look, and it says so.
+    let (code, text) = said(&r, &r.home, &r.root, PLAIN);
+    assert!(code == Some(0) && !text.contains(PENDING), "{text}");
 }

@@ -346,8 +346,11 @@ fn a_read_beside_a_git_that_hangs_calls_nothing_current() {
             &["failures"],
             &["failures", "--json"],
         ] {
-            let cmd = repo.cli();
-            all.spawn(move || told(cmd, args, 0));
+            // More at once than the daemon answers.
+            for _ in 0..3 {
+                let cmd = repo.cli();
+                all.spawn(move || told(cmd, args, 0));
+            }
         }
     });
     mood(&repo, "ok");
