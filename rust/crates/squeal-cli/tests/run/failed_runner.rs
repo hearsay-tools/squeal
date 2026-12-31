@@ -103,6 +103,21 @@ fn the_healthy_files_are_answered_and_nothing_is_called_complete() {
         "{text}"
     );
 
+    // A look with a failed runner is a look: each command answers (032-1267).
+    for args in [
+        &["why", "x.test.mjs (file-level)"][..],
+        &["checks"],
+        &["failures"],
+        &["code"],
+    ] {
+        let text = r.cli(args, 0);
+        assert!(!text.contains("No verdict"), "{args:?}: {text}");
+    }
+    let text = r.cli(&["failures"], 0);
+    assert!(
+        text.contains(NAMED) && text.contains("No stored failures"),
+        "{text}"
+    );
     let own = r.cli(&["status", "--wait", "10000", "x.test.mjs"], 0);
     assert!(own.contains("1 test file, each with a current"), "{own}");
     let other = r.cli(&["status", "--wait", "10000", "v.spec.mjs"], 3);

@@ -97,16 +97,25 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
     }
     if !limited(&root) {
         if let Some(live) = live
-            && let Ok(seen) = live.status(false, end)
-            && seen["missed"].as_bool() == Some(true)
+            && let Ok(mut seen) = live.status(false, end)
         {
-            let _ = live.status(true, end);
+            if failed(&seen) || seen["missed"].as_bool() == Some(true) {
+                seen = live.status(true, end).unwrap_or(seen);
+            }
+            return Some(failed(&seen));
         }
         return Some(false);
     }
     let answer = Live::connect(&root, false, end).and_then(|(live, _)| live.status(true, end));
     // Whatever the reason: without an answer nobody has looked.
-    Some(answer.is_err())
+    Some(answer.map_or(true, |seen| failed(&seen)))
+}
+
+/// The daemon answers that git, say, gave it none, so it has not looked
+/// either (032-1267). A runner that cannot list is an answer: its files wait,
+/// with the reason, and the others are as current as they say.
+fn failed(seen: &Value) -> bool {
+    seen["lookFailed"].as_bool() == Some(true)
 }
 
 /// Waits for the first look of a daemon that began just now. One that ended

@@ -42,6 +42,9 @@ pub(super) fn observation(o: Observation) -> Value {
     {
         row.insert("failedRunners", o.failed_runners as i64);
         row.insert("failedRetrying", o.retrying);
+        if o.look_failed {
+            row.insert("lookFailed", true);
+        }
     }
     // As rare (032-1085).
     if o.missed
@@ -285,6 +288,7 @@ mod tests {
             last_loss: false,
             idle_due: false,
             failed_runners: 0,
+            look_failed: false,
             retrying: false,
             unsatisfiable: None,
             analysis: Default::default(),

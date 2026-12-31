@@ -5,7 +5,11 @@ use crate::{Io, code};
 use records::*;
 use squeal_json::{Object, Value, object};
 use squeal_states::model::{CheckId, Kind};
-use squeal_store::{Snapshot, layout::find_worktree_root};
+use squeal_store::{
+    Snapshot,
+    failed_runners::{FailedRunner, FailedRunners},
+    layout::find_worktree_root,
+};
 use std::{collections::HashSet, path::Path};
 const USAGE: &str = "usage: squeal failures [<test file or directory>...] [--check <text>]... [--error <text>]...\n                       [--per-check] [--limit <n>|all] [--all-worktrees] [--since <duration>]\n                       [--json]";
 #[derive(Default)]
@@ -121,6 +125,10 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         squeal_json::to_string_pretty(&report)
     } else {
         look.lead(io.stdout);
+        for failed in report["failedRunners"].as_array().into_iter().flatten() {
+            let why = failed["message"].as_str().unwrap_or_default();
+            let _ = writeln!(io.stdout, "Not every test file is known: {why}");
+        }
         text::format(&report, &opts)
     };
     let _ = writeln!(io.stdout, "{out}");
@@ -225,7 +233,7 @@ fn read(s: &Snapshot<'_>, root: &Path, id: &str, o: &Options) -> Read<Value> {
         .map(|h| entry(s, h, &roots, &loads))
         .collect::<Read<Vec<_>>>()?;
     let selection = object! {"paths" => &o.paths,"checks" => &o.checks,"errors" => &o.errors,"perCheck" => o.per};
-    Ok(object! {
+    let mut report = object! {
         "schemaVersion" => 1i64,
         "available" => true,
         "worktreeId" => id,
@@ -237,7 +245,16 @@ fn read(s: &Snapshot<'_>, root: &Path, id: &str, o: &Options) -> Read<Value> {
         "total" => total,
         "replaced" => replaced,
         "limit" => limit
-    })
+    };
+    // Without them "no failures" would say too much (032-1267).
+    let failed = FailedRunners::read(s, id)?;
+    if !failed.is_empty() {
+        let runners = failed.runners.iter().map(FailedRunner::json).collect();
+        if let Value::Object(report) = &mut report {
+            report.insert("failedRunners", Value::Array(runners));
+        }
+    }
+    Ok(report)
 }
 fn entry(s: &Snapshot<'_>, hit: Hit, roots: &Value, loads: &Value) -> Read<Value> {
     let c = hit.check;
