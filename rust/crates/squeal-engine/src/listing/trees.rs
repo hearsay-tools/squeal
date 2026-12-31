@@ -3,6 +3,7 @@
 //! pass that reads its views. Key time only looks up what that pass found.
 use super::{
     Listing, Pass,
+    again::{Nested, Way},
     inspect::{Entry, Root, Walk},
     scratch::Stamp as Times,
     split::Threads,
@@ -198,6 +199,35 @@ impl Pass {
     }
 }
 
+/// In the order of `names`, but asked in path order. `asked` comes after each.
+fn there(root: &Root, names: &[&Path], mut asked: impl FnMut(&Path)) -> Option<Vec<There>> {
+    let mut order: Vec<_> = (0..names.len()).collect();
+    order.sort_unstable_by_key(|&at| names[at]);
+    let mut found: Vec<_> = names.iter().map(|_| There::Nothing).collect();
+    let mut way = Way::new(root, Nested::Told);
+    for at in order {
+        let name = names[at];
+        found[at] = match way.enter(name).ok()? {
+            None => There::Folder(Times::settled(way.here())?, way.nested()),
+            Some(Entry::Missing) => There::Nothing,
+            Some(Entry::File(..)) => There::File,
+            Some(Entry::Outside | Entry::Other) => There::Other,
+            Some(Entry::Link(_)) => There::Link(
+                statat(&root.fd, name, AtFlags::empty())
+                    .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir()),
+            ),
+            // It came between two questions.
+            Some(Entry::Directory(_)) => return None,
+        };
+        asked(name);
+    }
+    way.end().ok()?;
+    Some(found)
+}
+
+#[cfg(test)]
+mod tests;
+
 impl Listing {
     /// Register the root of a recursive read. True until a pass followed it.
     pub(crate) fn follow(&mut self, dir: Directory) -> bool {
@@ -230,32 +260,17 @@ impl Listing {
     /// 032-1220. Everything that a test lists, also below a recursive read, to
     /// compare with a later moment: no event tells of a name in a folder that
     /// git ignores. None proves nothing, as when a folder changed just now.
+    /// Each folder is opened once (032-1306): from the root each time, 7,000 of
+    /// them cost a third of the look that this is asked before.
     pub(crate) fn there(&self, ledger: &Ledger) -> Option<Vec<There>> {
         // Behind such a name only a pass finds what is there.
         if self.unread().next().is_some() {
             return None;
         }
         let root = Root::open(&self.repo.root).ok()?;
-        let there = |&dir: &Directory| {
-            let name = Path::new(bare(ledger, dir).ok()?);
-            let mut entry = root.inspect(name).ok()?;
-            let nested = matches!(entry, Entry::Outside);
-            if nested {
-                entry = root.inspect_nested(name).ok()?;
-            }
-            Some(match entry {
-                Entry::Missing => There::Nothing,
-                Entry::File(..) => There::File,
-                Entry::Outside | Entry::Other => There::Other,
-                Entry::Link(_) => There::Link(
-                    statat(&root.fd, name, AtFlags::empty())
-                        .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir()),
-                ),
-                Entry::Directory(fd) => There::Folder(Times::settled(&fd)?, nested),
-            })
-        };
         let dirs = self.views.keys().chain(self.trees.roots.keys());
-        dirs.map(there).collect()
+        let names = dirs.map(|&dir| Some(Path::new(bare(ledger, dir).ok()?)));
+        there(&root, &names.collect::<Option<Vec<_>>>()?, |_| ())
     }
 
     /// Did the last pass list every directory a recursive read reaches?

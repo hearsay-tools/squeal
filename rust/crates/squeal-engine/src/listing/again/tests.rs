@@ -140,19 +140,14 @@ fn a_folder_that_changes_between_the_two_looks_is_noticed() {
 /// to another folder then.
 #[test]
 fn a_folder_that_is_swapped_during_the_second_look_is_noticed() {
-    for swapped in 0..3 {
+    for (swapped, rule) in (0..3).flat_map(|n| [(n, Nested::Boundary), (n, Nested::Told)]) {
         let tree = Tree::new("during");
         let (root, folders) = (Root::open(&tree.0).unwrap(), tree.folders());
         let [a, b, c, d, ..] = &folders[..] else {
             panic!()
         };
         assert_eq!(d.0, Path::new("a/b/c/d"));
-        let way = Vec::new();
-        let mut again = Again {
-            root: &root,
-            nested: false,
-            way,
-        };
+        let mut again = Way::new(&root, rule);
         for (path, before) in [a, b, c] {
             again.folder(path, before).unwrap();
         }
@@ -165,17 +160,13 @@ fn a_folder_that_is_swapped_during_the_second_look_is_noticed() {
 /// `a` and `a/b` are compared, then comes `change`, and the walk goes back up.
 /// The times of `a` tell nothing: a file system may count in whole seconds, or
 /// in ticks of a few milliseconds.
-fn changed_at_the_end(dir: &Path, change: impl FnOnce(&Path)) -> io::Result<()> {
+fn changed_at_the_end(dir: &Path, rule: Nested, change: impl FnOnce(&Path)) -> io::Result<()> {
     let root = Root::open(dir).unwrap();
     let folders = ["a", "a/b"].map(PathBuf::from).map(|at| {
         let stat = fstat(fs::File::open(dir.join(&at)).unwrap()).unwrap();
         (at, stat)
     });
-    let mut again = Again {
-        root: &root,
-        nested: false,
-        way: Vec::new(),
-    };
+    let mut again = Way::new(&root, rule);
     for (path, before) in &folders {
         again.folder(path, before).unwrap();
     }
@@ -195,11 +186,26 @@ fn a_change_that_the_times_do_not_tell_is_noticed_on_the_way_back() {
         ("a repository of its own", CHANGES[5].1),
     ];
     for (what, change) in changes {
-        let tree = Tree::new("times");
-        let end = changed_at_the_end(&tree.0, |a| change(a, &tree.aside()));
-        let kind = end.map_err(|e| e.kind());
-        assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "{what}");
+        for rule in [Nested::Boundary, Nested::Told] {
+            let tree = Tree::new("times");
+            let end = changed_at_the_end(&tree.0, rule, |a| change(a, &tree.aside()));
+            let kind = end.map_err(|e| e.kind());
+            assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "{what}");
+        }
     }
+}
+
+/// Where a repository is no boundary, one that ends is a change too.
+#[test]
+fn a_repository_that_ends_is_noticed_on_the_way_back() {
+    let tree = Tree::new("ends");
+    fs::create_dir(tree.0.join("a/.git")).unwrap();
+    let end = changed_at_the_end(&tree.0, Nested::Told, |a| {
+        fs::remove_dir(a.join(".git")).unwrap();
+    });
+    assert_eq!(end.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    fs::create_dir(tree.0.join("a/.git")).unwrap();
+    changed_at_the_end(&tree.0, Nested::Told, |_| ()).unwrap();
 }
 
 /// What is mounted over a folder changes nothing at the folder. A mount needs
@@ -232,9 +238,11 @@ fn a_folder_that_is_mounted_over_is_noticed_by_its_name() {
         assert!(done.success(), "{args:?}");
     };
     let (a, z) = (tree.0.join("a"), tree.0.join("z"));
-    let end = changed_at_the_end(&tree.0, |at| {
-        run(&["mount".as_ref(), "--bind".as_ref(), &z, at]);
-    });
-    run(&["umount".as_ref(), &a]);
-    assert_eq!(end.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    for rule in [Nested::Boundary, Nested::Told] {
+        let end = changed_at_the_end(&tree.0, rule, |at| {
+            run(&["mount".as_ref(), "--bind".as_ref(), &z, at]);
+        });
+        run(&["umount".as_ref(), &a]);
+        assert_eq!(end.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    }
 }
