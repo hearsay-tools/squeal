@@ -694,7 +694,7 @@ const changed = Error('daemon list changed; retry');
 async function attempt(release,until,cache) {
 const {join, dirname, resolve, isAbsolute} = require('node:path');
 const {execFileSync} = require('node:child_process');
-const {createHash} = require('node:crypto');
+const {createHash,randomBytes} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {gunzipSync} = require('node:zlib');
 const {parseArgs, isDeepStrictEqual: same} = require('node:util');
@@ -1966,28 +1966,57 @@ function empty(dir) {
   try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
 }
 // Hundreds of old Codex runtimes do not fit into one string (032-1229). Above
-// this size the record names files beside it, by their hash, which hold them.
-const saved = join(home,'pending');
+// this size the record names files that hold them, by their hash, in a folder
+// of this switch. That name has no '.squeal-' in front, which clear() removes.
 const large = 32*1024*1024;
+let saved;
+const folder = () => join(home,'squeal-journal-'+saved.id);
+function store(plan) {
+  const files = new Map();
+  const put = node => {
+    if (!(node?.file?.length>65536)) return node;
+    files.set(hash(node.file),node.file);
+    return {saved:hash(node.file),mode:node.mode};
+  };
+  const changes = plan.changes.map(({path,before,after})=>({path,before:put(before),after:put(after)}));
+  saved = {id:randomBytes(16).toString('hex'),files:[...files.keys()]};
+  const record = {...plan,schemaVersion:2,saved};
+  // First a record that changes nothing: no kill leaves a folder without one.
+  vacate(record);
+  try { fs.mkdirSync(folder(),0o700); }
+  catch (e) { saved = undefined; fs.unlinkSync(pending); throw e; }
+  for (const [name,file] of files) fs.writeFileSync(join(folder(),name),file,{encoding:'base64',flag:'wx',mode:0o600});
+  return {...record,changes};
+}
+function vacate(record) {
+  write(pending,regular(JSON.stringify({...record,changes:[],made:[],gone:[]}),0o600));
+}
 function load(node) {
   if (!node?.saved) return node;
-  check(/^[0-9a-f]{64}$/.test(node.saved),'unknown state in '+pending);
-  const found = snapshot(join(saved,node.saved));
-  check(found?.file && hash(found.file)===node.saved,'missing or changed: '+join(saved,node.saved));
+  const path = join(folder(),node.saved), found = saved.files.includes(node.saved) && snapshot(path);
+  check(found?.file && hash(found.file)===node.saved,'missing or changed: '+path);
   return {file:found.file,mode:node.mode};
 }
-function save(node) {
-  if (!(node?.file?.length>65536)) return node;
-  const name = hash(node.file);
-  if (!stat(join(saved,name))) write(join(saved,name),{file:node.file,mode:0o600});
-  return {saved:name,mode:node.mode};
+// Removes only what the record lists. Any other file stays, with the folder.
+function settle() {
+  if (saved) {
+    vacate({schemaVersion:2,pid:process.pid,saved});
+    if (stat(folder())?.isDirectory()) {
+      for (const name of saved.files) fs.rmSync(join(folder(),name),{force:true});
+      try { fs.rmdirSync(folder()); } catch (e) { if (!['ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
+    }
+    saved = undefined;
+  }
+  fs.unlinkSync(pending);
 }
 function recover() {
   const found = snapshot(pending);
   if (!found) return false;
   const record = JSON.parse(content(found));
   const {schemaVersion,pid,made,gone} = record;
-  check([1,2].includes(schemaVersion),'unknown state in '+pending);
+  saved = record.saved;
+  check(saved ? schemaVersion===2 && /^[0-9a-f]{32}$/.test(saved.id) && saved.files.every(name=>/^[0-9a-f]{64}$/.test(name))
+    : schemaVersion===1,'unknown state in '+pending);
   check(!running(pid,stat(pending).mtimeMs),'another installation is in progress: process '+pid);
   const changes = record.changes.map(({path,before,after})=>({path,before:load(before),after:load(after)}));
   const look = path => { try { return snapshot(path); } catch {} };
@@ -2028,10 +2057,6 @@ function recover() {
   }
   settle();
   return true;
-}
-function settle() {
-  if (stat(pending)) fs.unlinkSync(pending);
-  if (stat(saved)) fs.rmSync(saved,{recursive:true});
 }
 let locked = false;
 function ownSwitch(before) {
@@ -2190,6 +2215,9 @@ function saveHistory(before,version) {
     if (path===current || r.files || !Object.hasOwn(r,'value')) continue;
     originals.push({path,original:r.original,installed:fingerprint(r.value)});
   }
+  // One text holds them all, and Node's longest has 512 MB (032-1229).
+  const size = originals.reduce((sum,o)=>sum+(o.original?.file?.length ?? 0),0);
+  check(size<=360<<20,'the files to keep for a rollback take '+(size>>20)+' MB, and Squeal can keep 360 MB; most are old Codex runtimes in plugins/data/squeal-hearsay/versions');
   replace(history,before,regular(JSON.stringify({schemaVersion:1,version,originals}),0o600));
 }
 function manage(path,next,allow=false,before=snapshot(path)) {
@@ -2405,9 +2433,7 @@ async function commit(gate,afterSwitch,processes) {
   let plan = {schemaVersion:1,pid:process.pid,...planned};
   const journal = made => write(pending,regular(JSON.stringify({...plan,made}),0o600));
   try {
-    if (stat(saved)) fs.rmSync(saved,{recursive:true});
-    if (size>large) plan = {...plan,schemaVersion:2,
-      changes:planned.changes.map(({path,before,after})=>({path,before:save(before),after:save(after)}))};
+    if (size>large) plan = store(plan);
     if (seals.length) journal([]);
     for (const apply of seals) apply();
     if (processes) {
@@ -2424,7 +2450,7 @@ async function commit(gate,afterSwitch,processes) {
     if (afterSwitch) await afterSwitch();
   }
   catch (e) {
-    for (const restore of [...undo.reverse(),()=>{ recover(); settle(); bare(); }]) {
+    for (const restore of [...undo.reverse(),()=>{ recover(); bare(); }]) {
       try { restore(); } catch (error) {
         console.error('restore failed: '+error.message);
         if (e===changed) e = Error(e.message);
@@ -2788,11 +2814,6 @@ function codexSeed(dir,data) {
 }
 function codexRuntimes(data,selected) {
   let native = true;
-  // Stable's own rule for what it must keep: the current runtime, and each that
-  // a session holds. Any other goes on rollback, without a copy (032-1229).
-  const held = join(data,'runtime/sessions');
-  const pins = stat(held)?.isDirectory() ? fs.readdirSync(held).map(name=>join(held,name)) : [];
-  const used = new Set([join(data,'runtime/current.json'),...pins].map(path=>parsed(path)?.version));
   for (const root of children(join(data,'versions'))) {
     const path = join(root,'dist/runtime.mjs');
     const before = snapshot(path);
@@ -2807,7 +2828,7 @@ function codexRuntimes(data,selected) {
     // adapter goes back to the plugin's seed, and renews itself from there.
     const lost = !records.has(path) && same(before,codexRuntime);
     manage(path,codexRuntime,true,before);
-    if (lost || !used.has(root.slice(dirname(root).length+1))) records.get(path).original = null;
+    if (lost) records.get(path).original = null;
   }
   return native;
 }

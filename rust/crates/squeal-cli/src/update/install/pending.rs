@@ -6,66 +6,161 @@ use super::{Change, Node, Node::*, Paths, Result, digest, history::removed};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
+    collections::BTreeSet,
     fs,
+    io::Write,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
 
 pub(super) const FILE: &str = "pending.json";
 /// install.sh cannot hold hundreds of old Codex runtimes in one string
-/// (032-1229). Above this size a record of schema 2 names files in this folder
-/// beside it, by the hash of their base64 text.
-const SAVED: &str = "pending";
+/// (032-1229). Above this size a record of schema 2 names files that hold them,
+/// by the hash of their base64 text, in a folder of this switch.
 const LARGE: usize = 32 * 1024 * 1024;
 
-fn clean(saved: &Path) -> Result<()> {
-    if saved.is_dir() {
-        fs::remove_dir_all(saved)?;
-    }
-    Ok(())
+pub(super) struct Journal {
+    record: PathBuf,
+    /// The folder's id and its files.
+    saved: Option<(String, BTreeSet<String>)>,
 }
 
-pub(super) fn settle(native: &Path) -> Result<()> {
-    fs::remove_file(native.join(FILE))?;
-    clean(&native.join(SAVED))
+impl Journal {
+    /// Saves what does not go into the record itself. `changes` are all of the
+    /// switch, and none has begun.
+    pub(super) fn open(native: &Path, changes: &[Change]) -> Result<Self> {
+        let record = native.join(FILE);
+        let nodes = || changes.iter().flat_map(|c| [&c.before, &c.after]);
+        let mut journal = Self {
+            record,
+            saved: None,
+        };
+        if nodes().map(length).sum::<usize>() <= LARGE {
+            return Ok(journal);
+        }
+        let large = |node: &&Node| length(node) > 65536;
+        let files: BTreeSet<_> = nodes().filter(large).map(name).collect();
+        let id = format!("{} {:?}", std::process::id(), SystemTime::now());
+        journal.saved = Some((digest(id.as_bytes())[..32].into(), files));
+        // First a record that changes nothing: no kill leaves a folder without one.
+        journal.write(&[], None)?;
+        let folder = journal.folder().ok_or("missing journal")?;
+        if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&folder) {
+            fs::remove_file(&journal.record)?;
+            return Err(format!("{}: {e}", folder.display()).into());
+        }
+        let mut written = BTreeSet::new();
+        for node in nodes().filter(large) {
+            if let (File(bytes, _), true) = (node, written.insert(name(node))) {
+                let mut new = fs::OpenOptions::new();
+                let mut file = new
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(folder.join(name(node)))?;
+                file.write_all(bytes)?;
+            }
+        }
+        Ok(journal)
+    }
+
+    fn of(record: &Path, value: &Value) -> Result<Self> {
+        let hex = |s: &str, n| s.len() == n && s.bytes().all(|b| b.is_ascii_hexdigit());
+        let mut saved = None;
+        if let Some(id) = value["saved"]["id"].as_str().filter(|id| hex(id, 32)) {
+            let files = list(&value["saved"], "files")?.iter();
+            let files = files.map(|f| Some(f.as_str().filter(|f| hex(f, 64))?.to_owned()));
+            saved = files.collect::<Option<_>>().map(|files| (id.into(), files));
+        }
+        if value["schemaVersion"] != if saved.is_some() { 2 } else { 1 } {
+            return Err(format!("unknown state in {}", record.display()).into());
+        }
+        Ok(Self {
+            record: record.into(),
+            saved,
+        })
+    }
+
+    /// Its name has no `.squeal-` in front, which `clear` removes.
+    fn folder(&self) -> Option<PathBuf> {
+        let (id, _) = self.saved.as_ref()?;
+        Some(self.record.with_file_name(format!("squeal-journal-{id}")))
+    }
+
+    /// `made` is the version folder that the switch publishes.
+    pub(super) fn write(&self, changes: &[Change], made: Option<&Path>) -> Result<()> {
+        let path = |path: &Path| Ok::<_, &str>(Value::from(path.to_str().ok_or("invalid path")?));
+        let encode = |node: &Node| match node {
+            File(_, mode) if self.saved.is_some() && length(node) > 65536 => {
+                object! {"saved"=>name(node),"mode"=>i64::from(*mode)}
+            }
+            _ => node.encode(),
+        };
+        let mut list = vec![];
+        for c in changes {
+            list.push(
+                object! {"path"=>path(&c.path)?,"before"=>encode(&c.before),"after"=>encode(&c.after)},
+            );
+        }
+        let made: Vec<Value> = made.map(path).transpose()?.into_iter().collect();
+        let mut record = object! {"schemaVersion"=>1,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
+        if let (Some((id, files)), Value::Object(record)) = (&self.saved, &mut record) {
+            let files: Vec<Value> = files.iter().map(|f| f.as_str().into()).collect();
+            record.insert("schemaVersion", 2);
+            record.insert("saved", object! {"id"=>id.as_str(),"files"=>files});
+        }
+        File(to_string(&record).into_bytes(), 0o600).replace(&self.record)
+    }
+
+    fn load(&self, value: Option<&Value>) -> Result<Node> {
+        let value = value.ok_or("missing node in the pending record")?;
+        let Some(hash) = value["saved"].as_str() else {
+            return Node::decode(value);
+        };
+        let listed = self.saved.as_ref().filter(|(_, f)| f.contains(hash));
+        let file = listed.and(self.folder()).ok_or("invalid pending node")?;
+        let file = file.join(hash);
+        let mode = value["mode"].as_i64().filter(|m| (0..=0o777).contains(m));
+        match (Node::read(&file)?, mode) {
+            (File(bytes, _), Some(mode)) => Ok(File(bytes, mode as u32)),
+            _ => Err("missing"),
+        }
+        .ok()
+        .filter(|node| name(node) == hash)
+        .ok_or_else(|| format!("missing or changed: {}", file.display()).into())
+    }
+
+    /// Removes only what the record lists. Any other file stays, with the folder.
+    pub(super) fn settle(&self) -> Result<()> {
+        if let (Some(folder), Some((_, files))) = (self.folder(), &self.saved) {
+            self.write(&[], None)?;
+            if folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                for file in files {
+                    let file = folder.join(file);
+                    if file.symlink_metadata().is_ok() {
+                        fs::remove_file(file)?;
+                    }
+                }
+                let _ = fs::remove_dir(folder);
+            }
+        }
+        Ok(fs::remove_file(&self.record)?)
+    }
 }
 
-/// `made` is the version folder that the switch publishes.
-pub(super) fn write(native: &Path, changes: &[Change], made: Option<&Path>) -> Result<()> {
-    let name = |path: &Path| Ok::<_, &str>(Value::from(path.to_str().ok_or("invalid path")?));
-    let saved = native.join(SAVED);
-    if !native.join(FILE).try_exists()? {
-        clean(&saved)?;
-    }
-    let text = |node: &Node| match node {
+/// How long the content is as the record's base64 text, and that text's hash.
+pub(super) fn length(node: &Node) -> usize {
+    match node {
         File(bytes, _) => bytes.len().div_ceil(3) * 4,
         _ => 0,
-    };
-    let size: usize = changes
-        .iter()
-        .map(|c| text(&c.before) + text(&c.after))
-        .sum();
-    let encode = |node: &Node| match node {
-        File(bytes, mode) if size > LARGE && text(node) > 65536 => {
-            let name = digest(STANDARD.encode(bytes).as_bytes());
-            let file = saved.join(&name);
-            if !file.try_exists()? {
-                File(bytes.clone(), 0o600).replace(&file)?;
-            }
-            Ok::<_, Box<dyn std::error::Error>>(object! {"saved"=>name,"mode"=>i64::from(*mode)})
-        }
-        _ => Ok(node.encode()),
-    };
-    let mut list = vec![];
-    for c in changes {
-        list.push(
-            object! {"path"=>name(&c.path)?,"before"=>encode(&c.before)?,"after"=>encode(&c.after)?},
-        );
     }
-    let schema = if size > LARGE { 2 } else { 1 };
-    let made: Vec<Value> = made.map(name).transpose()?.into_iter().collect();
-    let record = object! {"schemaVersion"=>schema,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
-    File(to_string(&record).into_bytes(), 0o600).replace(&native.join(FILE))
+}
+fn name(node: &Node) -> String {
+    match node {
+        File(bytes, _) => digest(STANDARD.encode(bytes).as_bytes()),
+        _ => String::new(),
+    }
 }
 
 /// Whether `pid` is still the process that wrote the record at `since`.
@@ -120,26 +215,6 @@ fn path(value: &Value) -> Result<PathBuf> {
     Ok(value.as_str().ok_or("invalid pending path")?.into())
 }
 
-fn node(value: Option<&Value>, saved: &Path) -> Result<Node> {
-    let value = value.ok_or("missing node in the pending record")?;
-    let Some(name) = value["saved"].as_str() else {
-        return Node::decode(value);
-    };
-    let hash = name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
-    let mode = value["mode"].as_i64().filter(|m| (0..=0o777).contains(m));
-    match (
-        hash.then(|| Node::read(&saved.join(name))).transpose()?,
-        mode,
-    ) {
-        (Some(File(bytes, _)), Some(mode))
-            if digest(STANDARD.encode(&bytes).as_bytes()) == name =>
-        {
-            Ok(File(bytes, mode as u32))
-        }
-        _ => Err(format!("missing or changed: {}", saved.join(name).display()).into()),
-    }
-}
-
 impl Paths {
     /// Repairs an interrupted switch; false where there was none.
     pub fn recover(&self) -> Result<bool> {
@@ -157,20 +232,17 @@ impl Paths {
             return Ok(false);
         };
         let record = parse(std::str::from_utf8(&bytes)?)?;
-        if record["schemaVersion"] != 1 && record["schemaVersion"] != 2 {
-            return Err(format!("unknown state in {}", file.display()).into());
-        }
+        let journal = Journal::of(&file, &record)?;
         let pid = record["pid"].as_i64().unwrap_or(0);
         if running(pid, file.metadata()?.modified()?) {
             return Err(format!("another installation is in progress: process {pid}").into());
         }
-        let saved = self.native.join(SAVED);
         let mut changes = vec![];
         for entry in list(&record, "changes")? {
             changes.push(Change {
                 path: path(&entry["path"])?,
-                before: node(entry.get("before"), &saved)?,
-                after: node(entry.get("after"), &saved)?,
+                before: journal.load(entry.get("before"))?,
+                after: journal.load(entry.get("after"))?,
             });
         }
         let find = |name: &str| {
@@ -216,7 +288,7 @@ impl Paths {
             changes.reverse();
             self.put_back(&changes)?;
         }
-        settle(&self.native)?;
+        journal.settle()?;
         Ok(true)
     }
 
@@ -266,6 +338,43 @@ impl Paths {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn a_large_journal_removes_only_its_own_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let native = temp.path().canonicalize().unwrap();
+        let change = |n: u8| Change {
+            path: native.join(n.to_string()),
+            before: File(vec![n; 20 << 20], 0o640),
+            after: Missing,
+        };
+        let changes = [change(1), change(2)];
+        let folders = || {
+            let all = fs::read_dir(&native).unwrap().map(|e| e.unwrap().path());
+            all.filter(|p| p.is_dir()).collect::<Vec<_>>()
+        };
+        for stranger in [false, true] {
+            let journal = Journal::open(&native, &changes).unwrap();
+            // The record is there, and changes nothing yet.
+            let read = || parse(&fs::read_to_string(native.join(FILE)).unwrap()).unwrap();
+            assert!(list(&read(), "changes").unwrap().is_empty());
+            journal.write(&changes, None).unwrap();
+            let again = Journal::of(&native.join(FILE), &read()).unwrap();
+            let node = again.load(read()["changes"][1].get("before"));
+            assert!(node.unwrap() == changes[1].before);
+            let [folder] = &folders()[..] else { panic!() };
+            assert_eq!(folder.read_dir().unwrap().count(), 2);
+            if stranger {
+                fs::write(folder.join("letter"), "mine").unwrap();
+            }
+            again.settle().unwrap();
+            assert!(!native.join(FILE).exists());
+            assert_eq!(folders().len(), usize::from(stranger));
+            if stranger {
+                assert_eq!(folder.read_dir().unwrap().count(), 1);
+            }
+        }
+    }
 
     #[test]
     fn only_a_living_writer_holds_its_record() {

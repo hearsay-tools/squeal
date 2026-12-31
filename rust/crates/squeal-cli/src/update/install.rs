@@ -9,6 +9,7 @@ use super::{
     bundle::{Bundle, digest},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use pending::Journal;
 use squeal_json::{Value, object, to_string};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -122,12 +123,10 @@ pub(super) enum Target {
         after: Node,
     },
     /// `known` is stable's own file or ours. Any other is the user's.
-    /// The original of one that is not `used` is not kept.
     CodexRuntime {
         native: Node,
         known: bool,
         selected: bool,
-        used: bool,
     },
     /// Back to the original, and no longer ours. Nothing where it is not ours.
     Restore,
@@ -410,12 +409,11 @@ esac
                     }
                 }
                 let runtime = matches!(target, Target::CodexRuntime { .. });
-                let unused = matches!(target, Target::CodexRuntime { used: false, .. });
                 let after = self.after(target);
                 // Our runtime without a record: stable's bytes are lost.
                 // Without the file its adapter goes back to the plugin's
                 // seed, and renews itself from there.
-                let record = originals.entry(path.clone()).or_insert_with(|| {
+                originals.entry(path.clone()).or_insert_with(|| {
                     let original = if runtime && before == after {
                         Missing
                     } else {
@@ -423,9 +421,6 @@ esac
                     };
                     (original, before.clone())
                 });
-                if unused {
-                    record.0 = Missing;
-                }
                 if before != after {
                     changes.push(Change {
                         path,
@@ -484,36 +479,31 @@ esac
             .iter()
             .position(|c| c.path == current)
             .unwrap_or(changes.len());
+        let start = seals.len();
+        let mut all = seals;
+        all.extend(changes);
         let done = (|| {
-            if !seals.is_empty() {
-                pending::write(&self.native, &seals, None)?;
-                for seal in &seals {
+            let journal = Journal::open(&self.native, &all)?;
+            if start > 0 {
+                journal.write(&all[..start], None)?;
+                for seal in &all[..start] {
                     seal.apply()?;
                 }
             }
             let guards = stop()?;
-            let start = seals.len();
-            let mut all = seals;
-            all.extend(changes);
-            pending::write(
-                &self.native,
-                &all,
-                publish.as_ref().map(|(_, dir)| dir.as_path()),
-            )?;
+            journal.write(&all, publish.as_ref().map(|(_, dir)| dir.as_path()))?;
             if let Some((stage, dir)) = &publish {
                 fs::rename(stage.path(), dir)?;
             }
             commit(&all[start..], usable, gate)?;
-            Ok::<_, Box<dyn std::error::Error>>(guards)
+            Ok::<_, Box<dyn std::error::Error>>((guards, journal))
         })();
-        if let Err(e) = done {
+        let (_guards, journal) = done.map_err(|e| match self.recover_locked() {
             // Also takes the published version back.
-            return Err(match self.recover_locked() {
-                Ok(_) => e,
-                Err(again) => format!("{e}; {again}").into(),
-            });
-        }
-        pending::settle(&self.native)?;
+            Ok(_) => e,
+            Err(again) => format!("{e}; {again}").into(),
+        })?;
+        journal.settle()?;
         Ok(Outcome::Activated {
             approve_codex: !restored.is_empty(),
         })
