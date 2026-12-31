@@ -39,6 +39,13 @@ fn setup(n:usize,plugin:bool,case:&str)->Repo {
  fs::create_dir(root.join("src")).unwrap();
  for i in 0..n {put(root,&format!("src/{i:02}.js"),"'BAD';");}
  if case=="unlink" || case=="same" {std::os::unix::fs::symlink("note.txt",root.join("prior")).unwrap();}
+ if case=="tosame" {put(root,"other.txt","note.txt");}
+ if case.starts_with("hidden") {
+    fs::create_dir(root.join("local")).unwrap();put(root,".gitignore","node_modules/\nlocal/\n");
+    put(root,"plugin.mjs","export {default} from './local/flag.mjs';");
+    std::os::unix::fs::symlink("../flag.mjs",root.join("local/flag.mjs")).unwrap();
+    if case=="hidden-input" {let text=fs::read_to_string(root.join("squeal.config.json")).unwrap();put(root,"squeal.config.json",&text.replacen('{',r#"{"inputs":["local/flag.mjs"],"#,1));}
+ }
  if case=="alias" || case=="cjs" {
     fs::rename(root.join("flag.mjs"),root.join("real.mjs")).unwrap();
     std::os::unix::fs::symlink("real.mjs",root.join("flag.mjs")).unwrap();
@@ -63,6 +70,9 @@ fn script(case:&str)->&'static str{match case{
  "restore"=>"echo \"'GOOD';\" > src/00.js; /bin/sleep 0.02; printf \"'BAD';\" > src/00.js",
  "delete"=>"echo edit > note.txt; /bin/mv other.txt ../deleted",
  "rename"=>"echo edit > note.txt; /bin/mv other.txt elsewhere.txt",
+ "tosame"=>"/bin/mv other.txt ../backup; /bin/ln -s note.txt other.txt",
+ "hidden"|"hidden-input"=>"echo 'export default false;' > ../newflag; /bin/mv -f ../newflag local/flag.mjs",
+ "hidden-beside"=>"echo edit > note.txt; echo 'export default false;' > ../newflag; /bin/mv -f ../newflag local/flag.mjs",
  "alias"|"cjs"=>"echo 'export default false;' > ../newflag; /bin/mv -f ../newflag flag.mjs",
  "same"=>"printf note.txt > ../replacement; /bin/mv -f ../replacement prior",
  "unlink"=>"/bin/mv prior ../waslink; echo edit > prior",
@@ -104,5 +114,5 @@ fn backlog(round:usize){let r=setup(48,false,"backlog");let (pool,_)=single_slot
  for i in 0..50{put(&r.root,"note.txt",&i.to_string());writes+=1;thread::sleep((t+Duration::from_millis(writes*200)).saturating_duration_since(Instant::now()));count=keys(&r).iter().filter(|x|!old.contains(x)).count();if count==48{break}}
  let ms=t.elapsed().as_millis();let calls=starts(&r).lines().skip(before).map(|l|l.split(',').count()).collect::<Vec<_>>();println!("DRAIN round={round} writes={writes} ms={ms} new={count}/48 sizes={calls:?}");h.retire(end()).unwrap();}
 fn main(){let mut errors=0;let mut run=|label:&str,f:&dyn Fn()|{if std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err(){println!("ERROR {label}");errors+=1;}};
- for c in ["alias","cjs","unlink","same","link"]{run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
+ for c in ["alias","cjs","unlink","same","link","tosame","hidden-input","hidden","hidden-beside"]{if std::env::var("REVIEW_BASE").is_ok() && !c.starts_with("hidden") && c!="tosame"{continue;}run(&format!("direct {c}"),&||direct(c));run(&format!("trial {c}"),&||trial(c));}
  assert_eq!(errors,0);}

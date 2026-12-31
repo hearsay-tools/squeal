@@ -10,24 +10,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, macos-26]
     timeout-minutes: 30
     env:
       GIT_NO_REPLACE_OBJECTS: '1'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
-      CAND: 075784c867db9363be0caab2f714ab5ec2a4e148
+      CAND: 39e63581ce583cf679774838157d0c08c1af7fa8
       BASE: 856d9f2c7a1a301875cdeb8bc256b886b045a0ba
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 6
+          fetch-depth: 8
           persist-credentials: false
       - run: |
           export TMPDIR="$RUNNER_TEMP"
           cp .github/workflows/look.rs "$TMPDIR/driver.rs"
           git checkout --detach "$CAND"
-          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git rev-parse HEAD^^)" = "$BASE"
           echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_DIR=$TMPDIR/look-target" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
@@ -70,6 +70,8 @@ jobs:
           cd rust
           err=0
           for sha in "$CAND" "$BASE"; do
+            if [[ "$sha" = "$BASE" && "$RUNNER_OS" = macOS ]]; then continue; fi
+            if [[ "$sha" = "$BASE" ]]; then export REVIEW_BASE=yes; fi
             git checkout --detach "$sha"
             git rev-parse HEAD
             git status --short
