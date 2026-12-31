@@ -206,11 +206,15 @@ There is no store connection, socket, shared capacity manager or runtime here.
   comes at once. Any other pass brings the 30 s back: after an event, a loss or
   a failure, for a hook or a request. The passes for a run that ended (its
   listing, the look that judges it) leave the pause as it is while they find
-  nothing, and it begins anew with them (032-1284). They can come between two
+  nothing, and it begins anew with them (032-1284). A name that a run has read
+  since and that is not there, now or before, is nothing (`found_nothing`,
+  032-1325): it needs new keys, which `withdraws` still says. They can come between two
   ticks, so the last tick of a pause comes early enough to end it in time. The
   listing for a run that ended needs one pass, the one that closes it: the one
   before it is left out (`Watch::may_skip`) while no event came, the rules are
-  those of the last pass and nothing moved that a tick asks for. The look that
+  those of the last pass and nothing moved that a tick asks for. That holds too
+  when the listing has begun in the step in which the run ended (`relist_ended`,
+  032-1325), as for a run on a lane that takes no slot. The look that
   judges a run is always made. With no commit yet, during a merge,
   without a complete inventory, and where `Watch::may_wait` is false, each pass
   is made. A mount over a folder of the tree is a loss at the next tick. An hour

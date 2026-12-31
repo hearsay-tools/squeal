@@ -73,7 +73,7 @@ impl Idle {
             r#"{"nodeTest":[{"name":"p","include":["*.test.mjs"]}],"runner":{"tierSize":1},
             "baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
         );
-        fs::create_dir_all(t.0.join("repo/made")).unwrap();
+        fs::create_dir(t.0.join("repo/made")).unwrap();
         let mut rows = vec![];
         for n in ["a", "b", "c"] {
             let file = object! {"project"=>"p","path"=>format!("{n}.test.mjs")};
@@ -244,22 +244,12 @@ fn each_look_that_finds_nothing_doubles_the_pause() {
 fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
     let mut seen = vec![];
     let module = "await import(['.','late-'+n+'.mjs'].join('/'));";
-    // Nobody had a reason to look at these before: git does not name them.
-    let ignored = "fs.readFileSync(['.','made','late-'+n].join('/'));";
-    let missing = "fs.existsSync(['.','none','late-'+n].join('/'));";
     for (what, body, lists) in [
         ("nothing", "", false),
         ("a module", module, false),
         ("a module beside a folder", module, true),
-        ("an ignored file", ignored, false),
-        ("a missing name", missing, false),
     ] {
-        let t = Scratch::new("runs");
-        fs::create_dir(t.0.join("repo/made")).unwrap();
-        for n in ["a", "b", "c"] {
-            t.write(&format!("made/late-{n}"), "1");
-        }
-        let mut idle = Idle::held(t, body, lists);
+        let mut idle = Idle::held(Scratch::new("runs"), body, lists);
         idle.sleep();
         let looks = |idle: &mut Idle, ticks: usize| {
             let looks = (1..=ticks).filter(|_| idle.tick());

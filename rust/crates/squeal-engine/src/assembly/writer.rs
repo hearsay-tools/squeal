@@ -48,6 +48,16 @@ impl PendingPass {
     pub(super) fn is_or_was_link(&self, listing: &Listing, id: PathId) -> bool {
         listing.is_or_was_link(&self.pass, id)
     }
+    /// The tree is as the last look left it. A name that a run has read since,
+    /// and that is not there, needs new keys but is no news of the tree.
+    pub(super) fn found_nothing(&self, ledger: &Ledger) -> bool {
+        let rev = self.pass.revision();
+        !self.changed()
+            && self.pass.moved().is_empty()
+            && !self.force_withdrawal
+            && ledger.head() == Some(rev.head())
+            && (rev.updates().iter()).all(|u| u.record.as_ref() == ledger.record(u.path))
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
