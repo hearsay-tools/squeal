@@ -30,6 +30,14 @@ impl Driver {
             self.end_unlisted(j, pool, analysis);
             return Ok(true);
         }
+        let status = matches!(call.command, Command::Refresh(false));
+        // What stands beside an ended run is compared with the disk, as beside
+        // one that goes on. A new listing would prove no more (032-1264).
+        if status && refresh.since.is_some() && j.engine().control().standing == Standing::Yes {
+            let refresh = self.refresh.as_mut().unwrap();
+            (refresh.since, refresh.try_confirm) = (None, true);
+            return Ok(true);
+        }
         if let Some(since) = refresh.since {
             let e = j.engine();
             if !e.answers_in_turn() {
@@ -76,7 +84,9 @@ impl Driver {
         };
         let mut stands = false;
         match standing(&c) {
-            Standing::Yes if call.command.hook() => stands = true,
+            Standing::Yes if call.command.hook() || (status && refresh.try_confirm) => {
+                stands = true;
+            }
             Standing::Soon if call.command.hook() => return Ok(false),
             _ if c.settling && refresh.flight_withdrawals.is_some() => {
                 return Ok(false);
@@ -105,6 +115,7 @@ impl Driver {
         // after publication, and only if the host still qualifies. If the
         // route changed, require a new pass rather than trusting that scan.
         if refresh.try_confirm
+            && !stands
             && !j.engine().can_ask_producers()
             && !(matches!(call.command, Command::Refresh(false))
                 && j.engine().can_compare_routed_status())

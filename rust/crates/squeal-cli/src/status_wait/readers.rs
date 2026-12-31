@@ -4,6 +4,9 @@ use squeal_policy::InputMatcher;
 use squeal_store::{ReadOptions, StoreKind, read_with};
 use std::collections::{HashMap, HashSet};
 
+/// Between two questions about one source.
+const AGAIN: Duration = Duration::from_millis(20);
+
 impl Store {
     /// A snapshot spends one shared 750 ms budget. Skip an engine turn for
     /// each listed test, probing the key index by project instead of scanning
@@ -72,12 +75,24 @@ impl Store {
                 selection: true,
                 ..Default::default()
             };
-            if let Ok(answer) = live.checkpoint(q, end)
-                && answer["revision"] == obs["revision"]
-                && let Some(tests) = answer["tests"].as_array()
-                && answer["total"].as_i64() == Some(tests.len() as i64)
-            {
-                readers.insert(p.clone(), answer);
+            loop {
+                let answer = live.checkpoint(q.clone(), end).unwrap_or(Value::Null);
+                if answer["revision"] == obs["revision"]
+                    && let Some(tests) = answer["tests"].as_array()
+                    && answer["total"].as_i64() == Some(tests.len() as i64)
+                {
+                    readers.insert(p.clone(), answer);
+                    break;
+                }
+                // A listing that began since `obs` is over soon, and this look
+                // is the only one (032-1264).
+                if !snapshot
+                    || answer["revision"] != obs["revision"]
+                    || Instant::now() + AGAIN >= end
+                {
+                    break;
+                }
+                std::thread::sleep(AGAIN);
             }
         }
         readers

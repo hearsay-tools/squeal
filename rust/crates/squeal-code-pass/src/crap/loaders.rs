@@ -78,6 +78,13 @@ impl Names {
         }
         self.0[slot] = Some(name.into());
     }
+    /// By slot: whether `wanted` takes its name. It sees each name once.
+    pub fn having(&self, mut wanted: impl FnMut(&str) -> bool) -> Vec<bool> {
+        let names = self.0.iter();
+        names
+            .map(|name| name.as_deref().is_some_and(&mut wanted))
+            .collect()
+    }
     pub(super) fn slots(&self) -> impl Iterator<Item = (usize, &str)> {
         (self.0.iter().enumerate()).filter_map(|(slot, name)| Some((slot, name.as_deref()?)))
     }

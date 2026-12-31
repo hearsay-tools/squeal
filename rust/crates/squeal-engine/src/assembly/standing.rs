@@ -144,6 +144,12 @@ impl WorktreeEngine {
             && !self.tentative_inventory()
     }
 
+    /// The view of a status that names its files, once its question has compared
+    /// the publication with the disk (032-1264). No rest: that question wakes it.
+    pub fn standing_view(&self) -> StatusView<'_> {
+        StatusView::new(self, self.standing() == Standing::Yes)
+    }
+
     /// The view of a hook read. Only for a caller that compares it with disk.
     pub fn hook_view(&self) -> StatusView<'_> {
         StatusView::new(

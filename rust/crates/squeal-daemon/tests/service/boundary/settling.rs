@@ -10,6 +10,9 @@ use tree::*;
 #[path = "settling_kept.rs"]
 mod kept;
 
+#[path = "settling_status.rs"]
+mod status;
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_saved_change_is_told_once_while_another_run_settles() {
