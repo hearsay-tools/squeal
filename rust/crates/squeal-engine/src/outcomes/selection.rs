@@ -1,14 +1,13 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
-    keying::{Commit, FileKey, Head, NO_HEAD},
+    keying::{Commit, Config, FileKey, Head, MACHINE_CONFIG, NO_HEAD},
     listing::{Git, Own, Stamp, Unmoved},
     revision::Content,
 };
-use squeal_keys::digest::sha1_hex;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
 type ListingRead = (Option<PathId>, String);
@@ -124,14 +123,6 @@ fn said<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> + use<
     said.into_iter().flatten().filter_map(Value::as_str)
 }
 
-/// The hash of the `config` that `git init` writes, which is all that Squeal does
-/// to the settings of the repository on a machine. Ours never goes there: it can
-/// hold a password. So a pass from there says what the test does with this text.
-static MACHINE_CONFIG: LazyLock<String> = LazyLock::new(|| {
-    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
-    sha1_hex(&[text.as_bytes()])
-});
-
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(crate) allow_empty: bool,
@@ -226,8 +217,10 @@ impl Selection {
                 || own.config.as_ref().is_some_and(|own| {
                     // No other text there, also not ours: nothing here says when
                     // the settings of a machine change.
-                    let plain = Some(MACHINE_CONFIG.as_str());
-                    let own = if there { plain } else { own.here.as_deref() };
+                    let own = match own {
+                        Config::Own { here, .. } if !there => here.as_deref(),
+                        _ => Some(MACHINE_CONFIG.as_str()),
+                    };
                     all("configs", config, &|said| own == Some(said))
                 }))
             && (!has("commits")
@@ -238,11 +231,27 @@ impl Selection {
                 }))
     }
 
+    /// The key has the settings of a machine, but the run was here, and its test
+    /// did not find the same: it is no result of that key (032-1263).
+    pub(super) fn has_our_settings(&self, row: Option<&Value>) -> bool {
+        let machine = |head: &Arc<Head>| head.config == Some(Config::Machine);
+        let mut found = row.into_iter().flat_map(|row| said(row, "configs"));
+        self.remote.is_none()
+            && self.head.as_ref().is_some_and(machine)
+            && !found.next().is_some_and(|first| {
+                first == *MACHINE_CONFIG && found.all(|said| said == *MACHINE_CONFIG)
+            })
+    }
+
     /// Why that is not so, though the key has it, and at which looks.
     pub(super) fn other_head<'a>(&self, row: &'a Value) -> Option<(&'static str, Vec<&'a str>)> {
         let looks = |field| said(row, field).collect();
         if row["gitLook"].get("unheld").is_some() {
             return Some(("looked at names in .git that no key holds", looks("unheld")));
+        }
+        if self.has_our_settings(Some(row)) {
+            let why = "ran here, and their key has the Git settings of the test machine";
+            return Some((why, looks("looks")));
         }
         let own = self.head.as_deref()?;
         let git = &row["gitLook"];

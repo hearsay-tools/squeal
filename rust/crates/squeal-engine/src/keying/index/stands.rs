@@ -12,26 +12,48 @@ use squeal_keys::{
     packages::{InstallSource, installed_dependencies},
 };
 use squeal_store::layout::git_dir_of;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 /// What a run says where it found no `HEAD`.
 pub(crate) const NO_HEAD: &str = "none";
+
+/// The hash of the `config` that `git init` writes, which is all that Squeal does
+/// to the settings of the repository on a machine. Ours never goes there: it can
+/// hold a password. So a pass from there says what the test does with this text.
+pub(crate) static MACHINE_CONFIG: LazyLock<String> = LazyLock::new(|| {
+    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
+    sha1_hex(&[text.as_bytes()])
+});
 
 fn git_kind(root: &Path) -> Option<bool> {
     let meta = root.join(".git").symlink_metadata();
     meta.ok().map(|m| m.is_dir())
 }
 
+/// Whose settings a key has. The last one of these counts for several keys.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Settings {
+    #[default]
+    None,
+    /// Of a project that runs on a machine: no text of ours reaches such a run,
+    /// so none ends its result (032-1263).
+    Machine,
+    Own,
+}
+
 /// What a key has beside `HEAD`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Wants {
-    pub config: bool,
+    pub config: Settings,
     pub commit: bool,
 }
 impl Wants {
     pub fn and(self, other: Self) -> Self {
         Self {
-            config: self.config || other.config,
+            config: self.config.max(other.config),
             commit: self.commit || other.commit,
         }
     }
@@ -39,12 +61,16 @@ impl Wants {
 
 /// The settings of the repository.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Config {
-    /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
-    /// folder. Then it is all that the others say, too.
-    pub here: Option<String>,
-    /// The hash of the text, with that of `config.worktree`, wherever they are.
-    pub hash: String,
+pub(crate) enum Config {
+    /// `MACHINE_CONFIG`.
+    Machine,
+    Own {
+        /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
+        /// folder. Then it is all that the others say, too.
+        here: Option<String>,
+        /// The hash of the text, with that of `config.worktree`, wherever they are.
+        hash: String,
+    },
 }
 
 /// The commit of the branch in `HEAD`, by its text alone.
@@ -99,7 +125,7 @@ impl Head {
             let (table, linked) = (table.is_ok(), dir != common);
             let folder = git_kind(root) == Some(true);
             let plain = more == NO_HEAD && !table && !linked;
-            Config {
+            Config::Own {
                 hash: format!("{own} {more} {table}"),
                 here: folder.then(|| if plain { own } else { "other".into() }),
             }
@@ -123,7 +149,11 @@ impl Head {
         };
         Self {
             pointer: std::fs::read_to_string(root.join(".git")).unwrap_or_default(),
-            config: (dirs.as_ref().filter(|_| wants.config)).map(config),
+            config: match wants.config {
+                Settings::None => None,
+                Settings::Machine => Some(Config::Machine),
+                Settings::Own => dirs.as_ref().map(config),
+            },
             commit: (dirs.as_ref().filter(|_| wants.commit)).map(commit),
             text: head.into(),
         }
@@ -131,7 +161,11 @@ impl Head {
 
     pub fn wants(&self) -> Wants {
         Wants {
-            config: self.config.is_some(),
+            config: match self.config {
+                None => Settings::None,
+                Some(Config::Machine) => Settings::Machine,
+                Some(Config::Own { .. }) => Settings::Own,
+            },
             commit: self.commit.is_some(),
         }
     }
@@ -139,7 +173,11 @@ impl Head {
     /// Only that much of it.
     pub fn of(&self, wants: Wants) -> Self {
         Self {
-            config: self.config.clone().filter(|_| wants.config),
+            config: match wants.config {
+                Settings::None => None,
+                Settings::Machine => Some(Config::Machine),
+                Settings::Own => self.config.clone(),
+            },
             commit: self.commit.clone().filter(|_| wants.commit),
             ..self.clone()
         }
