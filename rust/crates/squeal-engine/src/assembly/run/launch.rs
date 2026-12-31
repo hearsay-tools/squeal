@@ -83,11 +83,7 @@ impl WorktreeEngine {
             return Ok(());
         };
         let timeout = self.config.timeout;
-        let workers = match tier.allocation {
-            Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
-            _ => files.len(),
-        };
-        let workers = i64::try_from(workers).map_err(io::Error::other)?;
+        let workers = self.workers(&tier, part)?;
         // Only a Vitest lane holds two fast tiers: one beside another. A
         // resumed batch is the second, but uses the warm listing session.
         let beside = self.scheduler.is_beside(tier.id);
@@ -163,10 +159,12 @@ impl WorktreeEngine {
             "runId" => run.clone(),
             "logDir" => text(logs.writer())?,
             "timeoutMs" => timeout.map_or(Value::Null, |ms| Value::from(ms as i64)),
-            "workers" => workers,
             "beforeForce" => true
         };
         if let Value::Object(o) = &mut options {
+            if let Some(workers) = workers {
+                o.insert("workers", workers);
+            }
             if routed {
                 // Slow and group runs ask the remote as checkpoint work (0.1.812).
                 o.insert(

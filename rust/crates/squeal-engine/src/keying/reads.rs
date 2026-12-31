@@ -2,6 +2,7 @@
 //! evidence, never a substitute for an unobserved file or directory.
 use super::{
     FileKey, Index, ProjectKey, directory,
+    ids::IdSet,
     index::{ClosurePath, Config, Head, Settings, Wants},
     invalid,
     names::{Each, Name, Names, nameable},
@@ -23,7 +24,7 @@ use squeal_keys::{
     },
     js::sort_utf16,
     packages::{EntryKind, InstallSource, ReadLinked, RunnerPackages, installed_dependencies},
-    walk::{ViewRead, walk_view},
+    walk::{ViewRead, view_line, view_of_lines},
 };
 mod imports;
 mod memo;
@@ -33,7 +34,8 @@ use memo::Graphs;
 pub(super) use memo::Memo;
 use place::Sides;
 use std::{
-    cell::Cell,
+    borrow::Cow,
+    cell::{Cell, OnceCell},
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
     sync::Arc,
@@ -65,6 +67,21 @@ struct Fact {
     segment: Option<Arc<str>>,
     entry: ClosurePath,
     unlisted: bool,
+    /// What it adds to a key, and to the view of a walk: only a file whose key
+    /// is made needs the text, but then hundreds of others do too.
+    encoded: OnceCell<String>,
+    seen: OnceCell<Option<String>>,
+}
+impl Fact {
+    fn new(segment: Option<Arc<str>>, entry: ClosurePath, unlisted: bool) -> Self {
+        Self {
+            segment,
+            entry,
+            unlisted,
+            encoded: OnceCell::new(),
+            seen: OnceCell::new(),
+        }
+    }
 }
 /// The worktree's own `.git`, or what is said in it: none is a file that the
 /// ledger holds.
@@ -195,17 +212,11 @@ impl Inputs<'_> {
         self.facts.get(name, || {
             let p = self.names.text(name);
             if self.names.is_top(name) {
-                return Ok(Fact {
-                    segment: self.listing.top().names.clone(),
-                    entry: ClosurePath::Top,
-                    unlisted: false,
-                });
+                let names = self.listing.top().names.clone();
+                return Ok(Fact::new(names, ClosurePath::Top, false));
             }
-            Ok(Fact {
-                segment: self.segment(p)?.map(Into::into),
-                entry: self.walk_path(p)?,
-                unlisted: self.unlisted(p),
-            })
+            let segment = self.segment(p)?.map(Into::into);
+            Ok(Fact::new(segment, self.walk_path(p)?, self.unlisted(p)))
         })
     }
     fn unlisted(&self, p: &str) -> bool {
@@ -267,13 +278,14 @@ impl Inputs<'_> {
         project: &ProjectKey,
         shared: &[PathId],
         dependencies: String,
-        imports: Option<Arc<[Arc<super::Imports>]>>,
+        imports: Option<super::modules::Graph>,
     ) -> io::Result<FileKey> {
         let text = |name: &Name| self.names.text(*name);
         let test = &file.closure.test_file;
         let settings = self.settings(Some(&test.path));
-        let mut inputs = BTreeSet::from_iter(shared.iter().copied());
-        let mut segments = vec![];
+        let mut inputs = Vec::with_capacity(shared.len() + file.paths.len());
+        inputs.extend(shared);
+        let mut segments = Vec::<Cow<'_, str>>::with_capacity(file.paths.len() + 1);
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
         let mut top = None;
@@ -289,11 +301,13 @@ impl Inputs<'_> {
         }
         for name in &file.paths {
             let fact = self.fact(*name)?;
-            let content = match fact.entry {
-                ClosurePath::Config => Some(&*settings.segment),
-                _ => fact.segment.as_deref(),
+            let segment = match fact.entry {
+                ClosurePath::Config => encode_segment(text(name), Some(&settings.segment)).into(),
+                _ => {
+                    let new = || encode_segment(text(name), fact.segment.as_deref());
+                    Cow::Borrowed(fact.encoded.get_or_init(new).as_str())
+                }
             };
-            let segment = encode_segment(text(name), content);
             let entry = fact.entry.clone();
             match entry {
                 ClosurePath::Listing(_) if fact.unlisted => loose.push_str(&segment),
@@ -301,7 +315,7 @@ impl Inputs<'_> {
                     listings.push((dir, fact.segment.as_deref().unwrap().into()));
                 }
                 ClosurePath::File(id) => {
-                    inputs.insert(id);
+                    inputs.push(id);
                 }
                 ClosurePath::Git
                 | ClosurePath::Head
@@ -313,10 +327,10 @@ impl Inputs<'_> {
             closure.push(entry);
         }
         for name in &file.aliases {
-            inputs.insert(self.id(text(name))?);
+            inputs.push(self.id(text(name))?);
         }
         if file.partial {
-            segments.push(partial());
+            segments.push(partial().into());
             loose.push_str(&partial());
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
@@ -325,7 +339,7 @@ impl Inputs<'_> {
         let mut unmade = vec![];
         for name in &paths {
             let id = self.id(name)?;
-            inputs.insert(id);
+            inputs.push(id);
             let created = file.runtime[name];
             if !self.verify_runtime(source, name, created)? {
                 if created {
@@ -341,7 +355,7 @@ impl Inputs<'_> {
             for (name, watched) in &file.refused {
                 names.push(name.as_str());
                 if *watched {
-                    inputs.insert(self.id(name)?);
+                    inputs.push(self.id(name)?);
                 }
             }
             runtime = to_string(&array![REFUSED_OBSERVED, names, runtime]);
@@ -351,7 +365,7 @@ impl Inputs<'_> {
             runtime = to_string(&array![MARK, missing, runtime]);
         }
         let env = &project.environment.hash;
-        let keyed = |segments: &[String]| {
+        let keyed = |segments: &[Cow<'_, str>]| {
             let test = TestFile {
                 project: &test.project,
                 path: &test.path,
@@ -368,16 +382,18 @@ impl Inputs<'_> {
         let view = if file.partial {
             None
         } else {
-            let paths = file.paths.iter().map(text).collect::<Vec<_>>();
-            let mut names = file.paths.iter();
             #[cfg(test)]
             VIEWS.set(VIEWS.get() + 1);
-            walk_view(env, &project.installed, &paths, |_| {
-                names.next().map_or(ViewRead::Unknown, |n| match text(n) {
-                    GIT_CONFIG_PATH => ViewRead::Hash(settings.segment.clone()),
-                    _ => self.view_of(*n),
-                })
-            })
+            let config = view_line(GIT_CONFIG_PATH, ViewRead::Hash(settings.segment.clone()));
+            let lines = file.paths.iter().map(|&name| {
+                let fact = self.fact(name).ok()?;
+                if fact.entry == ClosurePath::Config {
+                    return config.as_deref();
+                }
+                let new = || view_line(self.names.text(name), self.view_of(name));
+                fact.seen.get_or_init(new).as_deref()
+            });
+            view_of_lines(env, &project.installed, lines)
         };
 
         // A byte edit cannot add a glob match. Require evidence that the
@@ -415,7 +431,11 @@ impl Inputs<'_> {
             }),
             closure: closure.into(),
             key,
-            inputs: inputs.into_iter().collect(),
+            inputs: {
+                inputs.sort_unstable();
+                inputs.dedup();
+                inputs.into()
+            },
             dependencies,
             runtime,
             loose,
@@ -490,6 +510,8 @@ impl InstallReplay {
             marker: None,
         };
         let mut dirs = HashSet::new();
+        // The runner's walks share one text for a path, so its address is enough.
+        let mut named = IdSet::default();
         for (slot, file) in (start..).zip(files) {
             let packages = file.closure.packages.as_ref()?;
             replay.record(slot, packages)?;
@@ -501,7 +523,9 @@ impl InstallReplay {
                 }
                 dirs.insert(parent(&file.closure.test_file.path));
                 for path in &file.closure.paths {
-                    dirs.insert(parent(path));
+                    if named.insert(path.as_ptr()) {
+                        dirs.insert(parent(path));
+                    }
                 }
                 dirs.extend(packages.imports.iter().map(|p| p.from.as_str()));
             }

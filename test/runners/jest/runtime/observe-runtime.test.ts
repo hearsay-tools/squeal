@@ -81,6 +81,14 @@ module.exports = { ok: data.ok && mapped === 3 && workspace === 4 && dyn === 5 &
   ),
   "test/b.test.js": testFile("b", `const subject = require("../src/b");`),
   "test/c.test.mjs": `import { ok } from "../src/esm.mjs";\ntest("c", () => expect(ok).toBe(true));\n`,
+  "test/made.test.js": `const fs = require("fs");
+test("made", () => {
+  let reads = 0;
+  const options = { get recursive() { reads++; return true; } };
+  const first = fs.mkdirSync("made/sub", options);
+  fs.writeFileSync("reads.txt", reads + " " + require("path").basename(first));
+});
+`,
   "data/a-top.txt": "a\n",
   "data/a.txt": "a\n",
   "data/b-top.txt": "b\n",
@@ -215,6 +223,18 @@ describe.each(JEST_MAJORS)("observe-runtime.cjs on Jest %i", (major) => {
     expect(b).toEqual(expect.arrayContaining(["data/b-top.txt", "data/b.txt", "data/child-b.js"]));
     expect(a.filter((p) => p.startsWith("data/b") || p === "data/child-b.js")).toEqual([]);
     expect(b.filter((p) => p.startsWith("data/a") || p === "data/child-a.js")).toEqual([]);
+  });
+
+  it("tells the folders that a file's own `mkdir` made, and reads its options no more than Node", () => {
+    // Row 032-1308. Node reads `recursive` twice.
+    expect(readFileSync(join(root, "reads.txt"), "utf8")).toBe("2 made");
+    const made = [...observed.recorded].flatMap(([file, { made }]) =>
+      [...(made ?? [])].map((p) => [rel(root, file), rel(root, p)]),
+    );
+    expect(made.sort()).toEqual([
+      ["test/made.test.js", "made"],
+      ["test/made.test.js", "made/sub"],
+    ]);
   });
 
   it("gives the recorder none of the absent files Jest's transform and resolver probe", () => {

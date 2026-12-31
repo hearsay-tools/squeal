@@ -206,7 +206,7 @@ impl Batch {
             keys,
             dropped,
             alone: false,
-            hurries: engine.pending_hurries(),
+            haste: engine.pending_haste(),
         })
     }
 }

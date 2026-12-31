@@ -36,11 +36,12 @@ impl Permits for ReturnPermit {
     }
     /// Busy waits; a retired dispatch or an impossible minimum never runs
     /// here, and nothing narrower than the minimum runs uncharged.
-    fn back(&self, run: &RunRequest) -> Option<usize> {
+    fn back(&self, run: &RunRequest) -> Option<Option<usize>> {
         let ended = || run.cancelled() || run.stopping();
         while !ended() {
             match self.0.back() {
-                Back::Leased(n) | Back::Unleased(n) if !ended() => return Some(n),
+                Back::Leased(n) if !ended() => return Some(Some(n)),
+                Back::Unleased(_) if !ended() => return Some(None),
                 Back::Leased(_) | Back::Unleased(_) => break,
                 Back::Busy => std::thread::sleep(LOOK_EVERY),
                 Back::Unsatisfiable | Back::Retired => break,

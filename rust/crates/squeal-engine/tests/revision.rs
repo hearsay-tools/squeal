@@ -283,3 +283,43 @@ fn run_barrier_sees_reverted_bytes_but_not_unchanged_racy_reads() {
     assert_eq!(ledger.hash(id), Content::Present(&hash(b'a')));
     assert_eq!(ledger.number(), 2);
 }
+
+/// 032-1307. What a proof digests is asked for at each listing, and most
+/// passes between two of them find nothing.
+#[test]
+fn only_a_record_that_moved_ends_the_kept_digest() {
+    let (mut ledger, id) = seeded(1000);
+    let made = std::cell::Cell::new(0);
+    let ask = |ledger: &Ledger| {
+        let next = made.get() + 1;
+        let digest = ledger.rows_digest(|| {
+            made.set(next);
+            [next; 32]
+        });
+        assert_eq!(digest, [made.get(); 32]);
+        made.get()
+    };
+    let pass = |ledger: &mut Ledger, script: &mut Script| {
+        let staged = ledger.stage(script, batch(vec![Candidate::file(id)]));
+        ledger.accept(staged.unwrap()).unwrap();
+    };
+    assert_eq!((ask(&ledger), ask(&ledger)), (1, 1));
+    let epoch = ledger.epoch();
+    pass(&mut ledger, &mut Script::new(&[1000], b""));
+    assert_ne!(ledger.epoch(), epoch);
+    assert_eq!(ask(&ledger), 1, "a quiet pass");
+    pass(&mut ledger, &mut Script::new(&[1500, 1500], b"a"));
+    assert_eq!(ask(&ledger), 2, "a touch");
+    pass(&mut ledger, &mut Script::new(&[1600, 1600], b"b"));
+    assert_eq!(ask(&ledger), 3, "an edit");
+    // A write that fails leaves the ledger, and its digest.
+    let mut gone = Script::new(&[], b"");
+    gone.stats.push_back(None);
+    let staged = ledger.stage(&mut gone, batch(vec![Candidate::file(id)]));
+    let staged = staged.unwrap();
+    let failed = ledger.apply(&staged, |_| Err(io::ErrorKind::Other.into()));
+    assert!(failed.is_err());
+    assert_eq!(ask(&ledger), 3);
+    ledger.accept(staged).unwrap();
+    assert_eq!(ask(&ledger), 4, "a removal");
+}

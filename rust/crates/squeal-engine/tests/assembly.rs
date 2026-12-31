@@ -366,6 +366,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/lost_temp.rs"]
 mod lost_temp;
+#[path = "assembly/made_there.rs"]
+mod made_there;
 #[path = "assembly/many_names.rs"]
 mod many_names;
 #[path = "assembly/memory.rs"]
@@ -432,6 +434,8 @@ mod reverted_inputs;
 mod root_entries;
 #[path = "assembly/root_names.rs"]
 mod root_names;
+#[path = "assembly/run_workers.rs"]
+mod run_workers;
 #[path = "assembly/scratch.rs"]
 mod scratch;
 #[path = "assembly/seldom.rs"]

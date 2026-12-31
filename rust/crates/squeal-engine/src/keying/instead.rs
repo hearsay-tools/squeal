@@ -10,13 +10,12 @@
 //! runner names only the one that it got.
 use super::names::{Name, Names, normal};
 use crate::{
-    listing::{Inside, Leads, Listing},
+    listing::{Inside, Leads, Listing, within},
     revision::Ledger,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet},
     fs, io, iter,
-    path::Path,
 };
 
 const ENDS: [&str; 10] = [
@@ -72,11 +71,20 @@ struct Above {
     links: Vec<Inside>,
 }
 
+/// What `Instead` has for one module.
+struct Found {
+    /// So many links that git tells of are the first ones.
+    links: usize,
+    names: Box<[Name]>,
+}
+
 /// For one plan.
 pub(super) struct Instead<'a> {
     leads: &'a Leads,
-    files: BTreeMap<Name, Vec<Name>>,
-    links: BTreeMap<Name, Vec<Name>>,
+    /// By name.
+    files: Vec<Option<Found>>,
+    /// A module has a link that git tells of.
+    linked: bool,
     /// By the folder, with its `/`.
     above: BTreeMap<String, Above>,
 }
@@ -85,10 +93,14 @@ impl<'a> Instead<'a> {
     pub fn new(leads: &'a Leads) -> Self {
         Self {
             leads,
-            files: BTreeMap::new(),
-            links: BTreeMap::new(),
+            files: vec![],
+            linked: false,
             above: BTreeMap::new(),
         }
+    }
+    /// False: `of` has nothing for any module, and there are no links.
+    pub fn any(&self, listing: &Listing) -> bool {
+        !self.leads.inside().is_empty() || listing.has_nested()
     }
     pub fn of(
         &mut self,
@@ -98,18 +110,21 @@ impl<'a> Instead<'a> {
         module: Name,
     ) -> io::Result<&[Name]> {
         let leads = self.leads;
-        if leads.inside().is_empty() && !listing.has_nested() {
+        if !self.any(listing) {
             return Ok(&[]);
         }
-        if let Entry::Vacant(entry) = self.files.entry(module) {
+        let slot = module.slot();
+        if self.files.len() <= slot {
+            self.files.resize_with(slot + 1, || None);
+        }
+        if self.files[slot].is_none() {
             let path = table.text(module).to_owned();
             let mut names = vec![];
-            let links = leading(leads.inside(), &path).into_iter();
-            let links: Vec<_> = links.map(|l| table.add(l)).collect::<io::Result<_>>()?;
-            if !links.is_empty() {
-                names.extend(&links);
-                self.links.insert(module, links);
+            for link in leading(leads.inside(), &path) {
+                names.push(table.add(link)?);
             }
+            let links = names.len();
+            self.linked |= links > 0;
             if listing.nested(ledger, &path) {
                 for name in instead(&path) {
                     names.push(table.add(&name)?);
@@ -127,16 +142,22 @@ impl<'a> Instead<'a> {
                     }
                 }
             }
-            entry.insert(names);
+            let names = names.into();
+            self.files[slot] = Some(Found { links, names });
         }
-        Ok(&self.files[&module])
+        Ok(self.files[slot].as_ref().map_or(&[], |found| &found.names))
     }
 }
 
 impl Instead<'_> {
     /// The links that git tells of among what `of` gave for this module.
     pub fn links(&self, module: Name) -> &[Name] {
-        self.links.get(&module).map_or(&[], Vec::as_slice)
+        let found = self.files.get(module.slot()).and_then(Option::as_ref);
+        found.map_or(&[], |found| &found.names[..found.links])
+    }
+    /// False: `links` has none for any module so far.
+    pub fn linked(&self) -> bool {
+        self.linked
     }
 }
 
@@ -145,7 +166,7 @@ fn leading<'l>(links: &'l [Inside], path: &str) -> BTreeSet<&'l str> {
     let mut found = BTreeSet::new();
     let mut next = vec![path];
     while let Some(path) = next.pop() {
-        for (link, _) in links.iter().filter(|l| Path::new(path).starts_with(&l.1)) {
+        for (link, _) in links.iter().filter(|l| within(path, &l.1)) {
             if found.insert(link.as_str()) {
                 next.push(link);
             }

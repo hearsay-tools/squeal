@@ -126,10 +126,18 @@
   order and omit out-of-scope names before sending the batch. Keep the
   root pinned and ancestor stamps across Git to detect swaps. Collect all
   reusable leaf stats and hard-link rules after Git, never from that probe.
-  The walk retains at most 15 parents plus one directory leaf. Before Git
+  The walk retains at most 15 parents plus one directory leaf. When it needs
+  room it keeps the way to the next name open (032-1306), but not in a moving
+  pass, which has no comparison at its end. Before Git
   and ledger staging, close all cached parents. Verify their stamps through
   fresh no-follow descent after staging. Listed reads need only the current
   and next parent; only ordinary link resolution needs a stack for `..`.
+
+- `there` asks what is at each listed folder, for `seldom.rs`. It is no part of
+  a look and proves nothing for one. It walks as the comparison at the end of a
+  look does (`Way` in `again.rs`): path order, each folder opened once, and each
+  name on the way asked once more on the way back. If one of these moved, it has
+  no answer, and the look is not left out (032-1306).
 
 ## Recursive reads (032-530)
 
@@ -448,7 +456,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   directory. The stable saves these. Whether the run read the old bytes first
   is unknown.
 - A routed guest's scratch: nothing here says what stood there. Only names with
-  a random part of the run and names that a load missed count (next).
+  a random part of the run, names in a folder that the run made new and names
+  that a load missed count (next).
 - An unignored file only a child process wrote. The stable refuses it too.
 
 **A name that a run on a guest made up (032-1220).** A test that makes
@@ -465,6 +474,35 @@ and no other file of the run wrote it. The part above the random one stays an
 input, when nothing has it. A random-looking name that the report does not say
 this of (of another process, of an earlier run, or of another test) stays an
 input, and so does a name that git does not ignore.
+
+**A folder that a run on a guest made new (032-1308).** Most scratch names hold a
+time, a process id or a random text of another kind, or are fixed. The report
+says in which folders the run's own `mkdir` made something that was not there
+(`made`). What is below one is the run's own there as well as here. It is an input
+only if the lane reports it. The lane leaves out each new name that git ignores
+below a folder that the run wrote (`remote/proof.rs`), as the stable release does.
+So a folder that comes here later at such a name leaves the pass. After a run here
+it ends it, if the test looked for a name in there that it did not write. The
+recorder says it only if
+
+- the `mkdir` succeeded: without `recursive` it made the folder, with it Node
+  gives the first one made. A failed call or an existing folder is no word. With
+  an object as options and no name as the answer it can have stood there: no word,
+  as a look at the object could run the test's code.
+- it was `mkdirSync` or `mkdir` with a callback. The end of a promise cannot be
+  seen without a trace in the test: a handler hides a failure that it forgot to
+  await, and a promise after it comes a turn later.
+- the test had not written, moved or removed anything at or below the name before,
+  nor looked there before it started a process: what stood there can have been
+  seen and then taken away.
+- no other process or thread of the test that was there already touched the name.
+- no other test file of the run read or wrote there.
+- the name has no link in it.
+
+What a process of the test, a thread, a program such as `mkdir` or a copy makes is
+as unknown as before. If another run on a machine wrote in the folder while this one
+lasted (`Launch::share`), it counts for neither: it can be the same tree. What a
+program such as `cat` read there before, no recorder sees, as anywhere else.
 
 **A name that a load missed on a guest (032-1073).** A test that imports a module
 from a new temporary folder names new missing files in each run (032-957), and on

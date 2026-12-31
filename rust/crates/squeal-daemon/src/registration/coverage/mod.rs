@@ -1,11 +1,13 @@
 //! A registration owns at most one Node helper. It works only on committed
 //! producer keys. It neither owns an engine ticket nor holds a transaction.
+mod saved;
 mod stage;
 mod worker;
 use super::Temp;
 use crate::journal::coverage::Timed;
 use rustix::fs::{Mode, OFlags, open};
-use squeal_engine::assembly::{LocalCoverage, WorktreeEngine};
+pub(crate) use saved::Saved;
+use squeal_engine::assembly::{Haste, LocalCoverage, WorktreeEngine};
 use squeal_json::{Value, object};
 use squeal_keys::files::ObjectFormat;
 use squeal_worktree::WorktreeEnv;
@@ -63,8 +65,8 @@ struct Batch {
     dropped: u64,
     /// The helper that it shared has failed.
     alone: bool,
-    /// Its run did not wait for others.
-    hurries: bool,
+    /// Of its run.
+    haste: Haste,
 }
 impl Batch {
     /// `next` ran right after it, in the same place and by the same rules. So
@@ -86,15 +88,17 @@ pub struct Stats {
     pub drops: u64,
     /// How often the scores of all files were asked to be judged again.
     pub passes: u64,
-    /// Commits with a record that is not to wait: its run was not one of many.
+    /// Commits with a record that waits for no other (`Haste::Now`), and the
+    /// others with one that waits only a little (`Haste::Soon`).
     pub hurried: u64,
+    pub soon: u64,
 }
 
 /// The batches come back only if the helper that they shared has failed.
 type Mapped = (Vec<Batch>, io::Result<(Timed, u64)>);
 struct Active {
     count: u64,
-    hurries: bool,
+    haste: Haste,
     thread: thread::JoinHandle<Mapped>,
 }
 
@@ -104,8 +108,8 @@ pub(crate) struct Mapper {
     queue: VecDeque<Batch>,
     stop: Arc<AtomicBool>,
     active: Option<Active>,
-    /// The records that were given out last have one that hurries.
-    hurries: bool,
+    /// The most of the records that were given out last.
+    haste: Haste,
     pub stats: Stats,
 }
 impl Drop for Mapper {
@@ -141,7 +145,11 @@ impl Mapper {
     /// What it gave out last is saved, and it says so.
     pub fn committed(&mut self) {
         self.stats.commits += 1;
-        self.stats.hurried += u64::from(std::mem::take(&mut self.hurries));
+        match std::mem::take(&mut self.haste) {
+            Haste::None => (),
+            Haste::Soon => self.stats.soon += 1,
+            Haste::Now => self.stats.hurried += 1,
+        }
     }
     /// The batches of the next helper: the first, and those behind it that can join.
     fn next(&mut self) -> Vec<Batch> {
@@ -167,7 +175,7 @@ impl Mapper {
             match mapped {
                 Ok((records, drops)) => {
                     self.stats.drops += drops;
-                    self.hurries = active.hurries;
+                    self.haste = active.haste;
                     if !records.is_empty() {
                         return Some(records);
                     }
@@ -188,7 +196,7 @@ impl Mapper {
         let mut batches = self.next();
         if !batches.is_empty() {
             let count = batches.iter().map(|b| b.keys.len() as u64).sum();
-            let hurries = batches.iter().any(|b| b.hurries);
+            let haste = batches.iter().map(|b| b.haste).max().unwrap_or_default();
             let pid = self.pid.clone();
             let stop = self.stop.clone();
             let bundle = cli.to_owned();
@@ -205,7 +213,7 @@ impl Mapper {
                     self.active = Some(Active {
                         thread,
                         count,
-                        hurries,
+                        haste,
                     });
                     self.stats.helpers += 1;
                 }

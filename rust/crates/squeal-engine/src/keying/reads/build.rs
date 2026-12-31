@@ -164,7 +164,9 @@ pub(in crate::keying) fn build(
         )
         .map_err(io::Error::other)?;
         let mut hashes = HashMap::new();
-        inputs.imports(&source, &host.imports, &imports, &mut hashes)?;
+        let reported = host.imports.iter().flatten().map(|m| &**m);
+        let modules = reported.zip(imports.iter().flatten().map(|row| row.path));
+        inputs.imports(&source, modules, &mut hashes)?;
         let roots = host
             .roots
             .as_ref()

@@ -293,9 +293,7 @@ describe("the setup skill", () => {
   });
 
   it("has its policy reference say what runtime observation and prepare cover", () => {
-    expect(policy).toContain(
-      "Only Node processes are observed: Vitest, node:test and Jest workers",
-    );
+    expect(policy).toContain("Only Node processes are observed: Vitest and Jest workers");
     expect(policy).toContain(
       "A pytest run observes the modules it imports, not the files it opens",
     );

@@ -1,11 +1,9 @@
 use super::{DiskInstall, HashMap, Inputs, InstallSource, PathId, invalid, io, sums};
-use crate::keying::Imports;
 use squeal_keys::{
     digest::sha1_hex,
     files::{ObjectFormat, blob_hash},
 };
 use squeal_wire::runner::FileImports;
-use std::sync::Arc;
 
 impl Inputs<'_> {
     pub(super) fn verify(&self, source: &DiskInstall, name: &str) -> io::Result<String> {
@@ -44,16 +42,14 @@ impl Inputs<'_> {
         }
         Ok(sha1)
     }
-    /// The bytes are the ones that `reported` was read from.
-    pub(super) fn imports(
+    /// The bytes are the ones that each module was read from.
+    pub(super) fn imports<'a>(
         &self,
         source: &DiskInstall,
-        reported: &Option<Vec<Arc<FileImports>>>,
-        imports: &Option<Vec<Arc<Imports>>>,
+        modules: impl IntoIterator<Item = (&'a FileImports, PathId)>,
         hashes: &mut HashMap<PathId, String>,
     ) -> io::Result<()> {
-        for (row, ids) in reported.iter().flatten().zip(imports.iter().flatten()) {
-            let id = ids.path;
+        for (row, id) in modules {
             // No key rests on it, so its bytes need no proof.
             if self.beyond.contains(&id) {
                 continue;

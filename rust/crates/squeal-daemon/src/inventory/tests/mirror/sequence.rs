@@ -7,9 +7,9 @@ use super::{
 use rusqlite::types::Value as Sql;
 
 /// A small xorshift. The seed names a failure.
-struct Dice(u64);
+pub(super) struct Dice(pub u64);
 impl Dice {
-    fn roll(&mut self, n: usize) -> usize {
+    pub fn roll(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -50,7 +50,7 @@ impl Tree {
     }
 }
 
-fn rows(db: &Connection, sql: &str) -> Vec<Vec<Sql>> {
+pub(super) fn rows(db: &Connection, sql: &str) -> Vec<Vec<Sql>> {
     let mut query = db.prepare(sql).unwrap();
     let n = query.column_count();
     let rows = query.query_map([], |r| (0..n).map(|i| r.get(i)).collect());
