@@ -22,6 +22,8 @@ pub struct Work {
     pub records: usize,
     pub signatures: usize,
     pub parts: usize,
+    /// Files whose count, states and evidence were read.
+    pub files: usize,
 }
 pub struct Cursor<'a> {
     plan: Plan<'a>,
@@ -131,6 +133,7 @@ impl<'a> Step<'a> {
                     records: records.len(),
                     signatures,
                     parts: 0,
+                    files: 0,
                 },
                 summary,
                 files: inputs,
@@ -171,10 +174,13 @@ impl<'a> Plan<'a> {
             record.read(&db, &mut parts)?;
         }
         self.checks.read_exclusions(&db, w)?;
+        let seeds = self.checks.reseed || self.summary["provider"] != COVERAGE_RECORD_VERSION;
         for input in &mut self.files {
-            if input.signature.unchanged {
+            let before = &self.summary["files"][input.file.path.as_str()];
+            if input.signature.unchanged || !seeds && input.signature.idle(before) {
                 continue;
             }
+            self.work.files += 1;
             for &(_, code) in &input.loads {
                 parts.read(&db, i64::from(code) - 1)?;
             }

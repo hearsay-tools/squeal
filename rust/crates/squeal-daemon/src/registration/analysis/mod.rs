@@ -115,7 +115,7 @@ impl Analysis {
             reports: commit::Reports::load(owner)?,
             releases: Default::default(),
             code,
-            coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
+            coverage: code::Coverage::new(owner.pool.saved_records.clone()),
             lint,
             token: None,
             noted: 0,
@@ -195,7 +195,7 @@ impl Analysis {
                 }
             }
             Write::Kept(_, files) => self.walks.grow(e.ledger(), files)?,
-            Write::Results(_) => self.pace.result(e.pending_hurries()),
+            Write::Results(_) => self.pace.result(e.pending_haste()),
         }
         Ok(())
     }
@@ -307,7 +307,7 @@ impl Analysis {
         self.lint.busy(view.control().running);
         // Records of earlier runs are still being made.
         self.code.busy(coverage.pending);
-        self.pace.records(coverage.hurried);
+        self.pace.records([coverage.soon, coverage.hurried]);
         let paused = self.same_files(e) && self.pace.pauses(e, self.code.past());
         self.code.quiet(view.control().quiet);
         if !self.held
@@ -433,8 +433,9 @@ impl Analysis {
             self.dirty = false;
             self.rejudge = false;
         }
-        // The Code writer rings for a peer's commit. Wake only the Code
-        // lane, using the last acknowledged keys (quiet hosts are unkeyed).
+        // The Code writer rings for a peer's commit. If it has a record of a
+        // test of this worktree (032-1305), wake only the Code lane, using the
+        // last acknowledged keys (quiet hosts are unkeyed).
         // Let an in-flight pass finish: commits during it coalesce into one
         // follow-up rather than repeatedly cancelling the running reader.
         let mut code = self.code.status()?;
@@ -445,14 +446,15 @@ impl Analysis {
             && let Some(input) = &self.last
             && !input.tests.is_empty()
             && !paused
-            && self.coverage.follow_up(code)
+            && self.coverage.follow_up(code, &input.tests)
         {
             self.pace.passes();
             self.passes += 1;
             self.code.replace(Some(input.clone()));
             code = self.code.status()?;
         }
-        self.pace.waits = paused && (self.refresh || self.coverage.newer());
+        let newer = |last: &Arc<Input>| self.coverage.newer(&last.tests);
+        self.pace.waits = paused && (self.refresh || self.last.as_ref().is_some_and(newer));
         code.pending |= self.pace.waits;
         Ok([code, self.lint.status()?])
     }

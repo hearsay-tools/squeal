@@ -48,6 +48,13 @@ impl Signature {
             kept: kept.clone(),
         }
     }
+    /// The judgement would write nothing: the file waits, or cannot be judged,
+    /// and had no failure that a record may clear. `before` as in `new`.
+    pub fn idle(&self, before: &Value) -> bool {
+        let crew = &self.kept.crew;
+        let drops = crew.unknown.is_some() && before["loaders"] != crew.set.as_str();
+        self.kept.early() && !self.eligible && !drops
+    }
     /// Whether the judgement looks at the records.
     pub fn needs(&self) -> bool {
         !self.unchanged && (!self.kept.early() || (self.eligible && !self.reuse_early))
