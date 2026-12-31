@@ -367,6 +367,7 @@ impl WorktreeEngine {
             }
         }
         self.resume_remote()?;
+        wake = wake.min(self.reach_lost_machine());
         let timed_gap = self.poll_gaps();
         let permit = self.remote.discovery_permit(timed_gap);
         // Keep the published siblings ready if the sleeping guest says no.

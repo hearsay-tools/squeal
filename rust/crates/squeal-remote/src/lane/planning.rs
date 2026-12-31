@@ -267,16 +267,11 @@ impl Lane {
         if first == Method::TestFiles {
             (self.o.listed)(&session.host.values());
         }
-        let state = self.state.lock().unwrap();
-        if self.ending()
-            || !state
-                .session
-                .as_ref()
-                .is_some_and(|s| Arc::ptr_eq(s, &session))
-        {
+        let live = self.state.lock().unwrap().session.clone();
+        if self.ending() || !live.is_some_and(|s| Arc::ptr_eq(&s, &session)) {
             return Ok(None);
         }
-        let environment = self.attach(Method::Environment, environment, &session);
+        let environment = self.attach(Method::Environment, environment, Some(&session));
         Ok(Some((answer, environment)))
     }
     pub fn plan(
@@ -307,7 +302,7 @@ impl Lane {
                                 listing_line(list(&v))
                             ))
                         }
-                        return Ok(self.attach(method, v, &h));
+                        return Ok(self.attach(method, v, Some(&h)));
                     }
                     Err(e @ Error::Lost { .. }) => self.down(Some(&h), e, None),
                     Err(e) => return Err(e.into()),
@@ -323,23 +318,33 @@ impl Lane {
             return Err(self.not_planned());
         }
         self.state.lock().unwrap().opened = true;
-        let v = self.o.local.call(method, args)?;
-        if self.keyed() && method == Method::Environment {
-            let s = self.state.lock().unwrap();
-            if let Some(h) = &s.session {
-                return Ok(self.attach(method, v, h));
-            }
-            if let Some(core) = &s.sleeping_core {
-                return Ok(remote_key::attach_remote_core(list(&v), Some(core)).into());
-            }
+        let mut v = self.o.local.call(method, args)?;
+        if method != Method::Environment {
+            return Ok(v);
         }
-        Ok(v)
+        let s = self.state.lock().unwrap();
+        let (session, asleep) = (s.session.clone(), s.sleeping_core.clone());
+        drop(s);
+        if self.keyed() && session.is_none() && asleep.is_some() {
+            v = remote_key::attach_remote_core(list(&v), asleep.as_ref()).into();
+        }
+        Ok(self.attach(method, v, session.as_deref()))
     }
-    fn attach(&self, m: Method, v: Value, host: &Session) -> Value {
-        if self.keyed() && m == Method::Environment {
-            remote_key::attach_remote_core(list(&v), host.core.lock().unwrap().as_ref()).into()
-        } else {
-            v
+    fn attach(&self, m: Method, mut v: Value, host: Option<&Session>) -> Value {
+        if m != Method::Environment {
+            return v;
         }
+        if self.keyed()
+            && let Some(host) = host
+        {
+            let core = host.core.lock().unwrap();
+            v = remote_key::attach_remote_core(list(&v), core.as_ref()).into();
+        }
+        let places = self.places(host).json();
+        let mut environments = list(&v).to_vec();
+        for e in &mut environments {
+            set(e, "places", places.clone());
+        }
+        environments.into()
     }
 }

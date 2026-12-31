@@ -61,6 +61,7 @@ impl Lane {
                 tally.refused.append(&mut tally.ignored);
             } else {
                 let result = self.local(&tally.ignored, run, "ignored")?;
+                self.runs_here(&tally.ignored);
                 if result["notRun"]["kind"] != "cancelled" || result.get("returned").is_some() {
                     here = count;
                     report = Some(match report {
@@ -127,6 +128,7 @@ impl Lane {
         }
 
         if local {
+            self.runs_here(&tally.refused);
             again.extend_from_slice(&tally.refused)
         }
         if !again.is_empty() {

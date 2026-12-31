@@ -39,7 +39,9 @@ pub(in crate::keying) fn build(
             facts: names.each(),
             git,
             head: head.clone(),
-            elsewhere: project_plan.source.elsewhere,
+            sides: (project_plan.source.elsewhere.as_ref())
+                .map(Sides::new)
+                .transpose()?,
             sums: &sums,
             beyond: std::mem::take(&mut beyond),
         };
@@ -111,7 +113,7 @@ pub(in crate::keying) fn build(
             optional.push(id);
             if inputs.hash(name)?.is_some() {
                 runner.files.push(name.clone());
-                if host.elsewhere && !listing.members().any(|member| member == id) {
+                if host.elsewhere.is_some() && !listing.members().any(|member| member == id) {
                     unsent.insert(name.as_str());
                 }
             }
@@ -192,6 +194,7 @@ pub(in crate::keying) fn build(
             patch_unbounded: false,
             environment,
             filters_from: host.filters_from.clone(),
+            elsewhere: host.elsewhere.clone(),
             vitest_root: if runner.runner_name == "vitest" {
                 squeal_json::parse(&runner.resolved_config)
                     .ok()
@@ -272,6 +275,10 @@ pub(in crate::keying) fn build(
                     .iter()
                     .map(|p| match &entry.top {
                         Some(top) if p == "./" => Ok(encode_segment(p, Some(top))),
+                        _ if p == GIT_CONFIG_PATH => {
+                            let settings = inputs.settings(Some(&test.path));
+                            Ok(encode_segment(p, Some(&settings.segment)))
+                        }
                         _ => Ok(encode_segment(p, inputs.segment(p)?.as_deref())),
                     })
                     .chain(unproven.clone().map(Ok))

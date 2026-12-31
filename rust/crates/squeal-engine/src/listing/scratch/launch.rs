@@ -304,7 +304,8 @@ impl Listing {
             names: self.names.clone()?,
             read: vec![],
             shared: BTreeSet::new(),
-            git: Some(Git::There),
+            // The lane can run it here after all (`Outcomes::own_scratch`).
+            git: Git::settled(&self.repo.root),
             never: HashSet::new(),
             views: if epoch == ledger.epoch() {
                 self.guest_views(ledger).unwrap_or_default()

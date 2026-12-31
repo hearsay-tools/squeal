@@ -69,7 +69,7 @@ fn fixture(
             observed_loads: false,
             filters_from: None,
             optional_files: vec![],
-            elsewhere: false,
+            elsewhere: None,
             walks: None,
             packages: None,
             imports: None,
@@ -237,7 +237,8 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
     let listing = Listing::new(&env, Duration::from_secs(5))?;
     let (ledger, names) = (Ledger::default(), Default::default());
     let mut index = Index::new(Default::default(), 0, Default::default());
-    let of = |(git, head): (Option<bool>, Head), elsewhere, name: &str| {
+    let of = |(git, head): (Option<bool>, Head), elsewhere: bool, name: &str| {
+        let sides = elsewhere.then(|| super::place::Sides::new(&Default::default()));
         let facts = Names::each(&names);
         Inputs {
             beyond: Default::default(),
@@ -247,7 +248,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
             facts,
             git,
             head,
-            elsewhere,
+            sides: sides.transpose()?,
             sums: &Default::default(),
         }
         .hash(name)

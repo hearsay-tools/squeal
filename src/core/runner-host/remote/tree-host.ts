@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -123,6 +124,23 @@ export function treeTakenError(root: string): HostEnds {
   return new HostEnds(
     `runner host: its tree was handed to another worktree since it attached (owner.json names ${current ?? "a hand-over in progress"})`,
   );
+}
+
+/**
+ * `configNow` of the recorder (`src/runners/observe/recorder.cjs`), for this tree: a test
+ * that reads the settings there must find what its key has. Setup and install can write them.
+ */
+function gitSettings(root: string): Pick<HostCore, "gitSettings"> {
+  const git = join(root, ".git");
+  if (!statSync(git, { throwIfNoEntry: false })?.isDirectory()) return {};
+  const notPlain = ["commondir", "config.worktree", "reftable/tables.list"];
+  if (notPlain.some((name) => existsSync(join(git, name)))) return { gitSettings: "other" };
+  try {
+    const text = readFileSync(join(git, "config"));
+    return { gitSettings: createHash("sha1").update(text).digest("hex") };
+  } catch {
+    return { gitSettings: "none" };
+  }
 }
 
 /** The host's record of the files it wrote: path to blob id and mode. */
@@ -350,6 +368,7 @@ export function createTreeHost(
         arch: process.arch,
         installedDependencies: await installedDependenciesFingerprint(root, root),
         env,
+        ...gitSettings(root),
       };
     },
     async logs(dir) {

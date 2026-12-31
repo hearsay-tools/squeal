@@ -125,6 +125,10 @@ impl Pool {
     pub fn own_lanes(&self) -> Vec<Arc<Lane>> {
         self.tracked(|l| l.counted)
     }
+    pub(super) fn reach_when_due(&self) -> Option<u64> {
+        let lanes = self.own_lanes();
+        lanes.iter().filter_map(|lane| lane.reach_when_due()).min()
+    }
     pub(super) fn track(&self, lane: &Arc<Lane>, counted: bool, wakes: bool) {
         let mut lanes = self.lanes.lock().unwrap();
         lanes.retain(|l| l.lane.strong_count() > 0);

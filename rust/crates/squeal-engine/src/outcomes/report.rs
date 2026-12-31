@@ -571,9 +571,6 @@ impl Evidence<'_> {
         start: u64,
         environment: &[Value],
     ) -> Option<bool> {
-        if selected.has_our_settings(self.observed) {
-            return Some(false);
-        }
         if self.observed.is_none() && environment.is_empty() {
             return Some(true);
         }
