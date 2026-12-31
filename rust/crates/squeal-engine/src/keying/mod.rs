@@ -68,6 +68,9 @@ pub struct Keying {
     selection: policy::Selection,
     /// Reads of selected files that came since the last key step (`foresee`).
     news: BTreeSet<PathId>,
+    /// The same of folders that they list, and list with all below them.
+    folders: BTreeSet<Directory>,
+    trees: BTreeSet<Directory>,
     /// How often this made an index. Diagnostic only.
     pub(crate) steps: u64,
 }
@@ -99,6 +102,22 @@ fn directory(ledger: &Ledger, listing: &str) -> io::Result<Directory> {
         .lookup(name.as_bytes())
         .map(Some)
         .ok_or_else(|| invalid(format!("unregistered listing {listing}")))
+}
+
+/// Whether a walk or an environment names a folder that no look has seen yet.
+fn walks_name_new(
+    ledger: &Ledger,
+    listing: &Listing,
+    environments: &[Environment],
+    closures: &[Closure],
+) -> bool {
+    let new = |name: &str| !listing.looked_at(ledger, name);
+    let files = environments.iter().flat_map(|e| &e.runner.files);
+    let paths = closures.iter().flat_map(|c| &c.paths);
+    let globs = closures.iter().flat_map(|c| c.globs.iter().flatten());
+    let mut names = files.map(|f| &**f).chain(paths.map(|p| &**p));
+    let mut listed = globs.flat_map(|g| &g.directories);
+    names.any(|n| n.ends_with('/') && new(n)) || listed.any(|dir| new(&format!("{dir}/")))
 }
 
 impl Keying {
@@ -175,10 +194,30 @@ impl Keying {
     /// from runs are registered for that look, so the plan made after it finds
     /// them observed. Without this it is made for all files, only to find that
     /// they were not, and made again after one more look (032-1220). What it
-    /// does not foresee, such as a listing, goes that way as before, and so
-    /// does a name that the plan has no use for, once. True if there is
-    /// something new to look at.
-    pub(crate) fn foresee(&mut self, ledger: &Ledger, listing: &mut Listing) -> io::Result<bool> {
+    /// does not foresee goes that way as before, and so does a name that the
+    /// plan has no use for, once. True if there is something new to look at.
+    pub(crate) fn foresee(
+        &mut self,
+        ledger: &mut Ledger,
+        listing: &mut Listing,
+        environments: &[Environment],
+        closures: &[Closure],
+    ) -> io::Result<bool> {
+        let mut new = false;
+        // A runner can have listed a folder before the first look at it, and
+        // seen others there. The plan then finds that nobody looked and asks
+        // for new walks too (`globbing`). So leave all folders to the plan.
+        let folders = !self.folders.is_empty() || !self.trees.is_empty();
+        if folders && !walks_name_new(ledger, listing, environments, closures) {
+            // The names of the worktree itself are in every look.
+            for dir in std::mem::take(&mut self.folders).into_iter().flatten() {
+                let name = marker(ledger, Some(dir))?;
+                new |= !listing.followed(ledger, &name) && listing.name(ledger, &name)?;
+            }
+            for dir in std::mem::take(&mut self.trees) {
+                new |= listing.follow(dir);
+            }
+        }
         let mut extras = self.extras.clone();
         for id in std::mem::take(&mut self.news) {
             let (name, held) = self.names.of(ledger, id)?;
@@ -189,11 +228,14 @@ impl Keying {
                 extras.insert(id);
             }
         }
-        if extras == self.extras {
+        if extras != self.extras {
+            listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
+            self.extras = extras;
+            new = true;
+        }
+        if !new {
             return Ok(false);
         }
-        listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
-        self.extras = extras;
         // A listing that an earlier step asked for can still be due.
         self.answered &= self.waiting == Some(ledger.epoch());
         self.waiting = Some(ledger.epoch());
@@ -261,6 +303,8 @@ impl Keying {
             extras.extend(ledger.unverified());
         }
         self.news.clear(); // The plan has them.
+        self.folders.clear();
+        self.trees.clear();
         if extras != self.extras || declared != self.declared || unobserved {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
             self.declared = declared;

@@ -143,8 +143,23 @@ impl WorktreeEngine {
     /// instead of listing the whole worktree again (032-525). Any reconcile,
     /// withdrawal or restart before the scan starts takes that back.
     pub(in crate::assembly) fn regrow(&mut self) {
-        self.reconcile();
+        if self.state != State::Publish && self.watch.told_all() {
+            self.stop_probe();
+            self.state = State::Dirty;
+        } else {
+            self.reconcile();
+        }
         self.keep_other_walks();
+    }
+
+    /// Before a listing for what a run read. The look that closes each listing
+    /// is a whole one, so one before it finds nothing more (032-1220). It is
+    /// sooner though, and where the watch does not tell all, an edit that only
+    /// a look finds would cost the listing.
+    pub(in crate::assembly) fn look_first(&mut self) {
+        if !self.watch.told_all() {
+            self.watch.request_reconcile();
+        }
     }
 
     /// A run ended that its publication cannot judge any more, for example

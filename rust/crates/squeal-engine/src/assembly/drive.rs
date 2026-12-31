@@ -651,7 +651,7 @@ impl WorktreeEngine {
         } else {
             self.relist_run();
             self.state = State::Dirty;
-            self.watch.request_reconcile();
+            self.look_first();
         }
     }
     fn prepare(&mut self) -> io::Result<()> {
