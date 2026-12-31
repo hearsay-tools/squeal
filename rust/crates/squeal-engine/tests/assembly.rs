@@ -432,6 +432,8 @@ mod root_names;
 mod scratch;
 #[path = "assembly/seldom.rs"]
 mod seldom;
+#[path = "assembly/session_node.rs"]
+mod session_node;
 #[path = "assembly/start_cut.rs"]
 mod start_cut;
 #[path = "assembly/times.rs"]
