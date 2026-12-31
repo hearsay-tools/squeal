@@ -131,8 +131,14 @@ def run(name, squeal, what, n, edit=False, after=False):
     top = sorted(by.items(), key=lambda x: -x[1])
     print('   threads:', ', '.join(f'{t} {v:.1f}' for t, v in top[:9]), f'; not seen {own - sum(by.values()):.1f} s')
     print('   passes:', ' '.join(f'{int(l[3]) / 1e6:.1f}/{int(l[4]) / 1e6:.1f}{"!" if l[5] == "cut" else ""}' for l in lines if l[0] == 'pass' and l[1] == 'code.sqlite'), '; states', *digest(), flush=True)
+    writer = {}
+    for l in lines:
+        if l[0] == 'writer':
+            k = ' '.join(l[1:-1]); writer.setdefault(k, [0, 0]); writer[k][0] += 1; writer[k][1] += int(l[-1])
+    print('   writer, s (jobs):', ', '.join(f'{k} {v / 1e6:.1f} ({c})' for k, (c, v) in sorted(writer.items(), key=lambda x: -x[1][1])))
+    print('   RssAnon MB:', ', '.join(' '.join(l[1:]) for l in lines if l[0] == 'anon'))
     if after:
-        single(w)
+        print('   rows', ask('SELECT measure,outcome,count(*) FROM states GROUP BY 1,2'), ask('SELECT count(*) FROM checks'), 'bytes', (STORE / 'code.sqlite').stat().st_size, ask('SELECT sum(length(functions)+length(errors)) FROM counts'), flush=True)
     for t in trees[:n]:
         do(t, squeal, 'stop', ok=False)
     for s in starts:
@@ -173,4 +179,5 @@ for r in range(int(os.environ['ROUNDS'])):
     for name, squeal in builds[r % len(builds):] + builds[:r % len(builds)]:
         run(name, squeal, 'four together', 4)
         run(name, squeal, 'one alone', 1, after=r == 0)
+        run(name, squeal, 'one alone', 1)
         run(name, squeal, 'one, edited meanwhile', 1, edit=True)

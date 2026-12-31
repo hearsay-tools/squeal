@@ -39,6 +39,7 @@ fn all_of(db: &Store, w: &str) -> Vec<String> {
 }
 fn worktree(w: &str) -> Pass {
     let mut pass = Pass::new(w, Sha1);
+    pass.part_files = PART / 4;
     for n in 0..FILES {
         let source = Source::bytes(text(n).as_bytes(), Sha1);
         pass.update(&format!("{n}.ts"), Some(source), 0);

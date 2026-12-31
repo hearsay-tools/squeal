@@ -38,7 +38,7 @@ impl Shelved {
         let mut rows = HashMap::new();
         let blobs: Vec<_> = keys.iter().map(|(blob, _)| blob.as_str()).collect();
         shelf.read(&mut |tx| {
-            rows = StoreTx::new(tx).counts_of(&blobs)?;
+            rows = StoreTx::new(tx).counts_of(&blobs, true)?;
             Ok(())
         })?;
         Ok(rows)

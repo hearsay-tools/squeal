@@ -1,7 +1,7 @@
 //! One count per distinct (blob, language), even across worktrees. Never hold a
 //! statement or a transaction while obtaining bytes or invoking tree-sitter.
 use super::{Entry, Id, Pass, Read, Round, meta::Meta, shelf::Shelf, shelf::Shelved};
-use crate::count::{Language, count_file};
+use crate::count::{FileCount, Language, count_file};
 use crate::store::CountRow;
 use rusqlite::Result;
 use squeal_keys::files::blob_hash;
@@ -11,6 +11,9 @@ use std::{
     sync::Arc,
 };
 
+/// So many parts of a judgement are counted together. Smaller ones let less
+/// be counted twice, but a worktree alone pays for each look and commit.
+const SHARED: usize = 4;
 /// So many counts of others are read at once.
 const TAKEN: usize = 256;
 type Group = Vec<usize>;
@@ -47,7 +50,7 @@ pub(super) struct Counted {
 
 struct Counter<'a, 'p, R> {
     p: &'a mut Pass,
-    r: &'a Round<'p>,
+    r: &'a mut Round<'p>,
     entries: &'a mut [Entry],
     meta: &'a mut Meta,
     retry: &'a mut HashSet<Id>,
@@ -55,11 +58,18 @@ struct Counter<'a, 'p, R> {
 }
 impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
     fn give(&mut self, group: &[usize], row: &CountRow) -> Result<()> {
-        let count = Arc::new(row.decode()?);
+        self.keep(group, row.decode()?);
+        Ok(())
+    }
+    /// A judgement needs no list of decisions, which is large for a whole tree.
+    fn keep(&mut self, group: &[usize], mut count: FileCount) {
+        for f in &mut count.functions {
+            f.decisions = Default::default();
+        }
+        let count = Arc::new(count);
         for &i in group {
             self.entries[i].count = Some(count.clone());
         }
-        Ok(())
     }
     fn count(&mut self, group: &[usize]) -> Option<CountRow> {
         let (blob, lang) = key(self.entries, group);
@@ -72,11 +82,10 @@ impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
             Some(Read::Bytes(bytes)) if blob_hash(&bytes, self.p.format) == blob => {
                 let text = String::from_utf8_lossy(&bytes);
                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                let count = Arc::new(count_file(text, lang, Some(&blob)));
-                for &i in group {
-                    self.entries[i].count = Some(count.clone());
-                }
-                return Some(CountRow::encode(&count));
+                let count = count_file(text, lang, Some(&blob));
+                let row = CountRow::encode(&count);
+                self.keep(group, count);
+                return Some(row);
             }
             Some(Read::Link) => {
                 for &i in group {
@@ -110,7 +119,7 @@ impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
 /// at the same time (032-1314).
 pub(super) fn count_missing(
     p: &mut Pass,
-    r: &Round,
+    r: &mut Round,
     entries: &mut [Entry],
     meta: &mut Meta,
     retry: &mut HashSet<Id>,
@@ -128,12 +137,18 @@ pub(super) fn count_missing(
     let mut missing = Vec::new();
     for group in groups(c.entries) {
         let (blob, lang) = key(c.entries, &group);
-        match r.db.count(&blob, lang) {
-            Some(row) => c.give(&group, row)?,
+        // An edit compares with it too.
+        let row = if c.r.mode == "edit" {
+            c.r.db.count(&blob, lang).cloned()
+        } else {
+            c.r.db.take(&blob, lang)
+        };
+        match row {
+            Some(row) => c.give(&group, &row)?,
             None => missing.push(group),
         }
     }
-    let size = c.p.part_files.max(1);
+    let size = SHARED * c.p.part_files.max(1);
     let mut done = Counted::default();
     // Too few to share. They are stored with the states.
     let mut rest = missing;
@@ -158,7 +173,7 @@ pub(super) fn count_missing(
             }
             if !rows.is_empty() {
                 done.files += rows.len();
-                shelf.write(Shelved { rows, at: r.at })?;
+                shelf.write(Shelved { rows, at: c.r.at })?;
                 c.p.shelved = true;
             }
         }

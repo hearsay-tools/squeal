@@ -1,8 +1,28 @@
+diff --git a/rust/crates/squeal-code-pass/src/crap/batch.rs b/rust/crates/squeal-code-pass/src/crap/batch.rs
+index 6248362053..376227d272 100644
+--- a/rust/crates/squeal-code-pass/src/crap/batch.rs
++++ b/rust/crates/squeal-code-pass/src/crap/batch.rs
+@@ -83,6 +83,7 @@ impl Batch {
+     }
+     /// Submit in order. A committed switch must survive a later failed judgment.
+     pub fn stage(&self, tx: &Transaction<'_>, index: usize) -> Result<()> {
++        let _took = crate::Took("coverage stage", crate::cpu());
+         let db = StoreTx::new(tx);
+         if index == 0
+             && let Some(switch) = &self.switch
+@@ -115,6 +116,7 @@ impl Batch {
+     }
+     /// After every stage commits, publish states, transitions, evidence and cursor.
+     pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
++        let _took = crate::Took("coverage publish", crate::cpu());
+         self.judgment(tx, self.staged())
+     }
+     fn judgment(&self, tx: &Transaction<'_>, staged: bool) -> Result<()> {
 diff --git a/rust/crates/squeal-code-pass/src/lib.rs b/rust/crates/squeal-code-pass/src/lib.rs
-index d9f37ccc34..93f2c8e511 100644
+index d9f37ccc34..ed3deaa2f5 100644
 --- a/rust/crates/squeal-code-pass/src/lib.rs
 +++ b/rust/crates/squeal-code-pass/src/lib.rs
-@@ -21,3 +21,15 @@ pub mod crap;
+@@ -21,3 +21,24 @@ pub mod crap;
  pub mod listings;
  pub mod pass;
  pub mod store;
@@ -18,18 +38,98 @@ index d9f37ccc34..93f2c8e511 100644
 +    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
 +    text.split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000
 +}
++pub fn anon(label: &str) {
++    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
++    let kb = text.lines().find_map(|l| l.strip_prefix("RssAnon:")).map(|l| l.trim().trim_end_matches(" kB").parse::<u64>().unwrap_or(0)).unwrap_or(0);
++    probe(&format!("anon {label} {}", kb / 1024));
++}
++pub struct Took(pub &'static str, pub u64);
++impl Drop for Took {
++    fn drop(&mut self) { probe(&format!("writer {} {}", self.0, cpu() - self.1)); }
++}
+diff --git a/rust/crates/squeal-code-pass/src/pass/snapshot.rs b/rust/crates/squeal-code-pass/src/pass/snapshot.rs
+index 553509e08c..4f15084880 100644
+--- a/rust/crates/squeal-code-pass/src/pass/snapshot.rs
++++ b/rust/crates/squeal-code-pass/src/pass/snapshot.rs
+@@ -224,6 +224,7 @@ impl Snapshot<'_> {
+         meta.big_files(p, &r, &entries, since);
+         let mut retry = HashSet::new();
+         let counts = blobs::count_missing(p, &r, &mut entries, &mut meta, &mut retry, read)?;
++        crate::anon("counted");
+         let files = entries.iter().filter_map(|e| e.file.clone()).collect();
+         let size = entries.len();
+         entries.retain(|e| !e.skipped);
+@@ -231,6 +232,7 @@ impl Snapshot<'_> {
+             meta.judged(p, &r, e);
+         }
+         let judged = judge::judge(p, &r, &entries)?;
++        crate::anon("judged");
+         let mut batch = Batch::new(p, &r, judged, size, counts, &meta, self.1)?;
+         batch.files = files;
+         batch.retry = retry;
 diff --git a/rust/crates/squeal-code-pass/src/pass/stage.rs b/rust/crates/squeal-code-pass/src/pass/stage.rs
-index 845df3a128..6a70a3091c 100644
+index 845df3a128..01d9c8461b 100644
 --- a/rust/crates/squeal-code-pass/src/pass/stage.rs
 +++ b/rust/crates/squeal-code-pass/src/pass/stage.rs
-@@ -143,6 +143,7 @@ impl Batch {
+@@ -143,6 +143,8 @@ impl Batch {
              )));
          }
          if let Some(counts) = self.counts.chunks(COUNT_LIMIT).nth(index) {
 +            crate::probe(&format!("kept {} {}", self.worktree, counts.len()));
++            let _took = crate::Took("counts", crate::cpu());
              for count in counts {
                  db.insert_count(count, self.at)?;
              }
+@@ -155,6 +157,7 @@ impl Batch {
+         }
+         i -= self.resets();
+         if let Some(files) = self.staged_files().chunks(self.limit).nth(i) {
++            let _took = crate::Took("file rows", crate::cpu());
+             for f in files {
+                 db.put_file(key, f)?;
+             }
+@@ -162,6 +165,7 @@ impl Batch {
+         }
+         i -= self.staged_files().len().div_ceil(self.limit);
+         if let Some(states) = self.states.chunks(self.state_limit()).nth(i) {
++            let _took = crate::Took("states under the other name", crate::cpu());
+             for state in states {
+                 db.put_state(key, state)?;
+             }
+@@ -182,6 +186,8 @@ impl Batch {
+     }
+     /// After every stage commits, publish the entire revision in one writer job.
+     pub fn publish(&self, tx: &Transaction<'_>) -> Result<()> {
++        crate::anon("before publish");
++        let _took = crate::Took("publish (files, states taken over)", crate::cpu());
+         let db = StoreTx::new(tx);
+         let w = &self.worktree;
+         let key = &self.recount.key;
+@@ -249,6 +255,7 @@ impl Batch {
+         )
+     }
+     pub fn cleanup(&self, tx: &Transaction<'_>) -> Result<()> {
++        let _took = crate::Took("cleanup", crate::cpu());
+         self.recount.clear(tx)
+     }
+     /// Single-job alternative to `stage` + `publish`. The caller owns rollback.
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/code.rs b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
+index f1c4a1c9ee..c53e4d69e5 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/code.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
+@@ -272,9 +272,12 @@ fn coverage(
+         *memory = Memory::default();
+     }
+     let cursor = db.read(|tx| step.read(memory, tx))?;
++    squeal_code_pass::anon("coverage read");
+     let plan = cursor.plan(memory);
+     let snapshot = db.read(|tx| plan.read(tx))?;
++    squeal_code_pass::anon("coverage inputs");
+     let batch = Arc::new(snapshot.compute().map_err(io::Error::other)?);
++    squeal_code_pass::anon("coverage judged");
+     for i in 0..batch.stages() {
+         let b = batch.clone();
+         db.write(move |tx| b.stage(tx, i))?;
 diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
 index 566537a202..e9def7cf3b 100644
 --- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs

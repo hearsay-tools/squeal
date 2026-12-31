@@ -47,6 +47,7 @@ fn decoded<T>(text: &str, key: &str, decode: fn(&Value) -> Option<T>) -> Result<
         })
 }
 /// Keep the v6 JSON opaque during both read and write transactions.
+#[derive(Clone)]
 pub(crate) struct CountRow {
     pub blob: String,
     pub language: String,
@@ -113,20 +114,23 @@ impl<C: super::Database> Store<C> {
     }
     /// Those of many blobs, in one walk. In a search by key SQLite takes each
     /// record that it passes with all its text: 591 MB for 5,462 files with
-    /// 24 MB of it (032-1271). The `+` keeps the planner from that search. The
-    /// walk goes from the first of these blobs to the last.
-    fn count_rows(&self, blobs: &[&str], version: i64) -> Result<Vec<CountRow>> {
+    /// 24 MB of it (032-1271). The `+` keeps the planner from that search.
+    /// With `near` the blobs are neighbours: the walk goes from the first to
+    /// the last, and takes the text of all between them.
+    fn count_rows(&self, blobs: &[&str], near: bool) -> Result<Vec<CountRow>> {
         let ends = (blobs.iter().min(), blobs.iter().max());
         let (Some(first), Some(last)) = ends else {
             return Ok(Vec::new());
         };
         let list = to_string(&Value::Array(blobs.iter().map(|&b| b.into()).collect()));
+        let version = COUNTER_VERSION;
+        let from = if near { "blob" } else { "?1" };
         self.db
-            .prepare(
+            .prepare(&format!(
                 "SELECT blob, language, functions, errors FROM counts NOT INDEXED
-                WHERE blob BETWEEN ?1 AND ?2 AND +blob IN (SELECT value FROM json_each(?3))
+                WHERE {from} BETWEEN ?1 AND ?2 AND +blob IN (SELECT value FROM json_each(?3))
                 AND counter_version=?4",
-            )?
+            ))?
             .query_map(params![first, last, list, version], |r| {
                 Ok(CountRow {
                     blob: r.get(0)?,
@@ -150,8 +154,9 @@ impl<C: super::Database> Store<C> {
     pub(crate) fn counts_of(
         &self,
         blobs: &[&str],
+        near: bool,
     ) -> Result<HashMap<(String, Language), CountRow>> {
-        let rows = self.count_rows(blobs, COUNTER_VERSION)?;
+        let rows = self.count_rows(blobs, near)?;
         let keyed = rows.into_iter().filter_map(|row| {
             let mut all = Language::ALL.into_iter();
             let lang = all.find(|l| l.as_str() == row.language)?;
