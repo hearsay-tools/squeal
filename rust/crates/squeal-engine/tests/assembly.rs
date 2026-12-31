@@ -45,7 +45,13 @@ impl Scratch {
         fs::write(self.0.join("repo").join(path), data).unwrap();
     }
     fn reg(&self) -> Registration {
-        self.reg_with("/usr/bin/git".into())
+        // Beside the repository, for a test that disturbs git (`git_fails.rs`).
+        let own = self.0.join("git");
+        self.reg_with(if own.exists() {
+            own
+        } else {
+            "/usr/bin/git".into()
+        })
     }
     fn reg_with(&self, git: PathBuf) -> Registration {
         self.reg_cli(
@@ -80,6 +86,9 @@ impl Scratch {
         let mut reg = Registration::new(env, cli, "test".into());
         // A Mac of the CI can keep every new process waiting for 5 s.
         reg.git_timeout = Duration::from_secs(20);
+        if let Ok(ms) = fs::read_to_string(self.0.join("git-timeout")) {
+            reg.git_timeout = Duration::from_millis(ms.parse().unwrap());
+        }
         reg
     }
 }
@@ -305,6 +314,8 @@ mod folder_packages;
 mod gathered;
 #[path = "assembly/git_entry.rs"]
 mod git_entry;
+#[path = "assembly/git_fails.rs"]
+mod git_fails;
 #[path = "assembly/git_look.rs"]
 mod git_look;
 #[path = "assembly/git_places.rs"]

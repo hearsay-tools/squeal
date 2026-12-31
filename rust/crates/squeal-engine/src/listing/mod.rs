@@ -142,6 +142,9 @@ impl Listing {
     pub(crate) fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
         self.repo.deadline = deadline;
     }
+    pub(crate) fn overdue(&self) -> bool {
+        self.repo.overdue()
+    }
     /// The next looks do without a proof that no folder moved meanwhile. One
     /// that nobody can read whole is then not listed, instead of an error.
     pub(crate) fn set_moving(&mut self, moving: bool) {
@@ -208,7 +211,7 @@ impl Listing {
     /// Declared input membership uses the registration, not any runner's PATH.
     /// First what git lists, then what `inputs` name beside it: from there on.
     pub(crate) fn raw_paths(&self) -> io::Result<(Vec<u8>, usize)> {
-        let mut raw = self.repo.tree()?.raw_paths()?;
+        let mut raw = self.repo.tree()?.raw_paths(self.moving)?;
         let listed = raw.len();
         for name in self.ignored() {
             raw.extend(name.bytes().chain([0]));

@@ -29,6 +29,11 @@ pub(super) struct Repository {
 }
 
 impl Repository {
+    /// Who asked has no more time. That says nothing about git.
+    pub fn overdue(&self) -> bool {
+        (self.deadline).is_some_and(|d| d <= std::time::Instant::now())
+    }
+
     pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
         let vars: Vec<_> = env.vars().clone().into_iter().collect();
         let format = Tree {
@@ -52,7 +57,9 @@ impl Repository {
 
     pub fn tree(&self) -> io::Result<Tree<'_>> {
         // Never let git silently move up to an enclosing checkout.
-        self.root.join(".git").symlink_metadata()?;
+        let own = self.root.join(".git");
+        own.symlink_metadata()
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", own.display())))?;
         Ok(Tree {
             root: &self.root,
             git: &self.git,
@@ -185,7 +192,7 @@ impl super::Listing {
         self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
         let lists = self.ignore_lists();
-        let raw = self.repo.tree()?.raw_status()?;
+        let raw = self.repo.tree()?.raw_status(self.moving)?;
         let status = Status::parse(&raw)?;
         if let Some(old) = &self.membership
             && Arc::ptr_eq(&old.owner, ledger.owner())
@@ -198,7 +205,7 @@ impl super::Listing {
         {
             return Ok((status, old.clone()));
         }
-        let paths = self.repo.tree()?.raw_paths()?;
+        let paths = self.repo.tree()?.raw_paths(self.moving)?;
         // Do not remember a torn pair: an untracked path may have gone
         // away between status and ls-files and be back at the next poll.
         let stable = before.filter(|b| Some(b) == index(&self.repo.root).as_ref());
@@ -321,7 +328,7 @@ impl super::Listing {
     }
 
     pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
-        let raw = self.repo.tree()?.raw_status()?;
+        let raw = self.repo.tree()?.raw_status(false)?;
         Ok(records(&raw)?.any(|entry| match entry {
             [b'?', b' ', name @ ..] => code(name),
             [b'1', b' ', ..] => entry.splitn(9, |&b| b == b' ').nth(8).is_some_and(&code),
@@ -339,7 +346,7 @@ fn branch(raw: &[u8]) -> io::Result<&[u8]> {
 
 impl Status {
     pub fn read(tree: &Tree<'_>) -> io::Result<Self> {
-        Self::parse(&tree.raw_status()?)
+        Self::parse(&tree.raw_status(true)?)
     }
     fn parse(raw: &[u8]) -> io::Result<Self> {
         let mut oid = None;

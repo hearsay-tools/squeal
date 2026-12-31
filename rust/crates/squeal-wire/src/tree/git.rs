@@ -10,6 +10,42 @@ use std::os::unix::{ffi::OsStrExt, process::CommandExt};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+/// Git gave an engine no answer that it may use: it took too long, refused, or
+/// warned that something is missing in what it says (032-1321). `WouldBlock` if
+/// only a folder moved under it.
+#[derive(Debug)]
+pub struct NoAnswer(String);
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for NoAnswer {}
+impl NoAnswer {
+    pub fn is(e: &io::Error) -> bool {
+        e.get_ref().is_some_and(|e| e.is::<Self>())
+    }
+}
+
+/// Nothing but folders that went away between git's look at the name and the
+/// one into the folder. What git left out is not there.
+fn only_gone(said: &[u8]) -> bool {
+    said.strip_suffix(b"\n").is_some_and(|said| {
+        said.split(|&b| b == b'\n').all(|line| {
+            line.starts_with(b"warning: could not open directory '")
+                && line.ends_with(b"': No such file or directory")
+        })
+    })
+}
+
+/// Git refuses all the paths of a question for one behind a link. Who asks
+/// leaves such paths out, so the link came since (032-1321).
+fn beyond_link(output: &Output) -> bool {
+    output.status.code() == Some(128)
+        && output.stderr.starts_with(b"fatal: pathspec '")
+        && output.stderr.ends_with(b"' is beyond a symbolic link\n")
+}
+
 impl Tree<'_> {
     pub(super) fn run(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
         let output = self
@@ -28,26 +64,48 @@ impl Tree<'_> {
         ))
     }
 
-    // Git can exit successfully after skipping unreadable directories or
-    // ignore files. Such an answer cannot certify engine membership.
     pub(super) fn observe(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        self.observe_moving(args, input, false)
+    }
+
+    // Git can exit successfully after skipping unreadable directories or
+    // ignore files. Such an answer cannot certify engine membership. `moving`:
+    // but for the folders that were gone when git opened them.
+    pub(super) fn observe_moving(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        moving: bool,
+    ) -> io::Result<Vec<u8>> {
         let output = self
             .command(args, input, 128 * 1024 * 1024)
-            .map_err(|e| self.error(args[0], e))?;
+            .map_err(|e| self.no_answer(args[0], e))?;
         let empty = args[0] == "check-ignore"
             && output.status.code() == Some(1)
             && output.stdout.is_empty();
         if output.stderr.is_empty() && (output.status.success() || empty) {
             return Ok(output.stdout);
         }
-        Err(self.error(
-            args[0],
-            io::Error::other(format!(
-                "{}: {:?}",
-                output.status,
-                std::ffi::OsStr::from_bytes(&output.stderr)
-            )),
-        ))
+        let gone = output.status.success() && only_gone(&output.stderr);
+        if gone && moving {
+            return Ok(output.stdout);
+        }
+        let kind = if gone || beyond_link(&output) {
+            ErrorKind::WouldBlock
+        } else {
+            ErrorKind::Other
+        };
+        let said = format!(
+            "{}: {:?}",
+            output.status,
+            std::ffi::OsStr::from_bytes(&output.stderr)
+        );
+        Err(self.no_answer(args[0], io::Error::new(kind, said)))
+    }
+
+    fn no_answer(&self, verb: &str, e: io::Error) -> io::Error {
+        let e = self.error(verb, e);
+        io::Error::new(e.kind(), NoAnswer(e.to_string()))
     }
 
     fn error(&self, verb: &str, e: io::Error) -> io::Error {
@@ -69,7 +127,10 @@ impl Tree<'_> {
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .env("TMPDIR", self.temp_dir)
-            .env("GIT_OPTIONAL_LOCKS", "0");
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            // `only_gone` reads the messages. Unlike `LC_ALL` it is nothing
+            // to a filter that git starts.
+            .env("LANGUAGE", "en");
         // A hook can carry the caller's repository into another worktree.
         for name in [
             "GIT_DIR",
@@ -204,6 +265,52 @@ fn collect(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn only_folders_that_went_away_leave_an_answer() {
+        const GONE: &str = "warning: could not open directory 'a b/': No such file or directory\n";
+        for (said, is) in [
+            (GONE.to_owned(), true),
+            (GONE.repeat(2), true),
+            (String::new(), false),
+            // Cut at the limit.
+            (GONE.trim_end().to_owned(), false),
+            (
+                format!("{GONE}warning: unable to access '.gitignore': Permission denied\n"),
+                false,
+            ),
+            (
+                GONE.replace("No such file or directory", "Too many open files"),
+                false,
+            ),
+        ] {
+            assert_eq!(only_gone(said.as_bytes()), is, "{said}");
+        }
+    }
+
+    #[test]
+    fn git_refuses_a_path_behind_a_link_as_one_that_moved() {
+        let dir = std::env::temp_dir().join(format!("squeal-beyond-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink("real", dir.join("link")).unwrap();
+        let tree = Tree {
+            root: &dir,
+            git: Path::new("/usr/bin/git"),
+            env: &[],
+            temp_dir: &dir,
+            timeout: Duration::from_secs(20),
+        };
+        tree.observe(&["init", "-q"], &[]).unwrap();
+        let ask = |path: &[u8]| tree.raw_ignored(path);
+        assert!(ask(b"./real/x\0").unwrap().is_empty());
+        let e = ask(b"./real/x\0./link/x\0").unwrap_err();
+        assert!(NoAnswer::is(&e), "{e}");
+        assert_eq!(e.kind(), ErrorKind::WouldBlock, "{e}");
+        let e = ask(b"/etc/passwd\0").unwrap_err();
+        assert!(NoAnswer::is(&e), "{e}");
+        assert_eq!(e.kind(), ErrorKind::Other, "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn large_attribute_input_cannot_deadlock_with_output_or_a_stuck_reader() {
