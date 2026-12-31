@@ -10,7 +10,7 @@ use std::os::unix::fs::symlink;
 const TS: &str = "#!/bin/sh\n# squeal-launcher format 10\necho old\n";
 const PI: &str = ".pi/agent/settings.json";
 const OC: &str = ".config/opencode/opencode.json";
-const BETA: &str = "0.2.0-beta.104";
+const BETA: &str = "0.2.0-beta.265";
 
 fn write(home: &Path, path: &str, text: &str) {
     let path = home.join(path);
