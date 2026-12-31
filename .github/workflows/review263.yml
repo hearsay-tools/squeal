@@ -1,0 +1,51 @@
+name: Source pair 263
+on: {push: {branches: [probe/review-263-pair]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: b2bae79d0e591a4659c84443376dacce6701f6a2, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 4eccfab74afef09f0bbd77156d1f6df4139128c4, persist-credentials: false, path: before}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Build both
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          mkdir "$TMPDIR/bins"
+          git rev-parse HEAD
+          git -C before rev-parse HEAD
+          mv before "$TMPDIR/prev"
+          export CARGO_TARGET_DIR="$PWD/rust/target"
+          cd rust
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          strip -o "$TMPDIR/bins/head" target/debug/squeal
+          cd "$TMPDIR/prev/rust"
+          export CARGO_TARGET_DIR="$PWD/target"
+          cargo build --locked -p squeal-cli
+          strip -o "$TMPDIR/bins/base" "$CARGO_TARGET_DIR/debug/squeal"
+          sha256sum "$TMPDIR"/bins/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair
+          path: ${{ runner.temp }}/bins
+          retention-days: 2
+      - name: Source checks
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code --stat
