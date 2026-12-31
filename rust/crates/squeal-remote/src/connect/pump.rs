@@ -20,7 +20,7 @@ use std::{
 
 /// What tells nothing is looked at this often: that the daemon stops
 /// (`State::abandon`), and a guest whose exit leaves its pipes open.
-const LONGEST: Duration = Duration::from_millis(250);
+pub(super) const LONGEST: Duration = Duration::from_millis(250);
 /// Its last words and its exit come within moments.
 const ENDING: Duration = Duration::from_millis(3);
 

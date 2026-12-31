@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DRAIN: Duration = Duration::from_millis(200);
+pub(super) const DRAIN: Duration = Duration::from_millis(200);
 const TAIL: usize = 2000;
 
 #[derive(Default)]
