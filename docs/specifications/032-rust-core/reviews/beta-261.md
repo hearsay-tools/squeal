@@ -68,6 +68,20 @@ Counts are from `runs.test_files`. Each peer had at most two selections per step
 
 **Workaround confirmed, 52880838798.** Both versions kept the old PASS on `broken`. On the candidate one `run --all --force --wait 30000` in the one-test project gave FAIL (two more selections), then switching trunk/broken/trunk/broken gave PASS/FAIL/PASS/FAIL both immediately and 700 ms later. Beta.260 stayed FAIL on all four switches after forcing. This is a known limitation, not a new wrong pass under process 6d.
 
+## 5. Paired edit cost
+
+**52881183911**, both pinned commits printed in the log. Same Linux runner, base then candidate. `cargo build --locked -p squeal-cli`, 200 Vitest files each importing a separate module, 200 initial selections. Change only a comment in each of ten **existing** modules, one at a time, `status --wait 20000 --json` on that input, 650 ms pause. `bench/beta-check/load/recorder.py` and `rows.py` counted changed rows per committed transaction in the edit window, excluding unchanged bytes and secondary indexes. This measures all store writes during the daemon and wait sequence, not attribution to a writer PID.
+
+| Across ten edits | Base | Candidate |
+| --- | ---: | ---: |
+| Runs, one file each (`p0` to `p9`) | 10 | 10 |
+| Changed rows | 12,269 | 12,269 |
+| Of which `known_states` / `test_file_keys` | 8,000 / 4,020 | 8,000 / 4,020 |
+| Pages logged / generations lost | 884 / 0 | 884 / 0 |
+| Named waits, seconds | 0.65–0.70 | 0.64–0.77 |
+
+Both had 400 current passing states before and after. Identical counts down to each table and each edit (1,226 then nine times 1,227). High write volume even without adding files, but no increase. One pair is not a timing benchmark. Earlier probes **52879082942** and **52880776701** stopped during the base build: my sparse checkout omitted the embedded pytest sources and then `schema.sql`. No measurements from those.
+
 ## Not tested yet
 
-Remaining hunt seeds and paired edit cost.
+Additional timing hunt in progress.
