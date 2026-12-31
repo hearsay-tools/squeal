@@ -24,7 +24,10 @@ fn look(e: &mut WorktreeEngine, now: u64) -> bool {
 fn each_look_before_the_first_listing_compares_the_folders_of_the_stored_keys() {
     let t = Scratch::new("start-folders");
     t.write(".gitignore", "made/\n");
-    t.write("a.test.mjs", "import test from 'node:test'; test('a',()=>{});");
+    t.write(
+        "a.test.mjs",
+        "import test from 'node:test'; test('a',()=>{});",
+    );
     let made = t.0.join("repo/made");
     fs::create_dir(&made).unwrap();
     let evidence = object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"app","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>array!["made"]}]};

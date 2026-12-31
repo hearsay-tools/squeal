@@ -430,10 +430,10 @@ mod root_names;
 mod scratch;
 #[path = "assembly/seldom.rs"]
 mod seldom;
-#[path = "assembly/start_folders.rs"]
-mod start_folders;
 #[path = "assembly/start_cut.rs"]
 mod start_cut;
+#[path = "assembly/start_folders.rs"]
+mod start_folders;
 #[path = "assembly/times.rs"]
 mod times;
 #[path = "assembly/unanswered.rs"]
