@@ -1,0 +1,35 @@
+name: Review 1244 build
+on:
+  push:
+    branches: ['probe/review-1244-format']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  HEAD_PIN: da48f63c63a2950665c477f2ec64d31b8c164f6a
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 12, persist-credentials: false}
+      - run: |
+          git switch -q --detach "$HEAD_PIN"
+          git rev-parse HEAD; git status --short
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          cd rust; rustup toolchain install > /dev/null
+          cargo test --locked -p squeal-daemon --features dev-harness --lib walks::
+          git rev-parse HEAD; git status --short
