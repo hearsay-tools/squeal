@@ -28,6 +28,7 @@ mod relay;
 mod remote;
 mod shared;
 mod taken_over;
+mod uncovered;
 mod unlisted;
 mod unseen;
 mod warm;
