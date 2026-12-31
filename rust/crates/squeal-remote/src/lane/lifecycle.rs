@@ -120,6 +120,31 @@ impl Lane {
         }
         (fresh || s.waiting_for_wake || force) && m.allow_wake_retry(fresh, force)
     }
+    /// Whether a planning call now would use a session or try to connect, and
+    /// not only repeat the last refusal. As `may_connect`, but nothing changes.
+    pub fn has_prospect(&self) -> bool {
+        let s = self.state.lock().unwrap();
+        if s.session.is_some() || s.connecting || s.sleeping || self.ending() {
+            return true;
+        }
+        let share = self.o.share.as_ref();
+        if share.is_some_and(|m| m.wakes_spent()) {
+            return false;
+        }
+        let (fresh, now) = (s.retry == 0, (self.o.now)());
+        if !fresh && now >= s.retry {
+            return true;
+        }
+        if s.report.next_check_at.is_some() {
+            return false;
+        }
+        share.map_or(fresh, |m| {
+            // The call would shorten the lane's pause.
+            let sooner = m.asked_anew() && s.retry > now.saturating_add(backoff_ms(0));
+            s.waiting_for_wake && (sooner || m.awake())
+                || (fresh || s.waiting_for_wake) && m.has_wake_retry(fresh)
+        })
+    }
     fn start(self: &Arc<Self>, force: bool, first: bool) {
         let mut s = self.state.lock().unwrap();
         let state = s.report.state;

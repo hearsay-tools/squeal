@@ -750,6 +750,8 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs
   on other lanes go on, and a listing is asked for again after the backoff.
+  That pause grows to 30 s. In it, only the lanes are asked once a second if
+  a try has a prospect; the tree is not looked at (032-1282).
 - **Routed lanes.** Planning calls queue on the lane's worker thread and each
   run has a thread of its own, so a listing, an edit and several slots overlap
   on one connection. Evidence and staged entitlements are kept by run id.
