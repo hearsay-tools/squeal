@@ -40,7 +40,11 @@ fn executable(path: &Path) -> Option<Stamp> {
 
 /// One bounded cache per immutable registration, never shared across roots.
 #[derive(Default)]
-pub(super) struct Versions(Mutex<BTreeMap<PathBuf, (Stamp, String)>>);
+pub(super) struct Versions(
+    Mutex<BTreeMap<PathBuf, (Stamp, String)>>,
+    /// The session Node that last matched a pin.
+    Mutex<Option<PathBuf>>,
+);
 
 impl Versions {
     pub fn version(&self, env: &WorktreeEnv, path: &Path, deadline: Instant) -> Option<String> {
@@ -61,6 +65,32 @@ impl Versions {
         }
         entries.insert(path.to_owned(), (before, version.clone()));
         Some(version)
+    }
+
+    /// The session's Node when it is `expected`. A version manager's program
+    /// picks a Node at each start, from files that change without it, so its
+    /// own path cannot stand for the version: the Node it started does.
+    pub fn session(
+        &self,
+        env: &WorktreeEnv,
+        path: &Path,
+        expected: &str,
+        deadline: Instant,
+    ) -> Option<PathBuf> {
+        let is = |node: &Path| self.version(env, node, deadline).as_deref() == Some(expected);
+        let known = self.1.lock().ok()?.clone();
+        if let Some(known) = known.filter(|known| is(known)) {
+            return Some(known);
+        }
+        if !is(path) {
+            return None;
+        }
+        let mut node = shim(env, path, expected, deadline)?;
+        if path.canonicalize().ok()? == node {
+            node = path.to_owned();
+        }
+        *self.1.lock().ok()? = Some(node.clone());
+        Some(node)
     }
 }
 

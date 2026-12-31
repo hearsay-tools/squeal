@@ -2,11 +2,13 @@
 mod coverage;
 mod discover;
 mod dormant;
+mod node;
 #[cfg(test)]
 pub(super) use discover::Discovered;
 pub(super) use discover::{Discovery, Listed};
 mod proof;
 mod wake;
+pub(super) use node::Said;
 type ListingFailure = (String, Option<Value>);
 use super::*;
 pub(super) use proof::{Inputs, provenance};
@@ -42,7 +44,10 @@ pub(super) struct Remote {
     initial: bool,
     wake_hint: bool,
     pub python: bool,
-    pub machine: MachineCore,
+    /// The Node here, which the lanes and their runners compare with.
+    pub machine: Arc<Mutex<MachineCore>>,
+    pub said: Said,
+    node: node::Look,
     pub identity: Option<crate::keying::Identity>,
     pub prepared: HashMap<usize, Host>,
     /// What each machine was when any worktree of this clone connected last.
@@ -94,7 +99,6 @@ impl WorktreeEngine {
         let common = squeal_store::layout::resolve_common_dir(env.root())?
             .ok_or_else(|| io::Error::other("no git common directory"))?;
         let settings = settings::load_remote_settings(&env);
-        let mut machine = MachineCore::default();
         let root = common
             .parent()
             .filter(|_| common.ends_with(".git"))
@@ -112,43 +116,11 @@ impl WorktreeEngine {
                 matches!(s, Spec::Js(..)) || self.remote.python && matches!(s, Spec::Pytest(_))
             })
         {
-            // Protocol 1 always builds an adapter during start. Use an inert
-            // node:test handshake in our private temp directory, never a project.
-            let project = object! {
-                "name"=>"identity", "include"=>squeal_json::array![],
-                "env"=>object!{}, "argv"=>squeal_json::array![],
-            };
-            let launch = squeal_wire::Launch {
-                program: env
-                    .session_node()
-                    .or(self.reg.env.session_node())
-                    .ok_or_else(|| io::Error::other("no registered remote transport Node"))?
-                    .into(),
-                cli: self.reg.cli.clone(),
-                env: env.vars().clone(),
-                cwd: env.temp().into(),
-                temp: env.temp().into(),
-                nice: squeal_hosts::process::runner_nice(&self.config.loaded),
-                sweeps: false,
-            };
-            let probe = squeal_wire::Client::start(
-                launch,
-                squeal_wire::HostRunner::NodeTest,
-                object! {"childEnv"=>object!{},"process"=>object!{"project"=>project}},
-                object! {},
-                self.reg.call_timeout,
-            )
-            .map_err(io::Error::other)?;
-            machine = MachineCore::try_from(&probe.started().host).map_err(io::Error::other)?;
-            self.remote.identity = Some(crate::keying::Identity::host(probe.started())?);
-            // With a machine, perhaps no other Node ever starts here.
-            self.program = executable::running(probe.started().host.pid);
-            probe
-                .close(self.reg.close_timeout)
-                .map_err(io::Error::other)?;
+            self.first_node()?;
         }
-        self.remote.machine = machine.clone();
-        let mut options = DaemonOptions::new(env, common, machine, Some(self.reg.cli.clone()));
+        let cli = Some(self.reg.cli.clone());
+        let mut options = DaemonOptions::new(env, common, MachineCore::default(), cli);
+        options.machine = self.remote.machine.clone();
         options.nice = squeal_hosts::process::runner_nice(&self.config.loaded);
         configure(&mut options);
         if let Some((key, stack)) = &stack {

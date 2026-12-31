@@ -50,7 +50,9 @@ pub type OpenExec = Arc<dyn Fn(&Launch) -> Result<ExecTree> + Send + Sync>;
 pub struct DaemonOptions {
     pub env: Arc<WorktreeEnv>,
     pub common_dir: PathBuf,
-    pub machine: MachineCore,
+    /// The Node here. Its owner replaces it when the Node moves (032-1275): a
+    /// lane that is bound after that compares with the new one.
+    pub machine: Arc<Mutex<MachineCore>>,
     pub cli: Option<PathBuf>,
     pub policy: PolicyReader,
     pub note: Say,
@@ -83,7 +85,7 @@ impl DaemonOptions {
         Self {
             env,
             common_dir,
-            machine,
+            machine: Arc::new(Mutex::new(machine)),
             cli,
             policy: Arc::new(move || load_policy(&root)),
             note: Arc::new(|_, _| {}),

@@ -38,6 +38,9 @@ verified identity. Take key inputs only from the verified host start (032 D14).
 
 - Unix. No downloads. A supplied session binary is checked with `--version`
   for an eligible pin because the Rust caller has no `process.versions.node`.
+  When it matches, it is asked once which program it is, and the pin names
+  that one: a version manager's program starts another Node when the
+  project's files change (032-1280).
   Then nvm, fnm, Volta, asdf, mise, n and absolute PATH entries, in order.
   Ignore relative manager roots. A PATH shim runs from the project root and
   must report an absolute executable file. `path_first` rejects directories

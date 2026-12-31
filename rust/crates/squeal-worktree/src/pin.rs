@@ -107,12 +107,12 @@ impl WorktreeEnv {
 
     fn lookup(&self, version: &str, deadline: Instant) -> Option<PathBuf> {
         let expected = format!("v{version}");
-        for binary in self
-            .session_node
-            .iter()
-            .cloned()
-            .chain(self.managers(version))
+        if let Some(node) = &self.session_node
+            && let Some(binary) = self.versions.session(self, node, &expected, deadline)
         {
+            return Some(binary);
+        }
+        for binary in self.managers(version) {
             if Instant::now() >= deadline {
                 return None;
             }

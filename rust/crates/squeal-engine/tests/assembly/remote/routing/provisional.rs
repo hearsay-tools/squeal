@@ -90,7 +90,7 @@ fn start(t: &Scratch, seed: Seed) -> (WorktreeEngine, mpsc::Sender<()>) {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let e = seeded_peer(t, peer, None, t.reg(), seed, |o| {
-        let m = &o.machine;
+        let m = o.machine.lock().unwrap();
         let meta = to_string(
             &object! {"nodeVersion"=>&m.node_version,"platform"=>&m.platform,"arch"=>&m.arch,"at"=>1},
         );
