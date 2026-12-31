@@ -1,0 +1,92 @@
+name: reader comparison 1256
+on:
+  push:
+    branches: ['probe/review-1256-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 481218b93e0ea182c87cf0cd57dbfa3e6f72d6c4
+  PART: second
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 3}
+      - run: |
+          cp .github/review1256.py "$RUNNER_TEMP/compare.py"
+          git checkout --detach "$HEAD_PIN"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_PIN"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/evidence"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Exact binary
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          target/debug/squeal --version
+      - uses: actions/download-artifact@v4
+        if: env.PART == 'first'
+        with: {name: package-base, path: '${{ runner.temp }}/pkg', run-id: 52926791605, github-token: '${{ github.token }}'}
+      - name: Reference binaries
+        if: env.PART == 'first'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$TMPDIR"
+          tar xzf pkg/new.tgz
+          mkdir beta stable
+          gh release download -R hearsay-tools/squeal squeal--v0.2.0-beta.261 -p squeal-linux-x64.tar.gz
+          tar xzf squeal-linux-x64.tar.gz -C beta
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/hearsay-tools/squeal/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe -o stable.tgz
+          if [ -e stable.tgz ]; then tar xzf stable.tgz -C stable --strip-components=1 --wildcards '*/plugins/claude-code/*'; else git -C "$GITHUB_WORKSPACE" archive ace84ed8f3eb094a23aca0bf28fb20aa36366dfe plugins/claude-code | tar x -C stable; fi
+          cat base/bundle.json beta/bundle.json | head -c 1000
+      - name: Install debugger
+        if: env.PART == 'first'
+        run: command -v gdb || (sudo apt-get update -qq && sudo apt-get -y -qq install gdb) || true
+      - name: Disk and SQL readers
+        run: python3 -Bu "$TMPDIR/compare.py" | tee "$TMPDIR/evidence/readers.log"
+      - name: Random hunt
+        if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) HUNT_ONLY=new-file,new-source,deleted-file,restart,import,edit,folder HUNT_STEPS=10
+          if [ "$PART" = first ]; then seeds='82507 31765'; else seeds='31765 50233'; fi
+          run() { cargo test --locked -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture; }
+          for seed in $seeds; do export HUNT_SEED=$seed; run 2>&1 | tee "$TMPDIR/evidence/$seed.log" || true; done
+          git status --short
+          git -C .. apply rust/crates/squeal-daemon/tests/hunt/faults/withdrawn.patch
+          git diff --stat
+          export HUNT_SEED=12357 HUNT_ONLY=folder,new-file,new-source HUNT_STEPS=15
+          run 2>&1 | tee "$TMPDIR/evidence/fault.log" || true
+          git restore --source=HEAD -- crates/squeal-store/src/withdrawn.rs
+          if [ "$PART" = first ]; then
+            git checkout --detach e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+            git restore --source="$HEAD_PIN" -- crates/squeal-daemon/tests/hunt/{mod,steps,world}.rs
+            sed -i '/squeal_store::withdrawn::hide/d;s/squeal_store::withdrawn::KEY/"dev.withdrawn."/' crates/squeal-daemon/tests/hunt/mod.rs
+            git diff --stat
+            export HUNT_SEED=31765 HUNT_ONLY=new-file,new-source,deleted-file,restart,import,edit,folder HUNT_STEPS=10
+            run 2>&1 | tee "$TMPDIR/evidence/base31765.log" || true
+          fi
+          grep 'HUNT FOUND OLD KEY' "$TMPDIR/evidence/fault.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: evidence, path: '${{ runner.temp }}/evidence', retention-days: 5}
