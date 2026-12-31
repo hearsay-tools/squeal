@@ -146,6 +146,14 @@ impl Listing {
         Ok(self.views[&id].is_none())
     }
 
+    /// Whether a pass has observed it, by its name or in a followed tree. The
+    /// names of the worktree itself are in every pass.
+    pub(crate) fn looked_at(&self, ledger: &Ledger, listing: &str) -> bool {
+        matches!(listing, "./" | "/")
+            || self.followed(ledger, listing)
+            || self.view_of(ledger, listing).is_some()
+    }
+
     /// Check-key input. Unknown (including a raw name JS cannot represent)
     /// differs from the explicit absent and empty markers.
     pub fn hash(&self, ledger: &Ledger, listing: &str) -> Option<&str> {

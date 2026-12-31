@@ -111,6 +111,15 @@ impl Watch {
         self.feed.regular && !self.rearm && self.native.as_ref().is_some_and(Native::tells_all)
     }
 
+    /// An event tells of each change here, and the last batch had all of them
+    /// (032-1220). See [`Self::may_wait`] for where that is not so.
+    pub fn told_all(&self) -> bool {
+        !self.rearm
+            && self.feed.pending.is_empty()
+            && self.feed.lost.is_none()
+            && self.native.as_ref().is_some_and(Native::tells_all)
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {

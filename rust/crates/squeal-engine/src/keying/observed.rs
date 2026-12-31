@@ -420,6 +420,12 @@ impl Keying {
             let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();
             grew |= !new.is_empty() && led(ledger, &new);
             held.outside.extend(new);
+            if local {
+                let (read, held) = (&reads.directories, &held.directories);
+                self.folders.extend(read.named.difference(&held.named));
+                let trees = read.recursive.difference(&held.recursive);
+                self.trees.extend(trees);
+            }
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
             if local && (grew || !names.is_empty()) {

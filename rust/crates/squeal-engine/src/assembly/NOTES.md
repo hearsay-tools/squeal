@@ -661,6 +661,16 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   (`await_files`, `all_wait`), as with the files that a named wait moved up. A wait
   has no answer before that, so one for many files does not end each hold. While somebody asks, no more ended runs are kept than there are
   slots (`saves_first`): a hook still needs a moment without any.
+- **One look before the keys of a run that read something new** (`foresee`,
+  `look_first`, 032-1220). It took a look at the end of the run, one that closed
+  the listing, and one more with a second plan for the names that the first plan
+  found. The first goes where the watch tells of every change (`Watch::told_all`:
+  not on macOS, nor after a loss or with a new watch due): the second is as whole.
+  The names and folders that the run read are registered before that look, so one
+  plan does. Not the folders if a walk or a glob names one that nobody looked at
+  yet (`walks_name_new`): the runner can have listed it earlier and seen others
+  there. Only the plan finds that, and asks it to list again. The look before the
+  result is saved is another one, and stays.
 - **Jest's second look is not cut at once** (`looks_and_ends_soon`, 032-981). A
   cut ends the warm worker, and the edit's run then starts a cold one, about
   600 ms more. So a second look that should end within a second may end. Its
