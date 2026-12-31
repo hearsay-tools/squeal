@@ -237,6 +237,36 @@ fn another_branch_at_the_same_commit_runs_what_read_the_branch() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// 032-1264: a status of a worktree at rest compares the files and opens no
+/// host. No file tells it that a test read another branch.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_status_at_rest_tells_no_pass_of_another_branch() {
+    let looks = "import {it} from 'vitest';import fs from 'node:fs';\
+        it('works',()=>{fs.existsSync('.git');fs.readFileSync('.git/HEAD','utf8')});";
+    let repo = vitest(&[("looks.test.mjs", looks)]);
+    let pool = owners(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let query = crate::socket::Checkpoint {
+        files: ["looks.test.mjs".to_owned()].into(),
+        selection: true,
+        ..Default::default()
+    };
+    let passes = || {
+        h.refresh(false, end()).unwrap();
+        let v = h.checkpoint(query.clone(), end()).unwrap();
+        (v["result"] == "pass").then(|| v["stamp"].as_str().unwrap().to_owned())
+    };
+    wait(|| passes().is_some());
+    wait(|| h.last().is_ok_and(|o| o.quiet));
+    let before = passes();
+    assert!(before.is_some());
+    assert!(h.last().unwrap().quiet, "it opened the hosts");
+    git(&repo.root, &["checkout", "-qb", "another"]);
+    assert_ne!(passes(), before);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 /// 032-872: neither test asks for `.git` itself. Its pass is of the branch and of the
 /// settings that it read, also when a file that it imports is as it was before.
 #[test]

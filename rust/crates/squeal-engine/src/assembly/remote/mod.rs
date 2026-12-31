@@ -14,6 +14,8 @@ use squeal_remote::{
     daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
     machine_share::ListingRetry,
     pool_router::WalkCut,
+    pools::RemotePool,
+    registry::verified_reader,
     remote_key::MachineCore,
     settings::{self, RemoteTier},
 };
@@ -42,6 +44,22 @@ pub(super) struct Remote {
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
     pub prepared: HashMap<usize, Host>,
+    /// Who said last what its machines are: any worktree that connected.
+    records: Option<Box<dyn Fn() -> Vec<Option<MachineCore>> + Send>>,
+    /// The same when the listing was published.
+    listed: Option<Vec<Option<MachineCore>>>,
+}
+impl Remote {
+    fn recorded(&self) -> Option<Vec<Option<MachineCore>>> {
+        self.records.as_ref().map(|read| read())
+    }
+    pub fn published(&mut self) {
+        self.listed = self.recorded();
+    }
+    /// As far as this clone knows, a wake finds the machines of the listing.
+    pub fn machines_stand(&self) -> bool {
+        self.listed == self.recorded()
+    }
 }
 
 fn start_background(remote: &DaemonRemote) {
@@ -127,6 +145,15 @@ impl WorktreeEngine {
         configure(&mut options);
         if let Some((key, stack)) = &stack {
             self.remote.lookup.configure(&options, key, stack);
+            let (get, key, stack) = (options.get_meta.clone(), key.clone(), stack.clone());
+            self.remote.records = Some(Box::new(move || {
+                let read = verified_reader(|k| get(k));
+                let lane = |pool: &RemotePool| match pool {
+                    RemotePool::Remote(lane) => read(&key, lane),
+                    RemotePool::Local { .. } => None,
+                };
+                stack.pools.iter().map(lane).collect()
+            }));
         }
         let bound = options.on_bound.clone();
         let flag = self.remote.resume.clone();
