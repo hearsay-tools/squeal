@@ -84,6 +84,14 @@
   has the supplied deadline including pipe collection, 128 MiB stdout limit,
   and fails on diagnostics: git can skip unreadable folders and exit zero.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
+- One look asks git nothing (`known`, 032-1220): the one that closes a listing
+  after a run. It takes the list of files from the last accepted look if no event
+  named a file and nothing was lost since that one (`doubts_files`), the watch
+  tells of every change (`Watch::told_all`), and HEAD, the index, `info/exclude`
+  and `config` are the same. It still stats every one of these files, the named
+  inputs and the folders. What it leaves out is a new file that nobody told of,
+  for example after an edit of an ignore list outside the worktree. The look
+  before a result is saved always asks git, and finds that file before then.
 - Disk work on files is scoped to the hints and their old and new descendants.
   Startup, changed extras, loss, explicit reconciliation, changed HEAD and
   ignore-file hints cause full passes. Only a fresh empty ledger at revision

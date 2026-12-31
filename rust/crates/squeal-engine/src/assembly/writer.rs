@@ -459,6 +459,10 @@ impl WorktreeEngine {
             self.loss(format!("watch: {loss:?}"));
         }
         self.listing.set_moving(self.folders_move());
+        // The look before a result is saved asks git again (`complete`).
+        let ended = self.flights.iter().any(|f| f.covered && !f.aside);
+        let known = self.state == State::Fence && ended;
+        self.listing.set_known(known);
         let ended = self.flights.iter().filter(|f| !f.active());
         let ended = ended.map(|f| match f.tier.allocation {
             squeal_scheduler::Allocation::Local(workers) => workers,

@@ -510,6 +510,11 @@ impl WorktreeEngine {
         self.scan.closures.len()
     }
 
+    /// How often a look asked git for the files. Diagnostic only.
+    pub fn git_looks(&self) -> u64 {
+        self.listing.git_looks()
+    }
+
     /// How often this engine keyed its whole inventory. Diagnostic only.
     pub fn key_steps(&self) -> u64 {
         self.keying.steps

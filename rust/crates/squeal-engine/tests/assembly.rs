@@ -321,6 +321,8 @@ mod ignored_seed;
 mod jest_looks;
 #[path = "assembly/kept_edits.rs"]
 mod kept_edits;
+#[path = "assembly/known_files.rs"]
+mod known_files;
 #[path = "assembly/known_reads.rs"]
 mod known_reads;
 #[path = "assembly/lanes.rs"]

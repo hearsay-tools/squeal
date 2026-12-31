@@ -6,8 +6,7 @@
 //!
 //! What no event tells is still asked for every 30 s, without the whole tree.
 use super::*;
-use crate::listing::{GitIndex, There};
-use install_wait::{Stamp, stamp};
+use crate::listing::{GitIndex, IgnoreLists, There};
 use squeal_watch::{Batch, RECONCILE};
 
 const LONGEST: u64 = 300_000;
@@ -37,18 +36,16 @@ impl Default for Seldom {
 #[derive(PartialEq)]
 struct Seen {
     index: GitIndex,
-    /// `info/exclude`, and the settings, which can name another such file.
-    ignores: [Option<Stamp>; 2],
+    ignores: IgnoreLists,
     /// The folders that tests list.
     folders: Vec<There>,
 }
 
 impl WorktreeEngine {
     fn seen(&self) -> Option<Seen> {
-        let git = squeal_store::layout::resolve_common_dir(self.reg.env.root()).ok()??;
         Some(Seen {
             index: self.listing.git_index()?,
-            ignores: ["info/exclude", "config"].map(|name| stamp(&git.join(name))),
+            ignores: self.listing.ignore_lists()?,
             folders: self.listing.there(&self.ledger)?,
         })
     }
