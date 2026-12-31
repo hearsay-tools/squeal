@@ -113,6 +113,14 @@ impl SharedMachine {
         (w.failed && w.asked && !w.running)
             .then(|| w.next.saturating_sub((self.now)()).max(1) as u64)
     }
+    /// What `allow_wake_retry` would say, without taking it.
+    pub(crate) fn has_wake_retry(&self, fresh: bool) -> bool {
+        let w = self.shared.wake.lock().unwrap();
+        if !w.failed {
+            return fresh;
+        }
+        !w.running && (self.now)() >= w.next && (w.asked || fresh)
+    }
     /// A missing runner can get a brand new lane on every gap retry. It
     /// shares the same budget as lanes that remember their last refusal.
     pub(crate) fn allow_wake_retry(&self, fresh: bool, force: bool) -> bool {

@@ -12,7 +12,10 @@ load closes a connection at the limit just as one that ends, so the kind of the
 error is not enough: the command looks once more, for 100 ms. Without a proof the
 daemon is alive, the selection stays `unsynced` and the exit code 3.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
-before `Refresh`, using the same registration and deadline. It also checks
+before `Refresh`, using the same registration and deadline. It sends it too
+when the summary names a machine that was not reached: a lane that listed
+nothing for that reason then tries at once (032-1282). One that refused has
+answered, and no wait asks it again. It also checks
 the first snapshot for a remote summary still being published at startup.
 Only that startup probe can shorten a named wait's refresh, to 750 ms. It
 runs in every worktree without a remote too: no summary is no answer.

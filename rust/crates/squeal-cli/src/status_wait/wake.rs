@@ -9,11 +9,30 @@ use std::collections::HashSet;
 
 // Probe before Refresh: waiting for that call to settle can itself require
 // discovery. A missing summary at startup can still appear in the first poll.
-pub(super) fn dormant(store: &Store, end: Instant) -> Option<bool> {
-    squeal_store::read_with(&store.paths.store, StoreKind::Main, options(end), |db| {
-        Ok(remote_summary(db, &store.id)?.as_deref().map(is_dormant))
-    })
-    .ok()?
+pub(super) fn remote(store: &Store, end: Instant) -> Option<Remote> {
+    let line = squeal_store::read_with(&store.paths.store, StoreKind::Main, options(end), |db| {
+        remote_summary(db, &store.id)
+    });
+    Some(Remote::of(&line.ok()??))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Remote {
+    Dormant,
+    /// Some machine was not reached. The daemon knows if a listing waits for it.
+    Lost,
+    Other,
+}
+impl Remote {
+    fn of(line: &str) -> Self {
+        if is_dormant(line) {
+            Self::Dormant
+        } else if line.contains("unreachable") {
+            Self::Lost
+        } else {
+            Self::Other
+        }
+    }
 }
 
 fn options(end: Instant) -> ReadOptions {

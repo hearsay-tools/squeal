@@ -4,6 +4,8 @@
 //! of that runner is published, so no reader can take the rest for everything.
 use super::*;
 use host::{Attempt, Polled, Worker};
+use squeal_remote::{lane::Lane, summary::LaneState};
+use std::sync::Arc;
 
 const RETRY_MS: u64 = 1_000;
 const RETRY_CAP_MS: u64 = 30_000;
@@ -228,6 +230,18 @@ impl WorktreeEngine {
         }
         self.retry_at = self.retry_at.min(self.retry_from);
     }
+    /// Somebody waits for an answer. A lane that listed nothing because it did
+    /// not reach its machine tries now, not at the time of its own next try. A
+    /// machine that refuses has answered, and a wait changes nothing there.
+    pub fn reach_lost(&mut self) {
+        let unplanned = self.gaps.iter().filter(|(_, gap)| gap.unplanned);
+        let mut lost: Vec<_> = unplanned.filter_map(|(&p, _)| self.lane(p)).collect();
+        lost.retain(|lane| lane.report().state == LaneState::Unreachable);
+        if !lost.is_empty() {
+            self.retry_failed();
+            lost.iter().for_each(|lane| lane.reach_now());
+        }
+    }
     /// New code can repair a runner, so its backoff starts over too.
     pub(super) fn note_gap_edit(&mut self) {
         for gap in self.gaps.values_mut() {
@@ -427,10 +441,13 @@ impl WorktreeEngine {
             // A not-planned reply left the adapter in place. Retry on that
             // lane, never through the local host attempt below.
             if matches!(self.hosts.get(part), Some(Host::Routed(_))) {
+                let prospect = self.part_has_prospect(part);
                 let gap = self.gaps.get_mut(&part).unwrap();
                 if gap.due <= self.now {
                     if std::mem::take(&mut gap.asked) {
                         listed = true;
+                    } else if gap.unplanned && !prospect {
+                        gap.due = self.now.saturating_add(RETRY_MS);
                     } else {
                         timed = true;
                         // Try again later if sleep denies the scan.
@@ -485,6 +502,22 @@ impl WorktreeEngine {
             self.reconcile();
         }
         timed && !listed
+    }
+    /// A listing would reach the machine of this part, or try to.
+    fn part_has_prospect(&self, part: usize) -> bool {
+        matches!(self.hosts.get(part), Some(Host::Routed(_)))
+            && self.lane(part).is_none_or(|lane| lane.has_prospect())
+    }
+    fn lane(&self, part: usize) -> Option<Arc<Lane>> {
+        match self.hosts.get(part) {
+            Some(Host::Routed(h)) => h.runner.lane(),
+            _ => None,
+        }
+    }
+    /// The same for any part that a lane did not list.
+    pub(super) fn has_prospect(&self) -> bool {
+        let mut unplanned = self.gaps.iter().filter(|(_, gap)| gap.unplanned);
+        unplanned.any(|(&part, _)| self.part_has_prospect(part))
     }
     /// Not beside a first part: the listing after it takes them in.
     fn tries_gaps(&self) -> bool {

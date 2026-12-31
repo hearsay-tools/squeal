@@ -54,7 +54,8 @@ fn outage(e: &mut WorktreeEngine, now: u64) -> Value {
             e.ack(token).unwrap();
         }
         assert!(!e.control().ready);
-        next == now + 1000 && e.listing_failure().is_some()
+        // Looked at again by itself, or only the lane asked meanwhile.
+        (now + 1..=now + 1000).contains(&next) && e.listing_failure().is_some()
     });
     let (_, Some(reason)) = e.listing_failure().unwrap() else {
         panic!("{:?}", e.status())

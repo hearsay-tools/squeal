@@ -346,6 +346,8 @@ pub struct WorktreeEngine {
     linked: folders::Linked,
     listing_failures: u64,
     retry_at: u64,
+    /// When to ask the lanes that listed nothing whether a try has a prospect.
+    ask_at: u64,
     /// The earliest next try when something asks for one.
     retry_from: u64,
     /// Discoveries that failed one after another.
@@ -524,6 +526,7 @@ impl WorktreeEngine {
             linked: Default::default(),
             listing_failures: 0,
             retry_at: 0,
+            ask_at: u64::MAX,
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
