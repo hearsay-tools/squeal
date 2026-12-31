@@ -35,7 +35,7 @@ const RETRY: u64 = 8 * RECONCILE;
 pub struct Watch {
     root: PathBuf,
     /// None: a commit tree, or no watcher since `limit`.
-    native: Option<Native>,
+    pub(super) native: Option<Native>,
     /// Until this ends, the full passes find what no watch tells.
     limit: Option<Limit>,
     /// The next try, and the pause after it.
@@ -168,6 +168,7 @@ impl Watch {
             self.anew = true;
             let old = std::mem::replace(&mut self.feed.spec, spec);
             if (self.native.is_some() || self.limit.is_some())
+                && !self.grow(&old)
                 && let Err(e) = self.attach()
             {
                 self.feed.spec = old;
@@ -191,6 +192,33 @@ impl Watch {
             self.feed.look_after_run();
         }
         Ok(())
+    }
+
+    /// The rules differ from `old` by more exact inputs alone, and the live watch
+    /// has them now (032-1312). It has told all that it told before, and the
+    /// full pass that must follow reads the new folders after they got their
+    /// watch. False: only another subscription will do.
+    fn grow(&mut self, old: &Rules) -> bool {
+        if self.rearm || self.limit.is_some() {
+            return false;
+        }
+        let Some(more) = old.more(&self.feed.spec) else {
+            return false;
+        };
+        // As before a replacement: the full pass finds what came until now.
+        self.pump();
+        let at = self.feed.came.tick();
+        let Some(native) = &mut self.native else {
+            return false;
+        };
+        // The watches stay on what a mount hides. Only this call tells of it, so
+        // it stays a loss if the replacement fails.
+        self.rearm = native.remounted();
+        // After a loss, and at an error, the replacement tells if it finds one too.
+        self.feed.lost.is_none()
+            && !self.rearm
+            && native.root.is_at(&self.root)
+            && native.add(&more, &self.feed.spec, at).unwrap_or(false)
     }
 
     /// Two subscriptions at once can be more than the system has left, and a
@@ -453,6 +481,12 @@ impl Root {
         Ok(Self(fs::open(path, DIRECTORY, Mode::empty())?))
     }
 
+    /// The path still leads to this folder. No event tells if one above it moved.
+    fn is_at(&self, path: &Path) -> bool {
+        let stats = fs::fstat(&self.0).and_then(|own| Ok((own, fs::lstat(path)?)));
+        stats.is_ok_and(|(a, b)| (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino))
+    }
+
     pub fn directory(&self, path: &Path) -> io::Result<Opened> {
         let mut fd = fs::openat(&self.0, ".", DIRECTORY, Mode::empty())?;
         let (mut above, mut nested) = (false, false);
@@ -462,6 +496,27 @@ impl Root {
             nested = Self::nested(&fd)?;
         }
         Ok(Opened { fd, above, nested })
+    }
+
+    /// What has this name now. A link on the way to it ends the way.
+    #[cfg(target_os = "linux")]
+    pub fn kind(&self, path: &Path) -> io::Result<Option<FileType>> {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return Ok(Some(FileType::Directory));
+        };
+        let gone = |e: &io::Error| {
+            use io::ErrorKind::{NotADirectory, NotFound};
+            matches!(e.kind(), NotFound | NotADirectory)
+        };
+        let dir = match self.directory(parent) {
+            Err(e) if gone(&e) => return Ok(None),
+            dir => dir?.fd,
+        };
+        match fs::statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => Ok(Some(FileType::from_raw_mode(stat.st_mode))),
+            Err(Errno::NOENT) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn nested(dir: &OwnedFd) -> io::Result<bool> {

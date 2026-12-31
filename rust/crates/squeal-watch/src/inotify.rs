@@ -83,6 +83,22 @@ impl Native {
         self.refused
     }
 
+    /// All that decides what is told, but for the moments.
+    #[cfg(test)]
+    pub fn told(&self) -> [BTreeSet<PathBuf>; 6] {
+        let names = self.names.values().flatten().cloned().collect();
+        let since = self.since.keys().cloned().collect();
+        let [behind, closed] = [&self.behind, &self.closed].map(Clone::clone);
+        [
+            names,
+            since,
+            behind,
+            closed,
+            self.outside.clone(),
+            self.noted.clone(),
+        ]
+    }
+
     /// Every change of what the rules name brings an event. A folder that was
     /// missing behind a link to packages has none when it comes.
     pub fn tells_all(&self) -> bool {
@@ -201,6 +217,54 @@ impl Native {
         }
     }
 
+    /// The rules have `more` exact inputs than before. Each folder on the way to
+    /// one gets a watch, as in a new tree: what is above the first one without a
+    /// watch is as it was, and what comes there is followed by its event. False:
+    /// a new tree costs less, or the system refuses one of them.
+    pub fn add(&mut self, more: &[PathBuf], spec: &Rules, at: u64) -> io::Result<bool> {
+        if more.len() > self.since.len() {
+            return Ok(false);
+        }
+        let mut starts = BTreeSet::new();
+        for path in more {
+            let mut way: Vec<_> = path.ancestors().collect();
+            way.pop();
+            let watched = |p: &Path| self.since.contains_key(p) && !self.noted.contains(p);
+            let Some(first) = way.into_iter().rev().find(|p| !watched(p)) else {
+                continue;
+            };
+            // Not a file, nor a link that is only named itself.
+            let follow = match self.root.kind(first)? {
+                Some(FileType::Directory) => true,
+                Some(FileType::Symlink) => spec.extra_below(first),
+                _ => false,
+            };
+            if follow {
+                starts.insert(first.to_owned());
+            }
+        }
+        // Who only gets more events from the watch that it has knew all names.
+        let noted = self
+            .names
+            .iter()
+            .flat_map(|(wd, names)| names.iter().map(|n| (n, *wd)));
+        let noted: Vec<_> = (noted.filter(|(name, _)| self.noted.contains(*name)))
+            .filter_map(|(name, wd)| Some((name.clone(), wd, *self.since.get(name)?)))
+            .collect();
+        let mut budget = 2_000_000;
+        let mut starts = starts.into_iter();
+        let done = starts.try_for_each(|start| self.add_tree(start, spec, &mut budget));
+        // Also after an error: a later moment would hide that one of them went.
+        self.stamp(at);
+        for (name, wd, before) in noted {
+            let same = |(id, names): (&u32, &Vec<PathBuf>)| *id == wd || !names.contains(&name);
+            if self.names.iter().all(same) {
+                self.since.insert(name, before);
+            }
+        }
+        done.map(|()| !self.refused)
+    }
+
     /// Since when this folder, and each one above it, has been watched here.
     pub fn since(&self, dir: &Path) -> Option<u64> {
         let above = dir.ancestors().map(|d| self.since.get(d).copied());
@@ -221,6 +285,7 @@ impl Native {
                 self.closed.insert(dir.to_owned());
                 continue;
             };
+            self.closed.remove(dir);
             if file.metadata()?.is_dir() {
                 let mask = Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE;
                 let there = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
