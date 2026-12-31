@@ -184,8 +184,9 @@ pub(super) struct Local {
 pub(super) fn left_out(v: &HostValues) -> i64 {
     v.left_out().map_or(-1, |n| n as i64)
 }
+/// The engine puts the protocol before it again, as for a host without a lane.
 fn err(e: ClientError) -> Error {
-    e.to_string().into()
+    e.why().into()
 }
 impl Local {
     pub(super) fn separate(&self, events: mpsc::Sender<Event>) -> Arc<Self> {

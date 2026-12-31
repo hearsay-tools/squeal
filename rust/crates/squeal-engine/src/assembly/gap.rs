@@ -78,7 +78,8 @@ impl Withheld {
     }
 }
 
-/// One line for a person: no protocol prefix, no stack.
+/// One line for a person: no protocol prefix (the one of `ClientError`), no
+/// stack. What follows is the runner's own text and stays as it is.
 pub(super) fn reason(error: &str) -> String {
     let error = error.strip_prefix("runner host: ").unwrap_or(error);
     let line = error.lines().map(str::trim).find(|l| !l.is_empty());

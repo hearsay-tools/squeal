@@ -396,10 +396,9 @@ impl Discovery {
                     .get_ref()
                     .and_then(|e| e.downcast_ref::<PlanError>())
                     .and_then(|e| e.reason.clone());
-                (
-                    ClientError::Invalid(format!("{}: {e}", progress.method.as_str())),
-                    reason,
-                )
+                // Not the call: the next host fails at another one for the
+                // same reason (032-1276).
+                (ClientError::Invalid(e.to_string()), reason)
             }
             Err(mpsc::TryRecvError::Disconnected) => (ClientError::Closed, None),
             Err(mpsc::TryRecvError::Empty)

@@ -300,6 +300,14 @@ and actual H decisions. Process and launcher comparisons are later work.
   machines move in that text. Missing packages are one cause, whichever they are:
   one install lacks one after the other. Anything else is compared without words
   that look made up, such as the names of temporary files.
+- Beside a remote each call goes through a lane, and its error named the call:
+  `invalidate: runner host: X` of the live host, then `testFiles: runner host: X`
+  of the retry. The session heard X twice. So the lane hands on the bare cause
+  (`ClientError::why`) and the engine adds no call name (`discover.rs`). Never
+  take such names out of the finished text: X is the user's own and may look so.
+- A config that hangs is told twice, half a minute apart: `invalidate #7 timed
+  out`, then `start #1 timed out` of the next host. Only a field from the client
+  up to the stored row could say that both are one lost call.
 - A start marks only what its text names (`Header::names_failed`).
 - Beside a failed runner no publication proves anything, so a Stop comes to the
   recorded read at its cut, after about 1.5 s, as for a recorded failure
