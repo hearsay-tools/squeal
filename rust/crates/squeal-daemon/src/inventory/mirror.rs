@@ -14,7 +14,6 @@
 //! `forget`. The sweep clock is not evidence. It outlives the connection.
 use super::TestFileRef;
 use rusqlite::{OptionalExtension, Result, Transaction};
-use squeal_keys::digest::sha256;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -41,8 +40,6 @@ pub(crate) fn forget() {
 pub(super) struct Mirror {
     seen: Option<(i64, Option<String>)>,
     pub files: HashMap<TestFileRef, Shared>,
-    /// Walks that the store was seen not to have at their key: `Walk::sum`.
-    others: HashMap<TestFileRef, Vec<[u8; 32]>>,
     /// Exact walk candidates. Only the store can prove a key is unused.
     pub loose: HashSet<(TestFileRef, String)>,
 }
@@ -67,15 +64,6 @@ pub(super) struct Walk {
     pub environment: String,
     pub hash: String,
 }
-impl Walk {
-    fn sum(&self) -> [u8; 32] {
-        let parts = [&self.key, &self.environment, &self.hash];
-        sha256(&[&parts.map(|p| p.as_bytes()).join(&0)])
-    }
-}
-
-/// Walks remembered for one file, each a graph of a worktree at a key.
-const OTHERS: usize = 16;
 
 fn seen(tx: &Transaction<'_>) -> Result<(i64, Option<String>)> {
     let version = tx.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
@@ -117,24 +105,7 @@ impl Mirror {
             self.loose.insert((file.clone(), key.to_owned()));
         }
     }
-    /// Whether the row at the key of this walk holds another one. The first
-    /// graph at a key wins, and only `pruned` ends that (032-1307).
-    pub fn differs(&self, file: &TestFileRef, walk: &Walk) -> bool {
-        #[cfg(test)]
-        if !REMEMBERS.get() {
-            return false;
-        }
-        (self.others.get(file)).is_some_and(|others| others.contains(&walk.sum()))
-    }
-    pub fn differ(&mut self, file: &TestFileRef, walk: &Walk) {
-        let others = self.others.entry(file.clone()).or_default();
-        if others.len() == OTHERS {
-            others.remove(0);
-        }
-        others.push(walk.sum());
-    }
     pub fn pruned(&mut self, file: &TestFileRef, key: &str) {
-        self.others.remove(file);
         if let Some(shared) = self.files.get_mut(file)
             && shared.walk.as_ref().is_some_and(|w| w.key == key)
         {
@@ -155,11 +126,6 @@ pub(super) fn reserve(project: &str) -> bool {
     })
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Off: as before 032-1307, for the comparison of both.
-    pub(super) static REMEMBERS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-}
 #[cfg(test)]
 pub(super) fn age() {
     SWEPT.with_borrow_mut(|s| s.values_mut().for_each(|at| *at -= WHOLE));

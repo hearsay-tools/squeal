@@ -43,10 +43,10 @@ impl<'a> Rows<'a> {
 
     /// Ahead of the last transaction. `last` claims and binds what moved here.
     pub fn ahead(&mut self, mirror: &mut Mirror, file: &TestFileRef, row: &File) -> Result<()> {
-        let walk = self.walk(mirror, file, row)?;
         let old = mirror.files.get(file);
         let list = row.paths.sum();
         let same = old.is_some_and(|s| s.list == list);
+        let walk = self.walk(old, file, row)?;
         if same && old.is_some_and(|s| s.walk == walk) {
             return Ok(());
         }
@@ -80,8 +80,8 @@ impl<'a> Rows<'a> {
     /// write. Else both the list and the binding get this time: a binding
     /// counts only for the write that it names.
     pub fn last(&mut self, mirror: &mut Mirror, file: &TestFileRef, row: &File) -> Result<()> {
-        let walk = self.walk(mirror, file, row)?;
         let old = mirror.files.get(file);
+        let walk = self.walk(old, file, row)?;
         let said = said(row, walk.as_ref());
         let shared = Shared {
             list: row.paths.sum(),
@@ -140,7 +140,7 @@ impl<'a> Rows<'a> {
     /// The walk of this row, if the store has exactly that one at its key.
     fn walk(
         &mut self,
-        mirror: &mut Mirror,
+        old: Option<&Shared>,
         file: &TestFileRef,
         row: &File,
     ) -> Result<Option<Walk>> {
@@ -152,18 +152,8 @@ impl<'a> Rows<'a> {
             environment: self.from.environments[file.project.as_str()].to_owned(),
             hash: packed.hash.clone(),
         };
-        let old = mirror.files.get(file);
-        if old.is_some_and(|s| s.walk.as_ref() == Some(&walk)) {
-            return Ok(Some(walk));
-        }
-        if mirror.differs(file, &walk) {
-            return Ok(None);
-        }
+        let known = old.is_some_and(|s| s.walk.as_ref() == Some(&walk));
         let from = (walk.environment.as_str(), self.from.at);
-        if self.walks.store(from, file, key, packed)? {
-            return Ok(Some(walk));
-        }
-        mirror.differ(file, &walk);
-        Ok(None)
+        Ok((known || self.walks.store(from, file, key, packed)?).then_some(walk))
     }
 }
