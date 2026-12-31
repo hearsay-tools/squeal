@@ -127,6 +127,21 @@ fn nobody_lists_a_closed_folder() {
     assert_eq!(bed.seen().last().unwrap(), "kept,new,x.log");
     bed.e.shutdown().unwrap();
 }
+/// Git status does not say that an empty folder is there. The look at the top
+/// of the tree asks for it by name.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_empty_closed_folder_stops_nothing() {
+    let mut bed = Bed::new(false, "'nothing'");
+    let empty = bed.t.0.join("repo/empty");
+    fs::create_dir(&empty).unwrap();
+    let empty = Shut::new(&bed.t, "empty");
+    bed.e.reconcile();
+    assert_eq!(bed.rests(), [true, true]);
+    drop(empty);
+    bed.e.shutdown().unwrap();
+}
+
 /// A remote machine does not get the folder, so a test finds nothing there.
 /// Such an answer counts for nobody.
 #[test]

@@ -68,6 +68,18 @@ impl Skipped {
     }
 }
 
+/// The rules in a folder that nobody may open. They say nothing about the folder
+/// itself, and `git status` does not name what is in there.
+fn only_closed_rules(verb: &str, said: &[u8]) -> bool {
+    let closed = |line: &[u8]| {
+        line.starts_with(b"warning: unable to access '")
+            && line.ends_with(b"/.gitignore': Permission denied")
+    };
+    verb == "check-ignore"
+        && (said.strip_suffix(b"\n"))
+            .is_some_and(|said| said.split(|&b| b == b'\n').all(closed))
+}
+
 /// Git refuses all the paths of a question for one behind a link. Who asks
 /// leaves such paths out, so the link came since (032-1321).
 fn beyond_link(output: &Output) -> bool {
@@ -115,10 +127,12 @@ impl Tree<'_> {
         let output = self
             .command(args, input, 128 * 1024 * 1024)
             .map_err(|e| self.no_answer(args[0], e))?;
+        // Nothing of what was asked is ignored.
         let empty = args[0] == "check-ignore"
             && output.status.code() == Some(1)
             && output.stdout.is_empty();
-        if output.stderr.is_empty() && (output.status.success() || empty) {
+        let answered = output.status.success() || empty;
+        if answered && (output.stderr.is_empty() || only_closed_rules(args[0], &output.stderr)) {
             return Ok(Answer {
                 out: output.stdout,
                 closed: vec![],
@@ -359,12 +373,26 @@ mod tests {
         tree.observe(&["init", "-q"], &[]).unwrap();
         let ask = |path: &[u8]| tree.raw_ignored(path);
         assert!(ask(b"./real/x\0").unwrap().is_empty());
+        std::fs::write(dir.join(".gitignore"), "shut/\n").unwrap();
+        let mode = |name, mode| {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.join(name), mode).unwrap();
+        };
+        for name in ["shut", "db"] {
+            std::fs::create_dir(dir.join(name)).unwrap();
+            mode(name, 0);
+        }
+        assert!(ask(b"./db/\0").unwrap().is_empty());
+        assert_eq!(ask(b"./db/\0./shut/\0").unwrap(), b"./shut/\0");
         let e = ask(b"./real/x\0./link/x\0").unwrap_err();
         assert!(NoAnswer::is(&e), "{e}");
         assert_eq!(e.kind(), ErrorKind::WouldBlock, "{e}");
         let e = ask(b"/etc/passwd\0").unwrap_err();
         assert!(NoAnswer::is(&e), "{e}");
         assert_eq!(e.kind(), ErrorKind::Other, "{e}");
+        mode("shut", 0o700);
+        mode("db", 0o700);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
