@@ -1,7 +1,7 @@
 name: Probe start writes 1261
 on:
   push:
-    branches: ["probe/start-writes-1261"]
+    branches: ["probe/start-writes-1261-c"]
 permissions:
   contents: read
 env:
@@ -15,9 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: b260, sha: 91d03d17b594a58028c4d8b05e7c2563efad7d98 }
-          - { name: b261, sha: 4d97584036f4e00d6e7612f576d963989289e6f2 }
-          - { name: r1256, sha: origin/cez/60735288-withdrawn-row-1256 }
+          - { name: fix, sha: fe0f3983e4e035408b4b58c178961a839da6a9f9 }
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }
