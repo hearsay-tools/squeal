@@ -284,9 +284,9 @@ impl Selection {
             && self.facts == now.facts
             && (!now.listings.topped || self.listings.same_top(&now.listings));
         let folders = self.listings.added(&now.listings)?;
-        // A guest can gain a flat listing, never a new recursive walk.
-        if now.remote.is_some() && !folders.is_empty() && self.listings.trees != now.listings.trees
-        {
+        // A guest can gain a flat listing, never a new recursive walk, also not
+        // one of folders that the key held already (032-1220).
+        if now.remote.is_some() && self.listings.trees != now.listings.trees {
             return None;
         }
         let inputs: HashSet<_> = now.inputs.iter().collect();

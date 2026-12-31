@@ -46,6 +46,51 @@ fn a_change_in_an_unnamed_directory_during_a_routed_run_is_refused() {
     }
 }
 
+/// Each folder is in the key already, one by one, and the run also reads a file
+/// that is not (032-1220).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_first_walk_on_a_machine_does_not_count_with_a_new_file_either() {
+    let dirs = array![
+        "data",
+        "data/cache",
+        "data/cache/deep",
+        "data/empty",
+        "data/nest",
+        "data/nest/in",
+        "data/sub",
+        "data/sub/deep"
+    ];
+    for (recursive, first) in [
+        (array![], Decision::Accepted),
+        (array!["data"], Decision::Stale),
+    ] {
+        let t = Scratch::new("first-walk");
+        project(&t);
+        t.write("other", "x");
+        fs::write(t.0.join("guest"), r#"{"other":true}"#).unwrap();
+        let config = t.0.join(".config/squeal");
+        fs::create_dir_all(&config).unwrap();
+        let pools = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>lane("box", "not-run")}};
+        fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+        let held = object! {"testFile"=>object!{"project"=>"","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>dirs.clone()};
+        let seed = Seed {
+            observed: Some(object! {"observed"=>array![held]}),
+            ..Seed::default()
+        };
+        let list =
+            object! {"paths"=>array!["other"],"directories"=>array!["data"],"recursive"=>recursive};
+        let peer = object! {"files"=>array!["a.test.mjs"],"list"=>list};
+        let mut e = seeded_peer(&t, peer, None, t.reg(), seed, |_| {});
+        e.wake_remote(true).unwrap();
+        assert_eq!(result(&mut e, 0).files[0].decision, first);
+        if first != Decision::Accepted {
+            assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+        }
+        e.shutdown().unwrap();
+    }
+}
+
 // 032-1106. B's first run is held after A has taught the engine the folder.
 fn held_reader(t: &Scratch, recursive: Value) -> WorktreeEngine {
     fs::create_dir(t.0.join("repo/data")).unwrap();
