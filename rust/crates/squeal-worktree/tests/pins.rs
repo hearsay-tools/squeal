@@ -69,7 +69,8 @@ fn pinned(binary: &Path) -> PinnedNode {
     }
 }
 const NVM: &str = ".nvm/versions/node/v99.1.2/bin/node";
-const RIGHT: &str = "[ \"$1\" = --version ] || exit 1; echo v99.1.2";
+// Like Node: `--version`, or with `-p` the version and its own path.
+const RIGHT: &str = "echo v99.1.2; [ \"$1\" = --version ] || echo \"$0\"";
 
 #[test]
 fn first_non_comment_value_policy_and_reasons() {
@@ -135,6 +136,42 @@ fn session_is_preferred_when_matching_and_is_the_unchanged_fallback() {
     let fallback = env.node_launch(&env.pinned_node()).unwrap().unwrap();
     assert_eq!(fallback.program, own);
     assert_eq!(fallback.env[OsStr::new("PATH")], "/bin");
+}
+
+/// asdf, mise and volta put a program at this path which reads the project's
+/// files at each start. The pin names the Node, not the program that picks one.
+#[test]
+fn a_session_node_that_starts_another_one_does_not_stand_for_the_pin() {
+    let s = Scratch::new();
+    let starter = s.0.join("shims/node");
+    let real = s.0.join("unlisted/99.1.2/node");
+    let other = s.0.join("unlisted/99.1.3/node");
+    install(&real, &format!("echo x >> count; {RIGHT}"));
+    install(
+        &other,
+        "echo v99.1.3; [ \"$1\" = --version ] || echo \"$0\"",
+    );
+    install(
+        &starter,
+        "exec \"$HOME/unlisted/$(cat .chosen)/node\" \"$@\"",
+    );
+    s.write(".node-version", "99.1.2");
+    s.write(".chosen", "99.1.2");
+    let env = s.env(Some(starter), &[("PATH", "/bin:/usr/bin".into())]);
+    assert_eq!(env.pinned_node(), pinned(&real));
+    let launch = env.node_launch(&env.pinned_node()).unwrap().unwrap();
+    assert_eq!(launch.program, real);
+    assert_eq!(
+        launch.env[OsStr::new("PATH")],
+        format!("{}:/bin:/usr/bin", real.parent().unwrap().display()).as_str()
+    );
+    s.write(".chosen", "99.1.3");
+    assert_eq!(env.pinned_node(), pinned(&real));
+    let asked = fs::read_to_string(s.0.join("count")).unwrap();
+    assert_eq!(asked.lines().count(), 3, "asked once, then remembered");
+    fs::remove_file(&real).unwrap();
+    let missing = unpinned(UnpinnedReason::Missing, Some("99.1.2"));
+    assert_eq!(env.pinned_node(), missing);
 }
 
 #[test]

@@ -10,12 +10,13 @@ fn two_live_roots_share_neither_a_probe_answer_nor_the_child_environment() {
     install(
         &common,
         r#"
-        [ "$1" = --version ] || exit 1
+        [ "$1" = --version ] || [ "$1" = -p ] || exit 1
         [ "$(pwd)" = "$HOME/work" ] || exit 2
         [ "$TMPDIR" = "$HOME/tmp" ] && [ "$TEMP" = "$TMP" ] && [ "$TMP" = "$TMPDIR" ] || exit 3
         [ "$PATH" = "$HOME/tools" ] && [ -z "${CARGO_MANIFEST_DIR+x}" ] || exit 4
         printf '%s' "$RAW" > "$TMPDIR/raw"
         echo "v$ANSWER"
+        [ "$1" = --version ] || echo "$0"
     "#,
     );
     let register = |name: &str, version: &str| {
