@@ -198,6 +198,7 @@ impl Repo {
             root: root.clone(),
             registration: id.clone(),
             files: true,
+            rest: false,
         };
         self.f.service.dispatch(refresh, end()).unwrap();
         wait_for(|| {

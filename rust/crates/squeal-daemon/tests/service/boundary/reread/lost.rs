@@ -55,6 +55,7 @@ fn skip(p: &Pair) {
         root: root.clone(),
         registration,
         files: true,
+        rest: false,
     };
     p.f.service.dispatch(request, end()).unwrap();
     wait(|| {

@@ -49,6 +49,20 @@ fn args(v: &Value) -> io::Result<&[Value]> {
 fn flag(v: &Value) -> io::Result<bool> {
     v.as_bool().ok_or_else(invalid)
 }
+/// The last field, only when set: the number of a comparison at rest.
+fn compared(v: &[Value]) -> io::Result<Option<i64>> {
+    match v {
+        [] => Ok(None),
+        [n] => n.as_i64().filter(|n| *n > 0).map(Some).ok_or_else(invalid),
+        _ => Err(invalid()),
+    }
+}
+fn with_compared(mut fields: Value, rest: Option<i64>) -> Value {
+    if let (Value::Array(fields), Some(rest)) = (&mut fields, rest) {
+        fields.push(rest.into());
+    }
+    fields
+}
 fn run_files(v: &Value, promote_ms: u32) -> io::Result<Vec<TestFileRef>> {
     let pairs = args(v)?;
     // Reject oversized arrays before allocating or copying their names.
@@ -217,7 +231,8 @@ impl Request {
                 root,
                 registration,
                 files,
-            } => (REFRESH, array![utf8(root)?, registration, *files]),
+                rest,
+            } => (REFRESH, array![utf8(root)?, registration, *files, *rest]),
             Self::Run {
                 root,
                 registration,
@@ -291,16 +306,19 @@ impl Request {
                 query: q,
             } => (
                 CHECKPOINT,
-                array![
-                    utf8(root)?,
-                    registration,
-                    q.wait,
-                    q.refresh,
-                    q.selection,
-                    q.analysis,
-                    q.queue,
-                    q.files.iter().cloned().collect::<Vec<_>>()
-                ],
+                with_compared(
+                    array![
+                        utf8(root)?,
+                        registration,
+                        q.wait,
+                        q.refresh,
+                        q.selection,
+                        q.analysis,
+                        q.queue,
+                        q.files.iter().cloned().collect::<Vec<_>>()
+                    ],
+                    q.rest,
+                ),
             ),
             Self::Stats => (STATS, Value::Null),
             Self::Locate(root) => (STATS, array![utf8(root)?]),
@@ -348,18 +366,33 @@ impl Request {
                     registration: registration(reg)?,
                     files: tag == FILES,
                 },
-                (REFRESH, [root, reg, files]) => Self::Refresh {
+                (REFRESH, [root, reg, files, rest]) => Self::Refresh {
                     root: path(root)?,
                     registration: registration(reg)?,
                     files: flag(files)?,
+                    rest: flag(rest)?,
                 },
-                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, queue, files]) => {
+                (
+                    CHECKPOINT,
+                    [
+                        root,
+                        reg,
+                        wait,
+                        refresh,
+                        selection,
+                        analysis,
+                        queue,
+                        files,
+                        rest @ ..,
+                    ],
+                ) => {
                     let mut query = super::Checkpoint {
                         wait: flag(wait)?,
                         refresh: flag(refresh)?,
                         selection: flag(selection)?,
                         analysis: flag(analysis)?,
                         queue: flag(queue)?,
+                        rest: compared(rest)?,
                         ..Default::default()
                     };
                     for raw in args(files)? {

@@ -10,6 +10,10 @@
 //! The same holds when another worktree's run extends the inputs of some
 //! files. Those have no key until the next publication; the others keep theirs.
 use super::*;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// Readers at once of one worktree at rest. One more ends the oldest number.
+const COMPARED: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Standing {
@@ -144,10 +148,38 @@ impl WorktreeEngine {
             && !self.tentative_inventory()
     }
 
+    /// For a status that has just compared a retired listing with the disk, as a
+    /// hook does: a number that lets its caller alone read these results
+    /// (032-1264). None: a wake could make other keys. No comparison of files
+    /// tells whether a machine is as it was. That is what a worktree of this
+    /// clone found there last. Nor does one tell which Node a starter chooses.
+    pub fn rest_compared(&mut self) -> Option<i64> {
+        static LAST: AtomicI64 = AtomicI64::new(0);
+        let index = self.inventory.index.as_ref()?;
+        let hosts = &self.config.hosts;
+        if !self.can_compare_asleep()
+            || !hosts.iter().all(|spec| matches!(spec, Spec::Js(..)))
+            || !self.remote.machines_stand(index)
+            || !(self.program.as_ref()).is_some_and(|node| self.config.nodes_are(node))
+        {
+            return None;
+        }
+        let number = LAST.fetch_add(1, Ordering::Relaxed) + 1;
+        if self.rest_numbers.len() == COMPARED {
+            self.rest_numbers.remove(0);
+        }
+        self.rest_numbers.push((number, self.withdrawals));
+        Some(number)
+    }
+
     /// The view of a status that names its files, once its question has compared
-    /// the publication with the disk (032-1264). No rest: that question wakes it.
-    pub fn standing_view(&self) -> StatusView<'_> {
-        StatusView::new(self, self.standing() == Standing::Yes)
+    /// the publication with the disk (032-1264). `rest` is what `rest_compared`
+    /// gave its caller. Any withdrawal and any wake since ends it, and nobody
+    /// else sees a retired listing as current.
+    pub fn standing_view(&self, rest: Option<i64>) -> StatusView<'_> {
+        let own = rest.is_some_and(|n| self.rest_numbers.contains(&(n, self.withdrawals)));
+        let stands = own && self.can_compare_asleep();
+        StatusView::new(self, stands || self.standing() == Standing::Yes)
     }
 
     /// The view of a hook read. Only for a caller that compares it with disk.

@@ -77,6 +77,7 @@ impl Pair {
             root: self.f.settings.root.clone(),
             registration: self.id.clone(),
             files: true,
+            rest: false,
         };
         self.f.service.dispatch(request, end()).unwrap();
     }
@@ -171,6 +172,7 @@ fn a_start_after_a_result_of_another_worktree_is_as_before() {
         root: p.peer.clone(),
         registration: p.peer_id.clone(),
         files: true,
+        rest: false,
     };
     p.f.service.dispatch(refresh, end()).unwrap();
     p.settled(&p.peer, &p.peer_id);

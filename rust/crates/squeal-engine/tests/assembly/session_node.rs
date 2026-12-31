@@ -7,13 +7,13 @@ use super::*;
 use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
 
 /// A worktree whose one test passes on Node 26 only, and `bin/node` for it.
-struct Bed {
+pub(super) struct Bed {
     t: Scratch,
-    node: PathBuf,
+    pub(super) node: PathBuf,
     _kit: Option<Scratch>,
 }
 impl Bed {
-    fn vitest() -> Self {
+    pub(super) fn vitest() -> Self {
         let t = linked_modules::vitest("session-vitest");
         let real = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
         cancel::link(&t, "vitest", real.into());
@@ -44,7 +44,7 @@ impl Bed {
         Self { t, node, _kit: kit }
     }
     /// The engine once its test has passed, with a comparison that agrees.
-    fn passed(&self, clock: &Clock, rests: bool) -> WorktreeEngine {
+    pub(super) fn passed(&self, clock: &Clock, rests: bool) -> WorktreeEngine {
         let mut reg = self.t.reg();
         let env = &reg.env;
         let mut vars = env.vars().clone();
@@ -84,7 +84,7 @@ impl Bed {
     }
 }
 
-fn wrapper(path: &Path, node: &Path) {
+pub(super) fn wrapper(path: &Path, node: &Path) {
     let next = path.with_extension("next");
     fs::write(
         &next,

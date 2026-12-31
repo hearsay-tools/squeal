@@ -173,6 +173,26 @@ alone cannot protect against replacement within one daemon.
   compares what stands (`Standing::Yes`), as a hook read does; the checkpoints
   without a wait and the phase pages show the same view (032-1264). The files
   of that run count as running, so none of them has a result meanwhile.
+  At rest `Refresh` opens the hosts, unless it has `rest` (032-1264), which the
+  first look of a status with named files sends. Then the comparison of a hook
+  comes first (`can_compare_asleep`), which wakes nothing. It has the files, the
+  installs, the Node here and what the keys have of the repository. Not whether
+  each machine is what the listing was made on: `rest_compared` asks that after
+  it. The listing's own record is compared with what a worktree of this clone
+  found on the machine last; unknown is refused. Only JS runners qualify, and
+  only while each `node` that they start is itself the program that the hosts
+  were (`running`: the process says its id, and Linux says which file it
+  runs). A starter (asdf, mise, volta, a script) stays the same file when
+  another Node is selected. So with a starter, with a project whose Node is
+  not the session's and on macOS, a status at rest lists as before. What
+  is refused is listed in the same call, as without `rest`, and so is a rest
+  that missed a stored result. The observation's `rest` is a new number for each
+  comparison. A checkpoint or a page that gives it back sees the resting
+  results until something is withdrawn or the hosts open. Without it the owner
+  is quiet and nothing is current: who did not compare must not see a pass.
+  Limit: a machine whose Node, platform or Git settings changed while no
+  worktree of the clone was connected is not noticed here. The next connection
+  corrects it. A machine that sleeps changes nothing by itself.
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.

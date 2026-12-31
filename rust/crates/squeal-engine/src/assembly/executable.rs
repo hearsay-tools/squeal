@@ -24,7 +24,7 @@ struct Entry {
 }
 
 #[derive(PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     dev: u64,
     inode: u64,
     size: u64,
@@ -40,6 +40,18 @@ fn stamp(m: &Metadata) -> Stamp {
         modified: (m.mtime(), m.mtime_nsec()),
         changed: (m.ctime(), m.ctime_nsec()),
     }
+}
+
+/// The file that a Node runs which told its own id. The command that started it
+/// can be a starter, which chooses anew each time and looks the same
+/// (032-1264). None for a host without a process, which has the id of this one,
+/// and where the system does not say it.
+pub(super) fn running(pid: i64) -> Option<Stamp> {
+    if pid == i64::from(std::process::id()) {
+        return None;
+    }
+    let file = std::fs::metadata(format!("/proc/{pid}/exe")).ok()?;
+    Some(stamp(&file))
 }
 
 fn executable(command: &Path) -> io::Result<Entry> {
@@ -203,6 +215,23 @@ impl Config {
             let _ = capture(&mut nodes, self.effective.root(), node.into());
         }
         (nodes, bad)
+    }
+    /// Is each `node` that a JS project starts now `program` itself?
+    pub(super) fn nodes_are(&self, program: &Stamp) -> bool {
+        let is = |nodes: &[Executable]| {
+            let first = nodes.iter().find_map(|node| node.entry.as_ref());
+            first.is_some_and(|entry| entry.target == *program)
+        };
+        let mut own = vec![];
+        let session = self.effective.session_node().is_some_and(|node| {
+            capture(&mut own, self.effective.root(), node.into()).is_ok() && is(&own)
+        });
+        let projects = self.loaded.policy.get("nodeTest").unwrap();
+        session
+            && projects.as_array().unwrap().iter().all(|project| {
+                let mut own = vec![];
+                self.project_node(project, &mut own).is_ok() && is(&own)
+            })
     }
     pub(super) fn project_node(
         &self,
