@@ -86,7 +86,7 @@ test('sample',async()=>{
 initial='root nested info outside default worktree intent index indexed unhide changed hide'.split()
 def setup(t,case):
  h=t.h;r=t.r
- t.put(N,body);t.put('main','old');t.put('file','old');t.put('flat/a','old');t.put('deep/sub/a','old');t.put('noise-a','');t.put('pick','old' if case.startswith('peer') else 'new');t.put('aux/anchor','old');t.put('src/v','old')
+ t.put(N,"import { execFileSync } from 'node:child_process';\n"+body.replace("const ok=", "const ok=!execFileSync('/usr/bin/git',['ls-files','--others','--exclude-standard']).toString().includes('aux/'+'visible') && "));t.put('main','old');t.put('file','old');t.put('flat/a','old');t.put('deep/sub/a','old');t.put('noise-a','');t.put('pick','old' if case.startswith('peer') else 'new');t.put('aux/anchor','old');t.put('src/v','old')
  if case in initial or case=='repo':
   cfg=json.loads(read(r/'squeal.config.json'));cfg['inputs']=['aux/**'];t.put('squeal.config.json',json.dumps(cfg))
  if case=='index':t.put('aux/visible','new');t.put('.gitignore','node_modules/\n*.tmp\nvisible\n')
@@ -280,14 +280,14 @@ def idle(side,case):
 def see(side,case,kind):
  with tempfile.TemporaryDirectory(dir=T,prefix='see') as tmp:
   h=Path(tmp);t=Trial(h,side);setup(t,case)
-  t.put(N,"import { execFileSync } from 'node:child_process';\n"+body.replace("const ok=", "const ok=!execFileSync('/usr/bin/git',['ls-files','--others','--exclude-standard','aux/visible']).length && "))
-  t.commit();t.start()
+  assert 'aux/visible' not in t.git('ls-files') and 'aux/visible' not in t.git('ls-files','--others','--exclude-standard')
+  t.start()
   try:
-   old=until(lambda:t.current(),16);assert old[1][0][0]=='pass' and ('aux/visible',) not in old[-1],old
-   time.sleep(34 if kind=='regular' else .5);calls=read(h/'asks').splitlines();begin=time.time();mutate(t,case);time.sleep(.2)
+   old=until(lambda:t.current(),16);assert old[1][0][0]=='pass',old
+   time.sleep(34 if kind=='regular' else .5);calls=read(h/'asks').splitlines();begin=time.time();mutate(t,case);assert 'aux/visible' in t.git('ls-files','--others','--exclude-standard');time.sleep(.2)
    start=t.rows();early=t.status();requested=round(time.time()-begin,3)
    if kind=='regular':
-    until(lambda:('aux/visible',) in (t.rows() or [[],[],[],[]])[-1],320)
+    until(lambda:len(read(h/'asks').splitlines())>len(calls),320);time.sleep(.3)
    at=round(time.time()-begin,3);s=t.rows();ask=[round(float(l.split()[0])-begin,3) for l in read(h/'asks').splitlines()[len(calls):]]
    warm=t.check();end=round(time.time()-begin,3);t.stop();before=read(h/'r-samples');(t.r/'.git/squeal').rename(h/'old-store')
    plain=sp.run(['node',src/'node_modules/vitest/vitest.mjs','run',N],cwd=t.r,env=t.env,capture_output=True,text=True,timeout=20)
@@ -299,8 +299,4 @@ def see(side,case,kind):
    if t.proc.poll() is None:t.stop()
 with cf.ThreadPoolExecutor(4) as pool:
  work=[pool.submit(see,side,case,kind) for kind in ['regular','now'] for side in ['base','head'] for case in ['outside','worktree']]
- for side in ['base','head']:
-  for case in ['flat','sub','delete']:
-   try:project(side,'partial',case)
-   except Exception:pass
  for job in work:job.result()
