@@ -36,7 +36,11 @@ There is no store connection, socket, shared capacity manager or runtime here.
   `step(now, epoch_ms)?` again at the wake, after an acknowledgement or
   when new external input arrives. A wake equal to now means more work;
   bound turns before serving other control messages. Never wait for an edit
-  alone. Runner polls are at most 5 ms apart in the absence of other work.
+  alone. Runner polls are at most 5 ms apart in the absence of other work. A
+  run on another machine asks for none: `reg.ring` is called when it answers,
+  so wait for that, and step after 25 ms at the latest for its events. A step
+  takes 64 events of a session and asks for the next one at once if there
+  are more.
 * `step_with(now, epoch_ms, offer, event)` uses the scheduler's `Ask` and
   `Option<Grant>` instead of unlimited local offers. These are synchronous
   capacity observations, **not leases**. `active_tiers()` gives every admitted

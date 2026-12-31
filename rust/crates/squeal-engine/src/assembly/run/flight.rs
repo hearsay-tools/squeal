@@ -23,6 +23,8 @@ pub(in crate::assembly) struct Flight {
     pub run: String,
     pub coverage: Vec<Value>,
     pub(super) draining: bool,
+    /// Its own session has more events than one step takes.
+    pub(in crate::assembly) more: bool,
     pub(super) recheck: Option<squeal_wire::runner::Pending<squeal_wire::runner::Invalidation>>,
     pub(super) environment:
         Option<squeal_wire::runner::Pending<Vec<squeal_wire::runner::Environment>>>,
@@ -338,6 +340,7 @@ impl Flight {
         self.call = None;
         self.cut = None;
         self.draining = false;
+        self.more = false;
         self.environment = None;
         self.recheck = None;
         self.unsent = None;

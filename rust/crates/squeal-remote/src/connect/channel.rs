@@ -1,7 +1,8 @@
 //! One bounded, duplex pump per SSH channel. The local wire client can only
 //! spawn a local runner and starts before tree preparation, so share its
 //! protocol codecs, not its process ownership or start sequence.
-use super::pump::{Force, pump};
+use super::exit::DRAIN;
+use super::pump::{Force, LONGEST, pump};
 use super::{Deadlines, Error, EventHook, Launch, Logger, Result};
 use crate::ssh::SshChild;
 use squeal_json::{JsString, Value};
@@ -107,12 +108,11 @@ pub(super) struct Call {
 impl Call {
     pub(super) fn wait(self) -> Result<Value> {
         // The pump owns renewable deadlines. Keep a last bound on fixed
-        // calls (including close), even during a very large frame decode.
+        // calls (including close), even during a very large frame decode. An
+        // exit may be found one sleep later, and its pipes drain after that.
         if let Some(bound) = self.bound {
-            match self
-                .reply
-                .recv_timeout(bound.saturating_add(Duration::from_millis(100)))
-            {
+            let last = LONGEST + DRAIN + Duration::from_millis(100);
+            match self.reply.recv_timeout(bound.saturating_add(last)) {
                 Ok(result) => return result,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     self.state.lose(Error::Lost {

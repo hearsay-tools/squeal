@@ -34,7 +34,9 @@ impl WorktreeEngine {
                         }
                     })
                 };
-                let advanced = match f.owned.as_mut().map(&mut drain) {
+                let drained = f.owned.as_mut().map(&mut drain);
+                f.more = matches!(drained, Some(Ok(true)));
+                let advanced = match drained {
                     Some(Ok(true)) => continue,
                     Some(Err(e)) => Err(e),
                     _ if f.draining => {
@@ -51,6 +53,7 @@ impl WorktreeEngine {
                                 && drain(h)?
                             {
                                 f.draining = true;
+                                f.more = true;
                                 return Ok(false);
                             }
                             Ok(done)
