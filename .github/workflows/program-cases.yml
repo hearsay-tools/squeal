@@ -1,0 +1,72 @@
+name: Cases through the program
+
+# Row 032-1249: the validity cases of test/keys/validity and shells with variables of their own,
+# through the Rust program and the stable release, side by side. test/keys/program/corpus.py.
+# It uploads nothing; a red step prints what differs.
+on:
+  schedule:
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Part of the name of a case (default, all)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+  STABLE: squeal--v0.1.812
+  ONLY: ${{ inputs.only }}
+
+jobs:
+  cases:
+    name: Cases of ${{ matrix.kinds }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        kinds: [vitest, pytest node-test starts]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - name: The stable release
+        run: |
+          set -o pipefail
+          git fetch -q --depth=1 origin "refs/tags/$STABLE"
+          mkdir "$RUNNER_TEMP/stable"
+          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$RUNNER_TEMP/stable"
+      - name: The Rust program
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.12.2"
+          enable-cache: true
+      - name: Python 3.10 and 3.13
+        run: |
+          for v in 3.10 3.13; do
+            UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/py/$v uv sync -q --locked --python "$v" \
+              --project test/keys/validity/python
+          done
+      - name: Compare
+        env:
+          KINDS: ${{ matrix.kinds }}
+        run: |
+          # The cases written for both Pythons run with one of them a night.
+          pythons=(3.10 3.13)
+          python=${pythons[$(( $(date +%-j) % 2 ))]}
+          read -ra kinds <<< "$KINDS"
+          export TMPDIR=$RUNNER_TEMP/p
+          mkdir -m 700 "$TMPDIR"
+          python3 test/keys/program/corpus.py "${kinds[@]}" --only "$ONLY" --python "$python" \
+            --stable "$RUNNER_TEMP/stable/plugins/claude-code" --rust "$PWD/rust/target/debug/squeal" \
+            --pythons "$RUNNER_TEMP/py"
