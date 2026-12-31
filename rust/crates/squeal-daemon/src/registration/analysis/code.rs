@@ -180,7 +180,13 @@ impl Consumer for Code {
             self.sources.ack();
         }
         let batch = coverage(db, input, at, policy.coverage_exclude, &mut self.memory)?;
-        let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
+        let mut status = db.read(|tx| {
+            let began = std::time::Instant::now();
+            let p = Progress::code(tx, &db.id)?;
+            let m = p.measures.unwrap_or_default();
+            crate::probe(&format!("code {} {} {} {} {} {} {}", began.elapsed().as_micros(), db.id, m[0], m[1], m[2], p.unknown, u8::from(p.pending)));
+            Ok(p)
+        })?;
         // A record that may still come is no work of this pass.
         status.pending |= batch.report().counting || self.retry_at.is_some();
         status.wake_at = self.retry_at.into_iter().chain(batch.report().wait).min();

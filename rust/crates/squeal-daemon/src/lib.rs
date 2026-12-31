@@ -88,3 +88,9 @@ use crate as daemon;
 
 mod harness_process;
 pub use harness_process::harness_process;
+
+pub(crate) fn probe(line: &str) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new().append(true).open("/home/runner/work/_temp/probe.log");
+    if let Ok(mut file) = file { let _ = file.write_all(format!("{line}\n").as_bytes()); }
+}
