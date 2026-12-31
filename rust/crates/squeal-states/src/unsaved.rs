@@ -10,13 +10,14 @@ pub fn last_run_key(wt: &str, file: &TestFileRef) -> String {
     format!("dev.results.{id}")
 }
 
-/// The revision of the file's last run, if that run has no key. Its known
-/// outcomes are then what that run saw; an `unknown` one is no outcome.
+/// The revision of the file's last run, if that run has no key, and whether it
+/// ran on another machine. Its known outcomes are then what that run saw; an
+/// `unknown` one is no outcome.
 pub fn unsaved_run(
     s: &Snapshot<'_>,
     wt: &str,
     file: &TestFileRef,
-) -> Result<Option<i64>, StoreError> {
+) -> Result<Option<(i64, bool)>, StoreError> {
     let row = s.meta(&last_run_key(wt, file))?;
     // `<digest>:<record>`.
     let record = row
@@ -25,5 +26,5 @@ pub fn unsaved_run(
         .and_then(|(_, body)| parse(body).ok());
     Ok(record
         .filter(|r| r.get("key").is_some_and(Value::is_null))
-        .and_then(|r| r["revision"].as_i64()))
+        .and_then(|r| Some((r["revision"].as_i64()?, r["remote"].as_str().is_some()))))
 }

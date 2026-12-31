@@ -247,6 +247,26 @@ every later one, and the scheduler hears `Unknown`. A run whose own inputs
 moved is refused as before. Reads that no key covers are not looked at: there
 is no key for them to make false.
 
+**Names that a run made on another machine (032-1262).** A test there that makes a
+folder under a new name each time, not one from `mkdtemp` or `randomUUID`, names
+inputs that no key has. Nobody can say what stood there, so the run is `Unstable`,
+and rightly: a name of another test that came and went there would be a wrong pass.
+But the next run has new names again, and so has each one after the rests. So the
+second run at the same key ends as `Seen` if only such names refuse it
+(`Report::make`): it is told, saved at no key, and not repeated until the key moves
+or somebody asks.
+
+- A name counts if this file read and wrote it, or if it is below a folder that this
+  file wrote and that its run before did not. Nothing may be there here.
+- One run is not enough: a name that is the same each time is an input of the
+  second, which is saved.
+- A new name that another test made does not count. A later run can find it gone, so
+  the file rests and tries again as before (032-585).
+- Everything else must hold as for a saved result: `decide` is asked once more, with
+  only these names left out.
+- `Remote::remember` keeps no retry for it, unlike for a `Seen` of a run here beside a
+  lost machine: the machine has said what it saw.
+
 ## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`

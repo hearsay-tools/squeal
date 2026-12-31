@@ -380,8 +380,10 @@ impl Remote {
     ) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
         for (file, key) in batch.files.iter().zip(keys) {
-            // What a machine has to say, and a run here could not (032-1263).
-            let not_kept = file.decision == crate::outcomes::Decision::Seen;
+            // What a machine has to say, and a run here could not (032-1263). One
+            // that ran there has nothing more to say (032-1262).
+            let not_kept =
+                file.decision == crate::outcomes::Decision::Seen && file.remote.is_none();
             if not_kept || recover && file.decision != crate::outcomes::Decision::Accepted {
                 self.retry.insert(file.file.clone(), key);
             } else {

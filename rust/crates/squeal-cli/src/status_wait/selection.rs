@@ -13,12 +13,20 @@ use squeal_store::{
 };
 use std::collections::{HashMap, HashSet};
 
+pub(super) struct Seen {
+    pub outcome: Outcome,
+    /// The revision.
+    pub at: i64,
+    /// On another machine.
+    pub there: bool,
+}
+
 pub(super) struct File {
     pub row: KeyRow,
     pub state: Validity,
     pub verdict: Option<&'static str>,
-    /// What its last run saw, and at which revision, if that is not saved.
-    pub seen: Option<(Outcome, i64)>,
+    /// What its last run saw, if that is not saved.
+    pub seen: Option<Seen>,
     /// Why its own runs gave no result. The status lists only the first files.
     pub why: Option<String>,
     pub named: bool,
@@ -369,7 +377,11 @@ impl Store {
                             .find(|o| c.outcome[o.index()] > 0)
                     });
                 let last = match seen_outcome {
-                    Some(o) => unsaved_run(db, &self.id, &row.test_file)?.map(|at| (o, at)),
+                    Some(o) => unsaved_run(db, &self.id, &row.test_file)?.map(|(at, there)| Seen {
+                        outcome: o,
+                        at,
+                        there,
+                    }),
                     None => None,
                 };
                 files.push(File {

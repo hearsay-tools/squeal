@@ -1,5 +1,5 @@
 //! Selection details shared by the snapshot and wait renderers.
-use super::*;
+use super::{selection::Seen, *};
 use squeal_text::{
     check::{CheckId, format_check},
     retry::unsaved_text,
@@ -56,15 +56,19 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         } else {
             "no result"
         };
-        let mut reason = match (unknown, f.state) {
+        let mut reason = match (unknown, &f.seen, f.state) {
+            // Behind the listed ones (032-1262).
+            (None, Some(Seen { there: true, .. }), _) if f.row.key.is_some() => {
+                "ran, nothing recorded: it makes files or folders on the machine that runs it, and what stood there before is not known here".into()
+            }
+            (None, Some(_), Validity::Stale) => {
+                "no saved result is of the files as they are now".into()
+            }
             // It has a result, only not of the files as they are now.
-            (None, Validity::Stale) => match f.seen {
-                Some(_) => "no saved result is of the files as they are now".into(),
-                None => STALE.into(),
-            },
+            (None, None, Validity::Stale) => STALE.into(),
             _ => format!("{lead}: {reason}"),
         };
-        if let Some((outcome, at)) = f.seen {
+        if let Some(Seen { outcome, at, there }) = f.seen {
             let word = if outcome == Outcome::Fail {
                 "failed"
             } else {
@@ -72,8 +76,10 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
             };
             // With a key, only a machine can say what counts (032-1263).
             let not_saved = match f.row.key {
-                Some(_) => " here and was not saved, as the machine that runs it was not reached",
-                None => ", which is not a saved result",
+                Some(_) if !there => {
+                    " here and was not saved, as the machine that runs it was not reached"
+                }
+                _ => ", which is not a saved result",
             };
             reason += &format!("; its last run, at revision {at}, {word}{not_saved}");
             insert(
