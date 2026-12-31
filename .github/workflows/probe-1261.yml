@@ -1,0 +1,56 @@
+name: Probe start writes 1261
+on:
+  push:
+    branches: ["probe/start-writes-1261"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: b260, sha: 91d03d17b594a58028c4d8b05e7c2563efad7d98 }
+          - { name: b261, sha: 4d97584036f4e00d6e7612f576d963989289e6f2 }
+          - { name: r1256, sha: origin/cez/60735288-withdrawn-row-1256 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: s, ref: "${{ matrix.sha }}" }
+      - uses: pnpm/action-setup@v6.1.0
+        with: { package_json_file: s/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: s/.node-version }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            s/rust/target
+          key: probe1261-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: probe1261-${{ matrix.name }}-
+      - name: Build
+        working-directory: s
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T")
+          python3 ../probe/bench/probe1261/patch.py
+          (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          ls -l bundles
+      - uses: actions/upload-artifact@v4
+        with: { name: "pkg-${{ matrix.name }}", path: s/bundles, retention-days: 5 }
