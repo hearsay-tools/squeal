@@ -2,13 +2,13 @@
 //! was killed (032-987), the next one takes it back before anything reads the
 //! files, or finishes it when `current` has moved already. A file that is in
 //! neither state was changed since, and stays. Mirrors install.sh.
-use super::{Change, Node, Node::*, Paths, Result, digest, history::removed};
+use super::{Change, Node, Node::*, Paths, Result, digest, history::removed, temp};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     collections::BTreeSet,
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
@@ -27,6 +27,9 @@ pub(super) struct Journal {
     record: PathBuf,
     /// The folder's id and its files.
     saved: Option<(String, BTreeSet<String>)>,
+    /// What each write of the switch calls its folder. A record of beta.261 and
+    /// older names none.
+    temp: Option<String>,
 }
 
 impl Journal {
@@ -38,6 +41,7 @@ impl Journal {
         let mut journal = Self {
             record,
             saved: None,
+            temp: Some(temp().into()),
         };
         if nodes().map(length).sum::<usize>() <= LARGE {
             return Ok(journal);
@@ -79,13 +83,27 @@ impl Journal {
         if value["schemaVersion"] != if saved.is_some() { 2 } else { 1 } {
             return Err(format!("unknown state in {}", record.display()).into());
         }
+        let temp = value["temp"].as_str();
+        let temp = temp.filter(|t| t.strip_prefix(".squeal-").is_some_and(|id| hex(id, 32)));
         Ok(Self {
             record: record.into(),
             saved,
+            temp: temp.map(Into::into),
         })
     }
 
-    /// Its name has no `.squeal-` in front, which `clear` removes.
+    /// The folder that a killed write leaves beside its file. Only by its name.
+    fn clear(&self, dir: &Path) -> Result<()> {
+        let left = self.temp.as_ref().map(|temp| dir.join(temp));
+        match left.map(fs::remove_dir_all) {
+            Some(Err(e)) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                Err(e.into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Older betas remove each folder with `.squeal-` in front.
     fn folder(&self) -> Option<PathBuf> {
         let (id, _) = self.saved.as_ref()?;
         Some(self.record.with_file_name(format!("squeal-journal-{id}")))
@@ -108,6 +126,9 @@ impl Journal {
         }
         let made: Vec<Value> = made.map(path).transpose()?.into_iter().collect();
         let mut record = object! {"schemaVersion"=>1,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
+        if let (Some(temp), Value::Object(record)) = (&self.temp, &mut record) {
+            record.insert("temp", temp.as_str());
+        }
         if let (Some((id, files)), Value::Object(record)) = (&self.saved, &mut record) {
             let files: Vec<Value> = files.iter().map(|f| f.as_str().into()).collect();
             record.insert("schemaVersion", 2);
@@ -198,22 +219,6 @@ fn running(pid: i64, since: SystemTime) -> bool {
     exists && started().is_none_or(|start| start <= since + Duration::from_secs(2))
 }
 
-/// The folders that a killed write leaves beside its file.
-fn clear(dir: &Path) -> Result<()> {
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with(".squeal-")
-            && entry.file_type()?.is_dir()
-        {
-            fs::remove_dir_all(entry.path())?;
-        }
-    }
-    Ok(())
-}
-
 fn list<'a>(record: &'a Value, key: &str) -> Result<&'a [Value]> {
     Ok(record[key].as_array().ok_or("invalid pending record")?)
 }
@@ -244,9 +249,6 @@ impl Paths {
         if running(pid, file.metadata()?.modified()?) {
             return Err(format!("another installation is in progress: process {pid}").into());
         }
-        // The writes of this record itself leave a folder too, when it has no
-        // changes yet.
-        clear(&self.native)?;
         let mut changes = vec![];
         for entry in list(&record, "changes")? {
             changes.push(Change {
@@ -281,22 +283,22 @@ impl Paths {
                 if removed(&c.path) {
                     continue;
                 }
-                clear(c.path.parent().ok_or("missing install parent")?)?;
+                journal.clear(c.path.parent().ok_or("missing install parent")?)?;
                 if is(c, from) {
                     to.replace(&c.path)?;
                 }
             }
             if !finish {
                 for dir in list(&record, "made")? {
-                    self.unmake(&path(dir)?)?;
+                    self.unmake(&path(dir)?, &journal)?;
                 }
             }
         } else {
             for dir in list(&record, "made")? {
-                clear(path(dir)?.parent().ok_or("missing install parent")?)?;
+                journal.clear(path(dir)?.parent().ok_or("missing install parent")?)?;
             }
             changes.reverse();
-            self.put_back(&changes)?;
+            self.put_back(&changes, &journal)?;
         }
         journal.settle(!changes.is_empty())?;
         Ok(true)
@@ -304,7 +306,7 @@ impl Paths {
 
     /// An older Squeal, which knows neither this file nor Codex's data folder,
     /// has moved on. What it recorded is its own. The rest there is ours.
-    fn put_back(&self, changes: &[Change]) -> Result<()> {
+    fn put_back(&self, changes: &[Change], journal: &Journal) -> Result<()> {
         let mut kept = vec![];
         if let File(bytes, _) = Node::read(&self.native.join("previous.json"))? {
             for entry in list(&parse(std::str::from_utf8(&bytes)?)?, "originals")? {
@@ -315,7 +317,7 @@ impl Paths {
             if removed(&c.path) {
                 continue;
             }
-            clear(c.path.parent().ok_or("missing install parent")?)?;
+            journal.clear(c.path.parent().ok_or("missing install parent")?)?;
             let name = c.path.to_str().ok_or("invalid pending path")?;
             let ours = name.contains("/plugins/data/squeal-hearsay/") && !kept.contains(&c.path);
             if ours && Node::read(&c.path).is_ok_and(|now| now == c.after) {
@@ -325,7 +327,7 @@ impl Paths {
         Ok(())
     }
 
-    fn unmake(&self, dir: &Path) -> Result<()> {
+    fn unmake(&self, dir: &Path, journal: &Journal) -> Result<()> {
         let parents = [
             self.native.join("versions"),
             self.data.join("pi"),
@@ -334,7 +336,7 @@ impl Paths {
         let Some(parent) = parents.iter().find(|p| dir.parent() == Some(p)) else {
             return Err(format!("unsafe install path {}", dir.display()).into());
         };
-        clear(parent)?;
+        journal.clear(parent)?;
         if dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             fs::remove_dir_all(dir)?;
         }

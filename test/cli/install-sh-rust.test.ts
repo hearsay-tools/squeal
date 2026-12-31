@@ -597,14 +597,15 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
     // Everything but the installer's own records and versions.
     const theirs = ({ home, data, plugin, env }: ReturnType<typeof world>) => {
       const all = readdirSync(home, { recursive: true, encoding: "utf8" });
-      expect(all.filter((path) => /\.squeal-|pending\.json/.test(path))).toEqual([]);
+      expect(all.filter((path) => /\.squeal-(?!backups)|pending\.json/.test(path))).toEqual([]);
       return [tree(data), tree(plugin), tree(env.SQUEAL_BIN_DIR)];
     };
-    // Folders of the user in a SQUEAL_NATIVE_HOME that was there before.
+    // Folders of the user where a switch writes, with names like its own.
     const drafts = ({ env }: ReturnType<typeof world>) => {
-      const mine = ["pending", "squeal-journal-mine"].map((name) =>
+      const mine = ["pending", "squeal-journal-mine", ".squeal-backups"].map((name) =>
         join(env.SQUEAL_NATIVE_HOME, name),
       );
+      mine.push(join(env.SQUEAL_BIN_DIR, ".squeal-backups"));
       for (const dir of mine) {
         mkdirSync(join(dir, "my-drafts"), { recursive: true });
         writeFileSync(join(dir, "my-drafts/letter"), "Dear reader\n");
@@ -763,41 +764,46 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       expect(theirs(t)).toEqual(fewer);
     });
 
-    it("are whole again after a first switch with a large journal that was killed", {
-      timeout: 900000,
-    }, () => {
-      const t = world();
-      for (const name of ["0.1.700", "0.1.701"])
-        t.bulk(name, `${t.stable(name)}//${name.padEnd(6_000_000, "x")}\n`);
-      t.publish(released);
-      t.hook();
-      const letters = drafts(t);
-      const before = theirs(t);
-      let at = 0;
-      let large = 0;
-      const journal = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
-      for (; t.crash(at, () => t.update(1)); at++) {
-        if (existsSync(journal)) {
-          if (doc(journal).schemaVersion === 2) large++;
-          // As a kill inside the write of the record leaves it.
-          mkdirSync(join(t.env.SQUEAL_NATIVE_HOME, ".squeal-left"));
+    it.each(["small", "large"])(
+      "are whole again after a first switch with a %s journal that was killed",
+      {
+        timeout: 900000,
+      },
+      (size) => {
+        const t = world();
+        for (const name of size === "large" ? ["0.1.700", "0.1.701"] : [])
+          t.bulk(name, `${t.stable(name)}//${name.padEnd(6_000_000, "x")}\n`);
+        t.publish(released);
+        t.hook();
+        const letters = drafts(t);
+        const before = theirs(t);
+        let at = 0;
+        let large = 0;
+        const journal = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
+        for (; t.crash(at, () => t.update(1)); at++) {
+          const record = existsSync(journal) ? doc(journal) : {};
+          if (record.schemaVersion === 2) large++;
+          letters();
+          // The next one repairs it, whichever it is.
+          t.update(1, at % 2 ? way : other);
+          expect(t.hook(), `killed at ${at}`).toBe(t.answer(1));
+          // The one folder that stays: beside a record that names no change yet.
+          if (record.changes?.length === 0)
+            rmSync(join(t.env.SQUEAL_NATIVE_HOME, record.temp), { recursive: true, force: true });
+          letters();
+          t.rollback();
+          expect(theirs(t), `killed at ${at}, rolled back`).toEqual(before);
+          const left = readdirSync(t.env.SQUEAL_NATIVE_HOME);
+          expect(left.filter((name) => name.startsWith("squeal-journal-"))).toEqual([
+            "squeal-journal-mine",
+          ]);
+          letters();
         }
-        letters();
-        // The next one repairs it, whichever it is.
-        t.update(1, at % 2 ? way : other);
-        expect(t.hook(), `killed at ${at}`).toBe(t.answer(1));
-        letters();
-        t.rollback();
-        expect(theirs(t), `killed at ${at}, rolled back`).toEqual(before);
-        const left = readdirSync(t.env.SQUEAL_NATIVE_HOME);
-        expect(left.filter((name) => name.startsWith("squeal-journal-"))).toEqual([
-          "squeal-journal-mine",
-        ]);
-        letters();
-      }
-      expect(at).toBeGreaterThan(5);
-      expect(large).toBeGreaterThan(5);
-    });
+        expect(at).toBeGreaterThan(5);
+        if (size === "large") expect(large).toBeGreaterThan(5);
+        else expect(large).toBe(0);
+      },
+    );
 
     it("are whole again after an update, a rollback or an uninstall that was killed", {
       timeout: 300000,
