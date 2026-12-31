@@ -21,7 +21,7 @@ impl Lane {
         places.settings = settings.map(Into::into);
         drop(core);
         let commands = &RemotePolicy::from(&policy).commands;
-        places.either = command_route(commands, Some(&session.commands), self.target()).globs;
+        places.either = command_route(commands, Some(&*session.commands), self.target()).globs;
         if !(self.o.share.as_ref()).is_some_and(|share| share.manages_git()) {
             places.either.extend(globs(&policy, "needsRepository"));
         }

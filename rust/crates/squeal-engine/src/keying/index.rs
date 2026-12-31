@@ -54,6 +54,8 @@ pub struct ProjectKey {
     pub environment: EnvironmentRecord,
     /// `Environment::filters_from`, never a hash input.
     pub filters_from: Option<String>,
+    /// Which side runs each test, and the Git settings of the other one.
+    pub elsewhere: Option<squeal_wire::runner::Places>,
     /// Vitest resolves computed imports from `root`, not its test `dir` (032-1099).
     pub(crate) vitest_root: Option<String>,
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
@@ -124,6 +126,8 @@ pub struct FileKey {
     /// What it has of the repository, if `HEAD` is an input (032-1021). Nor for
     /// this one.
     pub(crate) head: Option<Arc<Head>>,
+    /// The Git settings that a run of it on a machine must have found.
+    pub(crate) there: Option<Arc<str>>,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub created: Vec<PathId>,
@@ -264,7 +268,7 @@ mod patch;
 mod stands;
 use patch::PatchDelta;
 pub use stands::KeyedGit;
-pub(crate) use stands::{Commit, Config, Head, MACHINE_CONFIG, NO_HEAD, Settings, Wants};
+pub(crate) use stands::{Commit, Config, Head, NO_HEAD, Settings, Wants};
 
 /// Reverse edges store only a checked file slot and an interned path.
 pub struct Index {
@@ -620,6 +624,7 @@ fn a_lazy_import_that_is_no_input_is_seen_for_each_key_alone() {
         unproven_globs: false,
         git: false,
         head: None,
+        there: None,
         unmade: vec![],
         declared: vec![],
         created: vec![],

@@ -1,6 +1,6 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::{
-    keying::{Commit, Config, FileKey, Head, MACHINE_CONFIG, NO_HEAD},
+    keying::{Commit, Config, FileKey, Head, NO_HEAD},
     listing::{Git, Own, Stamp, Unmoved},
     revision::Content,
 };
@@ -148,6 +148,8 @@ pub struct Selection {
     git: bool,
     /// What the repository says, if the key has that too.
     head: Option<Arc<Head>>,
+    /// See `FileKey::there`.
+    there: Option<Arc<str>>,
 }
 
 impl Selection {
@@ -215,11 +217,10 @@ impl Selection {
             && all("heads", head, &|said| *said == *own.text)
             && (!has("configs")
                 || own.config.as_ref().is_some_and(|own| {
-                    // No other text there, also not ours: nothing here says when
-                    // the settings of a machine change.
                     let own = match own {
-                        Config::Own { here, .. } if !there => here.as_deref(),
-                        _ => Some(MACHINE_CONFIG.as_str()),
+                        _ if there => self.there.as_deref(),
+                        Config::Own { here, .. } => here.as_deref(),
+                        Config::Machine => None,
                     };
                     all("configs", config, &|said| own == Some(said))
                 }))
@@ -231,16 +232,11 @@ impl Selection {
                 }))
     }
 
-    /// The key has the settings of a machine, but the run was here, and its test
-    /// did not find the same: it is no result of that key (032-1263).
-    pub(super) fn has_our_settings(&self, row: Option<&Value>) -> bool {
+    /// The key has the settings of a machine, but the run was here: it is no
+    /// result of that key, also not where the two are the same now (032-1263).
+    pub(super) fn has_our_settings(&self) -> bool {
         let machine = |head: &Arc<Head>| head.config == Some(Config::Machine);
-        let mut found = row.into_iter().flat_map(|row| said(row, "configs"));
-        self.remote.is_none()
-            && self.head.as_ref().is_some_and(machine)
-            && !found.next().is_some_and(|first| {
-                first == *MACHINE_CONFIG && found.all(|said| said == *MACHINE_CONFIG)
-            })
+        self.remote.is_none() && self.head.as_ref().is_some_and(machine)
     }
 
     /// Why that is not so, though the key has it, and at which looks.
@@ -249,7 +245,7 @@ impl Selection {
         if row["gitLook"].get("unheld").is_some() {
             return Some(("looked at names in .git that no key holds", looks("unheld")));
         }
-        if self.has_our_settings(Some(row)) {
+        if self.has_our_settings() {
             let why = "ran here, and their key has the Git settings of the test machine";
             return Some((why, looks("looks")));
         }
@@ -355,6 +351,7 @@ impl Selection {
             never: HashSet::new(),
             git: false,
             head: None,
+            there: None,
         }
     }
 
@@ -362,6 +359,7 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.head.clone_from(&key.head);
+        self.there.clone_from(&key.there);
         self.facts = facts(environment, key);
         self.runtime.excluded.clone_from(&key.excluded);
         self.runtime.created.clone_from(&key.created);

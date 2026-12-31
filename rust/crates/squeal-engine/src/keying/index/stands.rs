@@ -12,21 +12,10 @@ use squeal_keys::{
     packages::{InstallSource, installed_dependencies},
 };
 use squeal_store::layout::git_dir_of;
-use std::{
-    path::{Path, PathBuf},
-    sync::LazyLock,
-};
+use std::path::{Path, PathBuf};
 
 /// What a run says where it found no `HEAD`.
 pub(crate) const NO_HEAD: &str = "none";
-
-/// The hash of the `config` that `git init` writes, which is all that Squeal does
-/// to the settings of the repository on a machine. Ours never goes there: it can
-/// hold a password. So a pass from there says what the test does with this text.
-pub(crate) static MACHINE_CONFIG: LazyLock<String> = LazyLock::new(|| {
-    let text = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n";
-    sha1_hex(&[text.as_bytes()])
-});
 
 fn git_kind(root: &Path) -> Option<bool> {
     let meta = root.join(".git").symlink_metadata();
@@ -38,8 +27,8 @@ fn git_kind(root: &Path) -> Option<bool> {
 pub(crate) enum Settings {
     #[default]
     None,
-    /// Of a project that runs on a machine: no text of ours reaches such a run,
-    /// so none ends its result (032-1263).
+    /// Of a test that a machine runs (`FileKey::there`). Ours never go there, for
+    /// they can hold a password. So none ends its result (032-1263).
     Machine,
     Own,
 }
@@ -62,7 +51,7 @@ impl Wants {
 /// The settings of the repository.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Config {
-    /// `MACHINE_CONFIG`.
+    /// `Settings::Machine`
     Machine,
     Own {
         /// What a run here is told (`recorder.cjs`, `configNow`), if `.git` is the
@@ -290,6 +279,9 @@ impl Index {
             else {
                 return Ok(false);
             };
+            if host.elsewhere != project.elsewhere {
+                return Ok(false);
+            }
             if let Some(hash) = &producer.identity.native_install {
                 if *hash != project.installed {
                     return Ok(false);

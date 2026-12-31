@@ -89,7 +89,7 @@ pub(super) fn decode(
         observed_loads: flag(env, "observedLoads")?,
         filters_from: env.get("filtersFrom").map(string).transpose()?,
         optional_files: vec![], // only Vitest names some, and it has no container
-        elsewhere: false,
+        elsewhere: None,
         packages: env.get("packages").map(packages).transpose()?,
         imports: env.get("imports").map(imports).transpose()?,
         roots: env.get("roots").map(strings).transpose()?,

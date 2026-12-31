@@ -8,16 +8,19 @@ use squeal_policy::LoadedPolicy;
 pub use squeal_wire::runner::Places;
 use std::path::Path;
 
-/// While these are the same, the machine is as its last session left it.
+/// While these are the same, the machine is as its last session left it, and its
+/// files are where they were.
 fn made(root: &Path, policy: &LoadedPolicy) -> String {
-    let setup = policy.policy.get("remote");
-    let setup = setup.and_then(|remote| remote["setup"].as_str());
+    let said = |name| policy.policy.get(name).expect("settled policy");
+    let (remote, requires) = (said("remote"), said("requires"));
+    let setup = remote["setup"].as_str();
     let hash = |name: &str| match std::fs::read(root.join(name)) {
         Ok(bytes) => sha256_hex(&[&bytes]),
         Err(_) => "none".into(),
     };
     let files = setup.into_iter().chain(LOCKFILES);
-    let text: Vec<_> = files.map(|f| format!("{f}\0{}", hash(f))).collect();
+    let mut text: Vec<_> = files.map(|f| format!("{f}\0{}", hash(f))).collect();
+    text.extend([remote, requires].map(to_string));
     sha256_text(&text.join("\0"))
 }
 
@@ -47,8 +50,9 @@ pub fn known(
     lanes: &[RemoteTier],
     policy: &LoadedPolicy,
 ) -> Places {
+    let made = made(root, policy);
     let row = kept.and_then(|text| parse(text).ok());
-    let row = row.filter(|row| row["made"].as_str() == Some(&made(root, policy)));
+    let row = row.filter(|row| row["made"].as_str() == Some(made.as_str()));
     let places = row.map_or_else(Places::default, |row| Places::read(&row["places"]));
     placed(places, lanes, policy)
 }

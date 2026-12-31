@@ -73,7 +73,7 @@ impl Lanes {
         let mut own = self.of_part(part).flat_map(|lane| &lane.environments);
         self.judge(own.all(|(env, id)| {
             now.clone()
-                .any(|(e, i)| i == id && same_environment(env, e))
+                .any(|(e, i)| i == id && same_environment(env, e) && env.elsewhere == e.elsewhere)
         }));
     }
 }

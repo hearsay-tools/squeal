@@ -72,6 +72,7 @@ pub(super) struct Job {
     pub specs: Vec<Spec>,
     pub policy: Value,
     pub machine: Option<MachineCore>,
+    pub places: Places,
     pub walks: Option<Walks>,
     pub stop: Arc<AtomicBool>,
 }
@@ -135,7 +136,7 @@ impl Job {
                     return Err(io::Error::other("no dormant environment"));
                 }
                 for mut e in projects {
-                    e.elsewhere = true; // as the lane says after its wake
+                    e.elsewhere = Some(self.places.clone()); // as the lane says after its wake
                     let r = &e.runner;
                     if r.runner_name != kind.as_str()
                         || r.runner_version == "unavailable"
