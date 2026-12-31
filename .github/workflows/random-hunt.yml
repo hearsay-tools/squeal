@@ -1,34 +1,7 @@
 name: Random hunt
 
 # Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      machine:
-        description: Run the tests on "another machine", a stand-in for ssh
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
-
+on: {push: {branches: [probe/review-262-hunt]}}
 run-name: Random hunt on ${{ github.ref_name }}
 
 permissions:
@@ -38,11 +11,11 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
-  MACHINE: ${{ inputs.machine }}
+  SEEDS: "16"
+  HUNT_STEPS: "36"
+  HUNT_ONLY: ""
+  SHADOW: "false"
+  MACHINE: "false"
 
 jobs:
   plan:
@@ -76,10 +49,12 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: 76511b176f579949f22a9061953604e3068c967b}
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -115,6 +90,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -122,6 +98,7 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: 76511b176f579949f22a9061953604e3068c967b}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
