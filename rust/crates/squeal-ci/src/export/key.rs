@@ -1,9 +1,9 @@
 use super::observed::{declared, glob_listings, grow};
 use super::*;
-use crate::endpoints::here;
+use crate::{endpoints::here, transfer};
 use squeal_keys::{
     check_key::{TestFile, check_key},
-    files::ABSENT_LISTING,
+    files::{ABSENT_LISTING, IN_GIT},
     js::sorted_unique,
 };
 use squeal_wire::runner::{Closure, Environment};
@@ -113,6 +113,12 @@ impl Job<'_> {
         let mut bad = vec![];
         let mut ends = false;
         for p in &paths {
+            // What stood in the repository of this machine is a fact of no clone. So
+            // the key is one that none can have (032-1270).
+            if IN_GIT.contains(&p.as_str()) {
+                hashes.insert(p.as_str(), Some("of this recording".into()));
+                continue;
+            }
             let Ok((h, _)) = here(self.root, p, format) else {
                 bad.push(p.as_str());
                 continue;
@@ -154,7 +160,10 @@ impl Job<'_> {
             |p| hashes[p].clone(),
             &deps,
         );
-        let file = object! {"project"=>project,"path"=>path,"key"=>&key,"closure"=>object!{"paths"=>paths,"complete"=>false,"method"=>"static imports plus declared inputs"},"keyParts"=>object!{"dependencies"=>deps,"runtime"=>""},"observed"=>observed};
+        let mut file = object! {"project"=>project,"path"=>path,"key"=>&key,"closure"=>object!{"paths"=>paths,"complete"=>false,"method"=>"static imports plus declared inputs"},"keyParts"=>object!{"dependencies"=>deps,"runtime"=>""},"observed"=>observed};
+        if f["observed"]["gitKind"].as_bool() == Some(true) {
+            transfer::say_git_kind(&mut file);
+        }
         self.out.rows.push((file, records(f, &key)));
         Ok(())
     }

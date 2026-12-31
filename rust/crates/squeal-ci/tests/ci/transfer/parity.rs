@@ -39,7 +39,8 @@ try {
 } finally { store.close(); }
 "#;
 const QUERIES: [&str; 10] = [
-    "SELECT * FROM imports ORDER BY id",
+    // TypeScript does not know the mark of 032-1270.
+    "SELECT id,json_remove(header,'$.gitSaid'),file_hash,imported_at FROM imports ORDER BY id",
     "SELECT * FROM import_files ORDER BY path",
     "SELECT * FROM import_exported_files ORDER BY path",
     "SELECT * FROM import_rekeys ORDER BY path",

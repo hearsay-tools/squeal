@@ -35,7 +35,7 @@ impl Upload {
     pub fn new(bundle: Value, hash: String, id: String, at: i64) -> Result<Self> {
         validate_import(&bundle)?;
         Ok(Self {
-            bundle,
+            bundle: git_looks::without_unsaid(&bundle).unwrap_or(bundle),
             hash,
             id,
             at,
