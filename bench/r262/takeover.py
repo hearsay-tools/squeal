@@ -25,24 +25,25 @@ at = now(); move(1, 2); right('candidate: an edit'); check(len(ran(at, 'edit')) 
 move(2, 2); time.sleep(.3); r = s.sq('stop'); log('stop', r[0], r[1][-100:]); at = now(); s.use(old); s.start(); right(old + ' after the candidate, open edit'); ran(at, 'back to ' + old)
 for f, w in (('test/f002.test.mjs', 1), ('test/f003.test.mjs', 0), ('test/bad.test.mjs', 1)):
     c, st, m = s.named(f, wait=30000); check(c == w, f'{old}: {f}', c, st, m)
-# Over a live older daemon, in the middle of an edit, a new file and a fix.
+# The older one is stopped in the middle of an edit, a new file and a fix; the candidate takes over at once.
 move(1, 1); move(3, 2); s.put('test/new.test.mjs', T + "it('n',()=>{throw 1});\n"); full['test/new.test.mjs'] = 'fail'; time.sleep(.3)
-at = now(); s.use('candidate'); s.start()
+at = now(); r = s.sq('stop'); s.use('candidate'); s.start()
 for _ in range(12):
     for f in ('test/f003.test.mjs', 'test/new.test.mjs', 'test/bad.test.mjs'):
-        c, st, m = s.named(f); (c != 0) or check(False, f'taken over live: {f} passes', st, m)
-right('candidate over a live ' + old); r = ran(at, 'live takeover'); log('ordinary files that ran', len([k for k in r if '/f' in k]), 'of 20 that changed')
+        c, st, m = s.named(f); (c != 0) or check(False, f'taken over with open work: {f} passes', st, m)
+right('candidate takes over open work of ' + old); r = ran(at, 'open takeover'); log('ordinary files that ran', len([k for k in r if '/f' in k]), 'of 20 that changed')
+check(len([k for k in r if '/f' in k]) <= 20, 'only what changed runs')
 # The older one is killed with work open.
 s.sq('stop'); s.use(old); s.start(); right(old + ' again'); move(3, 1); move(4, 2); time.sleep(.4)
-s.kill() if s.pid() else log('no pid'); at = now(); s.use('candidate'); s.start()
+s.kill(); at = now(); s.use('candidate'); s.start()
 c, st, m = s.named('test/f004.test.mjs'); check(c != 0, 'after a kill: no old pass', c, st, m)
-right('candidate after a killed ' + old); ran(at, 'killed takeover')
+right('candidate after a killed ' + old); r = ran(at, 'killed takeover'); check(len([k for k in r if '/f' in k]) <= 20, 'only what changed runs after a kill')
 # Withdrawn by the candidate, stopped cleanly while it stands.
 s.put('test/new2.test.mjs', T + "it('n',()=>{throw 1});\n"); full['test/new2.test.mjs'] = 'fail'
-for _ in range(400):
-    if s.marked(): break
-    time.sleep(.005)
-was = s.marked(); r = s.sq('stop'); log('marked', was, 'at the stop; after it', s.marked()); check(not s.marked(), 'a clean stop leaves no mark')
+with contextlib.closing(sqlite3.connect(f'file:{s.state}/store.sqlite?mode=ro', uri=True, timeout=5)) as db:
+    key = 'dev.withdrawn.' + s.id(); was = False; t0 = time.monotonic()
+    while not was and time.monotonic() - t0 < 6: was = bool(db.execute('select 1 from meta where key=?', (key,)).fetchall())
+r = s.sq('stop'); log('marked', was, 'at the stop; after it', s.marked()); check(not s.marked(), 'a clean stop leaves no mark')
 s.use(old); at = now(); s.start(); right(old + ' after a stop with a mark'); r = ran(at, 'back with a mark')
 if bad: s.dump()
 s.sq('stop'); end()

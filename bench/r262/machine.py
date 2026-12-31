@@ -9,11 +9,12 @@ setup = lambda mode: f'#!/bin/sh\ngit config probe.mode {mode}\n'
 files = {TH: CFG + "import {v} from '../src/c.mjs'; it('v',()=>expect(v).toBeGreaterThan(0));\n", HE: CFG, NO: reads('c'), 'src/c.mjs': 'export const v=1;\n', 'setup.sh': setup('good')}
 s = World('machine', files, dict(remote=dict(setup='setup.sh', alwaysLocal=[HE])), pools=pool)
 os.chmod(s.trees[0] / 'setup.sh', 0o755); s.g('add', '.'); s.g('commit', '-qm', 'mode', '--allow-empty')
-s.start(); r = s.sq('run', 'tests', '--wait', '90000'); log('run', r[0], (r[1] + r[2])[-300:].replace('\n', ' | '))
+(s.b / 'with-git').write_text(''); s.start(); r = s.sq('run', 'tests', '--wait', '90000'); log('run', r[0], (r[1] + r[2])[-300:].replace('\n', ' | '))
 good = {TH: 'pass', HE: 'pass', NO: 'pass'}
 check(s.until(good, 60) is not None, 'first results', s.store())
 r = s.sq('status', '--full'); log([x.strip() for x in r[1].splitlines() if 'emote' in x][:6])
 log('remote-git rows', s.q("select key,value from meta where key like 'remote-git:%'"))
+log('machine trees', set((s.b / 'trees').read_text().split()) if (s.b / 'trees').exists() else None, 'host starts', len((s.b / 'ssh.log').read_text().splitlines()))
 log('settings there', [p.read_text()[-60:] for p in (s.b / 'there').glob('**/.git/config') if 'node_modules' not in str(p)])
 def sleep():
     r = s.sq('pools', 'sleep'); log('pools sleep', r[0], (r[1] + r[2])[-160:].replace('\n', ' | ')); s.machine('slow'); time.sleep(.5)

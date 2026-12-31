@@ -25,6 +25,11 @@ echo "$(date +%%s.%%N) $mood" >> "$b/ssh.log"
 case $mood in lost) echo 'ssh: connect to host fake port 22: Connection refused' >&2; exit 255;; slow) sleep 4;; esac
 HOME="$b/there"; export HOME; cd "$HOME"
 for cmd; do :; done
+case "$cmd" in *" runner-host "*)
+  tree=$(printf '%%s' "$cmd" | tr -d "'" | sed -n 's/.* runner-host \\([^ ]*\\) .*/\\1/p')
+  echo "tree $tree" >> "$HOME/../trees"
+  [ ! -f "$HOME/../with-git" ] || [ -z "$tree" ] || [ -d "$tree/.git" ] || /usr/bin/git init -q "$tree";;
+esac
 exec env GIT_CONFIG_NOSYSTEM=1 sh -c "$cmd"
 '''
 class World:
