@@ -10,7 +10,9 @@ const PY: [&str; 2] = ["a.test.mjs", "test_sample.py"];
 
 /// Two runners there, and Vitest is one of them. Every file has run once.
 fn remote(name: &str, files: [&str; 2]) -> (Scratch, Watched) {
-    let t = both(name, "");
+    remote_in(both(name, ""), files)
+}
+fn remote_in(t: Scratch, files: [&str; 2]) -> (Scratch, Watched) {
     let python = files == PY;
     if python {
         t.write("squeal.config.json", r#"{"pytest":[{"name":"py","python":"./none","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
@@ -297,6 +299,55 @@ fn starts(t: &Scratch) -> usize {
     let calls = calls(t).into_iter();
     calls.filter(|(_, c)| c.starts_with("start ")).count()
 }
+/// Hooks use the other results also while the look that closes the listing after
+/// a run is due (032-1220). They compare them with what git says at that moment:
+/// nobody tells of an edit of an ignore list outside the worktree.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_comparison_before_the_closing_look_finds_a_file_that_git_ignored() {
+    use squeal_engine::assembly::Standing;
+    for edit in [false, true] {
+        let t = both("closing-look", r#","inputs":["data/**"]"#);
+        fs::create_dir(t.0.join("repo/data")).unwrap();
+        t.write("data/x.extra", "1\n");
+        t.write("read.txt", "1\n");
+        let list = t.0.join("ignored");
+        fs::write(&list, "*.extra\n").unwrap();
+        crate::scratch::git(&t, &["config", "core.excludesFile", list.to_str().unwrap()]);
+        crate::git_look::commit(&t, "first");
+        let (t, mut w) = remote_in(t, JS);
+        let old = key(&w, JS[1]);
+        // Only a run that reads something new is followed by a listing.
+        let reads = r#"{"a.test.mjs":{"paths":["read.txt"]}}"#;
+        fs::write(t.0.join("reads"), reads).unwrap();
+        fs::write(t.0.join("guest"), r#"{"read.txt":true}"#).unwrap();
+        let gate = hold(&t, &mut w, JS[0]);
+        fs::remove_file(&gate).unwrap();
+        w.until("the closing look", |w| {
+            let c = w.e.control();
+            c.settling && c.standing == Standing::Yes && w.e.closes_listing()
+        });
+        assert_eq!(w.said(JS[0]), [PASS], "the second result is not saved yet");
+        if edit {
+            fs::write(&list, "").unwrap();
+        }
+        assert_eq!(w.e.confirm_inputs(1_000).unwrap(), !edit);
+        if edit {
+            w.until("the new key", |w| key(w, JS[1]) != old);
+            assert_eq!(w.said(JS[1]), [PASS]);
+            // Its next run is no edit's, so it waits until all was quiet for long.
+            until(|| {
+                w.batches.extend(pump(&mut w.e, now() + 200_000));
+                w.said(JS[1]).len() == 2
+            });
+        } else {
+            w.settled();
+            assert_eq!(key(&w, JS[1]), old);
+        }
+        w.e.shutdown().unwrap();
+    }
+}
+
 /// A hook asks pytest's machine whether its install stands, and that takes a
 /// round trip. A result that is saved meanwhile says nothing of the install:
 /// every runner keeps its session.

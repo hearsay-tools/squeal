@@ -510,6 +510,11 @@ impl WorktreeEngine {
         self.scan.closures.len()
     }
 
+    /// The look that closes a listing is due. Diagnostic only.
+    pub fn closes_listing(&self) -> bool {
+        self.state == State::Fence
+    }
+
     /// How often this engine keyed its whole inventory. Diagnostic only.
     pub fn key_steps(&self) -> u64 {
         self.keying.steps
