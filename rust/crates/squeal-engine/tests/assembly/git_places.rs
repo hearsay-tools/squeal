@@ -173,7 +173,7 @@ fn a_run_that_a_lost_machine_leaves_to_us_is_told_and_not_saved() {
         }
         let mut e = machine(&t, Seed::default(), &[("whenLost", "local".into())]);
         let pass = ("a.test.mjs".into(), true, Outcome::Pass);
-        assert_eq!(run(&mut e, "a.test.mjs"), [pass.clone()]);
+        assert_eq!(run(&mut e, "a.test.mjs"), [pass]);
         fs::write(t.0.join("lost"), "").unwrap();
         let pid = fs::read_to_string(&host).unwrap();
         let killed = Command::new("/bin/kill").args(["-9", &pid]).status();

@@ -186,6 +186,13 @@ impl DaemonRemote {
             Self::Stack(r) => r.reach_now(),
         }
     }
+    /// See `Lane::reach_when_due`. No request, so it renews no wakes.
+    pub fn reach_when_due(&self) -> Option<u64> {
+        match self {
+            Self::Legacy(p) => p.reach_when_due(),
+            Self::Stack(r) => r.remote()?.reach_when_due(),
+        }
+    }
     fn shared_machine(&self) -> Option<Arc<SharedMachine>> {
         match self {
             Self::Legacy(p) => Some(p.share.clone()),

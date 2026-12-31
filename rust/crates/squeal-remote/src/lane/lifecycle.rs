@@ -88,6 +88,24 @@ impl Lane {
     pub fn reach_now(self: &Arc<Self>) {
         self.start(true, false)
     }
+    /// Connects anew to a machine that was lost, but not before its pause is over
+    /// (032-1263). In how many ms to ask again. None: it is not lost, or it sleeps
+    /// and waits for a request.
+    pub fn reach_when_due(self: &Arc<Self>) -> Option<u64> {
+        const SOON: u64 = 1_000;
+        let s = self.state.lock().unwrap();
+        let (connecting, at) = (s.connecting, s.report.retry_at);
+        drop(s);
+        if connecting {
+            return Some(SOON);
+        }
+        let left = at?.saturating_sub((self.o.now)());
+        if left > 0 {
+            return Some(left as u64);
+        }
+        self.start(false, false);
+        Some(SOON)
+    }
     pub fn first_connect(self: &Arc<Self>) -> LaneReport {
         self.connect_now();
         self.wait_while(None, |s| s.connecting);
@@ -295,6 +313,8 @@ impl Lane {
         });
         s.report.reason = Some(e.to_string());
         s.report.next_check_at = recheck;
+        // What ran here meanwhile can be owed a run there (032-1263).
+        s.outage |= self.when_lost() == WhenLost::Local;
         // A machine that was reached and refuses has answered. Its automatic
         // retries must not keep it awake.
         if refused && let Some(m) = self.o.share.as_ref().filter(|m| m.awake()) {

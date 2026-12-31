@@ -96,11 +96,11 @@ fn a_run_elsewhere_has_no_ignored_env_file() {
         t.write(name, "A=1");
         t.pass();
         let here = t.index();
-        t.environments[0].elsewhere = true;
+        t.environments[0].elsewhere = Some(Default::default());
         let there = t.index();
         assert_eq!(t.key(&here, "a") == t.key(&there, "a"), same, "{name}");
         assert_ne!(t.key(&there, "a"), t.key(&without, "a"), "{name}");
-        t.environments[0].elsewhere = false;
+        t.environments[0].elsewhere = None;
         gone(&t, name);
     }
 }
