@@ -114,16 +114,29 @@ fn unseen(cwd: &Path, resume: bool) -> Option<bool> {
     Some(answer.map_or(true, |seen| failed(&seen)))
 }
 
+/// Why the daemon has not compared the files with its results (032-1267).
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Blind {
+    /// Its last comparison failed.
+    Failed,
+    /// It has been in one step for a while. Git can hang, or a large project
+    /// on a loaded computer takes its time: nobody can tell before git's limit.
+    Busy,
+}
+
 /// At the end of a status that proved nothing. `refreshed`: it had an answer
-/// after a look. Without one, a daemon that is stuck has not looked (032-1267).
-pub(super) fn blind(live: &Live, refreshed: bool) -> bool {
-    let seen = live.status(false, Instant::now() + ANSWER);
-    let blind =
-        seen.is_ok_and(|seen| failed(&seen) || !refreshed && seen["stuck"].as_bool() == Some(true));
-    if blind {
-        squeal_store::unsynced();
-    }
-    blind
+/// after a look.
+pub(super) fn blind(live: &Live, refreshed: bool) -> Option<Blind> {
+    let seen = live.status(false, Instant::now() + ANSWER).ok()?;
+    let blind = if failed(&seen) {
+        Blind::Failed
+    } else if !refreshed && seen["stuck"].as_bool() == Some(true) {
+        Blind::Busy
+    } else {
+        return None;
+    };
+    squeal_store::unsynced();
+    Some(blind)
 }
 
 /// The daemon answers that git, say, gave it none, so it has not looked

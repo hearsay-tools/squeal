@@ -207,7 +207,8 @@ fn a_look_that_failed_twice_is_no_look_beside_a_file_watcher() {
 }
 
 /// A daemon whose git does what `git` in the temporary folder says: `ok`,
-/// `exit`, `once` or `hang`. It writes `failed` when it gives no answer.
+/// `exit`, `once`, `slow` or `hang`. It writes `failed` when it gives no answer
+/// at once.
 fn moody(watched: bool, vitest: bool) -> Repo {
     let repo = project();
     let at = repo._temp.path().to_owned();
@@ -221,7 +222,7 @@ fn moody(watched: bool, vitest: bool) -> Repo {
     let git = at.join("bin/git");
     let path = std::env::var("PATH").unwrap();
     let body = format!(
-        "#!/bin/sh\ncd_=$PWD; cd '{}'; read -r mood < mood; case $mood in\nexit) : > failed; exit 1 ;;\nonce) mkdir once 2>/dev/null && {{ : > failed; exit 1; }} ;;\nhang) : > failed; exec sleep 19 ;;\nesac\ncd \"$cd_\"; PATH='{path}' exec git \"$@\"\n",
+        "#!/bin/sh\ncd_=$PWD; cd '{}'; read -r mood < mood; case $mood in\nexit) : > failed; exit 1 ;;\nonce) mkdir once 2>/dev/null && {{ : > failed; exit 1; }} ;;\nslow) : > failed; sleep 3 ;;\nhang) : > failed; exec sleep 19 ;;\nesac\ncd \"$cd_\"; PATH='{path}' exec git \"$@\"\n",
         at.display()
     );
     fs::write(&git, body).unwrap();
@@ -297,16 +298,36 @@ fn a_look_that_fails_beside_a_failed_runner_leaves_no_result_current() {
     assert!(text.contains("could not list"), "{text}");
 }
 
+/// A slow git is no fault, and before its limit nobody can tell it from one
+/// that hangs: such a wait claims nothing and times out as ever.
 #[test]
 fn a_wait_beside_a_git_that_hangs_is_no_verdict() {
-    let repo = moody(true, false);
-    broken_unseen(&repo, "hang");
-    std::thread::scope(|all| {
-        for args in WAITS {
-            let cmd = repo.cli();
-            all.spawn(move || told(cmd, args, 3));
+    for how in ["slow", "hang"] {
+        let repo = moody(true, false);
+        broken_unseen(&repo, how);
+        std::thread::scope(|all| {
+            for args in WAITS {
+                let mut cmd = repo.cli();
+                all.spawn(move || {
+                    let (code, text) = say(&mut cmd, args);
+                    assert_eq!(code, Some(0), "{how}: {text}");
+                    assert!(text.contains("No verdict: the daemon has not"), "{text}");
+                    for claim in [", current", "file current", r#""validity": "current""#] {
+                        assert!(!text.contains(claim), "{how}: {text}");
+                    }
+                });
+            }
+        });
+        if how == "hang" {
+            // Beyond the limit of 5 s that the daemon gives it.
+            std::thread::sleep(Duration::from_secs(5));
+            for args in WAITS {
+                told(repo.cli(), args, 3);
+            }
         }
-    });
+        mood(&repo, "ok");
+        assert_eq!(say(&mut repo.cli(), &ASKED).0, Some(1));
+    }
 }
 
 /// As beside the lock of a commit: the next look is soon, and right.
