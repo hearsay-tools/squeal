@@ -67,6 +67,7 @@ fn a_status_proves_its_files_beside_a_run_that_has_ended() {
         action: Explicit::Page {
             revision,
             offset: 0,
+            rest: None,
         },
     };
     f.service.dispatch(page, end()).unwrap();

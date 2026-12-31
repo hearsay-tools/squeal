@@ -209,10 +209,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .as_ref()
             .filter(|_| !opts.paths.is_empty() || window.is_some())
             .and_then(|l| {
-                heard(match l.status(!refreshed, by) {
-                    // At rest only a comparison proves anything (032-1264).
-                    Ok(obs) if refreshed && yes(&obs["quiet"]) => l.status(true, by),
-                    reply => reply,
+                heard(match opts.paths.is_empty() {
+                    true => l.status(!refreshed, by),
+                    false => l.look(!refreshed, by),
                 })
             });
         let call = pass.elapsed();

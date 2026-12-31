@@ -3,6 +3,7 @@
 //! wakes nothing for that. Here `hold-start` is a machine whose wake takes long.
 use super::status::{A, B, count, named, refresh};
 use super::*;
+use crate::socket::{Checkpoint, Explicit};
 use squeal_store::StoreKind;
 
 const LIB: &str = "lib.mjs";
@@ -33,11 +34,35 @@ fn rests(f: &Fixture, t: &Tree) -> bool {
     o["ready"].as_bool() == Some(true) && o["quiet"].as_bool() == Some(true) && o["hosts"] == 0
 }
 
-/// Whether a status calls `a` a current pass: the comparison, then the counts.
+/// What a status asks first: the comparison, and its number.
+fn compare(f: &Fixture, t: &Tree) -> Result<Option<i64>, Refusal> {
+    let request = Request::Explicit {
+        root: t.root.clone(),
+        registration: t.id.clone(),
+        action: Explicit::Rest,
+    };
+    let reply = f.service.dispatch(request, end())?;
+    assert_eq!(reply["observation"]["ready"].as_bool(), Some(true));
+    assert_eq!(reply["observation"]["quiet"].as_bool(), Some(false));
+    Ok(Some(reply["rest"].as_i64().unwrap()))
+}
+
+fn told(f: &Fixture, t: &Tree, name: &str, rest: Option<i64>) -> Value {
+    let query = Checkpoint {
+        rest,
+        ..named(name)
+    };
+    count(f, t, query)["result"].clone()
+}
+
+/// Whether a status calls `a` a current pass: the comparison, or the listing
+/// that comes when it is refused.
 fn passes(f: &Fixture, t: &Tree) -> bool {
-    let told = refresh(f, t);
-    told.is_ok_and(|v| v["observation"]["ready"].as_bool() == Some(true))
-        && count(f, t, named(A))["result"] == "pass"
+    let rest = compare(f, t).ok().flatten();
+    if rest.is_none() && refresh(f, t).is_err() {
+        return false;
+    }
+    told(f, t, A, rest) == "pass"
 }
 
 #[test]
@@ -48,17 +73,49 @@ fn a_status_proves_a_pass_at_rest_and_wakes_nothing() {
     let log = || fs::read_to_string(t.home.join("calls")).unwrap();
     let before = log();
     for _ in 0..2 {
-        let told = refresh(&f, &t).unwrap();
-        let told = &told["observation"];
-        assert_eq!(told["ready"].as_bool(), Some(true), "{told:?}");
-        assert_eq!(told["quiet"].as_bool(), Some(false), "{told:?}");
-        let a = count(&f, &t, named(A));
-        assert_eq!((&a["result"], &a["total"]), (&"pass".into(), &1.into()));
-        let b = count(&f, &t, named(B));
-        assert_eq!((&b["result"], &b["total"]), (&"unknown".into(), &1.into()));
+        let number = compare(&f, &t).unwrap();
+        assert_eq!(told(&f, &t, A, number), "pass");
+        assert_eq!(told(&f, &t, B, number), "unknown");
         assert!(rests(&f, &t));
     }
     assert_eq!(log(), before);
+}
+
+/// Who has not compared sees no result, however soon after somebody who has.
+/// An edit ends the number of the one who has.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_read_at_rest_without_its_own_comparison_tells_no_pass() {
+    let (f, t) = listed();
+    rest(&f, &t);
+    let page = |rest| {
+        let revision = t.status(&f)["observation"]["revision"].as_i64().unwrap();
+        let action = Explicit::Page {
+            revision,
+            offset: 0,
+            rest,
+        };
+        let request = Request::Explicit {
+            root: t.root.clone(),
+            registration: t.id.clone(),
+            action,
+        };
+        f.service.dispatch(request, end())
+    };
+    assert_eq!(told(&f, &t, A, None), "unknown");
+    let number = compare(&f, &t).unwrap();
+    assert_eq!(told(&f, &t, A, number), "pass");
+    assert!(page(number).is_ok());
+    for other in [None, number.map(|n| n + 1)] {
+        assert_eq!(told(&f, &t, A, other), "unknown", "{other:?}");
+        assert_eq!(page(other).unwrap_err(), Refusal::Busy, "{other:?}");
+    }
+    assert!(rests(&f, &t));
+    // Another reader finds the edit. The first one's number is worth nothing.
+    fs::write(t.root.join(LIB), "export default 2;").unwrap();
+    assert!(compare(&f, &t).is_err());
+    assert_eq!(told(&f, &t, A, number), "unknown");
+    assert!(page(number).is_err());
 }
 
 type Move = fn(&Fixture, &Tree);

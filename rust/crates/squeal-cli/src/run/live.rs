@@ -297,7 +297,11 @@ impl Live {
             let page = self.send(|root, registration| Request::Explicit {
                 root,
                 registration,
-                action: Explicit::Page { revision, offset },
+                action: Explicit::Page {
+                    revision,
+                    offset,
+                    rest: None,
+                },
             });
             let page = match page {
                 // The daemon refuses a page of a revision it has left.
@@ -371,6 +375,7 @@ impl Live {
                 analysis: false,
                 // The read behind a report names no path and waits for nothing.
                 queue: path.is_none() && !wait,
+                rest: None,
             },
         })
     }

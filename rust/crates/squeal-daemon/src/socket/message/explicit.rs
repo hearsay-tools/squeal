@@ -68,7 +68,12 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
         Explicit::Keep(Kept::Paths { group, paths }) => array!["keep-paths", group, paths.clone()],
         Explicit::Reserve(request) => array!["reserve", encode(&Explicit::Keep(request.clone()))?],
         Explicit::Claim(id) => array!["claim", id],
-        Explicit::Page { revision, offset } => array!["page", *revision, i64::from(*offset)],
+        Explicit::Page {
+            revision,
+            offset,
+            rest,
+        } => array!["page", *revision, i64::from(*offset), *rest],
+        Explicit::Rest => array!["rest"],
         Explicit::Warmup(revision) => array!["warmup", *revision],
         Explicit::Checkpoint {
             revision,
@@ -134,13 +139,15 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
             Ok(Explicit::Reserve(request))
         }
         [op, id] if *op == "claim" => Ok(Explicit::Claim(group(id)?)),
-        [op, rev, offset] if *op == "page" => Ok(Explicit::Page {
+        [op, rev, offset, rest] if *op == "page" => Ok(Explicit::Page {
             revision: rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
             offset: offset
                 .as_i64()
                 .and_then(|n| n.try_into().ok())
                 .ok_or_else(invalid)?,
+            rest: super::compared(rest)?,
         }),
+        [op] if *op == "rest" => Ok(Explicit::Rest),
         [op, rev] if *op == "warmup" => Ok(Explicit::Warmup(
             rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?,
         )),

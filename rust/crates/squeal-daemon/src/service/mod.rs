@@ -332,8 +332,23 @@ impl Service {
                 registration,
                 action,
             } => self.pinned(&root, &registration, end, |h| {
-                if let crate::socket::Explicit::Page { revision, offset } = action {
-                    let page = h.page(revision, offset, end).map_err(unavailable)?;
+                use crate::socket::Explicit;
+                if let Explicit::Rest = action {
+                    let at = h.rest(end).map_err(unavailable)?;
+                    let number = at.observation.withdrawals as i64;
+                    let mut reply = output::snapshot(&registration, true, at)?;
+                    if let Value::Object(o) = &mut reply {
+                        o.insert("rest", number);
+                    }
+                    return Ok(reply);
+                }
+                if let Explicit::Page {
+                    revision,
+                    offset,
+                    rest,
+                } = action
+                {
+                    let page = h.page(revision, offset, rest, end).map_err(unavailable)?;
                     let withdrawals = page
                         .detail
                         .as_ref()

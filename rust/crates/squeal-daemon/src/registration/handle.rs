@@ -67,6 +67,9 @@ pub(super) enum Command {
     /// answers too, for what it lists (032-715).
     Named(Vec<TestFileRef>),
     Refresh(bool),
+    /// A status that names its files, at rest: it compares as a hook does, and
+    /// what moved is refused (032-1264). `Refresh` wakes the hosts for that.
+    Rest,
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
 }
@@ -75,7 +78,7 @@ impl Command {
     pub fn hook(&self) -> bool {
         matches!(
             self,
-            Self::Fresh { .. } | Self::Confirm { .. } | Self::Named(_)
+            Self::Fresh { .. } | Self::Confirm { .. } | Self::Named(_) | Self::Rest
         )
     }
     /// A command waits for this answer, or for the reason why there is none.
@@ -452,12 +455,18 @@ impl Handle {
         &self,
         revision: i64,
         offset: u32,
+        rest: Option<i64>,
         deadline: Instant,
     ) -> io::Result<Projected> {
-        self.project(
-            Command::Explicit(crate::socket::Explicit::Page { revision, offset }),
-            deadline,
-        )
+        let page = crate::socket::Explicit::Page {
+            revision,
+            offset,
+            rest,
+        };
+        self.project(Command::Explicit(page), deadline)
+    }
+    pub(crate) fn rest(&self, deadline: Instant) -> io::Result<Projected> {
+        self.project(Command::Rest, deadline)
     }
     pub(crate) fn explicit(
         &self,

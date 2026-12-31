@@ -154,10 +154,13 @@ impl WorktreeEngine {
             && self.remote.machines_stand()
     }
 
-    /// The view of a status, once its question has compared the publication with
-    /// the disk (032-1264).
-    pub fn standing_view(&self) -> StatusView<'_> {
-        self.hook_view()
+    /// The view of a status that names its files, once its question has compared
+    /// the publication with the disk (032-1264). `rest` is the number that the
+    /// comparison of a retired listing gave its caller. Any withdrawal since
+    /// ends it, and nobody else sees that listing as current.
+    pub fn standing_view(&self, rest: Option<i64>) -> StatusView<'_> {
+        let compared = rest == Some(self.withdrawals as i64) && self.can_compare_asleep();
+        StatusView::new(self, compared || self.standing() == Standing::Yes)
     }
 
     /// The view of a hook read. Only for a caller that compares it with disk.

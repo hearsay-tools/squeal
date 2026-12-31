@@ -247,14 +247,18 @@ fn a_status_at_rest_tells_no_pass_of_another_branch() {
     let repo = vitest(&[("looks.test.mjs", looks)]);
     let pool = owners(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
-    let query = crate::socket::Checkpoint {
-        files: ["looks.test.mjs".to_owned()].into(),
-        selection: true,
-        ..Default::default()
-    };
     let passes = || {
-        h.refresh(false, end()).unwrap();
-        let v = h.checkpoint(query.clone(), end()).unwrap();
+        let compared = h.rest(end()).ok();
+        if compared.is_none() {
+            h.refresh(false, end()).unwrap();
+        }
+        let query = crate::socket::Checkpoint {
+            files: ["looks.test.mjs".to_owned()].into(),
+            selection: true,
+            rest: compared.map(|s| s.observation.withdrawals as i64),
+            ..Default::default()
+        };
+        let v = h.checkpoint(query, end()).unwrap();
         (v["result"] == "pass").then(|| v["stamp"].as_str().unwrap().to_owned())
     };
     wait(|| passes().is_some());
