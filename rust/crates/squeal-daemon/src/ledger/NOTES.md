@@ -110,3 +110,9 @@ The registration also calls `unlooked::owe`. The row goes away with the first
 with the first whole `Write::Inventory`. Until then the CLI (`look::first`)
 calls no stored result current. An install that changed without any file of the
 ledger is not seen before the inventory.
+
+Git does not tell of a name that it ignores. So each inventory notes the folders
+whose names its keys have, with one digest (`dev.ledger.<id>.folders`), and each
+look of the next start compares them until its first whole inventory. Another
+name takes all keys back. Without that row, as after a partial inventory, the
+first whole inventory is the look (032-1272).

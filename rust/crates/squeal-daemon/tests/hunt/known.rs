@@ -1,7 +1,7 @@
 //! Row 032-1208, which waits until after stable: a new or a gone `vx.mjs`
 //! beside `vx.js` in an ignored folder. The next listing gives the test that
-//! imports `vx` the key back that it had for the folder before, until the
-//! daemon starts again. Repaired? Then take out this file and what names it.
+//! imports `vx` the key back that it had for the folder before, until a daemon
+//! has started again and made its first inventory. Repaired? Then take out this file and what names it.
 use super::{Hunt, world};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,8 +17,10 @@ const FILE: &str = "name.test.mjs";
 
 #[derive(Default)]
 pub struct Known {
-    /// Worktrees where the step came since their daemon started.
+    /// Worktrees where the step came since the first inventory of their daemon.
     pub shadowed: BTreeSet<usize>,
+    /// Those whose daemon started since. It begins with the keys of the last one.
+    pub restarted: BTreeSet<usize>,
     /// Keys of the folder before, under which a run saved what the folder of
     /// its own time gave. Such a result stays in the store and is wrong later.
     mixed: BTreeMap<String, bool>,

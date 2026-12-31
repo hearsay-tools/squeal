@@ -324,6 +324,11 @@ impl Index {
             tops: vec![],
         }
     }
+    /// The folders whose names a key has, and whether one has those in the
+    /// worktree itself that git does not ignore.
+    pub(crate) fn listed(&self) -> (impl Iterator<Item = Directory> + '_, bool) {
+        (self.directories.keys().copied(), !self.tops.is_empty())
+    }
     pub(super) fn add(&mut self, id: Id, entry: FileKey) -> io::Result<()> {
         let slot = u32::try_from(self.files.len()).map_err(io::Error::other)?;
         if self.slots.insert(id.clone(), slot).is_some() {

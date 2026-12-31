@@ -5,11 +5,12 @@
 //! has changed, the first whole inventory takes the row away instead. A row
 //! that stays behind says that this daemon ended before it had looked.
 use rusqlite::{OptionalExtension, Result, Transaction};
-use squeal_engine::assembly::Installs;
-use squeal_json::{JsString, Object, Value, parse, to_string};
+use squeal_engine::assembly::{Folders, Installs};
+use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use squeal_store::repos::unlooked_meta_key;
 
 const INSTALLS: &str = "installs";
+const FOLDERS: &str = "folders";
 
 /// Every start of a daemon, also of the stable release, changes it. So a row
 /// with it is of the last one, and no other wrote keys since.
@@ -18,42 +19,70 @@ fn registered(tx: &Transaction<'_>, id: &str) -> Result<Option<i64>> {
     tx.query_row(at, [id], |r| r.get(0)).optional()
 }
 
-/// With each inventory, in its transaction: the packages that its keys were made
-/// with. None: a start cannot tell, and waits for its first whole inventory.
-pub(crate) fn made_with(tx: &Transaction<'_>, id: &str, installs: Option<&Installs>) -> Result<()> {
-    let name = super::key(id, INSTALLS);
-    let (Some(installs), Some(at)) = (installs, registered(tx, id)?) else {
+fn note(tx: &Transaction<'_>, id: &str, what: &str, value: Option<Value>) -> Result<()> {
+    let name = super::key(id, what);
+    let (Some(value), Some(at)) = (value, registered(tx, id)?) else {
         tx.execute("DELETE FROM meta WHERE key=?", [name])?;
         return Ok(());
     };
-    let mut roots = Object::new();
-    for (root, fingerprint) in installs {
-        roots.insert(root, fingerprint);
-    }
-    let value = format!("{at} {}", to_string(&Value::Object(roots)));
+    let value = format!("{at} {}", to_string(&value));
     if super::get(tx, &name)?.as_ref() != Some(&value) {
         super::put(tx, &name, &value)?;
     }
     Ok(())
 }
 
-/// Call before this start registers.
-pub fn installs(tx: &Transaction<'_>, id: &str) -> Result<Option<Installs>> {
-    let row = super::get(tx, &super::key(id, INSTALLS))?;
+fn noted(tx: &Transaction<'_>, id: &str, what: &str) -> Result<Option<Value>> {
+    let row = super::get(tx, &super::key(id, what))?;
     let (Some(row), Some(at)) = (row, registered(tx, id)?) else {
         return Ok(None);
     };
-    let Some(roots) = row
-        .strip_prefix(&format!("{at} "))
-        .and_then(|r| parse(r).ok())
-    else {
-        return Ok(None);
-    };
+    let value = row.strip_prefix(&format!("{at} "));
+    Ok(value.and_then(|v| parse(v).ok()))
+}
+
+/// With each inventory, in its transaction: the packages that its keys were made
+/// with, and the folders whose names they have (032-1272). None: a start cannot
+/// tell, and waits for its first whole inventory.
+pub(crate) fn made_with(
+    tx: &Transaction<'_>,
+    id: &str,
+    installs: Option<&Installs>,
+    folders: Option<&Folders>,
+) -> Result<()> {
+    let installs = installs.map(|installs| {
+        let mut roots = Object::new();
+        for (root, fingerprint) in installs {
+            roots.insert(root, fingerprint);
+        }
+        Value::Object(roots)
+    });
+    note(tx, id, INSTALLS, installs)?;
+    let folders = folders.map(|f| object! {"names"=>f.names.as_str(), "paths"=>&f.paths});
+    note(tx, id, FOLDERS, folders)
+}
+
+/// Call before this start registers.
+pub fn installs(tx: &Transaction<'_>, id: &str) -> Result<Option<Installs>> {
     let entry =
         |(root, v): (&JsString, &Value)| Some((root.as_str()?.to_owned(), v.as_str()?.to_owned()));
-    Ok(roots
-        .as_object()
-        .and_then(|roots| roots.iter().map(entry).collect()))
+    let roots = noted(tx, id, INSTALLS)?;
+    let roots = roots.as_ref().and_then(Value::as_object);
+    Ok(roots.and_then(|roots| roots.iter().map(entry).collect()))
+}
+
+/// Call before this start registers.
+pub fn folders(tx: &Transaction<'_>, id: &str) -> Result<Option<Folders>> {
+    let read = |v: &Value| {
+        let paths = v["paths"].as_array()?.iter();
+        Some(Folders {
+            paths: paths
+                .map(|p| p.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+            names: v["names"].as_str()?.to_owned(),
+        })
+    };
+    Ok(noted(tx, id, FOLDERS)?.as_ref().and_then(read))
 }
 
 /// Call inside the registration job. A new worktree has no result that could be
