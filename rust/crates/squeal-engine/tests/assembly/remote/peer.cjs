@@ -216,6 +216,9 @@ function run(a, reply, log, id) {
   const finish = (r) => reply({ ...r, proof: opts.expected });
   if (gatedRun(files, id, finish, log)) return setTimeout(resume, 5, a, reply, log, id);
   log(`run ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"}`);
+  // 032-1297: this many events right before the answer.
+  const ended = JSON.stringify({ ev: "fileEnded", run: id, testFile: files[0] });
+  process.stdout.write(`${marker}${ended}\n`.repeat(config.flood ?? 0));
   // 032-386: which side ran which files at which `workers` option.
   if (config.trace) {
     const paths = files.map((f) => f.path).sort();

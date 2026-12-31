@@ -220,6 +220,7 @@ impl WorktreeEngine {
             unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,
+            more: false,
             recheck: None,
             environment: None,
             observed_env: None,

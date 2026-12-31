@@ -250,9 +250,10 @@ or an answer is open it used to look every 5 ms, and an edit has about ten such
 waits. Now the writer's ring ends the pause, and so does the ring of a runner's
 answer (`Registration::ring`: a JS session, a native worker, the question to a
 producer). It changes when the owner looks, not what a step may do: a run still
-starts only after the write of its keys is acknowledged. The 5 ms stay below it
-for what does not ring: a lane on another machine, the events of a run, a
-deadline, a cut.
+starts only after the write of its keys is acknowledged. A lane on another
+machine rings at the end of a run as well (032-1285), and until then the owner
+looks every 25 ms. The 5 ms stay below it for what does not ring: the events of
+a run here, a cut, a question that is open at the end of a run.
 
 One look has no event, so at rest it can be 1 s late (25 ms before): a
 replaced Node executable, of a `nodeTest` project or of the session under a
