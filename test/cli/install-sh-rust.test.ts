@@ -38,6 +38,11 @@ const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const contents = (path: string) => readFileSync(path, "utf8");
 const doc = (path: string) => JSON.parse(contents(path));
+/** A large file by its digest: a diff of its text takes all memory. */
+const brief = (path: string) => {
+  const bytes = readFileSync(path);
+  return bytes.length > 1e6 ? `${bytes.length} bytes, ${digest(bytes)}` : bytes.toString();
+};
 const beta = ["--prerelease", "--version", version, "--yes"];
 
 it("pins the same closed schema-1 inventory as squeal update", () => {
@@ -586,7 +591,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         readdirSync(dir, { recursive: true, withFileTypes: true })
           .filter((file) => file.isFile())
           .map((file) => join(file.parentPath, file.name))
-          .map((path) => [relative(dir, path), contents(path)]),
+          .map((path) => [relative(dir, path), brief(path)]),
       );
     const approve = /approve/;
     // Everything but the installer's own records and versions.
