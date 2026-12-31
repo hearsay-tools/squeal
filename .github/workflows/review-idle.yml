@@ -1,0 +1,94 @@
+name: Idle mounts review
+on:
+  push:
+    branches: ['probe/review-idle-382b81bf-*']
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0' }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build each pinned engine once with the same observer
+        working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          rustup toolchain install
+          mkdir -p "$TMPDIR/bins"
+          git diff --exit-code 33b838b7281962ac48bcb89e53108be067111ac3 -- .
+          cat > "$TMPDIR/cost.rs" <<'RS'
+          #[path="MOUNTS"] mod mounts;
+          use std::{time::Instant,path::PathBuf};
+          fn main(){
+            let root=PathBuf::from(std::env::args_os().nth(1).unwrap());
+            let count=std::fs::read_to_string("/proc/self/mountinfo").unwrap().lines().count();
+            let check=|at:&std::path::Path|at.starts_with(&root)||root.starts_with(at);
+            let mut last=mounts::Mounts::now();let mut timing=vec![];
+            for _ in 0..500{let start=Instant::now();let now=mounts::Mounts::now();assert!(!last.moved(&now,check));assert!(now.none(|at|at.starts_with(&root)&&!at.is_dir()));last=now;timing.push(start.elapsed().as_micros());}
+            timing.sort();println!("COST mounts={count} samples=500 median_us={} p95_us={} max_us={}",timing[250],timing[474],timing[499]);
+          }
+          RS
+          sed -i "s|MOUNTS|$PWD/crates/squeal-watch/src/mounts.rs|" "$TMPDIR/cost.rs"
+          rustc --edition 2024 -O "$TMPDIR/cost.rs" -o "$TMPDIR/bins/cost"
+          sed -i 's/PathBuf::from(env!("CARGO_TARGET_TMPDIR"))/PathBuf::from(std::env::var_os("TMPDIR").unwrap())/' crates/squeal-engine/tests/assembly.rs
+          cat ../review.rs >> crates/squeal-engine/tests/assembly.rs
+          for side in head barrier; do
+            if [[ "$side" == barrier ]]; then
+              python3 - <<'PY'
+          from pathlib import Path
+          f=Path('crates/squeal-watch/src/inotify.rs');s=f.read_text();line='        native.add_tree(PathBuf::new(), spec, &mut 2_000_000)?;';assert s.count(line)==1
+          f.write_text(s.replace(line, '''        let p=path.parent().unwrap();let armed=std::fs::read_to_string(p.join("arm")).ok();
+                  if let Some(case)=&armed {
+                      std::fs::remove_file(p.join("arm")).unwrap();println!("BARRIER {case} bind after mount snapshot, before add_tree");
+                      assert!(std::process::Command::new("sudo").args(["-n","mount","--bind"]).arg(p.join("other")).arg(path.join("src")).status().unwrap().success());
+                  }
+          '''+line+'''
+                  if armed.as_deref()==Some("fleeting") {
+                      println!("BARRIER unmount after add_tree, before next drain");
+                      assert!(std::process::Command::new("sudo").args(["-n","umount","--lazy"]).arg(path.join("src")).status().unwrap().success());
+                  }'''))
+          PY
+              git diff -- crates/squeal-watch/src/inotify.rs
+            fi
+            cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$TMPDIR/build" || { jq -r '.message.rendered // empty' "$TMPDIR/build"; exit 1; }
+            exe=$(jq -r 'select(.executable != null and .target.name=="assembly") | .executable' "$TMPDIR/build")
+            strip --strip-debug -o "$TMPDIR/bins/$side" "$exe"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/', retention-days: 1 }
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: ['bind file', 'between beside', 'during', 'fleeting']
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/' }
+      - name: Independent mount checks
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE="$(command -v node)"
+          chmod +x "$TMPDIR/bins/head" "$TMPDIR/bins/barrier" "$TMPDIR/bins/cost"
+          for CASE in ${{ matrix.group }}; do
+            export CASE
+            case $CASE in during|fleeting) side=barrier;; *) side=head;; esac
+            echo "CASE $CASE $side"
+            "$TMPDIR/bins/$side" --nocapture --exact idle_review::mounts || bad=1
+          done
+          exit ${bad:-0}
