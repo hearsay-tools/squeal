@@ -85,6 +85,7 @@ fn git(root: &Path, a: &[&str]) {
         .unwrap();
     assert!(status.success());
 }
+mod git_looks;
 #[test]
 fn record_to_export() {
     let bin = std::env::current_exe().unwrap();

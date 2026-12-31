@@ -55,6 +55,29 @@ fn rows(db: &Connection, worktree: &str) -> Result<HashMap<TestFileRef, Vec<Valu
     Ok(by_file)
 }
 
+/// Whether a result of this key can be of a test that asked more of `.git` than its
+/// kind. A run of our own is only saved if the key has all that it asked, but for the
+/// size and the times of a linked worktree's `.git` file. An import with `GIT_SAID`
+/// stored no row that did not say it, and one by an older Squeal did.
+fn unsure(db: &Connection, file: &Value, linked: bool) -> Result<bool> {
+    let imports = db.table_exists(None, "imports")?;
+    let said = format!(
+        "EXISTS(SELECT 1 FROM imports i WHERE i.id=substr(r.run_id,8)
+         AND json_extract(i.header,'$.{}'))",
+        git_looks::GIT_SAID
+    );
+    let sql = format!(
+        "SELECT 1 FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?
+         WHERE c.project=? AND c.test_path=?
+         AND CASE WHEN r.run_id LIKE 'import:%' THEN NOT {} ELSE ? END",
+        if imports { &said } else { "0" }
+    );
+    let [key, project, path] = ["key", "project", "path"].map(|name| text(&file[name]));
+    Ok(db
+        .prepare(&sql)?
+        .exists(params![key, project, path, linked])?)
+}
+
 /// Whether the stored sets are whole: as their run recorded them, or as an
 /// import gave them. Nothing is known of a run without a record, such as a
 /// stable daemon's.
@@ -161,6 +184,9 @@ pub(super) fn from_connection(
         WHERE worktree_id=? ORDER BY project,path",
     )?;
     let mut keys = q.query([worktree])?;
+    let linked = "SELECT root FROM worktrees WHERE id=?";
+    let linked = db.query_row(linked, [worktree], |r| r.get::<_, String>(0));
+    let linked = (linked.optional()?).is_some_and(|r| Path::new(&r).join(GIT_ENTRY).is_file());
     let mut recorded = (header[WHOLE_SETS].as_bool() == Some(true))
         .then(|| Recorded::new(&db))
         .transpose()?;
@@ -190,8 +216,11 @@ pub(super) fn from_connection(
             failed += 1;
             continue;
         }
-        let file = object! {"project"=>&id.project,"path"=>&id.path,"key"=>key,
+        let mut file = object! {"project"=>&id.project,"path"=>&id.path,"key"=>key,
         "closure"=>lists::stored(&db,&id)?,"observed"=>shared.observed(&db,&id)?};
+        if git_looks::unsaid(&file) && !unsure(&db, &file, linked)? {
+            say_git_kind(&mut file);
+        }
         if let Some(path) = absolute_in(&file, &rows) {
             omitted.push(object! {"testFile"=>id.json(),"path"=>path});
         } else {
