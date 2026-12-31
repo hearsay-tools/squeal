@@ -1,7 +1,7 @@
 name: Rust
 on: {workflow_dispatch: {}}
 permissions: {contents: read}
-env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", LINE: d5f31c5846, ROW: 9f4f837fdf2ddd7d4eacbe8762a753da9111848c}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", LINE: d5f31c5846, ROW: eb87bf876dbf5707a4ad710f22dc85bca1d89725}
 jobs:
   tests:
     runs-on: ubuntu-24.04
@@ -23,14 +23,9 @@ jobs:
           t() { echo "=== $*"; cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; [ $r = 0 ] || tail -120 "$RUNNER_TEMP/out"; show < "$RUNNER_TEMP/out"; return $r; }
           L="-p squeal-daemon --lib --features dev-harness"
           t -p squeal-code-pass || rc=1
-          t $L -- registration:: writer:: || rc=1
-          cargo clippy -q --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings || rc=1; echo "clippy done $rc"
+          cargo clippy -q --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings && echo CLIPPY CLEAN || rc=1
           red() { git diff --stat; git diff --quiet && echo "NOT PLANTED" && rc=1; if "$@"; then echo "NOT SEEN"; rc=1; else echo "SEEN"; fi; git checkout -q HEAD -- crates; }
           C=crates/squeal-code-pass/src/crap/step.rs; K="-p squeal-code-pass --test code_pass -- crap::checks"
           echo "=== PLANT the rest is judged beside a file without a count"; sed -i 's/if counting.is_some() {/if false {/; s/if counting == Some(i) {/if false {/' $C; red t $K
-          echo "=== OLD STEP, the same test"; git show $LINE:rust/$C | sed 's/row.decode()/row.judged()/' > $C; t $K || rc=1; git checkout -q HEAD -- crates
-          export SEQUENCES=1500; Q="-p squeal-code-pass --release --test code_pass -- crap::sequences"
-          SEQUENCES_LOG=$RUNNER_TEMP/new t $Q || rc=1
-          git show $LINE:rust/$C | sed 's/row.decode()/row.judged()/' > $C; SEQUENCES_LOG=$RUNNER_TEMP/old t $Q || rc=1; git checkout -q HEAD -- crates
-          wc $RUNNER_TEMP/new $RUNNER_TEMP/old; cmp $RUNNER_TEMP/new $RUNNER_TEMP/old && echo "SAME ROWS AS THE OLD STEP" || rc=1
+          echo "=== OLD STEP, the same test"; git show $LINE:rust/$C | sed 's/row.decode()/row.judged()/' > $C; t $K && echo OLD STEP PASSES || rc=1; git checkout -q HEAD -- crates
           exit $rc

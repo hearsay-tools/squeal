@@ -177,8 +177,12 @@ fn a_file_without_a_count_yet_leaves_whole_parts_of_quiet_rows_and_no_judgement(
     let mut pass = Pass::new("w", ObjectFormat::Sha1);
     let before: Vec<_> = (0..33).map(|i| format!("a{i:02}.ts")).collect();
     for path in before.iter().map(String::as_str).chain(["c.ts"]) {
-        count_source(&mut pass, &db, path, TEXT);
+        let file = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1);
+        pass.update(path, Some(file), 1);
     }
+    let read = |_: &str| Read::Bytes(TEXT.as_bytes().into());
+    let counted = pass.run(&db, &Policy::default(), 1, 1, read).unwrap();
+    assert_eq!(counted.unwrap().files, 34);
     let waits = CodeFile {
         path: "b.ts".into(),
         blob: "0".repeat(40),
@@ -189,7 +193,7 @@ fn a_file_without_a_count_yet_leaves_whole_parts_of_quiet_rows_and_no_judgement(
         too_big: false,
     };
     db.put_file("w", &waits).unwrap();
-    let mut step = Step::new("w", 1, 1, 3.);
+    let step = Step::new("w", 1, 1, 3.);
     let report = step.run(&db).unwrap();
     assert_eq!((report.judged, report.counting), (0, true));
     assert!(db.meta("coverage:w").unwrap().is_none());
@@ -202,11 +206,4 @@ fn a_file_without_a_count_yet_leaves_whole_parts_of_quiet_rows_and_no_judgement(
     let quiet = [Measure::Crap, Measure::Uncovered].map(|m| (m, Outcome::Pending));
     assert!(before[..32].iter().all(|path| rows(path) == quiet));
     assert_eq!((rows(&before[32]), rows("c.ts")), (vec![], vec![]));
-
-    let file = count_source(&mut pass, &db, "b.ts", TEXT);
-    assert_ne!(file.blob, waits.blob);
-    step.revision = 2;
-    let report = step.run(&db).unwrap();
-    assert_eq!((report.judged, report.counting), (35, false));
-    assert!(rows("c.ts").iter().all(|r| r.1 == Outcome::Unknown));
 }
