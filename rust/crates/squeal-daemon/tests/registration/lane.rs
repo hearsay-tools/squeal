@@ -6,6 +6,8 @@ use std::os::unix::fs::DirBuilderExt;
 mod moved;
 #[path = "lane_permits.rs"]
 mod permits;
+#[path = "lane_refused.rs"]
+mod refused;
 #[path = "lane_taken.rs"]
 mod taken;
 

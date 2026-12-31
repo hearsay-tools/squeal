@@ -151,8 +151,8 @@ pub struct LintPassReport {
     pub grew: bool,
     /// A nudge arrived between parts. Run again with a fresh listing.
     pub interrupted: bool,
-    /// The tool was not ready, so nothing was done for what changed. The next
-    /// pass needs the same changes again.
+    /// The tool was not ready, or a config was written while it ran, so not all
+    /// was done for what changed. The next pass needs the same changes again.
     pub untaken: bool,
     pub wake_at: Option<i64>,
     pub off: Option<String>,

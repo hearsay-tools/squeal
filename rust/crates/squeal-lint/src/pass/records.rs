@@ -68,6 +68,8 @@ pub(super) struct Records {
     failures: i64,
     offs: i64,
     pub cursor: Option<(i64, String)>,
+    /// `Round::refused` marked the cursor: the next keying looks at every file.
+    pub refused: bool,
     pub inputs: Option<Vec<(String, Option<String>)>>,
     pub whole: Set,
     pub segment: String,
@@ -116,13 +118,21 @@ impl Records {
         })?;
         let get = |name: &str| json(rows[name].as_deref());
         let v = get("cursor");
+        let mark = &v["refused"];
+        let refused = mark["quiet"].as_array().is_some();
+        let environment = &if refused { mark } else { &v }["environment"];
         let cursor = v["revision"]
             .as_i64()
-            .zip(v["environment"].as_str().map(str::to_owned));
+            .zip(environment.as_str().map(str::to_owned));
+        let quiet = if refused {
+            mark["quiet"].clone()
+        } else {
+            get("quiet")
+        };
         let v = get("inputs");
         let inputs = cursor.as_ref().and_then(|(_, env)| valid_inputs(&v, env));
         let mut ids = |v: &Value| strings(v).map(|p| paths.intern(p)).collect::<Set>();
-        let quiet = ids(&get("quiet"));
+        let quiet = ids(&quiet);
         let mut edited = ids(&get("edited"));
         edited.retain(|p| quiet.contains(p));
         let mut program = get("program");
@@ -144,6 +154,7 @@ impl Records {
             offs: get("offs").as_i64().unwrap_or(0),
             off: rows.remove("off").flatten(),
             cursor,
+            refused,
             inputs,
             whole,
             segment,
@@ -197,7 +208,7 @@ impl Records {
         }
     }
 }
-fn names<'a>(paths: &'a Paths, set: &Set) -> Vec<&'a str> {
+pub(super) fn names<'a>(paths: &'a Paths, set: &Set) -> Vec<&'a str> {
     paths
         .sorted(set)
         .into_iter()
