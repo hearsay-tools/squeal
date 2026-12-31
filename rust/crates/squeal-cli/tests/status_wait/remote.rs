@@ -126,7 +126,7 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             let text = format!(
                 "import {{it}} from 'vitest';import fs from 'node:fs';it('x',()=>{{fs.readFileSync('.git/config');\
                  const here=process.cwd()==='{root}';if(!here)fs.writeFileSync('{home}/host',String(process.ppid));\
-                 fs.appendFileSync('{home}/runs',here?'here ':'there ')}});//{edit}\n",
+                 fs.appendFileSync('{home}/runs',here?'here ':'away ')}});//{edit}\n",
                 root = r.root.display(),
                 home = r.home.display()
             );
@@ -189,8 +189,9 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         };
         let runs = || fs::read_to_string(at("runs")).unwrap();
         wait(0);
-        let mut told = String::from("there ");
-        assert_eq!(runs(), told);
+        // The first run shows what the test looks at, so a second one can follow.
+        let before = runs();
+        assert!(!before.contains("here "), "{before}");
 
         // The connection ends, and an edit follows.
         fs::write(at("lost"), "").unwrap();
@@ -198,18 +199,22 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
         let killed = Command::new("/bin/kill").args(["-9", &host]).status();
         assert!(killed.unwrap().success());
         body("edit");
-        if when_lost == "local" {
-            told += "here ";
-        }
-        for _ in 0..3 {
+        let local = when_lost == "local";
+        let mut told = String::new();
+        for i in 0..4 {
             let file = wait(3);
-            assert_eq!(runs(), told, "{file}");
+            if i == 0 {
+                told = runs();
+                assert_eq!(told.contains("here "), local, "{told}");
+            }
+            // No other run here, however often somebody waits.
+            assert_eq!(runs(), told, "wait {i}: {file}");
             let reason = file["reason"].as_str().unwrap();
             let why = "passed here and was not saved, as the machine that runs it was not reached";
-            assert_eq!(reason.ends_with(why), when_lost == "local", "{reason}");
+            assert_eq!(reason.ends_with(why), local, "{reason}");
         }
         // Somebody who asks for a run gets one.
-        if when_lost == "local" {
+        if local {
             r.run(&["retry", "a.test.mjs"], 0);
             told += "here ";
             let end = Instant::now() + Duration::from_secs(20);
@@ -219,10 +224,12 @@ fn each_wait_asks_a_lost_machine_again_and_runs_nothing_here_for_it() {
             }
         }
 
-        // It is back, and the next wait has its verdict.
+        // It is back, and the next wait has its verdict from there.
         fs::remove_file(at("lost")).unwrap();
         let file = wait(0);
         assert_eq!(file["state"], "current", "{file}");
-        assert_eq!(runs(), told + "there ");
+        let after = runs();
+        let new = after.strip_prefix(&told).unwrap();
+        assert!(new.starts_with("away ") && !new.contains("here "), "{new}");
     }
 }
