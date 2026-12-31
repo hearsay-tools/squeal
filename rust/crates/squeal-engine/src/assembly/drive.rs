@@ -126,6 +126,7 @@ impl WorktreeEngine {
                 next.paths.dedup();
             }
             self.deferred = Some(next);
+            self.seldom.regular = false;
         }
         if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
             self.retry_at = self.retry_at.min(self.retry_from);
@@ -186,6 +187,7 @@ impl WorktreeEngine {
         // all the time gives a hint for each step, and only a look for each.
         if self.deferred.is_none() && now >= self.looks.calm {
             self.deferred = self.watch.drain(now);
+            self.seldom.regular = self.watch.may_wait();
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
@@ -236,12 +238,17 @@ impl WorktreeEngine {
         if self.watch_check_pending()? {
             return Ok(soon);
         }
-        let batch = self.deferred.take();
+        let mut batch = self.deferred.take();
+        let regular = self.is_regular(&mut batch, at);
         let wake = self.watch.next_wake().max(self.looks.calm);
         if let Some(mut batch) = batch {
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;
-            self.stage(batch, at)?;
+            if regular {
+                self.look_regularly(batch, at)?;
+            } else {
+                self.stage(batch, at)?;
+            }
             return Ok(now);
         }
         if more {

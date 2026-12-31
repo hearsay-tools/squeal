@@ -3,7 +3,8 @@
 //! pass that reads its views. Key time only looks up what that pass found.
 use super::{
     Listing, Pass,
-    inspect::{Root, Walk},
+    inspect::{Entry, Root, Walk},
+    scratch::Stamp as Times,
     split::Threads,
     views::{Affected, Directory, Entries, Read, Views, bare, directory, listing, look},
 };
@@ -16,6 +17,7 @@ use squeal_keys::js::sort_utf16;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
+    path::Path,
 };
 
 /// Beyond this many directories a tree is not followed again by this
@@ -41,6 +43,18 @@ pub(super) struct Trees {
     /// None until a pass has followed the root.
     roots: BTreeMap<Directory, Option<Tree>>,
     all: HashSet<PathId>,
+}
+
+/// What is at the path of a listed folder, as far as a pass tells it apart.
+#[derive(Eq, PartialEq)]
+pub(crate) enum There {
+    Nothing,
+    File,
+    Other,
+    /// Whether it leads to a folder.
+    Link(bool),
+    /// Whether it is in a nested repository.
+    Folder(Times, bool),
 }
 
 /// One pass over the registered views and trees.
@@ -211,6 +225,37 @@ impl Listing {
             .iter()
             .map(|&id| Ok(listing(bare(ledger, Some(id))?)))
             .collect()
+    }
+
+    /// 032-1220. Everything that a test lists, also below a recursive read, to
+    /// compare with a later moment: no event tells of a name in a folder that
+    /// git ignores. None proves nothing, as when a folder changed just now.
+    pub(crate) fn there(&self, ledger: &Ledger) -> Option<Vec<There>> {
+        // Behind such a name only a pass finds what is there.
+        if self.unread().next().is_some() {
+            return None;
+        }
+        let root = Root::open(&self.repo.root).ok()?;
+        let there = |&dir: &Directory| {
+            let name = Path::new(bare(ledger, dir).ok()?);
+            let mut entry = root.inspect(name).ok()?;
+            let nested = matches!(entry, Entry::Outside);
+            if nested {
+                entry = root.inspect_nested(name).ok()?;
+            }
+            Some(match entry {
+                Entry::Missing => There::Nothing,
+                Entry::File(..) => There::File,
+                Entry::Outside | Entry::Other => There::Other,
+                Entry::Link(_) => There::Link(
+                    statat(&root.fd, name, AtFlags::empty())
+                        .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir()),
+                ),
+                Entry::Directory(fd) => There::Folder(Times::settled(&fd)?, nested),
+            })
+        };
+        let dirs = self.views.keys().chain(self.trees.roots.keys());
+        dirs.map(there).collect()
     }
 
     /// Did the last pass list every directory a recursive read reaches?

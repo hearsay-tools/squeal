@@ -1,5 +1,5 @@
 //! One nonblocking read per step. No reader thread or userspace event queue.
-use super::{Feed, Loss, MAX_PATH, Rules, came::local, native::Root};
+use super::{Feed, Loss, MAX_PATH, Rules, came::local, mounts::Mounts, native::Root};
 use rustix::fs::{
     Dir, FileType,
     inotify::{self, CreateFlags, ReadFlags as Event, WatchFlags as Mask},
@@ -33,6 +33,14 @@ pub(super) struct Native {
     behind: BTreeSet<PathBuf>,
     /// The user has no watch left (ENOSPC): `names` is a part of the tree.
     refused: bool,
+    /// A folder is on a disk that others can write to.
+    shared: bool,
+    /// Those of `behind` that could not be opened, so nothing tells of them.
+    closed: BTreeSet<PathBuf>,
+    /// Where those of `behind` really are.
+    outside: BTreeSet<PathBuf>,
+    /// Since before the first folder got its watch.
+    mounts: Mounts,
     /// Each folder of the tree, and since when no name could come into it unseen
     /// (032-1013). `fresh` ones have a watch and no moment yet.
     since: BTreeMap<PathBuf, u64>,
@@ -53,12 +61,16 @@ impl Native {
 
     pub fn new(path: &Path, spec: &Rules) -> io::Result<Self> {
         let mut native = Self {
+            mounts: Mounts::now(),
             root: Root::open(path)?,
             path: path.to_owned(),
             fd: init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
             names: BTreeMap::new(),
             behind: BTreeSet::new(),
             refused: false,
+            shared: false,
+            closed: BTreeSet::new(),
+            outside: BTreeSet::new(),
             since: BTreeMap::new(),
             fresh: vec![],
             noted: BTreeSet::new(),
@@ -69,6 +81,35 @@ impl Native {
 
     pub fn refused(&self) -> bool {
         self.refused
+    }
+
+    /// Every change of what the rules name brings an event. A folder that was
+    /// missing behind a link to packages has none when it comes.
+    pub fn tells_all(&self) -> bool {
+        let missing = |dir: &PathBuf| {
+            let there = std::fs::metadata(self.path.join(dir));
+            use io::ErrorKind::{NotADirectory, NotFound};
+            there.is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
+        };
+        !self.refused
+            && !self.shared
+            && self.closed.iter().all(missing)
+            // An edit of a file that is mounted here is told where it is from.
+            && self.mounts.none(|at| self.watches(at) && !at.is_dir())
+    }
+
+    fn watches(&self, at: &Path) -> bool {
+        at.starts_with(&self.path) || self.outside.iter().any(|dir| at.starts_with(dir))
+    }
+
+    /// Since the last call something was mounted over a folder that is watched,
+    /// in one or above one, or taken away there.
+    pub fn remounted(&mut self) -> bool {
+        let before = std::mem::replace(&mut self.mounts, Mounts::now());
+        before.moved(&self.mounts, |at| {
+            let mut dirs = self.outside.iter().chain([&self.path]);
+            self.watches(at) || dirs.any(|dir| dir.starts_with(at))
+        })
     }
 
     fn register(&mut self, path: &Path, file: &OwnedFd, mask: Mask) -> io::Result<()> {
@@ -90,6 +131,7 @@ impl Native {
             }
             wd => wd.map_err(|e| io::Error::other(format!("inotify {}: {e}", path.display())))?,
         };
+        self.shared |= !local(file);
         let names = self
             .names
             .entry(u32::try_from(wd).map_err(io::Error::other)?)
@@ -176,10 +218,13 @@ impl Native {
         for dir in dirs {
             // Missing or closed: the periodic pass still compares the install.
             let Ok(file) = std::fs::File::open(self.path.join(dir)) else {
+                self.closed.insert(dir.to_owned());
                 continue;
             };
             if file.metadata()?.is_dir() {
                 let mask = Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE;
+                let there = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+                self.outside.insert(there);
                 self.register(dir, &file.into(), mask)?;
                 self.behind.insert(dir.to_owned());
             }
@@ -354,6 +399,7 @@ impl Native {
         }
         let stays = |p: &PathBuf| !p.ancestors().any(|a| changed.contains(a));
         self.behind.retain(stays);
+        self.closed.retain(stays);
         self.noted.retain(stays);
         self.since.retain(|p, _| stays(p));
         let mut budget = 65536;

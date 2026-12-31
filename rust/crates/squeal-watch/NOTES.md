@@ -19,7 +19,16 @@
    hint. No event kind, rename pairing, existence or hash is promised.
 4. `Batch.reconcile` requires a full pass even with no paths. It is set at
    startup, every 30 s since the last full request delivered, after a rule
-   change, on `.gitignore` or `.git` hints, and on loss. No idle backoff yet.
+   change, on `.gitignore` or `.git` hints, and on loss. After a drain that only
+   the time brought, `may_wait()` says whether events tell of every change here.
+   Then the caller may leave the pass out (032-1220). It is false at a limit,
+   after a loss, on a disk that is not known to be local, for a folder that
+   appeared behind a link to packages, where one file is mounted in the tree, on
+   macOS and in a commit checkout. No event tells of a mount, and the watches
+   stay on what it hides. So before each full pass the Linux watch compares the
+   mounts that this process sees (`/proc/self/mountinfo`). One that came or went
+   in the tree, above it or at a watched folder outside is a loss, as an
+   unmounted disk is. Others, such as those of containers, are no news.
    `Batch.lost` is the first reason since the last drain. Surface it, invalidate
    uncertain evidence and reconcile. Use `watch.request_reconcile()` after an
    observation fails. Drain is a handoff, not proof the pass was committed.
