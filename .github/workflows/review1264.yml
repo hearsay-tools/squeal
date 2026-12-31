@@ -1,0 +1,80 @@
+name: Review 1264
+on:
+  push:
+    branches: ['probe/review-1264-*']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      HEAD_SHA: 51df56272ecbbecc5970d1793fdee158e7fa0e7c
+      BASE_SHA: e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+      - name: Pin fixture and product independently
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r"
+          mkdir -m700 "$TMPDIR" "$TMPDIR/stable"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp .github/review1264.py "$TMPDIR/review.py"
+          git fetch --depth=1 origin ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          git archive FETCH_HEAD plugins/claude-code | tar -xf - -C "$TMPDIR/stable"
+          git checkout --detach "$BASE_SHA"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build both comparison binaries
+        run: |
+          cd rust
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/base"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          cargo build --locked -p squeal-cli
+          cp target/debug/squeal "$TMPDIR/head"
+          sha256sum "$TMPDIR/base" "$TMPDIR/head"
+      - run: pnpm install --frozen-lockfile
+      - name: Comparison
+        run: python3 -u "$TMPDIR/review.py"
+      - name: Focused tests
+        if: always()
+        run: |
+          cd rust
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- settling::status:: registration::analysis::walks:: --include-ignored
+          cargo test --locked -p squeal-cli --test cli -- status_wait::partial:: status_wait::alive:: --test-threads=2
+      - name: Other checks
+        if: always()
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          (cd rust && cargo fmt --check)
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
