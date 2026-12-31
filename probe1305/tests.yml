@@ -1,0 +1,37 @@
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none"}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile --silent && cd rust && rustup toolchain install && cargo fmt --check
+      - name: The step before and after, on the same random sequences
+        run: |
+          set -euo pipefail
+          run() { (cd rust && SEQUENCES=1500 SEQUENCES_LOG=$1 cargo test -q --locked --release -p squeal-code-pass --test code_pass -- crap:: 2>&1 | tail -15); }
+          run "$RUNNER_TEMP/after"
+          git checkout -q $LINE -- rust/crates/squeal-code-pass
+          run "$RUNNER_TEMP/before"; git checkout -q HEAD -- rust/crates/squeal-code-pass
+          wc -l "$RUNNER_TEMP"/{before,after}; cmp "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" && echo "SEQUENCES EQUAL"
+      - name: Tests with the repair, then without each part
+        if: always()
+        run: |
+          set -uo pipefail
+          export SQUEAL_NODE=$(command -v node); rc=0; cd rust; cargo build -q --locked -p squeal-cli; export SQUEAL_BIN=$PWD/target/debug/squeal
+          t() { echo "=== $*"; cargo test -q --locked --no-fail-fast "$@" 2>&1 | grep -vE '^ *(\||=|-->)' | tail -40; return "${PIPESTATUS[0]}"; }
+          D="-p squeal-daemon --lib --features dev-harness"
+          t -p squeal-code-pass || rc=1
+          t $D -- registration:: writer:: journal:: --test-threads=4 || rc=1
+          t $D -- registration:: --ignored --test-threads=1 || rc=1
+          t -p squeal-scheduler || rc=1
+          t -p squeal-engine --test assembly -- gathered:: --ignored --test-threads=2 || rc=1
+          C=crates/squeal-daemon/src/registration/analysis; P=crates/squeal-code-pass/src/crap/snapshot.rs
+          plant() { echo "=== PLANT $1"; }
+          red() { if "$@"; then echo "NOT SEEN"; rc=1; else echo "SEEN"; fi; git checkout -q HEAD -- crates; }
+          plant "every record is news"; sed -i 's/(keys.any(|key| new.contains(&hash(key))), last)/(true || keys.any(|key| new.contains(\&hash(key))), last)/' crates/squeal-daemon/src/registration/coverage/saved.rs; git diff --stat; red t $D -- registration::tests::coverage::paced::a_record registration::coverage::saved --include-ignored --test-threads=1
+          plant "the states of files that wait are read"; sed -i 's/ || !seeds \&\& input.signature.idle(before)//' $P; git diff --stat; red t -p squeal-code-pass --test code_pass -- crap::memory
+          plant "very many are the edit's own"; sed -i 's/e.origin == Origin::Edit \&\& !e.work.many/e.origin == Origin::Edit/' crates/squeal-scheduler/src/plan.rs; git diff --stat; red t -p squeal-engine --test assembly -- gathered::of_an_edit --ignored
+          exit $rc

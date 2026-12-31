@@ -1,0 +1,132 @@
+diff --git a/rust/crates/squeal-code-pass/src/crap/batch.rs b/rust/crates/squeal-code-pass/src/crap/batch.rs
+index 6248362053..f938d643a5 100644
+--- a/rust/crates/squeal-code-pass/src/crap/batch.rs
++++ b/rust/crates/squeal-code-pass/src/crap/batch.rs
+@@ -45,6 +45,10 @@ impl Batch {
+     pub fn report(&self) -> &StepReport {
+         &self.report
+     }
++    pub fn changed(&self) -> String {
++        let rows = self.states.len() + self.edits.len() + self.transitions.len();
++        format!("{rows} {}", usize::from(!self.updates.is_empty()))
++    }
+     pub fn work(&self) -> Work {
+         self.work
+     }
+diff --git a/rust/crates/squeal-daemon/src/lib.rs b/rust/crates/squeal-daemon/src/lib.rs
+index 012a751317..d12ad4d334 100644
+--- a/rust/crates/squeal-daemon/src/lib.rs
++++ b/rust/crates/squeal-daemon/src/lib.rs
+@@ -88,3 +88,15 @@ use crate as daemon;
+ 
+ mod harness_process;
+ pub use harness_process::harness_process;
++
++/// Of the measurement only.
++pub(crate) fn probe(line: &str) {
++    use std::io::Write;
++    let file = std::fs::OpenOptions::new().append(true).open("/home/runner/work/_temp/probe.log");
++    if let Ok(mut file) = file { let _ = file.write_all(format!("{line}\n").as_bytes()); }
++}
++/// Microseconds of processor time of this thread.
++pub(crate) fn cpu() -> u64 {
++    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
++    text.split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000
++}
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/code.rs b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
+index f1c4a1c9ee..28eb142f40 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/code.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/code.rs
+@@ -166,6 +166,7 @@ impl Consumer for Code {
+             .map_err(io::Error::other)?;
+         if let Some(batch) = batch {
+             let batch = Arc::new(batch);
++            crate::probe(&format!("counted {}", db.id));
+             for i in 0..batch.stages() {
+                 let b = batch.clone();
+                 db.write(move |tx| b.stage(tx, i))?;
+@@ -180,6 +181,7 @@ impl Consumer for Code {
+             self.sources.ack();
+         }
+         let batch = coverage(db, input, at, policy.coverage_exclude, &mut self.memory)?;
++        crate::probe(&format!("rows {} {}", db.id, batch.changed()));
+         let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
+         // A record that may still come is no work of this pass.
+         status.pending |= batch.report().counting || self.retry_at.is_some();
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
+index 566537a202..2fcc9843fc 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
+@@ -312,8 +312,16 @@ impl Backend {
+             if let Some(p) = &self.permits {
+                 p.begin();
+             }
+-            let began = Instant::now();
++            let (began, cpu) = (Instant::now(), crate::cpu());
+             let result = worker.run(&self, input);
++            crate::probe(&format!(
++                "pass {} {} {} {} {}",
++                self.kind.file_name(),
++                self.id,
++                began.elapsed().as_micros(),
++                crate::cpu() - cpu,
++                if self.stale() { "cut" } else { "whole" }
++            ));
+             if let Some(p) = &self.permits {
+                 p.end(generation);
+             }
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/mod.rs b/rust/crates/squeal-daemon/src/registration/analysis/mod.rs
+index 129f61bb14..54f4e09a0c 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/mod.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/mod.rs
+@@ -304,6 +304,7 @@ impl Analysis {
+         coverage: CoverageStats,
+     ) -> io::Result<[Progress; 2]> {
+         let view = e.status_view();
++        let own = crate::cpu();
+         self.lint.busy(view.control().running);
+         // Records of earlier runs are still being made.
+         self.code.busy(coverage.pending);
+@@ -318,6 +319,7 @@ impl Analysis {
+             && (self.refresh || self.dirty || self.rejudge)
+         {
+             self.refresh = false;
++            let why = self.pace.told(e);
+             self.pace.passes();
+             let (env, format) = e.analysis_environment();
+             let policy = view.policy();
+@@ -411,6 +413,7 @@ impl Analysis {
+                 });
+                 self.coverage.take();
+                 self.passes += 1;
++                crate::probe(&format!("ask {} {} {why} {}", input.env.root().display(), if changed { "edit" } else { "results" }, crate::cpu() - own));
+                 self.code.replace(Some(input.clone()));
+                 if changed {
+                     self.releases.lock().unwrap().revalidate(&input)?;
+@@ -447,6 +450,7 @@ impl Analysis {
+             && !paused
+             && self.coverage.follow_up(code)
+         {
++            crate::probe(&format!("ask {} records {} 0", input.env.root().display(), self.pace.told(e)));
+             self.pace.passes();
+             self.passes += 1;
+             self.code.replace(Some(input.clone()));
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/pace.rs b/rust/crates/squeal-daemon/src/registration/analysis/pace.rs
+index 5634550d0b..028a10bffa 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/pace.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/pace.rs
+@@ -45,6 +45,14 @@ impl Pace {
+     pub fn pauses(&self, e: &WorktreeEngine, past: Past) -> bool {
+         !self.hurry && !e.asked() && e.goes_on() && past.rests(Instant::now())
+     }
++    pub fn told(&self, e: &WorktreeEngine) -> String {
++        format!(
++            "{}{}{}",
++            if self.hurry { "hurry" } else { "-" },
++            if e.asked() { "+asked" } else { "" },
++            if e.goes_on() { "+goes_on" } else { "" }
++        )
++    }
+     pub fn passes(&mut self) {
+         self.hurry = false;
+     }
