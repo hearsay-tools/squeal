@@ -2,7 +2,7 @@
 mod again;
 mod declared;
 mod git;
-pub(crate) use git::Index as GitIndex;
+pub(crate) use git::{IgnoreLists, Index as GitIndex};
 mod inspect;
 mod leads;
 mod missing;
@@ -94,6 +94,12 @@ pub struct Listing {
     threads: usize,
     /// How often `below` went over all files. Diagnostic only.
     searches: std::cell::Cell<u64>,
+    /// How often a look asked git for the files. Diagnostic only.
+    git_looks: std::cell::Cell<u64>,
+    /// The next look may take `membership` as it is, if git's own files stand.
+    knows_files: bool,
+    /// A look took changes that the watch told, and none was accepted since.
+    doubts_files: bool,
     /// From the last look, accepted or not.
     top: top::Top,
     /// Up to which `Stamp::moved` the keys know the names, once one needs them.
@@ -144,6 +150,13 @@ impl Listing {
     /// No more threads than this for each of the next looks. One is always there.
     pub fn set_threads(&mut self, threads: usize) {
         self.threads = threads;
+    }
+    /// For the next look only: nobody told of a change since the last one.
+    pub(crate) fn set_known(&mut self, known: bool) {
+        self.knows_files = known;
+    }
+    pub(crate) fn git_looks(&self) -> u64 {
+        self.git_looks.get()
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
@@ -241,6 +254,9 @@ impl Listing {
             moving: false,
             threads: 1,
             searches: Default::default(),
+            git_looks: Default::default(),
+            knows_files: false,
+            doubts_files: true,
             top: Default::default(),
             topped: None,
             names: None,
@@ -586,6 +602,7 @@ impl Listing {
         ledger.accept(pass.revision)?;
         self.views_at = at;
         self.membership = pass.membership;
+        self.doubts_files = false;
         self.rules = pass.rules;
         self.views = pass.observed.views;
         self.trees = pass.observed.trees;
