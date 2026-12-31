@@ -1,0 +1,93 @@
+name: Review 1229
+on:
+  push:
+    branches: [probe/review-1229-6524-276-r3]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  BASE: e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
+  HEADSHA: b85c7d679cf693c9bfe2ed17715f9a44e377f1cd
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+          persist-credentials: false
+      - run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp .github/review1229.py .github/steps1229.c "$RUNNER_TEMP/"
+          git switch --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          cp install.sh "$RUNNER_TEMP/base.sh"
+          cd rust && rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build each exact checkout
+        run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          function cli() {
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            (cd rust && cargo build --locked -p squeal-cli --config 'profile.dev.package.base64.opt-level=2' --config 'profile.dev.package.sha2.opt-level=2' --config 'profile.dev.package.squeal-json.opt-level=2')
+            cp rust/target/debug/squeal "$TMPDIR/$1"
+          }
+          cli base
+          git switch --detach "$HEADSHA"
+          test "$(git rev-parse HEAD)" = "$HEADSHA"
+          cp install.sh "$TMPDIR/head.sh"
+          cli head
+          sha256sum "$TMPDIR/base" "$TMPDIR/head"
+          if cmp -s "$TMPDIR/base" "$TMPDIR/head"; then exit 1; fi
+          cc -shared -fPIC -o "$TMPDIR/steps.so" "$TMPDIR/steps1229.c" -ldl
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+      - run: pnpm install --frozen-lockfile
+      - name: Independent paired trial
+        id: pair
+        run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          node -v
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          python3 -u "$TMPDIR/review1229.py"
+      - name: Candidate checks
+        run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$HEADSHA"
+          failed=0
+          for c in lint typecheck build; do pnpm run "$c" || failed=1; done
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+          exit "$failed"
+      - name: Node floor installer tests
+        if: always() && steps.pair.outcome == 'success'
+        run: |
+          set -eu
+          test "$(node -v)" = v22.19.0
+          test "$(git rev-parse HEAD)" = "$HEADSHA"
+          test -z "$(git status --porcelain)"
+          mkdir "$TMPDIR/private-tmp"
+          export SQUEAL_BIN="$TMPDIR/head"
+          # Fixed absolute fixture paths resolve to this job's private TMPDIR storage.
+          sudo unshare --mount --propagation private bash -c '
+            set -eu
+            mount --bind "$1/private-tmp" /tmp
+            exec runuser -u "$2" -- env TMPDIR="$1" PATH="$3" SQUEAL_BIN="$4" GIT_NO_REPLACE_OBJECTS=1 pnpm exec vitest run test/cli/install-sh-rust.test.ts test/cli/install-sh-native-stop.test.ts --maxWorkers=1
+          ' shell "$TMPDIR" "$(id -un)" "$PATH" "$SQUEAL_BIN"
+          git status --porcelain
