@@ -151,7 +151,7 @@ impl Repo {
         let root = self.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         let job = Job::journal(wt, Priority::Edit, move |tx, _| {
-            let sql = "UPDATE test_file_keys SET key='old' WHERE path=?";
+            let sql = "UPDATE main.test_file_keys SET key='old' WHERE path=?";
             let dirty = vec![TestFileRef::new("app", path)];
             let inventory = None;
             Ok((

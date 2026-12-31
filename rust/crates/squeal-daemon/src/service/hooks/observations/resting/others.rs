@@ -66,7 +66,7 @@ fn a_stop_reads_again_when_the_store_moves() {
         let (writer, id) = (c.f.service.writers[0].clone(), c.id.clone());
         BEFORE_SIDES.set(Some(Box::new(move || {
             let touch = Job::new(id, Priority::Edit, |tx| {
-                tx.execute("UPDATE known_states SET outcome=outcome", [])
+                tx.execute("UPDATE main.known_states SET outcome=outcome", [])
             });
             let mut ticket = writer.submit(touch).unwrap();
             wait(|| match ticket.poll() {

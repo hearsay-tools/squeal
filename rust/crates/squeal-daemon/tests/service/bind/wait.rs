@@ -25,9 +25,9 @@ fn owed(js: &Js, harness: Harness, g: &Generation) {
         .unwrap();
     repo::wait(|| ticket.poll().is_some());
     js.write("INSERT INTO revisions VALUES('@id',1,1,NULL,0,'watch','[]');
-        INSERT INTO test_file_keys VALUES('@id','app','x','K',1,NULL);
+        INSERT INTO main.test_file_keys VALUES('@id','app','x','K',1,NULL);
         INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@id',1,'pass','current');");
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES('@id',1,'pass','current');");
     let hook = js.prepare(harness, Some(g), Event::Wait { timeout_ms: 1 });
     let idle = Idle {
         owed: [("app\0x".into(), Saved::Key(Some("K".into())))].into(),

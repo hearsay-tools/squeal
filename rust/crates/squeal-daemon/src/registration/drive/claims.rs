@@ -18,8 +18,8 @@ enum Answer {
 const STORED: &str = "SELECT run_id FROM results WHERE key=? LIMIT 1";
 const RUNNING: &str = "SELECT k.worktree_id, coalesce(w.daemon_socket IS NOT NULL AND
     w.daemon_heartbeat_interval_ms>0 AND w.daemon_heartbeat_at>=?3-?4*w.daemon_heartbeat_interval_ms,0)
-    FROM test_file_keys k JOIN worktrees w ON w.id=k.worktree_id
-    WHERE k.key=?1 AND k.pending='running' AND k.worktree_id<>?2";
+    FROM main.test_file_keys r CROSS JOIN test_file_keys k USING(worktree_id,project,path)
+    JOIN worktrees w ON w.id=k.worktree_id WHERE r.key=?1 AND k.key=?1 AND k.pending='running' AND k.worktree_id<>?2";
 
 #[derive(Default)]
 pub(super) struct Claims {
@@ -113,7 +113,7 @@ impl Claims {
                     }
                 }
                 let mut stmt = tx.prepare(
-                    "UPDATE test_file_keys SET pending='running'
+                    "UPDATE main.test_file_keys SET pending='running'
                     WHERE worktree_id=? AND project=? AND path=? AND key=?",
                 )?;
                 let mut dirty = vec![];
@@ -174,7 +174,7 @@ pub(in crate::registration) fn clear(pool: &Pool, root: &str) -> io::Result<()> 
     let job = Job::new(root.clone(), Priority::Ledger, move |tx| {
         notes::set(tx, &format!("claim-wait:{root}"), "")?;
         if tx.execute(
-            "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND pending='running'",
+            "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=? AND pending='running'",
             [&root],
         )? != 0
         {

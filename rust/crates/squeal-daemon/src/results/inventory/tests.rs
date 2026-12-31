@@ -6,6 +6,17 @@ use super::*;
 use rusqlite::Connection;
 use squeal_engine::outcomes::{Check, End, Provenance, State};
 
+mod withdrawn;
+
+/// Of a whole worktree, in its rows too: these tests read them.
+fn invalidate(tx: &Transaction<'_>, wt: &str, project: Option<&str>) -> Result<bool> {
+    let changed = super::invalidate(tx, wt, project)?;
+    Ok(match project {
+        None => settle(tx, wt)?,
+        Some(_) => changed,
+    })
+}
+
 const ROOT: &str = "root";
 const PEER: &str = "peer";
 const K: &str = "k1";

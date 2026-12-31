@@ -98,6 +98,7 @@ pub fn open_read_only(path: &Path, busy_timeout_ms: u32) -> Result<ReadOnlyStore
         .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
         .map_err(sqlite)? as f64;
     if version >= READS_SCHEMA {
+        crate::withdrawn::hide(&conn, false).map_err(sqlite)?;
         return Ok(ReadOnlyStore {
             conn,
             path: path.to_owned(),

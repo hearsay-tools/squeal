@@ -85,9 +85,9 @@ impl Rig {
             Job::new(wt.clone(), Priority::Edit, move |tx| {
                 ledger::register(tx, &root, &format!("{root}/.git"), true, 1)?;
                 tx.execute_batch(&"INSERT INTO revisions VALUES('@wt',1,1,NULL,0,'watch','[]');
-                INSERT INTO test_file_keys VALUES('@wt','app','x','K',1,NULL);
+                INSERT INTO main.test_file_keys VALUES('@wt','app','x','K',1,NULL);
                 INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','x','case',0,1);
-                INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');".replace("@wt", &wt))?;
+                INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES('@wt',1,'pass','current');".replace("@wt", &wt))?;
                 // Seed the pass through the birth mark. No registration text is owed.
                 Ok(
                     consumers::open_at_stop(tx, &Key::new(&wt, "s", "main")?, &Facts::new(2, H))?

@@ -217,7 +217,7 @@ fn accepted_result_held_across_revocation_is_only_history() {
         let id = id.clone();
         move |tx| {
             tx.execute(
-                "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=?",
+                "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=?",
                 [&id],
             )?;
             results::reclassify(tx, &id, &[])

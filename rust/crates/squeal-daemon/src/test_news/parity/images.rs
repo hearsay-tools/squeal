@@ -142,7 +142,7 @@ impl Bed {
         let (root, path, key) = (r.of(&ROOTS), r.of(&FILES), r.of(&["A", "B"]));
         let revision = self.revision;
         self.submit(root, move |tx| {
-            let row = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,?,?,NULL)";
+            let row = "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,'p',?,?,?,NULL)";
             tx.execute(row, rusqlite::params![root, path, key, revision])?;
             let dirty = vec![TestFileRef::new("p", path)];
             results::reclassify_files(tx, root, &[], &dirty)?;
@@ -325,7 +325,7 @@ impl Bed {
             }
             12 => {
                 let job = Job::new(root, Priority::Edit, |tx| -> Result<()> {
-                    tx.execute("DELETE FROM known_states", [])?;
+                    tx.execute("DELETE FROM main.known_states", [])?;
                     Err(Error::InvalidQuery)
                 });
                 let ticket = self.writers.writer(Main).submit(job).unwrap();
@@ -335,10 +335,10 @@ impl Bed {
             }
             18.. => {
                 self.revision += 1;
-                let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
+                let sql = "UPDATE main.known_states SET summary='outside' WHERE worktree_id=?";
                 self.db.execute(sql, [root]).unwrap();
                 self.db
-                    .execute("UPDATE test_file_keys SET revision=revision+1", [])
+                    .execute("UPDATE main.test_file_keys SET revision=revision+1", [])
                     .unwrap();
                 self.forget();
             }

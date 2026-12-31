@@ -91,7 +91,7 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
     let guard = g.clone();
     let job = Job::new("other", Priority::Edit, move |tx| -> Result<()> {
         assert!(guard.revalidate(tx)?);
-        tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
         assert!(!guard.revalidate(tx)?);
         Err(Error::InvalidQuery)
     });
@@ -157,7 +157,7 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let writer = writers.writer(Main);
     writer::snapshot(&s, Main, |old| {
         let job = Job::new("linked", Priority::Edit, |tx| {
-            tx.execute("UPDATE test_file_keys SET key='peer'", [])
+            tx.execute("UPDATE main.test_file_keys SET key='peer'", [])
         });
         assert!(matches!(
             writer
@@ -180,7 +180,7 @@ fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let job = Job::new("linked", Priority::Edit, move |tx| {
         assert!(!g.unchanged(tx));
         let valid = g.revalidate(tx)?;
-        tx.execute_batch("SAVEPOINT s; UPDATE test_file_keys SET key=NULL;")?;
+        tx.execute_batch("SAVEPOINT s; UPDATE main.test_file_keys SET key=NULL;")?;
         let changed = g.revalidate(tx)?;
         tx.execute_batch("ROLLBACK TO s; RELEASE s;")?;
         Ok((valid, changed, g.unchanged(tx), g.revalidate(tx)?))
@@ -214,7 +214,8 @@ fn uncounted_schema_change_cannot_reuse_guard() {
     let job = Job::new("linked", Priority::Edit, move |tx| {
         let before = tx.total_changes();
         tx.execute_batch(
-            "CREATE TEMP TABLE test_file_keys AS SELECT * FROM main.test_file_keys WHERE 0;",
+            "DROP VIEW temp.test_file_keys;
+             CREATE TEMP TABLE test_file_keys AS SELECT * FROM main.test_file_keys WHERE 0;",
         )?;
         let ok = tx.total_changes() == before && !g.unchanged(tx) && !g.revalidate(tx)?;
         tx.execute_batch("DROP TABLE temp.test_file_keys")?;
@@ -235,7 +236,8 @@ fn review_temp_schema_uncertain() {
     let (_tmp, s, writers, _db, pin, _) = fixture();
     let job = Job::new("w", Priority::Edit, |tx| {
         tx.execute_batch(
-            "CREATE TEMP TRIGGER changed AFTER UPDATE ON main.consumers
+            "DROP VIEW temp.test_file_keys;
+             CREATE TEMP TRIGGER changed AFTER UPDATE ON main.consumers
              BEGIN UPDATE test_file_keys SET key='changed'; END;",
         )
     });
@@ -390,7 +392,7 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     inventory(false);
     assert!(matches!(
         run(Job::new("w", Priority::Edit, |tx| {
-            tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+            tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
             Ok(true)
         })),
         Completion::Committed(true)

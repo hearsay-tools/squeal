@@ -6,7 +6,7 @@ pub(super) fn mark(repo: &Repo, phase: &'static str) {
         .writer
         .submit(Job::new(id(repo), Priority::Edit, move |tx| {
             tx.execute(
-                "UPDATE test_file_keys SET pending=? WHERE path='x.test.mjs'",
+                "UPDATE main.test_file_keys SET pending=? WHERE path='x.test.mjs'",
                 [phase],
             )
         }))

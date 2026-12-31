@@ -96,7 +96,7 @@ fn matching_resume_offers_stopped_news_on_the_peer_book() {
     let clock = EventClock::start();
     let state = delayed(&f, &mut h);
     clock.advance(100);
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     let mut won = false;
     let mut epoch = None;
     let result = f

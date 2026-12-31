@@ -19,8 +19,8 @@ fn engine_writes(bed: &Bed, sql: &'static str, effect: fn() -> Effect) {
     assert!(matches!(done, crate::writer::Completion::Committed(())));
 }
 
-const QUEUED: &str = "UPDATE test_file_keys SET pending='queued' WHERE worktree_id=?";
-const RUNNING: &str = "UPDATE test_file_keys SET pending='running' WHERE worktree_id=?";
+const QUEUED: &str = "UPDATE main.test_file_keys SET pending='queued' WHERE worktree_id=?";
+const RUNNING: &str = "UPDATE main.test_file_keys SET pending='running' WHERE worktree_id=?";
 
 fn claimed() -> Effect {
     Effect::Files {

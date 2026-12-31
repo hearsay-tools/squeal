@@ -23,7 +23,7 @@ pub(super) struct Worker<'a> {
 impl Worker<'_> {
     pub fn execute<T>(&mut self, job: Job<T>) -> Completion<T> {
         if self.db.is_none() {
-            match self.store.writer(false) {
+            match self.store.jobs(false) {
                 Ok(db) => {
                     crate::inventory::forget();
                     self.db = Some(db);
@@ -463,10 +463,11 @@ thread_local! {
 }
 
 // DDL does not increment total_changes. Do not trust a changed schema or
-// a connection on which temp objects could shadow the validated Main tables.
+// a connection on which temp objects could shadow the validated Main tables,
+// other than the two views that each has.
 fn schema(tx: &Transaction<'_>) -> Option<i64> {
     let version = |sql| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).ok();
-    if version("PRAGMA temp.schema_version")? != 0 {
+    if version("PRAGMA temp.schema_version")? != squeal_store::withdrawn::VIEWS {
         return None;
     }
     version("PRAGMA main.schema_version")
@@ -616,7 +617,7 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
         assert!(PIN.with_borrow(Option::is_none));
         let write = Job::new("w", Priority::Edit, |tx| {
             assert!(!tx.query_row("PRAGMA query_only", [], |row| row.get::<_, bool>(0))?);
-            tx.execute("DELETE FROM test_file_keys", [])
+            tx.execute("DELETE FROM main.test_file_keys", [])
         });
         assert!(matches!(worker.run(write), Completion::Committed(0)));
     }

@@ -206,7 +206,7 @@ fn peer_witness_heals_only_at_its_original_key_between_contacts() {
         let change = Job::journal(wt.clone(), Priority::Ledger, move |tx, _| {
             if let Some(key) = key {
                 tx.execute(
-                    "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path='x.js'",
+                    "UPDATE main.test_file_keys SET key=? WHERE worktree_id=? AND path='x.js'",
                     [key, &root],
                 )?;
                 results::reclassify_files(tx, &root, &[], &dirty)?;

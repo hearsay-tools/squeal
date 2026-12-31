@@ -121,7 +121,7 @@ pub(crate) fn told(
         return project(tx, pin, at, proof, evidence, marked);
     };
     let known = || {
-        let sql = "SELECT count(*) FROM known_states INDEXED BY known_states_non_pass
+        let sql = "SELECT count(*) FROM main.known_states INDEXED BY known_states_non_pass
             WHERE worktree_id=? AND outcome!='pass' AND outcome='fail'";
         let count = tx.query_row(sql, [&pin.key().identity().worktree_id], |r| r.get(0));
         count.map(|n: i64| n as usize)

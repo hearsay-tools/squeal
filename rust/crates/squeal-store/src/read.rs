@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Params};
 
-use crate::{Row, StoreError, StoreKind, Stored};
+use crate::{Row, StoreError, StoreKind, Stored, withdrawn};
 
 /// The `user_version` of every store this reader knows. Any other is refused (spec 032 D8).
 pub const SCHEMA_VERSION: i64 = 1;
@@ -40,27 +40,6 @@ static LIMIT: OnceLock<Instant> = OnceLock::new();
 /// that only prints its answer, never for a daemon.
 pub fn until(end: Instant) {
     let _ = LIMIT.set(end);
-}
-
-/// Hides the table behind a view of this connection. It writes nothing to the store.
-fn doubt(conn: &Connection) -> rusqlite::Result<()> {
-    let columns: Vec<String> = conn
-        .prepare("SELECT name FROM pragma_table_info('known_states')")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    if columns.is_empty() {
-        return Ok(());
-    }
-    let columns = columns.iter().map(|c| match c.as_str() {
-        "validity" => {
-            "CASE validity WHEN 'current' THEN 'unknown' ELSE validity END AS validity".into()
-        }
-        c => quote_identifier(c),
-    });
-    let columns = columns.collect::<Vec<_>>().join(", ");
-    conn.execute_batch(&format!(
-        "CREATE TEMP VIEW known_states AS SELECT {columns} FROM main.known_states"
-    ))
 }
 
 /// The retry budget and the busy timeout of each attempt.
@@ -196,8 +175,8 @@ fn read_once<T>(
             found,
         });
     }
-    if kind == StoreKind::Main && UNSYNCED.load(Ordering::Relaxed) {
-        doubt(&conn).map_err(&sqlite)?;
+    if kind == StoreKind::Main {
+        withdrawn::hide(&conn, UNSYNCED.load(Ordering::Relaxed)).map_err(&sqlite)?;
     }
     let snapshot = Snapshot {
         conn: &conn,

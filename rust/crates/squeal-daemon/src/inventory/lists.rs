@@ -32,7 +32,7 @@ impl<'a> Lists<'a> {
             )?,
             producer: tx.prepare(
                 "SELECT t.updated_by FROM test_files t JOIN test_file_list_walks w USING(project,path)
-                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 JOIN main.test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
                  WHERE t.project=?1 AND t.path=?2 AND t.complete=0 AND t.method='static imports plus declared inputs'
                    AND w.key=?3 AND k.key=w.key AND w.walk_hash=?4 AND w.list_updated_by=t.updated_by
                    AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
@@ -45,13 +45,13 @@ impl<'a> Lists<'a> {
                  updated_at=?3,updated_by=?4 WHERE project=?1 AND path=?2",
             )?,
             bound: tx.prepare(
-                "SELECT 1 FROM test_file_list_walks w JOIN test_file_keys k
+                "SELECT 1 FROM test_file_list_walks w JOIN main.test_file_keys k
                      ON k.worktree_id=w.list_updated_by AND k.project=w.project AND k.path=w.path
                  WHERE w.project=?1 AND w.path=?2 AND w.list_updated_by<>?3 AND w.key=k.key",
             )?,
             peer: tx.prepare(
                 "SELECT 1 FROM test_files t JOIN test_file_list_walks w USING(project,path)
-                 JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+                 JOIN main.test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
                  WHERE t.project=?1 AND t.path=?2 AND t.updated_by<>?3
                    AND t.complete=0 AND t.method='static imports plus declared inputs'
                    AND w.key=k.key AND w.list_updated_by=t.updated_by

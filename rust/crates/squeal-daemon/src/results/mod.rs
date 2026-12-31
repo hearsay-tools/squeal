@@ -242,7 +242,7 @@ pub(crate) fn apply_with_looks(
     let due = again::due(tx, batch)?;
     let mut failures = metadata::Failures::read(tx, &run.worktree)?;
     let mut keyed = tx.prepare(
-        "UPDATE test_file_keys SET key=?5 WHERE worktree_id=?1 AND project=?2 AND path=?3
+        "UPDATE main.test_file_keys SET key=?5 WHERE worktree_id=?1 AND project=?2 AND path=?3
          AND revision=?4 AND key IS NULL",
     )?;
     for change in &batch.changes {
