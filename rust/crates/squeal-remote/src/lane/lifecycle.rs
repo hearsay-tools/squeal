@@ -316,6 +316,8 @@ impl Lane {
     /// Without a session it is the end of a try.
     pub(super) fn down(&self, session: Option<&Arc<Session>>, e: Error, recheck: Option<i64>) {
         let refused = matches!(e, Error::RemoteRefusal(_));
+        // It failed now, however long the close below takes.
+        let now = (self.o.now)();
         // Before anybody hears of it: it would close the connection of a try
         // that is made on this news.
         if session.is_none() && !refused && !self.ending() {
@@ -329,7 +331,6 @@ impl Lane {
         }
         let old = s.session.take();
         s.sleeping_core = None;
-        let now = (self.o.now)();
         if old.is_some() || s.failures == 0 {
             s.since = now;
         }
