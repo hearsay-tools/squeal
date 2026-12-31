@@ -187,7 +187,8 @@ impl WorktreeEngine {
         // all the time gives a hint for each step, and only a look for each.
         if self.deferred.is_none() && now >= self.looks.calm {
             self.deferred = self.watch.drain(now);
-            self.seldom.regular = self.watch.may_wait();
+            // Only a batch can wait. The answer reads the list of mounts.
+            self.seldom.regular = self.deferred.is_some() && self.watch.may_wait();
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
