@@ -1,0 +1,43 @@
+name: Review 1225 fourth
+on:
+  push:
+    branches: ['probe/review-1225-4-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        case: [path]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 6}
+      - uses: actions/download-artifact@v4
+        with: {name: head, path: '${{ runner.temp }}/head', run-id: '52880163126', github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {name: five-prev, path: '${{ runner.temp }}/base', run-id: '52868847528', github-token: '${{ github.token }}'}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - shell: bash
+        run: |
+          set -eu; export TMPDIR="$RUNNER_TEMP/r"; mkdir -p "$TMPDIR"; node -v
+          mkdir -p "$TMPDIR/stable"
+          git fetch -q --depth=1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812; git archive squeal--v0.1.812 plugins | tar -x -C "$TMPDIR/stable"
+          unset GH_TOKEN
+          args=()
+          for v in head base stable; do
+            t="$TMPDIR/$v"
+            if [ "$v" = stable ]; then args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
+            if [ "$v" = head ]; then c=57e06585ddbfd660135b01d077e7515539a45cdd; b=squeal; else c=e33e32e0183bfba429ee4fe4d2be26fa885dd7e8; b=prev; fi
+            mkdir -p "$t/rust/target/release"; git archive "$c" | tar -x -C "$t"; (cd "$t" && pnpm install --frozen-lockfile >/dev/null && pnpm run build:plugin >/dev/null)
+            install "$RUNNER_TEMP/$v/$b" "$t/rust/target/release/squeal"; sha256sum "$t/rust/target/release/squeal"
+            args+=("$v=[\"$t/rust/target/release/squeal\"]")
+          done
+          python3 -I -u .github/review/test.py "${{ matrix.case }}" "$TMPDIR/w" "${args[@]}"
