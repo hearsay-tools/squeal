@@ -352,6 +352,9 @@ esac
                 super::release::forward(from, &bundle.version)?;
             }
             settings::plan(self, &mut plan, &originals)?;
+            if let (Some(_), Link(from)) = (rollback, &active) {
+                self.give_back(&mut plan, &originals, from)?;
+            }
             let versions = self.native.join("versions");
             fs::create_dir_all(&versions)?;
             if !versions.symlink_metadata()?.is_dir() {
@@ -524,7 +527,7 @@ esac
         }
         fs::remove_file(self.native.join(pending::FILE))?;
         Ok(Outcome::Activated {
-            approve_codex: !restored.is_empty(),
+            approve_codex: restored.iter().any(|path| !path.starts_with(&self.data)),
         })
     }
 }

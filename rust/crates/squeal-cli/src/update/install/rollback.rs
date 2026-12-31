@@ -1,6 +1,6 @@
 //! The shared journal moves these two records with current. Never select a
 //! previous program by sorting cache directories, or by its filename alone.
-use super::{Change, Node, Node::*, Paths, Result, digest};
+use super::{Change, Node, Node::*, Paths, Plan, Result, Target, digest, history};
 use crate::update::{bundle::Bundle, release};
 use std::path::Path;
 
@@ -160,6 +160,28 @@ impl Paths {
                     return Err("previous bundle manifest missing".into());
                 };
                 put(TARGET, text(&format!("{from} {}", digest(&bytes))))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Going back to another native version keeps the originals for a later
+    /// one to TypeScript. The Pi and OpenCode folders of the version we leave
+    /// are not used again: a file of the user in one goes back now, as the
+    /// installer promises (032-1238). Without one the folder stays as it is,
+    /// for the sessions that loaded it.
+    pub(super) fn give_back(
+        &self,
+        plan: &mut Plan,
+        originals: &history::Originals,
+        from: &Path,
+    ) -> Result<()> {
+        let from = native_version(from)?;
+        for name in ["pi", "opencode"] {
+            let dir = self.data.join(name).join(from);
+            let ours = || originals.iter().filter(|(path, _)| path.starts_with(&dir));
+            if ours().any(|(_, (original, _))| *original != Missing) {
+                plan.extend(ours().map(|(path, _)| (path.clone(), Target::Restore)));
             }
         }
         Ok(())
