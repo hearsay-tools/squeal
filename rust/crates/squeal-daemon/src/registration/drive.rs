@@ -481,7 +481,14 @@ impl Driver {
                     && !c.running
                     && c.standing == Standing::No;
                 let join_listing = listing && flight_withdrawals.is_none();
+                // Beside closed hosts it compares as a hook does, and wakes no
+                // machine for what still holds (032-1264). A result that was
+                // stored since comes with a listing alone.
+                let rests = matches!(call.command, Command::Refresh(false))
+                    && !c.missed
+                    && e.can_compare_asleep();
                 let try_confirm = routed_status
+                    || rests
                     || join_listing
                     || c.ready
                         && !c.quiet

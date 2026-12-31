@@ -208,7 +208,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let observation = live
             .as_ref()
             .filter(|_| !opts.paths.is_empty() || window.is_some())
-            .and_then(|l| heard(l.status(!refreshed, by)));
+            .and_then(|l| {
+                heard(match l.status(!refreshed, by) {
+                    // At rest only a comparison proves anything (032-1264).
+                    Ok(obs) if refreshed && yes(&obs["quiet"]) => l.status(true, by),
+                    reply => reply,
+                })
+            });
         let call = pass.elapsed();
         refreshed |= observation.is_some();
         if probing && refreshed {

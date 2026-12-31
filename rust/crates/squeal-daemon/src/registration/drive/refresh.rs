@@ -100,7 +100,16 @@ impl Driver {
             }
             _ => (),
         }
-        let asleep = |e: &WorktreeEngine| call.command.hook() && e.can_compare_asleep();
+        let compares = call.command.hook() || (status && refresh.try_confirm);
+        let asleep = |e: &WorktreeEngine| compares && e.can_compare_asleep();
+        stands |= status && asleep(j.engine());
+        let rested = status && c.quiet;
+        if rested && !stands {
+            // Something moved: only a new listing answers.
+            self.refresh.as_mut().unwrap().try_confirm = false;
+            j.engine_mut().reconcile();
+            return Ok(true);
+        }
         if !(c.ready || stands) || (c.quiet && !asleep(j.engine())) {
             if self.listing_failed(j, refresh.failures_due)
                 || (matches!(call.command, Command::Refresh(_)) && j.engine().merge_observed())
@@ -150,6 +159,10 @@ impl Driver {
             }
             match result {
                 Ok(None) => return Ok(false),
+                Ok(Some(true)) if rested && !j.engine().rest_stands() => {
+                    self.refresh.as_mut().unwrap().try_confirm = false;
+                    return Ok(true);
+                }
                 Ok(Some(true)) => (),
                 Ok(Some(false)) => {
                     if refresh.try_confirm {

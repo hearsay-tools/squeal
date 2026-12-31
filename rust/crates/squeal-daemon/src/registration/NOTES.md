@@ -173,6 +173,12 @@ alone cannot protect against replacement within one daemon.
   compares what stands (`Standing::Yes`), as a hook read does; the checkpoints
   without a wait and the phase pages show the same view (032-1264). The files
   of that run count as running, so none of them has a result meanwhile.
+  At rest it is that comparison as well (`can_compare_asleep`), so a status opens
+  no host and wakes no machine for what still holds (032-1264). Two things that
+  no comparison of files tells are asked after it (`rest_stands`): what the keys
+  have of the repository, and which Node each machine has as far as this clone
+  knows. If one of them moved, or a result was stored since, it lists again.
+  Later looks of a wait compare again, as the published control stays quiet.
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
