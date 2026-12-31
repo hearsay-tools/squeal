@@ -72,6 +72,8 @@ const replace = (target, name, make) => {
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
  * folder with a name that the system made up (also `w`). `proof`, when
  * present, records a candidate call and may return a success observer.
+ * `making`, when present, gets the folder that a `mkdir` is about to make and whether with
+ * `recursive`, and may return an observer of its result.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -267,6 +269,46 @@ function wrapFs(api) {
         },
     );
 
+  /** `mkdir` writes; whether it made the folder, only its success tells (032-1308). */
+  const wrapMkdir = (target, name, proof) =>
+    replace(
+      target,
+      name,
+      (original) =>
+        function (...args) {
+          Object.assign(calls, { name, kind: "w" });
+          let made;
+          try {
+            const abs = api.scoped(args[0]);
+            if (abs !== null) made = api.making?.(abs, args[1]?.recursive === true);
+          } catch {
+            // never the test's failure
+          }
+          const done = record("w", args[0], proof);
+          const see = (result) => {
+            for (const each of [() => done?.(args, result), () => made?.(result)]) {
+              try {
+                each();
+              } catch {
+                // A recorder failure cannot turn a successful call into a throw.
+              }
+            }
+          };
+          if (made && target === promises) return after(original.apply(this, args), see);
+          const at = args.length - 1;
+          const callback = args[at];
+          if (made && name === "mkdir" && typeof callback === "function") {
+            args[at] = function (...results) {
+              if (!results[0]) see(results[1]);
+              return callback.apply(this, results);
+            };
+          }
+          const result = original.apply(this, args);
+          if (name === "mkdirSync") see(result);
+          return result;
+        },
+    );
+
   for (const target of [fs, promises]) {
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapCreate(target, name);
     for (const name of ["readFile", "readFileSync", "createReadStream"])
@@ -280,8 +322,9 @@ function wrapFs(api) {
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
       wrap(target, name, "w", 0, name === "writeFileSync" && "write");
     }
-    for (const name of ["createWriteStream", "mkdir", "rm"]) wrap(target, name, "w");
-    wrap(target, "mkdirSync", "w", 0, "folder");
+    for (const name of ["createWriteStream", "rm"]) wrap(target, name, "w");
+    wrapMkdir(target, "mkdir");
+    wrapMkdir(target, "mkdirSync", "folder");
     wrap(target, "rmSync", "w", 0, "remove");
     for (const name of ["unlink", "unlinkSync", "rmdir", "rmdirSync", "truncate", "truncateSync"]) {
       wrap(target, name, "w");
