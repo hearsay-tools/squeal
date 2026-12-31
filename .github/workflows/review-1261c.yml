@@ -1,7 +1,7 @@
 name: Review code 1261c
 on:
   push:
-    branches: ['probe/review-1261c-*']
+    branches: ['probe/1261-later-pass']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 7
+          fetch-depth: 12
           persist-credentials: false
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
@@ -49,6 +49,6 @@ jobs:
             git diff --exit-code --stat
           }
           build base e6b193722ba68d9a1725c12d48eca93bfcf4ff0f
-          build head db98b8a07cea8b159499f55748e12e464d38bb7d
+          build head 68c1146e4bb6dc25547b9162a87dcc68365b2450
       - name: Paired probes
         run: python3 -u "$TMPDIR/experiment.py"
