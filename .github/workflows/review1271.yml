@@ -1,0 +1,73 @@
+name: Code counts 1271
+on:
+  push:
+    branches: ['probe/review-1271-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 0004ac9ffea6fd67ab615bf0e27f480a9f116125
+  BASE_SHA: ce0090305959cb79de8c9a83a93892ffae5e2062
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          cp .github/review1271.rs .github/review1271.py "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build exact commits and link external driver
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          for side in base head; do
+            ref=${side^^}_SHA
+            git checkout --detach "${!ref}"
+            git rev-parse HEAD
+            test "$(git rev-parse HEAD)" = "${!ref}"
+            test -z "$(git status --porcelain)"
+            cargo build --locked -p squeal-cli -p squeal-code-pass -p squeal-keys
+            cp target/debug/squeal "$TMPDIR/cli-$side"
+            rustc --edition 2024 -O -L dependency=target/debug/deps --extern squeal_code_pass=target/debug/libsqueal_code_pass.rlib --extern squeal_keys=target/debug/libsqueal_keys.rlib "$RUNNER_TEMP/review1271.rs" -o "$TMPDIR/pass-$side"
+          done
+          sha256sum "$TMPDIR"/cli-* "$TMPDIR"/pass-*
+      - name: Paired results and timing
+        run: python3 -u "$RUNNER_TEMP/review1271.py"
+      - name: Head crate
+        if: always()
+        working-directory: rust
+        run: |
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          cargo test --locked -p squeal-code-pass
+          cargo fmt --check
+      - name: Repo gates
+        if: always()
+        run: |
+          git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
