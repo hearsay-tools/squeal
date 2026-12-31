@@ -1,0 +1,47 @@
+name: Beta 265 listing
+on: {push: {branches: [probe/review-265-listing]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  story:
+    strategy: {fail-fast: false, max-parallel: 4, matrix: {what: [take,import,awaytake,awayimport]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: |
+          test "$(git rev-parse HEAD^)" = d5f31c584628b466e44b1bda07494de41148ab0f
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0
+          mkdir "$TMPDIR/prev"
+          git archive 2c255d6a7254cc0ba9e6357ee2bdde8cd9f8fdc0 plugins/claude-code/dist | tar -x -C "$TMPDIR/prev"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53046278115
+          pattern: pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR"/bins/*
+          sha256sum "$TMPDIR"/bins/*
+          "$TMPDIR/bins/head" --version
+          "$TMPDIR/bins/base" --version
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+      - run: |
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
+          printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
+          chmod +x "$TMPDIR/bins/stable"; "$TMPDIR/bins/stable" --version
+      - run: python3 -u .github/listing.py ${{ matrix.what }}
