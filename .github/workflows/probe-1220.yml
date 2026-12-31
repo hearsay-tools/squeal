@@ -1,7 +1,7 @@
 name: Probe busy measure
 on:
   push:
-    branches: ["probe/busy-measure-1220-w"]
+    branches: ["probe/busy-measure-1220-x"]
 permissions:
   contents: read
   actions: read
@@ -13,13 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         include:
-          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'a b stable' }
-          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'b stable a' }
-          - { trees: 4, secs: 420, loop: '1', perf: '', skip: 'observe.test', order: 'a b stable' }
-          - { trees: 4, secs: 420, loop: '1', perf: '', skip: 'observe.test', order: 'b stable a' }
+          - { trees: 4, secs: 420, loop: '1', perf: '', skip: '', order: 'a c stable' }
     env: { JUNK: "0", TREES: "${{ matrix.trees }}", IDLE: "${{ matrix.idle }}", ORDER: "${{ matrix.order }}", PACKAGES: install, WAIT: "480", BACK: "", SKIP: "${{ matrix.skip }}", LOOP: "${{ matrix.loop }}", PERF: "${{ matrix.perf }}" }
     timeout-minutes: 120
     steps:
@@ -32,7 +29,7 @@ jobs:
         with: { node-version-file: project/.node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         timeout-minutes: 45
-        run: gh run download 52968461460 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/a.tar.gz new/b.tar.gz .
+        run: gh run download 53008029568 -R "$GITHUB_REPOSITORY" -n package -D new && mv new/a.tar.gz new/c.tar.gz .
       - name: Measure
         run: |
           set -euo pipefail
