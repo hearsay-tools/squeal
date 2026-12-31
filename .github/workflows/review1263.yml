@@ -1,0 +1,76 @@
+name: Review1263Second
+on:
+  push:
+    branches: ['probe/review-1263-second-*']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 8}
+      - run: |
+          cp pair2.py pair3.py "$RUNNER_TEMP/"
+          git switch --detach 1f4b5941651dbddaad7298054df8131d61aa3521
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build exact pair
+        working-directory: rust
+        run: |
+          for tag in base head; do
+            if [ "$tag" = base ]; then git switch --detach 481218b93e0ea182c87cf0cd57dbfa3e6f72d6c4; else git switch --detach 1f4b5941651dbddaad7298054df8131d61aa3521; fi
+            git rev-parse HEAD
+            test -z "$(git status --porcelain)"
+            cargo build -q --locked -p squeal-cli
+            cp target/debug/squeal "$TMPDIR/$tag"
+            sha256sum "$TMPDIR/$tag"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair
+          retention-days: 1
+          path: |
+            ${{ runner.temp }}/head
+            ${{ runner.temp }}/base
+      - name: Replay
+        run: |
+          git archive 481218b93e plugins/claude-code/dist | tar -C "$TMPDIR" -xf -
+          for i in 2 3; do
+            if [ "$i" = 2 ]; then cases=placed,needsrepo; else cases=template,setup; fi
+            sed -e "s/^for run in .*/for run in [$cases]:/" -e '/^  print(.*CASE/i\  DIST=(W if tag=="head" else T)/"plugins/claude-code/dist"' "$TMPDIR/pair$i.py" > "$TMPDIR/run$i.py"
+            python3 -u "$TMPDIR/run$i.py"
+          done
+      - name: Checks
+        run: |
+          node -v
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git diff --exit-code --stat
+          test -z "$(git status --porcelain)"
+          pnpm exec vitest run test/runner-host/remote/git-settings.test.ts
+          cd rust
+          cargo fmt --check
+          export SQUEAL_NODE=$(command -v node) SQUEAL_BIN="$PWD/target/debug/squeal"
+          cargo test --locked -q -p squeal-engine --test assembly -- git_look:: git_places:: --include-ignored --test-threads=2
+          cargo test --locked -q -p squeal-cli --test cli -- status_wait::no_result:: --include-ignored --test-threads=1
+          git status --porcelain
