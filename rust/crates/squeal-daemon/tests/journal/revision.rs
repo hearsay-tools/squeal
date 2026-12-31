@@ -173,7 +173,7 @@ fn accepted_result_held_across_revocation_is_only_history() {
         other => panic!("{other:?}"),
     });
     // With 404, the restart's withdrawal keeps the owed row (NULL, queued),
-    // so the late pass is pending, not unknown.
+    // and the late pass is hidden with all others up to the next inventory.
     assert_eq!(
         repo.read(|tx| tx.query_row(
             "SELECT key IS NULL, pending FROM test_file_keys WHERE worktree_id=?",

@@ -464,10 +464,10 @@ thread_local! {
 
 // DDL does not increment total_changes. Do not trust a changed schema or
 // a connection on which temp objects could shadow the validated Main tables,
-// other than the two views that each has.
+// other than the two views of a connection that hides rows.
 fn schema(tx: &Transaction<'_>) -> Option<i64> {
     let version = |sql| tx.query_row(sql, [], |r| r.get::<_, i64>(0)).ok();
-    if version("PRAGMA temp.schema_version")? != squeal_store::withdrawn::VIEWS {
+    if ![0, squeal_store::withdrawn::VIEWS].contains(&version("PRAGMA temp.schema_version")?) {
         return None;
     }
     version("PRAGMA main.schema_version")
