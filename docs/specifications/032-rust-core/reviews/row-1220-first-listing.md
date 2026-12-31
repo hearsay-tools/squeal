@@ -43,3 +43,38 @@ Head stored both passes at `6efcf01d21c183729e37ffbefc737874779be51af4276dab0b90
 Stopped in step 1. No stable execution, full matrix of unheld, ignored-only or unreadable directories, creation during engine enumeration, durable adds before and after the read, directory churn, same-name replacement, renames or case changes. No partial parent/child coverage matrix, `withFileTypes`, recursive `opendir`, glob, imported helper, overlapping roots, nested repository, submodule, `node_modules`, `.git`, mount or link probes.
 
 No post-save edits, restart or second-worktree reuse. No four-seed random run or planted **product** fault. The `only` argument went to the probe workflow, not the random test. No keying, listing, outcomes or assembly targets, Node 22.19, lint, standalone typecheck, full suite or benchmark. Recheck the retained changes on their own SHA.
+
+## Re-review: keep the two refusals, drop the relaxation
+
+PASS 23f23227236163ca8fe004315bfa093aa6927b2b. B1 closed. Zero new blockers, should-fix items or nits. This verdict covers only the four commits on `e33e32e0183bfba429ee4fe4d2be26fa885dd7e8`.
+
+### Verification
+
+- `git rev-parse HEAD` matched the candidate above. `git status --short` and `git diff --check` against base printed nothing. Private material 52870280467 was pending at inspection. No full CI result listed. `squeal status --wait 60000` at `23f23227 + 0` again reported no verdict, same dependency refusal.
+- Linux run **52870445717**, probe commit `d1cdadbbf2e0ae0db0f382c8e722afbd411490a3`. Two jobs printed the pinned SHAs, Node 26.13.0. Same install, build and test commands as above. No build drift. The same test-only probe and decision logging ran against each product. Each printed `1 passed; 0 failed; 0 ignored; 0 measured; 1255 filtered out`. The comparison now requires nonempty current rows, matching cached outcomes at their key, and **all** checks passing for a file pass. Inverting the verdict on a copy of the rows was detected 12/12 times per build. No product mutation.
+- Read all 24 cases. Head matched plain Vitest **12/12**. Base matched **8/12**. Each accepted `P` below had `[Pass, Pass]` in current and cached rows. `F` had `[Fail, Pass]` in both. `U` = `Unstable []`, `S` = `Stale []`. Each letter is one recursive run after the flat warm-up (one run locally, two on the machine).
+
+| Case | Base | Head | Plain |
+| --- | --- | --- | --- |
+| `guest-change` (B1) | U F | U F | F |
+| `same` | U P | U P | P |
+| `local-change` | S F | S F | F |
+| `guest-change-file` | **P** | S F | F |
+| `same-file` | P | S P | P |
+| `local-change-file` | S F | S F | F |
+| `link-file` | **P** | S F | F |
+| `link-constant` | U P | U P | P |
+| `link-fresh` | P | S P | P |
+| `guest-fresh` | P | S P | P |
+| `guest-change-fresh` | **P** | S F | F |
+| `link-file-fresh` | **P** | S F | F |
+
+B1 again saw `[a,a/extra.out,a/file]`, then `[a,a/file]` on retry. With an additional read of tracked but previously unheld `other0.txt`, base saved the first pass. Head rejected sequence 3 and saved the correct failure at 4. For `link-file`, `walk/a/l` pointed to `../../far`. The writer removed ignored `far/witness` and `far` after the test saw `[a,a/file,a/l,a/l/witness]`, leaving the link alone. Base saved the pass at 2. Head refused at 2 and saved the failure at 3 after seeing `[a,a/file,a/l]`, matching plain execution.
+
+### Why the retry can settle
+
+- `outcomes/selection.rs:66-71,287-290,305-317` keeps the base two-root check. The machine guard now vetoes growth whenever the recursive roots differ, even with no new folder. Local growth can only lose roots relative to base: it drops newly claimed roots with a link, not roots already held. `listing/trees.rs:128-134` records a link to a file or a missing target. A directory link still prevents a whole tree. No wider acceptance, new stored key input or scheduler change.
+- `keying/observed.rs:423-424` unions recursive roots separately from file paths. Once the same whole tree is learned, reading a different stable file does not reset that proof. A permanently dangling link listed on every attempt (`link-constant`) settled on the second recursive run in **both** builds, three runs total. The `fresh` variants read `other0.txt`, then `other1.txt` on retry. Head settled on the second recursive run in all four, one more than base, not an endless refusal. That extra run is the intended cost. The two wrong base passes with fresh reads became failures.
+- This is not a guarantee for a different root each time or a link that still leads to a directory. The latter was already incomplete on base. The scheduler still rests after three counted refusals (`squeal-scheduler/src/rest.rs:17,74-86`). The persistent machine differences above are not repaired by withholding just the first run.
+
+Not run in this bounded re-review: the random seeds, standalone engine targets, stable, Node 22.19, lint, separate typecheck, benchmark or full suite. No release claim.
