@@ -86,16 +86,4 @@ jobs:
           tar xf "$TMPDIR/exes.tar" -C "$TMPDIR"
           sha256sum "$TMPDIR/bins/base" "$TMPDIR/bins/head"
       - working-directory: tree
-        run: |
-          mkdir "$TMPDIR/kit"
-          cp test/fixtures/jest/jest-30/{package.json,pnpm-lock.yaml} "$TMPDIR/kit/"
-          cd "$TMPDIR/kit"; pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts --config.hoist=false
-      - env: {GH_TOKEN: '${{ github.token }}'}
-        run: |
-          gh release download -R hearsay-tools/squeal squeal--v0.2.0-beta.261 -p squeal-linux-x64.tar.gz -D "$TMPDIR"
-          mkdir "$TMPDIR/prev"
-          tar xzf "$TMPDIR/squeal-linux-x64.tar.gz" -C "$TMPDIR/prev"
-          python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$TMPDIR/prev/bundle.json"
-          ln -s "$TMPDIR/prev/bin/squeal" "$TMPDIR/bins/prev"
-      - working-directory: tree
-        run: python3 -uB ../probe/review1274/probe.py 2
+        run: python3 -uB ../probe/review1274/probe.py 3
