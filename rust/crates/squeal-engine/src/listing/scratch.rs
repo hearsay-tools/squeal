@@ -158,7 +158,7 @@ impl Listing {
             // and nobody else can have made it.
             let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             // Nothing had these where the run took place. Another run can find such a
-            // name there, so it stays an input as after a run here (032-1308).
+            // name there, so what the lane reports of it stays an input (032-1308).
             let made = strings(row, "made").map(Path::new);
             let made: HashSet<_> = made.filter(|dir| !launch.used_there(dir)).collect();
             let its = |p: &str, fixed: Option<&Path>| {

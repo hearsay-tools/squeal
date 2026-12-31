@@ -40,23 +40,29 @@ fn a_new_folder_of_any_name_costs_a_remote_run_no_second_one() {
     }
 }
 
-/// When the folder is here, the test runs again: it can find it.
+/// No name that git ignores below a folder that the run wrote is an input, as on the
+/// stable release: the lane leaves it out (`remote/proof.rs`). So a folder that comes
+/// here later leaves the pass. After a run here it would end it.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_folder_that_comes_at_the_name_ends_the_pass() {
+fn a_folder_that_comes_later_leaves_the_pass_as_on_the_stable() {
     let t = Scratch::new("made-comes");
     let make = "const d='fix/.tmp/fixed';fs.mkdirSync(d,{recursive:true})";
     repo(&t, IGNORE, &scratch(make));
     let mut e = there(&t);
-    both(&mut e, Some("fake"));
+    let taught = both(&mut e, Some("fake"));
+    assert!(!taught.iter().any(|p| p.contains(".tmp")), "{taught:?}");
     let key = keys(&e);
     put(&t, "fix/.tmp/fixed/none/deep", "1");
     e.reconcile();
-    until(|| {
-        pump(&mut e, 0);
-        let s = e.status();
-        s.ready && !s.files.iter().any(|f| f.key == key[0])
-    });
+    for ready in [false, true] {
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            e.status().ready == ready
+        });
+    }
+    assert_eq!(keys(&e), key);
+    assert!(e.status().files.iter().all(|f| f.current));
     e.shutdown().unwrap();
 }
 

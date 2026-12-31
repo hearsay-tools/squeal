@@ -459,9 +459,12 @@ input, and so does a name that git does not ignore.
 **A folder that a run on a guest made new (032-1308).** Most scratch names hold a
 time, a process id or a random text of another kind, or are fixed. The report
 says in which folders the run's own `mkdir` made something that was not there
-(`made`). What is below one is the run's own there as well as here. As here, the
-folder stays an input, since another run can find the same name; a name that the
-run wrote itself is none. The recorder says it only if
+(`made`). What is below one is the run's own there as well as here. It is an input
+only if the lane reports it. The lane leaves out each new name that git ignores
+below a folder that the run wrote (`remote/proof.rs`), as the stable release does.
+So a folder that comes here later at such a name leaves the pass. After a run here
+it ends it, if the test looked for a name in there that it did not write. The
+recorder says it only if
 
 - the `mkdir` succeeded: without `recursive` it made the folder, with it Node
   gives the first one made. A failed call or an existing folder is no word.
