@@ -1,34 +1,7 @@
 name: Random hunt
 
 # Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      machine:
-        description: Run the tests on "another machine", a stand-in for ssh
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
-
+on: {push: {branches: [probe/review-263-hunt]}}
 run-name: Random hunt on ${{ github.ref_name }}
 
 permissions:
@@ -38,11 +11,12 @@ env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
-  MACHINE: ${{ inputs.machine }}
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  SEEDS: "16"
+  HUNT_STEPS: "20"
+  HUNT_ONLY: "edit,build,folder,commit,checkout,new-file,new-source,deleted-file,restart,withdrawal,import,foreign-writer"
+  SHADOW: "false"
+  MACHINE: "false"
 
 jobs:
   plan:
@@ -62,7 +36,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build": "clean", "seed": str(n + 24)} for n in range(1, seeds + 1)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
@@ -76,10 +50,16 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 7d45919dcd74e89800174dadc456f48a1d56c39a
+          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -98,7 +78,7 @@ jobs:
         working-directory: rust
         run: |
           rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
           program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
           mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
       - uses: actions/upload-artifact@v4
@@ -115,6 +95,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -122,6 +103,11 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 7d45919dcd74e89800174dadc456f48a1d56c39a
+          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-daemon/tests/hunt" ":!.github/workflows/random-hunt.yml"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -142,6 +128,10 @@ jobs:
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           for seed in $SEED; do
+            export UNSETTLED=1
+            if ((seed > 32)); then export HUNT_ONLY="$HUNT_ONLY,catchup" UNSETTLED=2; fi
+            if (((seed > 28 && seed <= 32) || seed > 36)); then export HUNT_MACHINE=1; fi
+            echo "ARM only=$HUNT_ONLY unsettled=$UNSETTLED machine=${HUNT_MACHINE:-0}"
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}
             if [ "$BUILD" = clean ]; then
