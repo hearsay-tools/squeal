@@ -1,0 +1,24 @@
+name: The question through the view (032-1256)
+on:
+  push:
+    branches: ["probe/1256-*"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - working-directory: rust
+        shell: bash
+        run: |
+          rustup toolchain install
+          sed -i 's/main\.known_states/known_states/' crates/squeal-ci/src/transfer/lists.rs
+          git diff --stat; git diff | grep '^[-+]'
+          if cargo test --locked -p squeal-ci --test ci -- an_import_leaves_the_failures 2>&1 | tee out.txt; then echo "NOT RED"; exit 1; fi
+          grep -q 'test result: FAILED. 0 passed; 1 failed' out.txt && echo "RED AS EXPECTED"
