@@ -15,7 +15,13 @@ pub use observe::{FileStat, Record, Source};
 use crate::paths::{PathId, PathTable};
 use batch::Kind;
 use observe::{Observation, observe};
-use std::{collections::HashMap, ffi::OsStr, io, os::unix::ffi::OsStrExt, sync::Arc};
+use std::{
+    collections::HashMap,
+    ffi::OsStr,
+    io,
+    os::unix::ffi::OsStrExt,
+    sync::{Arc, OnceLock},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Content<'a> {
@@ -57,6 +63,8 @@ pub struct Ledger {
     head: Option<HeadState>,
     owner: Arc<()>,
     epoch: u64,
+    /// `rows_digest`, until a record moves.
+    digest: OnceLock<[u8; 32]>,
 }
 
 impl Ledger {
@@ -186,6 +194,12 @@ impl Ledger {
             .map(|e| e.moved_at)
     }
 
+    /// The caller's one digest of the names and records of `present`. An epoch
+    /// also moves with a pass that found nothing new (032-1307).
+    pub fn rows_digest(&self, make: impl FnOnce() -> [u8; 32]) -> [u8; 32] {
+        *self.digest.get_or_init(make)
+    }
+
     pub fn stage(&self, source: &mut impl Source, batch: Batch) -> io::Result<Staged> {
         self.stage_inspected(source, batch, &HashMap::new())
     }
@@ -260,7 +274,7 @@ impl Ledger {
         }
         write(staged)?;
         for update in staged.updates() {
-            self.entries.insert(
+            let old = self.entries.insert(
                 update.path,
                 Entry {
                     record: update.record.clone(),
@@ -269,6 +283,9 @@ impl Ledger {
                     moved_at: update.moved_at,
                 },
             );
+            if old.and_then(|e| e.record) != update.record {
+                self.digest.take();
+            }
         }
         self.head = Some(staged.head().clone());
         self.number = staged.number().unwrap_or(self.number);

@@ -46,12 +46,16 @@ impl Inventory {
             names.push_str(&hex(&name));
             names.push(',');
         }
-        let rows = digest(ledger.present().map(|id| {
-            (
-                ledger.paths().resolve(id).unwrap(),
-                ledger.record(id).unwrap(),
-            )
-        }));
+        let present = || {
+            digest(ledger.present().map(|id| {
+                (
+                    ledger.paths().resolve(id).unwrap(),
+                    ledger.record(id).unwrap(),
+                )
+            }))
+        };
+        let rows = ledger.rows_digest(present);
+        debug_assert_eq!(rows, present(), "the digest that the ledger kept");
         Ok(Self {
             base: base.clone(),
             names,

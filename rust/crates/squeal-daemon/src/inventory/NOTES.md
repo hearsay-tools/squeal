@@ -186,6 +186,11 @@ value are, inside the transaction, as after the last job here. Any commit of
 another process, a new connection, a failed or ambiguous write or a restart
 loses it, and the next publication looks at every row.
 
+- Two graphs are compared by their bytes, and only other bytes are unpacked. The
+  first graph at a key wins and worktrees of one commit can have different ones,
+  and stable's zlib packs an equal graph differently. So each publication unpacked
+  the same pairs again. `walks.rs` keeps each answer by the two contents
+  (032-1307). It is no proof of what the store has: that row is still read.
 - A file with everything in place is left as it is. After a foreign commit,
   `prepare` still compares the full list and stored walk. It can recover the
   producer only for the matching binding (writer, times, key and walk hash),
