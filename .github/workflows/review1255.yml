@@ -1,0 +1,111 @@
+name: Review1255
+on:
+  push:
+    branches: [probe/review-1255-build]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+  HEADSHA: 57a91001d4b8d4f87dc9079c7ac4f757753b895b
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, side: base}
+          - {os: ubuntu-24.04, side: head}
+          - {os: macos-26, side: pair}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 57a91001d4b8d4f87dc9079c7ac4f757753b895b, fetch-depth: 3, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 26.13.0}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Compile once per tree
+        shell: bash
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cd rust
+          rustup toolchain install
+          node -v
+          side=${{ matrix.side }}
+          sides=$side
+          if [ "$side" = pair ]; then sides='base head'; sudo sysctl -w kern.timer.coalescing_enabled=0; fi
+          for s in $sides; do
+            sha=$HEADSHA; if [ "$s" = base ]; then sha=$BASE; fi
+            git checkout --detach "$sha"
+            git rev-parse HEAD
+            if [ -d target ]; then mv target "$s"; elif [ -d base ]; then cp -Rc base head; fi
+            mkdir -p "$s/debug"
+            ln -s "$GITHUB_WORKSPACE/plugins" "$s/debug/plugins"
+            export CARGO_TARGET_DIR="$PWD/$s"
+            if [ "$s" = base ] && [ "$side" != pair ]; then
+              git show "$HEADSHA:rust/crates/squeal-cli/tests/status_wait/shared.rs" > crates/squeal-cli/tests/status_wait/shared.rs
+            fi
+            python3 - <<'PY'
+          from pathlib import Path
+          for f in Path('crates/squeal-cli/tests/status_wait').rglob('*.rs'):
+            x=f.read_text(); y=x.replace('tempdir_in("/tmp")','tempdir()')
+            if x!=y: f.write_text(y)
+          PY
+            git diff --stat
+            cargo test --locked -p squeal-cli --test cli --no-run --message-format=json > "$TMPDIR/$s.json" || { tail -10 "$TMPDIR/$s.json"; exit 1; }
+            python3 - "$s" <<'PY'
+          import os,json,sys
+          s=sys.argv[1]; paths=[x['executable'] for x in map(json.loads,open(os.environ['TMPDIR']+'/'+s+'.json')) if x.get('executable') and x['target']['name']=='cli']; print(paths); assert len(paths)==1; open(os.environ['GITHUB_ENV'],'a').write(s+'='+paths[0]+'\n')
+          PY
+            "$s/debug/squeal" --version
+            git restore crates/squeal-cli/tests/status_wait
+          done
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ${{ matrix.side }}
+          path: rust/${{ matrix.side }}/debug/squeal
+          retention-days: 1
+      - name: Targeted trials
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python3 -u - <<'PY'
+          import os,subprocess as sp,concurrent.futures as cf,time
+          def trial(i):
+            s=['base','head'][i%2]; t=time.monotonic()
+            try:
+              a=sp.run([os.environ[s],'--exact','status_wait::shared::waits_that_start_together_all_get_a_verdict'],capture_output=True,text=True,timeout=100)
+              print('MAC',s,1+i//2,round(time.monotonic()-t,2),a.returncode, a.stdout.split('test result:')[-1].strip() if not a.returncode else a.stdout[-750:]+a.stderr[-250:],flush=True)
+            except sp.TimeoutExpired: print('TIMEOUT',s,i)
+          with cf.ThreadPoolExecutor(5) as pool: list(pool.map(trial,range(80)))
+          PY
+      - name: Red or green and Linux module
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd rust/crates/squeal-cli
+          testbin="$${{ matrix.side }}"
+          "$testbin" --exact status_wait::shared::a_row_that_moves_before_the_lock_gets_another_look || echo red=$?
+          "$testbin" status_wait:: --test-threads=4 --skip a_row_that_moves_before_the_lock_gets_another_look || echo module=$?
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with: {node-version: 22.19.0}
+      - name: Floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          node -v
+          cd rust/crates/squeal-cli
+          "$${{ matrix.side }}" status_wait:: --test-threads=4 || echo module=$?
