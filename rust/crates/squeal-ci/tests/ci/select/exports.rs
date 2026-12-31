@@ -160,11 +160,17 @@ fn a_look_into_git_keeps_no_file_from_being_kept_and_carried() {
         array![".git/HEAD", ".git/config"]
     );
     assert_eq!(of("b.test.ts")["gitKind"], Value::Bool(true));
-    r.export(&carried);
+    // Its commit is not here, so the state it carries has to prove the files.
+    let mut carried = carried;
+    let mut h = header(&"0".repeat(40));
+    set(&mut h, "carry", true);
+    set(&mut carried, "header", h);
+    r.write("../carry.gz", &carried);
+    r.export(&bundle(&r.base, vec![]));
     r.commit(&[("other", "2")]);
-    let plan = r.plan(&[]);
+    let plan = r.plan(&["--export=../carry.gz"]);
     assert_eq!(
-        plan["exports"][0]["viaCarryState"],
+        plan["exports"][1]["viaCarryState"],
         Value::Bool(true),
         "{plan}"
     );
