@@ -1,0 +1,40 @@
+name: Recursive listings guest 1309
+on:
+  push:
+    branches: ['probe/review-1309-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: fa0d85b1339c1259645450a5c936fcbb50c766f3
+  BASE_SHA: 8a00e29ff8635f3831c3cfe9a338775b96dca401
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 4, persist-credentials: false}
+      - run: |
+          cp .github/away1309.rs "$RUNNER_TEMP/"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD HEAD~2
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - name: Real isolated guest
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/build" SQUEAL_NODE=$(command -v node)
+          for pin in "$BASE_SHA" "$HEAD_SHA"; do
+            git checkout --detach "$pin"
+            git rev-parse HEAD
+            cat "$RUNNER_TEMP/away1309.rs" >> crates/squeal-engine/tests/assembly.rs
+            cargo test --locked -p squeal-engine --test assembly -- remote_walk_1309 --nocapture --test-threads=1
+            git restore crates/squeal-engine/tests/assembly.rs
+          done
