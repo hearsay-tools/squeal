@@ -37,7 +37,7 @@ def flat(at, value, into):
 class Side:
     """`place` is the same for both programs, one after the other: a key may hold a path."""
 
-    def __init__(self, name, command, place, files, config, shell, linked=None, links=None):
+    def __init__(self, name, command, place, files, config, shell, linked=None, links=None, outside=None):
         shutil.rmtree(place, ignore_errors=True)
         self.name, self.command, self.root, self.log = name, command, place / 'worktree', []
         (place / 'home').mkdir(parents=True)
@@ -48,6 +48,7 @@ class Side:
         self.shell = self.bare | shell
         off = {'coverage': {'enabled': False}, 'complexity': {'enabled': False}, 'baseline': {'onStart': 'lookup-only'}}
         write(self.root, files | {'squeal.config.json': json.dumps(off | config)})
+        write(place / 'outside', outside or {})
         if linked:
             write(place / 'outside', linked)
             (self.root / 'sub').symlink_to(place / 'outside', target_is_directory=True)

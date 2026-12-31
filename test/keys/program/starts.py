@@ -81,10 +81,16 @@ STARTS = {
 }
 START_NAMES = list(STARTS)
 WORD = {0: 'pass', 1: 'fail'}
-# Answers that are known and stay: name of the start, step, reason.
+# Wrong answers that are known: part of the start's name, steps, row or reason. One
+# that turns right ends the run red too, so that its entry is taken out.
+ELSE = 'started from a shell without'
+GOOD = ('first run', 'the repair', 'the repair, asked from a shell without', 'repaired', 'started with it again')
 KNOWN = [
-    ('PYTEST_ADDOPTS -c', step, 'Squeal passes -c with the config that it found itself (007 D6), and the last -c wins')
-    for step in ('first run', 'the repair', 'the repair, asked from a shell without', 'repaired', 'started with it again')
+    ('--preserve-symlinks', (ELSE,), '032-1291: the variable is not in the key'),
+    ('NODE_PATH', (ELSE,), '032-1291: the variable is not in the key'),
+    ('--conditions', ('started with it again',), '032-1291: the variable is not in the key'),
+    ('the test uses git elsewhere', (*GOOD, ELSE), '032-1292: the daemon keeps the variables of the hook'),
+    ('PYTEST_ADDOPTS -c', GOOD, 'Squeal passes -c with the config that it found itself (007 D6), and the last -c wins'),
 ]
 
 
@@ -147,11 +153,14 @@ def start(name, sides, place, python, cases):
         logs += side.log
     said, wrong = [], 0
     for (step, stable, truth), (_, rust, again) in zip(answers['stable'], answers['rust'], strict=True):
-        ok = rust == truth == again or any(n in name and p == step for n, p, _ in KNOWN)
-        wrong += not ok
+        right = rust == truth == again
+        known = next((why for part, at, why in KNOWN if part in name and step in at), None)
+        wrong += right == bool(known)
         words = [WORD.get(x, f'exit {x}') for x in (truth, stable, rust)]
-        said.append('    %-42s right %-6s stable %-6s rust %-6s%s' % (step, *words, '' if ok else '  <- WRONG'))
+        note = '' if right and not known else f'  known, {known}' if not right and known else \
+            f'  <- RIGHT now, take it out of KNOWN: {known}' if known else '  <- WRONG'
+        said.append('    %-42s right %-6s stable %-6s rust %-6s%s' % (step, *words, note))
     truths = [t for _, _, t in answers['rust']]
     if truths[:3] != [0, 1, 0]:
         said.append('  RED: by hand the edit does not fail and pass, so this start proves nothing')
-    return [f'{"RED" if wrong else "right"}: start {name}', *said, *([f'    | {x}' for x in logs] if wrong else [])]
+    return [f'{"RED" if wrong else "as known"}: start {name}', *said, *([f'    | {x}' for x in logs] if wrong else [])]
