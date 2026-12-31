@@ -28,7 +28,7 @@ for cmd; do :; done
 case "$cmd" in *" runner-host "*)
   tree=$(printf '%%s' "$cmd" | tr -d "'" | sed -n 's/.* runner-host \\([^ ]*\\) .*/\\1/p')
   echo "tree $tree" >> "$HOME/../trees"
-  [ ! -f "$HOME/../with-git" ] || [ -z "$tree" ] || [ -d "$tree/.git" ] || /usr/bin/git init -q "$tree";;
+  [ ! -f "$HOME/../with-git" ] || [ -z "$tree" ] || [ -d "$tree/.git" ] || { /usr/bin/git init -q -b main "$tree"; /usr/bin/git -C "$tree" fetch -q "$b/w1" main; /usr/bin/git -C "$tree" update-ref refs/heads/main FETCH_HEAD; };;
 esac
 exec env GIT_CONFIG_NOSYSTEM=1 sh -c "$cmd"
 '''
