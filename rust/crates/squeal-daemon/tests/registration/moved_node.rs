@@ -71,8 +71,10 @@ fn moved(starter: bool, confirms: impl Fn(&Handle) -> bool) {
     let (key, passed) = now().unwrap();
     assert!(passed);
     wait(|| h.last().is_ok_and(|o| o.quiet));
-    assert_eq!(confirms(&h), !starter);
-    if starter {
+    // Only Linux says which program a host runs.
+    let rests = cfg!(target_os = "linux") && !starter;
+    assert_eq!(confirms(&h), rests);
+    if !rests {
         // The refusal has asked for a listing, which confirms it.
         wait(|| now().is_some());
         wait(|| h.last().is_ok_and(|o| o.quiet));

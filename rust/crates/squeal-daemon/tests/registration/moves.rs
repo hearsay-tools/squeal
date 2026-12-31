@@ -263,8 +263,12 @@ fn a_status_at_rest_tells_no_pass_of_another_branch() {
             rest: rest(),
             ..Default::default()
         };
-        assert_eq!(h.checkpoint(query, end()).unwrap()["result"], "pass");
-        assert!(h.last().unwrap().quiet, "it opened the hosts");
+        let answer = h.checkpoint(query, end()).unwrap();
+        // Elsewhere a status lists first: only Linux says which program a host runs.
+        if cfg!(target_os = "linux") {
+            assert_eq!(answer["result"], "pass");
+            assert!(h.last().unwrap().quiet, "it opened the hosts");
+        }
         git(&repo.root, change);
         assert_eq!(rest(), None, "{name}");
         assert!(!h.retire(end()).unwrap().failed);
