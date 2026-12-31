@@ -139,9 +139,10 @@ impl WorktreeEngine {
 
     /// A finished run, here or in another worktree, read inputs that the keys
     /// did not hold. Its files need new keys, and a run here may have extended
-    /// their walks. Every other walk is as true as it was for the index published a moment ago, so keep those
-    /// instead of listing the whole worktree again (032-525). Any reconcile,
-    /// withdrawal or restart before the scan starts takes that back.
+    /// their walks. Every other walk is as true as it was for the index
+    /// published a moment ago, so keep those instead of listing the whole
+    /// worktree again (032-525). Any reconcile, withdrawal or restart before the
+    /// scan starts takes that back.
     pub(in crate::assembly) fn regrow(&mut self) {
         self.reconcile_for_run();
         self.keep_other_walks();
