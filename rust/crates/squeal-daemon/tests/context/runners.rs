@@ -166,25 +166,6 @@ fn another_cause_is_told_and_another_temporary_name_is_not() {
     bed.w.close().unwrap();
 }
 
-/// A config that hangs: the live host, the next one, and the one after it.
-#[test]
-fn whichever_call_gets_no_answer_is_one_cause() {
-    let mut bed = Bed::new();
-    let mut said = 0;
-    for reason in [
-        "invalidate #2 timed out",
-        "testFiles #3 timed out",
-        "routed testFiles timed out after 180000 ms",
-    ] {
-        bed.vitest(reason);
-        said += bed.hook(Event::Tool).len();
-    }
-    assert_eq!(said, 1);
-    bed.vitest("the connection to the database timed out");
-    assert_eq!(bed.hook(Event::Tool).len(), 1);
-    bed.w.close().unwrap();
-}
-
 /// An install takes its time, and each look at it lacks another package.
 #[test]
 fn an_install_under_way_is_told_once() {

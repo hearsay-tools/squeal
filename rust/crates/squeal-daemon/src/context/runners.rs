@@ -49,11 +49,6 @@ fn cause(reason: &str) -> Option<String> {
     {
         return Some("packages".into());
     }
-    // `invalidate #2 timed out`, and then the first call of the next host.
-    let late = reason.split_once(" timed out");
-    if late.is_some_and(|(call, _)| call.split(' ').count() == 2) {
-        return Some("timeout".into());
-    }
     // Such as the name of a temporary file. A line, a column and a version stay.
     let words = reason.split(|c: char| !c.is_ascii_alphanumeric());
     let moves = |w: &&str| w.len() > 3 && w.contains(|c: char| c.is_ascii_digit());

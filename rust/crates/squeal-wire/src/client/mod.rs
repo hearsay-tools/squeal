@@ -47,18 +47,23 @@ pub enum ClientError {
     Closed,
 }
 
+impl ClientError {
+    /// Its text without the protocol's name.
+    pub fn why(&self) -> String {
+        match self {
+            Self::Invalid(s) => s.clone(),
+            Self::Rejected(e) => e.message.to_string(),
+            Self::Lost { reason, stderr, .. } if !stderr.is_empty() => {
+                format!("{reason}: {stderr}")
+            }
+            Self::Lost { reason, .. } => reason.to_string(),
+            Self::Closed => "closed".into(),
+        }
+    }
+}
 impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "runner host: ")?;
-        match self {
-            Self::Invalid(s) => f.write_str(s),
-            Self::Rejected(e) => write!(f, "{}", e.message),
-            Self::Lost { reason, stderr, .. } if !stderr.is_empty() => {
-                write!(f, "{reason}: {stderr}")
-            }
-            Self::Lost { reason, .. } => write!(f, "{reason}"),
-            Self::Closed => f.write_str("closed"),
-        }
+        write!(f, "runner host: {}", self.why())
     }
 }
 impl std::error::Error for ClientError {}
