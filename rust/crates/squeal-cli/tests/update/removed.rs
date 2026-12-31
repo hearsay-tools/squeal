@@ -122,7 +122,10 @@ fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 pub(super) fn has_node() -> bool {
-    Command::new("node").arg("--version").output().is_ok()
+    present(
+        "node",
+        Command::new("node").arg("--version").output().is_ok(),
+    )
 }
 
 // A native installation with a TS launcher to roll back to.

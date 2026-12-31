@@ -6,9 +6,9 @@ name: Rust
 on:
   push:
     branches: [main, "cand/**"]
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", ".github/workflows/rust.yml"]
   pull_request:
-    paths: ["rust/**", "test/contracts/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "test/contracts/**", "install.sh", "test/cli/install-sh-rust.test.ts", ".github/workflows/rust.yml"]
   workflow_dispatch:
 
 permissions:
@@ -40,7 +40,7 @@ jobs:
         run: rustup toolchain install && rustc --version && cargo clippy --version
       - name: Cache the cargo registry and rust/target
         uses: actions/cache@v4
-        with:
+        with: &cargo-cache
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
@@ -68,6 +68,58 @@ jobs:
         if: runner.os == 'Linux'
         # Every test program runs, also after one failed: a timing test must not hide the rest.
         run: cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness
+        env: {SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run}
+      - &not-run
+        name: Count the tests without the packer or Node
+        if: always()
+        working-directory: .
+        run: |
+          test -e /tmp/tests-not-run || exit 0
+          sort -u /tmp/tests-not-run
+          echo "::notice title=Tests of squeal update that did nothing here, without the packer or Node::$(sort -u /tmp/tests-not-run | wc -l)"
+
+  # The installer's tests that need the Rust program (032-1260), and the ones
+  # of `squeal update` that need the TypeScript packer: here none may be left out.
+  installer:
+    name: Installer with the Rust program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
+      # With debug data the program is over the packer's limit of 256 MB.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the cargo registry and rust/target
+        uses: actions/cache/restore@v4
+        with: *cargo-cache
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -p squeal-cli
+        working-directory: rust
+      - run: pnpm exec vitest run test/cli/install-sh-rust.test.ts --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
+      - name: All of them ran
+        if: always()
+        run: |
+          node -e '
+            const {testResults} = JSON.parse(fs.readFileSync("/tmp/installer.json", "utf8"));
+            const all = testResults.flatMap((file) => file.assertionResults);
+            const left = all.filter((test) => test.status !== "passed").map((test) => test.fullName);
+            console.log(`${all.length} tests, not passed: ${left.length}`, left);
+            // The Rust program has no uninstall, and the kills count steps of
+            // install.sh (032-1229): for "squeal update" these two do not exist.
+            const known = /squeal update (stay when --uninstall runs again|are whole again after a first switch with a large journal)/;
+            process.exit(all.length >= 126 && left.every((name) => known.test(name)) ? 0 : 1);'
+      - name: squeal update, with the packer
+        if: always()
+        working-directory: rust
+        run: |
+          SQUEAL_NODE=$(command -v node) cargo test --locked --no-fail-fast -p squeal-cli --test cli update::
+          touch /tmp/tests-not-run; sort -u /tmp/tests-not-run; test ! -s /tmp/tests-not-run
 
   # All tests on macOS, also those that rust-parity.yml runs on Linux only. A
   # job of their own, so that a lint does not hide them, in parts side by side.
@@ -94,6 +146,7 @@ jobs:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       PART: ${{ matrix.part }}
+      SQUEAL_TESTS_NOT_RUN: /tmp/tests-not-run
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain from rust-toolchain.toml
@@ -189,3 +242,4 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+      - *not-run

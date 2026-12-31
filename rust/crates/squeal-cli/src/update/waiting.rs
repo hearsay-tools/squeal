@@ -112,6 +112,11 @@ mod tests {
         assert_eq!(settled(), Ok(1));
         drop(socket);
         assert!(host.endpoint(Kind::Ts, &root).exists());
-        assert!(settled().is_err(), "a killed one left its socket");
+        // A process that another test starts holds a copy of it for an instant.
+        let end = Instant::now() + Duration::from_secs(5);
+        while settled().is_ok() {
+            assert!(Instant::now() < end, "a killed one left its socket");
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 }
