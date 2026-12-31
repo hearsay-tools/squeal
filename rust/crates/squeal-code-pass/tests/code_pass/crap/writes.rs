@@ -1,8 +1,11 @@
 //! 032-1319. How often the first judgement of a worktree writes a state.
 use super::*;
+use crate::code_pass::store::rows;
 use rusqlite::Connection;
 
-const QUIET: usize = 130;
+const QUIET: usize = 300;
+/// What waits, then the 602 judged states.
+const PARTS: usize = 4;
 
 /// `a.ts` has a failing function and a record, `b.ts` waits for its test and
 /// no test loads `c.ts`.
@@ -21,12 +24,15 @@ fn counted(db: &Store) {
         Read::Bytes(text.as_bytes().into())
     };
     pass.run(db, &Policy::default(), 1, 1, read).unwrap();
+    record(db, 0, 1);
+}
+fn record(db: &Store, hit: i64, at: i64) {
     let blob = Source::bytes(TEXT.as_bytes(), ObjectFormat::Sha1).blob;
     let record = CoverageRecord {
-        sources: vec![source(&blob, 0)],
+        sources: vec![source(&blob, hit)],
         unread: vec![],
     };
-    db.put_parts("k", 4, &record, 1).unwrap();
+    db.put_parts("k", 4, &record, at).unwrap();
 }
 fn step(revision: i64) -> Step<'static> {
     let mut step = Step::new("w", revision, revision, 3.);
@@ -67,8 +73,8 @@ fn written(db: &Connection) -> Vec<(String, String, String, usize)> {
     .collect::<Result<_, _>>()
     .unwrap()
 }
-/// As the daemon does it: one transaction for each part.
-fn stages(db: &Store, step: &Step) -> Batch {
+/// As the daemon does it: one transaction for each part. It can end early.
+fn stages(db: &Store, step: &Step, parts: usize) -> Batch {
     let mut memory = Memory::default();
     let snapshot = {
         let tx = db.connection().unchecked_transaction().unwrap();
@@ -76,7 +82,7 @@ fn stages(db: &Store, step: &Step) -> Batch {
         plan.read(&tx).unwrap()
     };
     let batch = snapshot.compute().unwrap();
-    for i in 0..batch.stages() {
+    for i in 0..batch.stages().min(parts) {
         let tx = db.connection().unchecked_transaction().unwrap();
         batch.stage(&tx, i).unwrap();
         tx.commit().unwrap();
@@ -95,18 +101,25 @@ fn publish(db: &Store, batch: &Batch) {
 }
 
 #[test]
-fn only_a_function_that_is_not_judged_yet_is_written_as_pending() {
+fn a_first_judgement_writes_each_state_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     counted(&db);
     watch(db.connection());
     let step = step(1);
-    let batch = stages(&db, &step);
+    let batch = stages(&db, &step, usize::MAX);
     publish(&db, &batch);
-    let pending: Vec<_> = (written(db.connection()).into_iter())
-        .filter(|row| row.2 == "pending")
-        .collect();
-    assert_eq!(pending, [("b.ts".into(), "w".into(), "pending".into(), 2)]);
+    let row = |path: &str, outcome: &str, n: usize| {
+        (path.to_owned(), "w".to_owned(), outcome.to_owned(), n)
+    };
+    assert_eq!(
+        written(db.connection()),
+        [
+            row("a.ts", "fail", 2),
+            row("b.ts", "pending", 2),
+            row("c.ts", "unknown", 2 * QUIET)
+        ]
+    );
     let outcomes = |path: &str| {
         let states = db.states("w", path).unwrap();
         (states.iter().filter(|s| s.measure != Measure::Complexity))
@@ -118,38 +131,79 @@ fn only_a_function_that_is_not_judged_yet_is_written_as_pending() {
     assert_eq!(outcomes("c.ts"), vec![Outcome::Unknown; 2 * QUIET]);
 }
 
-#[test]
-fn a_first_judgement_that_was_cut_is_quiet_when_it_is_made_again() {
-    let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
-    let dbs = dirs
-        .each_ref()
-        .map(|d| Store::create_scratch(d.path()).unwrap());
+/// Two stores after the step `next`. In the first a step ended before it, when
+/// `parts` were written. In the other no step ran.
+fn after_a_cut(dirs: &[tempfile::TempDir; 2], parts: usize, next: &Step) -> [Store; 2] {
+    let dbs = (dirs.each_ref()).map(|dir| Store::create_scratch(dir.path()).unwrap());
     dbs.iter().for_each(counted);
-    // The one is cut before it is published, the other never ran.
-    let cut = stages(&dbs[0], &step(1));
-    assert!(!cut.is_empty());
-    let mut found = vec![];
+    let cut = stages(&dbs[0], &step(1), parts);
+    assert_eq!(cut.stages(), PARTS);
+    assert!(dbs[0].meta("coverage:w").unwrap().is_none());
     for db in &dbs {
-        let step = step(2);
-        let batch = stages(db, &step);
+        let batch = stages(db, next, usize::MAX);
         publish(db, &batch);
         assert_eq!(batch.report().transitions, 0);
-        let states = db.states("w", "a.ts").unwrap();
-        assert!(states[1..].iter().all(|s| s.outcome == Outcome::Fail));
-        assert!(db.history("w", &states[0].check).unwrap().is_empty());
-        let rows = ["a.ts", "b.ts", "c.ts"].map(|path| db.states("w", path).unwrap());
-        let left = "SELECT count(*) FROM states WHERE worktree_id != 'w'";
-        let left: i64 = db.connection().query_row(left, [], |r| r.get(0)).unwrap();
-        found.push((rows, db.meta("coverage:w").unwrap(), left));
     }
-    // What still waits was seeded by the first step.
-    assert_eq!(
-        (found[0].0[1][1].counted_at, found[1].0[1][1].counted_at),
-        (1, 2)
-    );
-    assert_eq!(
-        (&found[0].0[0], &found[0].0[2]),
-        (&found[1].0[0], &found[1].0[2])
-    );
-    assert_eq!((&found[0].1, found[0].2), (&found[1].1, 0));
+    dbs
+}
+fn dirs() -> [tempfile::TempDir; 2] {
+    [(); 2].map(|()| tempfile::tempdir().unwrap())
+}
+
+#[test]
+fn a_first_judgement_that_was_cut_leaves_what_a_new_worktree_has() {
+    type Change = fn(&mut Step);
+    let changes: [(&str, Change); 4] = [
+        ("nothing", |_| ()),
+        ("threshold", |next| next.threshold = 100.),
+        ("test", |next| {
+            next.tests[0].condition = Condition::Pending(Pending::Run);
+        }),
+        ("check off", |next| next.crap = false),
+    ];
+    for parts in 2..=PARTS {
+        for (name, change) in changes {
+            let mut next = step(2);
+            change(&mut next);
+            let dirs = dirs();
+            let found = after_a_cut(&dirs, parts, &next).map(|db| rows(db.connection()));
+            assert!(found[0] == found[1], "{name}, {parts} parts");
+        }
+    }
+}
+
+/// Only what waits was written. It keeps the revision it was seeded at.
+#[test]
+fn a_first_judgement_that_was_cut_before_its_states_is_quiet() {
+    let dirs = dirs();
+    let [cut, new] = after_a_cut(&dirs, 1, &step(2));
+    let states = |db: &Store, path| db.states("w", path).unwrap();
+    for path in ["a.ts", "c.ts"] {
+        assert_eq!(states(&cut, path), states(&new, path));
+    }
+    let at = |db| states(db, "b.ts")[1].counted_at;
+    assert_eq!((at(&cut), at(&new)), (1, 2));
+}
+
+/// The summary went, by an older version or by hand, and the states stayed.
+#[test]
+fn old_states_without_a_summary_are_no_first_judgement() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    counted(&db);
+    publish(&db, &stages(&db, &step(1), usize::MAX));
+    db.set_meta("coverage:w", None).unwrap();
+    // Very many change now.
+    let sql = "UPDATE states SET outcome='pass' WHERE outcome='unknown'";
+    assert_eq!(db.connection().execute(sql, []).unwrap(), 2 * QUIET);
+    record(&db, 1, 2);
+    let states = || ["a.ts", "b.ts", "c.ts"].map(|path| db.states("w", path).unwrap());
+    let before = states();
+    let batch = stages(&db, &step(2), usize::MAX);
+    assert!(batch.stages() > 1);
+    assert_eq!(states(), before);
+    publish(&db, &batch);
+    let outcomes = |i: usize| (states()[i][1..].iter().map(|s| s.outcome)).collect::<Vec<_>>();
+    assert_eq!(outcomes(0), [Outcome::Pass; 2]);
+    assert_eq!(batch.report().transitions, 2);
 }

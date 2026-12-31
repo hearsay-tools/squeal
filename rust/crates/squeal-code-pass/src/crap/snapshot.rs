@@ -46,6 +46,12 @@ pub(super) struct Prior {
     /// The store has these rows, no policy switch of this step takes any.
     pub stored: bool,
 }
+/// The store has it from the first part of a first judgement until all of it
+/// is published. No file has this path, and what removes a worktree also
+/// takes this key.
+pub(super) fn begun(w: &str) -> String {
+    format!("coverage:{w}:")
+}
 pub struct Plan<'a> {
     pub(super) step: &'a Step<'a>,
     pub(super) files: Vec<Input>,
@@ -57,6 +63,8 @@ pub struct Plan<'a> {
     pub(super) odd: HashMap<u32, Record>,
     pub(super) work: Work,
     pub(super) wait: Option<i64>,
+    /// A first judgement ended in the middle. What it wrote is there.
+    pub(super) cut: bool,
 }
 pub struct Snapshot<'a> {
     pub(super) plan: Plan<'a>,
@@ -141,6 +149,7 @@ impl<'a> Step<'a> {
                 tests: Tests::default(),
                 odd: HashMap::new(),
                 wait,
+                cut: false,
             },
             records,
         })
@@ -174,6 +183,7 @@ impl<'a> Plan<'a> {
             record.read(&db, &mut parts)?;
         }
         self.checks.read_exclusions(&db, w)?;
+        self.cut = self.summary.is_null() && db.meta(&begun(w))?.is_some();
         let seeds = self.checks.reseed || self.summary["provider"] != COVERAGE_RECORD_VERSION;
         for input in &mut self.files {
             let before = &self.summary["files"][input.file.path.as_str()];

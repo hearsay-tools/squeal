@@ -152,6 +152,32 @@ fn grouped_measures_follow_ts_order_and_block_once_per_function() {
     assert!(read(&r).lines.is_empty());
 }
 
+/// 032-1319. The parts of a first judgement are written before its summary.
+#[test]
+fn a_first_judgement_is_told_to_nobody_before_and_after_its_summary() {
+    let r = counted();
+    let line = seed(&r);
+    r.sql(
+        C,
+        "INSERT INTO meta VALUES('coverage:wt:','1');
+        INSERT INTO states VALUES ('wt',1,'crap','fail',41.25,30,2,'a',2,2,100),
+            ('wt',1,'uncovered','fail',NULL,NULL,2,'a',2,2,100);",
+    );
+    let part = read(&r);
+    assert!(part.lines.is_empty() && part.blocking.is_none() && part.patch.is_none());
+    let mut other = r.me.clone();
+    other.consumer.session_id = "later".into();
+    let later = r.job(C, seed_code(other, 50, POLICY, vec![])).render("sq");
+    assert_eq!(later, line);
+    r.sql(
+        C,
+        r#"DELETE FROM meta WHERE key='coverage:wt:';
+        INSERT INTO meta VALUES('coverage:wt','{"v":1,"since":2,"files":{}}');"#,
+    );
+    let whole = read(&r);
+    assert!(whole.lines.is_empty() && whole.blocking.is_none());
+}
+
 #[test]
 fn exact_shown_failure_does_not_consume_a_later_recovery_or_touch_siblings() {
     let r = counted();

@@ -5,8 +5,9 @@ use super::{
     evidence::{Evidence, Indexed, Sources},
     judge::judge,
     seed::{Seeds, seed},
+    snapshot::Input,
 };
-use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
+use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Outcome, Store};
 use rusqlite::Result;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use squeal_keys::js::sort_utf16;
@@ -121,6 +122,12 @@ impl Snapshot<'_> {
         if counting.is_none() {
             batch.work = plan.work;
         }
+        let reset = start && (!summary.is_null() || plan.cut);
+        let judged = |input: &Input| {
+            let mut states = input.prior.states.iter();
+            states.any(|s| s.measure != Measure::Complexity && s.outcome != Outcome::Pending)
+        };
+        batch.first = summary.is_null() && (plan.cut || !plan.files.iter().any(judged));
         let mut seeds = Vec::new();
         let odd: HashMap<_, _> = (plan.odd.into_iter())
             .map(|(test, r)| (test, CoverageRecord::decode(&r.assemble(&self.parts))))
@@ -148,7 +155,6 @@ impl Snapshot<'_> {
             if let Some(c) = &count
                 && (start || reseed)
             {
-                let reset = start && !summary.is_null();
                 own = seed(step, &input.file, c, &mut input.prior, reset);
             }
             if counting.is_some() {
