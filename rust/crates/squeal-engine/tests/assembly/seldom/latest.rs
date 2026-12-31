@@ -87,3 +87,25 @@ fn a_change_after_a_run_is_seen_within_five_minutes() {
         assert!((280_000..=300_000).contains(&after), "{start}: {after}");
     }
 }
+
+/// A run that has read something new is listed before a look judges it. The one
+/// before that listing is left out only if the next tick is still in time.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_listing_after_an_old_look_begins_with_a_new_one() {
+    let mut seen = vec![];
+    for ticks in [7, 9] {
+        let mut idle = Idle::held(Scratch::new("old-look"), GATED, true);
+        idle.run();
+        idle.sleep();
+        let last = idle.now;
+        assert_eq!((0..ticks).filter(|_| idle.tick()).count(), 0);
+        let looks = idle.looks_after_run(|_| ());
+        // Else a regular look can be one of them.
+        assert!(idle.now - last < 300_000, "{}", idle.now - last);
+        seen.push((ticks, looks));
+        idle.e.shutdown().unwrap();
+    }
+    println!("looks for a listing, ticks after the last one: {seen:?}");
+    assert_eq!(seen, [(7, 1), (9, 2)]);
+}
