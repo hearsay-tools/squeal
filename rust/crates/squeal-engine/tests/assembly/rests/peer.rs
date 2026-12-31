@@ -210,9 +210,9 @@ fn reads(e: &WorktreeEngine, paths: &[&str], folders: &[&str]) -> squeal_json::V
     }]}
 }
 
-/// The look that closes the listing has the new names already. One before it
-/// comes only where the watch does not tell all. A plan made without the names
-/// is made again after one more (032-1220).
+/// One look before the listing, as none came since the start, and one that
+/// closes it, which has the new names already. A plan made without them is made
+/// again after a third (032-1220).
 /// Every key is the one that a start with the same reads gives.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
