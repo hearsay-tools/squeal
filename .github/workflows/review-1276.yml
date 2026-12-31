@@ -1,0 +1,84 @@
+name: Review 1276 Linux
+on:
+  push:
+    branches: ['probe/review-1276-08288439*']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable-tag
+          persist-credentials: false
+      - name: Pinned checks
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r7"
+          mkdir -m700 "$TMPDIR"
+          git -C stable-tag rev-parse HEAD
+          mv stable-tag "$TMPDIR/stable"
+          cp .github/reviewcli.py "$TMPDIR/cli.py"
+          cp .github/review1276.py "$TMPDIR/count.rs"
+          cp .github/reviewextra.rs "$TMPDIR/extra.rs"
+          git switch --detach e854e06f79f80d4552c10599912bc3fdac4858bd
+          git rev-parse HEAD; git status --short; node -v; pnpm -v
+          pnpm install --frozen-lockfile
+          pnpm run build
+          pnpm run lint || echo 'LINT FAILURE'
+          pnpm run typecheck || echo 'TYPECHECK FAILURE'
+          git status --short
+          test -z "$(git status --porcelain)"
+          cd rust; rustup toolchain install; rustc -V; cargo fmt --check
+      - name: Store probe
+        if: always()
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r7" SQUEAL_NODE="$(command -v node)"
+          cd rust
+          q=crates/squeal-daemon/tests/hook_read/quiet.rs
+          z=crates/squeal-daemon/tests/context/runners.rs
+          for sha in f782dbad16aa5726b3d2a5eff3da8402ab762cbe e854e06f79f80d4552c10599912bc3fdac4858bd; do
+            git switch --detach "$sha"
+            git rev-parse HEAD; test -z "$(git status --porcelain)"
+            (cargo build --locked -p squeal-cli --quiet && cd .. && python3 -u "$TMPDIR/cli.py" "${sha:0:1}") || echo 'CLI ERROR'
+            if test -f "$z"; then
+              cargo test --locked -q -p squeal-daemon --features dev-harness --lib a_quiet_hook_leaves_nothing_unsaid -- --nocapture || echo 'ORIGINAL QUIET FAILURE'
+              cargo test --locked -q -p squeal-daemon --features dev-harness --test hooks_and_settlement context::news::runners:: -- --nocapture || echo 'ORIGINAL RUNNERS FAILURE'
+              sed -i 's/for seed in 1..=8u64/for seed in 12761..=12772u64/;s/let mut r = Random::seeded(seed);/println!("SEED {seed}"); let mut r = Random::seeded(seed);/;s/assert!(count.quiet > 120/println!("COVERAGE {count:?}"); assert!(count.quiet > 120/' "$q"
+              cat "$TMPDIR/extra.rs" >> "$z"
+              cargo test --locked -q -p squeal-daemon --features dev-harness --lib a_quiet_hook_leaves_nothing_unsaid -- --nocapture || echo 'EXTRA SEED FAILURE'
+              cargo test --locked -q -p squeal-daemon --features dev-harness --test hooks_and_settlement review_ten_minutes -- --nocapture || echo 'REFUSAL FAILURE'
+              git restore -- "$z"
+            fi
+            cat "$TMPDIR/count.rs" >> "$q"
+            cargo test --locked -q -p squeal-daemon --features dev-harness --lib review_quiet_queries -- --nocapture || echo 'SQL FAILURE'
+            git restore -- "$q"
+          done
+          git status --short
+      - name: Stored results hunt
+        if: always()
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r7" SQUEAL_NODE="$(command -v node)" HUNT_STEPS=28
+          git switch --detach e854e06f79f80d4552c10599912bc3fdac4858bd
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          cd rust
+          for seed in 1 2 3 4; do
+            HUNT_SEED=$seed cargo test --locked -q -p squeal-daemon --features dev-harness --lib hunt::random_steps -- --exact --ignored --nocapture || echo "HUNT ERROR $seed"
+          done
