@@ -360,7 +360,10 @@ over all files, within 30 s.
   The transaction returns the files that another wait was faster at, and
   this one holds for them as above. It returns those whose row moved since the
   look too: a daemon that lists again takes the key away for a moment, and a
-  wait that dropped such a file ended without a verdict (032-1255). A run queued
+  wait that dropped such a file ended without a verdict (032-1255). The first
+  such movement gets its other look at once. From the second one on, until a run
+  is asked, the wait polls as for a pending file: a row that moved at each look
+  cost 50 looks a second. A run queued
   elsewhere without a request does not hold the wait. The private retry writer's
   retention rules are mirrored in `records.rs`; change both together. Only
   committed IDs appear in `asked`.

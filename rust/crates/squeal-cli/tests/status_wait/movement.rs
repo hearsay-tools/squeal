@@ -7,13 +7,14 @@
 use super::{
     Repo,
     boundary::{SLOW, assert_fresh_cut, spawn_via},
+    guard::{db, lookup_only},
     pace::{finish, ready},
-    relay::{REFRESH, Relay, STATUS, Seen},
+    relay::{REFRESH, Relay, STATS, STATUS, Seen},
 };
 use squeal_json::{Value, parse};
 use std::{
     fs,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     thread::sleep,
     time::Duration,
 };
@@ -207,4 +208,70 @@ fn a_first_refresh_without_an_answer_is_asked_again_at_once() {
     // 750 ms of the first and a second's pause are 1750 ms.
     let after = asked[1].at - asked[0].at;
     assert!(after < Duration::from_millis(1500), "{after:?} {why}");
+}
+
+/// A wait for a file whose row gets another key in step with it: after each
+/// look, before the wait reads the row again to ask a run. From `until` on the
+/// row has its own key again.
+fn keyed(ms: u64, until: Duration) -> (Option<i32>, Value, Relay, String) {
+    let r = lookup_only();
+    let key: String = db(&r)
+        .query_row("SELECT key FROM test_file_keys", [], |row| row.get(0))
+        .unwrap();
+    let (path, n) = (r.root.join(".git/squeal/store.sqlite"), AtomicU64::new(0));
+    let relay = Relay::new(&r, move |s: &Seen| {
+        if s.tag == STATS {
+            let n = n.fetch_add(1, Ordering::Relaxed);
+            let moved = if s.pass < until {
+                format!("{key}-{n}")
+            } else {
+                key.clone()
+            };
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.busy_timeout(Duration::from_secs(5)).unwrap();
+            let sql = "UPDATE test_file_keys SET key=?1 WHERE key<>?1";
+            db.execute(sql, [moved]).unwrap();
+        }
+        false
+    });
+    let (child, _) = spawn_via(&r, &relay, &[&format!("--wait={ms}"), "x.test.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
+    (code, v, relay, why)
+}
+
+/// 032-1255: the first such movement gets another look at once. After that the
+/// wait polls as for any file without a verdict, and ends at its deadline.
+#[test]
+fn a_row_that_moves_after_each_look_is_polled_to_the_deadline() {
+    for ms in [1000, 10_000] {
+        let (code, v, relay, why) = keyed(ms, Duration::MAX);
+        let sel = &v["selection"];
+        assert_eq!(code, Some(3), "{why}");
+        assert_eq!(sel["outcome"], "timeout", "{why}");
+        assert!(sel["asked"].is_null(), "{why}");
+        let waited = sel["waitedMs"].as_i64().unwrap();
+        // With less than a millisecond left the wait is over: 999 of 1000.
+        let end = ms as i64;
+        assert!((end - 1..end + 250).contains(&waited), "{waited} {why}");
+        // The most that a named wait plans (`Pace::named`).
+        let (looks, most) = (passes(&relay), 2 * ms as usize / 1000 + 4);
+        println!("{ms} ms: {waited} ms, {looks} looks");
+        assert!(looks <= most, "{looks} looks: {why}");
+        let calls = relay.calls();
+        let first = calls.iter().find(|c| c.tag == STATS).unwrap().at;
+        let next = calls.iter().find(|c| c.tag == STATUS && c.at > first);
+        let soon = first + Duration::from_millis(500);
+        assert!(next.is_some_and(|c| c.at < soon), "{why}");
+    }
+}
+
+#[test]
+fn a_row_that_stops_moving_is_run_and_gets_its_verdict() {
+    let (code, v, _, why) = keyed(20_000, Duration::from_millis(2500));
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(v["selection"]["outcome"], "settled", "{why}");
+    let asked = v["selection"]["asked"].as_array().unwrap();
+    assert_eq!(asked.len(), 1, "{why}");
 }
