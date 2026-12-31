@@ -107,7 +107,13 @@ knows. After a comparison that failed it says `No verdict` and exits 3, without
 paths too. While the engine is in one step for a second and longer and no look
 has answered, the wait claims nothing as current either, but without paths it
 stays a timeout with exit 0: git may hang, or a large project may only be slow,
-and nobody can tell before the 5 s that git has (032-1267).
+and nobody can tell before the 5 s that git has (032-1267). The commands that
+only read (`status`, `why`, `failures`, `lint`, `code`, `checks`) say the same then
+and keep their exit code (032-1273). Within the first second they cannot know it.
+The daemon answers four `Status` calls at a time and refuses the next one as Busy,
+unread. So a refusal is no word of the edits: a command that only reads asks again
+within 750 ms. It says the same if there is no answer by then, or none at all, from a
+daemon that listens.
 
 ## D15 differences and bounds
 
