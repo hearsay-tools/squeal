@@ -91,6 +91,88 @@ fn a_first_walk_on_a_machine_does_not_count_with_a_new_file_either() {
     }
 }
 
+/// The store names the folders of a recursive read one by one, as an import and
+/// the stable release do, and does not say that it was one (032-1309).
+fn restored(t: &Scratch, dirs: &[&str]) -> WorktreeEngine {
+    let config = t.0.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    let pools = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>lane("box", "not-run")}};
+    fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+    let dirs: Vec<_> = dirs.iter().map(|&d| Value::from(d)).collect();
+    let held = object! {"testFile"=>object!{"project"=>"","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>dirs};
+    let seed = Seed {
+        observed: Some(object! {"observed"=>array![held]}),
+        ..Seed::default()
+    };
+    let list = object! {"directories"=>array!["data"],"recursive"=>array!["data"]};
+    let peer = object! {"files"=>array!["a.test.mjs"],"list"=>list};
+    let e = seeded_peer(t, peer, None, t.reg(), seed, |_| {});
+    e.wake_remote(true).unwrap();
+    e
+}
+/// All folders below `data`, and those that hold a file of the project.
+const ALL: [&str; 8] = [
+    "data",
+    "data/cache",
+    "data/cache/deep",
+    "data/empty",
+    "data/nest",
+    "data/nest/in",
+    "data/sub",
+    "data/sub/deep",
+];
+const TRACKED: [&str; 3] = ["data", "data/sub", "data/sub/deep"];
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_walk_whose_folders_the_store_names_needs_no_second_run() {
+    for (dirs, link, first) in [
+        (&ALL[..], false, true),
+        (&TRACKED[..], false, false),
+        // It can have led to a folder when the run began.
+        (&ALL[..], true, false),
+    ] {
+        println!("{} {link}", dirs.len());
+        let t = Scratch::new("restored-walk");
+        project(&t);
+        if link {
+            std::os::unix::fs::symlink("one.txt", t.0.join("repo/data/link")).unwrap();
+        }
+        let mut e = restored(&t, dirs);
+        let mut seen = vec![result(&mut e, 0).files[0].decision];
+        if !first {
+            seen.push(result(&mut e, 0).files[0].decision);
+        }
+        assert_eq!(seen[0] == Decision::Accepted, first, "{seen:?}");
+        assert_eq!(seen.last(), Some(&Decision::Accepted), "{seen:?}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// Also what no file of the project names, and what is as before when it ends.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_change_during_a_walk_whose_folders_the_store_names_is_refused() {
+    for edit in [Edit::Added, Edit::Reverted, Edit::Directory] {
+        for dir in ["data", "data/cache/deep", "data/empty"] {
+            println!("{dir} {edit:?}");
+            let t = Scratch::new("restored-moved");
+            project(&t);
+            fs::write(t.0.join("gate"), "").unwrap();
+            let mut e = restored(&t, &ALL);
+            until(|| {
+                assert!(pump(&mut e, 0).is_none());
+                t.0.join("entered").exists()
+            });
+            edit.make(&t.0.join("repo").join(dir));
+            fs::remove_file(t.0.join("gate")).unwrap();
+            let first = result(&mut e, 0);
+            assert_ne!(first.files[0].decision, Decision::Accepted, "{first:?}");
+            e.shutdown().unwrap();
+        }
+    }
+}
+
 // 032-1106. B's first run is held after A has taught the engine the folder.
 fn held_reader(t: &Scratch, recursive: Value) -> WorktreeEngine {
     fs::create_dir(t.0.join("repo/data")).unwrap();
