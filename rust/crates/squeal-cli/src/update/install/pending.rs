@@ -244,6 +244,9 @@ impl Paths {
         if running(pid, file.metadata()?.modified()?) {
             return Err(format!("another installation is in progress: process {pid}").into());
         }
+        // The writes of this record itself leave a folder too, when it has no
+        // changes yet.
+        clear(&self.native)?;
         let mut changes = vec![];
         for entry in list(&record, "changes")? {
             changes.push(Change {

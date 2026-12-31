@@ -2019,6 +2019,8 @@ function recover() {
   check(saved ? schemaVersion===2 && /^[0-9a-f]{32}$/.test(saved.id) && saved.files.every(name=>/^[0-9a-f]{64}$/.test(name))
     : schemaVersion===1,'unknown state in '+pending);
   check(!running(pid,stat(pending).mtimeMs),'another installation is in progress: process '+pid);
+  // The writes of this record itself leave a folder too, when it has no changes yet.
+  clear(home);
   const changes = record.changes.map(({path,before,after})=>({path,before:load(before),after:load(after)}));
   const look = path => { try { return snapshot(path); } catch {} };
   const [moved,shared] = [current,history].map(path=>changes.find(c=>c.path===path));

@@ -743,9 +743,14 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       for (const name of ["0.1.700", "0.1.701", "0.1.702", "0.1.703", "0.1.704"])
         t.bulk(name, name.padEnd(60_000_000, "x"));
       t.publish(released);
+      t.hook();
       const before = theirs(t);
       const versions = join(t.data, "versions");
-      const text = `take 381 MB, and Squeal can keep 360 MB. Nothing was changed. Close Codex, delete the folders of the oldest versions in ${versions} and try again.`;
+      // `squeal update` also keeps files of the other programs that it finds.
+      expect(() => t.update(1)).toThrow(
+        /take 38\d MB, and Squeal can keep 360 MB\. Nothing was changed\./,
+      );
+      const text = `Close Codex, delete the folders of the oldest versions in ${versions} and try again.`;
       expect(() => t.update(1)).toThrow(text);
       expect(theirs(t)).toEqual(before);
       expect(existsSync(join(t.env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
@@ -772,7 +777,11 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       let large = 0;
       const journal = join(t.env.SQUEAL_NATIVE_HOME, "pending.json");
       for (; t.crash(at, () => t.update(1)); at++) {
-        if (existsSync(journal) && doc(journal).schemaVersion === 2) large++;
+        if (existsSync(journal)) {
+          if (doc(journal).schemaVersion === 2) large++;
+          // As a kill inside the write of the record leaves it.
+          mkdirSync(join(t.env.SQUEAL_NATIVE_HOME, ".squeal-left"));
+        }
         letters();
         // The next one repairs it, whichever it is.
         t.update(1, at % 2 ? way : other);
