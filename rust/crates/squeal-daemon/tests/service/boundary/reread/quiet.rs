@@ -69,6 +69,44 @@ fn a_file_that_no_test_reads_is_named_by_the_hook_after_its_edit_is_known() {
     p.silent();
 }
 
+/// 032-1283: a file of the runner's configuration is never told, and no later
+/// hook reads all walks for it. If it leaves the configuration, it is told.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edited_configuration_is_passed_over_without_a_walk() {
+    use crate::context::{STATUS_QUERIES, WALKS};
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    let files = |list: &'static str| {
+        p.sql(move |tx| {
+            let n = tx.execute("UPDATE environment_walks SET files=?", [list])?;
+            Ok(n.min(1))
+        })
+    };
+    let tool = |edited| news(p.after_tool(edited));
+    p.edit("setup.mjs", "export default 1;");
+    files(r#"["setup.mjs"]"#);
+    WALKS.take();
+    STATUS_QUERIES.take();
+    for edited in [true, true, false, true, false] {
+        assert_eq!(tool(edited), None);
+    }
+    assert_eq!((WALKS.take(), STATUS_QUERIES.take()), (0, 0));
+    // Beside a file that no test reads, only that one is named, and once.
+    p.edit("other.mjs", "export default 1;");
+    let told = tool(true).unwrap();
+    assert!(told.contains("No result for other.mjs:"), "{told}");
+    WALKS.take();
+    STATUS_QUERIES.take();
+    assert_eq!(tool(true), None);
+    assert_eq!((WALKS.take(), STATUS_QUERIES.take()), (0, 0));
+    files("[]");
+    let told = tool(true).unwrap();
+    assert!(told.contains("No result for setup.mjs:"), "{told}");
+    p.silent();
+}
+
 /// A failure at a state without a result: `FAIL` itself has run (032-655).
 pub(super) fn again() -> String {
     format!("{FAIL}\n// again")

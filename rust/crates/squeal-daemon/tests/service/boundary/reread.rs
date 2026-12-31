@@ -236,11 +236,16 @@ impl Pair {
     }
 
     fn batch(&self) -> Reply {
+        self.after_tool(false)
+    }
+
+    /// On this thread, so what it counts can be read.
+    fn after_tool(&self, edited: bool) -> Reply {
         let hook = event(
             Harness::ClaudeCode,
             "main",
             None,
-            Event::PostToolBatch { edited: false },
+            Event::PostToolBatch { edited },
         );
         let reply = call(&self.f, &self.id, hook.clone()).unwrap();
         if let Reply::Answer {

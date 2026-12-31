@@ -254,7 +254,12 @@ and fence the vote even if the numbered revision has not changed.
   display.command, showing)?` returns `(header::Warning, Option<Patch>)`.
   `showing` means this header is actually shown. Down needs neither proof nor
   path scan. Otherwise require a fresh, complete, refined listing and every
-  closure. Use `warning.append(...)` for the remaining UTF-16 budget. Recheck
+  closure. The files of each project's environment (`environment_walks.files`:
+  the runner's configuration with its imports, setup files) count as read, as every
+  test depends on them (032-1283). A project without that list gives no hint.
+  They are never told, so `External::uncovered` leaves them out before it passes the
+  closures: else each later hook would read all of them again.
+  Use `warning.append(...)` for the remaining UTF-16 budget. Recheck
   existence and coverage before voting on the held uncovered patch.
 - `Delivery.held` and any shown warning patch are proposals, never writes.
   Combine with the other owners' distinct slot patches. `Delivery.silent`
