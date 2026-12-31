@@ -21,8 +21,8 @@ class Fixture:
    self.conf['nodeTest']=[{'name':'unit','node':N[26] if mode=='pin' else str(self.link),'include':['**/u*.test.mjs']}]
    write(r/U,"import test from 'node:test';import fs from 'node:fs';test('unit-version',()=>{"+self.runjs('unit')+'});')
   if mode in ('shared','pin','js'):
-   (r/'node_modules/vitest').symlink_to(SRC/'node_modules/vitest');(r/'node_modules/jest').symlink_to(T/'kit/node_modules/jest')
-   write(r/'package.json',short({'name':'test-bed','private':True,'devDependencies':{'vitest':'5.0.3','jest':'30.5.2'}}))
+   (r/'node_modules/vitest').symlink_to((SRC/'node_modules/vitest').resolve());(r/'node_modules/jest').symlink_to((T/'kit/node_modules/jest').resolve())
+   write(r/'package.json',short({'name':'test-bed','private':True}))
    self.conf['jest']=[{'name':'jestcase','config':'jest.config.js'}]
    write(r/'vitest.config.mjs',"import fs from 'node:fs';"+self.logjs('v-config')+"export default {test:{include:['v.spec.mjs']}};")
    write(r/'jest.config.js',"const fs=require('node:fs');"+self.logjs('j-config')+"module.exports={testEnvironment:'node',testMatch:['<rootDir>/j.test.js']};")
@@ -51,7 +51,7 @@ class Fixture:
   return self.ask('hook','codex','session-start' if start else 'post-tool-use',body=short(dict(cwd='.',session_id=id,source='startup',hook_event_name='SessionStart' if start else 'PostToolUse')))
  def named(self,ms='20000',files=None):return self.ask('status','--json',*(['--wait',ms] if ms else []),*(files or self.files))
  def begin(self):
-  self.ask('start'); p=self.named();self.hook(True);self.ask('status');self.live();return p
+  self.ask('start'); p=self.named('8500');assert p.returncode==0, 'baseline failed';self.hook(True);self.ask('status');self.live();return p
  def live(self):
   procs=[]
   for p in P('/proc').glob('[0-9]*/cmdline'):
