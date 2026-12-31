@@ -73,6 +73,16 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
     Ok(())
 }
 
+/// A look after the time in which a file counts as just written, and is read.
+#[cfg(target_os = "linux")]
+fn look_later(e: &mut Engine) -> io::Result<()> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let at = i64::try_from(now.unwrap().as_millis()).unwrap() + 3_000;
+    let pass = (e.listing).stage(&mut e.ledger, &mut e.watch, &full(), 0, at)?;
+    assert_eq!(pass.revision().changes().len(), 0);
+    e.apply(pass)
+}
+
 /// Opens of `src` during one look that finds nothing.
 #[cfg(target_os = "linux")]
 fn opens(repo: &Repo, e: &mut Engine) -> io::Result<usize> {
@@ -81,8 +91,7 @@ fn opens(repo: &Repo, e: &mut Engine) -> io::Result<usize> {
     // The same event twice in a row counts once, so also ask for what is between.
     let each = inotify::WatchFlags::OPEN | inotify::WatchFlags::CLOSE_NOWRITE;
     inotify::add_watch(&fd, repo.0.join("src"), each)?;
-    let pass = e.stage(&full(), 0)?;
-    assert_eq!(pass.revision().changes().len(), 0);
+    look_later(e)?;
     let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
     let mut read = inotify::Reader::new(&fd, &mut buf);
     let mut count = 0;
@@ -97,15 +106,24 @@ fn opens(repo: &Repo, e: &mut Engine) -> io::Result<usize> {
 #[test]
 #[cfg(target_os = "linux")]
 fn the_watch_saves_a_visit_of_each_folder_before_git() -> io::Result<()> {
-    let repo = Repo::new();
-    repo.write("src/one", "one");
-    repo.git(&["add", "."]);
-    let mut e = with_ignore(&repo, ":")?;
-    e.start()?;
-    let told = opens(&repo, &mut e)?;
-    e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
-    assert_eq!(opens(&repo, &mut e)?, told + 1);
-    Ok(())
+    // Another test here that starts a program holds the folder open for a moment.
+    low_fd(|| {
+        let repo = Repo::new();
+        repo.write("src/one", "one");
+        repo.git(&["add", "."]);
+        let mut e = with_ignore(&repo, ":")?;
+        // Two that open it at once would count as one.
+        repo.write(
+            ".git/wrapped",
+            "#!/bin/sh\nexec flock \"$0\" /usr/bin/git \"$@\"\n",
+        );
+        e.start()?;
+        look_later(&mut e)?;
+        let told = opens(&repo, &mut e)?;
+        e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
+        assert_eq!(opens(&repo, &mut e)?, told + 1);
+        Ok(())
+    })
 }
 
 #[test]
@@ -364,7 +382,8 @@ fn check_ignore_retries_when_a_nested_checkout_disappears() -> io::Result<()> {
     Ok(())
 }
 
-// The descriptor limit is process-wide. Only lower it in a fresh test process.
+// The descriptor limit is process-wide. Only lower it in a fresh test process,
+// which has no other test beside this one.
 fn low_fd(run: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     if std::env::var_os("SQUEAL_LOW_FD_CHILD").is_some() {
         return run();
