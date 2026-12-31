@@ -1,0 +1,54 @@
+name: Review 1244 fuzz
+on:
+  push:
+    branches: ['probe/review-1244-fuzz2']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  HEAD_PIN: da48f63c63a2950665c477f2ec64d31b8c164f6a
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        seed: [124401,124402,124403]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 12, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins', run-id: 52866572859, github-token: '${{ github.token }}'}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}/bins', run-id: 52864121296, github-token: '${{ github.token }}'}
+      - run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          cp test/probe/{fuzz.test.ts,real.py,ordinary.py} "$TMPDIR/"
+          mv "$TMPDIR/bins/new" "$TMPDIR/bins/head"
+          chmod +x "$TMPDIR"/bins/*/{judge,squeal}; sha256sum "$TMPDIR"/bins/*/{judge,squeal,plugins/claude-code/dist/cli/squeal.mjs}
+          git switch -q --detach "$HEAD_PIN"; git rev-parse HEAD; git status --short; pnpm install --frozen-lockfile | tail -6
+          cmp "$TMPDIR/bins/head/plugins/claude-code/dist/cli/squeal.mjs" plugins/claude-code/dist/cli/squeal.mjs
+          git show "$BASE_PIN:plugins/claude-code/dist/cli/squeal.mjs" | cmp - "$TMPDIR/bins/base/plugins/claude-code/dist/cli/squeal.mjs"
+          mkdir -p test/probe; cp "$TMPDIR/fuzz.test.ts" test/probe/
+          for n in ${{ matrix.seed }} $(( ${{ matrix.seed }} + 3 )); do
+            export SEED=$n AUDIT_MODE=head OUT="$TMPDIR/$n.log"
+            code=0; pnpm exec vitest run test/probe/fuzz.test.ts > "$TMPDIR/vt" 2>&1 || code=$?
+            cat "$OUT"; if [[ $code != 0 ]]; then tail -60 "$TMPDIR/vt"; exit "$code"; fi
+          done
+      - if: always()
+        run: |
+          set -o pipefail; export TMPDIR="$RUNNER_TEMP"
+          h="$TMPDIR/bins/head/squeal"; b="$TMPDIR/bins/base/squeal"; code=0
+          real() { export RUNNER_TEMP="$TMPDIR/$1"; python3 -uB "$TMPDIR/real.py" "$2" "$1" "$3" "${@:4}" || code=$?; }
+          ordinary() { export RUNNER_TEMP="$TMPDIR/$1"; python3 -uB "$TMPDIR/ordinary.py" "$2" "$1" upgrade "$3" "$2" || code=$?; }
+          case ${{ matrix.seed }} in
+            124401) real hh "$h" further; real bb "$b" further; real array "$h" array;;
+            124402) real bh "$b" further "$h"; real bhc "$b" colon "$h"; ordinary bhb_keys "$b" "$h";;
+            124403) real hb "$h" further "$b"; real hbh "$h" further "$b" "$h"; ordinary hbh_keys "$h" "$b";;
+          esac
+          exit "$code"
