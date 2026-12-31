@@ -6,7 +6,8 @@
 //!
 //! The looks for a run that ended find nothing as a rule. Then the pause stays
 //! as it was, and it begins anew: the next regular look comes that much later
-//! (032-1284).
+//! (032-1284). Such a look can come between two ticks. The last tick of a pause
+//! moves up then, so that no pause gets longer than it is.
 //!
 //! What no event tells is still asked for every 30 s, without the whole tree.
 use super::*;
@@ -105,7 +106,8 @@ impl WorktreeEngine {
         let waited = self.now.saturating_sub(now).max(slept);
         // The ticks come a little late, so half of one is close enough.
         let first = self.seldom.pause == RECONCILE && self.seldom.seen.is_none();
-        if first || waited + RECONCILE / 2 >= self.seldom.pause {
+        let left = self.seldom.pause.saturating_sub(waited);
+        if first || left <= RECONCILE / 2 {
             return Why::Time;
         }
         // An error is for the look to report.
@@ -113,6 +115,7 @@ impl WorktreeEngine {
             return Why::Other;
         }
         *batch = None;
+        self.watch.look_within(left);
         Why::Time
     }
 

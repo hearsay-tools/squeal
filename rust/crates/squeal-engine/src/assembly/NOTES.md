@@ -202,7 +202,8 @@ There is no store connection, socket, shared capacity manager or runtime here.
   comes at once. Any other pass brings the 30 s back: after an event, a loss or
   a failure, for a hook or a request. The passes for a run that ended (its
   listing, the look that judges it) leave the pause as it is while they find
-  nothing, and it begins anew with them (032-1284). With no commit yet, during a merge,
+  nothing, and it begins anew with them (032-1284). They can come between two
+  ticks, so the last tick of a pause comes early enough to end it in time. With no commit yet, during a merge,
   without a complete inventory, and where `Watch::may_wait` is false, each pass
   is made. A mount over a folder of the tree is a loss at the next tick. An hour
   that the computer slept counts by the wall clock. Three
