@@ -11,7 +11,7 @@ use squeal_remote::{
     settings::RemoteTier,
 };
 use squeal_wire::{Client, Event, HostValues, Launch, Method, Notice};
-use std::sync::{Mutex, atomic::AtomicI64, mpsc};
+use std::sync::{Mutex, OnceLock, atomic::AtomicI64, mpsc};
 use std::time::Instant;
 
 mod local;
@@ -51,6 +51,8 @@ pub(in crate::assembly) struct Routed {
     handoff: Option<squeal_scheduler::capacity::Handoff>,
     staged: Staged,
     widths: Widths,
+    /// Called after each answer of its thread.
+    ring: Arc<OnceLock<squeal_wire::Ring>>,
 }
 impl Routed {
     pub(in crate::assembly) fn start(
@@ -193,7 +195,12 @@ impl Routed {
             handoff: remote.handoff.clone(),
             staged: Staged::default(),
             widths: Widths::default(),
+            ring: Arc::default(),
         })
+    }
+    /// Only the first one counts. Events do not ring.
+    pub(super) fn on_answer(&self, ring: squeal_wire::Ring) {
+        let _ = self.ring.set(ring);
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
         &self,
@@ -207,9 +214,13 @@ impl Routed {
         call: impl FnOnce(&Runner, Arc<AtomicBool>) -> io::Result<T> + Send + 'static,
     ) -> std::result::Result<mpsc::Receiver<io::Result<T>>, ClientError> {
         let (tx, rx) = mpsc::channel();
+        let ring = self.ring.clone();
         self.tx
             .send(task(Box::new(move |runner, stop| {
                 let _ = tx.send(call(runner, stop));
+                if let Some(ring) = ring.get() {
+                    ring();
+                }
             })))
             .map_err(|_| ClientError::Closed)?;
         Ok(rx)
@@ -218,7 +229,11 @@ impl Routed {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
     pub(in crate::assembly) fn instance(&self, remote: &Remote, id: &str) -> io::Result<Host> {
-        self.pass.as_ref().unwrap()(remote, id)
+        let host = self.pass.as_ref().unwrap()(remote, id)?;
+        if let Some(ring) = self.ring.get() {
+            host.on_answer(ring);
+        }
+        Ok(host)
     }
     /// The launch's typed local entitlement for its exact run id.
     pub(in crate::assembly) fn stage(

@@ -215,13 +215,13 @@ impl Host {
             Spec::Js(..) => unreachable!(),
         }
     }
-    /// Whoever polls it is woken by its answers. Another machine's lane is
-    /// only looked at.
+    /// Whoever polls it is woken by its answers.
     pub fn on_answer(&self, ring: &squeal_wire::Ring) {
         match self {
             Self::Js(h) => h.on_answer(ring.clone()),
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => w.on_answer(ring.clone()),
-            Self::Routed(_) | Self::Failed => (),
+            Self::Routed(h) => h.on_answer(ring.clone()),
+            Self::Failed => (),
         }
     }
     /// Whether a stored result at one of its keys may stand for a run on it. Not

@@ -1,4 +1,5 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
+mod again;
 mod declared;
 mod git;
 pub(crate) use git::Index as GitIndex;

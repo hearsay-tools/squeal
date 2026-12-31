@@ -1,5 +1,5 @@
 //! No-follow directory descent, including on extra inputs that bypass ignores.
-use super::{Scope, path, split::Threads};
+use super::{Scope, again, path, split::Threads};
 use crate::{
     paths::PathId,
     revision::{FileStat, Ledger, down},
@@ -28,7 +28,7 @@ pub(super) const FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW);
-const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
+pub(super) const NOFOLLOW: AtFlags = AtFlags::SYMLINK_NOFOLLOW;
 
 pub(super) struct Root {
     pub(super) fd: OwnedFd,
@@ -151,7 +151,7 @@ fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
 }
 
 /// `nested`: go on into a folder with a repository of its own.
-fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
+pub(super) fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
     if part == ".git" {
         return Ok(Entry::Outside);
     }
@@ -171,12 +171,17 @@ fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
         }
         Err(e) => return Err(e.into()),
     };
-    if nested {
-        return Ok(Entry::Directory(next));
-    }
-    match fs::statat(&next, ".git", NOFOLLOW) {
-        Ok(_) => Ok(Entry::Outside),
-        Err(Errno::NOENT) => Ok(Entry::Directory(next)),
+    Ok(if !nested && is_repository(&next)? {
+        Entry::Outside
+    } else {
+        Entry::Directory(next)
+    })
+}
+
+pub(super) fn is_repository(dir: &OwnedFd) -> io::Result<bool> {
+    match fs::statat(dir, ".git", NOFOLLOW) {
+        Ok(_) => Ok(true),
+        Err(Errno::NOENT) => Ok(false),
         Err(e) => Err(e.into()),
     }
 }
@@ -188,7 +193,7 @@ pub(super) fn moved() -> io::Error {
     )
 }
 
-fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
+pub(super) fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
     let b = match result {
         Ok(stat) => stat,
         Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => return Err(moved()),
@@ -208,7 +213,7 @@ fn verify(a: &Stat, result: rustix::io::Result<Stat>) -> io::Result<()> {
 }
 
 // Leave one slot for a directory leaf, even on a cache hit.
-const MAX_PARENTS: usize = 15;
+pub(super) const MAX_PARENTS: usize = 15;
 
 #[derive(Default)]
 pub(super) struct Walk {
@@ -423,16 +428,10 @@ impl Walk {
             return Ok(());
         }
         self.spill();
+        let mut folders: Vec<_> = self.closed.into_iter().collect();
+        folders.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
         let nested = self.nested;
-        let folders: Vec<_> = self.closed.into_iter().collect();
-        let parts = threads.each(&folders, |part| {
-            part.iter().try_for_each(|(path, before)| {
-                let Entry::Directory(fd) = root.resolve(path, nested, descend)? else {
-                    return Err(moved());
-                };
-                verify(before, fs::fstat(fd))
-            })
-        });
+        let parts = threads.each(&folders, |part| again::verify_all(root, nested, part));
         parts.into_iter().collect()
     }
 }

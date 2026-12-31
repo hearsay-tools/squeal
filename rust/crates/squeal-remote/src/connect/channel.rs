@@ -7,6 +7,8 @@ use crate::ssh::SshChild;
 use squeal_json::{JsString, Value};
 use squeal_wire::{Event, HostRunner, HostValues, Message, Method, Notice, encode_line};
 use std::{
+    io::{self, Write},
+    os::unix::net::UnixStream,
     process::ExitStatus,
     sync::{
         Arc, Mutex, OnceLock,
@@ -27,6 +29,20 @@ pub(super) struct Pending {
     pub idle: bool,
 }
 impl Pending {
+    /// How long until `expiry` can say something.
+    pub(super) fn left(&self, deadlines: Deadlines) -> Duration {
+        let since = if self.idle {
+            self.last_progress
+        } else {
+            self.started
+        };
+        let bound = self.bound.saturating_sub(since.elapsed());
+        let alive = Duration::from_millis(deadlines.alive_ms);
+        match self.method {
+            Method::Run => bound.min(alive.saturating_sub(self.last_alive.elapsed())),
+            _ => bound,
+        }
+    }
     pub(super) fn expiry(&self, deadlines: Deadlines, runner: &str) -> Option<Error> {
         let (ms, what) = if self.method == Method::Run
             && self.last_alive.elapsed() >= Duration::from_millis(deadlines.alive_ms)
@@ -68,6 +84,8 @@ pub(super) struct State {
     pub values: Mutex<Option<HostValues>>,
     exit: Arc<AtomicBool>,
     abandoned: AtomicBool,
+    /// Ends the pump's sleep. A byte says only that something is new.
+    wake: UnixStream,
 }
 /// How long the guest may take to end its calls when the daemon stops. The
 /// engine gives its hosts 5 s in all; a stop beside a run takes 2 to 3 s.
@@ -112,6 +130,26 @@ impl Call {
     }
 }
 impl State {
+    /// With the end of `wake` that the pump listens to.
+    pub(super) fn new(runner: HostRunner, exit: Arc<AtomicBool>) -> io::Result<(Self, UnixStream)> {
+        let (wake, end) = UnixStream::pair()?;
+        wake.set_nonblocking(true)?;
+        end.set_nonblocking(true)?;
+        let state = Self {
+            runner,
+            on_loss: Mutex::default(),
+            lost: OnceLock::new(),
+            values: Mutex::default(),
+            exit,
+            abandoned: AtomicBool::default(),
+            wake,
+        };
+        Ok((state, end))
+    }
+    /// After the change that the pump must see. A full wire wakes it as well.
+    pub(super) fn knock(&self) {
+        let _ = (&self.wake).write(&[1]);
+    }
     // Start can be acknowledged in the last frame before exit. Whichever
     // happens second (verified start or loss) takes the one notification.
     pub(super) fn started(&self, log: Logger) {
@@ -132,6 +170,7 @@ impl State {
             error,
             exited_at: status.map(|_| Instant::now()),
         });
+        self.knock();
         if let Some(log) = callback.take() {
             drop(callback);
             Self::notify(log, &first.error);
@@ -152,6 +191,7 @@ impl State {
             error: Error::lost("runner host stopped"),
             exited_at: None,
         });
+        self.knock();
     }
     fn error(&self) -> Error {
         self.lost()
@@ -186,19 +226,13 @@ impl Channel {
             send: send.clone(),
         };
         let (end, done) = mpsc::channel();
-        let state = Arc::new(State {
-            runner: launch.runner,
-            on_loss: Mutex::default(),
-            lost: OnceLock::new(),
-            values: Mutex::default(),
-            exit: launch.exit.clone(),
-            abandoned: AtomicBool::default(),
-        });
+        let (state, wake) = State::new(launch.runner, launch.exit.clone())?;
+        let state = Arc::new(state);
         let shared = state.clone();
         thread::Builder::new()
             .name("remote-host".into())
             .spawn(move || {
-                pump(child, recv, shared, deadlines, hook, force);
+                pump(child, recv, wake, shared, deadlines, hook, force);
                 let _ = end.send(());
             })?;
         Ok(Self {
@@ -217,7 +251,9 @@ impl Channel {
             .as_ref()
             .unwrap()
             .send(item)
-            .map_err(|_| self.state.error())
+            .map_err(|_| self.state.error())?;
+        self.state.knock();
+        Ok(())
     }
     pub(super) fn notice(&self, n: Notice) -> Result<()> {
         self.send(Outgoing {
