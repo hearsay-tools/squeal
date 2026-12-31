@@ -62,7 +62,7 @@ fn watch(db: &Connection) {
     )
     .unwrap();
 }
-fn written(db: &Connection) -> Vec<(String, String, String, usize)> {
+fn written(db: &Connection) -> Vec<(String, String, String, i64)> {
     db.prepare(
         "SELECT path, w, outcome, count(*) FROM written JOIN checks c ON c.id=written.id
          GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
@@ -109,7 +109,7 @@ fn a_first_judgement_writes_each_state_once() {
     let step = step(1);
     let batch = stages(&db, &step, usize::MAX);
     publish(&db, &batch);
-    let row = |path: &str, outcome: &str, n: usize| {
+    let row = |path: &str, outcome: &str, n: i64| {
         (path.to_owned(), "w".to_owned(), outcome.to_owned(), n)
     };
     assert_eq!(
@@ -117,7 +117,7 @@ fn a_first_judgement_writes_each_state_once() {
         [
             row("a.ts", "fail", 2),
             row("b.ts", "pending", 2),
-            row("c.ts", "unknown", 2 * QUIET)
+            row("c.ts", "unknown", 2 * QUIET as i64)
         ]
     );
     let outcomes = |path: &str| {
