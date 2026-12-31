@@ -9,6 +9,7 @@ use crate::{
 };
 use squeal_keys::{
     digest::sha1_hex,
+    files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_HEAD_PATH},
     packages::{InstallSource, installed_dependencies},
 };
 use squeal_store::layout::git_dir_of;
@@ -193,6 +194,23 @@ pub struct KeyedGit {
 impl KeyedGit {
     pub fn stands(&self, root: &Path) -> bool {
         Head::read(root, self.wants) == self.head
+    }
+    /// The names of what the keys of both have and `later` says otherwise.
+    pub fn moved(&self, later: &Self) -> Vec<&'static str> {
+        let (a, b) = (&self.head, &later.head);
+        let both = |a: bool, b: bool, same: bool| a && b && !same;
+        let config = both(a.config.is_some(), b.config.is_some(), a.config == b.config);
+        let commit = both(a.commit.is_some(), b.commit.is_some(), a.commit == b.commit);
+        let head = (&a.text, &a.pointer) != (&b.text, &b.pointer);
+        let moved = [
+            (head, GIT_HEAD_PATH),
+            (config, GIT_CONFIG_PATH),
+            (commit, GIT_COMMIT_PATH),
+        ];
+        moved
+            .into_iter()
+            .filter_map(|(yes, name)| yes.then_some(name))
+            .collect()
     }
 }
 

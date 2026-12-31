@@ -7,6 +7,7 @@ pub(super) use failed::record_ended;
 #[cfg(test)]
 #[path = "../../tests/registration/first_edit.rs"]
 mod first_edit;
+mod git_moves;
 mod host_slots;
 mod host_wait;
 #[cfg(test)]
@@ -47,6 +48,7 @@ struct Driver {
     failed: failed::Record,
     config: config::Notes,
     notes: runner_notes::Pending,
+    git: git_moves::Moves,
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
@@ -269,7 +271,9 @@ impl Owner {
             {
                 self.mail.looked();
             }
-            self.mail.keyed_git(j.engine().keyed_git());
+            let keyed = j.engine().keyed_git();
+            driver.git.tick(self, keyed.clone())?;
+            self.mail.keyed_git(keyed);
             self.mail.publish(observed);
             #[cfg(test)]
             (self.pool.probe)(faults::Cut::Published, j);
@@ -282,6 +286,7 @@ impl Owner {
         }
         driver.save_finished(self, j);
         driver.notes.stop(self);
+        driver.git.stop(self);
         if let Some(host) = driver.host.take() {
             host.stop(self);
         }
