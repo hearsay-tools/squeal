@@ -13,6 +13,10 @@ use std::path::Path;
 mod latest;
 
 const TICK: u64 = 30_000;
+/// Loads a module that nobody knew of, and ends when the gate is gone.
+const GATED: &str = "await import(['.','late-'+n+'.mjs'].join('/'));\
+    fs.writeFileSync('../entered','');\
+    while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,5));";
 
 struct Idle {
     t: Scratch,
@@ -122,6 +126,28 @@ impl Idle {
             self.settle();
         }
         assert_eq!(left(self), before - 1);
+    }
+    /// How many looks follow when the next of the `GATED` ones ends after `change`.
+    #[track_caller]
+    fn looks_after_run(&mut self, change: impl FnOnce(&Scratch)) -> usize {
+        let (gate, entered) = (self.t.0.join("gate"), self.t.0.join("entered"));
+        fs::write(&gate, "").unwrap();
+        fs::remove_file(&entered).unwrap();
+        self.grants = 1;
+        until(|| {
+            self.now += 5;
+            self.step();
+            entered.exists()
+        });
+        let before = self.looks;
+        change(&self.t);
+        fs::remove_file(&gate).unwrap();
+        // The folder is an input of all of them, so more than one can be due.
+        for _ in 0..20 {
+            self.now += 25;
+            self.settle();
+        }
+        self.looks - before
     }
     /// All that there is to do at this moment. True: with a look at the tree.
     #[track_caller]
@@ -253,26 +279,13 @@ fn a_run_that_ends_leaves_the_long_pause_as_it_was() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_run_that_ends_needs_one_look_for_its_listing() {
-    let body = "await import(['.','late-'+n+'.mjs'].join('/'));\
-                fs.writeFileSync('../entered','');\
-                while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,5));";
     let mut seen = vec![];
     for what in ["nothing", "edit", "file", "came", "went", "HEAD", "exclude"] {
-        let mut idle = Idle::held(Scratch::new("one-look"), body, true);
+        let mut idle = Idle::held(Scratch::new("one-look"), GATED, true);
         idle.run();
         idle.sleep();
-        let (gate, entered) = (idle.t.0.join("gate"), idle.t.0.join("entered"));
-        fs::write(&gate, "").unwrap();
-        fs::remove_file(&entered).unwrap();
-        idle.grants = 1;
-        until(|| {
-            idle.now += 25;
-            idle.step();
-            entered.exists()
-        });
-        let before = idle.looks;
         let repo = idle.t.0.join("repo");
-        match what {
+        let looks = idle.looks_after_run(|t| match what {
             "edit" => fs::write(repo.join("n.mjs"), "export default 2;").unwrap(),
             "file" => fs::write(repo.join("new.mjs"), "").unwrap(),
             // No event tells of these two.
@@ -281,20 +294,14 @@ fn a_run_that_ends_needs_one_look_for_its_listing() {
                 fs::write(repo.join("made/went"), "").unwrap();
                 fs::remove_file(repo.join("made/went")).unwrap();
             }
-            "HEAD" => commit(&idle.t),
+            "HEAD" => commit(t),
             "exclude" => {
                 fs::create_dir_all(repo.join(".git/info")).unwrap();
                 fs::write(repo.join(".git/info/exclude"), "nothing\n").unwrap();
             }
             _ => (),
-        }
-        fs::remove_file(&gate).unwrap();
-        // The folder is an input of all of them, so more than one can be due.
-        for _ in 0..20 {
-            idle.now += 25;
-            idle.settle();
-        }
-        seen.push((what, idle.looks - before));
+        });
+        seen.push((what, looks));
         idle.e.shutdown().unwrap();
     }
     println!("looks for a listing: {seen:?}");
