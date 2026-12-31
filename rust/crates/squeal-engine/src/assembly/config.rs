@@ -183,7 +183,7 @@ impl Config {
             host.on_answer(&reg.ring);
             return Ok(host);
         };
-        let launch = self.launch(reg);
+        let launch = self.launch(reg, *kind);
         if let Some(remote) = remote.filter(|r| r.handle.is_some() && r.identity.is_some()) {
             let host = host::Routed::start(
                 reg,
@@ -210,12 +210,12 @@ impl Config {
         Ok(host)
     }
 
-    fn launch(&self, reg: &Registration) -> Launch {
+    fn launch(&self, reg: &Registration, kind: HostRunner) -> Launch {
         Launch {
             program: self.effective.session_node().unwrap().into(),
             cwd: reg.env.root().into(),
             temp: reg.env.temp().into(),
-            env: self.effective.vars().clone(),
+            env: host::compile_cache::give(self.effective.vars().clone(), kind, reg.env.root()),
             cli: reg.cli.clone(),
             nice: runner_nice(&self.loaded),
             sweeps: true,
@@ -236,7 +236,7 @@ impl Config {
                 self.project_node(&options["process"]["project"], &mut vec![])?;
             }
             return host::Attempt::js(
-                self.launch(reg),
+                self.launch(reg, *kind),
                 *kind,
                 options.clone(),
                 self.policy.clone(),

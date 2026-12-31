@@ -8,10 +8,12 @@ use super::{Desk, Service, hooks, registry::Way};
 use crate::writer::{Completion, Effect, Job, Priority, Rejected};
 use removal::{Removal, Worktree, registered};
 use rusqlite::OptionalExtension;
+use squeal_engine::assembly::compile_cache;
 use squeal_store::StoreKind::{Code, Lint, Main};
 use std::{
     collections::BTreeSet,
     io,
+    path::PathBuf,
     sync::{Arc, atomic::Ordering::Relaxed},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -57,6 +59,9 @@ struct Cleaner<'a> {
     taken: Option<i64>,
     /// When it last began to look for what is too old.
     aged: Option<Instant>,
+    /// Of the test hosts: the folder, the most it may take and the last look.
+    host_cache: (Option<PathBuf>, u64, Option<Instant>),
+    grew: fn() -> bool,
     /// Since when no moment was free.
     since: Instant,
     way: Arc<Way>,
@@ -80,6 +85,12 @@ impl<'a> Cleaner<'a> {
             gone: BTreeSet::new(),
             taken: None,
             aged: None,
+            host_cache: (
+                compile_cache::folder(&std::env::vars_os().collect()),
+                compile_cache::MOST,
+                None,
+            ),
+            grew: compile_cache::grew,
             since: Instant::now(),
             way: service.registry.lock().unwrap().way.clone(),
             page: aging::PAGE,
@@ -106,10 +117,30 @@ impl<'a> Cleaner<'a> {
                 return Ok(());
             }
         }
+        self.trim_host_cache()?;
         if self.aged.is_none_or(|at| at.elapsed() >= HOUR) && self.claim()? {
             self.since = Instant::now();
             self.aged = Some(self.since);
             self.age()?;
+        }
+        Ok(())
+    }
+
+    /// Node only ever adds to it (032-1311). It is shared by all clones, and a
+    /// file that another daemon took away meanwhile is no fault. Without a new
+    /// host since the last look there is nothing to look at.
+    fn trim_host_cache(&mut self) -> Result<(), Stopped> {
+        let (Some(dir), most, last) = &self.host_cache else {
+            return Ok(());
+        };
+        if last.is_some_and(|at| at.elapsed() < HOUR) || !(self.grew)() {
+            return Ok(());
+        }
+        let (dir, most) = (dir.clone(), *most);
+        self.moment()?;
+        self.host_cache.2 = Some(Instant::now());
+        if let Err(e) = compile_cache::trim(&dir, most, || self.halted()) {
+            eprintln!("cache of the test hosts: {e}");
         }
         Ok(())
     }

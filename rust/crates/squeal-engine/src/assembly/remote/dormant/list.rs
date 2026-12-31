@@ -1,5 +1,6 @@
 //! A dedicated, short-lived, list-only host. No project lane, no closure calls.
 use super::*;
+use crate::assembly::compile_cache;
 use crate::keying::{Identity, Producer};
 use squeal_wire::{
     Launch,
@@ -96,7 +97,7 @@ impl Job {
                         Launch {
                             program: env.session_node().unwrap().into(),
                             cli: self.cli.clone(),
-                            env: env.vars().clone(),
+                            env: compile_cache::give(env.vars().clone(), *kind, env.root()),
                             cwd: env.root().into(),
                             temp: env.temp().into(),
                             nice: self.nice,

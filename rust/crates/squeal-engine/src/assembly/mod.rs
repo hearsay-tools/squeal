@@ -23,7 +23,7 @@ mod groups;
 mod host;
 mod in_place;
 use host::{Host, Spec};
-pub use host::{LocalCoverage, ProcessProject};
+pub use host::{LocalCoverage, ProcessProject, compile_cache};
 mod install_wait;
 pub mod kit;
 pub use install_wait::MissingInstall;

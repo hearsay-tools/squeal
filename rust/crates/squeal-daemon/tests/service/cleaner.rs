@@ -502,3 +502,42 @@ fn a_worktree_in_the_daemon_is_left_alone_and_its_engine_ends_the_wait() {
     assert!(left(&bed.f, &ours.id).contains_key("store.sqlite worktrees") || before.is_empty());
     super::super::faults::repo::wait(|| bed.f.service.registry.lock().unwrap().rests());
 }
+
+/// 032-1311. Shared by all clones, so one look an hour is enough for each.
+#[test]
+fn the_cache_of_the_test_hosts_is_trimmed_once_an_hour() {
+    let f = Fixture::new();
+    let t = tempfile::tempdir().unwrap();
+    let version = t.path().join("v26-x");
+    let fill = || {
+        fs::create_dir_all(&version).unwrap();
+        for n in 0..4 {
+            let mut file = fs::File::create(version.join(n.to_string())).unwrap();
+            std::io::Write::write_all(&mut file, &[1; 8192]).unwrap();
+            file.sync_all().unwrap();
+        }
+    };
+    let files = || fs::read_dir(&version).unwrap().count();
+    let mut cleaner = Cleaner::new(&f.service);
+    fill();
+    cleaner.host_cache = (Some(t.path().into()), 1, None);
+    // No host was started: a daemon at rest does not even look.
+    cleaner.grew = || false;
+    cleaner.round().unwrap();
+    assert_eq!(files(), 4);
+    assert!(cleaner.host_cache.2.is_none());
+    cleaner.grew = || true;
+    cleaner.round().unwrap();
+    assert_eq!(files(), 0);
+    fill();
+    cleaner.round().unwrap();
+    assert_eq!(files(), 4);
+    cleaner.host_cache.2 = Instant::now().checked_sub(HOUR);
+    cleaner.round().unwrap();
+    assert_eq!(files(), 0);
+    // Without a folder, or with one that is none, the rest goes on.
+    for dir in [None, Some(t.path().join("none")), Some("/dev/null".into())] {
+        cleaner.host_cache = (dir, 1, None);
+        cleaner.round().unwrap();
+    }
+}

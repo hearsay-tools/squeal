@@ -4,6 +4,7 @@ mod admission;
 mod attempt;
 pub(super) use admission::{Admission, Probe, Proving};
 pub(super) use attempt::{Attempt, Polled};
+pub mod compile_cache;
 mod container;
 mod events;
 pub use events::LocalCoverage;

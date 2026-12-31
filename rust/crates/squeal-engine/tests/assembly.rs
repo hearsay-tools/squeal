@@ -317,6 +317,8 @@ mod groups;
 mod guest_listing;
 #[path = "assembly/harmless_reads.rs"]
 mod harmless_reads;
+#[path = "assembly/host_cache.rs"]
+mod host_cache;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
 #[path = "assembly/jest_looks.rs"]
