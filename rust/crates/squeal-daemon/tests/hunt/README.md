@@ -40,10 +40,12 @@ change has a path of its own and its count is 0, the hunt did not test it.
 ## The steps
 
 `edit`, `build` (an ignored output, often with the same bytes), `folder` (a name in an ignored folder
-that a test lists), `shadow` (a name that an import takes before its present one), `commit`,
-`checkout`, `new-file`, `deleted-file`, `config`, `lockfile`, `withdrawal` (a first read here takes a
-key from the other worktree), `import` (results of another clone), `restart` (asked, or killed) and
-`foreign-writer` (another process changes the store).
+that a test lists), `walk` (a test lists folders one by one, or, the next time, all of them with one
+recursive listing), `walk-tree` (what is in these folders changes, or goes and comes again), `shadow` (a
+name that an import takes before its present one), `commit`, `checkout`, `new-file`, `deleted-file`,
+`config`, `lockfile`, `withdrawal` (a first read here takes a key from the other worktree), `import`
+(results of another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes
+the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.
 

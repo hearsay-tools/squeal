@@ -31,6 +31,8 @@ struct Tree {
     dirs: Vec<PathId>,
     /// Every directory a recursive read can reach is in `dirs` and was listed.
     whole: bool,
+    /// It has a link, to a file or to nothing.
+    linked: bool,
     oversized: bool,
 }
 
@@ -128,6 +130,7 @@ impl Looks<'_> {
                     && !statat(&self.root.fd, path.as_slice(), AtFlags::empty())
                         .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir())
                 {
+                    tree.linked = true;
                     continue;
                 }
                 // Node lists what is in them, but the recorder does not report
@@ -213,6 +216,11 @@ impl Listing {
     /// Did the last pass list every directory a recursive read reaches?
     pub(crate) fn whole(&self, dir: Directory) -> bool {
         matches!(self.trees.roots.get(&dir), Some(Some(tree)) if tree.whole)
+    }
+
+    /// Has this whole tree a link? Its listings do not say what it led to before.
+    pub(crate) fn linked(&self, dir: Directory) -> bool {
+        matches!(self.trees.roots.get(&dir), Some(Some(tree)) if tree.linked)
     }
 
     pub(super) fn observe_views(

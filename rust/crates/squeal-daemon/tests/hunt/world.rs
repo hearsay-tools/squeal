@@ -45,7 +45,12 @@ pub fn create(root: &Path) {
     put(root, "package.json", r#"{"type":"module","private":true}"#);
     put(root, "package-lock.json", r#"{"lockfileVersion":3}"#);
     // Git's list is what another machine gets.
-    let built = if machine::asked() { "" } else { ".build/\n" };
+    let built = if machine::asked() {
+        ""
+    } else {
+        ".build/\nwalk/cache/\n"
+    };
+    put(root, "walk/a/file", "x");
     put(root, ".gitignore", &format!("node_modules\n{built}"));
     put(
         root,
@@ -108,6 +113,19 @@ fn even(text: Option<String>) -> bool {
         .is_some_and(|n| n % 2 == 0)
 }
 
+/// As Node counts them: a link to a folder is one too.
+fn entries(dir: &Path) -> Option<usize> {
+    let mut count = 0;
+    for entry in fs::read_dir(dir).ok()? {
+        let path = entry.ok()?.path();
+        count += 1;
+        if path.is_dir() {
+            count += entries(&path)?;
+        }
+    }
+    Some(count)
+}
+
 /// Whether each test passes with the files that are there now.
 pub fn truth(root: &Path) -> BTreeMap<String, bool> {
     let text = |path: &str| fs::read_to_string(root.join(path)).ok();
@@ -118,6 +136,12 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
             continue;
         };
         let pass = match test {
+            walk if walk.starts_with("walk") => {
+                !text(&name).unwrap().contains("recursive") || {
+                    let count = entries(&root.join("walk"));
+                    count.is_some_and(|n| n.is_multiple_of(2))
+                }
+            }
             "list" => fs::read_dir(root.join(LISTED))
                 .unwrap()
                 .count()

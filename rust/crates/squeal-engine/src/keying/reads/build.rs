@@ -243,6 +243,8 @@ pub(in crate::keying) fn build(
                 local.then_some(&mut attempt),
             )?;
             graphs.keep(&mut known, test, &mut entry, whole);
+            entry.linked = trees.clone();
+            entry.linked.retain(|&dir| listing.linked(dir));
             entry.trees = trees;
             for other in others.iter_mut().filter_map(|m| m.get_mut(test)) {
                 if super::super::Identity::container(
