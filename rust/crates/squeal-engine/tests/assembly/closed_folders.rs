@@ -127,6 +127,29 @@ fn nobody_lists_a_closed_folder() {
     assert_eq!(bed.seen().last().unwrap(), "kept,new,x.log");
     bed.e.shutdown().unwrap();
 }
+/// Git says nothing of a folder in a nested checkout.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_closed_folder_in_a_nested_checkout_costs_only_its_readers() {
+    let mut bed = Bed::new(false, "fs.readFileSync('nest/in/x','utf8')");
+    fs::create_dir_all(bed.t.0.join("repo/nest/.git")).unwrap();
+    fs::create_dir(bed.t.0.join("repo/nest/in")).unwrap();
+    bed.t.write("nest/in/x", "one");
+    let shut = Shut::new(&bed.t, "nest/in");
+    assert_eq!(bed.rests(), [true, false], "{:?}", bed.e.status());
+    assert_eq!(bed.seen().last().unwrap(), "EACCES");
+    for text in ["one", "two"] {
+        shut.mode(0o755);
+        bed.t.write("nest/in/x", text);
+        assert_eq!(bed.rests(), [true, true], "{:?}", bed.e.status());
+        assert_eq!(bed.seen().last().unwrap(), text);
+    }
+    shut.mode(0);
+    assert_eq!(bed.rests(), [true, false]);
+    drop(shut);
+    bed.e.shutdown().unwrap();
+}
+
 /// Git status does not say that an empty folder is there. The look at the top
 /// of the tree asks for it by name.
 #[test]

@@ -399,9 +399,10 @@ impl Listing {
                 None => walk.inspect(&root, rel)?,
             };
             // Git never classified a path hidden by a boundary at preflight.
-            let closed = matches!(entry, Entry::Closed);
-            let beyond = matches!(entry, Entry::Outside | Entry::Closed);
-            if preflight && outside.contains(&id) && !beyond {
+            if preflight
+                && outside.contains(&id)
+                && !matches!(entry, Entry::Outside | Entry::Closed)
+            {
                 return Err(inspect::moved());
             }
             // Git does not describe a nested repository, but a file there that
@@ -415,6 +416,8 @@ impl Listing {
             } else {
                 rules.nested.remove(&id);
             }
+            let closed = matches!(entry, Entry::Closed);
+            let beyond = closed || matches!(entry, Entry::Outside);
             let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
             let excluded = scope == Scope::Excluded || nested;
             if !preflight {
