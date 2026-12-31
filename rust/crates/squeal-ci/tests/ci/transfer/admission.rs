@@ -160,7 +160,9 @@ fn the_files_of_the_export_are_protected_by_a_current_state_of_any_worktree() {
 #[test]
 fn a_state_that_moves_to_another_worktree_during_the_read_still_protects() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.sqlite");
+    // The store is not opened through a link, which the folder is on macOS.
+    let root = dir.path().canonicalize().unwrap();
+    let path = root.join("store.sqlite");
     let bundle = |files: squeal_json::Value| {
         object! {
             "format"=>"squeal-results/1", "header" => super::header(&"a".repeat(40)),
@@ -174,7 +176,7 @@ fn a_state_that_moves_to_another_worktree_during_the_read_still_protects() {
         now: 1,
         dry_run: false,
     };
-    let here = Rekeying::new("w", dir.path(), None);
+    let here = Rekeying::new("w", &root, None);
     import_at(&path, &bundle(array![]), options, &here).unwrap();
     let peer = Connection::open(&path).unwrap();
     peer.execute_batch(
