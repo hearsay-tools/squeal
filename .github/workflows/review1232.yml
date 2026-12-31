@@ -1,0 +1,57 @@
+name: Joined review
+on:
+  push:
+    branches: ['probe/review-1232-second-build']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  HEAD_PIN: 279ec82ba6afd52b4f9bc488b807ae29000189c0
+  BASE_PIN: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base, start]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'head' && env.HEAD_PIN || matrix.side == 'start' && '02e282718353accb58c182aa91c678f86ac35abf' || env.BASE_PIN }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -eo pipefail
+          rustup toolchain install
+          mkdir -p target/tmp
+          cargo test --no-run --locked -p squeal-cli -p squeal-daemon -p squeal-engine --features squeal-daemon/dev-harness --test cli --test startup --test hook_process --test hook_protocol --test hooks_and_settlement --test registration_hosted --test registration_root_lock --test daemon_service --test assembly --test keying --bin squeal --message-format json > "$TMPDIR/objects"
+          jq -r 'select(.executable != null and .profile.test == true) | [.target.name,.executable] | @tsv' "$TMPDIR/objects" > "$TMPDIR/list"
+          cat "$TMPDIR/list"
+          mkdir -p target/review
+          while read -r name file; do cp "$file" "target/review/$name"; done < "$TMPDIR/list"
+          target/debug/squeal --version
+          git rev-parse HEAD > target/review/sha
+          tar -cf "$TMPDIR/bin.tar" target/review target/debug/squeal target/debug/squeal-dev
+          test -z "$(git status --porcelain)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}/bin.tar
+          retention-days: 1
