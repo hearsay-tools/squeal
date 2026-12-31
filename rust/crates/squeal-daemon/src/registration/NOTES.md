@@ -544,7 +544,8 @@ Cost **per confirmation**, not per hook (projection and pre-submit recheck
 can each call it): one git status and ls-files, optionally check-ignore on
 stdin, full membership and exact-input stats, normal racy/changed hashing,
 registered listing reads and impact calculation. If unchanged, compare
-settled config, install fingerprints per project and project executables.
+settled config, install fingerprints per project, project executables and
+the session's Node, which a Vitest or Jest host runs on (032-1274).
 No host discovery, list, closure or test call for the comparison. Two stable
 checks in `tests/confirmation.rs` added no writer submissions or session
 Node starts with no version pin. Config resolution can still probe Node

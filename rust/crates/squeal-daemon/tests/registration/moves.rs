@@ -181,7 +181,7 @@ fn a_move_that_the_reflog_does_not_explain_waits() {
 const OTHER: &str = "import {it} from 'vitest';it('works',()=>{});";
 
 /// With Vitest, and with these files beside the policy.
-fn vitest(files: &[(&str, &str)]) -> Repo {
+pub(super) fn vitest(files: &[(&str, &str)]) -> Repo {
     Repo::init(|root| {
         fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
         fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();

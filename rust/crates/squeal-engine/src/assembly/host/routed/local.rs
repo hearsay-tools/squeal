@@ -1,6 +1,6 @@
 use super::width::Widths;
 use super::*;
-use squeal_remote::lane::merge_reports;
+use squeal_remote::{lane::merge_reports, remote_key::MachineCore};
 
 // One dispatch can invoke the same local adapter more than once. Keep its
 // receivers here too: the engine can retire before the worker polls again.
@@ -165,7 +165,7 @@ pub(super) struct Local {
     pub(super) kind: HostRunner,
     pub(super) options: Value,
     pub(super) policy: Value,
-    pub(super) machine: squeal_remote::remote_key::MachineCore,
+    pub(super) machine: MachineCore,
     pub(super) pid: Arc<AtomicI64>,
     pub(super) call: Duration,
     pub(super) cancel: Duration,
@@ -226,8 +226,14 @@ impl Local {
         )
         .map_err(err)?;
         let host = &client.started().host;
-        if squeal_remote::remote_key::MachineCore::try_from(host)? != self.machine {
-            return Err("remote registration Node identity changed".into());
+        let (was, now) = (&self.machine, MachineCore::try_from(host)?);
+        if now != *was {
+            // Read once, when the remote is set up. Only a new daemon reads it anew.
+            return Err(format!(
+                "Node here is now {} ({}) and was {} ({}) when the daemon set up the remote: run `squeal stop`, then `squeal start`",
+                now.node_version, now.arch, was.node_version, was.arch
+            )
+            .into());
         }
         self.pid.store(host.pid, Ordering::Release);
         let values = &client.started().values;
