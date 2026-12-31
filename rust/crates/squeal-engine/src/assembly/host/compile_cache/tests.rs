@@ -37,13 +37,13 @@ const ROOT: &str = "/a/project";
 fn only_a_host_that_hides_it_from_its_tests_gets_it() {
     let t = Dir::new();
     let home = vars(&[("HOME", &t.0)]);
-    let dir = &*t.0.join(".cache/squeal/host-cache");
+    let dir = &t.0.join(".cache/squeal/host-cache");
     for runner in [HostRunner::Vitest, HostRunner::NodeTest] {
         let given = give(home.clone(), runner, Path::new(ROOT));
-        assert_eq!(cache(&given), Some(&*dir));
+        assert_eq!(cache(&given), Some(dir.as_path()));
         assert_eq!(given.len(), 3);
     }
-    assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+    assert_eq!(fs::metadata(dir).unwrap().mode() & 0o777, 0o700);
     let jest = give(home.clone(), HostRunner::Jest, Path::new(ROOT));
     assert_eq!(jest, home);
     // The user's stays, also the empty one, which means none.
@@ -78,15 +78,15 @@ fn a_folder_that_is_no_use_or_no_ones_own_is_left_out() {
     let t = Dir::new();
     let home = vars(&[("HOME", &t.0)]);
     let given = |root: &Path| give(home.clone(), HostRunner::Vitest, root);
-    let base = &*t.0.join(".cache");
-    fs::write(&base, "a file").unwrap();
+    let base = &t.0.join(".cache");
+    fs::write(base, "a file").unwrap();
     assert_eq!(given(Path::new(ROOT)), home);
-    fs::remove_file(&base).unwrap();
-    symlink("/nowhere/at/all", &base).unwrap();
+    fs::remove_file(base).unwrap();
+    symlink("/nowhere/at/all", base).unwrap();
     assert_eq!(given(Path::new(ROOT)), home);
-    fs::remove_file(&base).unwrap();
+    fs::remove_file(base).unwrap();
     // A home that is the project: the watcher would see each start.
-    assert_eq!(given(&*t.0), home);
+    assert_eq!(given(&t.0), home);
     assert!(!base.exists());
     let dir = base.join("squeal/host-cache");
     fs::create_dir_all(&dir).unwrap();
@@ -105,7 +105,7 @@ fn a_folder_that_is_no_use_or_no_ones_own_is_left_out() {
 #[test]
 fn the_oldest_files_go_until_half_is_left() {
     let t = Dir::new();
-    let dir = &*t.0;
+    let dir = &t.0;
     trim(&dir.join("none"), 1, || false).unwrap();
     let now = SystemTime::now();
     for n in 0..8_u64 {
