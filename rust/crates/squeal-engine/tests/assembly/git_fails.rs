@@ -275,24 +275,34 @@ fn git_that_fails_while_keys_are_made_drops_no_run() {
     bed.e.shutdown().unwrap();
 }
 
-/// An input that changes while git is silent is never lost: the run that did
-/// not see it gives no pass.
+/// An input that changes while git is silent is never lost, not even when it
+/// changes back: the run that did not see it gives no pass.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_while_git_fails_bars_the_result() {
-    let mut bed = Bed::new("git-edit", false);
-    let old = bed.e.status().files[0].key.clone();
-    bed.arm(&"status fail\n".repeat(3));
-    body(&bed.t, 2);
-    bed.opens();
-    let batch = bed.result();
-    assert!(bed.disturbed());
-    assert_ne!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
-    let batch = bed.result();
-    assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
-    assert_ne!(bed.e.status().files[0].key, old);
-    assert_eq!(bed.e.status().last_loss, None);
-    bed.e.shutdown().unwrap();
+    for undone in [false, true] {
+        let mut bed = Bed::new(&format!("git-edit-{undone}"), false);
+        let old = bed.e.status().files[0].key.clone();
+        bed.arm(&"status fail\n".repeat(3));
+        body(&bed.t, 2);
+        if undone {
+            let start = Instant::now();
+            until(|| {
+                bed.pump();
+                start.elapsed() > Duration::from_millis(200)
+            });
+            body(&bed.t, 1);
+        }
+        bed.opens();
+        let batch = bed.result();
+        assert!(bed.disturbed());
+        assert_ne!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+        let batch = bed.result();
+        assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+        assert_eq!(bed.e.status().files[0].key == old, undone);
+        assert_eq!(bed.e.status().last_loss, None);
+        bed.e.shutdown().unwrap();
+    }
 }
 
 /// Git that stays broken: the runs wait a bounded time and few calls, nothing
