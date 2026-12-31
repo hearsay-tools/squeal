@@ -22,7 +22,7 @@ int rename(const char *old,const char *to) {
     if(getenv("FILL") && active==atoi(getenv("FILL"))) {
       char buf[4096];snprintf(buf,sizeof buf,"%s/ballast",home);
       int fd=open(buf,O_WRONLY|O_NOFOLLOW); struct statvfs v;
-      if(fd<0||fstatvfs(fd,&v)||v.f_bsize*v.f_blocks!=192UL*1024*1024) abort();
+      if(fd<0||fstatvfs(fd,&v)||v.f_bsize*v.f_blocks!=512UL*1024*1024) abort();
       long free=v.f_bsize*v.f_bavail, keep=atol(getenv("KEEP"));
       int err=posix_fallocate(fd,0,free-keep);
       fstatvfs(fd,&v); close(fd);

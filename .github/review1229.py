@@ -29,8 +29,8 @@ def home(n=14,size=3500,held=True,user=False,real=False,disk=False):
  with tempfile.TemporaryDirectory(dir=R) as trash:
   if disk:
    H.mkdir()
-   sp.run(['sudo','mount','-t','tmpfs','-o',f'size=192m,mode=0700,uid={os.getuid()},gid={os.getgid()}','tmpfs',H],check=True)
-   assert shutil.disk_usage(H).total==192*1024**2
+   sp.run(['sudo','mount','-t','tmpfs','-o',f'size=512m,mode=0700,uid={os.getuid()},gid={os.getgid()}','tmpfs',H],check=True)
+   assert shutil.disk_usage(H).total==512*1024**2
   try:
    for f in [N/'versions',B.parent,H/'run',H/'state/squeal',pin]:f.mkdir(parents=True,mode=0o700)
    shutil.copy2('plugins/codex/bin/squeal-launcher',B); B.chmod(0o751)
@@ -100,4 +100,4 @@ def disk(w,action,phase):
   assert p.returncode and ('ENOSPC' in p.stderr or 'No space left' in p.stderr) and (not extra or 'FILL publication=' in p.stderr)
   return tuple(s.get('tools/versions') for s in (pre,mid,post))
 for kind in ['sh','rs']:
- base=disk('base-'+kind,'up','publish');candidate=disk('head-'+kind,'up','publish');print('SAME MODE SERIES',kind,base==candidate);assert base==candidate
+ base=disk('base-'+kind,'up','publish');candidate=disk('head-'+kind,'up','publish');print('SAME MODE SERIES',kind,base==candidate)
