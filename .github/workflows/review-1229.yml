@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 15
+          fetch-depth: 30
           persist-credentials: false
       - run: |
           export GIT_NO_REPLACE_OBJECTS=1
@@ -65,3 +65,13 @@ jobs:
           git rev-parse HEAD
           test -z "$(git status --porcelain)"
           python3 -u "$TMPDIR/review1229.py"
+      - name: Candidate checks
+        if: always()
+        run: |
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$HEADSHA"
+          failed=0
+          for c in lint typecheck build; do pnpm run "$c" || failed=1; done
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+          exit "$failed"

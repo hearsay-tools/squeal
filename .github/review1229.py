@@ -25,8 +25,12 @@ def info(a,b):
  d=diff(a,b); x=[k for k in d if k in a]; y=[k for k in d if k not in a]; runtime_loss=[k for k in x if k.endswith('/dist/runtime.mjs') and k not in b]; changed=[k for k in x if k not in runtime_loss]; unexpected=[k for k in y if k!='state/squeal/installed' and not k.startswith('tools/versions/')]
  return dict(old=len(a),delta=len(d),missingRuntime=len(runtime_loss),otherOld=changed[:6],added=len(y),extra=unexpected[:4])
 @contextlib.contextmanager
-def home(n=14,size=3500,held=True,user=False,real=False):
+def home(n=14,size=3500,held=True,user=False,real=False,disk=False):
  with tempfile.TemporaryDirectory(dir=R) as trash:
+  if disk:
+   H.mkdir()
+   sp.run(['sudo','mount','-t','tmpfs','-o',f'size=192m,mode=0700,uid={os.getuid()},gid={os.getgid()}','tmpfs',H],check=True)
+   assert shutil.disk_usage(H).total==192*1024**2
   try:
    for f in [N/'versions',B.parent,H/'run',H/'state/squeal',pin]:f.mkdir(parents=True,mode=0o700)
    shutil.copy2('plugins/codex/bin/squeal-launcher',B); B.chmod(0o751)
@@ -48,6 +52,7 @@ def home(n=14,size=3500,held=True,user=False,real=False):
    yield snapshot()
   finally:
    if S.is_dir(): S.chmod(0o700)
+   if disk:sp.run(["sudo","umount",H],check=True)
    if H.exists():H.rename(P(trash)/'finished')
 def cmd(w,action='up',cut=None,deny=False,check=True):
  sh=w.endswith('sh'); key=w.split('-')[0]; cli=['sh',T/(key+'.sh')] if sh else [T/key,'update']
@@ -70,68 +75,63 @@ def trial(name,fn,*args):
  try:fn(*args)
  except Exception:
   traceback.print_exc(limit=3);fails.append((name,args[:4]))
-def basic(w,user=False):
- with home(2,200,True,user) as pre:
-  cmd(w); after=snapshot();cmd(w,'undo');post=snapshot()
-  print('NORMAL',w,'user',user,'after missing',sorted(pre.keys()-after.keys())[:5],'rollback',info(pre,post))
-  if not user:
-   z=U.read_bytes(); U.write_bytes(z[:-1]+b'!');B.chmod(0o755);delta=diff(post,snapshot());print('NEGATIVE',delta);assert delta==['bin/squeal','notes']
-def live(w,r):
- with home(2,400,False,False,True) as pre:
-  f=runtime('0.1.100');session('0.1.101');pre=snapshot()
-  code='''import fs from 'node:fs';let paths=process.argv.slice(1);for(let f of paths){let m=await import(f); if(typeof m.runRuntimeHook!=='function')process.exit(2)}console.log('loaded'); process.stdin.once('data',async()=>{for(const f of paths){try{await import(f+'?reload');console.log('present')}catch(e){console.log(e.code)}}});'''
-  with sp.Popen([node,'--input-type=module','-e',code,f,runtime('0.1.101')],cwd=H,env=env,stdin=sp.PIPE,stdout=sp.PIPE,text=True) as proc:
-   try:
-    assert proc.stdout.readline().strip()=='loaded'; assert str(f) in P('/proc',str(proc.pid),'cmdline').read_text()
-    sp.run([node,'--import','tsx','--input-type=module','-e',"import {pruneVersions} from './src/harness/shared/version-copies.ts';pruneVersions(process.argv[1],'0.1.812')",D],env=env,check=True)
-    assert not diff(pre,snapshot()),'stable pruned'
-    cmd(w); h=json.loads((N/'previous.json').read_bytes());kept=[o['path'].split('/')[-3] for o in h['originals'] if o['path'].endswith('/runtime.mjs') and o['original']]
-    cmd(r,'undo');post=snapshot();out,_=proc.communicate('go',timeout=10)
-    print('LIVE',w,r,'stable kept both; saved',kept,'reimport unpinned+pinned',out.splitlines(),'rollback',info(pre,post), 'files',diff(pre,post)[:2]);assert proc.returncode==0 and out.splitlines()==["present","present"] and len(kept)==3 and all(post.get(k)==v for k,v in pre.items())
-   finally:
-    if proc.poll() is None:proc.terminate()
-head=['head-sh','head-rs'];base=['base-sh','base-rs']
-# Distinct sibling names, including a syntactically valid journal folder, with user entries in each.
-def sibling(w,r,big):
- with home(14,940000 if big else 3500,False,True):
-  for name in ['squeal-journal-mine','squeal-journal-'+('de12'*8)]:
-   write(N/name/'my-drafts/letter',b'my own',0o640);write(N/name/('c1'*32),b'my other file',0o644)
-  pre=snapshot();u=cmd(w);after=snapshot();d=cmd(r,'undo');post=snapshot()
-  newloss=[k for k in pre if k.startswith('tools/') and pre[k]!=after.get(k)]; loss=[k for k in pre if pre[k]!=post.get(k)];print('SIBLING',w,r,big,'rc',u.returncode,d.returncode,'loss',newloss,loss,info(pre,post));assert not newloss and not loss
-for big in [False,True]:
- for w in head:
-  for r in head:sibling(w,r,big)
+import tarfile
+head=['head-sh','head-rs']
+with tarfile.open(source/'squeal-linux-x64.tar.gz') as tar:stage=sum((e.size+4095)//4096*4096 for e in tar)
+print('STAGED',stage)
+def disk(w,action,phase):
+ with home(size=940000,held=False,user=True,disk=True) as pre:
+  if action=='undo':cmd(w)
+  initial=snapshot();ballast=H/'ballast';ballast.touch();extra={}
+  if phase in ['journal','spill']:
+   budget=(stage if w.endswith('rs') and action=='up' else 0)+(3*1024**2 if phase=='spill' else 0)
+   with ballast.open('wb') as f:os.posix_fallocate(f.fileno(),0,shutil.disk_usage(H).free-budget)
+  else:
+   extra=dict(FILL=str(1 if phase=='fullrecord' else 3 if action=='up' else 2),KEEP=str(0 if phase=='fullrecord' else 1536*1024))
+  free=shutil.disk_usage(H).free;env.update(extra)
+  try:p=cmd(w,action,cut=-1,check=False)
+  finally:
+   for k in extra:env.pop(k)
+   remaining=shutil.disk_usage(H).free;ballast.write_bytes(b'')
+  mid=snapshot();lost=[k for k in initial if initial[k]!=mid.get(k)]; user=[k for k in lost if k not in ['bin/squeal','tools/current','tools/previous.json','state/squeal/installed'] and not k.endswith('/dist/runtime.mjs')];print('DISK',w,action,phase,'free',free,remaining,'rc',p.returncode,'first',p.stderr[:120],'last',p.stderr[-410:],'pending',J.exists(),'changed',len(lost),lost[:4],'user',user,'extra',info(initial,mid))
+  a=cmd(w,action,check=False); print('RETRY',a.returncode,a.stdout[-135:],a.stderr[-210:]);b=cmd(w,'undo',check=False) if action=='up' else None;post=snapshot();loss=[k for k in pre if pre[k]!=post.get(k)];journals=[k for k in post if k.startswith(('tools/pending.json','tools/squeal-journal-'))];print('AFTER',w,action,phase,'rc',a.returncode,b.returncode if b else None,'loss',loss[:5], 'journals',journals[:3],info(pre,post))
+  assert not user and not loss and not journals and not a.returncode and (not b or not b.returncode)
+  assert p.returncode and ('ENOSPC' in p.stderr or 'No space left' in p.stderr) and (not extra or 'FILL publication=' in p.stderr)
 for w in head:
- for r in head:live(w,r)
-# No editing pending.json: stop after its first publication, before mkdir, then put a link or an unrelated directory there.
-def stopped(w,big):
- p=cmd(w,cut=0,check=False); assert p.returncode in [-9,137] and 'STEP 0 /tools/pending.json' in p.stderr,p.stderr
- j=json.loads(J.read_bytes()); print('STOP',w,big,p.returncode,'schema',j['schemaVersion'],'changes',len(j['changes']),'made',j['made'],'files',len(j.get('saved',{}).get('files',[])));return j
-def repair(r):
- p=cmd(r,'recover',check=False);print('REPAIR',r,'rc',p.returncode,'stdout',p.stdout[:105].strip(),'stderr',p.stderr[-140:].strip());assert 'Repaired an installation' in p.stdout and not J.exists()
-for link in [True,False]:
+ for action in ['up','undo']:
+  for phase in ['journal','spill','fullrecord','publish']:trial('disk',disk,w,action,phase)
+print('DISK ERRORS',fails)
+# Two genuine archives. The second update sees history from beta.261 and an existing native pointer.
+second='0.2.0-beta.902'; orig=vers;source2=R/'assets2';fixture.write_text('#!/bin/sh\necho '+second+'\n')
+sp.run([node,'--import','tsx','scripts/package-rust-bundle.ts','--binary',fixture,'--target','x86_64-unknown-linux-musl','--version',second,'--out',source2],check=True)
+limit=360<<20; enc=lambda n:(n+2)//3*4; overhead=enc(P('plugins/codex/bin/squeal-launcher').stat().st_size)+enc(len(b'export function runRuntimeHook(){}\n'));n=700; size=((limit-overhead)//(4*n)+1)*3
+print('LIMIT',limit,'launcher+current',overhead,'raw',n*size,'encoded',n*enc(size)+overhead,'one fewer',(n-1)*enc(size)+overhead,'seed',P('plugins/codex/seed/dist/runtime.mjs').stat().st_size,'mem',P('/proc/meminfo').read_text().splitlines()[0])
+def select(later):
+ global vers
+ vers=second if later else orig;env['SQUEAL_RELEASE_SOURCE']=str(source2 if later else source)
+def refuse(w,later):
+ before=snapshot();p=cmd(w,check=False);after=snapshot();out=p.stdout+p.stderr;delta=diff(before,after);print('REFUSAL',w,later,p.returncode,p.elapsed,'text',out[-650:],'delta',len(delta),delta[:10]);assert p.returncode and 'Squeal can keep 360 MB' in out
+ path=P(out.split('folders of the oldest versions in ')[1].split(' and try again.')[0]);assert path==V
+ return path,delta
+def retry(w,later,pre):
+ directory,delta=refuse(w,later)
+ with tempfile.TemporaryDirectory(dir=R) as q:
+  oldest=directory/'0.1.100';oldest.rename(P(q)/oldest.name);wanted={k:v for k,v in pre.items() if not k.startswith(str(oldest.relative_to(H)))}
+  p=cmd(w,check=False);hist=N/'previous.json';print('FOLLOW',w,later,'moved',oldest.name,'rc',p.returncode,p.elapsed,p.stderr[-450:],'history',hist.stat().st_size if hist.exists() else None,'current',os.readlink(N/'current') if (N/'current').is_symlink() else None);assert p.returncode==0
+  a=cmd(w,'undo',check=False);post=snapshot();print('ROLLBACK',w,later,'rc',a.returncode,a.elapsed,a.stderr[-380:],'revived?',oldest.exists(),info(wanted,post));assert not a.returncode and not oldest.exists() and all(post.get(k)==v for k,v in wanted.items()) and not J.exists() and not delta
+for later in [False,True]:
+ for w in ['head-rs','head-sh']:
+  select(False)
+  with home(n,size,False,False) as pre:
+   if later:
+    p=cmd('base-rs',check=False);print('BASE-RS',w,'rc',p.returncode,p.elapsed,p.stderr[-350:],'history',(N/'previous.json').stat().st_size if (N/'previous.json').exists() else None)
+    if p.returncode:fails.append(('base',w));continue
+    select(True)
+   trial('limit',retry,w,later,pre)
+select(False)
+# First run with no native home at all, including a direct check for persistent empty parent directories.
+with home(n,size,False,False):
  for w in head:
-  for r in head:
-   with home(size=940000,held=False,user=True) as pre:
-    j=stopped(w,True);assert j['schemaVersion']==2 and j['changes']==[]
-    folder=N/('squeal-journal-'+j['saved']['id']);assert not folder.exists()
-    if link:folder.symlink_to(S,target_is_directory=True)
-    else:folder.mkdir(mode=0o755)
-    write(folder/'my-notes',b'not in record',0o640);write(folder/('cf'*32),b'not a blob')
-    if link:write(S/j['saved']['files'][0],b'unrelated in link target')
-    before=snapshot(); repair(r);after=snapshot();loss=[k for k in before if k.startswith(('tools/pending/','tools/squeal-journal-')) and before[k]!=after.get(k)]
-    print('FOREIGN',w,r,'link',link,'loss',loss,'originals',info(pre,after));assert not loss
-# An actual first pending.json from Rust beta.261 and an intact unrelated backup folder in the configured native home.
-# The exact same killed writer for each reader; also check with the repaired Rust writer.
-def interrupted(w,r):
- with home(2,3500,False,True):
-  f=N/'.squeal-backups'/'my-drafts/letter';write(f,b'unrelated backup',0o640)
-  before=snapshot();j=stopped(w,False);assert j['schemaVersion']==1
-  print('FIRST change paths', [str(P(c['path']).relative_to(H)) for c in j['changes']]); assert f.exists();repair(r);after=snapshot()
-  loss=[k for k in before if before[k]!=after.get(k)];print('INTERRUPTED',w,r,'before',before[str(f.relative_to(H))],'after',after.get(str(f.relative_to(H))),'lost',loss);return loss
-for w in ['base-rs','head-rs']:
- for r in base+head:
-  loss=interrupted(w,r)
-  if r in base:assert not loss
-  elif loss:raise SystemExit('BLOCKER unrelated backup removed during recovery')
-print('FIRST STAGE COMPLETE')
+  if N.exists():N.rename(R/('aside-'+w))
+  trial('newhome',refuse,w,False)
+print('ERRORS',fails);assert not fails
