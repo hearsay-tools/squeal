@@ -1,0 +1,60 @@
+name: Review 1285 (branch only)
+on:
+  push:
+    branches: ["probe/review-1285-final"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {side: base, rev: dbf85962d5c0e728473feb696d4f78ec8ef4fafb}
+          - {side: head, rev: 782ac584907705f322fcda72e2f862ad8170cedb}
+    env:
+      GIT_NO_REPLACE_OBJECTS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      SIDE: ${{ matrix.side }}
+      REV: ${{ matrix.rev }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, sparse-checkout: review1285, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: tree, ref: "${{ matrix.rev }}", persist-credentials: false}
+      - run: test "$(git -C tree rev-parse HEAD)" = "$REV"
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22.19.0"}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - working-directory: tree
+        run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: "0.12.2"}
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            tree/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('tree/rust/rust-toolchain.toml', 'tree/rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Forced controls, second part
+        working-directory: tree/rust
+        run: |
+          rustup toolchain install
+          set -o pipefail
+          python3 "$GITHUB_WORKSPACE/probe/review1285/overlay.py" "$SIDE"
+          cargo test --locked -p squeal-remote --lib r2_pipe -- --nocapture 2>&1 | grep -E "R2PIPE|panicked|^error|test result" || echo PROBE-ERROR pipe
+          timeout 700 cargo test --locked -p squeal-engine --test assembly review1285_burst -- --include-ignored --nocapture --test-threads=1 2>&1 | grep -E "REVIEW|panicked|^error|^  +-->|test result" || echo PROBE-ERROR burst
