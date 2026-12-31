@@ -1,5 +1,5 @@
 use super::*;
-use crate::{consumers::Change, scratch::Scratch, writer::snapshot};
+use crate::{consumers::Change, scratch::Scratch, sql_budget::HOOKS_READ, writer::snapshot};
 use squeal_text::daemon;
 use std::{
     collections::HashMap,
@@ -108,6 +108,7 @@ impl External {
             .collect();
         let prior = told.len();
         let mut paths = &[][..];
+        let configuration;
         let mut closures = Vec::new();
         if let (None, Some((Existing(Some(e)), paths_by_file))) = (&unavailable, edit)
             && status.header.listed
@@ -125,6 +126,10 @@ impl External {
                 // Every listed file covers itself. A missing key is not a trusted closure.
                 closures.push(file.key.as_ref().and(closure.as_deref()));
                 told.push(J::from(&file.test_file.path));
+            }
+            if !paths.is_empty() && !closures.is_empty() {
+                configuration = environments(tx, &self.id)?;
+                closures.extend(configuration.iter().map(Option::as_deref));
             }
         }
         let coverage = header::Coverage {
@@ -155,6 +160,28 @@ impl External {
         };
         Ok((warning, patch))
     }
+}
+
+/// What each project's environment stands for: the runner's configuration, the
+/// files that this imports, and those that run before the tests. Every test of the
+/// project depends on them, though none reads them (032-1283). None: the list is
+/// not stored yet, or cannot be read here.
+fn environments(tx: &Transaction<'_>, wt: &str) -> Result<Vec<Option<Vec<J>>>> {
+    let mut lists = tx.prepare(
+        "SELECT w.files FROM worktree_environment_hashes e LEFT JOIN environment_walks w
+         ON w.project=e.project AND w.environment=e.hash WHERE e.worktree_id=?",
+    )?;
+    let mut left = HOOKS_READ.0;
+    let lists = lists.query_map([wt], |r| {
+        let text = r.get_ref(0)?.as_str_or_null()?;
+        Ok(text.and_then(|text| {
+            left = left.checked_sub(text.len())?;
+            let list = parse(text).ok()?;
+            let names = list.as_array()?.iter();
+            names.map(|name| name.as_js_str().cloned()).collect()
+        }))
+    })?;
+    lists.collect()
 }
 
 /// The code files of `paths` that this agent was not told of.
