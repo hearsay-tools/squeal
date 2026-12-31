@@ -12,6 +12,7 @@ mod deadline;
 mod first_look;
 #[cfg(target_os = "linux")]
 mod foreign_reader;
+mod host_cache;
 #[cfg(target_os = "linux")]
 mod hung;
 #[cfg(target_os = "linux")]

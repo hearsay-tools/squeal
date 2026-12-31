@@ -503,41 +503,52 @@ fn a_worktree_in_the_daemon_is_left_alone_and_its_engine_ends_the_wait() {
     super::super::faults::repo::wait(|| bed.f.service.registry.lock().unwrap().rests());
 }
 
-/// 032-1311. Shared by all clones, so one look an hour is enough for each.
+/// 032-1311. Shared by all clones, so one look an hour is enough for each. That
+/// a daemon knows the folders is `daemon::host_cache` of the command line's tests.
 #[test]
 fn the_cache_of_the_test_hosts_is_trimmed_once_an_hour() {
+    static GIVEN: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
     let f = Fixture::new();
     let t = tempfile::tempdir().unwrap();
-    let version = t.path().join("v26-x");
+    let dirs = ["a", "b"].map(|name| t.path().join(name));
+    let uid = rustix::process::geteuid().as_raw();
+    let version = |dir: &PathBuf| dir.join(format!("v26.13.0-x64-310b2ce3-{uid}"));
+    for dir in &dirs {
+        fs::create_dir_all(version(dir)).unwrap();
+        let own = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(dir, own).unwrap();
+    }
     let fill = || {
-        fs::create_dir_all(&version).unwrap();
-        for n in 0..4 {
-            let mut file = fs::File::create(version.join(n.to_string())).unwrap();
+        for n in 0..8 {
+            let path = version(&dirs[n % 2]).join(format!("0000000{n}"));
+            let mut file = fs::File::create(path).unwrap();
             std::io::Write::write_all(&mut file, &[1; 8192]).unwrap();
             file.sync_all().unwrap();
         }
     };
-    let files = || fs::read_dir(&version).unwrap().count();
+    let files = || {
+        dirs.each_ref()
+            .map(|dir| fs::read_dir(version(dir)).unwrap().count())
+    };
+    let give = |dirs: &[PathBuf]| GIVEN.lock().unwrap().extend(dirs.iter().cloned());
     let mut cleaner = Cleaner::new(&f.service);
+    cleaner.host_cache.most = 1;
+    cleaner.host_cache.given = || std::mem::take(&mut *GIVEN.lock().unwrap());
     fill();
-    cleaner.host_cache = (Some(t.path().into()), 1, None);
     // No host was started: a daemon at rest does not even look.
-    cleaner.grew = || false;
     cleaner.round().unwrap();
-    assert_eq!(files(), 4);
-    assert!(cleaner.host_cache.2.is_none());
-    cleaner.grew = || true;
+    assert_eq!(files(), [4, 4]);
+    assert!(cleaner.host_cache.last.is_none());
+    // A folder that is none does not keep the others from it.
+    give(&["/dev/null".into(), t.path().join("none")]);
+    give(&dirs);
     cleaner.round().unwrap();
-    assert_eq!(files(), 0);
+    assert_eq!(files(), [0, 0]);
     fill();
+    give(&dirs[..1]);
     cleaner.round().unwrap();
-    assert_eq!(files(), 4);
-    cleaner.host_cache.2 = Instant::now().checked_sub(HOUR);
+    assert_eq!(files(), [4, 4]);
+    cleaner.host_cache.last = Instant::now().checked_sub(HOUR);
     cleaner.round().unwrap();
-    assert_eq!(files(), 0);
-    // Without a folder, or with one that is none, the rest goes on.
-    for dir in [None, Some(t.path().join("none")), Some("/dev/null".into())] {
-        cleaner.host_cache = (dir, 1, None);
-        cleaner.round().unwrap();
-    }
+    assert_eq!(files(), [0, 4]);
 }

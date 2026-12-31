@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     time::{Duration, SystemTime},
 };
 
@@ -58,6 +58,39 @@ fn only_a_host_that_hides_it_from_its_tests_gets_it() {
 }
 
 #[test]
+fn code_of_the_user_before_squeals_own_costs_the_cache() {
+    let t = Dir::new();
+    let with = |options: &str| {
+        let vars = vars(&[("HOME", &t.0), ("NODE_OPTIONS", Path::new(options))]);
+        cache(&give(vars, HostRunner::Vitest, Path::new(ROOT))).is_some()
+    };
+    for options in [
+        "-r ./p.js",
+        "--require ./p.js",
+        "--require=./p.js",
+        "--import=data:text/javascript,1",
+        "--loader ./p.mjs",
+        "--experimental-loader=./p.mjs",
+        // Node takes all of these.
+        "--experimental_loader ./p.mjs",
+        r#""--require=./a b.js""#,
+        r#""--re\quire" ./p.js"#,
+        "--max-old-space-size=4096\t--import ./p.mjs",
+    ] {
+        assert!(!with(options), "{options}");
+    }
+    for options in [
+        "",
+        "--max-old-space-size=4096",
+        "--experimental-require-module --no-warnings",
+        "--experimental-import-meta-resolve",
+        "--conditions=require",
+    ] {
+        assert!(with(options), "{options}");
+    }
+}
+
+#[test]
 fn it_is_below_an_absolute_cache_folder() {
     let of = |pairs: &[(&str, &str)]| {
         let pairs: Vec<_> = pairs.iter().map(|(n, v)| (*n, Path::new(v))).collect();
@@ -94,44 +127,135 @@ fn a_folder_that_is_no_use_or_no_ones_own_is_left_out() {
         (0o500, false),
         (0o770, false),
         (0o707, false),
-        (0o755, true),
+        (0o755, false),
         (0o700, true),
     ] {
         fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
         assert_eq!(cache(&given(Path::new(ROOT))).is_some(), usable, "{mode:o}");
     }
+    // Itself a link: that folder is the user's. One further up is fine.
+    let other = t.0.join("other");
+    fs::rename(&dir, &other).unwrap();
+    symlink(&other, &dir).unwrap();
+    assert_eq!(given(Path::new(ROOT)), home);
+    fs::remove_file(&dir).unwrap();
+    fs::rename(base, t.0.join("disk")).unwrap();
+    symlink(t.0.join("disk"), base).unwrap();
+    let real = t.0.join("disk/squeal/host-cache");
+    assert_eq!(cache(&given(Path::new(ROOT))), Some(real.as_path()));
+    assert_eq!(given(&t.0.join("disk")), home, "its real place counts");
+}
+
+fn version(of: &str) -> String {
+    format!("{of}-x64-310b2ce3-{}", geteuid().as_raw())
+}
+
+/// Written `age` seconds ago, 8 kB.
+fn put(path: PathBuf, age: u64) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, vec![1; 8192]).unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    let at = SystemTime::now() - Duration::from_secs(age);
+    file.set_modified(at).unwrap();
+    file.sync_all().unwrap();
+    path
+}
+
+/// A cache folder as `give` makes it.
+fn host_cache(t: &Dir) -> PathBuf {
+    ready(&t.0.join("squeal/host-cache")).unwrap()
 }
 
 #[test]
 fn the_oldest_files_go_until_half_is_left() {
     let t = Dir::new();
-    let dir = &t.0;
+    let dir = &host_cache(&t);
     trim(&dir.join("none"), 1, || false).unwrap();
-    let now = SystemTime::now();
-    for n in 0..8_u64 {
-        let version = dir.join(if n % 2 == 0 { "v22-x" } else { "v26-x" });
-        fs::create_dir_all(&version).unwrap();
-        let path = version.join(n.to_string());
-        fs::write(&path, vec![1; 8192]).unwrap();
-        let file = fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(now - Duration::from_secs(100 - n))
-            .unwrap();
-        file.sync_all().unwrap();
-    }
-    fs::write(dir.join("not-of-node"), "").unwrap();
-    let size = fs::metadata(dir.join("v22-x/0")).unwrap().blocks() * 512;
-    let left = || {
-        let versions = ["v22-x", "v26-x"].map(|v| fs::read_dir(dir.join(v)).unwrap());
-        let names = (versions.into_iter().flatten()).map(|f| f.unwrap().file_name());
-        let mut names: Vec<_> = names.map(|n| n.into_string().unwrap()).collect();
-        names.sort();
-        names.join("")
+    let path = |n: u64| {
+        let of = version(["v22.19.0", "v26.13.0-nightly20261201ab"][n as usize % 2]);
+        dir.join(of).join(format!("0000000{n}"))
     };
+    for n in 0..8 {
+        put(path(n), 100 - n);
+    }
+    let size = fs::metadata(path(0)).unwrap().blocks() * 512;
+    let left = || (0..8).filter(|n| path(*n).exists()).collect::<Vec<_>>();
     trim(dir, 8 * size, || false).unwrap();
-    assert_eq!(left(), "01234567");
+    assert_eq!(left().len(), 8);
     trim(dir, 7 * size, || true).unwrap();
-    assert_eq!(left(), "01234567");
+    assert_eq!(left().len(), 8);
     trim(dir, 6 * size, || false).unwrap();
-    assert_eq!(left(), "567");
-    assert!(dir.join("not-of-node").exists());
+    assert_eq!(left(), [5, 6, 7]);
+}
+
+#[test]
+fn only_what_node_writes_there_counts_or_goes() {
+    let t = Dir::new();
+    let dir = host_cache(&t);
+    let (v, uid) = (version("v26.13.0"), geteuid().as_raw());
+    let nodes = [
+        put(dir.join(&v).join("0123abcd"), 1),
+        put(dir.join(&v).join("0123abcd.a1B2c3"), 1),
+    ];
+    let others = [
+        "0123abcd".into(),
+        "photos/0123abcd".into(),
+        format!("v26.13.0-x64-310b2ce3-{}/0123abcd", uid + 1),
+        format!("v26.13.0-x64-310b2ce-{uid}/0123abcd"),
+        format!("x26.13.0-x64-310b2ce3-{uid}/0123abcd"),
+        format!("{v}/notes.txt"),
+        format!("{v}/0123ABCD"),
+        format!("{v}/0123abcde"),
+        format!("{v}/0123abcd.a1B2c"),
+        format!("{v}/deadbeef/0123abcd"),
+    ];
+    let others = others.map(|name| put(dir.join(name), 1000));
+    let mine = put(t.0.join("mine"), 1000);
+    symlink(&mine, dir.join(&v).join("ffffffff")).unwrap();
+    symlink(dir.join(&v), dir.join(version("v22.19.0"))).unwrap();
+    // The others are older and larger, and still the two are within the limit.
+    let size = fs::metadata(&nodes[0]).unwrap().blocks() * 512;
+    trim(&dir, 2 * size, || false).unwrap();
+    assert!(nodes.iter().all(|path| path.exists()));
+    trim(&dir, 1, || false).unwrap();
+    assert!(!nodes.iter().any(|path| path.exists()));
+    for path in others.iter().chain([&mine]) {
+        assert!(path.exists(), "{path:?}");
+    }
+    assert!(dir.join(&v).join("ffffffff").is_symlink());
+}
+
+/// The user's folder looks like a cache of Node's here, so that only the way to
+/// it can save it.
+#[test]
+fn nothing_behind_a_link_goes() {
+    let t = Dir::new();
+    let dir = host_cache(&t);
+    let v = version("v26.13.0");
+    put(dir.join(&v).join("0123abcd"), 1);
+    let user = t.0.join("user");
+    let mine = put(user.join(&v).join("0123abcd"), 1000);
+    fs::set_permissions(&user, fs::Permissions::from_mode(0o700)).unwrap();
+
+    // One of its folders becomes a link after it was listed.
+    let moved = t.0.join("moved");
+    let swap = || {
+        if !moved.exists() {
+            fs::rename(dir.join(&v), &moved).unwrap();
+            symlink(user.join(&v), dir.join(&v)).unwrap();
+        }
+        false
+    };
+    trim(&dir, 1, swap).unwrap();
+    assert!(mine.exists());
+    assert!(!moved.join("0123abcd").exists());
+    // And when it already was one.
+    trim(&dir, 1, || false).unwrap();
+    assert!(mine.exists());
+
+    // The folder itself.
+    fs::rename(&dir, t.0.join("old")).unwrap();
+    symlink(&user, &dir).unwrap();
+    assert!(trim(&dir, 1, || false).is_err());
+    assert!(mine.exists());
 }

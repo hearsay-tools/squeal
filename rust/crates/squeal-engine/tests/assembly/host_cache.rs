@@ -2,6 +2,7 @@
 //! Squeal's own folder. Its tests, what they start and the keys see nothing of
 //! it, as with 0.1.812.
 use super::*;
+use squeal_engine::assembly::compile_cache;
 
 /// The real host, which notes what it was started with.
 const HOST: &str = "import fs from 'node:fs';import {pathToFileURL} from 'node:url';
@@ -97,7 +98,11 @@ fn a_host_starts_with_it_and_its_tests_do_not_see_it() {
         assert_eq!(with.test, NONE, "{runner}");
         // Node made its own folder there, and filled it.
         let version = fs::read_dir(&dir).unwrap().next().unwrap().unwrap();
-        assert!(fs::read_dir(version.path()).unwrap().count() > 0);
+        let files = || fs::read_dir(version.path()).unwrap().count();
+        assert!(files() > 0);
+        // The clean-up knows every name that this Node gives.
+        compile_cache::trim(&dir, 0, || false).unwrap();
+        assert_eq!(files(), 0, "{runner}");
 
         // A folder that is no use costs the cache and nothing else.
         fs::remove_dir_all(home.join(".cache")).unwrap();
@@ -128,5 +133,33 @@ fn a_cache_of_the_users_own_stays_as_it_is() {
     assert_ne!(
         user.keys, other.keys,
         "it is not keyed, so this proves nothing"
+    );
+}
+
+/// It runs before Squeal hides the cache, and could hand the folder on.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_preload_of_the_user_finds_no_cache() {
+    let t = project("node:test");
+    let home = t.0.join("home");
+    let (preload, found) = (t.0.join("preload.cjs"), t.0.join("found"));
+    let text = "require('fs').appendFileSync(FOUND,`${require('module').getCompileCacheDir()??'none'}\\n`)";
+    fs::write(&preload, text.replace("FOUND", &format!("{found:?}"))).unwrap();
+    let start = |options: &str| {
+        let shell = [("HOME", home.to_str().unwrap()), ("NODE_OPTIONS", options)];
+        seen(&t, &shell)
+    };
+    let with = start(&format!("--no-warnings --require={}", preload.display()));
+    assert_eq!((&*with.host, &*with.test), ("none none", NONE));
+    let found = fs::read_to_string(found).unwrap();
+    assert!(
+        !found.is_empty() && found.lines().all(|line| line == "none"),
+        "{found}"
+    );
+    // Another option is no reason.
+    assert!(
+        start("--no-warnings")
+            .host
+            .ends_with("/squeal/host-cache 1")
     );
 }
