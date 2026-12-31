@@ -1,0 +1,19 @@
+name: Review 1285 lint (branch only)
+on:
+  push:
+    branches: ["probe/review-1285-lint"]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 782ac584907705f322fcda72e2f862ad8170cedb, persist-credentials: false}
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo fmt --all --check && echo "R2 fmt ok"
+          cargo clippy --locked -p squeal-remote -p squeal-engine --all-targets -- -D warnings && echo "R2 clippy ok"
