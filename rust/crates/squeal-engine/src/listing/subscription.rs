@@ -89,9 +89,11 @@ impl Listing {
     ) -> io::Result<Pass> {
         let mut synced = self.synced.take();
         self.names = None;
-        let mut pass = self
-            .observe(ledger, watch, hints, now, created_at, &mut synced)
-            .inspect_err(|_| failed(watch))?;
+        self.doubts_files |= !hints.paths.is_empty() || hints.lost.is_some();
+        self.knows_files &= !self.doubts_files && watch.told_all();
+        let pass = self.observe(ledger, watch, hints, now, created_at, &mut synced);
+        self.knows_files = false;
+        let mut pass = pass.inspect_err(|_| failed(watch))?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());
