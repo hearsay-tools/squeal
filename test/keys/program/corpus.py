@@ -35,7 +35,21 @@ CHOSEN = {'lane', 'priority', 'workers', 'timeoutMs', 'concurrency'}
 DRIVEN = {'files', 'include', 'argv', 'env', 'cwd', 'inherited', 'linkedOutside', 'coverage', 'runs'}
 
 # Differences that are right as they are: part of the case's name, pattern of the fact, reason.
-WANTED = []
+WANTED = [
+    ('', r'^\w+: environment validity adapterVersion$', 'raised for the names below, so no key is the same as in stable'),
+    ('a folder require is recorded', r'^answer|(state|stored)$', 'the test fails in stable, whose recorder loses the request (032-909)'),
+    ('a computed folder require', r'list has box', 'names that were looked for and not there are inputs too (032-909)'),
+    ('a tsx project', r'list has run/absent/y$', 'the same: tsx looks there first'),
+    ('through a link that leads outside', r'^answer|key|(state|stored)$|list has src/',
+     'no result is saved of a file behind a link that leads outside; stable saves it and hears of no edit there (032-880)'),
+    ('git metadata cannot be read', r'^answer: status', 'stable ends with a stack trace, Rust with a sentence and exit 3'),
+]
+# Cases in which neither program stores a result.
+NO_RESULT = {
+    'runs in the test process': 'node --test gives no report for a file with --test-isolation=none; both say so and exit 3',
+    'git metadata cannot be read': 'neither program starts there',
+    'through a link that leads outside': 'Rust saves none, see above',
+}
 
 
 def left_out(name, case):
@@ -67,10 +81,16 @@ def differences(name, stable, rust):
 
 def through(side, files, tests):
     """What one program answers and stores: a first run, an edit of every file, a new start."""
-    answers, facts = {}, {}
+    answers, facts, keys = {}, {}, {}
 
     def look(moment):
-        facts.update({f'{moment}: {k}': v for k, v in side.settled().items()})
+        found = side.settled()
+        # The keys themselves differ, but they have to move at the same steps.
+        for name in [k for k in found if k.endswith(' key')]:
+            key, before = found[name], keys.get(name)
+            found[name] = 'none' if key is None else 'as before' if key == before else 'new'
+            keys[name] = key
+        facts.update({f'{moment}: {k}': v for k, v in found.items()})
 
     try:
         answers['start'] = side.cli('start')
@@ -119,11 +139,11 @@ def one_case(name, case, cached, sides, place, plant):
         found[which] = through(side, case['files'], tests)
         logs += side.log
     bad = differences(name, found['stable'], found['rust'])
-    results = [k for k in found['rust'] if k.endswith(' stored')]
+    results = [k for k, v in found['rust'].items() if k.endswith(' stored') and v[0]]
     said = [f'{"RED" if bad else "same"}: {name} ({len(found["rust"])} facts, {len(results)} results)']
     said += [f'    {d}' for d in bad[:14]] + ([f'    and {len(bad) - 14} more'] if len(bad) > 14 else [])
     said += [f'    | {line}' for line in logs] if bad else []
-    if not results and '.git' not in case['files']:
+    if not results and not any(part in name for part in NO_RESULT):
         said.append('  RED: nothing was stored, so nothing was compared')
     return said + (planted(name, side, found['rust']) if plant else [])
 

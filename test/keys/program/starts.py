@@ -82,7 +82,10 @@ STARTS = {
 START_NAMES = list(STARTS)
 WORD = {0: 'pass', 1: 'fail'}
 # Answers that are known and stay: name of the start, step, reason.
-KNOWN = []
+KNOWN = [
+    ('PYTEST_ADDOPTS -c', step, 'Squeal passes -c with the config that it found itself (007 D6), and the last -c wins')
+    for step in ('first run', 'the repair', 'the repair, asked from a shell without', 'repaired', 'started with it again')
+]
 
 
 def steps(side, s, tests, hand):
