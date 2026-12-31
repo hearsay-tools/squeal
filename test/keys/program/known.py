@@ -65,7 +65,12 @@ WANTED += [
     ('a config with its own root', r'^answer: status|own.test.ts|config (attachmentsDir|coverage|root)$', r'^[01]$|"',
      'stable lists no test file there; after the edit of every file the test fails rightly (032-898)'),
     ('in one worker of three', r'^answer|"has its hook"', r'^0$|^\["pass"', 'the setup file runs for each test file as in Vitest (032-788)'),
+    ('unreadable production file', r'^answer: (run|status, first)$|^first: :value.test.ts (file|test) ', r'^0$|^\["pass"',
+     'its global setup writes .env again as it was; at times stable then withholds the run, Rust keeps it (032-1096)'),
     ('a configuration that sets variables', r'config env$', r'^"', 'the variables of the configuration are in it (032-1096)'),
+]
+WANTED += [
+    ('^jest', r': environment \w+ config recorder$', r'^"[0-9a-f]{64}"$', 'the recorder is raised in Rust, so no key is the same as in stable'),
 ]
 # Cases in which neither program stores a result.
 NO_RESULT = {
@@ -79,3 +84,13 @@ NO_RESULT = {
     'no Python environment': 'both refuse the project',
     'is refused': 'both refuse the project',
 }
+
+# Jest cases of jest_cases.py whose answer is wrong and known: part of the name, steps, row or reason.
+SAME = ('the edit', 'edited while stopped')
+JEST = [
+    ('a new file in moduleDirectories', SAME, '032-766: the walk of the imports does not know this setting; stable too'),
+    ('a computed require that is there later', SAME, '032-1075: the name is not known before; stable too'),
+    ('a variable of the shell', SAME, '032-1291: the variable is not in the key; stable too'),
+    ('what the global setup imports', SAME, 'only the file of the global setup is in the key; stable too'),
+    ('a mock of a package that appears', SAME, 'a new file in __mocks__ beside node_modules is not looked for; stable too'),
+]

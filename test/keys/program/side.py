@@ -10,11 +10,16 @@ import time
 from pathlib import Path
 
 WAIT = '60000'
+OFF = {'coverage': {'enabled': False}, 'complexity': {'enabled': False}, 'baseline': {'onStart': 'lookup-only'}}
 
 
 def write(root, files):
+    """Each text to its path; None takes the file away."""
     for path, text in files.items():
         file = root / path
+        if text is None:
+            file.unlink(missing_ok=True)
+            continue
         file.parent.mkdir(parents=True, exist_ok=True)
         # At once: a daemon that looks meanwhile must not find it empty.
         new = root.parent / 'put'
@@ -52,9 +57,9 @@ class Side:
         self.root.mkdir()
         self.bare = dict(HOME=str(place / 'home'), TMPDIR=str(place / 'tmp'), XDG_RUNTIME_DIR=str(place / 'home'),
                          PATH=os.environ['PATH'])
+        self.keys = {}
         self.shell = self.bare | shell
-        off = {'coverage': {'enabled': False}, 'complexity': {'enabled': False}, 'baseline': {'onStart': 'lookup-only'}}
-        write(self.root, files | {'squeal.config.json': json.dumps(off | config)})
+        write(self.root, files | {'squeal.config.json': json.dumps(OFF | config)})
         write(place, beside or {})
         for path, to in (links or {}).items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +127,15 @@ class Side:
                 break
             time.sleep(.1)
         return last
+
+    def moved(self):
+        """The settled facts. The keys of the programs differ, but they have to move at the same steps."""
+        found = self.settled()
+        for name in [k for k in found if k.endswith(' key')]:
+            key, before = found[name], self.keys.get(name)
+            found[name] = 'none' if key is None else 'as before' if key == before else 'new'
+            self.keys[name] = key
+        return found
 
     def stop(self):
         self.cli('stop', env=self.bare)

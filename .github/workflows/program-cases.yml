@@ -1,6 +1,6 @@
 name: Cases through the program
 
-# Row 032-1249: the validity cases of test/keys/validity and shells with variables of their own,
+# Rows 032-1249 and 032-1301 (Jest): the validity cases of test/keys/validity and shells with variables of their own,
 # through the Rust program and the stable release, side by side. test/keys/program/corpus.py.
 # It uploads nothing; a red step prints what differs.
 on:
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kinds: [vitest, pytest node-test starts]
+        kinds: [vitest, pytest node-test starts, jest]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -57,16 +57,23 @@ jobs:
             UV_PROJECT_ENVIRONMENT=$RUNNER_TEMP/py/$v uv sync -q --locked --python "$v" \
               --project test/keys/validity/python
           done
+      - name: Jest 29 and 30
+        if: matrix.kinds == 'jest'
+        run: |
+          for v in 29 30; do
+            cp -r "test/fixtures/jest/jest-$v" "$RUNNER_TEMP/jest-$v"
+            # npm's lockfile inside of node_modules names each package, so a key can hold those of one test file.
+            npm --prefix "$RUNNER_TEMP/jest-$v" install --ignore-scripts --no-audit --no-fund --before=2026-12-01
+          done
       - name: Compare
         env:
           KINDS: ${{ matrix.kinds }}
         run: |
-          # The cases written for both Pythons run with one of them a night.
-          pythons=(3.10 3.13)
-          python=${pythons[$(( $(date +%-j) % 2 ))]}
+          # The cases for both Pythons and for both versions of Jest run with one of them a night.
+          pythons=(3.10 3.13) jests=(29 30) odd=$(( $(date +%-j) % 2 ))
           read -ra kinds <<< "$KINDS"
           export TMPDIR=$RUNNER_TEMP/p
           mkdir -m 700 "$TMPDIR"
-          python3 test/keys/program/corpus.py "${kinds[@]}" --only "$ONLY" --python "$python" \
+          python3 test/keys/program/corpus.py "${kinds[@]}" --only "$ONLY" --python "${pythons[odd]}" --jest "${jests[odd]}" \
             --stable "$RUNNER_TEMP/stable/plugins/claude-code" --rust "$PWD/rust/target/debug/squeal" \
-            --pythons "$RUNNER_TEMP/py"
+            --pythons "$RUNNER_TEMP/py" --jests "$RUNNER_TEMP"

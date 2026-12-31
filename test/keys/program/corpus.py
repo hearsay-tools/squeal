@@ -1,7 +1,8 @@
 """The validity cases that a project can hold, through the Rust program and
 through stable, side by side (row 032-1249). Until this, no validity case ever
 ran against Rust. corpus.py <kind>... --rust <squeal> --stable <plugin folder>
-[--pythons <folder with an environment 3.10 and 3.13>] [--only <part of a name>]"""
+[--pythons <folder with an environment 3.10 and 3.13>] [--jests <folder with
+jest-29 and jest-30, installed>] [--only <part of a name>]"""
 import argparse
 import json
 import os
@@ -15,8 +16,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from known import CHOSEN, DRIVEN, INNER, LEFT_OUT, NO_RESULT, WANTED  # noqa: E402
-from side import ABSENT, WAIT, Side, write  # noqa: E402
+from compare import differences, planted  # noqa: E402
+from jest import JEST_NAMES, jest_case  # noqa: E402
+from known import CHOSEN, DRIVEN, INNER, LEFT_OUT, NO_RESULT  # noqa: E402
+from side import WAIT, Side, write  # noqa: E402
 from starts import START_NAMES, start  # noqa: E402
 
 
@@ -31,26 +34,6 @@ def left_out(name, case):
         if field not in DRIVEN | CHOSEN:
             sys.exit(f'{name}: field "{field}" is neither driven nor left out with a reason')
     return None
-
-
-def differences(name, stable, rust):
-    """Every fact the two do not share, but for those wanted, and how many inputs only Rust has:
-    names that were looked for and are not there (032-909), files that ran, fields of the
-    environment. Such an input costs a run at most; one that is missing would be a fault."""
-    found, more = [], 0
-    for fact in sorted(stable.keys() | rust.keys()):
-        a, b = stable.get(fact), rust.get(fact)
-        if a == b:
-            continue
-        # A setup file is in the environment, which is in each key of the project.
-        listed = re.fullmatch(r'([\w ]+: )([^:]*):\S+ list has (.*)', fact)
-        if a is None and re.search(r' has |: environment ', fact):
-            more += 1
-        elif b is None and listed and rust.get('{}environment {} files has {}'.format(*listed.groups())) not in (None, ABSENT):
-            continue
-        elif not any(re.search(of, name) and re.search(p, fact) and re.search(there, json.dumps(b)) for of, p, there, _ in WANTED):
-            found.append(f'{fact}\n        stable {json.dumps(a)[:400]}\n        rust   {json.dumps(b)[:400]}')
-    return found, more
 
 
 def edit(side, edits):
@@ -81,18 +64,13 @@ def meanwhile(side, touched, edits):
 def through(side, case, during):
     """What one program answers and stores: a first run, the edits of the case,
     an edit of every file, a new start."""
-    answers, facts, keys = {}, {}, {}
+    answers, facts = {}, {}
     asked = [f for run in case['runs'] for f in run['files']] + case.get('closures', [])
     tests = sorted({f if isinstance(f, str) else f['path'] for f in asked})
 
     def look(moment):
         answers[f'status, {moment}'] = side.status([t for t in tests if (side.root / t).is_file()])
-        found = side.settled()
-        # The keys themselves differ, but they have to move at the same steps.
-        for name in [k for k in found if k.endswith(' key')]:
-            key, before = found[name], keys.get(name)
-            found[name] = 'none' if key is None else 'as before' if key == before else 'new'
-            keys[name] = key
+        found = side.moved()
         facts.update({f'{moment}: {k}': v for k, v in found.items()})
 
     try:
@@ -120,25 +98,6 @@ def through(side, case, during):
     finally:
         side.stop()
     return {f'answer: {k}': v for k, v in answers.items()} | facts
-
-
-def planted(side):
-    """Two faults written into the store of the Rust program have to be seen."""
-    said = []
-    row = side.rows('SELECT project, path, closure_paths FROM test_files ORDER BY path LIMIT 1')[0]
-    short = json.dumps(json.loads(row['closure_paths'])[1:]).replace("'", "''")
-    for what, query in [('one input left out of a list',
-                         f"UPDATE test_files SET closure_paths='{short}' WHERE path='{row['path']}'"),
-                        ('one wrong outcome',
-                         "UPDATE results SET outcome=CASE outcome WHEN 'pass' THEN 'fail' ELSE 'pass' END")]:
-        before = {f'again: {k}': v for k, v in side.facts().items()}
-        side.rows(query, change=True)
-        after = {f'again: {k}': v for k, v in side.facts().items()}
-        seen = len(differences('', before, after)[0])
-        said.append(f'  planted, {what}: {seen} differences')
-        if not seen:
-            said.append('  RED: a planted fault was not seen')
-    return said
 
 
 def node_test(case, _):
@@ -214,10 +173,12 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('kinds', nargs='+', choices=[*KINDS, 'starts'])
+    p.add_argument('kinds', nargs='+', choices=[*KINDS, 'jest', 'starts'])
     p.add_argument('--rust', required=True)
     p.add_argument('--stable', required=True)
     p.add_argument('--pythons')
+    p.add_argument('--jests')
+    p.add_argument('--jest', action='append', choices=['29', '30'], help='only this version, more than once for more')
     p.add_argument('--only', default='')
     p.add_argument('--python', help='of the cases for each Python, only those with this one')
     p.add_argument('--at-once', type=int, default=5)
@@ -227,6 +188,12 @@ def main():
     top = Path(os.environ['TMPDIR']).resolve() / 'corpus'
     jobs = []
     for kind in a.kinds:
+        if kind == 'jest':
+            for major in a.jest or ['29', '30']:
+                for name in (n for n in JEST_NAMES if a.only in n):
+                    at = top / f'j{len(jobs)}'
+                    jobs.append((name, partial(jest_case, name, major, sides, at, f'{a.jests}/jest-{major}', name == JEST_NAMES[0])))
+            continue
         of = 'node-test' if kind == 'starts' else kind
         printed = subprocess.run(['node', HERE / 'cases.mjs', f'adapter:{of}'], capture_output=True, text=True, check=True)
         cases = json.loads(printed.stdout)
