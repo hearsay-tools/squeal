@@ -1,0 +1,33 @@
+name: Review 1225 fourth
+on:
+  push:
+    branches: ['probe/review-1225-4-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 57e06585ddbfd660135b01d077e7515539a45cdd, persist-credentials: false}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD; git status --short
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          sha256sum target/release/squeal
+      - uses: actions/upload-artifact@v4
+        with: {name: head, path: rust/target/release/squeal, retention-days: 2}
