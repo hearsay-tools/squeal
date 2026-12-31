@@ -10,6 +10,8 @@ use tree::*;
 #[path = "settling_kept.rs"]
 mod kept;
 
+// Only Linux says which program a host runs: elsewhere a status lists first.
+#[cfg(target_os = "linux")]
 #[path = "settling_rest.rs"]
 mod rest;
 
