@@ -52,6 +52,9 @@ impl Upload {
     fn marker(&self) -> String {
         format!("importing:{}", self.id)
     }
+    pub fn protected(&self, db: &Connection) -> rusqlite::Result<lists::Protected> {
+        current_files(db, &self.bundle)
+    }
     pub fn prepare(&self, db: &Connection, protected: &lists::Protected) -> Result<lists::Maps> {
         lists::prepare(db, &self.bundle, protected)
     }
@@ -63,8 +66,7 @@ impl Upload {
         protected: &lists::Protected,
         maps: &lists::Maps,
     ) -> Result<bool> {
-        let current = current_files(tx)?;
-        if !maps.fresh(tx, protected, &current)? {
+        if !maps.fresh(tx, protected, &self.bundle)? {
             return Ok(false);
         }
         repository::ensure_tables(tx)?;
@@ -73,7 +75,7 @@ impl Upload {
             params![self.marker(), self.at.to_string()],
         )?;
         maps.apply(tx)?;
-        lists::add_startup(tx, &self.bundle, &current, &mut ImportCounts::default())?;
+        lists::add_startup(tx, &self.bundle, &mut ImportCounts::default())?;
         Ok(true)
     }
     pub fn finish(&self, tx: &Transaction<'_>) -> Result<()> {
