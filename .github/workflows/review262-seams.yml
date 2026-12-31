@@ -1,0 +1,29 @@
+name: Review 262 seams
+on: {push: {branches: [probe/review-262-seams]}}
+permissions: {contents: read, actions: read}
+env: {GH_TOKEN: "${{ github.token }}", GIT_NO_REPLACE_OBJECTS: "1", PACK_RUN: "52957046770"}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs: {m: "${{ steps.m.outputs.m }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - id: m
+        run: echo "m=$(tr '\n' ',' < bench/r262/jobs | sed 's/,$//; s/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
+  probe:
+    needs: plan
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: {fail-fast: false, max-parallel: 5, matrix: {job: "${{ fromJSON(needs.plan.outputs.m) }}"}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          gh run download "$PACK_RUN" -n packages -D "$RUNNER_TEMP"
+          tar xf "$RUNNER_TEMP/packages.tar" -C "$RUNNER_TEMP"
+          python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["commit"])' "$RUNNER_TEMP/packages/candidate/bundle.json"
+          set -- ${{ matrix.job }}
+          export PACKAGES="$RUNNER_TEMP/packages"
+          f=$1; shift; python3 -uB "bench/r262/$f.py" "$@"
