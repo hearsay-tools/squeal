@@ -1,6 +1,11 @@
-run-name: 1312 C paired hunt
+run-name: 1312 A or C watch ${{ inputs.os }}
 name: Random hunt
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        type: choice
+        options: [ubuntu-24.04, macos-26]
 permissions:
   contents: read
 env:
@@ -10,7 +15,7 @@ env:
   B: 27458eab922b317ae2043058fba99a93c1f25770
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -33,31 +38,26 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --exit-code --stat
-      - name: Hunt
+      - name: Paired watch
         working-directory: rust
         run: |
           rustup toolchain install
-          export SQUEAL_NODE=$(command -v node) HUNT_STEPS=20 HUNT_SHADOW=1
-          for which in H B; do
+          export SEEDS=204
+          if [ "$RUNNER_OS" = macOS ]; then export SEEDS=6; fi
+          for which in B H; do
             git switch --detach "${!which}"
-            git status -sb; git rev-parse HEAD
-            cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built"
-            program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
-            cp "$program" "$TMPDIR/hunt$which"
+            git rev-parse HEAD
+            cargo test --locked -p squeal-watch --lib --test native -- --nocapture
+            cat "$TMPDIR/probe1312/random.rs" "$TMPDIR/probe1312/extra.rs" >crates/squeal-watch/tests/probe.rs
+            cargo test --locked -p squeal-watch --test probe -- --test-threads=1 --nocapture
           done
-          cd crates/squeal-daemon
-          rc=0
-          for seed in {1..8}; do
-            for which in H B; do
-              echo "COMPARE $seed $which"
-              HUNT_SEED=$seed "$TMPDIR/hunt$which" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/said" || rc=1
-              grep -q 'HUNT CLEAN' "$TMPDIR/said" || rc=1
-            done
-          done
-          exit $rc
+          if [ "$RUNNER_OS" = Linux ]; then
+            export SEEDS=8
+            echo FAULT1: skip extension of directories
+            sed -i 's/starts.insert(first.to_owned());/if false { starts.insert(first.to_owned()); }/' crates/squeal-watch/src/inotify.rs
+            cargo test --locked -p squeal-watch --test probe random -- --nocapture
+            git show "$H:rust/crates/squeal-watch/src/inotify.rs" >crates/squeal-watch/src/inotify.rs
+            echo FAULT2: remove but do not follow renamed subtrees
+            sed -i 's/self.add_tree(path, \&feed.spec, \&mut budget)?;/if false { self.add_tree(path, \&feed.spec, \&mut budget)?; }/' crates/squeal-watch/src/inotify.rs
+            cargo test --locked -p squeal-watch --test probe random -- --nocapture
+          fi
