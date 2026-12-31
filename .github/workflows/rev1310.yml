@@ -1,0 +1,72 @@
+name: Review 1310
+on:
+  push:
+    branches: [probe/review-1310-a5c37d91]
+permissions: {contents: read}
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/r1310" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/r1310"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/r1310/target" >> "$GITHUB_ENV"
+          nproc; node -v; "$SQUEAL_PEER_NODE" -v
+      - run: |
+          git checkout --detach 9c5cd088e30a6b73540a44ffc150cac992604c13
+          pnpm install --frozen-lockfile
+          git status --porcelain
+          cd rust
+          cargo test -p squeal-engine --test assembly run_workers -- --ignored
+          cargo test -p squeal-engine --test assembly remote::routing::width -- --ignored
+          cargo test -p squeal-engine --lib a_run_without_a_grant
+          cargo test -p squeal-remote --test remote lane:: -- --skip lane::real
+          SQUEAL_NODE="$SQUEAL_PEER_NODE" SQUEAL_PEER_NODE="$SQUEAL_NODE" cargo test -p squeal-engine --test assembly run_workers -- --ignored
+      - name: Old rule
+        if: always()
+        run: |
+          cd rust
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('crates/squeal-engine/src/assembly/run/workers.rs')
+          p.write_text(p.read_text().split('        if tier.pool.explicit')[0]+'''        let _ = part;
+                  let n = match tier.allocation {
+                      Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
+                      _ => tier.files.len(),
+                  };
+                  Ok(Some(n as i64))
+              }
+          }
+          ''')
+          PY
+          set -o pipefail
+          cargo test -p squeal-engine --test assembly run_workers -- --ignored 2>&1 | tee "$TMPDIR/red" && exit 1
+          grep '1 passed; 3 failed' "$TMPDIR/red"
+          git restore crates/squeal-engine/src/assembly/run/workers.rs
+      - name: Gates
+        if: always()
+        run: |
+          git rev-parse HEAD
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --porcelain
+          git diff --exit-code --stat
+      - if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 -c 'import shutil; shutil.rmtree("r1310")'
