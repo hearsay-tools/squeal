@@ -14,6 +14,8 @@ use super::{
 };
 use squeal_json::{Value, parse, to_string};
 use std::{
+    collections::BTreeSet,
+    ffi::OsString,
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -149,6 +151,20 @@ pub(super) fn seed(dir: &Path) -> Result<()> {
     File(record.into_bytes(), 0o644).replace(&chosen)
 }
 
+/// Stable's own rule for what it must keep: the current runtime, and each that
+/// a session holds. Any other goes on rollback, without a copy (032-1229).
+fn used(data: &Path) -> Result<BTreeSet<OsString>> {
+    let mut files = vec![data.join("runtime/current.json")];
+    let held = data.join("runtime/sessions");
+    if held.is_dir() {
+        for pin in fs::read_dir(held)? {
+            files.push(pin?.path());
+        }
+    }
+    let name = |path: &PathBuf| Some(json(path)?["version"].as_str()?.into());
+    Ok(files.iter().filter_map(name).collect())
+}
+
 /// Plans the plugin folder `dir`; false where its adapter does not hand over.
 pub(super) fn plan(plan: &mut Plan, dir: &Path, binary: &Path) -> Result<bool> {
     let Some(data) = data(dir) else {
@@ -158,6 +174,7 @@ pub(super) fn plan(plan: &mut Plan, dir: &Path, binary: &Path) -> Result<bool> {
         return Ok(false);
     };
     let native = runtime(binary)?;
+    let used = used(&data)?;
     // A session keeps the runtime it started with: every tree gets ours.
     for root in children(&data.join("versions"))? {
         let path = root.join(RUNTIME);
@@ -175,6 +192,7 @@ pub(super) fn plan(plan: &mut Plan, dir: &Path, binary: &Path) -> Result<bool> {
                 native: native.clone(),
                 known,
                 selected: root == selected,
+                used: root.file_name().is_some_and(|v| used.contains(v)),
             },
         );
     }

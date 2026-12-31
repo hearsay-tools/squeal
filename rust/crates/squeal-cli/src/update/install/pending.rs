@@ -2,7 +2,8 @@
 //! was killed (032-987), the next one takes it back before anything reads the
 //! files, or finishes it when `current` has moved already. A file that is in
 //! neither state was changed since, and stays. Mirrors install.sh.
-use super::{Change, Node, Node::*, Paths, Result, history::removed};
+use super::{Change, Node, Node::*, Paths, Result, digest, history::removed};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,
@@ -11,18 +12,59 @@ use std::{
 };
 
 pub(super) const FILE: &str = "pending.json";
+/// install.sh cannot hold hundreds of old Codex runtimes in one string
+/// (032-1229). Above this size a record of schema 2 names files in this folder
+/// beside it, by the hash of their base64 text.
+const SAVED: &str = "pending";
+const LARGE: usize = 32 * 1024 * 1024;
+
+fn clean(saved: &Path) -> Result<()> {
+    if saved.is_dir() {
+        fs::remove_dir_all(saved)?;
+    }
+    Ok(())
+}
+
+pub(super) fn settle(native: &Path) -> Result<()> {
+    fs::remove_file(native.join(FILE))?;
+    clean(&native.join(SAVED))
+}
 
 /// `made` is the version folder that the switch publishes.
 pub(super) fn write(native: &Path, changes: &[Change], made: Option<&Path>) -> Result<()> {
     let name = |path: &Path| Ok::<_, &str>(Value::from(path.to_str().ok_or("invalid path")?));
+    let saved = native.join(SAVED);
+    if !native.join(FILE).try_exists()? {
+        clean(&saved)?;
+    }
+    let text = |node: &Node| match node {
+        File(bytes, _) => bytes.len().div_ceil(3) * 4,
+        _ => 0,
+    };
+    let size: usize = changes
+        .iter()
+        .map(|c| text(&c.before) + text(&c.after))
+        .sum();
+    let encode = |node: &Node| match node {
+        File(bytes, mode) if size > LARGE && text(node) > 65536 => {
+            let name = digest(STANDARD.encode(bytes).as_bytes());
+            let file = saved.join(&name);
+            if !file.try_exists()? {
+                File(bytes.clone(), 0o600).replace(&file)?;
+            }
+            Ok::<_, Box<dyn std::error::Error>>(object! {"saved"=>name,"mode"=>i64::from(*mode)})
+        }
+        _ => Ok(node.encode()),
+    };
     let mut list = vec![];
     for c in changes {
         list.push(
-            object! {"path"=>name(&c.path)?,"before"=>c.before.encode(),"after"=>c.after.encode()},
+            object! {"path"=>name(&c.path)?,"before"=>encode(&c.before)?,"after"=>encode(&c.after)?},
         );
     }
+    let schema = if size > LARGE { 2 } else { 1 };
     let made: Vec<Value> = made.map(name).transpose()?.into_iter().collect();
-    let record = object! {"schemaVersion"=>1,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
+    let record = object! {"schemaVersion"=>schema,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
     File(to_string(&record).into_bytes(), 0o600).replace(&native.join(FILE))
 }
 
@@ -78,6 +120,26 @@ fn path(value: &Value) -> Result<PathBuf> {
     Ok(value.as_str().ok_or("invalid pending path")?.into())
 }
 
+fn node(value: Option<&Value>, saved: &Path) -> Result<Node> {
+    let value = value.ok_or("missing node in the pending record")?;
+    let Some(name) = value["saved"].as_str() else {
+        return Node::decode(value);
+    };
+    let hash = name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    let mode = value["mode"].as_i64().filter(|m| (0..=0o777).contains(m));
+    match (
+        hash.then(|| Node::read(&saved.join(name))).transpose()?,
+        mode,
+    ) {
+        (Some(File(bytes, _)), Some(mode))
+            if digest(STANDARD.encode(&bytes).as_bytes()) == name =>
+        {
+            Ok(File(bytes, mode as u32))
+        }
+        _ => Err(format!("missing or changed: {}", saved.join(name).display()).into()),
+    }
+}
+
 impl Paths {
     /// Repairs an interrupted switch; false where there was none.
     pub fn recover(&self) -> Result<bool> {
@@ -95,19 +157,20 @@ impl Paths {
             return Ok(false);
         };
         let record = parse(std::str::from_utf8(&bytes)?)?;
-        if record["schemaVersion"] != 1 {
+        if record["schemaVersion"] != 1 && record["schemaVersion"] != 2 {
             return Err(format!("unknown state in {}", file.display()).into());
         }
         let pid = record["pid"].as_i64().unwrap_or(0);
         if running(pid, file.metadata()?.modified()?) {
             return Err(format!("another installation is in progress: process {pid}").into());
         }
+        let saved = self.native.join(SAVED);
         let mut changes = vec![];
         for entry in list(&record, "changes")? {
             changes.push(Change {
                 path: path(&entry["path"])?,
-                before: Node::decode(entry.get("before").ok_or("missing before")?)?,
-                after: Node::decode(entry.get("after").ok_or("missing after")?)?,
+                before: node(entry.get("before"), &saved)?,
+                after: node(entry.get("after"), &saved)?,
             });
         }
         let find = |name: &str| {
@@ -153,7 +216,7 @@ impl Paths {
             changes.reverse();
             self.put_back(&changes)?;
         }
-        fs::remove_file(file)?;
+        settle(&self.native)?;
         Ok(true)
     }
 

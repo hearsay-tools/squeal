@@ -1965,17 +1965,36 @@ function empty(dir) {
   for (const path of children(dir)) empty(path);
   try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
 }
+// Hundreds of old Codex runtimes do not fit into one string (032-1229). Above
+// this size the record names files beside it, by their hash, which hold them.
+const saved = join(home,'pending');
+const large = 32*1024*1024;
+function load(node) {
+  if (!node?.saved) return node;
+  check(/^[0-9a-f]{64}$/.test(node.saved),'unknown state in '+pending);
+  const found = snapshot(join(saved,node.saved));
+  check(found?.file && hash(found.file)===node.saved,'missing or changed: '+join(saved,node.saved));
+  return {file:found.file,mode:node.mode};
+}
+function save(node) {
+  if (!(node?.file?.length>65536)) return node;
+  const name = hash(node.file);
+  if (!stat(join(saved,name))) write(join(saved,name),{file:node.file,mode:0o600});
+  return {saved:name,mode:node.mode};
+}
 function recover() {
   const found = snapshot(pending);
   if (!found) return false;
-  const {schemaVersion,pid,changes,made,gone} = JSON.parse(content(found));
-  check(schemaVersion===1,'unknown state in '+pending);
+  const record = JSON.parse(content(found));
+  const {schemaVersion,pid,made,gone} = record;
+  check([1,2].includes(schemaVersion),'unknown state in '+pending);
   check(!running(pid,stat(pending).mtimeMs),'another installation is in progress: process '+pid);
+  const changes = record.changes.map(({path,before,after})=>({path,before:load(before),after:load(after)}));
   const look = path => { try { return snapshot(path); } catch {} };
-  const [moved,record] = [current,history].map(path=>changes.find(c=>c.path===path));
+  const [moved,shared] = [current,history].map(path=>changes.find(c=>c.path===path));
   const known = c => !c || [c.before,c.after].some(node=>same(look(c.path),node));
   // Another installation has finished since when one record is not known.
-  if (known(moved) && known(record)) {
+  if (known(moved) && known(shared)) {
     const finish = moved ? same(look(current),moved.after) : gone.length>0;
     for (const {path,before,after} of finish ? changes : changes.reverse()) {
       const [from,to] = finish ? [before,after] : [after,before];
@@ -2007,8 +2026,12 @@ function recover() {
       if (ours && same(look(path),after)) write(path,before);
     }
   }
-  fs.unlinkSync(pending);
+  settle();
   return true;
+}
+function settle() {
+  fs.rmSync(pending,{force:true});
+  fs.rmSync(saved,{recursive:true,force:true});
 }
 let locked = false;
 function ownSwitch(before) {
@@ -2378,8 +2401,13 @@ async function commit(gate,afterSwitch,processes) {
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
   const bare = prune(pending);
-  const journal = made => write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned,made}),0o600));
+  const size = planned.changes.reduce((sum,c)=>sum+(c.before?.file?.length ?? 0)+(c.after?.file?.length ?? 0),0);
+  let plan = {schemaVersion:1,pid:process.pid,...planned};
+  const journal = made => write(pending,regular(JSON.stringify({...plan,made}),0o600));
   try {
+    fs.rmSync(saved,{recursive:true,force:true});
+    if (size>large) plan = {...plan,schemaVersion:2,
+      changes:planned.changes.map(({path,before,after})=>({path,before:save(before),after:save(after)}))};
     if (seals.length) journal([]);
     for (const apply of seals) apply();
     if (processes) {
@@ -2396,7 +2424,7 @@ async function commit(gate,afterSwitch,processes) {
     if (afterSwitch) await afterSwitch();
   }
   catch (e) {
-    for (const restore of [...undo.reverse(),()=>{ recover(); bare(); }]) {
+    for (const restore of [...undo.reverse(),()=>{ recover(); settle(); bare(); }]) {
       try { restore(); } catch (error) {
         console.error('restore failed: '+error.message);
         if (e===changed) e = Error(e.message);
@@ -2405,7 +2433,7 @@ async function commit(gate,afterSwitch,processes) {
     throw e;
   }
   for (const finish of cleanup) finish();
-  fs.unlinkSync(pending);
+  settle();
 }
 
 // Config files belong to the user. Record just the array elements we
@@ -2760,6 +2788,11 @@ function codexSeed(dir,data) {
 }
 function codexRuntimes(data,selected) {
   let native = true;
+  // Stable's own rule for what it must keep: the current runtime, and each that
+  // a session holds. Any other goes on rollback, without a copy (032-1229).
+  const held = join(data,'runtime/sessions');
+  const pins = stat(held)?.isDirectory() ? fs.readdirSync(held).map(name=>join(held,name)) : [];
+  const used = new Set([join(data,'runtime/current.json'),...pins].map(path=>parsed(path)?.version));
   for (const root of children(join(data,'versions'))) {
     const path = join(root,'dist/runtime.mjs');
     const before = snapshot(path);
@@ -2774,7 +2807,7 @@ function codexRuntimes(data,selected) {
     // adapter goes back to the plugin's seed, and renews itself from there.
     const lost = !records.has(path) && same(before,codexRuntime);
     manage(path,codexRuntime,true,before);
-    if (lost) records.get(path).original = null;
+    if (lost || !used.has(root.slice(dirname(root).length+1))) records.get(path).original = null;
   }
   return native;
 }

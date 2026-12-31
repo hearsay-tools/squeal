@@ -122,10 +122,12 @@ pub(super) enum Target {
         after: Node,
     },
     /// `known` is stable's own file or ours. Any other is the user's.
+    /// The original of one that is not `used` is not kept.
     CodexRuntime {
         native: Node,
         known: bool,
         selected: bool,
+        used: bool,
     },
     /// Back to the original, and no longer ours. Nothing where it is not ours.
     Restore,
@@ -408,11 +410,12 @@ esac
                     }
                 }
                 let runtime = matches!(target, Target::CodexRuntime { .. });
+                let unused = matches!(target, Target::CodexRuntime { used: false, .. });
                 let after = self.after(target);
                 // Our runtime without a record: stable's bytes are lost.
                 // Without the file its adapter goes back to the plugin's
                 // seed, and renews itself from there.
-                originals.entry(path.clone()).or_insert_with(|| {
+                let record = originals.entry(path.clone()).or_insert_with(|| {
                     let original = if runtime && before == after {
                         Missing
                     } else {
@@ -420,6 +423,9 @@ esac
                     };
                     (original, before.clone())
                 });
+                if unused {
+                    record.0 = Missing;
+                }
                 if before != after {
                     changes.push(Change {
                         path,
@@ -507,7 +513,7 @@ esac
                 Err(again) => format!("{e}; {again}").into(),
             });
         }
-        fs::remove_file(self.native.join(pending::FILE))?;
+        pending::settle(&self.native)?;
         Ok(Outcome::Activated {
             approve_codex: !restored.is_empty(),
         })
