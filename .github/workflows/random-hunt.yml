@@ -1,90 +1,30 @@
-name: Random hunt
-
-# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      machine:
-        description: Run the tests on "another machine", a stand-in for ssh
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
-
-run-name: Random hunt on ${{ github.ref_name }}
-
-permissions:
-  contents: read
-
+name: Review own writes
+run-name: '1318 independent hunt and shots'
+on: workflow_dispatch
+permissions: { contents: read }
 env:
-  GIT_NO_REPLACE_OBJECTS: "1"
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
-  MACHINE: ${{ inputs.machine }}
-
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_CODE: 0a51c202afa93c8cbb4cefcf6ea2941d5e934c8f
+  BASE_CODE: fefe914471854ea1f58596fd582a591548175474
 jobs:
-  plan:
-    name: Plan
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      builds: ${{ steps.plan.outputs.builds }}
-      hunts: ${{ steps.plan.outputs.hunts }}
-    steps:
-      - id: plan
-        env:
-          # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine' || '' }}
-        run: |
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import json, os
-          seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
-          assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
-          # A fault can need more than one seed.
-          hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
-          print("builds=" + json.dumps(["clean", *faults]))
-          print("hunts=" + json.dumps(hunts))
-          PY
-
-  build:
-    name: Build ${{ matrix.build }}
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    timeout-minutes: 65
+    strategy: {fail-fast: false, max-parallel: 2, matrix: {kind: [hunt,shots]}}
     steps:
       - uses: actions/checkout@v4
-      - name: Put the known fault in
-        if: matrix.build != 'clean'
-        env:
-          FAULT: ${{ matrix.build }}
-        run: git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git checkout --detach "$HEAD_CODE"
+          git rev-parse HEAD
+          git show 3927eaa880aca92be85bf91df511384776d3a1da:shots.py > "$RUNNER_TEMP/shots.py"
+          sed -i "s|Path('/home/runner/w')|Path(os.environ['TMPDIR']) / (place+sys.argv[4])|" "$RUNNER_TEMP/shots.py"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -94,62 +34,55 @@ jobs:
             rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build the test program
-        working-directory: rust
+      - run: cd rust && rustup toolchain install
+      - if: matrix.kind == 'hunt'
         run: |
-          rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
-          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
-          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-          retention-days: 3
-
-  hunt:
-    name: ${{ matrix.build }} ${{ matrix.seed }}
-    needs: [plan, build]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.hunts) }}
-    env:
-      BUILD: ${{ matrix.build }}
-      SEED: ${{ matrix.seed }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile && pnpm run build
-      - uses: actions/download-artifact@v4
-        with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-      - name: Hunt
-        working-directory: rust/crates/squeal-daemon
-        shell: bash
-        run: |
-          set +e # Its red runs are what a fault is for.
-          export SQUEAL_NODE=$(command -v node)
-          chmod +x "$RUNNER_TEMP/hunt/hunt"
-          if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
-          if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
-          for seed in $SEED; do
-            HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
-            result=${PIPESTATUS[0]}
-            if [ "$BUILD" = clean ]; then
-              # Also when no test has that name.
-              grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || exit 1
-              exit "$result"
-            fi
-            grep -q 'HUNT FOUND' "$RUNNER_TEMP/said" && { echo "The hunt found the fault '$BUILD'."; exit 0; }
+          pnpm run build
+          git status --short
+          git diff --exit-code
+          export SQUEAL_NODE=$(command -v node) HUNT_STEPS=18 HUNT_SHADOW=1
+          for code in "$HEAD_CODE" "$BASE_CODE"; do
+            git checkout --detach "$code"
+            git rev-parse HEAD
+            (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built")
+            export BIN=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
+            (cd rust/crates/squeal-daemon && seq 1 8 | xargs -P2 -n1 bash -c 'HUNT_SEED=$1 "$BIN" hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/seed$1" 2>&1; echo seed $1 returned $?' _)
+            for i in {1..8}; do echo "$code seed $i"; cat "$TMPDIR/seed$i"; done
           done
-          echo "::error::The hunt did not find the fault '$BUILD'."
-          exit 1
+      - if: matrix.kind == 'hunt' && always()
+        run: |
+          git checkout --detach "$HEAD_CODE"
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
+      - if: matrix.kind == 'shots'
+        env:
+          T: x86_64-unknown-linux-musl
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          (cd rust && rustup target add "$T")
+          mkdir "$TMPDIR/packages"
+          for kind in head base; do
+            if [[ $kind = base ]]; then git checkout --detach "$BASE_CODE"; fi
+            git rev-parse HEAD
+            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$TMPDIR/bundles-$kind" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            cp "$TMPDIR/bundles-$kind/squeal-linux-x64.tar.gz" "$TMPDIR/packages/$kind.tar.gz"
+          done
+      - if: matrix.kind == 'shots'
+        uses: actions/upload-artifact@v4
+        with: {name: packages, path: '${{ runner.temp }}/packages', retention-days: 2}
+      - if: matrix.kind == 'shots'
+        run: |
+          mkdir "$TMPDIR/pkg"
+          tar xzf "$TMPDIR/packages/head.tar.gz" -C "$TMPDIR/pkg"
+          export PNPM="$(node -p 'require("./package.json").packageManager')"
+          for first in fail pass; do
+            export first
+            printf '%s\n' here there | xargs -n1 -P2 bash -c 'timeout 1300 python3 -u "$TMPDIR/shots.py" head "$TMPDIR/pkg" "$1" "$first" > "$TMPDIR/$1-$first.log" 2>&1; echo "$1 $first exited $?"' _
+            cat "$TMPDIR/here-$first.log" "$TMPDIR/there-$first.log"
+          done
