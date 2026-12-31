@@ -110,7 +110,8 @@ impl Snapshot<'_> {
         }
         let summary = plan.summary;
         let start = summary["provider"] != COVERAGE_RECORD_VERSION;
-        // Such a file is still counted: only the seeds before it are of use.
+        // Such a file is still to be counted: no judgement yet, only the whole
+        // parts of seeds before it.
         let counting = plan.files.iter().position(|input| {
             let f = &plan.failed[input.file.path.as_str()];
             start

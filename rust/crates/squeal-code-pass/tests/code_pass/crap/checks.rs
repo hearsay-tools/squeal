@@ -171,11 +171,12 @@ fn all_off_keeps_prior_policy_and_only_unrelated_waiting_paths() {
 }
 
 #[test]
-fn a_file_without_a_count_yet_leaves_the_quiet_rows_before_it_and_no_judgement() {
+fn a_file_without_a_count_yet_leaves_whole_parts_of_quiet_rows_and_no_judgement() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     let mut pass = Pass::new("w", ObjectFormat::Sha1);
-    for path in ["a.ts", "c.ts"] {
+    let before: Vec<_> = (0..33).map(|i| format!("a{i:02}.ts")).collect();
+    for path in before.iter().map(String::as_str).chain(["c.ts"]) {
         count_source(&mut pass, &db, path, TEXT);
     }
     let waits = CodeFile {
@@ -192,19 +193,20 @@ fn a_file_without_a_count_yet_leaves_the_quiet_rows_before_it_and_no_judgement()
     let report = step.run(&db).unwrap();
     assert_eq!((report.judged, report.counting), (0, true));
     assert!(db.meta("coverage:w").unwrap().is_none());
-    let rows = |path| {
+    let rows = |path: &str| {
         let states = db.states("w", path).unwrap();
         (states.iter().filter(|s| s.measure != Measure::Complexity))
             .map(|s| (s.measure, s.outcome))
             .collect::<Vec<_>>()
     };
     let quiet = [Measure::Crap, Measure::Uncovered].map(|m| (m, Outcome::Pending));
-    assert_eq!((rows("a.ts"), rows("c.ts")), (quiet.to_vec(), vec![]));
+    assert!(before[..32].iter().all(|path| rows(path) == quiet));
+    assert_eq!((rows(&before[32]), rows("c.ts")), (vec![], vec![]));
 
     let file = count_source(&mut pass, &db, "b.ts", TEXT);
     assert_ne!(file.blob, waits.blob);
     step.revision = 2;
     let report = step.run(&db).unwrap();
-    assert_eq!((report.judged, report.counting), (3, false));
-    assert!(rows("a.ts").iter().all(|r| r.1 != Outcome::Pending));
+    assert_eq!((report.judged, report.counting), (35, false));
+    assert!(rows("c.ts").iter().all(|r| r.1 == Outcome::Unknown));
 }
