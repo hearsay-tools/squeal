@@ -8,8 +8,8 @@ git -C "$TMPDIR/p" checkout -q --detach "$project"
 (cd "$TMPDIR/p" && pnpm install --frozen-lockfile --ignore-scripts)
 export K1313_ROOT="$TMPDIR/p" K1313_IN="$TMPDIR/in.json" K1313_N=8
 python3 bench/independent/prep.py "$TMPDIR/data.gz" "$K1313_ROOT" "$K1313_IN"
-export CARGO_TARGET_DIR="$TMPDIR/target"
 for side in base head; do
+  export CARGO_TARGET_DIR="$TMPDIR/$side.target"
   sha=$H; if [ "$side" = base ]; then sha=$B; fi
   echo "$side $sha"
   mkdir "$TMPDIR/$side"

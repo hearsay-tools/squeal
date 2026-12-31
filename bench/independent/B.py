@@ -69,9 +69,12 @@ class Side:
         c.db.parent.mkdir(exist_ok=True,mode=0o700)
         with self.read() as src,contextlib.closing(sqlite3.connect(c.db)) as dest:
             src.execute('BEGIN')
+            dest.executescript("pragma page_size=4096; pragma auto_vacuum=incremental; pragma journal_mode=wal; pragma foreign_keys=1;")
             for sql, in src.execute("select sql from sqlite_schema where sql is not null and name not like 'sqlite_%' order by type!='table'"): dest.execute(sql)
             dest.execute('pragma user_version=1');dest.executemany('insert into meta(key,value) values (?,?)',src.execute("select key,value from meta where key like 'observed%' or key like 'globListings%' or key like 'dev.inventory.recursive.%'"));dest.commit()
-        c.start();return c.wait()
+        c.start()
+        try:return c.wait()
+        finally:c.stop()
 a,b=Side('a','base'),Side('b','head'); data=[];diff=0
 try:
     with cf.ThreadPoolExecutor(2) as pool:
@@ -81,8 +84,8 @@ try:
             for side in [a,b]:side.mutate(n,act,val)
             time.sleep(.55)
             x,y=pool.map(lambda s:s.wait(),[a,b]); c=Side('c'+str(n),'base',True)
-            try:z=a.cold(c)
-            finally:c.stop()
+            if n==0:print('WARM',x,y)
+            z=a.cold(c)
             row=[(sorted((p,f,k,w) for (p,f),(k,w) in keys.items()),states,exitcode) for keys,states,exitcode in (x,y,z)]
             data.append(row); (T/'B.json').write_text(json.dumps(data,ensure_ascii=False))
             print('STEP',n,act,'files',len(x[0]),'current',len(x[1]),'exit',[p[2] for p in row],'fail',[s[1] for s in x[1] if s[-1]=='fail'],'match',x==y,y==z)

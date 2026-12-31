@@ -5,7 +5,7 @@ on:
       timing:
         type: boolean
         default: false
-run-name: "1313 independent ${{ inputs.timing && 'timing' || 'B and focused checks' }}"
+run-name: "1313 independent ${{ inputs.timing && 'timing' || 'B with scratch pragmas' }}"
 permissions: {contents: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
@@ -60,21 +60,6 @@ jobs:
           git status --short; test -z "$(git status --porcelain)"
       - name: Compare live stores
         run: python3 -u "$TMPDIR/B.py"
-      - name: Focused key tests
-        if: always() && steps.binaries.outcome == 'success'
-        working-directory: rust
-        run: |
-          git rev-parse HEAD
-          cargo test --locked -p squeal-engine --test keying
-          cargo test --locked -p squeal-engine --lib keying::
-          cargo test --locked -p squeal-engine --lib listing::leads
-          cargo test --locked -p squeal-keys
-      - name: Lint, typecheck
-        if: always() && steps.binaries.outcome == 'success'
-        run: |
-          pnpm run lint && pnpm run typecheck
-          cd rust && cargo fmt --check && cargo clippy --locked -p squeal-engine -p squeal-keys --all-targets -- -D warnings
-          git status --short; test -z "$(git status --porcelain)"
       - if: always()
         run: python3 -c "import shutil, os; shutil.rmtree(os.environ['TMPDIR'])"
   timing:
