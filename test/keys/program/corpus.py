@@ -192,9 +192,11 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
     for sign, text in fill.items():
         files = {p: t.replace(sign, text) for p, t in files.items()}
     links, beside = around(kind, case, place, pythons)
+    # As in real projects, Git ignores the packages and an env file that nobody can read.
+    ignored = ('node_modules\n' if kind == 'vitest' else '') + case.get('hostWithDeniedEnv', '') + '\n'
     found, logs = {}, []
     for which, command in sides.items():
-        side = Side(which, command, place, files, config, shell, links, beside, 'node_modules\n' if kind == 'vitest' else '')
+        side = Side(which, command, place, files, config, shell, links, beside, ignored)
         if 'hostWithDeniedEnv' in case:
             (side.root / case['hostWithDeniedEnv']).chmod(0)
         found[which] = through(side, case, kind == 'vitest')
@@ -207,7 +209,7 @@ def one_case(kind, name, case, cached, sides, place, pythons, plant):
         bad.append('  RED: nothing was stored, so nothing was compared')
         said.append(bad[-1])
     said += [f'    | {line}' for line in logs] if bad else []
-    return said + (planted(side) if plant else [])
+    return said + (planted(side) if plant and results else [])
 
 
 def main():
