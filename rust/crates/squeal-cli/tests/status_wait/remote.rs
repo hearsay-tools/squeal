@@ -104,6 +104,7 @@ set -eu
 echo >> "$HOME/asked"
 [ ! -f "$HOME/lost" ] || exit 255
 for cmd; do :; done
+case "$cmd" in *" runner-host "*) echo >> "$HOME/hosts" ;; esac
 [ ! -f "$HOME/node" ] || export PATH="$(cat "$HOME/node"):$PATH"
 export HOME="$HOME/there"
 mkdir -p "$HOME"
@@ -283,7 +284,13 @@ fn waits_leave_a_machine_that_refuses_alone() {
         )
         .unwrap();
         r.run(&["start"], 0);
-        let asked = || fs::read_to_string(r.at("asked")).unwrap().len();
+        let count = |name: &str| fs::read_to_string(r.at(name)).unwrap().len();
+        let asked = || count("asked");
+        let refuses = |file: &Value| {
+            let reason = file["reason"].as_str().unwrap();
+            assert!(reason.contains("remote fake refused (Node v"), "{reason}");
+            assert!(!reason.contains("reach"), "{reason}");
+        };
         // The first run shows what the test looks at, so a second one can follow.
         r.wait(3);
         r.wait(3);
@@ -294,6 +301,7 @@ fn waits_leave_a_machine_that_refuses_alone() {
         for i in 0..3 {
             let file = r.wait(3);
             assert_eq!((asked(), r.runs()), told, "wait {i}: {file}");
+            refuses(&file);
         }
 
         // Lost since then, as a request for another file finds. Now each wait asks.
@@ -310,9 +318,23 @@ fn waits_leave_a_machine_that_refuses_alone() {
             assert!(asked() > before, "wait {i}: {file}");
             assert_eq!(r.runs(), told.1, "wait {i}: {file}");
         }
-        for name in ["lost", "node"] {
-            fs::remove_file(r.at(name)).unwrap();
+
+        // It is back with its Node: one more try, and that is an answer.
+        fs::remove_file(r.at("lost")).unwrap();
+        let hosts = count("hosts");
+        refuses(&r.wait(3));
+        assert_eq!(count("hosts"), hosts + 1);
+        let before = asked();
+        for i in 0..2 {
+            let file = r.wait(3);
+            assert_eq!(asked(), before, "wait {i}: {file}");
+            refuses(&file);
         }
+        assert_eq!(r.runs(), told.1);
+
+        // With ours, it takes the file once somebody asks.
+        fs::remove_file(r.at("node")).unwrap();
+        r.run(&["retry", "a.test.mjs"], 0);
         assert_eq!(r.wait(0)["state"], "current");
     }
 }

@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, Result};
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn read(db: &Connection, name: &str) -> Result<Vec<Value>> {
     let raw: Option<String> = db
@@ -15,16 +15,35 @@ pub(super) fn read(db: &Connection, name: &str) -> Result<Vec<Value>> {
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }
-/// How the last request for the file at this key ended: `lost` without the machine that
-/// has the last word on it, `refused` if that machine did not take it (032-1278).
-pub(super) fn ended(rows: &[Value], file: &TestFileRef, key: &str, how: &str) -> bool {
-    let at = rows.iter().filter(|r| {
-        r["key"] == key
-            && r["testFile"]["project"] == file.project.as_str()
-            && r["testFile"]["path"] == file.path.as_str()
-    });
-    let last = at.max_by_key(|r| r["askedAt"].as_i64());
-    last.is_some_and(|r| r["end"][how].as_bool() == Some(true))
+/// Why a request ended without a result of the machine that has the last word on the
+/// file (032-1278).
+#[derive(Clone)]
+pub(super) struct Away {
+    /// It was not reached. Otherwise it answered and refused.
+    pub lost: bool,
+    pub text: String,
+}
+/// By file and key, for those whose last request ended so.
+pub(super) fn away(rows: &[Value]) -> HashMap<(TestFileRef, String), Away> {
+    let mut last = HashMap::<_, &Value>::new();
+    for r in rows {
+        let file = TestFileRef::from_json(&r["testFile"]);
+        let Some(at) = file.zip(r["key"].as_str().map(str::to_owned)) else {
+            continue;
+        };
+        let newest = last.entry(at).or_insert(r);
+        if r["askedAt"].as_i64() >= newest["askedAt"].as_i64() {
+            *newest = r;
+        }
+    }
+    let of = |r: &Value| {
+        Some(Away {
+            lost: r["end"]["lost"].as_bool() == Some(true),
+            text: r["end"]["away"].as_str()?.to_owned(),
+        })
+    };
+    let last = last.into_iter();
+    last.filter_map(|(at, r)| Some((at, of(r)?))).collect()
 }
 fn save(db: &Connection, name: &str, rows: Vec<Value>) -> Result<()> {
     db.execute(

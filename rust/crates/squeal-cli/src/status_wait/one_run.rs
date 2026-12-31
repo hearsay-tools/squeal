@@ -14,7 +14,7 @@ use squeal_states::{
     states::{Tally, class_of},
 };
 use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind, repos::TestFileRef};
-use std::io;
+use std::{collections::HashMap, io};
 
 /// What a wait may do for a file without a result.
 pub(super) enum Turn {
@@ -37,17 +37,20 @@ fn budget(end: Instant) -> io::Result<Duration> {
 struct Kept {
     rows: Vec<Value>,
     facts: Vec<Value>,
-    /// The machine of this worktree is not reached.
-    away: bool,
+    away: HashMap<(TestFileRef, String), records::Away>,
+    /// The machine of this worktree is not reached now.
+    unreachable: bool,
 }
 
 impl Kept {
     fn read(db: &Snapshot<'_>, wt: &str) -> Result<Self, StoreError> {
         let read = |name| records::read(db.connection(), name).map_err(|e| db.error(e));
+        let rows = read("retries")?;
         Ok(Self {
-            rows: read("retries")?,
+            away: records::away(&rows),
+            rows,
             facts: read("retries-asked")?,
-            away: db
+            unreachable: db
                 .meta(&format!("remote-summary:{wt}"))?
                 .is_some_and(|line| squeal_text::detail::remote::unreachable(&line)),
         })
@@ -68,8 +71,8 @@ impl Kept {
         let facts = facts.map(|r| r[3].as_i64());
         let rows = self.at(file, key).map(|r| r["askedAt"].as_i64());
         let last = facts.chain(rows).map(|at| at.unwrap_or(i64::MAX)).max();
-        let ended = |how| records::ended(&self.rows, file, key, how);
-        last.filter(|_| !(ended("lost") || self.away && ended("refused")))
+        let away = self.away.get(&(file.clone(), key.to_owned()));
+        last.filter(|_| !away.is_some_and(|a| a.lost || self.unreachable))
     }
 }
 

@@ -377,11 +377,11 @@ and nobody can tell before the 5 s that git has (032-1267).
   each wait. One that ended as `lost` bars none (032-1278): the run here told
   what it saw, and only a machine that was not reached can give a result. For
   the next wait (`"wait"` in its row) the daemon asks that machine and runs
-  nothing here again while it stays lost. One that ended as `refused` met a
-  machine that answers and does not take the file, with another Node for
-  example. It bars the next ones as before, or each wait would start a host
-  there, unless the machine is lost by now. Waits that start together all look
-  before one of them writes.
+  nothing here again while it stays lost. A machine that answers and does not
+  take the file, with another Node for example, is not lost (`lost` false, and
+  `away` says why). Such a request bars the next ones as before, or each wait
+  would start a host there, unless the machine is lost by now. Waits that start
+  together all look before one of them writes.
   The transaction returns the files that another wait was faster at, and
   this one holds for them as above. It returns those whose row moved since the
   look too: a daemon that lists again takes the key away for a moment, and a

@@ -11,7 +11,7 @@
 //! A wait's request for a file that only a lost machine can answer asks the
 //! machine and not for another run here. If that fails, the request ends as
 //! `lost`, so the next wait may ask again. A machine that answers and refuses
-//! is not lost: `refused` ends the asking (032-1278).
+//! is not lost. `away` says what it was (032-1278).
 use super::{Owner, WorktreeEngine, epoch};
 use crate::{
     journal::queue::{Request, Step},
@@ -181,12 +181,17 @@ impl Drain {
                     }
                 }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};
-                if let Some(at) = awaited(e, &key)
-                    && at != Reach::Open
-                    && let Value::Object(o) = &mut end
-                {
-                    let refused = at == Reach::Refused;
-                    o.insert(if refused { "refused" } else { "lost" }, true);
+                let away = match awaited(e, &key) {
+                    None | Some(Reach::Open) => None,
+                    Some(Reach::Trying) => {
+                        Some((true, "the machine that runs it was not reached".into()))
+                    }
+                    Some(Reach::Lost(why)) => Some((true, why)),
+                    Some(Reach::Refused(why)) => Some((false, why)),
+                };
+                if let (Some((lost, why)), Value::Object(o)) = (away, &mut end) {
+                    o.insert("lost", lost);
+                    o.insert("away", why);
                 }
                 if let Some(k) = f.known.filter(|k| {
                     f.current
@@ -241,7 +246,7 @@ impl Drain {
                 waits = true;
             } else if claimed && !gated {
                 let idle = f.phase.is_none_or(|p| p == Phase::Unknown);
-                let away = || awaited(e, &key).is_some_and(|at| at != Reach::Refused);
+                let away = || awaited(e, &key).is_some_and(|at| !matches!(at, Reach::Refused(_)));
                 if idle && indices.iter().all(wait) && away() {
                     reach.push((key, run));
                 } else {
