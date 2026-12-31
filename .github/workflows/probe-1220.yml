@@ -1,0 +1,49 @@
+name: Probe busy engine
+on:
+  push:
+    branches: ["probe/busy-engine-1220-4"]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  T: x86_64-unknown-linux-musl
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 8 }
+      - run: git branch b HEAD && git branch a HEAD~5 && git branch c HEAD^2
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1220-${{ github.sha }}
+          restore-keys: probe1220-
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          pnpm install --frozen-lockfile
+          (cd rust && rustup toolchain install && rustup target add "$T")
+          for v in a b c; do
+            git checkout -q $v -- rust
+            python3 ready.py
+            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out bundles --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            mkdir -p out && mv bundles/squeal-linux-x64.tar.gz out/$v.tar.gz && rm -rf bundles
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: package, path: out, retention-days: 3 }
