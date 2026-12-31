@@ -53,6 +53,17 @@ Counts are from `runs.test_files`. Each peer had at most two selections per step
 
 **Pre-existing wrong pass outside the worktree.** In **52879270237**, `NODE_OPTIONS=--require <external-file.cjs>` loaded a regular file, not a link. A Vitest test required `globalThis.booted === 1`. After editing the preload to set 2, plain Vitest exited 1 with `JOINT_FAIL 2`. The candidate returned `0 pass settled` twice (110 ms each), still one file selection, and passed again after daemon restart. Beta.260 and stable had the same wrong answer. Conversely the missing-preload case above went from not listed to FAIL on creating it with 2, but kept FAIL after editing it to 1. The node:test control went from PASS to FAIL correctly on all three versions. `src/runners/vitest/observe.ts:98-105` passes the options to the process; compare `src/runners/node-test/adapter-project.ts:63-70,180-188`, which includes preloads in the environment. Check the inherited preload files as Vitest environment inputs too. Not a new regression.
 
+## 4. Two used stores and return
+
+**52879056441**. Released beta.260 and stable 0.1.812 (`ace84ed8f3`), separately. Each store had 200 ordinary passing Vitest files, two `.git/HEAD` readers, one stored failure and a reader of `input`. I changed `input` to fail, waited for the reader to write its entry marker and stopped the daemon. Both snapshots had the pending key. `git switch -qc broken`, start the candidate and call `status --wait 30000 --json` for each special file. Repair `input`, stop and return to the writer. Both databases ended with `pragma quick_check` = `ok`.
+
+| From | Candidate selections | Results on candidate | Back on original |
+| --- | --- | --- | --- |
+| beta.260 | **2**: pending reader and reader that also called `statSync('.git')`, once each. **0/200** ordinary. Walk format 1 to 2. | Stored FAIL preserved, pending became FAIL, stat reader FAIL. Direct reader incorrectly PASS. | Two selections, pending reader and stat reader. Pending recovered, stored FAIL and stat FAIL retained, direct reader still wrong. Walk format 1. |
+| stable | **209**: 200 ordinary once, each git reader three times, pending twice, stored once. Old results marked stale or pending. No walks to format 2. | All four FAIL. | Two selections, both git readers. Both FAIL, pending recovered, stored FAIL retained. Format 2 file still present. |
+
+**Known 872 limit, proven wrong pass.** The direct reader throws if `fs.readFileSync('.git/HEAD','utf8').includes('broken')`. The wait after beta.260 exited **0**, `pass settled` in 120 ms. With all 204 files current the pass remained. HEAD said `ref: refs/heads/broken`; plain Vitest exited 1. Beta.260 never reported this direct read (`src/runners/observe/inputs.ts:114-119` on the base). The new `looked` condition at lines 86-92 needs an actual run. Replacing the shared walk (`squeal-daemon/src/walks.rs:28`) cannot recreate an unobserved runtime input. A safe migration without prior reader information would have to distrust ordinary passes too. Warn beta users to force a run of such tests.
+
 ## Not tested yet
 
-Store takeover recovery and paired write cost.
+Takeover workaround, remaining hunt seeds and paired edit cost.
