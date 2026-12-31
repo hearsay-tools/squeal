@@ -283,3 +283,27 @@ This row does not publish producers, prune rekeys on behalf of settlement,
 start an engine, bind the service or vote. `cargo test --locked -j 2 -p
 squeal-daemon --test context` exercises real scratch stores, synthetic inputs
 and actual H decisions. Process and launcher comparisons are later work.
+
+## A runner that cannot list (032-1276)
+
+- `runners.rs`. Its files lose their keys, and that is news of no test: until
+  this row a running session heard nothing of it, only a start or `status` did.
+  Now the next hook says it, once, with the reason that the engine recorded in
+  `failed-runners.<worktree>`. At a tool, a prompt and a Stop, and through the
+  waiter of an ended turn while that turn still owes files. Not before an edit.
+- The mark lies in the slot of the holds, with the cause `runner`. No hook reads
+  one slot more, the quiet read has one more `meta` row. Stable 0.1.812 drops a
+  cause that it does not know. A runner that lists again loses its mark without
+  a word, so the next failure is told again.
+- What is "the same reason": `cause`. Of a remote only whether it refuses. A
+  second reason of a refusal is not told (`status` has it): times, counts and
+  machines move in that text. Missing packages are one cause, whichever they are:
+  one install lacks one after the other. Anything else is compared without words
+  that look made up, such as the names of temporary files.
+- A start marks only what its text names (`Header::names_failed`).
+- Beside a failed runner no publication proves anything, so a Stop comes to the
+  recorded read at its cut, after about 1.5 s, as for a recorded failure
+  (032-1059).
+- An install that a look finds whole for a moment and then incomplete again is
+  told twice. Measured with an in-place install of 20 s and five edits in it:
+  once. Without an edit nobody lists meanwhile, and nothing is told.

@@ -8,6 +8,8 @@ use super::{
 use squeal_json::{Value, parse};
 use std::fs;
 
+mod told;
+
 const NODE: &str = r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"#;
 const NAMED: &str = "the vitest runner could not list its test files: ";
 

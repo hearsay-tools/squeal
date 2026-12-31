@@ -1,5 +1,6 @@
 //! The seed is history. An ensure, including one in a different process, cannot
 //! turn a previously observed result into a current claim.
+use super::runners::Runners;
 use super::*;
 use crate::{consumers::Opened, test_news::within};
 use sha2::{Digest, Sha256};
@@ -86,6 +87,10 @@ impl External {
             .as_array()
             .cloned()
             .unwrap_or_default();
+        if h.names_failed() {
+            let runners = Runners::read(&status.raw["failedRunners"], &Value::Null);
+            facts.holds.extend(runners.marks);
+        }
         let version = self
             .live
             .version

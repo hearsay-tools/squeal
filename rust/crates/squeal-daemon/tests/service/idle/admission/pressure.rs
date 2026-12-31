@@ -1,5 +1,6 @@
 //! 032-1104: a direct waiter can give up its watch, not its news.
 use super::*;
+use squeal_store::layout::worktree_id_of_real_path;
 
 #[test]
 fn only_the_confirmed_empty_wait_can_yield() {
@@ -19,7 +20,29 @@ fn only_the_confirmed_empty_wait_can_yield() {
 #[test]
 fn new_files_keep_the_waiters_place() {
     let f = Fixture::new();
-    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let id = f.register();
+    // The fixture has no runner. That is news, and would wake at once (032-1276).
+    let row = squeal_store::failed_runners::key(&worktree_id_of_real_path(
+        f.settings.root.to_str().unwrap(),
+    ));
+    let forget = "DELETE FROM meta WHERE key=? RETURNING 1";
+    wait(|| {
+        let row = row.clone();
+        let gone = move |tx: &rusqlite::Transaction<'_>| {
+            use rusqlite::OptionalExtension;
+            tx.query_row(forget, [&row], |_| Ok(())).optional()
+        };
+        let mut ticket = f.service.writers[0]
+            .submit(Job::new("no runner", Priority::Edit, gone))
+            .unwrap();
+        let mut done = None;
+        wait(|| {
+            done = ticket.poll();
+            done.is_some()
+        });
+        matches!(done, Some(writer::Completion::Committed(Some(()))))
+    });
+    let s = Session::new(&f, &id, "s", Harness::ClaudeCode);
     s.seed(Idle {
         new_test_files: true,
         ..Idle::default()

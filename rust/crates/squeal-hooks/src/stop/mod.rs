@@ -61,6 +61,8 @@ pub struct View<'a> {
     pub edits: Edits<'a>,
     pub daemon: Daemon,
     pub endpoint: bool,
+    /// A runner stopped listing, and the session has not heard it.
+    pub runner_untold: bool,
 }
 
 impl View<'_> {
