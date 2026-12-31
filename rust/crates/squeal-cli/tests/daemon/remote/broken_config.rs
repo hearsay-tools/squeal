@@ -84,6 +84,7 @@ impl Scene {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn a_config_that_breaks_beside_a_remote_is_told_once() {
     let scene = Scene::new(true);
     for n in 0..3 {
@@ -124,11 +125,13 @@ fn each_is_told(remote: bool) {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn what_a_broken_config_says_is_told_in_full() {
     each_is_told(false);
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn what_a_broken_config_says_beside_a_remote_is_told_in_full() {
     each_is_told(true);
 }
