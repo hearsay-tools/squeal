@@ -13,8 +13,12 @@ pub const KEY: &str = "dev.withdrawn.";
 /// `PRAGMA temp.schema_version` of a connection with these views and nothing else.
 pub const VIEWS: i64 = 2;
 
-const HIDDEN: &str = "worktree_id IN (SELECT substr(key,15) FROM main.meta
-    WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
+/// The first half is asked once for a statement, the second one for each row. Most
+/// of the time there is no such worktree, and then a view costs next to nothing.
+const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
+        WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')
+    AND worktree_id IN (SELECT substr(key,15) FROM main.meta
+        WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
 /// A setup belongs to the worktree and has no key to lose.
 const OF_A_FILE: &str = "EXISTS (SELECT 1 FROM main.checks c
     WHERE c.id=check_id AND c.kind IN ('test','file'))";
@@ -23,8 +27,8 @@ const OF_A_FILE: &str = "EXISTS (SELECT 1 FROM main.checks c
 /// It writes nothing to the store.
 pub fn hide(db: &Connection, unsynced: bool) -> Result<()> {
     let lost = format!(
-        "(validity IN ('current','pending') OR pending_phase IS NOT NULL)
-         AND {HIDDEN} AND {OF_A_FILE}"
+        "{HIDDEN} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)
+         AND {OF_A_FILE}"
     );
     let mut validity = format!(
         "CASE WHEN {lost} THEN CASE outcome WHEN 'unknown' THEN 'unknown' ELSE 'stale' END
@@ -36,10 +40,10 @@ pub fn hide(db: &Connection, unsynced: bool) -> Result<()> {
     let phase = format!("CASE WHEN {lost} THEN NULL ELSE pending_phase END");
     let states = [("validity", &*validity), ("pending_phase", &phase)];
     view(db, "known_states", &states)?;
-    let key = format!("CASE WHEN key IS NOT NULL AND {HIDDEN} THEN NULL ELSE key END");
+    let key = format!("CASE WHEN {HIDDEN} THEN NULL ELSE key END");
     // What waits still waits, as nobody's claim.
     let pending = format!(
-        "CASE WHEN pending IS NOT NULL AND {HIDDEN}
+        "CASE WHEN {HIDDEN} AND pending IS NOT NULL
          THEN CASE WHEN pending IN ('queued','running') THEN 'queued' END ELSE pending END"
     );
     view(

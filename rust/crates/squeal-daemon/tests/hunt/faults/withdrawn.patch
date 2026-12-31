@@ -1,11 +1,11 @@
+diff --git a/rust/crates/squeal-store/src/withdrawn.rs b/rust/crates/squeal-store/src/withdrawn.rs
 --- a/rust/crates/squeal-store/src/withdrawn.rs
 +++ b/rust/crates/squeal-store/src/withdrawn.rs
-@@ -13,7 +13,7 @@
- /// `PRAGMA temp.schema_version` of a connection with these views and nothing else.
- pub const VIEWS: i64 = 2;
- 
--const HIDDEN: &str = "worktree_id IN (SELECT substr(key,15) FROM main.meta
-+const HIDDEN: &str = "worktree_id NOT IN (SELECT worktree_id FROM main.known_states) AND worktree_id IN (SELECT substr(key,15) FROM main.meta
-     WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
+@@ -17,6 +17,7 @@ pub const VIEWS: i64 = 2;
+ /// of the time there is no such worktree, and then a view costs next to nothing.
+ const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
+         WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')
++    AND worktree_id NOT IN (SELECT worktree_id FROM main.known_states)
+     AND worktree_id IN (SELECT substr(key,15) FROM main.meta
+         WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
  /// A setup belongs to the worktree and has no key to lose.
- const OF_A_FILE: &str = "EXISTS (SELECT 1 FROM main.checks c

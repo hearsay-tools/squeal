@@ -287,6 +287,7 @@ impl Repo {
         let scratch = &self.f.service.scratch;
         let mut db =
             rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
+        squeal_store::withdrawn::hide(&db, false).unwrap();
         let root = self.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         let key = Key::new(&wt, "s", "main").unwrap();

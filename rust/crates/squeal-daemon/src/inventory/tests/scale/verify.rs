@@ -169,8 +169,8 @@ pub(super) fn committed(
     if inv.revision == 2 {
         assert_eq!(states.len(), inv.files.len() * 7);
     }
-    for r in states.iter_mut().skip(7) {
-        r[3] = Sql::Text("current".into());
+    for (i, r) in states.iter_mut().enumerate() {
+        r[3] = Sql::Text(if i < 7 { "stale" } else { "current" }.into());
     }
     assert!(after["known_states"] == states);
 }
