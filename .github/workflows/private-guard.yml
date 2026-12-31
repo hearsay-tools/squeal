@@ -43,3 +43,54 @@ jobs:
       # under `docs/board/`. Reads the checked-out tree; needs no package either.
       - name: Board layout
         run: pnpm --config.verify-deps-before-run=false run check:board
+  compare66:
+    name: Review 1266 Linux
+    needs: private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/checkout@v4
+        with:
+          ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          path: stable-tag
+          persist-credentials: false
+      - name: Pinned Linux comparison
+        run: |
+          set -eu
+          export TMPDIR="$RUNNER_TEMP/r6"
+          mkdir -m700 "$TMPDIR"
+          cp .github/p66.py .github/time66.py "$TMPDIR/"
+          mv stable-tag "$TMPDIR/stable"
+          node -v; pnpm -v
+          (cd rust; rustup toolchain install; rustc -V)
+          pnpm install --frozen-lockfile
+          git switch --detach 9f6a0f24238b2f3843f502283be3cb8c8e180a5a
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          cp rust/target/debug/squeal "$TMPDIR/old"
+          mkdir -p "$TMPDIR/beta/plugins/claude-code"
+          cp -r plugins/claude-code/dist "$TMPDIR/beta/plugins/claude-code/"
+          git switch --detach 9c1fe0750df87e363238e1568ec2105d0eba0b71
+          pnpm install --frozen-lockfile
+          pnpm run build
+          test -z "$(git status --porcelain)"
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          python3 -u "$TMPDIR/p66.py" base
+          git switch --detach b140e7be8b5fdec7114ed07d19a541379fc9ee1c
+          test -z "$(git status --porcelain)"
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          python3 -u "$TMPDIR/p66.py" head
+          python3 "$TMPDIR/time66.py"
+          (cd rust; cargo build --locked -p squeal-cli --quiet)
+          python3 -u "$TMPDIR/p66.py" cost
