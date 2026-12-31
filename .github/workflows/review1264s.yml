@@ -1,0 +1,51 @@
+name: Rest review 1264s
+on:
+  push:
+    branches: ['probe/review-1264s-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_SHA: 9ea25d888e15da4b00e5c62e6fa480cdfd06ffb7
+  BASE_SHA: abc9f77e295cdd1b49eca53debcd62b749bb44f8
+  OLD_SHA: 4d97584036f4e00d6e7612f576d963989289e6f2
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          cp .github/restprobe.py "$RUNNER_TEMP/r/"
+          git checkout --detach "${REF_CHECK:-$HEAD_SHA}"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52968670436
+          name: rest-1264r
+          path: ${{ runner.temp }}/r
+      - run: |
+          cd "$TMPDIR"
+          tar xf artifacts.tar
+          sha256sum -c sums
+      - run: python3 -u "$TMPDIR/restprobe.py" 4
