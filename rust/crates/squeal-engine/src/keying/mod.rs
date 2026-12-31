@@ -2,6 +2,7 @@
 pub(crate) mod changes;
 mod forget;
 mod identity;
+pub(crate) mod ids;
 mod index;
 mod instead;
 mod led;
@@ -234,6 +235,7 @@ impl Keying {
             &mut self.names,
             &mut self.selection,
             &mut self.modules,
+            &self.memo,
         )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = listing.declare(&self.selection.reach);

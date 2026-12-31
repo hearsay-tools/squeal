@@ -1,4 +1,4 @@
-use super::{Directory, Id, Imports, directory, invalid, path};
+use super::{Directory, Id, Imports, directory, ids::IdMap, invalid, path};
 use crate::{
     listing::{Listing, Pass},
     outcomes::{Current, Selection},
@@ -280,7 +280,7 @@ pub struct Index {
     epoch: u64,
     files: Vec<(Id, FileKey)>,
     slots: HashMap<Id, u32>,
-    readers: HashMap<PathId, Vec<u32>>,
+    readers: IdMap<PathId, Vec<u32>>,
     directories: HashMap<Directory, Vec<u32>>,
     /// The files whose key has the names in the worktree itself.
     tops: Vec<u32>,
@@ -323,7 +323,7 @@ impl Index {
             shared: HashSet::new(),
             files: vec![],
             slots: HashMap::new(),
-            readers: HashMap::new(),
+            readers: IdMap::default(),
             directories: HashMap::new(),
             tops: vec![],
         }

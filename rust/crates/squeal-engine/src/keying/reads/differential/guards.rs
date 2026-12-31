@@ -141,6 +141,7 @@ fn a_first_part_checks_every_input_even_when_the_ordinary_hashes_stand() -> io::
                     &mut keys.names,
                     &mut keys.selection,
                     &mut keys.modules,
+                    memo,
                 )?;
                 let mut file = plan.projects.get_mut("app").unwrap().files.pop().unwrap();
                 file.declared.push(keys.names.find("a").unwrap());
