@@ -359,7 +359,10 @@ impl Store {
                     })
                     .map(Outcome::as_str);
                 let seen_outcome = checks
-                    .filter(|c| row.key.is_none() && c.outcome[Outcome::Unknown.index()] == 0)
+                    .filter(|c| {
+                        (row.key.is_none() || state == Validity::Stale)
+                            && c.outcome[Outcome::Unknown.index()] == 0
+                    })
                     .and_then(|c| {
                         [Outcome::Fail, Outcome::Pass]
                             .into_iter()

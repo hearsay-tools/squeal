@@ -30,10 +30,10 @@ fn a_named_file_says_why_it_has_no_result_also_behind_the_listed_ones() {
 #[ignore = "requires pnpm install"]
 fn a_stale_file_says_which_input_changed_since_its_result() {
     let r = Repo::new();
-    let config = r#"{"coverage":{"enabled":false},"nodeTest":[{"name":"app","include":["*.node.mjs"]}],"checks":[{"name":"suite","runner":"nodeTest","at":"manual"}]}"#;
+    let config = r#"{"coverage":{"enabled":false},"checks":[{"name":"suite","runner":"vitest","tests":["m.test.mjs"],"at":"manual"}]}"#;
     fs::write(
-        r.root.join("m.node.mjs"),
-        "import test from 'node:test';import fs from 'node:fs';import {x} from './lib.mjs';\
+        r.root.join("m.test.mjs"),
+        "import {test} from 'vitest';import fs from 'node:fs';import {x} from './lib.mjs';\
          test('m',()=>{fs.readFileSync('.git/config');if(x!==1)throw Error('x')});\n",
     )
     .unwrap();
@@ -44,12 +44,12 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
     };
     let why = || {
         r.run(&["status", "--wait=60000", "lib.test.mjs"], 0);
-        let v = r.status(&["m.node.mjs"], 3);
+        let v = r.status(&["m.test.mjs"], 3);
         let file = &v["selection"]["testFiles"][0];
         assert_eq!(file["state"], Value::from("stale"), "{file}");
         file["reason"].as_str().unwrap().to_owned()
     };
-    r.run(&["status", "--wait=60000", "m.node.mjs"], 0);
+    r.run(&["status", "--wait=60000", "m.test.mjs"], 0);
     set("hidden-value");
     let said = why();
     assert!(
@@ -67,7 +67,7 @@ fn a_stale_file_says_which_input_changed_since_its_result() {
         "{said}"
     );
     // A new result has only what came after it.
-    r.run(&["status", "--wait=60000", "m.node.mjs"], 0);
+    r.run(&["status", "--wait=60000", "m.test.mjs"], 0);
     fs::write(r.root.join("lib.mjs"), "export const x = 1; // again\n").unwrap();
     let said = why();
     assert!(said.ends_with("; changed since then: lib.mjs"), "{said}");

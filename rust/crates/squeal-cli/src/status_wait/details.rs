@@ -58,7 +58,11 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         };
         let mut reason = match (unknown, f.state) {
             // A result is there, only not of the files as they are now.
-            (None, Validity::Stale) => f.why.clone().unwrap_or_else(|| STALE.into()),
+            (None, Validity::Stale) => match (&f.why, f.seen) {
+                (Some(why), _) => why.clone(),
+                (None, Some(_)) => "no saved result is of the files as they are now".into(),
+                (None, None) => STALE.into(),
+            },
             _ => format!("{lead}: {reason}"),
         };
         if let Some((outcome, at)) = f.seen {
