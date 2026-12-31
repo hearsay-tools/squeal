@@ -4,6 +4,10 @@ name: Random hunt
 on:
   workflow_dispatch:
     inputs:
+      paired:
+        description: Run paired proof checks instead of the hunt
+        type: boolean
+        default: false
       seeds:
         description: How many seeds, each in a job of its own
         type: string
@@ -29,12 +33,15 @@ on:
         type: boolean
         default: false
 
-run-name: Random hunt on ${{ github.ref_name }}
+run-name: ${{ inputs.paired && 'Paired proof checks' || 'Random hunt' }} on ${{ github.ref_name }}
 
 permissions:
   contents: read
 
 env:
+  BASE_SHA: 7d45919dcd74e89800174dadc456f48a1d56c39a
+  HEAD_SHA: 20cac1935a0c554723170c79e293a59f2765cf0f
+  CARGO_PROFILE_DEV_DEBUG: "0"
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -46,6 +53,7 @@ env:
 
 jobs:
   plan:
+    if: ${{ !inputs.paired }}
     name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -75,11 +83,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 20cac1935a0c554723170c79e293a59f2765cf0f
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -110,10 +121,11 @@ jobs:
   hunt:
     name: ${{ matrix.build }} ${{ matrix.seed }}
     needs: [plan, build]
-    if: ${{ !cancelled() }}
+    if: ${{ !inputs.paired && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
+      max-parallel: 1
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
@@ -122,6 +134,8 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 20cac1935a0c554723170c79e293a59f2765cf0f
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -153,3 +167,49 @@ jobs:
           done
           echo "::error::The hunt did not find the fault '$BUILD'."
           exit 1
+
+  paired:
+    if: ${{ inputs.paired }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          git checkout --detach "$HEAD_SHA"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Pinned repository gates
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          (cd rust && rustup toolchain install && cargo fmt --check)
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
+      - name: Compare both engines
+        working-directory: rust
+        run: |
+          export CARGO_TARGET_DIR="$TMPDIR/target"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$TMPDIR/node_modules"
+          git rev-parse HEAD
+          cargo test --locked -p squeal-engine --test assembly -- remote::routing::proof:: --include-ignored --nocapture --test-threads=2
+          test -z "$(git status --porcelain)"
