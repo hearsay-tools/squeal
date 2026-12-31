@@ -35,6 +35,8 @@ permissions:
   contents: read
 
 env:
+  HEAD_SHA: bc38de4d95e9dbb2b2df28a92187cf337ca97a76
+  CARGO_PROFILE_DEV_DEBUG: "0"
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -75,11 +77,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      max-parallel: 2
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: bc38de4d95e9dbb2b2df28a92187cf337ca97a76
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -114,6 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
+      max-parallel: 2
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
@@ -122,6 +128,8 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: bc38de4d95e9dbb2b2df28a92187cf337ca97a76
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
@@ -153,3 +161,44 @@ jobs:
           done
           echo "::error::The hunt did not find the fault '$BUILD'."
           exit 1
+  registration:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          git checkout --detach "${REF_CHECK:-$HEAD_SHA}"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Head registration
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- registration:: --test-threads=2
+          node ../scripts/check-rust-shards.mjs clone-daemon --run registration
