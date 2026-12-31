@@ -143,7 +143,7 @@ fn a_set_that_somebody_uses_again_stays_and_one_goes_as_a_whole() {
         "large",
     ];
     assert_eq!(keys(&due), all);
-    let used = "INSERT INTO test_file_keys(worktree_id,project,path,key,revision)
+    let used = "INSERT INTO main.test_file_keys(worktree_id,project,path,key,revision)
         VALUES ('w','p','b','due: unused',1)";
     tx.commit().unwrap();
     open(&f, Main).execute(used, []).unwrap();

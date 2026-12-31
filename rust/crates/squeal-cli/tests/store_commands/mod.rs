@@ -210,7 +210,7 @@ fn why_names_changed_imports_only_from_a_list_that_holds_here() {
     assert_eq!(said()[0], "src/a.ts");
     db.execute_batch(
         "UPDATE test_files SET updated_by='other';
-        INSERT INTO test_file_keys VALUES('other','','test/a.ts','key',1,NULL);",
+        INSERT INTO main.test_file_keys VALUES('other','','test/a.ts','key',1,NULL);",
     )
     .unwrap();
     assert_eq!(said()[0], "src/a.ts", "a list of the same key holds");
@@ -220,7 +220,7 @@ fn why_names_changed_imports_only_from_a_list_that_holds_here() {
         ("NULL", "NULL"),
     ] {
         db.execute_batch(&format!(
-            "UPDATE test_file_keys SET key=CASE worktree_id WHEN 'other' THEN {there} ELSE {here} END"
+            "UPDATE main.test_file_keys SET key=CASE worktree_id WHEN 'other' THEN {there} ELSE {here} END"
         ))
         .unwrap();
         assert!(said().is_null(), "{here} here, {there} in the other");

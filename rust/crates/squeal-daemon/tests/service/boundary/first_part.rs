@@ -151,7 +151,7 @@ impl Repo {
         let root = self.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         let job = Job::journal(wt, Priority::Edit, move |tx, _| {
-            let sql = "UPDATE test_file_keys SET key='old' WHERE path=?";
+            let sql = "UPDATE main.test_file_keys SET key='old' WHERE path=?";
             let dirty = vec![TestFileRef::new("app", path)];
             let inventory = None;
             Ok((
@@ -287,6 +287,7 @@ impl Repo {
         let scratch = &self.f.service.scratch;
         let mut db =
             rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
+        squeal_store::withdrawn::hide(&db, false).unwrap();
         let root = self.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         let key = Key::new(&wt, "s", "main").unwrap();

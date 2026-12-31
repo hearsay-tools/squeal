@@ -97,7 +97,7 @@ fn owed(repo: Store, needs_run: bool) {
         .repo
         .fault_db()
         .execute(
-            "UPDATE test_file_keys SET pending='queued' WHERE worktree_id=? AND key IS NOT NULL",
+            "UPDATE main.test_file_keys SET pending='queued' WHERE worktree_id=? AND key IS NOT NULL",
             [id(&h.repo.root)],
         )
         .unwrap();

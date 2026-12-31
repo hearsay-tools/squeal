@@ -67,8 +67,8 @@ fn exact_utf16_survives_lossy_text_and_repeat_is_quiet() {
 #[test]
 fn untrusted_even_when_check_count_still_matches() {
     for damage in [
-        "UPDATE known_states SET outcome='pass' WHERE outcome='fail'",
-        "UPDATE known_states SET origin_kind='inherited'",
+        "UPDATE main.known_states SET outcome='pass' WHERE outcome='fail'",
+        "UPDATE main.known_states SET origin_kind='inherited'",
         "UPDATE checks SET full_name='other' WHERE kind='test'",
         "DELETE FROM runs",
         "UPDATE runs SET test_files='[]'",

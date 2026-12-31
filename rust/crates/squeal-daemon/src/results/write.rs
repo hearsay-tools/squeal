@@ -29,7 +29,7 @@ pub(super) fn outcome(o: Outcome) -> &'static str {
 
 // Keep the birth mark on updates. An unknown is observed at completion,
 // with the head of that revision (or the previous commit if it has none).
-const STATE: &str = "INSERT INTO known_states(worktree_id,check_id,outcome,validity,pending_phase,
+const STATE: &str = "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,pending_phase,
     observed_at,commit_sha,origin_kind,duration_ms,location_path,location_line,location_column,summary,fingerprint)
     VALUES (?,?,?,?,?,?,?,'own',?,?,?,?,?,?)
     ON CONFLICT(worktree_id,check_id) DO UPDATE SET
@@ -139,7 +139,7 @@ impl<'a> Writer<'a> {
         order: &[i64],
     ) -> Result<()> {
         tx.execute(
-            "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
+            "DELETE FROM main.known_states WHERE worktree_id=? AND check_id IN
              (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))
              AND check_id NOT IN (SELECT value FROM json_each(?))",
             params![wt, f.project, f.path, to_string(&Value::from(order))],

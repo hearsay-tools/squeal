@@ -175,7 +175,7 @@ fn stable_fetch(remote: &Path) {
     }
     r.stable(&["stop"]);
     // What stable made of it is not what is asked here.
-    let clear = "DELETE FROM known_states";
+    let clear = "DELETE FROM main.known_states";
     r.store().execute_batch(clear).unwrap();
     let mut child = r.start();
     let (state, origin) = r.state();
@@ -265,7 +265,9 @@ fn what_a_failed_run_left_of_an_import_is_no_result() {
                  AND check_id IN (SELECT id FROM checks WHERE {of})"
             );
             assert!(r.store().execute(&sql, []).unwrap() > 0, "{case}");
-            r.store().execute_batch("DELETE FROM known_states").unwrap();
+            r.store()
+                .execute_batch("DELETE FROM main.known_states")
+                .unwrap();
         }
         let mut child = r.start();
         r.run(&["run", "--all", "--wait"], 1);

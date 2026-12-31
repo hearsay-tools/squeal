@@ -23,7 +23,7 @@ fn database() -> Connection {
         .unwrap();
     for (wt, project, path) in ROWS {
         db.execute(
-            "INSERT INTO test_file_keys VALUES (?,?,?,'k',1,NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?,?,?,'k',1,NULL)",
             [wt, project, path],
         )
         .unwrap();
@@ -38,7 +38,7 @@ fn database() -> Connection {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+            "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
              VALUES (?,(SELECT id FROM checks WHERE project=? AND test_path=?),'pass','current')",
             [wt, project, path],
         )
@@ -183,7 +183,7 @@ fn a_late_inventory_is_withheld_after_every_growth_it_missed() {
         "test_file_keys SET key='k'",
         "known_states SET validity='current'",
     ] {
-        db.execute(&format!("UPDATE {table} WHERE worktree_id='w'"), [])
+        db.execute(&format!("UPDATE main.{table} WHERE worktree_id='w'"), [])
             .unwrap();
     }
     publish(&mut db, "w", object! {}, Some(0));
@@ -207,13 +207,13 @@ fn two_worktrees_that_grow_together_each_take_the_other_s_file() {
 fn a_growth_asks_only_the_roots_with_a_key_or_a_state() {
     let db = database();
     db.execute_batch(
-        "DELETE FROM worktree_environment_hashes; DELETE FROM test_file_keys;
-        DELETE FROM known_states;
+        "DELETE FROM worktree_environment_hashes; DELETE FROM main.test_file_keys;
+        DELETE FROM main.known_states;
         INSERT INTO worktree_environment_hashes(worktree_id,project,hash,recorded_at)
             SELECT value,'app','e',1 FROM json_each('[\"by\",\"empty\",\"keyed\",\"state\"]');
-        INSERT INTO test_file_keys VALUES ('by','app','a.js','k',1,NULL),
+        INSERT INTO main.test_file_keys VALUES ('by','app','a.js','k',1,NULL),
             ('keyed','app','a.js','k',1,NULL),('other','app','a.js','k',1,NULL);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
             VALUES ('state',1,'pass','current');",
     )
     .unwrap();
@@ -257,7 +257,7 @@ fn a_late_inventory_needs_an_unbroken_file_only_history() {
         }
         let tx = db.transaction().unwrap();
         tx.execute_batch(
-            "UPDATE test_file_keys SET key='k'; UPDATE known_states SET validity='current'",
+            "UPDATE main.test_file_keys SET key='k'; UPDATE main.known_states SET validity='current'",
         )
         .unwrap();
         let mut late = Publication {

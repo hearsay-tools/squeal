@@ -22,7 +22,7 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
         let mut peer = current.clone();
         peer.run.worktree = "peer".into();
         assert!(live(tx, &a, &peer).is_err());
-        tx.execute("UPDATE test_file_keys SET pending='queued'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET pending='queued'", [])?;
         assert!(live(tx, &a, &current).is_err());
         let roots = news::TempRoots::new(&["/tmp"]);
         let pending = test_news::read(tx, &a, 40, None)?;
@@ -33,7 +33,7 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
                 .iter()
                 .all(|s| s.validity == Validity::Pending)
         );
-        tx.execute("UPDATE test_file_keys SET pending=NULL,key=NULL", [])?;
+        tx.execute("UPDATE main.test_file_keys SET pending=NULL,key=NULL", [])?;
         assert!(!guard.revalidate(tx)?);
         assert!(live(tx, &a, &current).is_err());
         let stale = test_news::read(tx, &a, 40, None)?;
@@ -44,7 +44,7 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
                 .iter()
                 .all(|s| s.validity == Validity::Stale)
         );
-        tx.execute("UPDATE test_file_keys SET key='K'", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key='K'", [])?;
         // Even a withdraw-restore cycle changed the durable marker.
         assert!(!guard.revalidate(tx)?);
         assert!(live(tx, &a, &current).is_ok());
@@ -52,7 +52,7 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
         tx.execute("INSERT INTO meta VALUES('dev.inventory.growth','1')", [])?;
         assert!(!before_growth.guard().revalidate(tx)?);
         assert!(live(tx, &a, &current).is_err());
-        tx.execute("DELETE FROM known_states WHERE outcome='fail'", [])?;
+        tx.execute("DELETE FROM main.known_states WHERE outcome='fail'", [])?;
         assert!(live(tx, &a, &current).is_err());
         let gone = test_news::read(tx, &a, 40, None)?;
         assert!(
@@ -167,14 +167,14 @@ fn a_result_without_its_proof_is_no_news_and_pays_for_nothing() {
             tx.execute_batch("ROLLBACK TO damage; RELEASE damage")
         });
     };
-    let pass = "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL;";
+    let pass = "UPDATE main.known_states SET outcome='pass',fingerprint=NULL,summary=NULL;";
     quiet(&a, &b, pass);
     // No proof for this file, and one left for a file that is gone.
     let orphan =
         r#"UPDATE meta SET key='dev.results.["root","app","gone"]' WHERE key LIKE 'dev.results.%'"#;
     quiet(&a, &b, &format!("{pass}{orphan}"));
     for damage in [
-        "UPDATE known_states SET summary='newer' WHERE outcome='fail'",
+        "UPDATE main.known_states SET summary='newer' WHERE outcome='fail'",
         "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
         "UPDATE meta SET value='0:{' WHERE key LIKE 'dev.results.%'",
         "DELETE FROM runs",

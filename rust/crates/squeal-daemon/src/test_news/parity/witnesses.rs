@@ -31,8 +31,8 @@ pub(super) fn peer() -> Known {
 fn history(db: &mut Connection) {
     let tx = db.transaction().unwrap();
     tx.execute_batch(
-        "DELETE FROM known_states;
-        INSERT INTO test_file_keys VALUES ('w','p','a.js','A',1,NULL);
+        "DELETE FROM main.known_states;
+        INSERT INTO main.test_file_keys VALUES ('w','p','a.js','A',1,NULL);
         INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
     )
     .unwrap();
@@ -98,16 +98,19 @@ fn only_dirty_witnesses_are_rechecked_until_lineage_breaks() {
     assert!(matches!(submit(edit), Completion::Committed(())));
     check(1);
     let arbitrary = Job::new("peer", Priority::Edit, |tx| {
-        tx.execute("UPDATE test_file_keys SET key='new' WHERE path='x.js'", [])?;
+        tx.execute(
+            "UPDATE main.test_file_keys SET key='new' WHERE path='x.js'",
+            [],
+        )?;
         Ok(())
     });
     assert!(matches!(submit(arbitrary), Completion::Committed(())));
     check(2);
-    db.execute("UPDATE test_file_keys SET key='peer'", [])
+    db.execute("UPDATE main.test_file_keys SET key='peer'", [])
         .unwrap();
     check(2);
     let fail = Job::journal("w", Priority::Edit, |tx, _| {
-        tx.execute("UPDATE test_file_keys SET key=NULL", [])?;
+        tx.execute("UPDATE main.test_file_keys SET key=NULL", [])?;
         Err(Error::InvalidQuery)
     });
     assert!(matches!(submit(fail), Completion::RolledBack { .. }));
@@ -124,7 +127,7 @@ fn many_failures_share_their_compiled_questions() {
     let compiled = |failures: usize| {
         let (_tmp, _s, _writers, mut db, pin, _) = fixture();
         db.execute_batch(
-            "DELETE FROM known_states;
+            "DELETE FROM main.known_states;
             INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
         )
         .unwrap();

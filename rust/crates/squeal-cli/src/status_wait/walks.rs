@@ -45,7 +45,7 @@ pub(super) fn readers(
         .connection()
         .prepare(
             "SELECT t.closure_paths FROM test_files t WHERE t.project=?1 AND t.path=?2
-         AND (t.updated_by=?3 OR EXISTS (SELECT 1 FROM test_file_keys k
+         AND (t.updated_by=?3 OR EXISTS (SELECT 1 FROM main.test_file_keys k
          WHERE k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path AND k.key=?4))",
         )
         .map_err(|e| db.error(e))?;

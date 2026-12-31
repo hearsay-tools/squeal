@@ -36,8 +36,8 @@ fn old_take_hold_cannot_cross_withdrawal_or_a_changed_view_even_at_the_same_revi
     let (guard, revision) = capture();
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=NULL;
-        UPDATE known_states SET validity='stale'",
+        "UPDATE main.test_file_keys SET key=NULL;
+        UPDATE main.known_states SET validity='stale'",
     );
     assert!(matches!(
         attempt(&r, &p, &c, guard, revision),
@@ -45,8 +45,8 @@ fn old_take_hold_cannot_cross_withdrawal_or_a_changed_view_even_at_the_same_revi
     ));
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=(SELECT key FROM results LIMIT 1);
-        UPDATE known_states SET validity='current'",
+        "UPDATE main.test_file_keys SET key=(SELECT key FROM results LIMIT 1);
+        UPDATE main.known_states SET validity='current'",
     );
     let (guard, revision) = capture();
     r.sql(
@@ -109,7 +109,7 @@ fn fast_with_news_charges_only_on_acceptance_and_never_replans_at_vote() {
     }
     r.sql(
         Main,
-        "INSERT INTO test_file_keys VALUES('@wt','app','pending.test.mjs','K',1,'queued')",
+        "INSERT INTO main.test_file_keys VALUES('@wt','app','pending.test.mjs','K',1,'queued')",
     );
     for yes in [false, true] {
         let lease = r.book.reserve(&p, end()).unwrap();
@@ -133,8 +133,8 @@ fn fast_with_news_charges_only_on_acceptance_and_never_replans_at_vote() {
         if yes {
             r.sql(
                 Main,
-                "UPDATE test_file_keys SET key=NULL;
-        UPDATE known_states SET validity='stale'",
+                "UPDATE main.test_file_keys SET key=NULL;
+        UPDATE main.known_states SET validity='stale'",
             );
         }
         assert_eq!(
@@ -145,8 +145,8 @@ fn fast_with_news_charges_only_on_acceptance_and_never_replans_at_vote() {
     }
     r.sql(
         Main,
-        "UPDATE test_file_keys SET key=(SELECT key FROM results LIMIT 1) WHERE path='x.test.mjs';
-        UPDATE known_states SET validity='current'",
+        "UPDATE main.test_file_keys SET key=(SELECT key FROM results LIMIT 1) WHERE path='x.test.mjs';
+        UPDATE main.known_states SET validity='current'",
     );
     r.facts(&c, down(), |s| assert!(s.untold.is_empty()));
 }

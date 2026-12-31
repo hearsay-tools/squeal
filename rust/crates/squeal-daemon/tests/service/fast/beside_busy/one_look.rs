@@ -126,7 +126,7 @@ fn a_store_that_moved_after_the_comparison_ends_no_turn() {
     before_read(
         3,
         seen.clone(),
-        Box::new(move || writer.store("UPDATE test_file_keys SET key=NULL")),
+        Box::new(move || writer.store("UPDATE main.test_file_keys SET key=NULL")),
     );
     let reply = b.stop();
     BEFORE_SIDES.take();

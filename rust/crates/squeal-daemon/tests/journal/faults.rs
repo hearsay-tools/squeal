@@ -20,7 +20,7 @@ fn retire_drops_unsent_retry_before_replacement() {
     b.engine_mut().step(0, 2000).unwrap();
     assert!(commit(&mut b).is_empty());
     b.retire().unwrap();
-    assert_eq!(repo.writer.stats().commits, 3); // A and B register, B revision
+    assert_eq!(repo.writer.stats().commits, 5); // A and B register and stop, B revision
     assert_eq!(repo.writer.stats().failures, 1);
 }
 
@@ -74,7 +74,7 @@ fn result_retry_keeps_logs_and_run_then_damaged_snapshot_cannot_be_a_hit() {
     a.retire().unwrap();
     let db = repo.fault_db();
     assert_eq!(
-        db.execute("DELETE FROM known_states WHERE outcome='fail'", [])
+        db.execute("DELETE FROM main.known_states WHERE outcome='fail'", [])
             .unwrap(),
         1
     );

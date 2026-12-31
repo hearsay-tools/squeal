@@ -28,7 +28,7 @@ fn fill(db: &Connection, id: &str) {
     db.execute_batch("BEGIN").unwrap();
     for table in tables(db) {
         let mut info = db
-            .prepare("SELECT name,type,pk FROM pragma_table_info(?)")
+            .prepare("SELECT name,type,pk FROM pragma_table_info(?,'main')")
             .unwrap();
         let columns: Vec<(String, String, i64)> = (info
             .query_map([&table], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
@@ -39,7 +39,7 @@ fn fill(db: &Connection, id: &str) {
         let names: Vec<_> = columns.iter().map(|c| c.0.as_str()).collect();
         let marks = vec!["?"; names.len()].join(",");
         let sql = format!(
-            "INSERT OR IGNORE INTO {table}({}) VALUES ({marks})",
+            "INSERT OR IGNORE INTO main.{table}({}) VALUES ({marks})",
             names.join(",")
         );
         let mut insert = db.prepare(&sql).unwrap();
@@ -196,7 +196,7 @@ pub(super) fn changes(f: &Fixture) -> u64 {
 fn a_removed_worktree_leaves_the_stores_in_small_writes_and_only_its_results_stay() {
     let bed = Bed::new();
     let db = open(&bed.f, Main);
-    db.execute("UPDATE test_file_keys SET project=?1||'-'||revision,path=?1||'-'||revision,key=?1||'-'||revision WHERE worktree_id=?2", [&bed.old,&bed.peer]).unwrap();
+    db.execute("UPDATE main.test_file_keys SET project=?1||'-'||revision,path=?1||'-'||revision,key=?1||'-'||revision WHERE worktree_id=?2", [&bed.old,&bed.peer]).unwrap();
     db.execute("INSERT INTO test_files SELECT project,path,'[]',0,'static imports plus declared inputs',777,worktree_id FROM test_file_keys WHERE worktree_id=?",[&bed.old]).unwrap();
     db.execute("INSERT INTO test_file_list_walks SELECT project,path,key,'hash',777,worktree_id,777 FROM test_file_keys WHERE worktree_id=?",[&bed.old]).unwrap();
     let peer = left(&bed.f, &bed.peer);

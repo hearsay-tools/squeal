@@ -245,7 +245,7 @@ fn exports_omit_unavailable_failed_and_absolute_files_and_refuse_absolute_startu
     import_results(&s, &b, options(), None).unwrap();
     let db = s.connection();
     db.execute_batch(
-        "INSERT INTO test_file_keys VALUES
+        "INSERT INTO main.test_file_keys VALUES
         ('w','unit','pending','p',1,'running'),('w','unit','missing','m',1,NULL),
         ('w','unit','t/a.test.ts','k',1,NULL);
         UPDATE results SET outcome='fail';",

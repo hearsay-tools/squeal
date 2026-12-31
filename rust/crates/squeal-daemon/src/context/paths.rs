@@ -168,7 +168,7 @@ pub(super) fn annotate(tx: &Transaction<'_>, pin: &Pin, failures: &mut [Value]) 
     let mut q = tx.prepare(
         "SELECT f.closure_paths FROM test_files f
          WHERE f.project=?2 AND f.path=?3 AND (f.updated_by=?1 OR EXISTS (
-           SELECT 1 FROM test_file_keys a JOIN test_file_keys b USING(project,path,key)
+           SELECT 1 FROM test_file_keys a JOIN main.test_file_keys b USING(project,path,key)
            WHERE a.project=f.project AND a.path=f.path AND a.worktree_id=?1
            AND b.worktree_id=f.updated_by AND a.key IS NOT NULL))",
     )?;

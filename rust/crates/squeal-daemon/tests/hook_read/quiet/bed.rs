@@ -139,7 +139,7 @@ impl Bed {
             results::invalidate_files(tx, &wt, &files)?;
             for path in &moved {
                 tx.execute(
-                    "INSERT INTO test_file_keys VALUES(?1,'p',?2,'K'||?3,?3,?4)
+                    "INSERT INTO main.test_file_keys VALUES(?1,'p',?2,'K'||?3,?3,?4)
                      ON CONFLICT DO UPDATE SET key=excluded.key,pending=excluded.pending",
                     params![wt, path, n, pending],
                 )?;
@@ -148,7 +148,7 @@ impl Bed {
                     params![path, wt],
                 )?;
             }
-            let all = "UPDATE test_file_keys SET revision=?2 WHERE worktree_id=?1";
+            let all = "UPDATE main.test_file_keys SET revision=?2 WHERE worktree_id=?1";
             tx.execute(all, params![wt, n])?;
             let refined = "INSERT OR REPLACE INTO meta VALUES('refined.'||?1,?2)";
             tx.execute(refined, params![wt, n.to_string()])?;
@@ -191,7 +191,7 @@ impl Bed {
         let rekeyed = self.rekeyed();
         self.r.write(move |tx| {
             let file = TestFileRef::new("p", path);
-            let sql = "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND path=? RETURNING key";
+            let sql = "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=? AND path=? RETURNING key";
             let mut known = known.clone();
             if again && let Some((_, last)) = results::load(tx, &wt)?.into_iter().find(|(f, _)| *f == file) {
                 known.states = last.states;
@@ -207,7 +207,7 @@ impl Bed {
                 record()?;
             }
             // As the engine stores it. It is no result of any key.
-            let sql = "UPDATE known_states SET validity='unknown' WHERE worktree_id=? AND outcome='unknown'";
+            let sql = "UPDATE main.known_states SET validity='unknown' WHERE worktree_id=? AND outcome='unknown'";
             tx.execute(sql, [&wt])?;
             tx.execute(REKEYED, [&wt, &rekeyed])
         });
@@ -229,7 +229,7 @@ impl Bed {
     pub fn forget(&self, path: &'static str) {
         let wt = self.r.root.clone();
         self.r.write(move |tx| {
-            let sql = "DELETE FROM known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
+            let sql = "DELETE FROM main.known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
             tx.execute(sql, [&wt, path])
         });
     }

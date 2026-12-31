@@ -112,7 +112,7 @@ impl Tree<'_> {
         self.repo.read(|tx| {
             let sql = "SELECT t.path,t.closure_paths FROM test_files t
                 JOIN test_file_keys own USING(project,path)
-                LEFT JOIN test_file_keys k ON k.worktree_id=t.updated_by
+                LEFT JOIN main.test_file_keys k ON k.worktree_id=t.updated_by
                     AND k.project=t.project AND k.path=t.path
                 WHERE own.worktree_id=?1 AND (t.updated_by=?1 OR k.key=own.key)";
             let mut rows = tx.prepare(sql)?;
@@ -161,6 +161,8 @@ impl Tree<'_> {
         let db = self.repo.fault_db();
         db.execute(into, [copy.to_str().unwrap()]).unwrap();
         let mut db = rusqlite::Connection::open(copy).unwrap();
+        // As every reader: what a new file made unproven is hidden (032-1256).
+        squeal_store::withdrawn::hide(&db, false).unwrap();
         let tx = db.transaction().unwrap();
         let kept = Self::states(&tx, &id).unwrap();
         results::reclassify(&tx, &id, &[]).unwrap();
@@ -381,3 +383,4 @@ mod nowhere;
 mod peer;
 mod sessions;
 mod unnumbered;
+mod withdrawn;

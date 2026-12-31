@@ -48,18 +48,6 @@ fn audit(repo: &Repo) -> Vec<Transition> {
     })
 }
 
-/// With 404 joined, KEYS keeps queue intent through the restart's
-/// withdrawal: every withdrawn transition is (NULL, queued), never a
-/// (NULL, NULL) gap. Only for the parent's join with 404 (d16a96d889).
-fn withdrawal_after_404(withdrawn: &[&Transition]) {
-    assert!(
-        withdrawn
-            .iter()
-            .all(|(_, _, p)| p.as_deref() == Some("queued")),
-        "{withdrawn:?}"
-    );
-}
-
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
@@ -69,8 +57,8 @@ fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
 }
 
 /// `touched`: a file was written again with its own bytes while no daemon
-/// ran, which takes every key until the next inventory. Otherwise nothing
-/// that is known has changed, and the key stays (032-672).
+/// ran, which hides every key until the next inventory, and no row moves for it
+/// (032-1256). Otherwise nothing that is known has changed (032-672).
 fn owed_row(touched: bool) {
     let (repo, hold) = repo();
     let mut j = repo.start("alpha");
@@ -97,14 +85,8 @@ fn owed_row(touched: bool) {
     assert_eq!(log.iter().filter(|(op, ..)| op == "run").count(), 1);
     assert!(log.iter().all(|(op, ..)| op != "delete"), "{log:?}");
     let before = &log[..ran];
-    let withdrawn: Vec<_> = before.iter().filter(|(_, k, _)| k.is_none()).collect();
-    assert_eq!(!withdrawn.is_empty(), touched, "{log:?}");
-    withdrawal_after_404(&withdrawn);
-    let last_withdrawal = before.iter().rposition(|(_, k, _)| k.is_none());
-    let proven = &before[last_withdrawal.map_or(0, |n| n + 1)..];
-    assert!(!touched || !proven.is_empty(), "{log:?}");
     // Only the live journal claims, so here the mark stays `queued` to the run.
-    for (_, k, p) in proven {
+    for (_, k, p) in before {
         assert_eq!(k.as_deref(), Some(key.as_str()), "{log:?}");
         assert!(
             matches!(p.as_deref(), Some("queued" | "running")),

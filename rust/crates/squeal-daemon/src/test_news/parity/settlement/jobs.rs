@@ -58,7 +58,7 @@ fn quiet_resume_checks_the_caller_and_cannot_hide_an_external_result_change() {
     .unwrap();
     case.db
         .execute(
-            "UPDATE known_states SET outcome='fail' WHERE worktree_id=? AND check_id=1",
+            "UPDATE main.known_states SET outcome='fail' WHERE worktree_id=? AND check_id=1",
             [case.book.worktree()],
         )
         .unwrap();
@@ -187,7 +187,7 @@ fn peer_witness_heals_only_at_its_original_key_between_contacts() {
     tx.execute_batch("INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');")
         .unwrap();
     tx.execute(
-        "DELETE FROM known_states WHERE worktree_id=? AND check_id=1",
+        "DELETE FROM main.known_states WHERE worktree_id=? AND check_id=1",
         [&wt],
     )
     .unwrap();
@@ -206,7 +206,7 @@ fn peer_witness_heals_only_at_its_original_key_between_contacts() {
         let change = Job::journal(wt.clone(), Priority::Ledger, move |tx, _| {
             if let Some(key) = key {
                 tx.execute(
-                    "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path='x.js'",
+                    "UPDATE main.test_file_keys SET key=? WHERE worktree_id=? AND path='x.js'",
                     [key, &root],
                 )?;
                 results::reclassify_files(tx, &root, &[], &dirty)?;
@@ -248,7 +248,7 @@ fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
     let mut case = Case::new();
     case.db
         .execute(
-            "UPDATE known_states SET summary=printf('%*s', 133600000, 'x')
+            "UPDATE main.known_states SET summary=printf('%*s', 133600000, 'x')
          WHERE worktree_id=? AND check_id=1",
             [case.book.worktree()],
         )

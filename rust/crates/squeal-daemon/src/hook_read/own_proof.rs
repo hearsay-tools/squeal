@@ -213,7 +213,7 @@ impl Store {
              FROM test_file_keys k
              LEFT JOIN revisions r ON r.worktree_id=k.worktree_id AND r.number={KEY_REVISION}
              LEFT JOIN test_files t ON t.project=k.project AND t.path=k.path
-                 AND (t.updated_by=?1 OR EXISTS (SELECT 1 FROM test_file_keys p WHERE
+                 AND (t.updated_by=?1 OR EXISTS (SELECT 1 FROM main.test_file_keys p WHERE
                      p.worktree_id=t.updated_by AND p.project=k.project AND p.path=k.path AND p.key=k.key))
              LEFT JOIN worktree_environment_hashes e ON e.worktree_id=?1 AND e.project=k.project
              LEFT JOIN environment_walks w ON w.project=e.project AND w.environment=e.hash

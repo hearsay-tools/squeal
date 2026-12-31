@@ -26,8 +26,8 @@ fn inventory_cannot_bless_unproven_old_pass() {
     let tx = db.transaction().unwrap();
     tx.execute_batch("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
         VALUES (1,'test','p','x.js','case',0,1);
-        INSERT INTO known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','current');
-        INSERT INTO test_file_keys VALUES ('w','p','x.js','B',1,NULL);").unwrap();
+        INSERT INTO main.known_states(worktree_id,check_id,outcome,validity) VALUES ('w',1,'pass','current');
+        INSERT INTO main.test_file_keys VALUES ('w','p','x.js','B',1,NULL);").unwrap();
     results::reclassify(&tx, "w", &[]).unwrap();
     assert!(results::load(&tx, "w").unwrap().is_empty());
     let validity: String = tx
@@ -100,7 +100,7 @@ fn one_missing_failure_with_only_passes_left_is_not_a_hit() {
     inventory(&mut db, "w", Some("A"));
     run(&mut db, "w", "A", "own", &[("z", "pass"), ("a", "fail")]);
     assert_eq!(history(&mut db, "w")[0].1.states.len(), 3);
-    db.execute("DELETE FROM known_states WHERE outcome='fail'", [])
+    db.execute("DELETE FROM main.known_states WHERE outcome='fail'", [])
         .unwrap();
     assert!(history(&mut db, "w").is_empty());
     inventory(&mut db, "w", Some("A"));
@@ -246,14 +246,15 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
     inventory(&mut db, "w", Some("A"));
     run(&mut db, "w", "A", "own", &[("x", "pass")]);
     let tx = db.transaction().unwrap();
-    tx.execute("UPDATE test_file_keys SET pending='queued'", [])
+    tx.execute("UPDATE main.test_file_keys SET pending='queued'", [])
         .unwrap();
     results::reclassify(&tx, "w", &[]).unwrap();
     assert_eq!(
         text(&tx, "SELECT DISTINCT validity FROM known_states"),
         "current"
     );
-    tx.execute("UPDATE test_file_keys SET key='B'", []).unwrap();
+    tx.execute("UPDATE main.test_file_keys SET key='B'", [])
+        .unwrap();
     results::reclassify(&tx, "w", &[]).unwrap();
     assert_eq!(
         text(
@@ -263,7 +264,7 @@ fn unmade_key_and_project_runner_from_current_environment_only() {
         "pending:queued"
     );
     tx.execute_batch(
-        r#"UPDATE test_file_keys SET key=NULL,pending=NULL;
+        r#"UPDATE main.test_file_keys SET key=NULL,pending=NULL;
         INSERT INTO environments VALUES ('abc','{"project":"p","runnerName":"node:test"}',1);
         INSERT INTO worktree_environment_hashes VALUES ('w','p','abc',1);
         INSERT INTO meta VALUES ('runners:w','[{"project":"old","runner":"jest"}]');"#,

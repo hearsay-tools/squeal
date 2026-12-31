@@ -12,12 +12,12 @@ pub fn file() -> TestFileRef {
 
 pub fn inventory(db: &mut Connection, wt: &str, key: Option<&str>) {
     let tx = db.transaction().unwrap();
-    tx.execute("DELETE FROM test_file_keys WHERE worktree_id=?", [wt])
+    tx.execute("DELETE FROM main.test_file_keys WHERE worktree_id=?", [wt])
         .unwrap();
     let mut gone = vec![];
     if let Some(key) = key {
         tx.execute(
-            "INSERT INTO test_file_keys VALUES (?, 'p', 'x.js', ?, 1, NULL)",
+            "INSERT INTO main.test_file_keys VALUES (?, 'p', 'x.js', ?, 1, NULL)",
             params![wt, key],
         )
         .unwrap();

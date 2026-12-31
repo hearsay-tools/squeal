@@ -188,7 +188,7 @@ impl Context<'_, '_> {
             return Ok(None);
         };
         let filter = "WHERE project=?1 AND path=?2 AND (updated_by=?3 OR EXISTS
-            (SELECT 1 FROM test_file_keys k WHERE k.worktree_id=test_files.updated_by
+            (SELECT 1 FROM main.test_file_keys k WHERE k.worktree_id=test_files.updated_by
             AND k.project=?1 AND k.path=?2 AND k.key=?4))";
         let rows = self.s.select(
             "test_files",

@@ -5,7 +5,7 @@ use crate::{
 };
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, ffi};
 use sha2::{Digest, Sha256};
-use squeal_store::StoreKind;
+use squeal_store::{StoreKind, withdrawn};
 use std::{
     io,
     sync::Mutex,
@@ -219,6 +219,14 @@ impl Database {
         Ok(new)
     }
 
+    /// The writer's connection for its jobs. They read what others may read, and
+    /// write the rows by `main.`.
+    pub fn jobs(&self, initialize: bool) -> io::Result<Connection> {
+        let db = self.writer(initialize)?;
+        withdrawn::hide(&db, false).map_err(io::Error::other)?;
+        Ok(db)
+    }
+
     pub fn writer(&self, initialize: bool) -> io::Result<Connection> {
         self.open_writer(initialize)
             .inspect_err(|e| self.observe(e))
@@ -412,6 +420,7 @@ fn snapshot_with<T>(
             .map_err(|e| ("connect", e))?;
         halting(&mut db, halt.take())?;
         let tx = store.pin(&mut db)?;
+        withdrawn::hide_in_snapshot(&tx, false).map_err(|e| ("hide", io::Error::other(e)))?;
         admit()?;
         // The inner result is final, even a 261 from read or COMMIT.
         let result = read.take().unwrap()(&tx).and_then(|value| {

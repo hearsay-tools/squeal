@@ -88,7 +88,7 @@ impl Live {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO test_file_keys VALUES(?,'app','x.test.mjs','K',1,'running')",
+            "INSERT INTO main.test_file_keys VALUES(?,'app','x.test.mjs','K',1,'running')",
             [id(root)],
         )
         .unwrap();

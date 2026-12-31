@@ -237,7 +237,31 @@ pub fn until(done: impl FnMut() -> bool) {
 }
 
 impl Repo {
+    /// Stable's rules on the rows as a stop leaves them: it writes out what a new
+    /// file made unproven, which stable cannot see otherwise (032-1256).
     pub fn reader(&self, script: &str, args: &[&str]) {
+        let mut store = self.scratch.database(StoreKind::Main).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let marks = "SELECT substr(key,15) FROM meta WHERE key GLOB 'dev.withdrawn.*'";
+        let db = self.fault_db();
+        let marks: Vec<String> = (db.prepare(marks).unwrap())
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        if !marks.is_empty() && !script.ends_with("prune.mjs") {
+            store = tmp.path().join("copy.sqlite");
+            db.execute("VACUUM INTO ?", [store.to_str().unwrap()])
+                .unwrap();
+            let mut copy = rusqlite::Connection::open(&store).unwrap();
+            squeal_store::withdrawn::hide(&copy, false).unwrap();
+            let tx = copy.transaction().unwrap();
+            for worktree in marks {
+                squeal_daemon::results::settle(&tx, &worktree).unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        drop(db);
         let mut child = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
             .env_clear()
             .arg(
@@ -245,7 +269,7 @@ impl Repo {
                     .join("tests")
                     .join(script),
             )
-            .arg(self.scratch.database(StoreKind::Main).unwrap())
+            .arg(store)
             .args(args)
             .spawn()
             .unwrap();

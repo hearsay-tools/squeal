@@ -18,7 +18,7 @@ pub fn waiting(db: &Connection, root: &Path, common: &Path) {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO test_file_keys VALUES (?1, '', 'test/a.ts', 'key', 1, 'queued')",
+        "INSERT INTO main.test_file_keys VALUES (?1, '', 'test/a.ts', 'key', 1, 'queued')",
         [&id],
     )
     .unwrap();

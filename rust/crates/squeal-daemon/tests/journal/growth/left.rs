@@ -54,14 +54,14 @@ fn a_save_writes_the_row_of_the_file_that_it_moved_and_no_other() {
         assert_eq!(seen(&tree), [number(&tree)]);
         tree.proven();
     }
-    // A new test file withdraws all, so all their rows change.
+    // A new test file withdraws all with one row, so only its own one is new.
     fs::write(repo.root.join("new.test.mjs"), PASS).unwrap();
     tree.j.engine_mut().reconcile();
     drive(&mut tree.j, |j| {
         let files = j.engine().status().files;
         j.engine().control().ready && files.len() == FILES + 1 && files.iter().all(|f| f.current)
     });
-    assert_eq!(at(&tree, number(&tree)).len(), FILES + 1);
+    assert_eq!(at(&tree, number(&tree)), ["new.test.mjs"]);
     assert_eq!(seen(&tree), [number(&tree)]);
     // The next owner lists all of it again and finds nothing to write.
     tree.j.retire().unwrap();

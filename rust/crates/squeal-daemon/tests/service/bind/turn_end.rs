@@ -9,7 +9,8 @@ use crate::{
 use squeal_hooks::{Answer, Generation, Reply as Hooked};
 use squeal_store::StoreKind;
 
-const PENDING: &str = "INSERT INTO test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
+const PENDING: &str =
+    "INSERT INTO main.test_file_keys VALUES('@id','app','x.test.mjs','K',0,'queued');";
 
 /// A Pi consumer opened on the held root's History epoch.
 pub(super) struct Js {

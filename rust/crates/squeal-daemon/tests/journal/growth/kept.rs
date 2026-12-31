@@ -5,7 +5,7 @@ use crate::common::git;
 
 /// Another file comes before what the names in `dep.cjs` find now: `vx` before
 /// `vx.js`, and `vy.js` before the folder `vy`.
-fn repo_with_imports() -> Repo {
+pub(super) fn repo_with_imports() -> Repo {
     let repo = repo();
     let one = "module.exports = 1;";
     for (name, text) in [
@@ -31,13 +31,13 @@ test('sum', () => { if (sum !== 2) throw Error('shadowed'); });",
 
 type Step = (&'static str, fn(&Work));
 
-struct Work<'a> {
-    own: Tree<'a>,
+pub(super) struct Work<'a> {
+    pub(super) own: Tree<'a>,
     starts: usize,
 }
 
 impl<'a> Work<'a> {
-    fn new(repo: &'a Repo) -> Self {
+    pub(super) fn new(repo: &'a Repo) -> Self {
         let mut own = Tree {
             repo,
             root: &repo.root,
@@ -47,13 +47,13 @@ impl<'a> Work<'a> {
         Self { own, starts: 0 }
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub(super) fn write(&self, name: &str, text: &str) {
         let path = self.own.root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn save(&self, message: &str) {
+    pub(super) fn save(&self, message: &str) {
         git(self.own.root, &["add", "-A"]);
         git(
             self.own.root,
@@ -62,7 +62,7 @@ impl<'a> Work<'a> {
     }
 
     /// The files without a key once the pending Revision is saved.
-    fn withdrawn(&mut self) -> Vec<String> {
+    pub(super) fn withdrawn(&mut self) -> Vec<String> {
         self.own.j.sync_shared().unwrap();
         self.own.j.engine_mut().reconcile();
         self.own.j.engine_mut().step(1, 1000).unwrap();
@@ -80,7 +80,7 @@ impl<'a> Work<'a> {
     }
 
     /// The keys of an engine that knows nothing of the steps before.
-    fn cold(mut self) -> (Self, BTreeMap<String, String>) {
+    pub(super) fn cold(mut self) -> (Self, BTreeMap<String, String>) {
         self.own.j.retire().unwrap();
         self.starts += 1;
         self.own.j = self.own.repo.start(&format!("cold{}", self.starts));

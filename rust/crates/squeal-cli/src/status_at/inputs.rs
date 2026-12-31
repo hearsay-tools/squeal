@@ -62,7 +62,7 @@ impl Facts {
             let mut query = db
                 .connection()
                 .prepare(
-                    "SELECT t.closure_paths FROM test_files t JOIN test_file_keys k
+                    "SELECT t.closure_paths FROM test_files t JOIN main.test_file_keys k
                 ON k.project=t.project AND k.path=t.path AND k.worktree_id=t.updated_by
                 WHERE t.project=?1 AND t.path=?2 AND k.key=?3",
                 )

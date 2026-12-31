@@ -124,6 +124,7 @@ pub fn import_at(
     db.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;",
     )?;
+    squeal_store::withdrawn::hide(&db, false)?;
     if options.dry_run {
         db.execute_batch("PRAGMA cache_spill=OFF")?;
     }

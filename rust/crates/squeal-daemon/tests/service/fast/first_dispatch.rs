@@ -25,7 +25,7 @@ fn peer_grace_ends_once_without_a_receipt() {
     let (f, h) = pending();
     let wait = parked(&f, &h);
     assert!(turn(&f, &h).is_none());
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     let poll = Hook {
         action: Action::Poll(wait),
         ..h.clone()
@@ -146,7 +146,7 @@ fn grace_cannot_reopen_after_aba_launch_policy_or_peer_movement() {
     for change in ["aba", "launch", "policy", "peer", "engine"] {
         let (f, mut h) = pending();
         h.action = Action::Poll(parked(&f, &h));
-        write(&f, "DELETE FROM test_file_keys");
+        write(&f, "DELETE FROM main.test_file_keys");
         match change {
             "aba" => {
                 let k = key(&f, &h);
@@ -197,7 +197,7 @@ fn cancelled_expired_or_oversized_missing_call_cannot_open() {
     let (route, reply) = native_hook(&f, &control, Operation::Observe).unwrap();
     assert!(route == Route::Unbound && reply.matches_control(&control.action));
     control.action = Action::Poll(id);
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     assert_eq!(
         native_hook(&f, &control, Operation::Observe).err(),
         Some(Refusal::Conflict)
@@ -226,7 +226,7 @@ fn cancellation_during_git_beats_the_checked_out_poll_before_open() {
     let (mut f, mut h) = pending();
     let dir = gate(&mut f);
     let id = parked(&f, &h);
-    write(&f, "DELETE FROM test_file_keys");
+    write(&f, "DELETE FROM main.test_file_keys");
     let poll = Hook {
         action: Action::Poll(id.clone()),
         ..h.clone()

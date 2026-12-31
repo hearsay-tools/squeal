@@ -10,7 +10,7 @@ pub(crate) fn reclassify_partial(tx: &Transaction<'_>, wt: &str) -> Result<()> {
         WHEN s.outcome='unknown' THEN 'unknown' ELSE 'stale' END";
     tx.execute(
         &format!(
-            "UPDATE known_states AS s SET validity={validity},pending_phase=k.pending
+            "UPDATE main.known_states AS s SET validity={validity},pending_phase=k.pending
              FROM test_file_keys k JOIN checks c ON c.project=k.project AND c.test_path=k.path
              WHERE k.worktree_id=?1 AND k.key IS NULL AND c.kind IN ('test','file')
              AND s.worktree_id=?1 AND s.check_id=c.id

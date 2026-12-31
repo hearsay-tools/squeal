@@ -24,7 +24,7 @@ fn many(files: usize) -> (Repo, String) {
     db.execute_batch(&format!(
         r#"CREATE TEMP TABLE n AS WITH RECURSIVE i(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM i WHERE n<{files})
                SELECT n, printf('f%03d.js',n) AS path FROM i;
-           INSERT INTO test_file_keys SELECT k.worktree_id,k.project,n.path,k.key,k.revision,NULL FROM test_file_keys k, n;
+           INSERT INTO main.test_file_keys SELECT k.worktree_id,k.project,n.path,k.key,k.revision,NULL FROM test_file_keys k, n;
            INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                SELECT c.id+1000*n.n,c.kind,c.project,n.path,c.full_name,c.templated,c.first_seen_at
                FROM checks c, n WHERE c.id<1000 AND (c.kind='file' OR c.full_name='green');
@@ -32,7 +32,7 @@ fn many(files: usize) -> (Repo, String) {
                r.location_line,r.location_column,NULL,NULL,r.worktree_id,r.revision,r.commit_sha,r.dirty,r.run_id,
                r.recorded_at,r.last_used_at
                FROM results r JOIN checks c ON c.id=r.check_id, n WHERE c.kind='file' OR c.full_name='green';
-           INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,origin_kind,
+           INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,origin_kind,
                duration_ms,location_path,location_line,location_column)
                SELECT s.worktree_id,s.check_id+1000*n.n,'pass',s.validity,s.observed_at,s.commit_sha,s.origin_kind,
                s.duration_ms,s.location_path,s.location_line,s.location_column
@@ -196,8 +196,11 @@ fn a_newer_proof_between_two_steps_stays_also_of_a_failed_run() {
         let (repo, wt) = many(20);
         let mut db = repo.fault_db();
         killed(&repo, "x.js", "killed");
-        db.execute("UPDATE test_file_keys SET key='B' WHERE path='x.js'", [])
-            .unwrap();
+        db.execute(
+            "UPDATE main.test_file_keys SET key='B' WHERE path='x.js'",
+            [],
+        )
+        .unwrap();
         run(&mut db, &wt, "B", "newer", &[("green", outcome)]);
         let newer = proofs(&db).pop().unwrap();
         repo.start("last").retire().unwrap();
@@ -217,12 +220,12 @@ fn after_a_rollback_the_copy_takes_only_what_the_stable_release_has_now() {
     let own = "SELECT group_concat(key||value) FROM meta WHERE key LIKE 'dev.%'";
     let ours = text(&db, own);
     // x.js ran again, f010.js changed and did not run yet, f011.js failed.
-    db.execute_batch("UPDATE test_file_keys SET key='B' WHERE path IN ('x.js','f010.js');")
+    db.execute_batch("UPDATE main.test_file_keys SET key='B' WHERE path IN ('x.js','f010.js');")
         .unwrap();
     run(&mut db, &wt, "B", "ts2", &[("green", "pass")]);
     db.execute_batch(
         r#"DELETE FROM meta WHERE key LIKE 'dev.results.%"x.js"]';
-           UPDATE known_states SET outcome='fail' WHERE check_id IN
+           UPDATE main.known_states SET outcome='fail' WHERE check_id IN
                (SELECT id FROM checks WHERE test_path='f011.js');"#,
     )
     .unwrap();

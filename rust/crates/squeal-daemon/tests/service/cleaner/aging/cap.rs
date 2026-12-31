@@ -20,7 +20,7 @@ fn fixture() -> (Fixture, Connection) {
         db.execute(add, (key, tree, now, used)).unwrap();
     }
     db.execute(
-        "INSERT INTO test_file_keys VALUES ('m','p','x','live',1,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('m','p','x','live',1,NULL)",
         [],
     )
     .unwrap();
@@ -107,7 +107,7 @@ fn a_claim_or_touch_since_selection_prevents_eviction() {
     tx.commit().unwrap();
     let peer = open(&f, Main);
     peer.execute(
-        "INSERT INTO test_file_keys VALUES ('m','p','new','cold',1,NULL)",
+        "INSERT INTO main.test_file_keys VALUES ('m','p','new','cold',1,NULL)",
         [],
     )
     .unwrap();

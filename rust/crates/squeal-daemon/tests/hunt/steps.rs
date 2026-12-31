@@ -34,6 +34,7 @@ pub const STEPS: &[Step] = &[
     step("commit", 3, commit),
     step("checkout", 2, checkout),
     step("new-file", 2, new_file),
+    step("new-source", 4, new_source),
     step("deleted-file", 2, deleted_file),
     step("config", 1, config),
     step("lockfile", 1, lockfile),
@@ -113,6 +114,18 @@ fn new_file(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     format!("{name} of m{module}")
 }
 
+/// No test: one that an import takes before its present one, or that nothing
+/// reads. All keys go, and the listing gives back the ones that are the same.
+fn new_source(h: &mut Hunt, at: usize, r: &mut Random) -> String {
+    let near = format!("export default {};\n", value(r));
+    let (path, text) = r.of(&[
+        ("src/near.mjs", near.as_str()),
+        ("src/unread.mjs", "1;\n"),
+        ("deep/er/unread.mjs", "1;\n"),
+    ]);
+    format!("{} {path}", toggle(&h.root(at), path, text))
+}
+
 fn deleted_file(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let root = h.root(at);
     let names: Vec<_> = world::truth(&root).into_keys().collect();
@@ -175,7 +188,7 @@ fn foreign_writer(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     }
     let (path, key) = &rows[r.below(rows.len())];
     let set = |key: Option<&str>| {
-        let sql = "UPDATE test_file_keys SET key=? WHERE worktree_id=? AND path=?";
+        let sql = "UPDATE main.test_file_keys SET key=? WHERE worktree_id=? AND path=?";
         assert_eq!(db.execute(sql, (key, &id, path)).unwrap(), 1);
     };
     h.news("before another process writes");

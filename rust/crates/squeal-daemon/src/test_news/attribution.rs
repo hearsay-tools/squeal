@@ -157,7 +157,7 @@ pub(super) fn closure(
 ) -> Result<Option<Closure>> {
     let q = asks.ask(
         "SELECT t.closure_paths,t.updated_by,k.key FROM test_files t
-        LEFT JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
+        LEFT JOIN main.test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
         WHERE t.project=? AND t.path=?",
     )?;
     let mut rows = q.query(params![check.project, check.test_path])?;

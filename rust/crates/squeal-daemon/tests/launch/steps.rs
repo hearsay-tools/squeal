@@ -31,7 +31,7 @@ fn fixture(run: fn(&Scratch, &Path, Stamp)) {
                 &Facts::new(1, Harness::Codex),
             )?;
             tx.execute(
-                "INSERT INTO test_file_keys VALUES(?1,'app','x.test.mjs','K',0,'queued')",
+                "INSERT INTO main.test_file_keys VALUES(?1,'app','x.test.mjs','K',0,'queued')",
                 [&id],
             )?;
             Ok(opened.consumer.turn_stamp(tx)?.stamp(None))

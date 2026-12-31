@@ -136,14 +136,14 @@ pub(crate) fn adopt_inventory(
          WHERE worktree_id=? AND project=? AND path=? AND key=?",
     )?;
     let mut settle = tx.prepare(
-        "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND project=? AND path=?
+        "UPDATE main.test_file_keys SET pending=NULL WHERE worktree_id=? AND project=? AND path=?
          AND key=? AND revision=? AND pending='queued'",
     )?;
     let mut touch = tx.prepare(TOUCH)?;
     let before = at.saturating_sub(3_600_000).max(0);
     let mut writer = write::Writer::new(tx)?;
     let roots = TempRoots::new(&["/tmp"]);
-    let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
+    let mut insert=tx.prepare("INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
         origin_kind,origin_worktree,origin_commit,duration_ms,location_path,location_line,location_column,summary,fingerprint)
         VALUES (?1,?2,?3,'current',?4,?5,?13,?6,iif(?6 IS NULL,NULL,?5),?7,?8,?9,?10,?11,?12)
         ON CONFLICT(worktree_id,check_id) DO UPDATE SET

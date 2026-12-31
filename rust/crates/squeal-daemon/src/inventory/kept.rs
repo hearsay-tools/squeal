@@ -82,9 +82,10 @@ impl Kept {
     /// The files that have their key again: not those in `left`. Every list is
     /// the new one, since the engine has the names.
     pub fn write(&self, tx: &Transaction<'_>, left: &[TestFileRef]) -> Result<Vec<TestFileRef>> {
+        crate::results::settle(tx, &self.worktree)?;
         let mut mirror = Mirror::take(tx)?;
         let mut keys = tx.prepare(
-            "UPDATE test_file_keys SET key=?4,pending=?5
+            "UPDATE main.test_file_keys SET key=?4,pending=?5
              WHERE worktree_id=?1 AND project=?2 AND path=?3 AND key IS NULL",
         )?;
         let environments = self.environments.iter();

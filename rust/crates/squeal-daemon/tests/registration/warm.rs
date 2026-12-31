@@ -277,7 +277,7 @@ fn newer_own_witness_between_lookup_and_ack_wins_in_store_and_engine() {
     // Restoring them before the inventory commit exercises the writer guard,
     // not just the normal startup filter that skips known files.
     db.execute(
-        "UPDATE known_states SET worktree_id='hidden' WHERE worktree_id=?",
+        "UPDATE main.known_states SET worktree_id='hidden' WHERE worktree_id=?",
         [id(&peer)],
     )
     .unwrap();
@@ -296,7 +296,7 @@ fn newer_own_witness_between_lookup_and_ack_wins_in_store_and_engine() {
     });
     assert_eq!(next.engine().pending_inherited().len(), 1);
     db.execute(
-        "UPDATE known_states SET worktree_id=? WHERE worktree_id='hidden'",
+        "UPDATE main.known_states SET worktree_id=? WHERE worktree_id='hidden'",
         [id(&peer)],
     )
     .unwrap();

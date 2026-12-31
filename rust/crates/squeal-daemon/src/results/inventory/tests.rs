@@ -6,6 +6,17 @@ use super::*;
 use rusqlite::Connection;
 use squeal_engine::outcomes::{Check, End, Provenance, State};
 
+mod hidden;
+
+/// Of a whole worktree, in its rows too: these tests read them.
+fn invalidate(tx: &Transaction<'_>, wt: &str, project: Option<&str>) -> Result<bool> {
+    let changed = super::invalidate(tx, wt, project)?;
+    Ok(match project {
+        None => settle(tx, wt)?,
+        Some(_) => changed,
+    })
+}
+
 const ROOT: &str = "root";
 const PEER: &str = "peer";
 const K: &str = "k1";
@@ -43,7 +54,7 @@ fn seed(db: &Connection) {
     for wt in [ROOT, PEER] {
         for &(project, path, key, revision, pending, outcome) in ROWS {
             db.execute(
-                "INSERT INTO test_file_keys VALUES (?,?,?,?,?,?)",
+                "INSERT INTO main.test_file_keys VALUES (?,?,?,?,?,?)",
                 params![wt, project, path, key, revision, pending],
             )
             .unwrap();
@@ -56,7 +67,7 @@ fn seed(db: &Connection) {
                 .unwrap();
             }
             db.execute(
-                "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+                "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity)
                  VALUES (?,(SELECT id FROM checks WHERE project=? AND test_path=?),?,'current')",
                 params![wt, project, path, outcome],
             )
@@ -191,7 +202,7 @@ fn repeated_withdrawal_of_kept_intent_is_no_change_and_no_peer_work() {
     let first = keys(&tx, ROOT);
     // Any later current state must survive a withdrawal that changes no key.
     tx.execute(
-        "UPDATE known_states SET validity='current' WHERE worktree_id=?",
+        "UPDATE main.known_states SET validity='current' WHERE worktree_id=?",
         [ROOT],
     )
     .unwrap();
@@ -263,7 +274,7 @@ fn no_claim_or_shared_key_at_null() {
     // The claim (registration/drive/claims.rs) and every sharing reader join on the key.
     let claim = tx
         .execute(
-            "UPDATE test_file_keys SET pending='running'
+            "UPDATE main.test_file_keys SET pending='running'
              WHERE worktree_id=? AND project='app' AND path='queued.js' AND key=?",
             [ROOT, K],
         )
@@ -351,7 +362,7 @@ fn a_late_result_is_never_current_at_null_and_keeps_the_intent() {
     // Inventory re-proves K; only then can the result be current.
     let tx = db.transaction().unwrap();
     tx.execute(
-        "UPDATE test_file_keys SET key=?,pending=NULL WHERE worktree_id=? AND path IN ('running.js','idle.js')",
+        "UPDATE main.test_file_keys SET key=?,pending=NULL WHERE worktree_id=? AND path IN ('running.js','idle.js')",
         [K, ROOT],
     )
     .unwrap();

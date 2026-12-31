@@ -94,6 +94,7 @@ fn open(root: &Path) -> Option<Connection> {
     .ok()?;
     db.pragma_update(None, "trusted_schema", false).ok()?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).ok()?;
+    squeal_store::withdrawn::hide(&db, false).ok()?;
     (version == 1).then_some(db)
 }
 

@@ -101,7 +101,7 @@ fn a_side_line_can_tip_the_header_over_budget_before_any_store_is_paid() {
                 VALUES(1,'test','app','x','red',0,1)",
             )?;
             tx.execute(
-                "INSERT INTO known_states(worktree_id,check_id,outcome,validity,fingerprint)
+                "INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,fingerprint)
                 VALUES(?,1,'fail','current','F')",
                 [&wt],
             )?;

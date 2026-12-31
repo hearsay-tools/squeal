@@ -99,7 +99,7 @@ pub(super) fn left(f: &Fixture, name: &'static str) {
             })
         };
         let before = revisions()?;
-        let sql = "UPDATE test_file_keys SET revision=revision-1 WHERE path=?";
+        let sql = "UPDATE main.test_file_keys SET revision=revision-1 WHERE path=?";
         tx.execute(sql, [name])?;
         Ok((before, revisions()?))
     });

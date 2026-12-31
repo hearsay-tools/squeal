@@ -93,7 +93,7 @@ fn inherited_uses_producers_revision_not_local_observation() {
     db.execute_batch(
         r#"UPDATE runs SET worktree_id='peer';
            UPDATE results SET worktree_id='peer';
-           UPDATE known_states SET origin_kind='inherited',origin_worktree='peer',
+           UPDATE main.known_states SET origin_kind='inherited',origin_worktree='peer',
                origin_commit=commit_sha,observed_at=0;
            INSERT INTO meta VALUES ('dev.ledger.peer.stamp','other'),
                ('dev.results.["peer","p","x.js"]','other');"#,
@@ -111,29 +111,29 @@ fn inherited_uses_producers_revision_not_local_observation() {
 #[test]
 fn an_incomplete_or_contradictory_set_never_gets_a_witness() {
     let damages = [
-        "UPDATE test_file_keys SET key=''",
-        "UPDATE test_file_keys SET key=NULL",
-        "DELETE FROM known_states",
+        "UPDATE main.test_file_keys SET key=''",
+        "UPDATE main.test_file_keys SET key=NULL",
+        "DELETE FROM main.known_states",
         "DELETE FROM results WHERE outcome='fail'",
-        "DELETE FROM known_states WHERE outcome='fail'",
-        "UPDATE known_states SET validity='stale' WHERE outcome='skip'",
-        "UPDATE known_states SET pending_phase='queued' WHERE outcome='skip'",
-        "UPDATE known_states SET outcome='unknown' WHERE outcome='skip'; UPDATE results SET outcome='unknown' WHERE outcome='skip'",
-        "UPDATE known_states SET outcome='pass' WHERE outcome='skip'",
-        "UPDATE known_states SET duration_ms=0 WHERE outcome='fail'",
-        "UPDATE known_states SET location_line=4 WHERE outcome='fail'",
+        "DELETE FROM main.known_states WHERE outcome='fail'",
+        "UPDATE main.known_states SET validity='stale' WHERE outcome='skip'",
+        "UPDATE main.known_states SET pending_phase='queued' WHERE outcome='skip'",
+        "UPDATE main.known_states SET outcome='unknown' WHERE outcome='skip'; UPDATE results SET outcome='unknown' WHERE outcome='skip'",
+        "UPDATE main.known_states SET outcome='pass' WHERE outcome='skip'",
+        "UPDATE main.known_states SET duration_ms=0 WHERE outcome='fail'",
+        "UPDATE main.known_states SET location_line=4 WHERE outcome='fail'",
         "UPDATE results SET location_column=3 WHERE outcome='skip'",
-        "UPDATE known_states SET summary='other' WHERE outcome='fail'",
-        "UPDATE known_states SET fingerprint=NULL WHERE outcome='fail'",
+        "UPDATE main.known_states SET summary='other' WHERE outcome='fail'",
+        "UPDATE main.known_states SET fingerprint=NULL WHERE outcome='fail'",
         "UPDATE meta SET value=replace(value,'ts','other') WHERE key LIKE 'failure-producers:%'",
         "UPDATE meta SET value=replace(value,'A','B') WHERE key LIKE 'failure-keys:%'",
         "DELETE FROM failure_texts",
         "UPDATE failure_texts SET errors='[]'",
-        "UPDATE known_states SET observed_at=7",
-        "UPDATE known_states SET origin_commit='bogus'",
-        "UPDATE known_states SET origin_worktree='other'",
-        "UPDATE known_states SET origin_kind='inherited'",
-        "UPDATE known_states SET origin_kind=NULL,origin_worktree='import:x'",
+        "UPDATE main.known_states SET observed_at=7",
+        "UPDATE main.known_states SET origin_commit='bogus'",
+        "UPDATE main.known_states SET origin_worktree='other'",
+        "UPDATE main.known_states SET origin_kind='inherited'",
+        "UPDATE main.known_states SET origin_kind=NULL,origin_worktree='import:x'",
         "UPDATE results SET dirty=0 WHERE outcome='fail'",
         "UPDATE results SET recorded_at=24 WHERE outcome='skip'",
         "UPDATE results SET commit_sha=NULL WHERE outcome='skip'",
@@ -171,12 +171,12 @@ fn corrupt_file_in_the_same_tier_does_not_block_a_good_file() {
     let mut db = repo.fault_db();
     db.execute_batch(
         r#"UPDATE runs SET test_files='[{"project":"p","path":"bad"},{"project":"p","path":"x.js"}]';
-           INSERT INTO test_file_keys SELECT worktree_id,project,'bad','B',revision,NULL FROM test_file_keys;
+           INSERT INTO main.test_file_keys SELECT worktree_id,project,'bad','B',revision,NULL FROM test_file_keys;
            INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
                VALUES (100,'file','p','bad','',0,1);
            INSERT INTO results SELECT 100,'B','pass',1,NULL,NULL,NULL,NULL,NULL,worktree_id,
                revision,commit_sha,dirty,run_id,recorded_at,last_used_at FROM results LIMIT 1;
-           INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,origin_kind,duration_ms)
+           INSERT INTO main.known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,origin_kind,duration_ms)
                SELECT worktree_id,100,'pass','current',revision,commit_sha,'own',2 FROM results LIMIT 1;"#,
     ).unwrap();
     let journal = repo.start("mixed");

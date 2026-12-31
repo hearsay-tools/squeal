@@ -1,0 +1,10 @@
+--- a/rust/crates/squeal-store/src/withdrawn.rs
++++ b/rust/crates/squeal-store/src/withdrawn.rs
+@@ -16,6 +16,7 @@ pub const VIEWS: i64 = 2;
+ /// The first half is asked once for a statement, the second one for each row.
+ const HIDDEN: &str = "EXISTS (SELECT 1 FROM main.meta
+         WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')
++    AND worktree_id NOT IN (SELECT worktree_id FROM main.known_states)
+     AND worktree_id IN (SELECT substr(key,15) FROM main.meta
+         WHERE key>'dev.withdrawn.' AND key<'dev.withdrawn/')";
+ /// A setup belongs to the worktree and has no key to lose.

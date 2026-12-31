@@ -98,7 +98,8 @@ fn a_failure_is_told_with_the_list_that_the_hook_read() {
     p.sql(|tx| tx.execute(&format!("UPDATE test_files SET updated_by={PEER}"), []));
     p.sql(|tx| {
         let ours = "SELECT key FROM test_file_keys WHERE worktree_id<>";
-        let sql = format!("UPDATE test_file_keys SET key=({ours}{PEER}) WHERE worktree_id={PEER}");
+        let sql =
+            format!("UPDATE main.test_file_keys SET key=({ours}{PEER}) WHERE worktree_id={PEER}");
         tx.execute(&sql, [])
     });
     let told = |held: &[usize], change: &'static str, delivered| {
@@ -114,11 +115,11 @@ fn a_failure_is_told_with_the_list_that_the_hook_read() {
         read.contains("PASS -> FAIL") && read.contains(CHANGED),
         "{read}"
     );
-    let unkeyed = "UPDATE test_file_keys SET key=NULL WHERE worktree_id=PEER";
+    let unkeyed = "UPDATE main.test_file_keys SET key=NULL WHERE worktree_id=PEER";
     assert_eq!(told(&[1], unkeyed, false), read);
-    let again = "UPDATE test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id<>PEER) WHERE worktree_id=PEER";
+    let again = "UPDATE main.test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id<>PEER) WHERE worktree_id=PEER";
     p.sql(|tx| tx.execute(&again.replace("PEER", PEER), []));
-    let listed = "UPDATE test_file_keys SET key='another' WHERE worktree_id=PEER";
+    let listed = "UPDATE main.test_file_keys SET key='another' WHERE worktree_id=PEER";
     assert_eq!(told(&[1], listed, false), read);
     // The next hook reads that the list is not ours.
     let next = told(&[], "", true);
@@ -145,10 +146,10 @@ fn an_own_key_that_moves_beside_a_failure_withholds_it() {
     p.compared();
     let held = p.calls() + 1;
     let (reply, _) = p.run_in(HOLDS, &after_a_tool(false), &[held], |_| {
-        own("UPDATE test_file_keys SET key='x'||key WHERE worktree_id=?");
+        own("UPDATE main.test_file_keys SET key='x'||key WHERE worktree_id=?");
     });
     assert_eq!(reply.ok().and_then(news), None);
-    own("UPDATE test_file_keys SET key=substr(key,2) WHERE worktree_id=?");
+    own("UPDATE main.test_file_keys SET key=substr(key,2) WHERE worktree_id=?");
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
 }

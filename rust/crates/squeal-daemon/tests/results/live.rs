@@ -105,7 +105,7 @@ fn drive(e: &mut WorktreeEngine, db: &mut Connection, cut: bool, allow_run: bool
                     assert!(key.unmade.is_empty());
                     let tx = db.transaction().unwrap();
                     tx.execute(
-                        "INSERT OR REPLACE INTO test_file_keys VALUES (?,?,?,?,?,NULL)",
+                        "INSERT OR REPLACE INTO main.test_file_keys VALUES (?,?,?,?,?,NULL)",
                         params![
                             e.worktree(),
                             f.project,

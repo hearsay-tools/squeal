@@ -7,8 +7,8 @@ use squeal_engine::outcomes::Known;
 fn queued(db: &Connection) {
     db.execute_batch(
         "INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');
-         INSERT INTO test_file_keys VALUES ('root','app','x.js','k1',3,'queued');
-         INSERT INTO test_file_keys VALUES ('peer','app','x.js','k1',3,'queued');",
+         INSERT INTO main.test_file_keys VALUES ('root','app','x.js','k1',3,'queued');
+         INSERT INTO main.test_file_keys VALUES ('peer','app','x.js','k1',3,'queued');",
     )
     .unwrap();
 }
@@ -60,7 +60,7 @@ fn adoption_pays_the_exact_queue_only() {
         queued(&tx);
         // The key may be withdrawn or replaced after lookup but before adoption.
         tx.execute(
-            "UPDATE test_file_keys SET key=?,pending=? WHERE worktree_id='root'",
+            "UPDATE main.test_file_keys SET key=?,pending=? WHERE worktree_id='root'",
             (key, pending),
         )
         .unwrap();
@@ -88,7 +88,7 @@ fn adoption_cannot_pay_for_a_later_edit() {
     let tx = db.transaction().unwrap();
     assert!(adopt(&tx));
     tx.execute(
-        "UPDATE test_file_keys SET key='new',revision=4,pending='queued' WHERE worktree_id='root'",
+        "UPDATE main.test_file_keys SET key='new',revision=4,pending='queued' WHERE worktree_id='root'",
         [],
     )
     .unwrap();
@@ -168,7 +168,7 @@ fn a_retained_import_pays_only_the_exact_background_queue() {
         );
         tx.commit().unwrap();
         db.execute(
-            "UPDATE test_file_keys SET key=?,revision=?,pending=? WHERE worktree_id='root'",
+            "UPDATE main.test_file_keys SET key=?,revision=?,pending=? WHERE worktree_id='root'",
             (key, rev, phase),
         )
         .unwrap();

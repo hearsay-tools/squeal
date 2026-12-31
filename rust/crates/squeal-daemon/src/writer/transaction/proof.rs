@@ -67,7 +67,7 @@ fn a_write_outside_the_jobs_is_seen_by_the_next_job() {
         assert!(held.is_some());
         after(&tx, held, "w", &Effect::Settlement).unwrap();
     }
-    let sql = "INSERT INTO test_file_keys VALUES('w','p','x.js','A',1,NULL)";
+    let sql = "INSERT INTO main.test_file_keys VALUES('w','p','x.js','A',1,NULL)";
     tx.execute(sql, []).unwrap();
     let _ = before(&tx, Some(&epoch));
 }

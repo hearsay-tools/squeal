@@ -21,10 +21,10 @@ pub(crate) use history::{load_selected, load_with};
 pub(crate) use imported::{Mark, lost, mark};
 #[cfg(feature = "dev-harness")]
 pub use inventory::classified;
-pub use inventory::reclassify;
 pub(crate) use inventory::{
     Invalidation, invalidate, invalidate_files, reclassify_files, reclassify_partial,
 };
+pub use inventory::{reclassify, settle};
 pub use legacy::legacy_copied;
 pub(crate) use legacy::{copy_legacy, owe_legacy};
 use rusqlite::{Result, Transaction, params};
@@ -242,7 +242,7 @@ pub(crate) fn apply_with_looks(
     let due = again::due(tx, batch)?;
     let mut failures = metadata::Failures::read(tx, &run.worktree)?;
     let mut keyed = tx.prepare(
-        "UPDATE test_file_keys SET key=?5 WHERE worktree_id=?1 AND project=?2 AND path=?3
+        "UPDATE main.test_file_keys SET key=?5 WHERE worktree_id=?1 AND project=?2 AND path=?3
          AND revision=?4 AND key IS NULL",
     )?;
     for change in &batch.changes {
