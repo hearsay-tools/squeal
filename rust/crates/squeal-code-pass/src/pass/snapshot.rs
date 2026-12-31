@@ -42,12 +42,16 @@ impl Rows {
             blobs.push(file.blob.as_str());
             self.counts.insert((file.blob.clone(), lang), None);
         }
-        for (key, row) in db.counts_of(&blobs)? {
+        for (key, row) in db.counts_of(&blobs, false)? {
             if let Some(slot) = self.counts.get_mut(&key) {
                 *slot = Some(row);
             }
         }
         Ok(())
+    }
+    /// For the only use of it, so that its text does not stay in memory.
+    pub fn take(&mut self, blob: &str, lang: Language) -> Option<CountRow> {
+        self.counts.get_mut(&(blob.into(), lang))?.take()
     }
     pub fn count(&self, blob: &str, lang: Language) -> Option<&CountRow> {
         self.counts.get(&(blob.into(), lang))?.as_ref()
@@ -186,7 +190,7 @@ impl Snapshot<'_> {
     ) -> Result<Option<Batch>> {
         let Plan {
             pass: p,
-            round: r,
+            round: mut r,
             mut meta,
             since,
             mut entries,
@@ -225,7 +229,7 @@ impl Snapshot<'_> {
         meta.big_files(p, &r, &entries, since);
         let mut retry = HashSet::new();
         let (all, wait) = (&mut entries, &mut retry);
-        let counts = blobs::count_missing(p, &r, all, &mut meta, wait, read, shelf)?;
+        let counts = blobs::count_missing(p, &mut r, all, &mut meta, wait, read, shelf)?;
         let files = entries.iter().filter_map(|e| e.file.clone()).collect();
         let size = entries.len();
         entries.retain(|e| !e.skipped);

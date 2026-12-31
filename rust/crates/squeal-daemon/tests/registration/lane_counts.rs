@@ -33,6 +33,7 @@ fn a_superseded_count_is_stored_and_the_next_pass_goes_on_from_there() {
         bell: crate::bell::Bell::new().unwrap().0,
     };
     let mut pass = Pass::new("root", ObjectFormat::Sha1);
+    pass.part_files = 8;
     for n in 0..FILES {
         let source = Source::bytes(text(n).as_bytes(), ObjectFormat::Sha1);
         pass.update(&format!("{n}.ts"), Some(source), 1);
