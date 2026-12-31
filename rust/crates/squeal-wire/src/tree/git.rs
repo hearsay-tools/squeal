@@ -76,8 +76,7 @@ fn only_closed_rules(verb: &str, said: &[u8]) -> bool {
             && line.ends_with(b"/.gitignore': Permission denied")
     };
     verb == "check-ignore"
-        && (said.strip_suffix(b"\n"))
-            .is_some_and(|said| said.split(|&b| b == b'\n').all(closed))
+        && (said.strip_suffix(b"\n")).is_some_and(|said| said.split(|&b| b == b'\n').all(closed))
 }
 
 /// Git refuses all the paths of a question for one behind a link. Who asks
@@ -154,11 +153,7 @@ impl Tree<'_> {
         };
         // A folder that nobody may open names each tracked file in it.
         let said = &output.stderr[..output.stderr.len().min(4096)];
-        let said = format!(
-            "{}: {:?}",
-            output.status,
-            std::ffi::OsStr::from_bytes(said)
-        );
+        let said = format!("{}: {:?}", output.status, std::ffi::OsStr::from_bytes(said));
         Err(self.no_answer(args[0], io::Error::new(kind, said)))
     }
 
@@ -329,7 +324,8 @@ mod tests {
     fn only_folders_that_went_away_leave_an_answer() {
         const GONE: &str = "warning: could not open directory 'a b/': No such file or directory\n";
         const SHUT: &str = "warning: could not open directory 'db/': Permission denied\n";
-        const FILE: &str = "db/in/x: Permission denied\n";        let skipped = |gone, closed: &[&str]| {
+        const FILE: &str = "db/in/x: Permission denied\n";
+        let skipped = |gone, closed: &[&str]| {
             Some(Skipped {
                 gone,
                 closed: closed.iter().map(|d| d.as_bytes().to_vec()).collect(),
@@ -352,7 +348,10 @@ mod tests {
                 "warning: unable to access 'a/.gitignore': Permission denied\n".into(),
                 None,
             ),
-            (GONE.replace("No such file or directory", "Too many open files"), None),
+            (
+                GONE.replace("No such file or directory", "Too many open files"),
+                None,
+            ),
         ] {
             assert_eq!(Skipped::read(said.as_bytes()), is, "{said}");
         }

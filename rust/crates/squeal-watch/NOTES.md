@@ -62,6 +62,10 @@
    disks find a file by another spelling of its name, so a path that is not plain
    ASCII never gets this word, and one that comes counts as a lost event.
 
+9. A folder in the tree that this user may not open is no error (032-1321, Linux:
+   `Native::shut`). It has no watch. The folder above tells of its `chmod`, and the
+   next refresh of that path opens it. The root itself must be readable.
+
 `WatchSpec` takes relative `excluded` and `extra_files` sets and a `hard_links`
 map from **each** in-scope alias of a multiply-linked regular file to its
 observed inode. Supply updated inodes on replacement. Exact extra names bypass
