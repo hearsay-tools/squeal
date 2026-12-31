@@ -10,8 +10,8 @@ pub struct MissingInstall {
     pub command: String,
 }
 
-type Stamp = (u64, i64, i64, u64);
-fn stamp(p: &Path) -> Option<Stamp> {
+pub(super) type Stamp = (u64, i64, i64, u64);
+pub(super) fn stamp(p: &Path) -> Option<Stamp> {
     fs::metadata(p)
         .ok()
         .map(|m| (m.ino(), m.ctime(), m.ctime_nsec(), m.len()))
@@ -226,6 +226,19 @@ impl WorktreeEngine {
         self.gate.changed
     }
 
+    /// Whether `check_install` would find something in a full look. It still does.
+    pub(super) fn install_moved(&mut self) -> io::Result<bool> {
+        if self.gate.paths.is_empty() || self.gate.missing.is_some() || self.gate.moved() {
+            return Ok(true);
+        }
+        if !self.gate.workspace_install {
+            return Ok(false);
+        }
+        let missing = self.gate.read(self.reg.env.root()).inspect_err(|_| {
+            self.gate.paths.clear();
+        })?;
+        Ok(missing.is_some())
+    }
     pub(super) fn check_install(&mut self, full: bool) -> io::Result<()> {
         let first = self.gate.paths.is_empty();
         let moved = !first && self.gate.moved();

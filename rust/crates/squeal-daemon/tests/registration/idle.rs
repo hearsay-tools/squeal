@@ -43,7 +43,8 @@ fn watch_reconciliation_preserves_host_idle_but_an_edit_restarts_it() {
                 driver.idle(&mut engine, Duration::from_secs(120), now);
                 engine.control().ready
             });
-            assert!(scanned);
+            // Each look that finds nothing doubles the time to the next one.
+            assert_eq!(scanned, !matches!(seconds, 90 | 150), "{seconds}");
             let c = engine.control();
             assert_eq!(c.revision, i64::from(seconds >= 30));
             assert_eq!(c.quiet, seconds == 30 + bound, "{seconds}s: {c:?}");

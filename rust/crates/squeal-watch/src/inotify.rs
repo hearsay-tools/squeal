@@ -33,6 +33,10 @@ pub(super) struct Native {
     behind: BTreeSet<PathBuf>,
     /// The user has no watch left (ENOSPC): `names` is a part of the tree.
     refused: bool,
+    /// A folder is on a disk that others can write to.
+    shared: bool,
+    /// Those of `behind` that could not be opened, so nothing tells of them.
+    closed: BTreeSet<PathBuf>,
     /// Each folder of the tree, and since when no name could come into it unseen
     /// (032-1013). `fresh` ones have a watch and no moment yet.
     since: BTreeMap<PathBuf, u64>,
@@ -59,6 +63,8 @@ impl Native {
             names: BTreeMap::new(),
             behind: BTreeSet::new(),
             refused: false,
+            shared: false,
+            closed: BTreeSet::new(),
             since: BTreeMap::new(),
             fresh: vec![],
             noted: BTreeSet::new(),
@@ -69,6 +75,17 @@ impl Native {
 
     pub fn refused(&self) -> bool {
         self.refused
+    }
+
+    /// Every change of what the rules name brings an event. A folder that was
+    /// missing behind a link to packages has none when it comes.
+    pub fn tells_all(&self) -> bool {
+        let missing = |dir: &PathBuf| {
+            let there = std::fs::metadata(self.path.join(dir));
+            use io::ErrorKind::{NotADirectory, NotFound};
+            there.is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
+        };
+        !self.refused && !self.shared && self.closed.iter().all(missing)
     }
 
     fn register(&mut self, path: &Path, file: &OwnedFd, mask: Mask) -> io::Result<()> {
@@ -90,6 +107,7 @@ impl Native {
             }
             wd => wd.map_err(|e| io::Error::other(format!("inotify {}: {e}", path.display())))?,
         };
+        self.shared |= !local(file);
         let names = self
             .names
             .entry(u32::try_from(wd).map_err(io::Error::other)?)
@@ -176,6 +194,7 @@ impl Native {
         for dir in dirs {
             // Missing or closed: the periodic pass still compares the install.
             let Ok(file) = std::fs::File::open(self.path.join(dir)) else {
+                self.closed.insert(dir.to_owned());
                 continue;
             };
             if file.metadata()?.is_dir() {
@@ -354,6 +373,7 @@ impl Native {
         }
         let stays = |p: &PathBuf| !p.ancestors().any(|a| changed.contains(a));
         self.behind.retain(stays);
+        self.closed.retain(stays);
         self.noted.retain(stays);
         self.since.retain(|p, _| stays(p));
         let mut budget = 65536;

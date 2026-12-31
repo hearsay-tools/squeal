@@ -69,7 +69,7 @@ impl Repository {
 // Cache only membership. Even a completely clean git status proves nothing
 // about file bytes, hard links, ignored inputs or registered directory views.
 #[derive(PartialEq)]
-enum Index {
+pub(crate) enum Index {
     Absent,
     Present {
         dev: u64,
@@ -132,6 +132,14 @@ impl super::Listing {
     pub(crate) fn index_moved(&self) -> bool {
         let last = self.membership.as_ref().and_then(|m| m.index.as_ref());
         last.is_none() || index(&self.repo.root).as_ref() != last
+    }
+
+    pub(crate) fn git_index(&self) -> Option<Index> {
+        index(&self.repo.root)
+    }
+
+    pub(crate) fn head_is(&self, commit: &str) -> io::Result<bool> {
+        self.repo.tree()?.head_matches(commit)
     }
 
     pub(super) fn membership(&self, ledger: &mut Ledger) -> io::Result<(Status, Arc<Membership>)> {

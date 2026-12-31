@@ -192,9 +192,22 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Close is synchronous per host, with `close_timeout` for the reply and
   again for exit. On error surface the loss and step for reconciliation.
   Quiet does not reset idle clocks, release a tier, or retire the owner.
+* Every 30 s the watch asks for a full pass. One that finds nothing, while the
+  keys stand and nothing waits, doubles the pause to the next one, at most to
+  5 min (032-1220, `seldom.rs`, the rule of 024 D4.2). A tick that comes earlier
+  asks only for what no event tells: the runners, settings, packages, linked
+  folders and files outside, HEAD and its settings, the index, git's own lists
+  of ignored files, and the times of each folder that a test lists, since git
+  can ignore it. If one of them moved, or cannot be read, the full pass
+  comes at once. Any other pass brings the 30 s back: after an event, a loss or
+  a failure, for a run, a hook or a request. With no commit yet, during a merge,
+  without a complete inventory, and where `Watch::may_wait` is false, each pass
+  is made. An hour that the computer slept counts by the wall clock. What a watch
+  never tells, as a write through a shared memory map or another global list of
+  ignored files, is found at the next full pass, so after up to 5 min.
 * Keep calling `step_with` on input, writer ack and returned absolute wake.
   Keep polling during writer waits. Native polls (25 ms) and full passes
-  (30 s) continue. With nothing under way `rest()` names what to wait for
+  (30 s and longer) continue. With nothing under way `rest()` names what to wait for
   instead of the native poll (032-591). Ack even unchanged
   `Write::Revision` passes. These can
   advance the ledger epoch without publishing inventory. The engine retains

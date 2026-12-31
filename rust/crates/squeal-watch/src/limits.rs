@@ -252,3 +252,19 @@ fn entries_of_the_root_are_never_told_in_part() {
     file("unseen");
     assert_eq!(told(&mut watch).0, [""; 0]);
 }
+
+/// 032-1220: nobody tells of what a full pass finds here.
+#[test]
+fn no_pass_may_wait_at_a_limit() {
+    for (instances, folders) in [(0, 0), (1, 2)] {
+        let tmp = tree(3);
+        left(instances, folders);
+        let mut watch = Watch::start(tmp.path(), WatchSpec::default(), 0).unwrap();
+        assert!(watch.limit().is_some());
+        for _ in 0..4 {
+            let now = watch.due();
+            whole(watch.drain(now));
+            assert!(!watch.may_wait());
+        }
+    }
+}

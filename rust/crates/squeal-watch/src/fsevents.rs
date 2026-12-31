@@ -233,6 +233,12 @@ impl Native {
         false
     }
 
+    /// An input behind a link to packages is not watched here, and nobody says
+    /// whether others write to this disk.
+    pub fn tells_all(&self) -> bool {
+        false
+    }
+
     pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
         // SAFETY: kqueue takes no arguments and returns a fresh descriptor on success.

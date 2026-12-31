@@ -1,0 +1,123 @@
+//! 032-1220. Where nothing happens, a look at the whole tree comes less often,
+//! as in the stable (024 D4.2): a regular one that finds nothing doubles the
+//! pause, up to five minutes. Any other look brings the 30 s back: after an
+//! event, a loss or a failure, for a run, or because somebody asks. So does a
+//! watch that may miss something (`Watch::may_wait`).
+//!
+//! What no event tells is still asked for every 30 s, without the whole tree.
+use super::*;
+use crate::listing::{GitIndex, There};
+use install_wait::{Stamp, stamp};
+use squeal_watch::{Batch, RECONCILE};
+
+const LONGEST: u64 = 300_000;
+
+pub(super) struct Seldom {
+    pause: u64,
+    /// The last regular look, on both clocks: the first one stands still while
+    /// the computer sleeps.
+    last: (u64, i64),
+    seen: Option<Seen>,
+    /// Nothing but the time asks for the look in `deferred`.
+    pub regular: bool,
+}
+impl Default for Seldom {
+    fn default() -> Self {
+        Self {
+            pause: RECONCILE,
+            last: (0, 0),
+            seen: None,
+            regular: false,
+        }
+    }
+}
+
+/// Just before that look. A look that finds nothing leaves the listing as it
+/// is, with the index that it knew before.
+#[derive(PartialEq)]
+struct Seen {
+    index: GitIndex,
+    /// `info/exclude`, and the settings, which can name another such file.
+    ignores: [Option<Stamp>; 2],
+    /// The folders that tests list.
+    folders: Vec<There>,
+}
+
+impl WorktreeEngine {
+    fn seen(&self) -> Option<Seen> {
+        let git = squeal_store::layout::resolve_common_dir(self.reg.env.root()).ok()??;
+        Some(Seen {
+            index: self.listing.git_index()?,
+            ignores: ["info/exclude", "config"].map(|name| stamp(&git.join(name))),
+            folders: self.listing.there(&self.ledger)?,
+        })
+    }
+
+    /// Nothing waits for a look, and the keys stand on the last one.
+    fn is_settled(&self) -> bool {
+        matches!(self.state, State::Ready | State::Quiet)
+            && self.inventory.index.is_some()
+            && !self.inventory.partial
+            && !self.restart
+            && !self.reconciling
+            && !self.withdraw_next
+            && self.invalidations.is_empty()
+            && self.missing_install().is_none()
+            && !self.held()
+    }
+
+    /// Takes the regular look out of `batch` while it is not due. True: this
+    /// one is regular, and what it finds says when the next one comes.
+    pub(super) fn is_regular(&mut self, batch: &mut Option<Batch>, at: i64) -> bool {
+        let regular = std::mem::take(&mut self.seldom.regular);
+        if batch.is_none() || !regular || !self.is_settled() {
+            return false;
+        }
+        let (now, wall) = self.seldom.last;
+        let slept = u64::try_from(at.saturating_sub(wall)).unwrap_or(0);
+        let waited = self.now.saturating_sub(now).max(slept);
+        // The ticks come a little late, so half of one is close enough.
+        if self.seldom.pause == RECONCILE || waited + RECONCILE / 2 >= self.seldom.pause {
+            return true;
+        }
+        // An error is for the look to report.
+        if self.unseen_move().unwrap_or(true) {
+            return false;
+        }
+        *batch = None;
+        true
+    }
+
+    pub(super) fn look_regularly(&mut self, batch: Batch, at: i64) -> io::Result<()> {
+        let pause = self.seldom.pause;
+        let seen = self.seen();
+        self.stage(batch, at)?;
+        let same = |pass: &PendingPass| !pass.withdraws(&self.ledger);
+        if self.is_settled() && self.pass.as_ref().is_some_and(same) {
+            self.seldom = Seldom {
+                pause: (2 * pause).min(LONGEST),
+                last: (self.now, at),
+                seen,
+                regular: false,
+            };
+        }
+        Ok(())
+    }
+
+    /// Another commit, index or list of ignored files, a name in a folder that a
+    /// test lists and git ignores, or something outside the tree: packages,
+    /// linked folders, files and settings. The runners were asked already
+    /// (`watch_check_pending`).
+    fn unseen_move(&mut self) -> io::Result<bool> {
+        let root = self.reg.env.root();
+        let seen = self.seen();
+        let head = self.ledger.head().and_then(|h| h.head.as_deref());
+        let index = self.inventory.index.as_ref();
+        Ok(seen.is_none()
+            || seen != self.seldom.seen
+            || index.is_none_or(|index| index.switched(root).is_some())
+            || !head.map_or(Ok(false), |head| self.listing.head_is(head))?
+            || self.install_moved()?
+            || self.environment_moved()?)
+    }
+}

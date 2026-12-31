@@ -453,6 +453,7 @@ impl WorktreeEngine {
         Ok(check)
     }
     pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
+        self.seldom = Default::default();
         self.cut_on_hint(batch)?;
         if let Some(loss) = &batch.lost {
             self.loss(format!("watch: {loss:?}"));
