@@ -264,5 +264,7 @@ fn a_beta_that_writes_no_target_is_rolled_back_to_each_time() {
     // That beta went to another one first: the record names the wrong one.
     beta_updates_to("0.2.0-beta.105");
     beta_updates_to("0.2.0");
-    refused("cannot identify the previous beta");
+    refused(
+        "another beta was installed since the last rollback. To go back to one that you choose",
+    );
 }
