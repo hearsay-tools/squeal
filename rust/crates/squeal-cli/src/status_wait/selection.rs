@@ -199,7 +199,7 @@ impl Store {
         self.now(|db| self.marker(db))
             .is_ok_and(|m| m == selection.marker)
     }
-    fn now<T>(
+    pub(super) fn now<T>(
         &self,
         f: impl FnMut(&Snapshot<'_>) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {

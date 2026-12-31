@@ -9,6 +9,7 @@ use crate::{
 };
 use squeal_keys::{
     digest::sha1_hex,
+    files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_HEAD_PATH},
     packages::{InstallSource, installed_dependencies},
 };
 use squeal_store::layout::git_dir_of;
@@ -183,6 +184,46 @@ impl KeyedGit {
     pub fn stands(&self, root: &Path) -> bool {
         Head::read(root, self.wants) == self.head
     }
+    /// The names of what the keys of both have and `later` says otherwise. Only
+    /// for a text: a key can differ by more, such as where Git keeps a commit.
+    pub fn moved(&self, later: &Self) -> Vec<&'static str> {
+        let (a, b) = (&self.head, &later.head);
+        let differ = |a: Option<&str>, b: Option<&str>| a.is_some() && b.is_some() && a != b;
+        let commit = a.branch() == b.branch() && differ(a.commit_id(), b.commit_id());
+        let moved = [
+            (differ(a.branch(), b.branch()), GIT_HEAD_PATH),
+            (differ(a.settings(), b.settings()), GIT_CONFIG_PATH),
+            (commit, GIT_COMMIT_PATH),
+        ];
+        moved
+            .into_iter()
+            .filter_map(|(yes, name)| yes.then_some(name))
+            .collect()
+    }
+}
+
+/// What a text may say of it, or none if it is not known for certain.
+impl Head {
+    /// Empty without a branch. A table of refs has its own `HEAD`.
+    fn branch(&self) -> Option<&str> {
+        match self.text.strip_prefix("ref: ") {
+            Some("refs/heads/.invalid") => None,
+            None if &*self.text == NO_HEAD => None,
+            name => Some(name.unwrap_or_default()),
+        }
+    }
+    /// The hashes of the two config files.
+    fn settings(&self) -> Option<&str> {
+        let Some(Config::Own { hash, .. }) = &self.config else {
+            return None;
+        };
+        let (files, _table) = hash.rsplit_once(' ')?;
+        (!files.starts_with(NO_HEAD)).then_some(files)
+    }
+    fn commit_id(&self) -> Option<&str> {
+        let id = self.commit.as_ref()?.id.as_str();
+        (id != NO_HEAD).then_some(id)
+    }
 }
 
 impl Index {
@@ -316,3 +357,5 @@ impl Index {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod told;
