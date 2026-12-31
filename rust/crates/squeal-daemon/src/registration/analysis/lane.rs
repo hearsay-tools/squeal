@@ -213,7 +213,7 @@ impl Drop for Lane {
 thread_local! {
     /// How far back the lane's next clock reads are set; the last one stays.
     pub(super) static BACK: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(vec![]) };
-    /// Called after each late write of this thread.
+    /// Called after each write of this thread.
     static WROTE: std::cell::RefCell<Option<Box<dyn FnMut()>>> = const { std::cell::RefCell::new(None) };
 }
 fn now() -> io::Result<i64> {
@@ -389,10 +389,7 @@ impl Backend {
         &self,
         apply: impl Fn(&rusqlite::Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
     ) -> io::Result<()> {
-        let written = self.write_with(Some(Arc::new(LintNeeds([].into()))), apply);
-        #[cfg(test)]
-        WROTE.with_borrow_mut(|f| f.as_mut().map(|f| f()));
-        written
+        self.write_with(Some(Arc::new(LintNeeds([].into()))), apply)
     }
     /// A superseded pass still stores what depends on nothing that moved.
     pub fn write_with(
@@ -419,7 +416,10 @@ impl Backend {
             apply(tx)?;
             Ok(shared.stands(active, needs.as_deref()).then_some(()))
         });
-        match Request::new(job).wait(&self.writer) {
+        let written = Request::new(job).wait(&self.writer);
+        #[cfg(test)]
+        WROTE.with_borrow_mut(|f| f.as_mut().map(|f| f()));
+        match written {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
             Err(e) => {

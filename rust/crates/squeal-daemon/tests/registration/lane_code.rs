@@ -138,6 +138,19 @@ impl Tree {
         };
         self.db.read(read).unwrap()
     }
+    /// Without what is only prepared, which no reader takes.
+    fn told(&self) -> Rows {
+        let mut rows = self.rows();
+        let prepared = [
+            "file root recount",
+            "state root recount",
+            "transition root recount",
+        ];
+        rows.retain(|r| {
+            !r.starts_with("meta recount:") && !prepared.iter().any(|p| r.starts_with(p))
+        });
+        rows
+    }
     fn edited(&mut self) {
         let edit = |i: usize| (format!("f{i:03}.ts"), format!("{BRANCHY} // {i}"));
         self.edit(vec![edit(7), edit(70)]);
@@ -178,10 +191,7 @@ fn a_pass_stores_nothing_more_after_a_new_policy_a_hold_or_the_end() {
         for n in 1..=2 {
             let mut tree = Tree::new();
             assert!(!tree.pass(n, end));
-            let mut rows = tree.rows();
-            // No reader takes what is only prepared.
-            rows.retain(|r| !r.starts_with("state root recount"));
-            assert_eq!(rows, Rows::new(), "{n}");
+            assert_eq!(tree.told(), Rows::new(), "{n}");
         }
     }
 }
@@ -206,4 +216,50 @@ fn a_first_pass_with_a_file_that_moved_before_its_count_is_not_stored() {
         rows.iter().all(|r| !r.starts_with("transition")),
         "{rows:?}"
     );
+}
+
+/// Two edits of many files, the second one while the first is stored. A
+/// session that asks between them must not hear of a function that was over the
+/// limit in the first alone: at the revision it is told, that is not so.
+#[test]
+fn a_later_pass_that_an_edit_overtakes_is_not_published() {
+    let many = |transient: &str, n: usize| {
+        let mut files: Vec<_> = (0..FILES)
+            .map(|i| (format!("f{i:03}.ts"), format!("{PLAIN} // {n} {i}")))
+            .collect();
+        files[7].1 = format!("{transient} // {n}");
+        files
+    };
+    let news = |rows: Rows| rows.iter().filter(|r| r.starts_with("transition")).count();
+    let mut n = 0;
+    loop {
+        n += 1;
+        let mut tree = Tree::new();
+        assert!(tree.pass(0, |_| ()));
+        let told = tree.told();
+        tree.edit(many(BRANCHY, 1));
+        let (db, was) = (tree.db.clone(), Rc::new(std::cell::Cell::new(0)));
+        let seen = was.clone();
+        assert!(!tree.pass(n, move |lane| {
+            let sql = "SELECT count(*) FROM transitions WHERE worktree_id='root'";
+            let read =
+                |tx: &rusqlite::Transaction<'_>| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
+            seen.set(db.read(read).unwrap() as usize);
+            lane.follow(None);
+        }));
+        // What a hook reads now.
+        let between = tree.told();
+        assert_eq!(news(between.clone()), was.get(), "after write {n}");
+        if was.get() == 0 {
+            assert_eq!(between, told, "after write {n}");
+        }
+        tree.edit(many(PLAIN, 2));
+        assert!(tree.pass(0, |_| ()));
+        assert_eq!(news(tree.told()), 2 * was.get(), "after write {n}");
+        if was.get() != 0 {
+            break;
+        }
+    }
+    // The counts, what is prepared in parts, and the publication.
+    assert!(n > 5, "{n}");
 }
