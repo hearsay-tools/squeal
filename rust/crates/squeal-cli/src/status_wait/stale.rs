@@ -5,91 +5,115 @@ use rusqlite::OptionalExtension;
 use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_HEAD_PATH};
 use squeal_states::model::KeyRow;
 use squeal_store::Snapshot;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// A broad edit leaves many files stale, for the same reason.
 const FILES: usize = 50;
 const NAMES: usize = 3;
 
+/// A saved result, and which of the inputs of its test changed after it.
+struct Saved {
+    at: i64,
+    revision: i64,
+    inputs: HashSet<String>,
+    changed: BTreeSet<(u8, String)>,
+}
+
 pub(super) fn explain(store: &Store, mut answer: Answer) -> Answer {
     let files = answer.selected.files.iter_mut();
-    let mut stale: Vec<_> = files.filter(|f| f.state == Validity::Stale).collect();
-    if !stale.is_empty() {
-        // Without an answer, the text says less.
-        let _ = store.now(|db| {
-            for f in stale.iter_mut().take(FILES) {
-                f.why = why(db, &store.id, &f.row).map_err(|e| db.error(e))?;
-            }
-            Ok(())
-        });
+    let stale = files.filter(|f| f.state == Validity::Stale);
+    let mut stale: Vec<_> = stale.take(FILES).collect();
+    if stale.is_empty() {
+        return answer;
+    }
+    let read = store.now(|db| {
+        let rows: Vec<_> = stale.iter().map(|f| &f.row).collect();
+        whys(db, &store.id, &rows).map_err(|e| db.error(e))
+    });
+    // Without an answer, the text says less.
+    for (f, why) in stale.iter_mut().zip(read.unwrap_or_default()) {
+        f.why = why;
     }
     answer
 }
 
-fn why(db: &Snapshot<'_>, wt: &str, row: &KeyRow) -> rusqlite::Result<Option<String>> {
-    let (conn, file) = (db.connection(), &row.test_file);
-    // The last result of this worktree, and the inputs as the clone last knew them.
-    let last: Option<(i64, i64, String)> = conn
-        .query_row(
-            "SELECT max(r.recorded_at),r.revision,t.closure_paths FROM checks c
-             JOIN results r ON r.worktree_id=?1 AND r.check_id=c.id
-             JOIN test_files t ON t.project=c.project AND t.path=c.test_path
-             WHERE c.project=?2 AND c.test_path=?3 AND c.kind IN ('test','file')
-             GROUP BY t.path",
-            (wt, &file.project, &file.path),
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    let Some((at, revision, list)) = last else {
-        return Ok(None);
+fn whys(db: &Snapshot<'_>, wt: &str, rows: &[&KeyRow]) -> rusqlite::Result<Vec<Option<String>>> {
+    let conn = db.connection();
+    // The order of the join: a worktree can have more than 100,000 results.
+    let mut last = conn.prepare(
+        "SELECT max(r.recorded_at),r.revision,t.closure_paths FROM checks c
+         CROSS JOIN results r ON r.worktree_id=?1 AND r.check_id=c.id
+         CROSS JOIN test_files t ON t.project=c.project AND t.path=c.test_path
+         WHERE c.project=?2 AND c.test_path=?3 AND c.kind='file' GROUP BY c.id",
+    )?;
+    let mut saved = vec![];
+    for row in rows {
+        let file = &row.test_file;
+        let read = last.query_row((wt, &file.project, &file.path), |r| {
+            let raw: String = r.get(2)?;
+            let list = squeal_json::parse(&raw).unwrap_or(Value::Null);
+            let inputs = strings(&list).chain([file.path.clone()]).collect();
+            Ok(Saved {
+                at: r.get(0)?,
+                revision: r.get(1)?,
+                inputs,
+                changed: BTreeSet::new(),
+            })
+        });
+        saved.push(read.optional()?);
+    }
+    let Some(first) = saved.iter().flatten().map(|s| s.at).min() else {
+        return Ok(vec![]);
     };
-    let mut inputs: BTreeSet<_> = names(&list).into_iter().collect();
-    inputs.insert(file.path.clone());
-    let mut changed = BTreeSet::new();
     let moves = db.meta(&format!("{}{wt}", squeal_store::GIT_MOVES));
-    let moves = moves
-        .ok()
-        .flatten()
-        .and_then(|raw| squeal_json::parse(&raw).ok());
+    let moves = moves.ok().flatten();
+    let moves = moves.and_then(|raw| squeal_json::parse(&raw).ok());
     for (name, words) in [
         (GIT_CONFIG_PATH, "the Git settings of the repository"),
         (GIT_HEAD_PATH, "the checked-out branch"),
         (GIT_COMMIT_PATH, "the commit of the branch"),
     ] {
         let moved = moves.as_ref().and_then(|m| m[name].as_i64());
-        if inputs.contains(name) && moved.is_some_and(|moved| moved >= at) {
-            changed.insert((0, words.to_owned()));
+        for s in saved.iter_mut().flatten() {
+            if s.inputs.contains(name) && moved.is_some_and(|moved| moved >= s.at) {
+                s.changed.insert((0, words.into()));
+            }
         }
     }
     let mut later = conn.prepare(
-        "SELECT changes FROM revisions WHERE worktree_id=?1 AND created_at>?2 AND trigger<>'start'",
+        "SELECT created_at,changes FROM revisions
+         WHERE worktree_id=?1 AND created_at>?2 AND trigger<>'start'",
     )?;
-    let mut later = later.query((wt, at))?;
+    let mut later = later.query((wt, first))?;
     while let Some(row) = later.next()? {
-        let raw: String = row.get(0)?;
-        let of = squeal_json::parse(&raw).unwrap_or(Value::Null);
-        let paths = list_of(&of).filter(|p| inputs.contains(p));
-        changed.extend(paths.map(|p| (1, p)));
+        let (at, raw): (i64, String) = (row.get(0)?, row.get(1)?);
+        let changes = squeal_json::parse(&raw).unwrap_or(Value::Null);
+        for change in list(&changes) {
+            let path = s(&change["path"]);
+            for s in saved.iter_mut().flatten() {
+                if at > s.at && s.inputs.contains(path) {
+                    s.changed.insert((1, path.to_owned()));
+                }
+            }
+        }
     }
-    let mut told: Vec<_> = changed
-        .iter()
-        .take(NAMES)
-        .map(|(_, name)| &**name)
-        .collect();
-    let more = format!("{} more", changed.len().saturating_sub(NAMES));
-    if changed.len() > NAMES {
+    Ok(saved.iter().map(|s| s.as_ref().map(told)).collect())
+}
+
+fn told(saved: &Saved) -> String {
+    let names = saved.changed.iter().map(|(_, name)| name.as_str());
+    let mut told: Vec<_> = names.take(NAMES).collect();
+    let more = format!("{} more", saved.changed.len().saturating_sub(NAMES));
+    if saved.changed.len() > NAMES {
         told.push(&more);
     }
-    let since = format!("its saved result is from revision {revision}");
-    Ok(Some(match told.is_empty() {
+    let since = format!("its saved result is from revision {}", saved.revision);
+    match told.is_empty() {
         true => format!("{since}, and what changed since then was not kept"),
         false => format!("{since}; changed since then: {}", told.join(", ")),
-    }))
+    }
 }
-fn names(raw: &str) -> Vec<String> {
-    let paths = squeal_json::parse(raw).unwrap_or(Value::Null);
-    list(&paths).iter().map(|p| s(p).to_owned()).collect()
-}
-fn list_of(changes: &Value) -> impl Iterator<Item = String> + '_ {
-    list(changes).iter().map(|c| s(&c["path"]).to_owned())
+
+fn strings(of: &Value) -> impl Iterator<Item = String> + '_ {
+    list(of).iter().map(|p| s(p).to_owned())
 }
