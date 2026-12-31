@@ -162,7 +162,7 @@ impl Queue {
                 stats.recent_holds.pop_front();
             }
             stats.recent_holds.push_back(Hold {
-                kind: job.kind,
+                kind: job.kind(),
                 root: job.root.clone(),
                 duration,
                 changes,

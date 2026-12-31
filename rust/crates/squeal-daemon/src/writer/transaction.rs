@@ -202,7 +202,7 @@ impl Worker<'_> {
                     if matches!(job.behavior, TransactionBehavior::Immediate) {
                         let held = Held {
                             store: self.store.kind,
-                            kind: job.kind,
+                            kind: job.kind(),
                             from: job.from,
                             proven,
                             whole,

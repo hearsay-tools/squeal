@@ -107,7 +107,6 @@ pub struct Job<T> {
     from: &'static Location<'static>,
     priority: Priority,
     result: Option<Arc<std::sync::OnceLock<Instant>>>,
-    kind: &'static str,
     behavior: TransactionBehavior,
     guard: Option<Box<Apply<T>>>,
     apply: Box<Mutation<T>>,
@@ -172,6 +171,17 @@ impl Effect {
 impl<T> Job<T> {
     pub(crate) fn worktree(&self) -> Arc<str> {
         self.root.clone()
+    }
+
+    /// Its name in a line of the log.
+    fn kind(&self) -> &'static str {
+        match self.priority {
+            _ if self.result.is_some() => "results",
+            Priority::Edit => "edit",
+            Priority::Ledger => "ledger",
+            Priority::Reconcile => "reconcile",
+            Priority::Prune => "prune",
+        }
     }
 
     #[track_caller]
@@ -269,12 +279,6 @@ impl<T> Job<T> {
             from: Location::caller(),
             priority,
             result: None,
-            kind: match priority {
-                Priority::Edit => "edit",
-                Priority::Ledger => "ledger",
-                Priority::Reconcile => "reconcile",
-                Priority::Prune => "prune",
-            },
             behavior: TransactionBehavior::Immediate,
             guard: None,
             apply,
@@ -284,7 +288,6 @@ impl<T> Job<T> {
     }
 
     pub(crate) fn result_commit(mut self, stamp: &Arc<std::sync::OnceLock<Instant>>) -> Self {
-        self.kind = "results";
         self.result = Some(stamp.clone());
         self
     }
