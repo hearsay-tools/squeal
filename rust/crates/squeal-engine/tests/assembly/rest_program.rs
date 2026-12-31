@@ -1,10 +1,13 @@
 //! 032-1264. At rest a status is told what the last listing said only where
 //! `node` is the very program that the hosts were. A starter chooses anew.
+//! Only Linux says which program a host runs: elsewhere nothing answers.
 use super::linked_modules::Clock;
 use super::project_node::{nodes, point};
 use super::session_node::{Bed, wrapper};
 use super::*;
 use std::path::Path;
+
+const LINUX: bool = cfg!(target_os = "linux");
 
 /// Another file, as an upgrade in place leaves it.
 fn replace(path: &Path, node: &Path) {
@@ -36,7 +39,7 @@ fn a_starter_or_a_program_that_moved_before_the_rest_answers_nothing() {
             then(&bed.node, node);
         }
         assert!(e.quiet().unwrap());
-        assert_eq!(e.rest_compared().is_some(), answers);
+        assert_eq!(e.rest_compared().is_some(), answers && LINUX);
         e.shutdown().unwrap();
     }
 }
@@ -58,7 +61,12 @@ fn a_project_of_another_node_answers_nothing() {
             pump(&mut e, clock.now());
             e.quiet().unwrap()
         });
-        assert_eq!(e.rest_compared().is_some(), same, "{}", node.display());
+        assert_eq!(
+            e.rest_compared().is_some(),
+            same && LINUX,
+            "{}",
+            node.display()
+        );
         e.shutdown().unwrap();
     }
 }
