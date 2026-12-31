@@ -182,6 +182,11 @@ fn retirement_saves_a_result_that_was_rolled_back() {
     let a = pool.start(settings(&repo.root)).unwrap();
     fs::write(a.temp().join("go"), "").unwrap();
     assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), 0);
+    // A runner's note sent before the gate must not meet the lock too.
+    wait(|| {
+        let stats = repo.writer.stats();
+        stats.depth == 0 && !stats.active
+    });
     let db = repo.fault_db();
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
     submit.send(()).unwrap();
