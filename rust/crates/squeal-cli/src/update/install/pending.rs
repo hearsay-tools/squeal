@@ -21,7 +21,7 @@ pub(super) const FILE: &str = "pending.json";
 const LARGE: usize = 32 * 1024 * 1024;
 
 /// For a person: an older Squeal only names the file.
-const NOTE: &str = "A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older cannot read this. A newer install.sh or squeal update finishes it.";
+const NOTE: &str = "A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older do not know this record. A newer install.sh or squeal update finishes it.";
 
 pub(super) struct Journal {
     record: PathBuf,

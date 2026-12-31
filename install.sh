@@ -1980,7 +1980,7 @@ function store(plan) {
   };
   const changes = plan.changes.map(({path,before,after})=>({path,before:put(before),after:put(after)}));
   saved = {id:randomBytes(16).toString('hex'),files:[...files.keys()]};
-  const record = {note:'A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older cannot read this. A newer install.sh or squeal update finishes it.',...plan,schemaVersion:2,saved};
+  const record = {note:'A switch of Squeal was interrupted. Squeal 0.2.0-beta.261 and older do not know this record. A newer install.sh or squeal update finishes it.',...plan,schemaVersion:2,saved};
   // First a record that changes nothing: no kill leaves a folder without one.
   vacate(record);
   try { fs.mkdirSync(folder(),0o700); }
