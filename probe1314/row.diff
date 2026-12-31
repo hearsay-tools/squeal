@@ -1,0 +1,94 @@
+diff --git a/rust/crates/squeal-code-pass/src/lib.rs b/rust/crates/squeal-code-pass/src/lib.rs
+index d9f37ccc34..93f2c8e511 100644
+--- a/rust/crates/squeal-code-pass/src/lib.rs
++++ b/rust/crates/squeal-code-pass/src/lib.rs
+@@ -21,3 +21,15 @@ pub mod crap;
+ pub mod listings;
+ pub mod pass;
+ pub mod store;
++
++/// Of the measurement only.
++pub fn probe(line: &str) {
++    use std::io::Write;
++    let file = std::fs::OpenOptions::new().append(true).open("/home/runner/work/_temp/probe.log");
++    if let Ok(mut file) = file { let _ = file.write_all(format!("{line}\n").as_bytes()); }
++}
++/// Microseconds of processor time of this thread.
++pub fn cpu() -> u64 {
++    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
++    text.split(' ').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) / 1000
++}
+diff --git a/rust/crates/squeal-code-pass/src/pass/shelf.rs b/rust/crates/squeal-code-pass/src/pass/shelf.rs
+index 1e3e6d95ac..634a14e381 100644
+--- a/rust/crates/squeal-code-pass/src/pass/shelf.rs
++++ b/rust/crates/squeal-code-pass/src/pass/shelf.rs
+@@ -17,6 +17,7 @@ impl Shelved {
+     /// One bounded writer job.
+     pub fn apply(&self, tx: &Transaction<'_>) -> Result<()> {
+         let db = StoreTx::new(tx);
++        crate::probe(&format!("kept part {}", self.rows.len()));
+         for row in &self.rows {
+             db.insert_count(row, self.at)?;
+         }
+diff --git a/rust/crates/squeal-code-pass/src/pass/stage.rs b/rust/crates/squeal-code-pass/src/pass/stage.rs
+index 504bd9d404..b04cd740f4 100644
+--- a/rust/crates/squeal-code-pass/src/pass/stage.rs
++++ b/rust/crates/squeal-code-pass/src/pass/stage.rs
+@@ -143,6 +143,7 @@ impl Batch {
+             )));
+         }
+         if let Some(counts) = self.counts.chunks(COUNT_LIMIT).nth(index) {
++            crate::probe(&format!("kept {} {}", self.worktree, counts.len()));
+             for count in counts {
+                 db.insert_count(count, self.at)?;
+             }
+diff --git a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
+index f1c067edf9..5671d4eff4 100644
+--- a/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
++++ b/rust/crates/squeal-daemon/src/registration/analysis/lane.rs
+@@ -312,8 +312,16 @@ impl Backend {
+             if let Some(p) = &self.permits {
+                 p.begin();
+             }
+-            let began = Instant::now();
++            let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
+             let result = worker.run(&self, input);
++            squeal_code_pass::probe(&format!(
++                "pass {} {} {} {} {}",
++                self.kind.file_name(),
++                self.id,
++                began.elapsed().as_micros(),
++                squeal_code_pass::cpu() - cpu,
++                if self.stale() { "cut" } else { "whole" }
++            ));
+             if let Some(p) = &self.permits {
+                 p.end(generation);
+             }
+@@ -372,7 +380,12 @@ impl Backend {
+         &self,
+         f: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
+     ) -> io::Result<T> {
+-        writer::snapshot(&self.scratch, self.kind, f)
++        let (began, cpu) = (Instant::now(), squeal_code_pass::cpu());
++        let done = writer::snapshot(&self.scratch, self.kind, f);
++        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
++            squeal_code_pass::probe(&format!("slow read {} {}", began.elapsed().as_micros(), squeal_code_pass::cpu() - cpu));
++        }
++        done
+     }
+     pub fn write(
+         &self,
+@@ -419,7 +432,12 @@ impl Backend {
+         self.commit(Job::new(self.id.clone(), Priority::Reconcile, apply))
+     }
+     fn commit(&self, job: Job<()>) -> io::Result<()> {
+-        match Request::new(job).wait(&self.writer) {
++        let began = Instant::now();
++        let done = Request::new(job).wait(&self.writer);
++        if self.kind == StoreKind::Code && began.elapsed().as_millis() > 15 {
++            squeal_code_pass::probe(&format!("slow write {} 0", began.elapsed().as_micros()));
++        }
++        match done {
+             Ok(()) => Ok(()),
+             Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(e),
+             Err(e) => {
