@@ -6,57 +6,98 @@ permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
   CARGO_INCREMENTAL: '0'
-  CANDIDATE: 24e74de4ece38dedc8a2c148a610e78059eccdc0
-  BUILT: '52811787373'
 jobs:
+  build:
+    name: build ${{ matrix.which }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      matrix:
+        include:
+          - {which: now, sha: b5f5e222942fb11d2182f62d0f20ca040f6ee02b}
+          - {which: prev, sha: e33e32e0183bfba429ee4fe4d2be26fa885dd7e8}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}', persist-credentials: false}
+      - &cargo
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; git status --short
+          find crates -name '*.rs' -exec touch {} +
+          cargo build --locked --release -p squeal-cli
+          cp target/release/squeal "$RUNNER_TEMP/${{ matrix.which }}"; sha256sum target/release/squeal
+      - uses: actions/upload-artifact@v4
+        with: {name: 'five-${{ matrix.which }}', path: '${{ runner.temp }}/${{ matrix.which }}', retention-days: 3}
+  daemon:
+    name: daemon tests the author did not show
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: b5f5e222942fb11d2182f62d0f20ca040f6ee02b, persist-credentials: false}
+      - *cargo
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null
+      - shell: bash
+        run: |
+          cd rust; git rev-parse HEAD; find crates -name '*.rs' -exec touch {} +
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; bad=0
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --test registration_hosted --test registration_root_lock --test hook_process --test hook_protocol -- --include-ignored --test-threads=1 || bad=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib --test daemon_service --test hooks_and_settlement -- --skip registration --skip lint || bad=1
+          cargo test --locked --no-fail-fast -p squeal-states -p squeal-lint || bad=1
+          exit $bad
   probe:
+    needs: build
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
         include:
-          - {name: ordinary-1, cmd: ordinary, v: now prev}
-          - {name: ordinary-2, cmd: ordinary, v: now failed}
+          - {name: first cases, cmd: cases, v: now prev, kinds: 'touch-ignored-extends,stat-ignored-new,hardlink-config,stat,touch-config', modes: 'back,rename-back'}
+          - {name: own-1, cmd: 'unkeyed left', v: now prev}
+          - {name: own-2, cmd: 'ordinary turn', v: now prev}
+          - {name: chain-1, cmd: chain, v: now prev, seeds: 'edit:1,edit:2,edit:3,pause:4'}
+          - {name: chain-2, cmd: chain, v: now prev, seeds: 'edit:5,edit:6,commit:7,stop:8'}
+          - {name: versions, cmd: versions, v: now prev stable}
+          - {name: both, cmd: both, v: now prev}
+          - {name: late and backlog, cmd: 'three late', v: now prev}
+          - {name: random, cmd: random, v: now prev, seeds: '6,81,82,83'}
     steps:
-      - &checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - &built
-        uses: actions/download-artifact@v4
-        with: {merge-multiple: true, path: '${{ runner.temp }}/out', run-id: '${{ env.BUILT }}', github-token: '${{ github.token }}'}
       - uses: actions/download-artifact@v4
-        with: {name: two-now, path: '${{ runner.temp }}/prev', run-id: '52826156361', github-token: '${{ github.token }}'}
-      - uses: actions/download-artifact@v4
-        with: {name: traced-under, path: '${{ runner.temp }}/out', run-id: '52822967256', github-token: '${{ github.token }}'}
-      - uses: actions/download-artifact@v4
-        with: {name: three-now, path: '${{ runner.temp }}/failed', run-id: '52833762722', github-token: '${{ github.token }}'}
-      - uses: actions/download-artifact@v4
-        with: {name: four-now, path: '${{ runner.temp }}/out', run-id: '52840910994', github-token: '${{ github.token }}'}
-      - &pnpm
-        uses: pnpm/action-setup@v6.1.0
-      - &node
-        uses: actions/setup-node@v4
+        with: {merge-multiple: true, pattern: 'five-*', path: '${{ runner.temp }}/out'}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - &go
-        shell: bash
+      - shell: bash
         env: {ROUNDS: '7', KINDS: '${{ matrix.kinds }}', MODES: "${{ matrix.modes || 'back' }}", SEEDS: '${{ matrix.seeds }}', V: '${{ matrix.v }}', CMD: '${{ matrix.cmd }}'}
         run: |
           set -e; export TMPDIR="$RUNNER_TEMP/w"; mkdir -p "$TMPDIR"
-          declare -A sha=([now]=393145f2a59c1409c7f832aecdcb293c4a3d71ad [failed]=4c353be3e55d8ca1019d77619ac52886846e602d [prev]=5fedcceba443bee86f7a588d22facc8acc2b6f9e [old]=24e74de4ece38dedc8a2c148a610e78059eccdc0 [under]=8db3d9d9e912e7dc8e2df722c78ce2f5114bbcf5)
-          mv "$RUNNER_TEMP/prev/now" "$RUNNER_TEMP/out/prev"; mv "$RUNNER_TEMP/failed/now" "$RUNNER_TEMP/out/failed"
+          declare -A sha=([now]=b5f5e222942fb11d2182f62d0f20ca040f6ee02b [prev]=e33e32e0183bfba429ee4fe4d2be26fa885dd7e8)
           args=()
-          for v in $V; do CANDIDATE=${sha[$v]}; git fetch -q --depth=1 origin $CANDIDATE
-            t="$TMPDIR/tree-$v"; mkdir -p "$t"
-            if [ $v = stable ]; then git archive squeal--v0.1.812 plugins | tar -x -C "$t"; args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
+          for v in $V; do t="$TMPDIR/tree-$v"; mkdir -p "$t"
+            if [ $v = stable ]; then git fetch -q --depth=1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812; git archive squeal--v0.1.812 plugins | tar -x -C "$t"; args+=("stable=[\"sh\",\"$t/plugins/claude-code/bin/squeal\"]"); continue; fi
+            CANDIDATE=${sha[$v]}; git fetch -q --depth=1 origin $CANDIDATE
             mkdir -p "$t/rust/target/release"; git archive "$CANDIDATE" | tar -x -C "$t"; (cd "$t" && pnpm install --frozen-lockfile >/dev/null && pnpm run build:plugin >/dev/null)
             install "$RUNNER_TEMP/out/$v" "$t/rust/target/release/squeal"; sha256sum "$t/rust/target/release/squeal"
             args+=("$v=[\"$t/rust/target/release/squeal\"]")
           done
-          timeout 1300 python3 -I -u .github/review/probe.py $CMD "$TMPDIR/m" "${args[@]}"
-          if [ $CMD = memory ]; then
-            b='["'$TMPDIR/tree-base/rust/target/release/squeal'"]'; h='["'$TMPDIR/tree-head/rust/target/release/squeal'"]'
-            PHASES=first,edit timeout 900 python3 -I -u .github/review/native.py "$TMPDIR/n" 1200 0 base1="$b" head1="$h" head2="$h" base2="$b" base3="$b" head3="$h"
-          fi
+          for c in $CMD; do timeout 1300 python3 -I -u .github/review/probe.py $c "$TMPDIR/m-$c" "${args[@]}"; done

@@ -1,6 +1,6 @@
 """Row 1225 review. probe.py cases|random|memory <work> <name=JSON command>...
 Every finding's text holds all that the plugin used, so an answer that rests on an old input differs from a fresh run."""
-import contextlib, hashlib, json, os, random, shutil, signal, sqlite3, subprocess as sp, sys, threading, time, traceback
+import contextlib, hashlib, json, os, random, re, shutil, signal, sqlite3, subprocess as sp, sys, threading, time, traceback
 from pathlib import Path
 mode, work = sys.argv[1], Path(sys.argv[2]).resolve()
 variants = [(a.split('=', 1)[0], json.loads(a.split('=', 1)[1])) for a in sys.argv[3:]]
@@ -787,8 +787,194 @@ def ordinary(variant, cli, kind):
     finally:
         for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
         t.stop()
+# ---------------------------------------------------------------- round five: news, stale findings and calls after refusals
+def tool_names(o): return re.findall(r'src/([\w/.]+?)\.js', o)
+class Agent:
+    """One Claude Code session that calls a tool all the time and keeps all it was told about lint."""
+    def __init__(s, t, cli, r, sid): s.t, s.cli, s.r, s.sid, s.told = t, cli, r, sid, []
+    def hook(s, name, event, **extra):
+        root = Path(s.cli[1]).parent.parent if s.cli[0] == 'sh' else None; cmd = ['node', str(root / f'dist/{name}.mjs')] if root else [*s.cli, 'hook', 'claude-code', name]
+        q = sp.run(cmd, cwd=s.r, env={**s.t.env, **({'CLAUDE_PLUGIN_ROOT': str(root)} if root else {}), 'CLAUDE_CODE_SESSION_ATTENDED': '1', 'CLAUDE_PROJECT_DIR': str(s.r)}, input=json.dumps(dict(session_id=s.sid, transcript_path='/dev/null', cwd=str(s.r), permission_mode='default', hook_event_name=event, **extra)), capture_output=True, text=True, timeout=40)
+        o = q.stdout.strip()
+        for x in o.replace('\\n', '\n').split('\n'):
+            if 'lint' in x.lower() and ('FAIL lint' in x or 'PASS lint' in x or 'findings' in x or 'finding' in x or 'unknown' in x): s.told.append((name, x.strip()[:260]))
+        return o
+    def open(s): s.hook('session-start', 'SessionStart', source='startup'); s.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
+    def poke(s): s.hook('post-tool-batch', 'PostToolBatch', tool_calls=[{'tool_name': 'Edit'}])
+    def stop(s): s.hook('stop', 'Stop', stop_hook_active=False)
+    def named(s, f): return [(('FAIL' if 'FAIL lint' in x else 'PASS'), (re.findall(r'the bad [^)]*?(\w+\.\d+)', x) or [''])[0]) for _, x in s.told if f in x and ('FAIL lint' in x or 'PASS lint' in x)]
+def chain(variant, cli, kind):
+    """<group>:<seed>. Random edits, repairs, deletes, renames, ignores, other configs, kills and new sessions; the config is written again with the same bytes in a config or a lint call. At rest: right, nothing waits, every change of a file told once by name (or as one count after another config or a start)."""
+    group, seed = kind.split(':'); g = random.Random(seed); more = dict(FINE)
+    if group != 'edit': more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'{variant}-c-{group}-{seed}', cli, plugin=NEWS, more=more); r = t.root; c = r / 'generated/base.json'; n = 0; files = [f'src/f{i:02}.js' for i in range(6)]; tot = dict(rounds=0, right=0, calls=0, files=0, config=0, missing=0, repeat=0, stale=0, late=0, counts=0)
+    a = Agent(t, cli, r, '11111111-2222-4333-8444-555555555555')
+    def msg(p):
+        q = r / p
+        if not q.exists() or p in gone: return None
+        return (re.findall(r'BAD (\w+\.\d+)', q.read_text()) or [''])[0]
+    def config(): return 'other' if json.loads(c.read_bytes()) == json.loads(OTHERCFG) else 'base'
+    def arm(which):
+        for x in (('startedc', 'goc') if which == 'config' else ('started', 'go', 'ran', 'end')): (t.hold / x).unlink(missing_ok=True)
+        (t.hold / ('armc' if which == 'config' else 'arm')).write_text('')
+    def refuse_now(which, limit=2.5):
+        # Held in the tool: the same bytes again, by a rename. False when no such call came.
+        x, y = ('startedc', 'goc') if which == 'config' else ('started', 'go')
+        try: wait(t.hold / x, limit)
+        except TimeoutError: (t.hold / ('armc' if which == 'config' else 'arm')).unlink(missing_ok=True); (t.hold / y).write_text(''); (t.hold / 'end').write_text(''); return False
+        time.sleep(.03); swap(c, c.read_bytes()); (t.hold / y).write_text(''); (t.hold / 'end').write_text(''); return True
+    def look():
+        o = run(r, t.env, *cli, 'lint', ok=False); return o
+    gone = set()
+    try:
+        own_config(t); t.start(); time.sleep(3)
+        for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+        t.git('add', '-A'); t.git('commit', '-qm', 'all'); say('CHAIN', variant, kind, 'start', t.settle(60), 'equal' if not t.compare(r) else 'differs'); a.open(); a.poke(); a.told.clear()
+        for i in range(9):
+            time.sleep(1.2); before = {f: msg(f) for f in files}; cfg = config(); log = []; mark = len(tries(t)); names = len(t.lints()); a.told.clear(); killed = False; stale = {}; which = g.choice(['config', 'config', 'lint', 'lint', 'none']); steps = g.choice([1, 2, 2, 3])
+            for k in range(steps):
+                op = g.choice(['bad', 'bad', 'repair', 'repair', 'bad', 'delete', 'rename', 'ignore', 'other', 'there-and-back', 'kill', 'session']); f = g.choice(files); q = r / f; n += 1
+                if op == 'repair': f = next((x for x in files if msg(x)), f); q = r / f
+                if op in ('delete', 'rename', 'ignore') and (sum((r / x).exists() for x in files) < 4 or not q.exists()): op = 'bad'
+                if which != 'none': arm(which)
+                if which == 'config': swap(c, c.read_bytes() if op not in ('other', 'there-and-back') else (BASECFG() if config() == 'other' else OTHERCFG))
+                elif op in ('other', 'there-and-back'): swap(c, BASECFG() if config() == 'other' else OTHERCFG)
+                a.hook('pre-tool-use', 'PreToolUse', tool_name='Edit', tool_input={'file_path': str(q)})
+                if op in ('bad', 'other', 'there-and-back', 'session', 'kill'): q.write_text(f'export const a = {n}; // BAD {q.stem}.{n}\n' if op in ('bad', 'session', 'kill') else f'export const a = {n};\n'); gone.discard(f)
+                if op == 'repair': q.write_text(f'export const a = {n};\n')
+                if op == 'delete': q.unlink()
+                if op == 'rename': q.rename(q.with_name(f'r{n:03}.js')); files.append(f'src/r{n:03}.js'); before[f'src/r{n:03}.js'] = None
+                if op == 'ignore': (r / '.gitignore').write_text((r / '.gitignore').read_text() + f'{f}\n'); t.git('rm', '-q', '--cached', f, ok=False); gone.add(f)
+                hit = refuse_now(which) if which != 'none' else None; log.append(f'{op} {q.stem}{"" if hit is None else "*" if hit else "-"}')
+                if op == 'there-and-back': time.sleep(g.choice([0, .3])); swap(c, BASECFG() if cfg == 'base' else OTHERCFG)
+                if op == 'kill': t.kill(); t.start(); killed = True
+                if op == 'session': b = Agent(t, cli, r, f'22222222-2222-4333-8444-{n:012}'); b.open()
+                a.poke(); time.sleep(g.choice([0, .2, .7, 1.3]))
+            began = now(); rest = {f: msg(f) for f in files}; cfg2 = config()
+            if group != 'edit': a.poke(); a.stop(); t.git('add', '-A'); t.git('commit', '-qm', f'c{i}', ok=False)
+            ok = False; waits = None
+            while now() - began < 40:
+                o = look(); at = now()
+                shown = {m for m in re.findall(r'the bad [^\n]*?(\w+\.\d+)', o)}; wrong = shown - {m for m in rest.values() if m}
+                for m in wrong: stale.setdefault(m, at)
+                for m in list(stale):
+                    if m not in wrong and now() - stale[m] < 1.5: stale.pop(m)
+                d = t.compare(r) if 'pending' not in o and 'unknown' not in o and 'Linting' not in o else 'waits'
+                a.poke()
+                if not d: ok = True; waits = round(at - began, 1); break
+                time.sleep(.3)
+            bad_stale = {m: round(now() - x, 1) for m, x in stale.items() if now() - x >= 1.5}
+            for _ in range(4): a.poke(); time.sleep(.3)
+            a.stop(); time.sleep(.4); a.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go'); a.poke(); a.stop(); a.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
+            count = any(re.search(r'files? with findings', x) for _, x in a.told); miss = []; twice = []
+            for f in files:
+                tell = a.named(f)
+                if any(tell[j] == tell[j - 1] for j in range(1, len(tell))): twice.append((f[4:-3], tell))
+                last = tell[-1] if tell else None
+                if rest[f] is None or f in gone: 
+                    if last and last[0] == 'FAIL' and last[1]: miss.append((f[4:-3], 'gone but told', last))
+                    continue
+                want = ('FAIL', rest[f]) if rest[f] else ('PASS', '')
+                if rest[f] != before.get(f) and not (before.get(f) is None and not rest[f]):
+                    if last is None or last[0] != want[0] or (want[1] and last[1] != want[1]): miss.append((f[4:-3], before.get(f), 'to', rest[f], 'told', tell))
+                elif last and (last[0] != want[0] or want[1] and last[1] and last[1] != want[1]): miss.append((f[4:-3], 'same', rest[f], 'told', tell))
+            calls = tries(t)[mark:]; tot['rounds'] += 1; tot['right'] += ok; tot['calls'] += sum(k == 'lint' for _, k in calls); tot['config'] += sum(k == 'config' for _, k in calls); tot['files'] += sum(len(x) for x in t.lints()[names:]); tot['repeat'] += bool(twice); tot['stale'] += bool(bad_stale); tot['late'] = max(tot['late'], waits or 99); excused = killed or cfg != cfg2 or any('back' in x or 'other' in x for x in log)
+            tot['missing'] += bool(miss) and not excused; tot['counts'] += count
+            if not ok or twice or bad_stale or miss: say('CHAIN', variant, kind, i, which, log, 'right' if ok else 'NOT-RIGHT ' + str(brief(t.compare(r)) if d else d)[:400] + ' | ' + look()[-300:].replace('\n', ' / '), 'after', waits, '| missing' + (' (a count is due)' if excused else ''), miss, '| twice', twice, '| stale', bad_stale, '| told', [x[-170:] for _, x in a.told][:7])
+            else: say('CHAIN', variant, kind, i, which, log, 'right after', waits, 'told', [(f[4:-3], a.named(f)) for f in files if a.named(f)], 'count' if count else '')
+            if not ok: swap(c, BASECFG()); t.settle(20)
+        # Planted: a file changes and no hook is asked. The check of the news must miss it.
+        rest = len(tries(t)); time.sleep(6); say('CHAINS', variant, kind, tot, 'calls while at rest', len(tries(t)) - rest)
+    except Exception as e: say('CHAINS', variant, kind, 'ERROR', repr(e), traceback.format_exc()[-500:])
+    finally:
+        for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
+        t.stop()
+def planted(variant, cli, kind):
+    """The ledger must find a missing and a repeated piece of news, and `look` an old finding."""
+    t = Tree(f'{variant}-p', cli, plugin=NEWS, more=FINE); a = Agent(t, cli, t.root, 'x'); a.told = [('h', 'FAIL lint: src/f01.js (oxlint): 1 finding, +1 local(d) (the bad export const a = 1; // BAD f01.1)'), ('h', 'FAIL lint: src/f01.js (oxlint): 1 finding, +1 local(d) (the bad export const a = 1; // BAD f01.1)')]
+    say('PLANTED', variant, 'twice is seen', a.named('src/f01.js')[0] == a.named('src/f01.js')[1], 'another file has none', a.named('src/f02.js') == [])
+def killall(t):
+    for q in Path('/proc').glob('[0-9]*'):
+        with contextlib.suppress(OSError):
+            if q.name != str(os.getpid()) and f'PROBE_TREE={t.name}\0'.encode() in (q / 'environ').read_bytes(): os.kill(int(q.name), signal.SIGKILL)
+def versions(variant, cli, kind):
+    """The head marks its cursor and is killed. Each version then reads that store: head > beta.260 > stable > head. `kind`: the group, and whether the old config is back."""
+    group, back = kind.split('-'); by = dict(variants); more = dict(FINE)
+    if group != 'edit': more['squeal.config.json'] = json.dumps({'lint': {'enabled': True, 'tools': ['oxlint'], 'include': ['src/**/*.js']}, 'checks': [{'name': 'style', 'lint': True, 'at': group}], 'complexity': {'enabled': False}, 'coverage': {'enabled': False}})
+    t = Tree(f'v-{kind}', by['now'], plugin=NEWS, more=more); r = t.root; c = r / 'generated/base.json'
+    def meta(): return [v[:150] for v, in t.query("select value from meta where key like 'lint-cursor%'")]
+    def commit(m):
+        if group == 'commit': t.git('add', '-A'); t.git('commit', '-qm', m, ok=False)
+    def good(limit=45):
+        b = now()
+        while now() - b < limit:
+            if not t.compare(r) and all(v[0] in ('pass', 'fail') and not v[2] for x in t.states().values() for v in x.values()): return round(now() - b, 1)
+            time.sleep(.2)
+        return None
+    try:
+        own_config(t); t.start(); time.sleep(3)
+        for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+        t.git('add', '-A'); t.git('commit', '-qm', 'all'); t.settle(60); (r / 'src/f04.js').write_text('export const a = 4; // BAD f04.1\n'); commit('f04'); say('STORE', kind, 'start', good())
+        for i, v in enumerate(['prev', 'stable', 'now', 'stable', 'prev', 'now']):
+            t.cli = by['now']; t.start(); good(20); time.sleep(1); base = c.read_bytes(); f = r / 'src/f03.js'
+            for x in ('startedc', 'goc'): (t.hold / x).unlink(missing_ok=True)
+            (t.hold / 'armc').write_text(''); swap(c, BASECFG() if json.loads(base) == json.loads(OTHERCFG) else OTHERCFG); f.write_text(f'export const a = {i}; // {"BAD f03." + str(i) if i % 2 == 0 else "good"}\n')
+            try: wait(t.hold / 'startedc', 10)
+            except TimeoutError: say('STORE', kind, i, v, 'no config call')
+            time.sleep(.03); swap(c, c.read_bytes()); (t.hold / 'goc').write_text(''); b = now()
+            while now() - b < .9 and not any('refused' in m for m in meta()): time.sleep(.01)
+            killall(t); marked = meta(); held = [x[0] for w in t.states().values() for x in w.values()]
+            if back == 'back': swap(c, base)
+            t.cli = by[v]; n = len(tries(t)); t.start(); a = Agent(t, t.cli, r, f'33333333-2222-4333-8444-{i:012}'); a.open(); b = now(); shown = []
+            while now() - b < 8:
+                o = run(r, t.env, *t.cli, 'lint', ok=False); x = (round(now() - b, 1), sorted(set(re.findall(r'the bad [^\n]*?(\w+\.\d+)', o))), re.findall(r'\d+ (?:pending|unknown)', o)); a.poke()
+                if not shown or shown[-1][1:] != x[1:]: shown.append(x)
+                time.sleep(.3)
+            ver = run(r, t.env, *t.cli, '--version', ok=False).strip()[:30]; early = good(3); a.stop(); commit(f'c{i}'); late = good(40); a.poke(); told0 = [x[-170:] for _, x in a.told]; a.told.clear(); e = r / 'src/f01.js'; e.write_text(f'export const a = {i}; // BAD f01.{i}\n'); commit(f'e{i}'); b = now()
+            while now() - b < 6: a.poke(); time.sleep(.3)
+            say('STORE', kind, i, 'read by', v, ver, '| marked', marked, 'rows', {x: held.count(x) for x in set(held)}, '| right in the turn', early, 'after Stop or commit', late, '| shown', shown, '| told', told0, '| then an edit of f01', good(20), [x[-150:] for _, x in a.told], '| cursor', meta(), '| calls', [k for _, k in tries(t)[n:]], '| wants', {q.stem: (re.findall(r'BAD (\S+)', q.read_text()) or [''])[0] for q in (f, e, r / 'src/f04.js')})
+            run(r, t.env, *t.cli, 'stop', ok=False); killall(t)
+    except Exception as e: say('STORE', kind, 'ERROR', repr(e), traceback.format_exc()[-500:])
+    finally:
+        for x in ('go', 'end', 'goc'): (t.hold / x).write_text('')
+        t.stop(); killall(t)
+def both(variant, cli, group):
+    """ESLint beside oxlint. ESLint's config imports a git-ignored module, oxlint's extends a git-ignored file. Both are written again with the same bytes for a while after an edit."""
+    cfg = {'lint': {'enabled': True, 'tools': ['eslint', 'oxlint'], 'include': ['src/**/*.js']}, 'complexity': {'enabled': False}, 'coverage': {'enabled': False}}
+    if group != 'edit': cfg['checks'] = [{'name': 'style', 'lint': True, 'at': group}]
+    more = {**FINE, 'squeal.config.json': json.dumps(cfg), 'eslint.config.mjs': "import { rules } from './generated/rules.mjs';\nexport default [{ files: ['src/**/*.js'], rules }];\n"}
+    t = Tree(f'{variant}-e-{group}', cli, plugin=NEWS, more=more); r = t.root; (r / 'generated').mkdir(exist_ok=True); m = r / 'generated/rules.mjs'; c = r / 'generated/base.json'; m.write_text("export const rules = { 'no-var': 'error' };\n"); a = Agent(t, cli, r, '11111111-2222-4333-8444-555555555555')
+    def state(): return {(tool, p): (o, st, b, len(json.loads(f)) if f else None) for tool, p, o, st, b, f in t.query('select c.tool, c.path, s.outcome, s.stale, s.judged_blob, r.findings from states s join checks c on c.id=s.check_id left join results r on r.check_id=s.check_id and r.key=s.judged_key')}
+    def wrong():
+        st, d = state(), t.disk(r); w = []
+        for p, b in d.items():
+            x = (r / p).read_text(); ox = ('BAD' in x) + ('{}' in x and json.loads(c.read_text())['rules']['no-empty'] == 'error'); es = x.count('var ')
+            for tool, want in (('oxlint', ox), ('eslint', es)):
+                v = st.get((tool, p))
+                if not v or v[0] not in ('pass', 'fail') or v[1] or v[2] != b or v[3] != want: w.append((tool, p, v and (v[0], v[1], v[3]), want))
+        return w
+    def rest(limit):
+        b = now()
+        while now() - b < limit:
+            if not wrong(): return round(now() - b, 1)
+            time.sleep(.3)
+    try:
+        own_config(t); t.start(); time.sleep(3)
+        for f in sorted(r.glob('src/**/*.js')): f.write_text(f.read_text() + '// v\n')
+        t.git('add', '-A'); t.git('commit', '-qm', 'all'); say('BOTH', variant, group, 'start', rest(60), wrong()[:3]); a.open(); a.poke()
+        for i, (o3, e4, T) in enumerate(((1, 1, 1.5), (0, 0, 1.5), (1, 0, 3), (0, 1, 3), (1, 1, 0), (0, 0, 0))):
+            time.sleep(1.2); a.told.clear(); last = (t.query('select max(id) from transitions') or [[0]])[0][0] or 0; (r / 'src/f03.js').write_text(f'export const a = {i};{" // BAD f03." + str(i) if o3 else ""}\n'); (r / 'src/f04.js').write_text(f'{"var" if e4 else "let"} b = {i}; export {{ b }};\n'); b = now()
+            while now() - b < T: swap(m, m.read_bytes()); swap(c, c.read_bytes()); time.sleep(.1)
+            b = now(); first = rest(12) if group == 'edit' else None
+            while now() - b < 3: a.poke(); time.sleep(.3)
+            keep = len(wrong()); a.stop()
+            if group in ('commit',): t.git('add', '-A'); t.git('commit', '-qm', f'c{i}')
+            late = rest(45); a.poke(); time.sleep(.5); a.poke(); a.stop(); a.hook('user-prompt-submit', 'UserPromptSubmit', prompt='go')
+            say('BOTH', variant, group, i, f'f03 oxlint {"fail" if o3 else "pass"}, f04 eslint {"fail" if e4 else "pass"}, written for {T} s | right', first, '| before Stop or commit', keep, 'not right | then right after', late, wrong()[:4], '| told', [x[-190:] for _, x in a.told], '| transitions', t.query('select c.tool, c.path, t.kind from transitions t join checks c on c.id=t.check_id where t.id>?', last))
+    except Exception as e: say('BOTH', variant, group, 'ERROR', repr(e), traceback.format_exc()[-500:])
+    finally: t.stop()
 deps = work / 'deps'; deps.mkdir(parents=True)
-(deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0'})))
+(deps / 'package.json').write_text(json.dumps(dict(name='d', private=True, devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', 'oxlint': '1.90.0', **({'eslint': '10.13.0'} if mode == 'both' else {})})))
 run(deps, dict(os.environ), 'npm', 'install', '--silent', '--no-audit', '--no-fund', timeout=200)
 if mode == 'cases': todo = [lambda v=v, c=c, k=k: case(v, c, k) for k in (os.environ['KINDS'].split(',') if os.environ.get('KINDS') else CASES) for v, c in variants]
 if mode == 'random': todo = [lambda v=v, c=c, s=s: series(v, c, s, int(os.environ.get('ROUNDS', 7))) for s in os.environ['SEEDS'].split(',') for v, c in variants]
@@ -804,6 +990,9 @@ if mode == 'turn': todo = [lambda v=v, c=c, k=k: turn(v, c, k) for k in ('edit',
 if mode == 'stuck': todo = [lambda v=v, c=c, k=k: stuck(v, c, k) for k in ('commit-edit', 'commit-only', 'pause-edit', 'edit-edit') for v, c in variants]
 if mode == 'left': todo = [lambda v=v, c=c, k=k: lost_release(v, c, k) for k in ('commit-quiet', 'commit-turn', 'pause-turn') for v, c in variants]
 if mode == 'ordinary': todo = [lambda v=v, c=c, k=k: ordinary(v, c, k) for k in ('package-kill', 'package', 'cached') for v, c in variants]
+if mode == 'chain': todo = [lambda v=variants[0]: planted(*v, '')] + [lambda v=v, c=c, k=k: chain(v, c, k) for k in os.environ['SEEDS'].split(',') for v, c in variants]
+if mode == 'versions': todo = [lambda k=k: versions(*variants[0], k) for k in ('edit-back', 'edit-stays', 'pause-back', 'commit-back')]
+if mode == 'both': todo = [lambda v=v, c=c, k=k: both(v, c, k) for k in ('edit', 'pause', 'commit', 'stop') for v, c in variants]
 if mode == 'memory': todo = [lambda v=v, c=c: memory(v, c) for v, c in variants]
 def worker():
     while True:
