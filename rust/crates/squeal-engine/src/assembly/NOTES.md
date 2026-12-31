@@ -202,7 +202,7 @@ There is no store connection, socket, shared capacity manager or runtime here.
   comes at once. Any other pass brings the 30 s back: after an event, a loss or
   a failure, for a run, a hook or a request. With no commit yet, during a merge,
   without a complete inventory, and where `Watch::may_wait` is false, each pass
-  is made. An hour that the computer slept counts by the wall clock. What a watch
+  is made. A mount over a folder of the tree is a loss at the next tick. An hour that the computer slept counts by the wall clock. What a watch
   never tells, as a write through a shared memory map or another global list of
   ignored files, is found at the next full pass, so after up to 5 min.
 * Keep calling `step_with` on input, writer ack and returned absolute wake.

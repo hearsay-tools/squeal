@@ -239,6 +239,11 @@ impl Native {
         false
     }
 
+    /// Nobody asks here. No full pass waits, so it finds what is mounted.
+    pub fn remounted(&mut self) -> bool {
+        false
+    }
+
     pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
         // SAFETY: kqueue takes no arguments and returns a fresh descriptor on success.

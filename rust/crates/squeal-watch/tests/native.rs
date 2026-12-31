@@ -457,3 +457,108 @@ fn no_pass_may_wait_on_a_disk_that_is_not_known() {
         assert!(!watch.may_wait());
     }
 }
+
+/// Mounts of its own need a user namespace, so the test `name` runs again in
+/// one. True: this is that run.
+#[cfg(target_os = "linux")]
+fn in_own_mounts(name: &str) -> bool {
+    const OWN: &str = "SQUEAL_TEST_OWN_MOUNTS";
+    if std::env::var_os(OWN).is_some() {
+        return true;
+    }
+    let inside = |args: &[&str]| {
+        let mut cmd = std::process::Command::new("unshare");
+        cmd.args(["--user", "--map-root-user", "--mount"]);
+        cmd.args(args).env(OWN, "1").output()
+    };
+    if !inside(&["true"]).is_ok_and(|out| out.status.success()) {
+        eprintln!("not tested: this host allows no user namespace");
+        return false;
+    }
+    let exe = std::env::current_exe().unwrap();
+    let out = inside(&[exe.to_str().unwrap(), "--exact", name, "--nocapture"]).unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let good = out.status.success() && said.contains("1 passed");
+    assert!(good, "{said}\n{}", String::from_utf8_lossy(&out.stderr));
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn mount(args: &[&str], at: &Path) {
+    let mut cmd = std::process::Command::new(args[0]);
+    assert!(cmd.args(&args[1..]).arg(at).status().unwrap().success());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn what_is_mounted_over_a_watched_folder_is_a_loss() {
+    if !in_own_mounts("what_is_mounted_over_a_watched_folder_is_a_loss") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path().canonicalize().unwrap();
+    let (root, other, dep) = (tmp.join("root"), tmp.join("other"), tmp.join("dep"));
+    for dir in [&root.join("src"), &root.join("node_modules"), &other, &dep] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    symlink(&dep, root.join("node_modules/dep")).unwrap();
+    let spec = || {
+        let mut spec = WatchSpec::default();
+        spec.extra_files.insert("node_modules/dep/input".into());
+        spec
+    };
+    let mut live = Live::start(&root, spec());
+    let pass = |live: &mut Live| {
+        live.now += 30_000;
+        let batch = live.watch.drain(live.now).unwrap();
+        assert!(batch.reconcile);
+        (batch.lost.is_some(), live.watch.may_wait())
+    };
+    assert_eq!(pass(&mut live), (false, true));
+    let bind = ["mount", "--bind", other.to_str().unwrap()];
+    // Beside it, as those of a container are.
+    let beside = tmp.join("rootless");
+    fs::create_dir(&beside).unwrap();
+    for change in [&bind[..], &["umount"]] {
+        mount(change, &beside);
+        assert_eq!(pass(&mut live), (false, true), "{change:?} beside");
+    }
+    for dir in [root.join("src"), dep, root.clone()] {
+        for change in [&bind[..], &["umount", "--lazy"]] {
+            mount(change, &dir);
+            assert_eq!(pass(&mut live), (true, false), "{change:?} {dir:?}");
+            assert!(live.watch.needs_rearm());
+            live.watch.update(spec()).unwrap();
+            live.now += 1;
+            assert!(live.watch.drain(live.now).unwrap().lost.is_none());
+            // The new watches are on what is there now.
+            fs::write(dir.join("input"), "").unwrap();
+            let name = if dir.ends_with("dep") {
+                "node_modules/dep/input"
+            } else if dir.ends_with("src") {
+                "src/input"
+            } else {
+                "input"
+            };
+            live.until(&[name]);
+            assert_eq!(pass(&mut live), (false, true), "after {change:?} {dir:?}");
+        }
+    }
+    // One file: what is written to it is told in the folder that it is from.
+    let (file, from) = (root.join("one"), other.join("one"));
+    fs::write(&file, "").unwrap();
+    fs::write(&from, "").unwrap();
+    live.until(&["one"]);
+    assert_eq!(pass(&mut live), (false, true));
+    for (change, waits) in [
+        (&["mount", "--bind", from.to_str().unwrap()][..], false),
+        (&["umount"], true),
+    ] {
+        mount(change, &file);
+        assert_eq!(pass(&mut live), (true, false), "{change:?}");
+        live.watch.update(spec()).unwrap();
+        live.now += 1;
+        assert!(live.watch.drain(live.now).unwrap().lost.is_none());
+        assert_eq!(pass(&mut live), (false, waits), "{change:?}");
+    }
+}

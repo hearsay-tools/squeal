@@ -6,6 +6,7 @@ use super::linked_modules::node_test;
 use super::scratch::git;
 use super::*;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 const TICK: u64 = 30_000;
 
@@ -309,5 +310,94 @@ fn the_first_tick_after_a_sleep_looks_at_the_tree() {
     idle.ahead -= 7_200_000;
     let waited = (1..).find(|_| idle.tick()).unwrap();
     assert!(waited <= 10, "{waited}");
+    idle.e.shutdown().unwrap();
+}
+
+/// Mounts of its own need a user namespace, so the test `name` runs again in
+/// one. True: this is that run.
+fn in_own_mounts(name: &str) -> bool {
+    const OWN: &str = "SQUEAL_TEST_OWN_MOUNTS";
+    if std::env::var_os(OWN).is_some() {
+        return true;
+    }
+    let inside = |args: &[&str]| {
+        let mut cmd = Command::new("unshare");
+        cmd.args(["--user", "--map-root-user", "--mount"]);
+        cmd.args(args).env(OWN, "1").output()
+    };
+    if !inside(&["true"]).is_ok_and(|out| out.status.success()) {
+        eprintln!("not tested: this host allows no user namespace");
+        return false;
+    }
+    let exe = std::env::current_exe().unwrap();
+    let name = format!("seldom::{name}");
+    let args = [exe.to_str().unwrap(), "--include-ignored", "--exact", &name];
+    let out = inside(&[&args[..], &["--nocapture"]].concat()).unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let good = out.status.success() && said.contains("1 passed");
+    assert!(good, "{said}\n{}", String::from_utf8_lossy(&out.stderr));
+    false
+}
+
+fn mount(args: &[&str], at: &Path) {
+    let done = Command::new(args[0]).args(&args[1..]).arg(at).status();
+    assert!(done.unwrap().success(), "{args:?} {at:?}");
+}
+
+/// No event tells of a mount: the watches stay on what it hides.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_folder_that_is_mounted_over_another_is_seen_at_the_next_tick() {
+    if !in_own_mounts("a_folder_that_is_mounted_over_another_is_seen_at_the_next_tick") {
+        return;
+    }
+    let t = node_test("mounted");
+    let test = "import {test} from 'node:test';\nimport v from './src/v.mjs';\n\
+                test('v', () => { if (v !== 1) throw Error(`${v}`); });\n";
+    t.write("a.test.mjs", test);
+    let (repo, other) = (t.0.join("repo"), t.0.join("other"));
+    write(&repo.join("src/v.mjs"), "export default 1;");
+    write(&other.join("v.mjs"), "export default 2;");
+    let mut idle = Idle::new(t);
+    let current = |idle: &mut Idle, wanted| {
+        until(|| {
+            idle.settle();
+            idle.e.status().files[0].current
+        });
+        idle.ends(&wanted);
+    };
+    idle.sleep();
+    // Beside the worktree, as those of a container are.
+    let beside = idle.t.0.join("repo2");
+    fs::create_dir(&beside).unwrap();
+    let bind = ["mount", "--bind", other.to_str().unwrap()];
+    for change in [&bind[..], &["umount"]] {
+        mount(change, &beside);
+        assert!(!idle.tick(), "{change:?} beside");
+    }
+    mount(&bind, &repo.join("src"));
+    assert!(idle.tick());
+    current(&mut idle, Outcome::Fail);
+    // There are new watches, on what is there now.
+    for (dir, n, wanted) in [
+        (&other, 1, Outcome::Pass),
+        (&repo.join("src"), 2, Outcome::Fail),
+    ] {
+        write(&dir.join("v.mjs"), &format!("export default {n};"));
+        let from = idle.now;
+        until(|| {
+            idle.now += 25;
+            assert!(idle.now < from + TICK, "seen by its time only");
+            idle.settle();
+            let status = idle.e.status();
+            let file = &status.files[0];
+            let known = file.known.as_ref().filter(|_| file.current);
+            known.is_some_and(|k| k.states[0].outcome == wanted)
+        });
+    }
+    idle.sleep();
+    mount(&["umount", "--lazy"], &repo.join("src"));
+    assert!(idle.tick());
+    current(&mut idle, Outcome::Pass);
     idle.e.shutdown().unwrap();
 }

@@ -104,8 +104,8 @@ impl Watch {
 
     /// The last batch came only because it was time, and an event tells of each
     /// change here. So this full pass may wait (032-1220). It may not without
-    /// a watch, at a limit of the system, after a loss, or on a disk that
-    /// others can write to. What is outside the tree is the caller's to ask.
+    /// a watch, at a limit of the system, after a loss, on a disk that others can
+    /// write to, or where nobody says what is mounted. What is outside the tree is the caller's to ask.
     pub fn may_wait(&self) -> bool {
         self.feed.regular && !self.rearm && self.native.as_ref().is_some_and(Native::tells_all)
     }
@@ -236,6 +236,10 @@ impl Watch {
         self.pump = self.feed.now.saturating_add(25);
         if let Err(e) = native.pump(&mut self.feed) {
             self.feed.report_loss(Loss::Watch(e));
+        }
+        // The folders below are others now, so this pass and new watches are due.
+        if self.feed.now >= self.feed.full && native.remounted() {
+            self.feed.report_loss(Loss::Dropped);
         }
         if native.refused() && self.limit.is_none() {
             self.limit = Some(Limit::Folders);

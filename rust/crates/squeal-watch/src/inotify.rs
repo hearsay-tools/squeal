@@ -1,5 +1,5 @@
 //! One nonblocking read per step. No reader thread or userspace event queue.
-use super::{Feed, Loss, MAX_PATH, Rules, came::local, native::Root};
+use super::{Feed, Loss, MAX_PATH, Rules, came::local, mounts::Mounts, native::Root};
 use rustix::fs::{
     Dir, FileType,
     inotify::{self, CreateFlags, ReadFlags as Event, WatchFlags as Mask},
@@ -37,6 +37,10 @@ pub(super) struct Native {
     shared: bool,
     /// Those of `behind` that could not be opened, so nothing tells of them.
     closed: BTreeSet<PathBuf>,
+    /// Where those of `behind` really are.
+    outside: BTreeSet<PathBuf>,
+    /// Since before the first folder got its watch.
+    mounts: Mounts,
     /// Each folder of the tree, and since when no name could come into it unseen
     /// (032-1013). `fresh` ones have a watch and no moment yet.
     since: BTreeMap<PathBuf, u64>,
@@ -57,6 +61,7 @@ impl Native {
 
     pub fn new(path: &Path, spec: &Rules) -> io::Result<Self> {
         let mut native = Self {
+            mounts: Mounts::now(),
             root: Root::open(path)?,
             path: path.to_owned(),
             fd: init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
@@ -65,6 +70,7 @@ impl Native {
             refused: false,
             shared: false,
             closed: BTreeSet::new(),
+            outside: BTreeSet::new(),
             since: BTreeMap::new(),
             fresh: vec![],
             noted: BTreeSet::new(),
@@ -85,7 +91,25 @@ impl Native {
             use io::ErrorKind::{NotADirectory, NotFound};
             there.is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
         };
-        !self.refused && !self.shared && self.closed.iter().all(missing)
+        !self.refused
+            && !self.shared
+            && self.closed.iter().all(missing)
+            // An edit of a file that is mounted here is told where it is from.
+            && self.mounts.none(|at| self.watches(at) && !at.is_dir())
+    }
+
+    fn watches(&self, at: &Path) -> bool {
+        at.starts_with(&self.path) || self.outside.iter().any(|dir| at.starts_with(dir))
+    }
+
+    /// Since the last call something was mounted over a folder that is watched,
+    /// in one or above one, or taken away there.
+    pub fn remounted(&mut self) -> bool {
+        let before = std::mem::replace(&mut self.mounts, Mounts::now());
+        before.moved(&self.mounts, |at| {
+            let mut dirs = self.outside.iter().chain([&self.path]);
+            self.watches(at) || dirs.any(|dir| dir.starts_with(at))
+        })
     }
 
     fn register(&mut self, path: &Path, file: &OwnedFd, mask: Mask) -> io::Result<()> {
@@ -199,6 +223,8 @@ impl Native {
             };
             if file.metadata()?.is_dir() {
                 let mask = Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE;
+                let there = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+                self.outside.insert(there);
                 self.register(dir, &file.into(), mask)?;
                 self.behind.insert(dir.to_owned());
             }

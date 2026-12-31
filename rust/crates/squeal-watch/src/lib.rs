@@ -255,5 +255,7 @@ mod backend;
 mod backend;
 #[cfg(all(test, target_os = "linux"))]
 mod limits;
+#[cfg(target_os = "linux")]
+mod mounts;
 mod native;
 pub use native::{Limit, Watch};
