@@ -1,7 +1,7 @@
 //! The folders of a look, compared once more at its end (032-1285): every step
 //! again without following a link, and each folder opened once. Path order
 //! brings a folder right before what is below it, so the way there stays open.
-use super::inspect::{Entry, MAX_PARENTS, NOFOLLOW, Root, descend, moved, verify};
+use super::inspect::{Entry, MAX_PARENTS, NOFOLLOW, Root, descend, is_repository, moved, verify};
 use rustix::fs::{self, Stat};
 use std::{
     ffi::OsStr,
@@ -71,13 +71,17 @@ impl<'a> Again<'a> {
 
     /// Goes back up. What was below a folder was reached through the open
     /// folder, not by its name. So its name is asked once more: what took its
-    /// place meanwhile may have left its own times as they are.
+    /// place meanwhile may have left its own times as they are. So may a
+    /// repository that began in it.
     fn leave(&mut self, keep: usize) -> io::Result<()> {
         while self.way.len() > keep {
             let step = self.way.pop().unwrap();
             if step.entered {
                 let above = self.way.last().map_or(&self.root.fd, |s| &s.fd);
                 verify(&step.stat, fs::statat(above, step.name, NOFOLLOW))?;
+                if !self.nested && is_repository(&step.fd)? {
+                    return Err(moved());
+                }
             }
         }
         Ok(())

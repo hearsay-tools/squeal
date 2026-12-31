@@ -171,12 +171,17 @@ pub(super) fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<E
         }
         Err(e) => return Err(e.into()),
     };
-    if nested {
-        return Ok(Entry::Directory(next));
-    }
-    match fs::statat(&next, ".git", NOFOLLOW) {
-        Ok(_) => Ok(Entry::Outside),
-        Err(Errno::NOENT) => Ok(Entry::Directory(next)),
+    Ok(if !nested && is_repository(&next)? {
+        Entry::Outside
+    } else {
+        Entry::Directory(next)
+    })
+}
+
+pub(super) fn is_repository(dir: &OwnedFd) -> io::Result<bool> {
+    match fs::statat(dir, ".git", NOFOLLOW) {
+        Ok(_) => Ok(true),
+        Err(Errno::NOENT) => Ok(false),
         Err(e) => Err(e.into()),
     }
 }

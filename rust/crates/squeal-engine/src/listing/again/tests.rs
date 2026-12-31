@@ -162,8 +162,9 @@ fn a_folder_that_is_swapped_during_the_second_look_is_noticed() {
     }
 }
 
-/// `a` and `a/b` are compared, `change` puts something else in the place of
-/// `a`, and the walk goes back up.
+/// `a` and `a/b` are compared, then comes `change`, and the walk goes back up.
+/// The times of `a` tell nothing: a file system may count in whole seconds, or
+/// in ticks of a few milliseconds.
 fn changed_at_the_end(dir: &Path, change: impl FnOnce(&Path)) -> io::Result<()> {
     let root = Root::open(dir).unwrap();
     let folders = ["a", "a/b"].map(PathBuf::from).map(|at| {
@@ -179,34 +180,25 @@ fn changed_at_the_end(dir: &Path, change: impl FnOnce(&Path)) -> io::Result<()> 
         again.folder(path, before).unwrap();
     }
     change(&dir.join("a"));
+    again.way[0].stat = fstat(&again.way[0].fd).unwrap();
     again.leave(0)
 }
 
-/// The change time of a folder that is renamed goes on with a clock that ticks
-/// every few milliseconds. So its times can stay as they are.
 #[test]
-fn a_folder_that_moves_within_one_tick_is_noticed_by_its_name() {
-    for link in [false, true] {
-        for n in 0..100 {
-            let tmp = std::env::temp_dir().canonicalize().unwrap();
-            let dir = tmp.join(format!(
-                "squeal-again-tick-{link}-{n}-{}",
-                std::process::id()
-            ));
-            for folder in ["other/b", "a/b"] {
-                fs::create_dir_all(dir.join(folder)).unwrap();
-            }
-            let end = changed_at_the_end(&dir, |a| {
-                fs::rename(a, dir.join("aside")).unwrap();
-                match link {
-                    true => symlink("aside", a).unwrap(),
-                    false => fs::rename(dir.join("other"), a).unwrap(),
-                }
-            });
-            fs::remove_dir_all(&dir).unwrap();
-            let kind = end.map_err(|e| e.kind());
-            assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "link {link}, try {n}");
-        }
+fn a_change_that_the_times_do_not_tell_is_noticed_on_the_way_back() {
+    let changes: [Change; 3] = [
+        ("another one", |a, aside| {
+            fs::rename(a, aside).unwrap();
+            fs::create_dir(a).unwrap();
+        }),
+        ("a link to where it is now", CHANGES[2].1),
+        ("a repository of its own", CHANGES[5].1),
+    ];
+    for (what, change) in changes {
+        let tree = Tree::new("times");
+        let end = changed_at_the_end(&tree.0, |a| change(a, &tree.aside()));
+        let kind = end.map_err(|e| e.kind());
+        assert_eq!(kind, Err(io::ErrorKind::WouldBlock), "{what}");
     }
 }
 
