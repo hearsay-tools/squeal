@@ -1,17 +1,24 @@
 //! One count per distinct (blob, language), even across worktrees. Never hold a
 //! statement or a transaction while obtaining bytes or invoking tree-sitter.
-use super::{Entry, Id, Pass, Read, Round, meta::Meta};
-use crate::count::{Language, count_file};
+use super::{Entry, Id, Pass, Read, Round, meta::Meta, shelf::Shelf, shelf::Shelved};
+use crate::count::{FileCount, Language, count_file};
 use crate::store::CountRow;
 use rusqlite::Result;
 use squeal_keys::files::blob_hash;
 use std::{
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
 };
 
-fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
-    let mut groups = Vec::<Vec<usize>>::new();
+/// So many parts of a judgement are counted together. Smaller ones let less
+/// be counted twice, but a worktree alone pays for each look and commit.
+const SHARED: usize = 4;
+/// So many counts of others are read at once.
+const TAKEN: usize = 256;
+type Group = Vec<usize>;
+fn groups(entries: &[Entry]) -> Vec<Group> {
+    let mut groups = Vec::<Group>::new();
     let mut known = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
         let Some(file) = &e.file else { continue };
@@ -28,66 +35,164 @@ fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
     }
     groups
 }
+fn key(entries: &[Entry], group: &[usize]) -> (String, Language) {
+    let file = entries[group[0]].file.as_ref().unwrap();
+    (file.blob.clone(), Language::of(&file.path).unwrap())
+}
+/// What had no count when the pass began.
+#[derive(Default)]
+pub(super) struct Counted {
+    /// Has one now, of this pass or of another worktree.
+    pub files: usize,
+    /// Not stored yet.
+    pub rows: Vec<CountRow>,
+}
+
+struct Counter<'a, 'p, R> {
+    p: &'a mut Pass,
+    r: &'a mut Round<'p>,
+    entries: &'a mut [Entry],
+    meta: &'a mut Meta,
+    retry: &'a mut HashSet<Id>,
+    read: R,
+}
+impl<R: FnMut(&str) -> Read> Counter<'_, '_, R> {
+    fn give(&mut self, group: &[usize], row: &CountRow) -> Result<()> {
+        self.keep(group, row.judged()?);
+        Ok(())
+    }
+    fn keep(&mut self, group: &[usize], count: FileCount) {
+        let count = Arc::new(count);
+        for &i in group {
+            self.entries[i].count = Some(count.clone());
+        }
+    }
+    fn count(&mut self, group: &[usize]) -> Option<CountRow> {
+        let (blob, lang) = key(self.entries, group);
+        let ids = group.iter().map(|&i| self.entries[i].id);
+        let due: Vec<_> = ids
+            .filter(|&id| self.meta.may_count(id, &blob, self.r.at))
+            .collect();
+        let path = &self.entries[group[0]].file.as_ref().unwrap().path;
+        match (!due.is_empty()).then(|| (self.read)(path)) {
+            Some(Read::Bytes(bytes)) if blob_hash(&bytes, self.p.format) == blob => {
+                let text = String::from_utf8_lossy(&bytes);
+                let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                let count = count_file(text, lang, Some(&blob));
+                let row = CountRow::encode(&count);
+                self.keep(group, count.judged());
+                return Some(row);
+            }
+            Some(Read::Link) => {
+                for &i in group {
+                    self.entries[i].file = None;
+                }
+                return None;
+            }
+            Some(Read::Failed(error)) => {
+                for id in due {
+                    self.meta.fail(self.p, self.r, id, &blob, &error);
+                }
+            }
+            Some(_) => {
+                let ids = group.iter().map(|&i| self.entries[i].id);
+                self.retry.extend(ids);
+            }
+            None => (),
+        }
+        for &i in group {
+            self.entries[i].skipped = true;
+        }
+        None
+    }
+}
+
+/// Many files are counted in parts, each stored at once. So worktrees that
+/// start together share the work, and a pass that is replaced leaves what it
+/// counted to the next one. Nobody owns a file and nobody waits: before each
+/// part it looks which files another worktree or daemon has counted since.
+/// Each worktree has an order of its own, or all would count the same part
+/// at the same time (032-1314).
 pub(super) fn count_missing(
-    p: &Pass,
-    r: &Round,
+    p: &mut Pass,
+    r: &mut Round,
     entries: &mut [Entry],
     meta: &mut Meta,
     retry: &mut HashSet<Id>,
-    mut read: impl FnMut(&str) -> Read,
-) -> Result<Vec<CountRow>> {
-    let mut fresh = Vec::new();
-    for group in groups(entries) {
-        let file = entries[group[0]].file.as_ref().unwrap();
-        let blob = &file.blob;
-        let lang = Language::of(&file.path).unwrap();
-        let count = if let Some(c) = r.db.count(blob, lang) {
-            Arc::new(c.decode()?)
+    read: impl FnMut(&str) -> Read,
+    shelf: &mut dyn Shelf,
+) -> Result<Counted> {
+    let mut c = Counter {
+        p,
+        r,
+        entries,
+        meta,
+        retry,
+        read,
+    };
+    let mut missing = Vec::new();
+    for group in groups(c.entries) {
+        let (blob, lang) = key(c.entries, &group);
+        // An edit compares with it too.
+        let row = if c.r.mode == "edit" {
+            c.r.db.count(&blob, lang).cloned()
         } else {
-            let due: Vec<_> = group
-                .iter()
-                .map(|&i| entries[i].id)
-                .filter(|&id| meta.may_count(id, blob, r.at))
-                .collect();
-            let result = if due.is_empty() {
-                None
-            } else {
-                Some(read(&file.path))
-            };
-            match result {
-                Some(Read::Bytes(bytes)) if blob_hash(&bytes, p.format) == *blob => {
-                    let text = String::from_utf8_lossy(&bytes);
-                    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-                    let c = Arc::new(count_file(text, lang, Some(blob)));
-                    fresh.push(CountRow::encode(&c));
-                    c
-                }
-                Some(Read::Link) => {
-                    for &i in &group {
-                        entries[i].file = None;
-                    }
-                    continue;
-                }
-                other => {
-                    match other {
-                        Some(Read::Failed(error)) => {
-                            for id in due {
-                                meta.fail(p, r, id, blob, &error);
-                            }
-                        }
-                        Some(_) => retry.extend(group.iter().map(|&i| entries[i].id)),
-                        None => (),
-                    }
-                    for &i in &group {
-                        entries[i].skipped = true;
-                    }
-                    continue;
-                }
-            }
+            c.r.db.take(&blob, lang)
         };
-        for &i in &group {
-            entries[i].count = Some(count.clone());
+        match row {
+            Some(row) => c.give(&group, &row)?,
+            None => missing.push(group),
         }
     }
-    Ok(fresh)
+    let size = SHARED * c.p.part_files.max(1);
+    let mut done = Counted::default();
+    // Too few to share. They are stored with the states.
+    let mut rest = missing;
+    if rest.len() > size {
+        let mut parts: Vec<_> = rest.chunks(size).enumerate().collect();
+        parts.sort_by_cached_key(|(n, _)| {
+            let mut order = DefaultHasher::new();
+            (&c.p.w, n).hash(&mut order);
+            order.finish()
+        });
+        let mut taken = Vec::new();
+        for (_, part) in parts {
+            let keys: Vec<_> = part.iter().map(|g| key(c.entries, g)).collect();
+            let known = Shelved::known(shelf, &keys)?;
+            let mut rows = Vec::new();
+            for (group, known) in part.iter().zip(known) {
+                if known {
+                    taken.push(group.clone());
+                } else {
+                    rows.extend(c.count(group));
+                }
+            }
+            if !rows.is_empty() {
+                done.files += rows.len();
+                shelf.write(Shelved { rows, at: c.r.at })?;
+                c.p.shelved = true;
+            }
+        }
+        // Now their text, in the order of the store: together that is one walk
+        // over it (032-1271), and only a part of it is in memory.
+        taken.sort_by_cached_key(|g| key(c.entries, g).0);
+        rest = Vec::new();
+        for part in taken.chunks(TAKEN) {
+            let keys: Vec<_> = part.iter().map(|g| key(c.entries, g)).collect();
+            let rows = Shelved::rows(shelf, &keys)?;
+            for (group, key) in part.iter().zip(keys) {
+                match rows.get(&key) {
+                    Some(row) => {
+                        c.give(group, row)?;
+                        done.files += 1;
+                    }
+                    // It was there and is gone.
+                    None => rest.push(group.clone()),
+                }
+            }
+        }
+    }
+    done.rows = rest.iter().filter_map(|group| c.count(group)).collect();
+    done.files += done.rows.len();
+    Ok(done)
 }

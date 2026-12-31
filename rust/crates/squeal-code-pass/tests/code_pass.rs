@@ -5,6 +5,7 @@ mod code_pass {
     mod pass;
     mod reads;
     mod restart;
+    mod shared;
     mod size_l;
     mod store;
 }
