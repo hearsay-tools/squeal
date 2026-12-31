@@ -1,0 +1,88 @@
+name: Idle evidence and controls
+on:
+  push:
+    branches: ['probe/review-idle-382b81bf-*']
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0' }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3, persist-credentials: false }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - name: Build each pinned engine once with the same observer
+        working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          rustup toolchain install
+          mkdir -p "$TMPDIR/bins"
+          for pair in base:e33e32e0183bfba429ee4fe4d2be26fa885dd7e8 head:382b81bf8469d4ff9995d94e7fa2828b8da0b99d faults:382b81bf8469d4ff9995d94e7fa2828b8da0b99d; do
+            side=${pair%:*}
+            git restore --source="${pair#*:}" --worktree -- .
+            git diff --exit-code "${pair#*:}" -- .
+            echo "$pair"
+            sed -i 's/PathBuf::from(env!("CARGO_TARGET_TMPDIR"))/PathBuf::from(std::env::var_os("TMPDIR").unwrap())/' crates/squeal-engine/tests/assembly.rs
+            cat ../review.rs >> crates/squeal-engine/tests/assembly.rs
+            if [[ "$side" == faults ]]; then
+              sed -i 's/|| seen != self.seldom.seen/|| (std::env::var("FAULT").as_deref()!=Ok("listed") \&\& seen != self.seldom.seen)/;s/|| self.environment_moved()?/|| (std::env::var("FAULT").as_deref()!=Ok("package") \&\& self.environment_moved()?)/' crates/squeal-engine/src/assembly/seldom.rs
+              git diff -- crates/squeal-engine/src/assembly/seldom.rs
+            fi
+            cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$TMPDIR/build" || { jq -r '.message.rendered // empty' "$TMPDIR/build"; exit 1; }
+            exe=$(jq -r 'select(.executable != null and .target.name=="assembly") | .executable' "$TMPDIR/build")
+            strip --strip-debug -o "$TMPDIR/bins/$side" "$exe"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/', retention-days: 1 }
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: ['preload checkout worktree gitignore scope', 'ignored listed newdir cross rename', 'limit overflow jump counts', 'series']
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { name: paired, path: '${{ runner.temp }}/bins/' }
+      - name: Compare after 15 ticks
+        run: |
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE="$(command -v node)"
+          chmod +x "$TMPDIR/bins/base" "$TMPDIR/bins/head" "$TMPDIR/bins/faults"
+          for CASE in ${{ matrix.group }}; do
+            export CASE
+            if [[ "$CASE" == series ]]; then
+              "$TMPDIR/bins/head" --nocapture --exact idle_review::random || bad=1
+              for FAULT in listed package; do
+                export FAULT
+                echo "FAULT $FAULT"
+                "$TMPDIR/bins/faults" --nocapture --exact idle_review::random || bad=1
+              done
+              continue
+            fi
+            for side in base head; do
+              echo "CASE $CASE $side"
+              case "$CASE" in
+                counts) "$TMPDIR/bins/$side" --nocapture --exact idle_review::counts || bad=1 ;;
+                limit) strace -f -o "$TMPDIR/trace" -e trace=inotify_add_watch -e inject=inotify_add_watch:error=ENOSPC:when=12+ "$TMPDIR/bins/$side" --nocapture --exact idle_review::paired || bad=1
+                       grep -c ENOSPC "$TMPDIR/trace" || true ;;
+                *) "$TMPDIR/bins/$side" --nocapture --exact idle_review::paired || bad=1 ;;
+              esac
+            done
+          done
+          if [[ "${{ matrix.group }}" == 'limit overflow jump counts' ]]; then
+            "$TMPDIR/bins/head" --nocapture --ignored --test-threads=1 seldom:: || bad=1
+          fi
+          exit ${bad:-0}
