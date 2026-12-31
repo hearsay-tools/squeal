@@ -283,7 +283,7 @@ impl WorktreeEngine {
                 f.cancel(&mut self.hosts, now, self.reg.cut_timeout(), false)?;
             }
             wake = wake
-                .min(soon)
+                .min(if f.rings() { u64::MAX } else { soon })
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
             if f.owned.is_some() || self.state == State::Ready {
                 // The runner that lists is another one, but the end of this run

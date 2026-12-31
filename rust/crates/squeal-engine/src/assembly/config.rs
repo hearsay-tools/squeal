@@ -162,14 +162,16 @@ impl Config {
             && let Some(remote) =
                 remote.filter(|r| r.python && r.handle.is_some() && r.identity.is_some())
         {
-            return host::Routed::python(
+            let host = host::Routed::python(
                 reg,
                 project.clone(),
                 self.policy.clone(),
                 remote,
                 runner_nice(&self.loaded),
                 retry,
-            );
+            )?;
+            host.on_answer(&reg.ring);
+            return Ok(host);
         }
         let Spec::Js(kind, options) = &self.hosts[id] else {
             let host = Host::native(
@@ -185,7 +187,7 @@ impl Config {
         if let Some(remote) =
             remote.filter(|r| r.handle.is_some() && !r.machine.node_version.is_empty())
         {
-            return host::Routed::start(
+            let host = host::Routed::start(
                 reg,
                 launch,
                 *kind,
@@ -193,7 +195,9 @@ impl Config {
                 self.policy.clone(),
                 remote,
                 retry,
-            );
+            )?;
+            host.on_answer(&reg.ring);
+            return Ok(host);
         }
         let session = Session::start(
             launch,

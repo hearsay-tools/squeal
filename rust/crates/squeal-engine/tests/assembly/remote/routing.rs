@@ -323,6 +323,8 @@ mod narrow_edits;
 mod passes;
 #[path = "routing/provisional.rs"]
 mod provisional;
+#[path = "routing/waits.rs"]
+mod waits;
 #[path = "routing/width.rs"]
 mod width;
 

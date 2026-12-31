@@ -179,6 +179,16 @@ impl Flight {
             && (self.tier.estimated_end - now as f64).abs() <= 1_000.
             && files.all(|id| (scheduler.selected(self.tier.id, *id)).is_some_and(|w| w.second))
     }
+    /// Its lane tells when it has answered, and nothing else of it is due. The
+    /// events of a run there wait in a queue without a limit. The one of a
+    /// local runner has a limit, and its host is lost when it is full.
+    pub fn rings(&self) -> bool {
+        self.routed
+            && !self.cutting()
+            && self.unsent.is_none()
+            && self.environment.is_none()
+            && self.recheck.is_none()
+    }
     pub fn cutting(&self) -> bool {
         self.cut.is_some()
     }
