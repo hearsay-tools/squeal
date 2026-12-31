@@ -1,0 +1,81 @@
+name: Probe regular looks
+on: { push: { branches: ["probe/tests-plan"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { part: [a, b] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1284-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            r1284-short-
+            r1284-${{ matrix.part }}-
+            r1282-short-
+            end1220-diag-
+            end1220-trace-
+            idle1220-diag-
+            end1220-engine-
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13 || true
+      - if: matrix.part == 'client'
+        run: uv venv -p 3.13 "$RUNNER_TEMP/py" && uv pip install -p "$RUNNER_TEMP/py" pytest && echo "$RUNNER_TEMP/py/bin" >> "$GITHUB_PATH"
+      - name: the test of the review and the look tests, first
+        if: matrix.part == 'b'
+        run: |
+          git fetch -q --depth 1 origin probe/review-1284-e4234cc19
+          T=rust/crates/squeal-engine/tests
+          { sed '/^#\[test\]/,$d; /seldom\/latest.rs/d; /^mod latest;/d' $T/assembly/seldom.rs | sed '/^\/\/\/ /{$d}'; git show FETCH_HEAD:.github/phase4.rs | sed "s/grants:0}/grants:0,looks:0}/"; } > $T/assembly/phase4.rs
+          echo '#[path="assembly/phase4.rs"] mod phase4;' >> $T/assembly.rs
+          c=0; (cd rust && cargo test --locked -p squeal-engine --test assembly -- --include-ignored phase4:: seldom:: rests:: --nocapture 2>&1 | grep -av "Compiling\|^remote" | tail -60; exit ${PIPESTATUS[0]}) || c=$?
+          rm $T/assembly/phase4.rs; git checkout -q -- $T/assembly.rs; git status --short; exit $c
+      - if: "!cancelled() && matrix.part == 'b'"
+        run: cd rust && cargo test --locked -p squeal-watch 2>&1 | grep -av Compiling | tail -30; exit ${PIPESTATUS[0]}
+      - if: "!cancelled() && matrix.part == 'b'"
+        run: cd rust && cargo fmt --all --check
+      - name: neighbours
+        if: "!cancelled() && matrix.part != 'd'"
+        run: |
+          cd rust
+          case ${{ matrix.part }} in
+            a) set -- seldom:: rests:: gathered:: git_ folder linked_ own_ lost_ missed_ many_names:: pending_writes:: recovery:: scratch:: root_ start_ first_ nested_ random_there:: unwalked:: known_reads:: known_files:: edit ;;
+            b) set -- remote:: failed_runner:: unanswered:: discovery:: shared_walks:: walks_again:: late look_again:: quiet:: kit:: listing python pytest owed:: overtaken:: cancel:: twice:: groups:: ;;
+          esac
+          cargo test --locked -p squeal-engine --test assembly -- --include-ignored "$@" 2>&1 | grep -av "Compiling\|^remote" | tail -80; exit ${PIPESTATUS[0]}
+      - name: units
+        if: "!cancelled() && matrix.part == 'a'"
+        run: cd rust && cargo test --locked -p squeal-engine --lib -- --include-ignored 2>&1 | grep -av Compiling | tail -30; exit ${PIPESTATUS[0]}
+      - if: "!cancelled() && matrix.part == 'b'"
+        run: cd rust && cargo clippy --locked -p squeal-engine -p squeal-watch -p squeal-daemon -p squeal-cli --all-targets -- -D warnings
+      - name: the daemon, its own tests
+        if: "!cancelled() && matrix.part == 'd'"
+        run: cd rust && cargo build --locked -p squeal-cli && cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness 2>&1 | grep -av Compiling | grep -a "test result\|FAILED\|panicked\|^error" -A3; exit ${PIPESTATUS[0]}
+      - name: the clone daemon, one pair of Nodes
+        if: "!cancelled() && matrix.part == 'd'"
+        run: |
+          cd rust; c=0
+          for part in rest state registration boundary; do
+            echo "== $part"
+            node ../scripts/check-rust-shards.mjs clone-daemon --run $part > $RUNNER_TEMP/d.txt 2>&1 || { c=1; echo "FAILED $part"; }
+            grep -a "test result\|FAILED\|panicked\|^error" -A3 $RUNNER_TEMP/d.txt | tail -60
+          done; exit $c
