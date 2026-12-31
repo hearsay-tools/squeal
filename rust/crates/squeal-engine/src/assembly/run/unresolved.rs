@@ -111,6 +111,10 @@ impl WorktreeEngine {
                         samples.clone_from(&file.unmade);
                         (why.clone(), true)
                     }
+                    _ if file.decision == Decision::Seen && file.remote.is_some() => {
+                        samples.clone_from(&file.unmade);
+                        (MADE_THERE.into(), true)
+                    }
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {
@@ -125,6 +129,9 @@ impl WorktreeEngine {
             .collect()
     }
 }
+
+/// 032-1262. The names are in `samples`.
+const MADE_THERE: &str = "its result is not saved, as each run makes files or folders in the project on the other machine, and nobody knows here what stood there before";
 
 /// The run gave no words of its own.
 fn plain(end: End, decision: Decision) -> (JsString, bool) {
