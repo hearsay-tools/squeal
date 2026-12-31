@@ -63,8 +63,10 @@ fn a_name_that_git_ignores_and_that_comes_after_a_start_is_seen_by_the_next_look
     assert!(text.contains(ALL), "{text}");
     fs::write(repo.root.join("out/two"), "").unwrap();
     // A commit takes no key back, but the daemon looks.
+    let who = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
     let commit = ["commit", "-q", "--allow-empty", "-m", "look"];
-    assert!(repo.command("git").args(commit).status().unwrap().success());
+    let done = repo.command("git").args(who).args(commit).status();
+    assert!(done.unwrap().success());
     let changed = Instant::now();
     while say(&mut repo.cli(), &["status"]).1.contains(ALL) {
         assert!(changed.elapsed() < BOUND);
