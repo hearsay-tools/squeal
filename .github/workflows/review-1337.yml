@@ -1,0 +1,38 @@
+name: Review 1337
+on:
+  push:
+    branches: ['probe/review-1337-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  H: 4df7f2fb35c803ab84f55d270c95b34e18afd7c3
+  B: b8687951e859f82c32597e84f30224c65b76cf2e
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  review:
+    strategy: {fail-fast: false, matrix: {vitest: [5,4]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+          github-token: ${{ github.token }}
+          run-id: 53073633490
+      - run: |
+          chmod +x "$TMPDIR/bin/H" "$TMPDIR/bin/B"
+          sha256sum "$TMPDIR/bin/"*
+          for side in B H S; do
+            mkdir "$TMPDIR/$side"
+            git archive "${!side}:plugins/claude-code" | tar -xf - -C "$TMPDIR/$side"
+          done
+          pnpm install --frozen-lockfile
+      - run: python3 -u rv.py ${{ matrix.vitest }} H B S
