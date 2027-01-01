@@ -440,9 +440,13 @@ impl Scheduler {
     /// it, and where it does not, a named wait must find the file queued.
     pub fn shown(&self, id: FileId, phase: Phase) -> Phase {
         let goes_on = || {
-            self.files.get(&id).filter(|e| e.by_run || !e.by_edit)?;
+            let now = self.files.get(&id).filter(|e| e.by_run || !e.by_edit)?;
+            // Somebody asked for another run at the same key. That one has not begun.
+            let asked = |ran: &Work| now.work.forced && ran.key == now.work.key;
             let open = |f: &&Flight| {
-                f.selected.contains_key(&id) && f.cancelled.is_none() && !f.ended.contains(&id)
+                f.selected.get(&id).is_some_and(|ran| !asked(ran))
+                    && f.cancelled.is_none()
+                    && !f.ended.contains(&id)
             };
             self.flights.values().find(open).map(|f| f.tier.id)
         };

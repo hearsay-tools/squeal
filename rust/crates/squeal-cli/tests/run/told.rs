@@ -404,7 +404,9 @@ fn a_manual_run_is_shown_to_its_end_when_an_ignored_file_moves() {
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_told_failure_says_that_its_file_runs_again() {
-    let r = imports(CLEAN, r#"{"coverage":{"enabled":false}}"#, 3000);
+    // Until the run writes its files again, its failure is the one of this key.
+    let shape = format!("await new Promise((r)=>setTimeout(r,3000));{CLEAN}");
+    let r = imports(&shape, r#"{"coverage":{"enabled":false}}"#, 0);
     r.cli(&["run", "tests", D, "--wait", "30000"], 1);
     let text = status_with(&r, "Known failures: 1 ");
     assert!(text.contains("Known failures: 1 "), "{text}");

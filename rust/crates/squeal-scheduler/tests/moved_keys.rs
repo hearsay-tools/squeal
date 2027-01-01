@@ -206,3 +206,29 @@ fn a_run_is_shown_to_its_end_also_when_its_file_rests() {
     }
     assert!(rested);
 }
+
+/// Somebody asked for a run of its own at the key that runs (032-1333): that one
+/// has not begun, and whoever asks next can join it.
+#[test]
+fn a_run_asked_beside_an_open_one_is_shown_as_queued() {
+    for second in [false, true] {
+        let mut s = Scheduler::new(Policy::new(1, 10, None));
+        let id = work(0, 1).id;
+        let open = Work {
+            second,
+            ..work(0, 1)
+        };
+        s.enqueue(0, open, Origin::Backlog);
+        let t = start(&mut s, 0);
+        let asked = Work {
+            forced: true,
+            ..work(0, 1)
+        };
+        s.enqueue(1, asked, Origin::Backlog);
+        assert_eq!(s.state(id).unwrap().1, Phase::Queued);
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Queued, "{second}");
+        // Its key moves, and the open run is an old one again.
+        s.enqueue(2, work(0, 2), Origin::Backlog);
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id));
+    }
+}
