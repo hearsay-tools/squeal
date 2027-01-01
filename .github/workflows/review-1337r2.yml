@@ -1,0 +1,94 @@
+name: Review 1337r2
+on:
+  push:
+    branches: ['probe/review-1337r2-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  H: 55c53b150d0f2505ea226c5e7a7c892ac1633040
+  O: 4df7f2fb35c803ab84f55d270c95b34e18afd7c3
+  B: b8687951e859f82c32597e84f30224c65b76cf2e
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  links:
+    strategy: {fail-fast: false, matrix: {vitest: [5,4]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+          github-token: ${{ github.token }}
+          run-id: 53073633490
+      - run: |
+          git diff --stat "$O" "$H" -- rust
+          git diff --quiet "$O" "$H" -- rust ':!rust/crates/squeal-engine/src/listing/NOTES.md' ':!rust/crates/squeal-engine/tests'
+          cp "$TMPDIR/bin/H" "$TMPDIR/bin/O"
+          chmod +x "$TMPDIR/bin/"*
+          sha256sum "$TMPDIR/bin/"*
+          for side in O B H S; do
+            mkdir "$TMPDIR/$side"
+            git archive "${!side}:plugins/claude-code" | tar -xf - -C "$TMPDIR/$side"
+          done
+          sha256sum "$TMPDIR"/[OBHS]/dist/cli/squeal.mjs
+          pnpm install --frozen-lockfile
+      - run: python3 -u randomlink.py ${{ matrix.vitest }} H B
+      - if: always()
+        run: python3 -u nb.py ${{ matrix.vitest }}
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Clean candidate
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp cost1337.test.ts "$RUNNER_TEMP/"
+          git checkout --detach "$H"; git rev-parse HEAD
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+      - name: Adapter and keys
+        if: always()
+        run: pnpm exec vitest run test/runners/vitest/runtime-imports.test.ts test/keys
+      - name: Cost
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/cost1337.test.ts" test/runners/vitest/cost1337.test.ts
+          for side in H O H O; do
+            git restore --source="${!side}" src/runners/vitest/runtime-imports.ts
+            SIDE=$side pnpm exec vitest run test/runners/vitest/cost1337.test.ts --disable-console-intercept || true
+          done
+          git restore --source="$H" src/runners/vitest/runtime-imports.ts
+      - name: failed_there, head plugin then the old one
+        if: always()
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2
+          git show "$O:plugins/claude-code/dist/cli/squeal.mjs" > ../plugins/claude-code/dist/cli/squeal.mjs
+          cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2 && exit 2 || echo 'the old plugin fails, as it should'
