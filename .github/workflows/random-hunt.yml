@@ -24,6 +24,14 @@ on:
         description: Run the tests on "another machine", a stand-in for ssh
         type: boolean
         default: false
+      groups:
+        description: Put the tests p* into two named checks
+        type: boolean
+        default: false
+      parallel:
+        description: How many seeds at the same time
+        type: string
+        default: "20"
       faults:
         description: Also build the known faults, which the hunt has to find
         type: boolean
@@ -43,6 +51,7 @@ env:
   HUNT_ONLY: ${{ inputs.only }}
   SHADOW: ${{ inputs.shadow }}
   MACHINE: ${{ inputs.machine }}
+  HUNT_GROUPS: ${{ inputs.groups && '1' || '' }}
 
 jobs:
   plan:
@@ -115,6 +124,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel) }}
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:

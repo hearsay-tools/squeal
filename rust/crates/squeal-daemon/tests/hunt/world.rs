@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::machine;
+use super::{groups, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -55,13 +55,17 @@ pub fn create(root: &Path) {
     put(
         root,
         "squeal.config.json",
-        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"lint":{"enabled":false},"coverage":{"enabled":false}}"#,
+        &format!(
+            r#"{{{}"baseline":{{"onStart":"lookup-then-run-missing"}},"lint":{{"enabled":false}},"coverage":{{"enabled":false}}}}"#,
+            groups::checks()
+        ),
     );
     put(root, "vitest.config.mjs", &config(2));
     put(root, "src/pick.txt", "0");
     for i in 0..MODULES {
         put(root, &format!("src/m{i}.mjs"), "export default 2;\n");
-        put(root, &format!("p{i}.test.mjs"), &imports(i));
+        let text = imports(i) + &groups::more(i);
+        put(root, &format!("p{i}.test.mjs"), &text);
     }
     let say = |body: String| test(&format!("test('t',()=>{{{body}}});\n"));
     put(
@@ -133,6 +137,10 @@ fn entries(dir: &Path) -> Option<usize> {
 /// Whether each test passes with the files that are there now.
 pub fn truth(root: &Path) -> BTreeMap<String, bool> {
     let text = |path: &str| fs::read_to_string(root.join(path)).ok();
+    let conf = || {
+        let config = text("vitest.config.mjs").unwrap();
+        even(Some(config.split('\'').nth(1).unwrap().into()))
+    };
     let mut all = BTreeMap::new();
     for entry in fs::read_dir(root).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
@@ -160,16 +168,12 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let n = text("src/pick.txt").unwrap();
                 even(text(&format!(".build/d{}.txt", n.trim())))
             }
-            "conf" => {
-                let config = text("vitest.config.mjs").unwrap();
-                let value = config.split('\'').nth(1).unwrap();
-                even(Some(value.into()))
-            }
+            "conf" => conf(),
             _ => {
                 let own = text(&name).unwrap();
                 let module = own.split("./src/").nth(1).unwrap();
                 let module = module.split('\'').next().unwrap();
-                even(text(&format!("src/{module}")))
+                even(text(&format!("src/{module}"))) && (!own.contains("__CONF__") || conf())
             }
         };
         all.insert(name, pass);
@@ -183,6 +187,7 @@ pub fn plain(root: &Path) -> BTreeMap<String, bool> {
     let to = tmp.path().join("out.json");
     let run = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
         .current_dir(root)
+        .env("HUNT_PLAIN", "1")
         .args(["node_modules/vitest/vitest.mjs", "run", "--reporter=json"])
         .arg(format!("--outputFile={}", to.display()))
         .output()

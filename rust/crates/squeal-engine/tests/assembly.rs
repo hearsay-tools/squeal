@@ -324,6 +324,8 @@ mod git_look;
 mod git_places;
 #[path = "assembly/globs.rs"]
 mod globs;
+#[path = "assembly/group_process.rs"]
+mod group_process;
 #[path = "assembly/groups.rs"]
 mod groups;
 #[path = "assembly/guest_listing.rs"]

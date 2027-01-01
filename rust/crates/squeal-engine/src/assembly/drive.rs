@@ -42,6 +42,7 @@ impl WorktreeEngine {
             self.watch.request_reconcile();
         }
         let compare = self.compare_installs();
+        let kept = self.end_kept();
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
@@ -73,6 +74,7 @@ impl WorktreeEngine {
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake())
             .min(compare)
+            .min(kept)
             .min(self.gate.next.max(now.saturating_add(5))))
     }
     /// The worktree's temporary folder was deleted (032-713). A test can fail

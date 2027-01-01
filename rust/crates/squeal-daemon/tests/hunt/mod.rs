@@ -33,6 +33,7 @@ use std::{
 use steps::{STEPS, Step};
 
 mod extra;
+mod groups;
 mod known;
 mod life;
 mod machine;
@@ -412,7 +413,9 @@ fn random_steps() {
         "" => shadow || s.name != SHADOW,
         only => only.split(',').any(|n| n == s.name),
     };
-    let steps: Vec<&Step> = STEPS.iter().chain(extra::STEPS).filter(named).collect();
+    let all = STEPS.iter().chain(extra::STEPS);
+    let all = all.chain(groups::asked().then_some(groups::STEP));
+    let steps: Vec<&Step> = all.filter(named).collect();
     assert!(!steps.is_empty(), "no step is named {only}");
     let seed = number("HUNT_SEED", 1) as u64;
     let mut r = Random::seeded(seed);
@@ -437,6 +440,12 @@ fn random_steps() {
         }
         let root = h.root(at);
         assert_eq!(world::plain(&root), world::truth(&root), "HUNT's own idea");
+    }
+    if groups::asked() {
+        let (all, shared) = groups::processes();
+        h.counts.insert("processes of named checks".into(), all);
+        h.counts
+            .insert("of them with more than a batch".into(), shared);
     }
     let settled = |what: &str| h.counts.get(what).copied().unwrap_or(0);
     eprintln!("HUNT CLEAN seed {seed}, {count} steps: {:#?}", h.counts);
