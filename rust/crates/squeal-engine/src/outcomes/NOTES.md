@@ -262,9 +262,13 @@ no key, with the names of `doubt.rs` left out of both keys and of the report:
 
 - a file that Git ignores, below a folder that the run wrote;
 - a folder that Git ignores and that the run listed or made again, whoever wrote
-  in it. A shell, or a server that the setup started, reports no writes.
+  in it. A shell, or a server that the setup started, reports no writes;
+- a file in any folder that Git does not track, if the report says that the test's
+  own process wrote it (`rewritten`, 032-1196). A test that writes a module and
+  imports it is the usual case. Before, nobody heard of its failure if the folder
+  is not ignored: the file is an input that moves with each run.
 
-What the run loaded as code is never in doubt, also if no key had it before:
+What else the run loaded as code is never in doubt, also if no key had it before:
 `modules`, `direct`, and for a runner that reports its modules as plain paths
 (`keying::loads`) each path. A child process that only says it read a module, and
 not that it loaded it, looks like one that read a picture. Then the failure can be
@@ -277,13 +281,24 @@ fixed or gone. So this is the one batch file whose states are part known and par
 `Unknown`.
 
 All else must be as sure as for a result that is saved. So an edit of a source, a
-file that Git does not ignore, or an ignored file elsewhere still refuses it, and
-a PASS is refused as before. A name is ignored if the last pass of Git said so
+file that Git does not ignore and that the test did not write, or an ignored file
+elsewhere still refuses it, and a PASS is refused as before. A file that Git
+tracks is a person's, whoever wrote it last. A name is ignored if the last pass of Git said so
 (`Listing::git_ignores`): one below no ignored folder that is gone by then is not.
 
 Such names also move the key while the run goes on. `assembly/by_run.rs` marks
 the file (`Flight::by_run`) instead of barring it, and the scheduler does not cut
-the run (`Work::by_run`). Any other move bars it as before.
+the run (`Work::by_run`). Any other move bars it as before. While the run goes on
+only an earlier report can say that the test writes a file that Git does not ignore
+(`Keying::rewrites`). The run's own report must say it again, or `doubt.rs` leaves
+the name in the key and the run is refused.
+
+Somebody can change such a file after the test wrote it. Then the failure can be
+one of their text. It is told at no key, and the next run writes the file again.
+
+Two cases stay silent, in stable too. Vitest itself drops a run in which it heard
+that a module was written again with the same bytes, or that it was removed. And for
+`import('./gen/m.mjs')`, with the name in the source, no report says who wrote it.
 
 The key moves with each run that leaves a new name, so such a file runs three
 times and then rests, as one that is refused does.
