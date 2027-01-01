@@ -580,6 +580,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     Err(status) => return report::unavailable(status, opts, io),
                 }
             }
+            if opts.wait.is_none()
+                && !opts.paths.is_empty()
+                && !refreshed
+                && (selected.needs_phases() || selected.files.iter().any(|f| f.told))
+                && let Some(l) = &live
+                && let Ok(queue) = l.beside_a_run(Instant::now() + REREAD)
+            {
+                selected.overlay(&queue, false);
+            }
             if gone {
                 kept = None;
                 synced = false;
