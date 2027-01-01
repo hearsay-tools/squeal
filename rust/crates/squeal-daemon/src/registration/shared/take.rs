@@ -12,14 +12,12 @@ use squeal_keys::{
     digest::{sha256_hex, sha256_text},
     environment::KEY_FORMAT_VERSION,
 };
-use squeal_store::repos::TestFileRef;
-use std::{collections::HashSet, fs};
 
 // Over three times the largest observed export (137,034,938 bytes).
 const UNPACKED_LIMIT: usize = 512 * 1024 * 1024;
 
 // The store needs the original SQLite code to distinguish damage from contention.
-fn sql(e: Box<dyn std::error::Error>) -> rusqlite::Error {
+pub(super) fn sql(e: Box<dyn std::error::Error>) -> rusqlite::Error {
     match e.downcast::<rusqlite::Error>() {
         Ok(error) => *error,
         Err(other) => rusqlite::Error::ToSqlConversionFailure(bad(other).into()),
@@ -51,7 +49,7 @@ fn placement() -> writer::Effect {
 }
 
 impl Work<'_> {
-    fn identity(&self, hash: &str) -> io::Result<String> {
+    pub(super) fn identity(&self, hash: &str) -> io::Result<String> {
         let pairs = self.read(|tx| {
             let mut env = tx.prepare(
                 "SELECT project,hash FROM worktree_environment_hashes
@@ -84,77 +82,6 @@ impl Work<'_> {
             }
             Ok(found)
         })
-    }
-    fn served(&self, id: String) {
-        *self.input.served.lock().unwrap() = Some((id, self.input.lists.clone()));
-    }
-    // A worktree with no proof takes the whole export. An existing one only
-    // compares files whose lists have since moved (018-79). A content edit
-    // alone does not affect a proof at the publication's commit.
-    fn relisted(&self, id: &str, hash: &str) -> io::Result<Option<HashSet<TestFileRef>>> {
-        self.read(|tx| {
-            let mut stmt = tx.prepare(
-                "SELECT project,path,list,refused FROM import_rekeys
-                 WHERE worktree_id=? AND import_id=?",
-            )?;
-            for own in [id, &hash[..16]] {
-                let mut rows = stmt.query([self.input.id.as_str(), own])?;
-                let mut mine = false;
-                let mut compared = HashMap::new();
-                while let Some(row) = rows.next()? {
-                    mine = true;
-                    if row
-                        .get::<_, Option<String>>(3)?
-                        .is_some_and(|s| s != "list" && s != "unlisted")
-                    {
-                        continue;
-                    }
-                    let f = TestFileRef::new(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
-                    compared.insert(f, row.get::<_, String>(2)?);
-                }
-                if mine {
-                    // Never start a new environment-specific id with a partial
-                    // export when only the file-only CLI id had a comparison.
-                    let lists = &self.input.lists;
-                    let due = transfer::moved(tx, compared, |f| lists.paths(f)).map_err(sql)?;
-                    return Ok((own == id || due.is_empty()).then_some(due));
-                }
-            }
-            Ok(None)
-        })
-    }
-    pub(super) fn reuse(&self, commit: &str, hash: &str) -> io::Result<bool> {
-        let id = self.identity(hash)?;
-        if self
-            .input
-            .served
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|(known, lists)| known == &id && lists.same(&self.input.lists))
-        {
-            return Ok(true);
-        }
-        let dir = self
-            .ctx
-            .scratch
-            .database(StoreKind::Main)?
-            .with_file_name("exports");
-        let path = dir.join(hash);
-        if dir.is_symlink() || path.is_symlink() || !path.is_file() {
-            return Ok(false);
-        }
-        let bytes = fs::read(path)?;
-        if sha256_hex(&[&bytes]) != hash {
-            return Ok(false);
-        }
-        let due = self.relisted(&id, hash)?;
-        if due.as_ref().is_some_and(HashSet::is_empty) {
-            self.served(id);
-        } else {
-            self.take(commit, &bytes, false, due.as_ref())?;
-        }
-        Ok(true)
     }
     pub(super) fn clear(&self, nearer: &[&str]) -> io::Result<()> {
         let key = format!("shared-refused:{}", self.input.id);
@@ -199,6 +126,20 @@ impl Work<'_> {
         keep: bool,
         due: Option<&HashSet<TestFileRef>>,
     ) -> io::Result<()> {
+        let began = Instant::now();
+        let hash = sha256_hex(&[bytes]);
+        let taken = self.unpack(commit, bytes, &hash, keep, due);
+        self.paid(hash, began);
+        taken
+    }
+    fn unpack(
+        &self,
+        commit: &str,
+        bytes: &[u8],
+        hash: &str,
+        keep: bool,
+        due: Option<&HashSet<TestFileRef>>,
+    ) -> io::Result<()> {
         let bundle = read_bundle_limited(bytes, UNPACKED_LIMIT).map_err(bad)?;
         let h = &bundle["header"];
         if h["commit"] != commit {
@@ -229,16 +170,16 @@ impl Work<'_> {
                 table.intern(p.as_str().unwrap_or_default().as_bytes())?;
             }
         }
-        let hash = sha256_hex(&[bytes]);
-        let id = self.identity(&hash)?;
+        let id = self.identity(hash)?;
         let store = self.ctx.scratch.database(StoreKind::Main)?;
         if keep {
-            transfer::keep(&store, &hash, bytes)?;
+            transfer::keep(&store, hash, bytes)?;
         }
         let blobs = self
             .git(&["ls-tree", "-r", "-z", "--full-tree", commit], 30)
             .and_then(|b| blobs_of(&b).ok());
-        let upload = Arc::new(Upload::new(bundle, hash, id.clone(), epoch()?).map_err(bad)?);
+        let upload =
+            Arc::new(Upload::new(bundle, hash.to_owned(), id.clone(), epoch()?).map_err(bad)?);
         self.begin(&upload)?;
         let mut proofs = transfer::Proofs::default();
         let signal = &self.ctx.writer.stored().imports;
@@ -279,7 +220,7 @@ impl Work<'_> {
             .declared(placement)
             .signal_commit(signal.clone()),
         )?;
-        self.served(id);
+        self.served(id, HashSet::new());
         Ok(())
     }
 }

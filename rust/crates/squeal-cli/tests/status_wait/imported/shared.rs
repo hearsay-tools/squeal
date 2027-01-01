@@ -1,6 +1,7 @@
 //! 032-1120: one real publisher and a fresh lookup-only clone.
 use super::*;
 mod acceptance;
+mod again;
 
 pub(super) fn publish() -> (Repo, PathBuf) {
     let (from, remote, file) = ready("");
@@ -55,8 +56,11 @@ fn states(r: &Repo) -> Vec<(String, String, String)> {
         .collect::<Result<_, _>>()
         .unwrap()
 }
-fn until(mut ready: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(20);
+fn until(ready: impl FnMut() -> bool) {
+    within(20, ready);
+}
+fn within(seconds: u64, mut ready: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(seconds);
     while !ready() {
         assert!(Instant::now() < end, "reader did not settle");
         std::thread::sleep(Duration::from_millis(50));
@@ -226,7 +230,8 @@ fn relisting_only_reproves_changed_lists() {
         format!("import './another.mjs';\n{TEST}"),
     )
     .unwrap();
-    until(|| list() != old);
+    // CI's result cannot win while it is edited, so its take rests (032-1331).
+    within(60, || list() != old);
     assert_eq!(
         r.count("SELECT count(*) FROM import_rekeys WHERE observed='previous'"),
         1

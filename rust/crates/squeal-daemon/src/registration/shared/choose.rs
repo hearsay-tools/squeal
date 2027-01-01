@@ -47,7 +47,7 @@ impl Search {
         if input.stopped() {
             self.looks.remove(&key);
         }
-        next
+        next.into_iter().chain(work.again.get()).min()
     }
 }
 impl Work<'_> {
