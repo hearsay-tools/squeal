@@ -1,0 +1,91 @@
+name: Review 1337
+on:
+  push:
+    branches: ['probe/review-1337-*']
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  H: 4df7f2fb35c803ab84f55d270c95b34e18afd7c3
+  B: b8687951e859f82c32597e84f30224c65b76cf2e
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+          github-token: ${{ github.token }}
+          run-id: 53073633490
+      - run: |
+          chmod +x "$TMPDIR/bin/H" "$TMPDIR/bin/B"
+          sha256sum "$TMPDIR/bin/"*
+          for side in B H S; do
+            mkdir "$TMPDIR/$side"
+            git archive "${!side}:plugins/claude-code" | tar -xf - -C "$TMPDIR/$side"
+          done
+          pnpm install --frozen-lockfile
+      - run: |
+          python3 -u rv.py 5 H B S
+          python3 -u second.py 5 H B S
+  assembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - name: Clean checkout and setup
+        run: |
+          git checkout --detach "$H"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/node_modules"
+          git rev-parse HEAD; git status --porcelain
+      - name: failed_there
+        run: |
+          f=plugins/claude-code/dist/cli/squeal.mjs
+          git show "$B:$f" > "$f"
+          (cd rust; cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2) && exit 2 || echo 'expected base failures, inspect'
+          git restore --source="$H" "$f"
+          git status --porcelain
+          cd rust; cargo test --locked -p squeal-engine --test assembly failed_there -- --include-ignored --nocapture --test-threads=2
+      - name: Repeat the three controls with existing ancestors
+        if: always()
+        working-directory: rust
+        run: |
+          for branch in usr lib; do
+            sed "s@format!(\"{}/none.mjs\", outside(\&t))@String::from(\"/$branch/spec1337/new.mjs\")@g" crates/squeal-engine/tests/assembly/failed_there.rs > crates/squeal-engine/tests/assembly/review$branch.rs
+            grep 'String::from' crates/squeal-engine/tests/assembly/review$branch.rs
+            echo "#[path=\"assembly/review$branch.rs\"] mod review$branch;" >> crates/squeal-engine/tests/assembly.rs
+          done
+          cargo test --locked -p squeal-engine --test assembly reviewusr::the_same reviewlib::the_same -- --include-ignored --nocapture --test-threads=2
+      - if: always()
+        run: git checkout "$GITHUB_SHA" -- rv.py second.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/bin
+          github-token: ${{ github.token }}
+          run-id: 53073633490
+      - run: |
+          chmod +x "$TMPDIR/bin/H" "$TMPDIR/bin/B"
+          sha256sum "$TMPDIR/bin/"*
+          for side in B H S; do
+            mkdir "$TMPDIR/$side"
+            git archive "${!side}:plugins/claude-code" | tar -xf - -C "$TMPDIR/$side"
+          done
+          python3 -u second.py 4 H B S
