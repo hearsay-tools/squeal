@@ -8,6 +8,7 @@ use std::path::PathBuf;
 /// Git, which first does what `during` says, once: `<verb>` and a shell line.
 const GIT: &str = r#"#!/bin/sh
 for verb; do case $verb in status|ls-files) break;; esac; done
+if [ -f "$HOME/log" ]; then echo "$*" >> "$HOME/log"; fi
 if [ -f "$HOME/$verb" ]; then mv "$HOME/$verb" "$HOME/now"; . "$HOME/now"; fi
 exec /usr/bin/git "$@"
 "#;
@@ -346,4 +347,61 @@ fn names_that_git_does_not_give_fail_no_look() {
     t.write("src/newer", "");
     t.settle();
     assert!(t.known("git status says something else"));
+}
+
+/// A hook has little time, and each call of git takes some of it.
+#[test]
+fn a_comparison_reads_the_settings_only_if_it_finds_something() {
+    let compare = |t: &mut Tree| {
+        fs::write(t.tmp.join("log"), "").unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        t.listing.set_deadline(Some(end));
+        // As `compare`: also what the watch holds back for a moment.
+        t.watch.request_reconcile();
+        let batch = t.watch.drain(t.now).unwrap();
+        t.look(&batch);
+        t.listing.set_deadline(None);
+        let calls = fs::read_to_string(t.tmp.join("log")).unwrap();
+        fs::remove_file(t.tmp.join("log")).unwrap();
+        calls.lines().filter(|l| l.starts_with("config")).count()
+    };
+    let asks = |t: &mut Tree| {
+        let before = t.listing.git_looks();
+        t.listing.set_known(true);
+        t.full();
+        t.listing.git_looks() > before
+    };
+    let mut t = Tree::new("compared", false);
+    t.rest();
+    assert_eq!(compare(&mut t), 0);
+    assert!(t.known("nothing"));
+    assert!(!asks(&mut t), "nothing");
+    // The listing after an edit that a hook found takes what the hook saw.
+    t.write("src/a", "new");
+    t.write("src/new", "");
+    assert_eq!(compare(&mut t), 1);
+    assert!(t.known("edit"));
+    assert!(!asks(&mut t), "edit");
+    drop(t);
+    for (case, change) in CHANGES {
+        let mut t = Tree::new("compared-change", false);
+        t.rest();
+        change(&t);
+        compare(&mut t);
+        // Compares them with git's answer.
+        t.known(case);
+    }
+    // Settings that change beside an edit, and alone.
+    for edit in [true, false] {
+        let mut t = Tree::new("compared-settings", false);
+        t.rest();
+        git(&t.root, &["config", "core.ignoreCase", "true"]);
+        if edit {
+            t.write("src/a", "new");
+        }
+        compare(&mut t);
+        assert!(!t.known("settings"), "{edit}");
+        assert!(asks(&mut t), "settings {edit}");
+        assert!(t.known("settings, later"), "{edit}");
+    }
 }
