@@ -31,8 +31,8 @@ pub struct Reads<'a> {
     /// The live daemon's open runs and its start (`liveStartedAt`).
     pub runs: &'a [RunRecord],
     pub started_at: Option<i64>,
-    /// The oldest `pool-wait` row that is the live daemon's.
-    pub pool_since: Option<i64>,
+    /// The oldest row of a wait, for quiet or for the pool, that is the live daemon's.
+    pub waits_since: Option<i64>,
     pub holds: &'a [Value],
     pub slow_slot: Option<&'a Value>,
     /// `readRetries(store)`.
@@ -47,7 +47,7 @@ pub struct Reads<'a> {
 impl Reads<'_> {
     /// Whether a native daemon lives: it gives no start here, as stable's does.
     pub fn native(&self) -> bool {
-        self.started_at.is_none() && self.pool_since.is_some()
+        self.started_at.is_none() && self.waits_since.is_some()
     }
 }
 
@@ -78,17 +78,17 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
     pub fn new(s: &'s Snapshot<'c>, r: &'a Reads<'a>) -> Result<Self, StoreError> {
         let (wt, now) = (r.wt, r.now);
         let header = r.header;
-        let (promoted, quiet) = match r.started_at {
-            None => (HashMap::new(), None),
-            Some(started) => (
-                published_batches(s, wt, started, now)?,
-                Some(published_waits(s, wt, started, now)?),
+        let promoted = (r.started_at)
+            .map(|started| published_batches(s, wt, started, now))
+            .transpose()?
+            .unwrap_or_default();
+        let (quiet, pool) = match r.waits_since {
+            None => (None, None),
+            Some(since) => (
+                Some(published_waits(s, wt, since, now)?),
+                Some(published_pool_waits(s, wt, since, now)?),
             ),
         };
-        let pool = (r
-            .pool_since
-            .map(|since| published_pool_waits(s, wt, since, now)))
-        .transpose()?;
         let refined = crate::header::refined_of(header);
         let revision = header.get("revision").and_then(Value::as_i64).unwrap_or(0);
         let lookup_only = r.policy.baseline_on_start() == "lookup-only";

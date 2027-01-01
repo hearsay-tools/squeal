@@ -165,7 +165,7 @@ pub fn states_sections(
         runs: &runs,
         started_at: live_started,
         // A native daemon records no start here and clears its own row.
-        pool_since: live_started.or(inputs.daemon.alive().then_some(0)),
+        waits_since: live_started.or(inputs.daemon.alive().then_some(0)),
         holds: &holds,
         slow_slot: slow_slot.as_ref(),
         retries: &retries,
