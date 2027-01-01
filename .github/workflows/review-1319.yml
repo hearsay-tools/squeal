@@ -15,69 +15,61 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Save driver
-        run: |
-          mkdir -p "$RUNNER_TEMP/r"
-          cp review1319.py "$RUNNER_TEMP/r/"
-      - uses: actions/checkout@v4
-        with:
-          ref: d3c06aca42cd4796b0a64b3ac6c0ff0522520658
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
       - uses: actions/download-artifact@v4
         with:
-          run-id: 53063559426
+          run-id: 53086197394
           github-token: ${{ github.token }}
-          name: pair
+          name: r2-pair
           path: ${{ runner.temp }}/r/bin
       - name: Pair
         run: |
           export TMPDIR="$RUNNER_TEMP/r"
           echo TMPDIR="$TMPDIR" >> "$GITHUB_ENV"
-          git rev-parse HEAD
-          (cd rust && rustup toolchain install && cargo build --locked --release -p squeal-cli)
-          cp rust/target/release/squeal "$TMPDIR/bin/head"
           chmod +x "$TMPDIR/bin/base" "$TMPDIR/bin/head"
           sha256sum "$TMPDIR/bin/base" "$TMPDIR/bin/head"
           "$TMPDIR/bin/head" --version
           "$TMPDIR/bin/base" --version
-      - uses: actions/upload-artifact@v4
-        with:
-          name: r2-pair
-          path: ${{ runner.temp }}/r/bin
-          retention-days: 1
-      - name: Old versions
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir "$TMPDIR/beta" "$TMPDIR/stable"
-          gh release download squeal--v0.2.0-beta.265 -p squeal-linux-x64.tar.gz -D "$TMPDIR"
-          tar xzf "$TMPDIR/squeal-linux-x64.tar.gz" -C "$TMPDIR/beta"
-          "$TMPDIR/beta/bin/squeal" --version
-          gh api repos/{owner}/{repo}/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe | tar xz -C "$TMPDIR/stable" --strip-components=3 --wildcards '*/plugins/claude-code/dist'
-          node "$TMPDIR/stable/dist/cli/squeal.mjs" --version
-      - name: Impact
+          git diff --exit-code HEAD -- rust plugins/claude-code/dist
+      - name: first
         shell: bash
-        run: |
-          for i in 1 2 3 4 5; do
-            echo SET "$i"
-            python3 -u "$TMPDIR/review1319.py" impact |& tee -a "$TMPDIR/impact.log" || echo "driver error in set $i"
-            if grep -Eq '^stop (first|returned) .*"block"|^hook (first|returned) .*code change' "$TMPDIR/impact.log"; then exit 1; fi
-          done
+        run: python3 -u review1319.py cuts 0 6 |& tee "$TMPDIR/first.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: answer-impact
-          path: ${{ runner.temp }}/r/impact.log
+          name: r2-first
+          path: ${{ runner.temp }}/r/first.log
+          if-no-files-found: ignore
           retention-days: 1
-      - name: TypeScript gates
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git status --short
-          test -z "$(git status --short)"
+      - name: middle
+        shell: bash
+        run: python3 -u review1319.py cuts 6 36 |& tee "$TMPDIR/middle.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: r2-middle
+          path: ${{ runner.temp }}/r/middle.log
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: last
+        shell: bash
+        run: python3 -u review1319.py cuts 36 78 |& tee "$TMPDIR/last.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: r2-last
+          path: ${{ runner.temp }}/r/last.log
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: readers
+        shell: bash
+        run: python3 -u review1319.py readers |& tee "$TMPDIR/readers.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: r2-readers
+          path: ${{ runner.temp }}/r/readers.log
+          if-no-files-found: ignore
+          retention-days: 1

@@ -18,6 +18,7 @@ class Rig:
     (t/'zz.test.mjs').write_text("import test from 'node:test'; import {hit} from './aa.mjs'; test('one',()=>{if(hit()!==42) throw Error()});\n")
     (t/'target.mjs').write_text(content(3))
     for i in range(320): (t/f'm{i:03}.mjs').write_text(''.join(content(i+j,0,'fn'+str(j)) for j in range(per)))
+    (t/'bb.mjs').write_text(content(13))
     s.git(0,'add','.'); s.git(0,'commit','-qm','initial')
     for x in s.ts[1:]:s.git(0,'worktree','add','-q','--detach',x)
     for x in s.ts:(x/'node_modules').mkdir()
@@ -40,6 +41,7 @@ class Rig:
     else:p.terminate()
     rc=p.wait(12)
     if rc not in ([-9] if cut else [0,-15]):print('EXIT',rc,s.log.read_text()[-500:])
+    return rc
  def sql(s,q,*args):
     try:
         with contextlib.closing(sqlite3.connect(f'file:{s.store}/code.sqlite?mode=ro',uri=True,timeout=.25)) as db:return db.execute(q,args).fetchall()
@@ -78,123 +80,177 @@ def rig(*args):
     s=Rig(d,*args)
     try:yield s
     finally:s.stop()
-def impact(v,old,delay):
- with rig(v,48,2) as r:
-    r.start(); r.wait(lambda:r.ready(0),25,.05)
-    i=1;w=r.ids[i];key=r.key(i);test=r.ts[i]/'zz.test.mjs';orig=test.read_text()
-    r.cmd(i,'daemon','.')
-    def seen():
-        if v=='head':return r.sql("select 1 from states where worktree_id=? and measure!='complexity' and outcome='unknown' limit 1",w) or r.meta(key).get('v')
-        return r.sql("select 1 from states where worktree_id=? and measure!='complexity' limit 1",w+' recount') or r.meta(key).get('v')
-    r.wait(lambda:r.meta('pass:'+w),20,.001)
-    print('registration',r.hook(True,i))
-    r.wait(seen,20,.001);sleep(.009);r.stop(True)
-    print('cut',v,old,r.count(i),r.sql('select count(*) from states where worktree_id=?',w+' recount'),r.meta(key+':'),r.meta(key).get('v'),r.hist(i))
-    assert not r.meta(key)
-    if v=='head':assert not r.meta(key+':')
-    def show(label):
-        print(label,v,old,delay,'on',r.v,'marker',r.meta(key+':'),'history',r.sql('select qualified_name,measure,kind,revision from transitions t join checks c on t.check_id=c.id where worktree_id=? order by t.id',w))
-        print('aa',r.sql("select qualified_name,measure,outcome,value,threshold from states s join checks c on s.check_id=c.id where worktree_id=? and path='aa.mjs'",w))
-    def read(label):
-        show(label)
-        for k in range(3):
-            if k:sleep(.13)
-            print('hook',label,k,r.hook(i=i))
-        for args in [(),('--wait','4000','zz.test.mjs'),('--wait','4000')]:
-            print('status',label,args,r.cmd(i,'status',*args,ok=False)[:1800])
-        event=json.dumps(dict(cwd=str(r.ts[i]),session_id='review'+str(i),hook_event_name='Stop',stop_hook_active=False))
-        if r.v=='stable':msg=r.run(i,'node','--disable-warning=ExperimentalWarning',T/'stable/dist/stop.mjs',data=event,ok=False)
-        else:msg=r.cmd(i,'hook','claude-code','stop',data=event,ok=False)
-        print('stop',label,msg)
-        print('views',r.sql('select qualified_name,measure,told from views v join checks c on v.check_id=c.id where worktree_id=?',w))
-    def judged(s):
-        return r.sql("select 1 from states t join checks c on t.check_id=c.id where worktree_id=? and qualified_name='miss' and measure='uncovered' and outcome=?",w,s)
-    swap="import test from 'node:test'; import {miss} from './aa.mjs'; test('two',()=>{if(miss()!==41)throw Error()});\n"
-    test.write_text(swap)
-    r.start(i,old or v)
-    r.wait(lambda:r.ready(i) and judged('pass'),25,.06);sleep(.4)
-    if delay:show('first')
-    else:read('first')
-    if old:
-        r.stop();r.start(i,v);sleep(.7);r.wait(lambda:r.ready(i) and judged('pass'),25,.06)
-        read('returned')
-    test.write_text(orig)
-    r.wait(lambda:r.ready(i) and judged('fail'),20,.05); sleep(.35)
-    read('real')
-    test.write_text(swap)
-    r.wait(lambda:r.ready(i) and judged('pass'),20,.05); sleep(.35)
-    read('repair')
-if __name__=='__main__' and sys.argv[1]=='impact':
- errs=0
- for old,delay in [(None,False),('beta',False),('stable',False),('beta',True),('stable',True)]:
-    for v in ['head','base']:
-        try:print('BEGIN',v,old,delay);impact(v,old,delay)
-        except Exception:traceback.print_exc(); errs+=1
- sys.exit(errs)
-def A(v,seed):
- rng=random.Random(seed)
- with rig(v,rng.randint(12,21),3) as r:
-    r.start(); sleep(.14); order=rng.sample([1,2],2)
-    for i in order:r.cmd(i,'daemon','.')
-    a,b,c=rng.sample(range(3),3); tb=r.ts[b];ta=r.ts[a]
-    path=f'm{rng.randrange(320):03}.mjs';path2=f'm{rng.randrange(320):03}.mjs'
-    phase=seed%5; branch=rng.randint(6,13);th=rng.choice([3,50,100]);wait=rng.random()
-    r.cmd(a,'daemon','.')
-    if phase>=1:r.wait(lambda:r.meta('pass:'+r.ids[a]),delay=.001)
-    if phase==1 or phase==3:
-        (ta/path).write_text(content(seed,branch,'only'));r.git(a,'commit','-qam','during')
-    if phase>=2:
-        key=r.key(b); wid=r.ids[b]+(' recount' if v=='base' else '')
-        r.wait(lambda:r.sql("select 1 from states where worktree_id=? and measure!='complexity' limit 1",wid) or r.meta(key),delay=.001)
-    if seed>=29:r.wait(lambda:r.meta(r.key(a)),delay=.001)
-    sleep(wait*(.035 if phase else .075));r.stop(True)
-    cuts=[(bool(r.meta('pass:'+w)),bool(r.meta('coverage:'+w)),bool(r.meta('coverage:'+w+':'))) for w in r.ids]
-    print('cut',v,seed,phase,cuts,r.sql("select measure,outcome,count(*) from states where worktree_id like '% recount' group by 1,2"))
-    if phase not in [1,3]:
-        (ta/path).write_text(content(seed,branch,'only'));r.git(a,'commit','-qam','postcut')
-    config(tb,th);(tb/'target.mjs').write_text(content(seed,branch))
-    if seed%2:r.git(b,'commit','-qam','threshold')
-    thresholds=[th if i==b else 7 for i in range(3)]
-    def launch(initial):
-        order=rng.sample(range(3),3); r.start(order[0]);sleep(.14)
-        for i in order[1:]:r.cmd(i,'daemon','.')
-        if initial:
-            r.cmd(b,'start');sleep(.03+wait*.06)
-            (ta/'target.mjs').write_text(content(seed+1,rng.randint(0,7)))
-            if phase==4:(ta/path2).write_text(content(seed+1,0,'after'))
-            if seed%3==0:r.git(a,'commit','-qam','second')
-        def rest():
-            for i,t in enumerate(r.ts):
-                if not r.ready(i,thresholds[i]):return False
-                for fname in ['target.mjs',path]+([path2] if phase==4 else []):
-                    data=(t/fname).read_bytes();blob=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
-                    if not r.sql('select 1 from files where worktree_id=? and path=? and blob=?',r.ids[i],fname,blob):return False
-            return True
-        r.wait(rest,15,.07);sleep(.35)
-        assert rest()
-        for i in range(3):
-            assert not r.meta(r.key(i)+':')
-        print('rest',v,seed,initial,[(i,r.hist(i)) for i in range(3)],'reserved',r.sql("select count(*) from states where worktree_id like '% recount'"))
-        r.stop();return [r.snap(i) for i in range(3)]
-    real=launch(True);r.store.rename(r.home/'before');fresh=launch(False)
-    diff=collections.Counter(); examples={}; totals=collections.Counter()
-    for i,(l,n) in enumerate(zip(real,fresh)):
-        assert len(l)>320*12 and len(n)>320*12
-        totals.update((k[3],val[0]) for k,val in l.items())
-        for k in l.keys()|n.keys():
-            x,y=l.get(k),n.get(k)
-            if x==y:continue
-            kind='other'
-            if k[3]!='complexity' and i==a and k[0] in [path,path2,'target.mjs'] and all(z is None or z[0]=='unknown' for z in [x,y]):
-                kind='unknown-'+('extra' if y is None else 'missing' if x is None else 'blob')
-            diff[kind]+=1;examples.setdefault(kind,(i,k,x,y))
-    print('A',v,seed,json.dumps([sum(map(len,real)),sum(map(len,fresh)),diff,sorted(totals.items())]),examples)
-    return diff['other']
-if __name__=='__main__' and sys.argv[1]=='A':
- errs=0
- for j in [21,22,23,24,25,29,34]:
-    for v in (['head','base'] if j%2==0 else ['base','head']):
-        try:errs+=bool(A(v,j))
-        except Exception:traceback.print_exc();errs+=1
-    if j==1 and errs:break
- print('A errors',errs);sys.exit(errs)
+
+def fixture(r,n):
+    for t in r.ts:
+        (t/'bb.mjs').write_text(''.join(content(j,0,'bulk'+str(j)) for j in range(n)))
+        (t/'zz.test.mjs').write_text("import test from 'node:test';import {hit} from './aa.mjs';import {bulk0} from './bb.mjs';test('old',()=>{if(hit()!==42||bulk0()!==0) throw Error()});\n")
+swap="import test from 'node:test';import {miss} from './aa.mjs';import {bulk1} from './bb.mjs';import {fn0} from './m000.mjs';test('new',()=>{if(miss()!==41||bulk1()!==1||fn0()!==0) throw Error()});\n"
+def sample(r,i):
+    w=r.ids[i]
+    return r.sql("""select exists(select 1 from meta where key=?),
+      (select count(*) from states where worktree_id=? and measure!='complexity' and outcome in ('pass','fail')),
+      (select count(*) from states where worktree_id=? and measure!='complexity' and outcome in ('unknown','pending')),
+      (select count(*) from states where worktree_id=? and measure!='complexity' and outcome in ('pass','fail')),
+      (select count(*) from states s join checks c on s.check_id=c.id where worktree_id=? and path='m000.mjs' and measure!='complexity' and outcome='unknown')""",r.key(i),w,w,w+' recount',w)[0]
+def gate(r,i,late):
+    w=r.ids[i]+(' recount' if late else '')
+    predicate="outcome in ('pass','fail')" if late else "outcome in ('unknown','pending')"
+    r.wait(lambda:r.sql("select 1 from states where worktree_id=? and measure='uncovered' and "+predicate+" limit 1",w) or r.meta(r.key(i)),20,.001)
+def plant(r,i):
+    with contextlib.closing(sqlite3.connect(r.store/'code.sqlite')) as db:
+        for verb in ['insert','update']:
+            db.execute(f"""create trigger stick_{verb} after {verb} on states
+            when NEW.worktree_id='{r.ids[i]}' and NEW.measure='uncovered' and NEW.outcome='pass' and NEW.check_id in
+              (select id from checks where path='m000.mjs' and qualified_name='fn0')
+            begin update states set outcome='unknown' where worktree_id=NEW.worktree_id and measure=NEW.measure and check_id=NEW.check_id; end""")
+        db.commit()
+def expected(r,i):
+    m=r.meta(r.key(i));f=m.get('files',{})
+    return len(f)>=323 and all(f.get(p,{}).get('state')=='judged' for p in ['aa.mjs','bb.mjs','m000.mjs']) and all(k.get('state')!='pending' for k in f.values())
+def compare(real,fresh):
+    diff=collections.Counter();egs={}
+    for k in real.keys() | fresh.keys():
+        a,b=real.get(k),fresh.get(k)
+        if a==b:continue
+        row='known'
+        if k[3]!='complexity' and all(v is None or v[0]=='unknown' for v in (a,b)):row='gap'
+        diff[row]+=1;egs.setdefault(row,(k,a,b))
+    return dict(diff),egs
+def cuts(v,seed,mutant=False):
+    rng=random.Random(13190000+seed); i=1; kind=['kill','stop','cancel'][seed%3]; late=bool((seed//3)%2)
+    per=rng.randint(12,21); n=rng.randrange(1050,1751); lag=rng.randrange(0,6000 if late else 18000)
+    with rig(v,per,2) as r:
+        fixture(r,n); t=r.ts[i]; w=r.ids[i];test=t/'zz.test.mjs'
+        r.start(); r.wait(lambda:r.ready(0),25,.05)
+        donor=r.snap(0)
+        assert donor['aa.mjs','miss',0,'uncovered'][0]=='fail' and donor['bb.mjs','bulk0',0,'uncovered'][0]=='pass'
+        r.cmd(i,'daemon','.')
+        gate(r,i,late); sleep(lag/1000000)
+        if kind=='cancel':
+            # Withdrawing the registration analysis generation on hold cancels outstanding writes.
+            # Save the snapshot while held and replace the test before release.
+            marker=r.home/'held'; newtest=r.home/'new';newtest.write_text(swap)
+            with r.log.open('a') as log:
+                h=sp.Popen([*sq[v],'hold','--','python3','-c',"import pathlib,time;pathlib.Path('../held').touch();time.sleep(.35)"],cwd=t,env=r.env,stdout=log,stderr=log)
+                try:
+                    r.wait(marker.exists,6,.002); cut=sample(r,i);newtest.replace(test)
+                finally:assert h.wait(10)==0
+            # Let the replacement pass settle in this generation, then restart cold as well.
+            r.wait(lambda:expected(r,i),18,.05); sleep(.12); live=r.snap(i);r.stop()
+        else:
+            rc=r.stop(kind=='kill');cut=sample(r,i);test.write_text(swap);print('signal',seed,v,rc)
+        if mutant:plant(r,i)
+        if kind!='cancel' and seed%4==0:
+            p=t/'m001.mjs';p.write_text(p.read_text().replace('return 1;',f'return {seed+300};'))
+        if seed%7==0:config(t,9)
+        r.start(i);r.wait(lambda:expected(r,i) and r.meta(r.key(i)).get('threshold')==(9 if seed%7==0 else 7),20,.04);sleep(.18)
+        history=r.hist(i);r.stop();real=r.snap(i);neighbour=(donor==r.snap(0))
+        r.store.rename(r.home/'before');r.start(i);r.wait(lambda:expected(r,i),20,.04);sleep(.18);r.stop();fresh=r.snap(i)
+        assert len(fresh)>3*(n+per*320)
+        diff,egs=compare(real,fresh)
+        if kind=='cancel':
+            liveDiff,liveEgs=compare(live,fresh)
+            # A later policy change intentionally alters thresholds on restart.
+            if seed%7!=0 and liveDiff.get('known'):diff['live']=liveDiff['known'];egs['live']=liveEgs['known']
+        for path,fn,state in [('aa.mjs','hit','fail'),('aa.mjs','miss','pass'),('m000.mjs','fn0','pass'),('m000.mjs','fn1','fail'),('bb.mjs','bulk0','fail'),('bb.mjs','bulk1','pass')]:
+            assert fresh[path,fn,0,'uncovered'][0]==state,(path,fn,fresh[path,fn,0,'uncovered'])
+        unknown=sum(u[0] in ('pending','unknown') and k[0] in ('aa.mjs','bb.mjs','m000.mjs') and k[3]!='complexity' for k,u in real.items())
+        alert=not cut[0] and (cut[1]>0 or bool(history))
+        bad=bool(diff.get('known') or diff.get('live') or unknown or alert or not neighbour)
+        print('CUT',json.dumps(dict(v=v,seed=seed,kind=kind,late=late,lag=lag,cut=cut,states=len(real),diff=diff,history=history,neighbour=neighbour,unknown=unknown,plant=mutant,bad=bad)))
+        if egs:print('DIFF',egs)
+        if mutant:
+            assert diff.get('known') and unknown and egs['known'][0][0]=='m000.mjs', 'plant escaped'
+            return False
+        return bad
+if __name__=='__main__' and sys.argv[1]=='cuts':
+    if int(sys.argv[2])==0:cuts('head',102,True)
+    errs=0
+    for seed in range(int(sys.argv[2]),int(sys.argv[3])):
+        results={}
+        for v in (['head','base'] if seed%2 else ['base','head']):
+            try:results[v]=cuts(v,seed)
+            except Exception:print('ERROR',v,seed);traceback.print_exc();errs+=1
+        if results.get('head') and not results.get('base'):sys.exit(23)
+    sys.exit(errs)
+
+def readers(v,phase):
+    n=4600
+    with rig(v,68,3) as r:
+        fixture(r,n);r.start();r.wait(lambda:r.ready(0),25,.06); donor=r.snap(0)
+        wanted=sum(k[3]!='complexity' and a[0] in ('pass','fail') for k,a in donor.items()); assert wanted>=2*n
+        i=1;w=r.ids[i];r.cmd(i,'daemon','.')
+        r.wait(lambda:r.meta('pass:'+w),20,.001); registered=r.hook(True,i)
+        assert 'registered' in registered,registered[:400]
+        gate(r,i,phase!='early')
+        if phase=='boundary':
+            # The last reserved row becomes visible before the adoption transaction.
+            q="select count(*) from states where worktree_id=? and measure!='complexity'"
+            r.wait(lambda:r.sql(q,w+' recount')[0][0]>=wanted or r.meta(r.key(i)),10,.0001)
+            sleep(.002);r.stop(True);cut=sample(r,i)
+            print('BOUNDARY',v,cut,wanted)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            def look(op):
+                before=bool(r.meta(r.key(i)))
+                if op=='hook':text=r.hook(i=i)
+                if op=='status':text=r.cmd(i,'status',ok=False)
+                if op=='named':text=r.cmd(i,'code','aa.mjs','--json',ok=False)
+                after=bool(r.meta(r.key(i)))
+                print('READ',v,phase,op,before,after,repr(text[:1300]))
+                if op=='hook':assert not re.search(r'\b(FAIL|PASS)\b',text)
+                if op=='status':
+                    assert 'Revision:' in text and 'Complexity:' in text
+                    if not after:assert 'Coverage:' not in text
+                if op=='named' and not after:
+                    assert [f['coverage']['crap']['outcome'] for f in json.loads(text)['functions']]==['pending']*2
+            with ThreadPoolExecutor(3) as pool:list(pool.map(look,['hook','status','named']))
+            r.stop(True);cut=sample(r,i)
+            print('OPEN',v,phase,cut,wanted)
+        assert cut[0] or not cut[1]
+        # A third worktree, same inputs, starts before the interrupted one returns.
+        r.start(2);r.wait(lambda:r.ready(2),30,.04);sleep(.18)
+        other=r.snap(2); at=r.cmd(2,'status',ok=False)
+        print('TAKE',v,phase,len(other),compare(other,donor)[0],r.hist(2),repr(at[:900]))
+        assert donor==other and not r.hist(2)
+        r.stop()
+        if phase=='boundary':
+            (r.ts[1]/'zz.test.mjs').write_text(swap)
+            # Two successive interruptions. Race a second start with the changed test.
+            r.start(i);gate(r,i,True);sleep(.003);r.stop(True);print('SECOND',v,sample(r,i))
+            config(r.ts[i],9)
+        r.start(i)
+        if phase=='boundary':r.wait(lambda:expected(r,i) and r.ready(i,9),35,.04)
+        else:r.wait(lambda:r.ready(i),35,.04)
+        sleep(.2);print('END',v,phase,sample(r,i),r.hist(i),repr(r.hook(i=i)[:500]))
+        r.stop();real=r.snap(i);assert donor==r.snap(0) and donor==r.snap(2)
+        if phase=='boundary':
+            r.store.rename(r.home/'before');r.start(i);r.wait(lambda:expected(r,i) and r.ready(i,9),35,.04);sleep(.18);r.stop();fresh=r.snap(i)
+        else:fresh=donor
+        print('CHECK',v,phase,compare(real,fresh))
+        assert real==fresh
+
+def lost(v,mode):
+    with rig(v,12,1) as r:
+        if mode=='unknown':(r.ts[0]/'zz.test.mjs').write_text("import test from 'node:test';test('empty',()=>{});\n")
+        r.start(); r.wait(lambda:r.meta(r.key(0)).get('files',{}).get('aa.mjs',{}).get('state')==('unknown' if mode=='unknown' else 'judged'),25,.05);sleep(.24);r.hook(True);r.stop()
+        with contextlib.closing(sqlite3.connect(r.store/'code.sqlite')) as db:
+            db.execute('delete from meta where key=?',(r.key(0),));db.commit()
+        assert not r.meta(r.key(0))
+        if mode=='waiting':
+            test=r.ts[0]/'zz.test.mjs';test.write_text(test.read_text()+"await new Promise(r=>setTimeout(r,850));\n")
+        old=r.snap(0);r.start();sleep(.16)
+        at=now();ans=r.cmd(0,'status','--wait','5000',ok=False);elapsed=now()-at
+        r.wait(lambda:r.meta(r.key(0)).get('files',{}).get('aa.mjs',{}).get('state')==('unknown' if mode=='unknown' else 'judged'),25,.05);sleep(.18)
+        text=r.hook();r.stop();diff=compare(old,r.snap(0))
+        print('LOST',v,mode,round(elapsed,2),diff,r.hist(0),repr(text[:400]),repr(ans[-900:]))
+        assert not diff[0] and not r.hist(0) and not re.search(r'\b(FAIL|PASS)\b',text)
+if __name__=='__main__' and sys.argv[1]=='readers':
+    errs=0
+    for f,modes in [(readers,['early','staged','boundary']),(lost,['unknown','known','waiting'])]:
+        for mode in modes:
+            for v in ['head','base']:
+                try:print('BEGIN',mode,v);f(v,mode)
+                except Exception:print('ERROR',v,mode);traceback.print_exc();errs+=1
+    sys.exit(errs)
