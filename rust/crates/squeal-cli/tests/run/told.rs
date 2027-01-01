@@ -474,3 +474,62 @@ fn a_wait_holds_while_another_file_of_the_run_goes_on() {
     let text = r.cli(&["status", "--wait", "40000", D], 1);
     assert!(text.contains("ouch"), "{text}");
 }
+
+/// 032-1333. Somebody asks for the file after it has ended, and its run goes on for
+/// another file. Then it runs once more, neither never nor twice.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_file_asked_for_after_it_ended_gets_one_run_more() {
+    // It makes its file anew if that is gone, and then its key moves once.
+    let once = "const p='out/x';if(!fs.existsSync(p))fs.writeFileSync(p,''+Date.now());fs.readFileSync(p);";
+    let pass = "export const ok=true;";
+    for (config, ask) in [
+        (MANUAL, &["retry", D, "--reason", "environment"][..]),
+        (MANUAL, &["run", "browser", D]),
+        (
+            r#"{"coverage":{"enabled":false}}"#,
+            &["retry", D, "--reason", "environment"],
+        ),
+        (r#"{"coverage":{"enabled":false}}"#, &["run", "tests", D]),
+    ] {
+        let r = imports(once, config, 0);
+        r.put("src.mjs", pass);
+        r.put(
+            "e.test.mjs",
+            "import './src.mjs';test('slow',async()=>{await new Promise((r)=>setTimeout(r,7000))});",
+        );
+        let manual = config == MANUAL;
+        let group = if manual { "browser" } else { "tests" };
+        r.cli(&["run", group, "--wait", "60000"], 0);
+        // Whatever follows the first runs has ended.
+        let mut before = 0;
+        while before != ends(&r) {
+            before = ends(&r);
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        fs::remove_file(r.root.join("out/x")).unwrap();
+        r.put("src.mjs", &format!("{pass}//"));
+        if manual {
+            r.cli(&["run", group], 0);
+        }
+        let end = Instant::now() + Duration::from_secs(30);
+        while ends(&r) == before && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        let (text, _) = looks(&r);
+        assert!(text.contains("1 running: d.test.mjs"), "{ask:?}: {text}");
+        assert_eq!(ends(&r), before + 1, "{ask:?}");
+        r.cli(ask, 0);
+        // The other file ends, and then what follows.
+        let end = Instant::now() + Duration::from_secs(25);
+        while ends(&r) < before + 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        assert_eq!(ends(&r), before + 2, "{ask:?}");
+        let text = r.cli(&["status", "--wait", "30000", D], 0);
+        assert!(text.contains("no known failures"), "{ask:?}: {text}");
+        r.stop();
+    }
+}
