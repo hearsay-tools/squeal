@@ -15,7 +15,7 @@ import { openFixture, ref, SLOW } from "../vitest/helpers.js";
 
 /*
  * Row 032-590: a test that forgets the `await` of a failing `open` or
- * `mkdtemp` was saved as a pass under Squeal's recorder, in Vitest, Jest and
+ * `mkdtemp` (032-1329: or `mkdir`) was saved as a pass under Squeal's recorder, in Vitest, Jest and
  * node:test alike, where each runner fails it by itself. `promises.test.ts`
  * has every call; this has what the runners report.
  */
@@ -24,7 +24,11 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "squeal-forgotten-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Below `here`, the test file's folder: the recorder looks at `open` in the worktree alone. */
-const CALLS = { open: "open(here + '/gone/x')", mkdtemp: "mkdtemp(here + '/gone/x-')" };
+const CALLS = {
+  open: "open(here + '/gone/x')",
+  mkdtemp: "mkdtemp(here + '/gone/x-')",
+  mkdir: "mkdir(here + '/gone/x')",
+};
 const ESM = 'import fs from "node:fs";\nconst here = import.meta.dirname;';
 type Call = keyof typeof CALLS;
 

@@ -10,6 +10,9 @@ function made(body: readonly string[], files: Readonly<Record<string, string>> =
       'import * as fs from "node:fs";',
       'import { execFileSync } from "node:child_process";',
       'import { promisify } from "node:util";',
+      'import { createRequire } from "node:module";',
+      'import { Worker } from "node:worker_threads";',
+      "const require = createRequire(import.meta.url);",
       "const node = (code) => execFileSync(process.execPath, ['-e', code]);",
       ...body,
     ].join("\n"),
@@ -26,6 +29,22 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     'await new Promise((r) => fs.mkdir("new", r));',
     'await new Promise((r) => fs.mkdir("new", { recursive: true }, r));',
     'await promisify(fs.mkdir)("new", { recursive: true });',
+    // Row 032-1329: a promise too, however the test came by the call.
+    'await fs.promises.mkdir("new");',
+    'await fs.promises.mkdir("new", null);',
+    'await fs.promises.mkdir("new", { recursive: true });',
+    'await fs.promises.mkdir("new", { recursive: true }).then(() => 1);',
+    'await (await import("node:fs/promises")).mkdir("new");',
+    'const { mkdir } = await import("fs/promises"); await mkdir("new", { recursive: true });',
+    'const { mkdir } = require("fs/promises"); await mkdir("new");',
+    'const { mkdir } = require("node:fs").promises; await mkdir("new");',
+    'const made = fs.promises.mkdir("new"); await new Promise((r) => setTimeout(r, 50)); await made;',
+    // The test has its own `fs.mkdir`. This is another call.
+    'fs.default.mkdir = () => {}; await fs.promises.mkdir("new");',
+    // Two at once: one of them made it.
+    'const o = { recursive: true }; await Promise.all([1, 2, 3].map(() => fs.promises.mkdir("new", o)));',
+    'await Promise.allSettled([fs.promises.mkdir("new"), fs.promises.mkdir("new")]);',
+    'const o = { recursive: true }; await Promise.all([1, 2].map(() => promisify(fs.mkdir)("new", o)));',
     // Looked for and not there, before anything else can have taken it away.
     'if (!fs.existsSync("new")) fs.mkdirSync("new");',
     // The run's own folder, once more.
@@ -38,6 +57,17 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     expect(made([make, 'fs.existsSync("new/f");'])).toEqual(["new"]);
   });
 
+  // Row 032-1329: the recorder is the first that Node loads, so nobody has the call before it.
+  it("one by a call that a file loaded before the test took apart", () => {
+    const files = {
+      "pre.cjs": 'globalThis.taken = require("node:fs/promises").mkdir;',
+      "main.mjs":
+        'await globalThis.taken("new"); process.getBuiltinModule("fs").existsSync("new/f");',
+    };
+    const seen = observe(files, "main.mjs", { inherited: "--require ./pre.cjs" });
+    expect(seen.inputs[0]?.made).toEqual(["new"]);
+  });
+
   it("each folder of a recursive one that was missing, and no other", () => {
     const body = [
       'fs.mkdirSync("old/a/b", { recursive: true });',
@@ -45,7 +75,11 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
       'fs.existsSync("old/a/b/f");',
       'fs.existsSync("old/a/c/d/f");',
     ];
-    expect(made(body)).toEqual(["old/a", "old/a/b", "old/a/c", "old/a/c/d"]);
+    const all = ["old/a", "old/a/b", "old/a/c", "old/a/c/d"];
+    expect(made(body)).toEqual(all);
+    expect(
+      made(body.map((line) => line.replace("fs.mkdirSync", "await fs.promises.mkdir"))),
+    ).toEqual(all);
   });
 
   it.each([
@@ -58,6 +92,18 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
       "removed after a read",
       'fs.readFileSync("old/f"); fs.rmSync("old", { recursive: true }); fs.mkdirSync("old");',
     ],
+    [
+      "removed, a promise",
+      'await fs.promises.rm("old", { recursive: true }); await fs.promises.mkdir("old");',
+    ],
+    [
+      "stood, and was removed after a first call",
+      'const o = { recursive: true }; await fs.promises.mkdir("old", o); fs.rmSync("old", o); await fs.promises.mkdir("old", o);',
+    ],
+    [
+      "stood for a first call, and was removed by a program",
+      'const o = { recursive: true }; await fs.promises.mkdir("old", o); execFileSync("rm", ["-r", "old"]); await fs.promises.mkdir("old", o);',
+    ],
     ["moved away", 'fs.renameSync("old", "gone"); fs.mkdirSync("old", { recursive: true });'],
     [
       "removed by a program after a look",
@@ -69,18 +115,20 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     ],
     ["made by a program", 'execFileSync("mkdir", ["old/new"]);'],
     ["made by a process of the test", "node('fs.mkdirSync(\"old/new\")');"],
+    [
+      "made by a thread of the test",
+      "await new Promise((r) => new Worker(\"require('fs').promises.mkdir('old/new')\", { eval: true }).on(\"exit\", r));",
+    ],
   ])("not one that %s", (_, make) => {
     const body = [make, 'fs.existsSync("old/none");', 'fs.existsSync("old/new/none");'];
     expect(made(body)).toBeUndefined();
   });
 
-  // Only the options say if it can have been there, and a look at them is the test's. So is a
-  // promise: nothing shows its end without a trace in the test.
+  // Only the options say if it can have been there, and a look at them is the test's.
   it.each([
     'fs.mkdirSync("new", { mode: 0o755 });',
     'fs.mkdirSync("new", {});',
-    'await fs.promises.mkdir("new");',
-    'await fs.promises.mkdir("new", { recursive: true });',
+    'await fs.promises.mkdir("new", {});',
     'await new Promise((r) => fs.mkdir("new", { recursive: false }, r));',
   ])("not told: %s", (make) => {
     expect(made([make, 'fs.existsSync("new/f");'])).toBeUndefined();
@@ -89,6 +137,49 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
   it("not one that a link leads to", () => {
     const body = ['fs.symlinkSync("old", "link");', 'fs.mkdirSync("link/new");'];
     expect(made([...body, 'fs.existsSync("link/new/f");'])).toBeUndefined();
+  });
+
+  // `..` goes up from where the link leads, so the name of the folder says another one.
+  const calls = {
+    sync: (p: string, o = "") => `fs.mkdirSync(${p}${o});`,
+    callback: (p: string, o = "") => `await new Promise((r) => fs.mkdir(${p}${o}, r));`,
+    promise: (p: string, o = "") => `await fs.promises.mkdir(${p}${o});`,
+  };
+  describe.each(Object.entries(calls))("a path with `..`, %s", (_, call) => {
+    it.each([
+      '"link/../old"',
+      'Buffer.from("link/../old")',
+      '"old/../link/../old"',
+      '"./link/.././old"',
+      "`${process.cwd()}/link/../old`",
+    ])("not behind a link: %s", (p) => {
+      for (const options of ["", ", { recursive: true }"]) {
+        const body = [
+          'fs.symlinkSync("tree/in", "link");',
+          call(p, options),
+          'if (!fs.statSync("tree/old").isDirectory()) throw new Error("not there");',
+          'fs.existsSync("old/g");',
+        ];
+        expect(made(body, { "tree/in/f": "x" })).toBeUndefined();
+      }
+    });
+
+    it("not by bytes that are no text", () => {
+      const p = "Buffer.from([0x62, 0xff])";
+      expect(made([call(p), 'fs.existsSync("b\\ufffd/f");'])).toBeUndefined();
+    });
+
+    it("by bytes with a `toString` of the test, which never runs", () => {
+      const p = 'Object.assign(Buffer.from("new"), { toString: () => "old" })';
+      expect(made([call(p), 'fs.existsSync("new/f");'])).toEqual(["new"]);
+    });
+
+    it.each(['"old/../new"', "`${process.cwd()}/old/../new`", '"old/./..//new"'])(
+      "without a link it is as good as the short one: %s",
+      (p) => {
+        expect(made([call(p), 'fs.existsSync("new/f");'])).toEqual(["new"]);
+      },
+    );
   });
 
   it("not one that another test file of the run used too", () => {
@@ -135,6 +226,24 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
 
   // Each `log` ends as without the recorder: the order, the errors nobody handles, the reads.
   it.each([
+    ...[
+      ["a path that is none, by its text", '"bad\\0/../new"'],
+      ["a path that is none, in bytes", 'Buffer.from("bad\\0/../new")'],
+      ["a mode with code of its own", '"new", { mode: { valueOf: () => log.push("valueOf") } }'],
+      ["a mode that is no number", '"new", { mode: 1n }'],
+      [
+        "options that inherit from others",
+        '"new", Object.create({ get recursive() { log.push("getter"); return 1; } })',
+      ],
+      ["options that inherit from a proxy", '"new", Object.create(new Proxy({}, traps))'],
+      [
+        "options that inherit from a proxy further up",
+        '"new", Object.create(Object.create(new Proxy({}, traps)))',
+      ],
+    ].map(([what, args]) => [
+      what as string,
+      `const traps = new Proxy({}, { get: (_, trap) => { log.push(trap); } }); fs.promises.mkdir(${args}).catch((e) => log.push(e.code)); tick();`,
+    ]),
     [
       "a mode that is none",
       'fs.promises.mkdir("new", { mode: -1 }).catch((e) => log.push(e.code)); tick();',
@@ -144,6 +253,25 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
       'fs.promises.mkdir("new", { recursive: 1 }).catch((e) => log.push(e.code)); tick();',
     ],
     ["a failure that nobody awaits", 'fs.promises.mkdir("old");'],
+    ["a failure in a new folder that nobody awaits", 'fs.promises.mkdir("new/a");'],
+    [
+      "a failure in a new folder",
+      'await fs.promises.mkdir("new/a").catch((e) => log.push({ ...e }, e.message, String(e)));',
+    ],
+    ["a function for options", 'log.push(await fs.promises.mkdir("new", () => log.push("run")));'],
+    [
+      "a number for options",
+      'log.push(await fs.promises.mkdir("new", 0o700), fs.statSync("new").mode);',
+    ],
+    [
+      "a mock of both calls",
+      "for (const o of [fs.default, fs.promises]) { const real = o.mkdir; o.mkdir = (...a) => { log.push('mock'); return real.apply(o, a); }; }" +
+        " await fs.promises.mkdir('new'); await fs.promises.mkdir('new').catch(failed);",
+    ],
+    [
+      "the kind of the promise",
+      'const p = fs.promises.mkdir("new"); log.push(p instanceof Promise, p.constructor === Promise); await p;',
+    ],
     ["a failure that is awaited", 'await fs.promises.mkdir("old").catch((e) => log.push(e.code));'],
     [
       "a success",
@@ -151,6 +279,16 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     ],
     ["the reads of its options", "for (const call of CALLS) await call(counted());"],
     ["options that answer once", "for (const call of CALLS) await call(once());"],
+    [
+      "options that see each look",
+      "const seen = (what) => (o, name) => (log.push(what, String(name)), Reflect[what](o, name));" +
+        " const traps = Object.fromEntries(['get', 'has', 'getOwnPropertyDescriptor'].map((t) => [t, seen(t)]));" +
+        " for (const call of CALLS) await call(new Proxy({ recursive: true }, traps));",
+    ],
+    [
+      "options of a class",
+      "class Options { get recursive() { log.push('recursive'); return true; } }; for (const call of CALLS) await call(new Options());",
+    ],
   ])("the test sees no difference: %s", (_, body) => {
     const main = [
       'import * as fs from "node:fs";',

@@ -1,5 +1,5 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { DevEnvironment } from "vite";
 import type { TestProject, Vitest } from "vitest/node";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -25,6 +25,8 @@ interface Looked {
   readonly paths: readonly AbsolutePath[];
   /** Of `paths`, those that were not there. */
   readonly missed: ReadonlySet<AbsolutePath>;
+  /** The path outside the worktree that the import meant (032-1337). */
+  readonly sought: AbsolutePath | null;
   readonly importer: string | undefined;
   readonly environment: DevEnvironment;
 }
@@ -33,6 +35,7 @@ interface Looked {
 interface Asked {
   readonly paths: Iterable<AbsolutePath>;
   readonly missed: ReadonlySet<AbsolutePath>;
+  readonly sought: AbsolutePath | null;
   readonly loaded: boolean;
   readonly above: ReadonlySet<AbsolutePath>;
 }
@@ -42,6 +45,8 @@ export interface ImportReads {
   readonly paths: Set<AbsolutePath>;
   /** Looked for and not there (032-957). In `paths` too if another import found it. */
   readonly missed: Set<AbsolutePath>;
+  /** Paths outside the worktree that an import meant, loaded or not, as it spelled them (032-1337). */
+  readonly sought?: Set<AbsolutePath>;
   /** Of `paths`, those it loaded. */
   readonly modules: Set<AbsolutePath>;
   /** Reads with evidence independent of the late module walk. */
@@ -90,11 +95,12 @@ export class RuntimeImports {
       try {
         served = (await fetch(url, importer, environment, ...rest)) as typeof served;
       } catch (error) {
-        const paths = this.#targets(url, root).flatMap((target) =>
+        const paths = [...spelled(url, root), ...this.#beside(url, importer)]
           // A file that is there failed for what it holds.
-          isFile(target) ? [target] : resolutionCandidates(target, extensions),
-        );
-        this.#look(paths, importer, environment);
+          .flatMap((path) => (isFile(path) ? [path] : resolutionCandidates(path, extensions)))
+          .flatMap(led)
+          .filter((path) => this.paths.isProjectFile(path));
+        this.#look(paths, this.#sought(url, root), importer, environment);
         throw error;
       }
       this.outside.served(url, served, importer, environment);
@@ -106,7 +112,7 @@ export class RuntimeImports {
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );
-        this.#look(paths, importer, environment);
+        this.#look(paths, this.#sought(url, root), importer, environment);
       }
       return served;
     };
@@ -115,20 +121,38 @@ export class RuntimeImports {
   /** What is missing is asked now: the run can make it later. */
   #look(
     paths: readonly AbsolutePath[],
+    sought: AbsolutePath | null,
     importer: string | undefined,
     environment: DevEnvironment,
   ): void {
     if (paths.length === 0) return;
     const missed = new Set(paths.filter((path) => !existsSync(path)));
-    this.#looked.push({ paths, missed, importer, environment });
+    this.#looked.push({ paths, missed, sought, importer, environment });
   }
 
-  /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
   #targets(url: string, root: string): AbsolutePath[] {
+    return spelled(url, root).filter((target) => this.paths.isProjectFile(target));
+  }
+
+  /**
+   * An import of a module outside the worktree that Vite found nothing for stays as it is written.
+   * In a worktree file the closure names it.
+   */
+  #beside(url: string, importer: string | undefined): AbsolutePath[] {
+    const from = importer === undefined ? null : fileOfUrl(importer);
+    if (from === null || !/^\.\.?\//.test(url) || this.paths.toRelative(from) !== null) return [];
+    return [resolve(dirname(from), url.replace(/[?#].*$/s, ""))];
+  }
+
+  /**
+   * Row 032-1337: an absolute URL that means a path outside the worktree, for which Vite looks
+   * below the project's root too: more of it is there than below that root. Asked at once, before
+   * the test learns of the import's end and removes its folder.
+   */
+  #sought(url: string, root: string): AbsolutePath | null {
     const path = fileOfUrl(url);
-    if (path === null) return [];
-    const named = path.startsWith(`${root}/`) ? [path] : [path, join(root, path)];
-    return named.filter((target) => this.paths.isProjectFile(target));
+    if (path === null || this.paths.toRelative(path) !== null) return null;
+    return reach(path) > reach(path, root) ? path : null;
   }
 
   /**
@@ -138,15 +162,17 @@ export class RuntimeImports {
    */
   take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
     const asked: Asked[] = [
-      ...this.#looked.map(({ paths, missed, importer, environment }) => ({
+      ...this.#looked.map(({ paths, missed, sought, importer, environment }) => ({
         paths,
         missed,
+        sought,
         loaded: false,
         above: this.#computed.above(importer, environment),
       })),
       ...this.#computed.take().map(({ files, above }) => ({
         paths: files,
         missed: new Set<AbsolutePath>(),
+        sought: null,
         loaded: true,
         above,
       })),
@@ -156,16 +182,18 @@ export class RuntimeImports {
     return (completed) => {
       const reads = new Map<AbsolutePath, ImportReads>();
       const files = completed.map((file) => this.paths.toAbsolute(file.path));
-      for (const { paths, missed, loaded, above } of asked) {
+      for (const { paths, missed, sought, loaded, above } of asked) {
         const reaching = files.filter((file) => above.has(file));
         for (const file of reaching.length > 0 ? reaching : files) {
           const read = reads.get(file) ?? {
             paths: new Set(),
             missed: new Set(),
+            sought: new Set<AbsolutePath>(),
             modules: new Set(),
             other: new Set(),
           };
           reads.set(file, read);
+          if (sought !== null) read.sought?.add(sought);
           for (const path of paths) {
             (missed.has(path) ? read.missed : read.paths).add(path);
             if (loaded) read.modules.add(path);
@@ -210,6 +238,53 @@ function inPlace(path: AbsolutePath): AbsolutePath {
   } catch {
     return path; // Its folder is missing, or has just gone.
   }
+}
+
+/** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
+function spelled(url: string, root: string): AbsolutePath[] {
+  const path = fileOfUrl(url);
+  if (path === null) return [];
+  return path.startsWith(`${root}/`) ? [path] : [path, join(root, path)];
+}
+
+/**
+ * `path`, each link on its way, and where it leads, there or not. A test can link to a file of
+ * the project from a folder of its own, and remove that folder after (032-1337).
+ */
+function led(path: AbsolutePath): AbsolutePath[] {
+  const names = [path];
+  let at: string = "/";
+  const rest = path.split("/");
+  for (let part = rest.shift(); part !== undefined; part = rest.shift()) {
+    const next = join(at, part);
+    const target = names.length <= MAX_LINKS ? linkOf(next) : null;
+    if (target === null) {
+      at = next;
+      continue;
+    }
+    names.push(next);
+    if (isAbsolute(target)) at = "/";
+    rest.unshift(...target.split("/"));
+  }
+  return [...names, at];
+}
+
+/** As the kernel: more is a circle. */
+const MAX_LINKS = 40;
+
+function linkOf(path: string): string | null {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return null; // No link, or nothing is there.
+  }
+}
+
+/** How much of `path` is there below `base`, in characters. */
+function reach(path: AbsolutePath, base = ""): number {
+  let at: string = path;
+  while (at !== "/" && !existsSync(base + at)) at = dirname(at);
+  return at.length;
 }
 
 const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
