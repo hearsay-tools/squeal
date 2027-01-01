@@ -1,0 +1,77 @@
+name: Review 1340 builds
+on:
+  push:
+    branches: ["probe/review-1340-**"]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: e910f0e3b1a51edf5d3ef31a9dffa2575bc06779}
+          - {which: base, rev: d505d53fdc2117b25836dbec67f7a19512419f9d}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.rev }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          mkdir -m700 "$RUNNER_TEMP/t"
+          echo "TMPDIR=$RUNNER_TEMP/t" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli -q
+          tar czf "$RUNNER_TEMP/${{ matrix.which }}.tgz" target/debug/squeal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.which }}
+          path: ${{ runner.temp }}/${{ matrix.which }}.tgz
+          retention-days: 2
+      - if: matrix.which == 'base'
+        uses: actions/checkout@v4
+        with:
+          path: next
+          ref: e910f0e3b1a51edf5d3ef31a9dffa2575bc06779
+          persist-credentials: false
+      - working-directory: rust
+        run: |
+          if [ '${{ matrix.which }}' = base ]; then
+            cp ../next/rust/crates/squeal-engine/tests/{assembly.rs,assembly/stored_there.rs} "$TMPDIR/"
+            cp "$TMPDIR/assembly.rs" crates/squeal-engine/tests/
+            cp "$TMPDIR/stored_there.rs" crates/squeal-engine/tests/assembly/
+            if cargo test -q --locked -p squeal-engine --test assembly stored_there -- --ignored 2>&1 | tee "$TMPDIR/out"; then exit 1; fi
+            grep 'assertion failed: file.current\|test result: FAILED. 0 passed; 1 failed' "$TMPDIR/out"
+          else
+            cargo test -q --locked -p squeal-engine --test assembly stored_there -- --ignored
+            cargo test -q --locked -p squeal-engine --lib facts::tests::listed
+            cargo test -q --locked -p squeal-daemon --features dev-harness --test store_and_engine remote::taken:: -- --ignored --test-threads=1
+          fi
+        shell: bash
+      - if: always() && matrix.which == 'head'
+        run: pnpm run lint && pnpm run typecheck && pnpm run build && git status --porcelain && git diff --exit-code --stat
