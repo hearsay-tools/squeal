@@ -559,3 +559,9 @@ impl<'a> StatusView<'a> {
         })
     }
 }
+
+impl WorktreeEngine {
+    pub fn review_clean(&self)->bool { self.flights.iter().any(|f| f.aside && !f.active() && f.clean()) }
+    pub fn review_active(&self) -> bool { self.flights.iter().any(|f| f.active()) }
+    pub fn review_aside(&self) -> Vec<String> { self.flights.iter().filter(|f| f.aside && !f.active()).flat_map(|f| f.files.iter().map(|x|x.path.clone())).collect() }
+}

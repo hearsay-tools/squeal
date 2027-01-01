@@ -203,6 +203,7 @@ impl WorktreeEngine {
         if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
             return;
         }
+        eprintln!("PICK due={due} beside={beside} unlisted={unlisted} may={} flights={}",self.may_go_first(),self.flights.len());
         if !unlisted && !self.may_go_first() {
             self.first.beside = due && self.flights.iter().any(Flight::active);
             return;
@@ -247,6 +248,7 @@ impl WorktreeEngine {
             }
         };
         if !unlisted {
+            eprintln!("WORTH {} {:?}",self.is_worth(&pick),pick.paths);
             if !self.is_worth(&pick) {
                 return;
             }

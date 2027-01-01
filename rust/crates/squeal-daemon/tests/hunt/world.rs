@@ -30,7 +30,7 @@ const even=v=>{{const s=String(v).trim();if(s===''||Number(s)%2!==0)throw Error(
 
 pub fn imports(module: usize) -> String {
     test(&format!(
-        "import v from './src/m{module}.mjs';\ntest('t',()=>even(v));\n"
+        "import v from './src/m{module}.mjs';\ntest('t',async()=>{{if(v===40)await new Promise(r=>setTimeout(r,700));even(v)}});\n"
     ))
 }
 
@@ -55,13 +55,13 @@ pub fn create(root: &Path) {
     put(
         root,
         "squeal.config.json",
-        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"lint":{"enabled":false},"coverage":{"enabled":false}}"#,
+        r#"{"runner":{"tierSize":3},"baseline":{"onStart":"lookup-then-run-missing"},"lint":{"enabled":false},"coverage":{"enabled":false}}"#,
     );
     put(root, "vitest.config.mjs", &config(2));
     put(root, "src/pick.txt", "0");
     for i in 0..MODULES {
         put(root, &format!("src/m{i}.mjs"), "export default 2;\n");
-        put(root, &format!("p{i}.test.mjs"), &imports(i));
+        put(root, &format!("p{i}.test.mjs"), &imports(if i<7 {0} else {i}));
     }
     let say = |body: String| test(&format!("test('t',()=>{{{body}}});\n"));
     put(
@@ -70,7 +70,7 @@ pub fn create(root: &Path) {
         &say(format!("even(fs.readdirSync('{LISTED}').length)")),
     );
     // Vite takes `vx.mjs` before `vx.js`.
-    let import = format!("import v from './{LISTED}/vx';\ntest('t',()=>even(v));\n");
+    let import = format!("import v from './{LISTED}/vx';\ntest('t',async()=>{{if(v===40)await new Promise(r=>setTimeout(r,700));even(v)}});\n");
     put(root, "name.test.mjs", &test(&import));
     put(
         root,
@@ -85,7 +85,7 @@ pub fn create(root: &Path) {
     put(root, "conf.test.mjs", &say("even(__CONF__)".into()));
     // As `vx`, but git and the listing see a new name here.
     put(root, "src/near.js", "export default 2;\n");
-    let import = "import v from './src/near';\ntest('t',()=>even(v));\n";
+    let import = "import v from './src/near';\ntest('t',async()=>{{if(v===40)await new Promise(r=>setTimeout(r,700));even(v)}});\n";
     put(root, "near.test.mjs", &test(import));
     ignored(root);
 }
