@@ -1,0 +1,92 @@
+name: review-1348-resolution
+on:
+  push:
+    branches: ['probe/review-1348-resolution-1']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Node graph, recorded run and selection model
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cat > model-1348.mts <<'TS'
+          import { readFileSync as read, writeFileSync as write, renameSync, symlinkSync, mkdtempSync, readdirSync, mkdirSync, statSync } from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          import { resolve, join } from 'node:path';
+          import assert from 'node:assert/strict';
+          import {createNodeTestGraph} from './src/runners/node-test/graph/index.ts';
+          import {observedClosure} from './src/runners/node-test/run/observed.ts';
+          import {WorktreePaths} from './src/core/fs/worktree-paths.ts';
+          const T='t.test.cjs', A='reader.cjs', P='pick.js';
+          const root=()=>mkdtempSync(join(process.env.TMPDIR!, 'case-'));
+          const program='module.exports = require("./pick");';
+          function fixture(peer:boolean) {
+            const dir=root();
+            write(join(dir,T),'require("node:test")("pick", () => require("node:assert/strict").equal(require("./reader.cjs"), true));');
+            write(join(dir,'package.json'),'{"type":"commonjs"}');
+            write(join(dir,A),peer ? program : 'module.exports = true;');
+            write(join(dir,'pick.json'),'true');
+            write(join(dir,'other.txt'),'same');
+            if (!peer) write(join(dir,P),'module.exports = false;');
+            return dir;
+          }
+          const open=(dir:string)=>createNodeTestGraph({root:dir,cwd:dir,argv:[],testFiles:[T]});
+          function capture(g) {
+            const c=g.closure(T); assert(c.complete);
+            return {paths:c.paths, imports:g.imports(T), packages:g.packages(T)};
+          }
+          function actual(dir:string){
+            const out=root();
+            const rec=resolve('src/runners/node-test/runtime/recorder.cjs');
+            const ran=spawnSync(process.execPath,['--require',rec,'--test',T],{cwd:dir,encoding:'utf8',env:{PATH:process.env.PATH,SQUEAL_NODE_TEST_GRAPH:join(out,'graph')}});
+            const logs=readdirSync(out).map(f=>read(join(out,f),'utf8'));
+            const seen=observedClosure({path:T,project:'app'},join(dir,T),logs,new Set(),new WorktreePaths(dir));
+            assert(seen, ran.stdout+ran.stderr);
+            if(ran.status!==0) assert.match(ran.stdout,/false !== true/);
+            return {status:ran.status, paths:seen.paths};
+          }
+          const peer=fixture(true), ref=capture(await open(peer)), result=actual(peer);
+          console.log('producer', result, 'walk', ref.paths);
+          assert.equal(result.status,0); assert(!result.paths.includes(P));
+          // Model equality of the walk and all named bytes, holding installation, project,
+          // preloads, settings and shared observations constant. No daemon or SQL here.
+          const inputs=(dir:string,w)=>({w, bytes:[...new Set([...w.paths,...result.paths])].sort().map(p=>[p,read(join(dir,p),'utf8')])});
+          for (const kind of ['away','brief-link']) {
+            const d=fixture(false), g=await open(d), tmp=root();
+            const first={path:A,kind:'change'};
+            const second={path:kind==='away'?P:'other.txt',kind:'touch'};
+            const t=join(d,second.path), before=statSync(t,{bigint:true});
+            write(join(d,A),program);
+            if(kind==='away') renameSync(join(d,P),join(tmp,P));
+            else symlinkSync('pick.json',join(d,'pick'));
+            g.invalidate([first]);
+            const walk=capture(g);
+            if(kind==='away') renameSync(join(tmp,P),join(d,P));
+            else {renameSync(join(d,'pick'),join(tmp,'past'));write(t,'same');}
+            assert.notEqual(statSync(t,{bigint:true}).ctimeNs,before.ctimeNs);
+            // Same two notices go to the host in both versions.
+            g.invalidate([first,second]);
+            const cold=capture(await open(d)), replay=capture(g);
+            const drops=(events)=>events.some(e=>walk.paths.includes(e.path)||T===e.path);
+            const proposed=drops([second])?replay:walk, current=drops([first,second])?replay:walk;
+            const actualNow=actual(d);
+            console.log(kind,JSON.stringify({touch:second.path,proposed:proposed.paths,current:current.paths,cold:cold.paths,actualNow}));
+            assert.deepEqual(inputs(d,proposed),inputs(peer,ref));
+            assert.deepEqual(current,cold); assert(cold.paths.includes(P));
+            assert.notDeepEqual(inputs(d,current),inputs(peer,ref));
+            assert.equal(actualNow.status,1); assert(actualNow.paths.includes(P));
+            console.log(kind,'proposed matches PASS inputs, replay and cold do not, real test FAIL');
+          }
+          TS
+          pnpm exec tsx model-1348.mts
