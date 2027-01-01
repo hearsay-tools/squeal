@@ -142,7 +142,10 @@ class Scene {
     return this.spec.ask?.(path) ?? ["status", "--wait", WAIT, path];
   }
 
-  /** Breaks test file 0 and repairs it. Both must be seen, or the scene could not have told a fault from a pass. */
+  /**
+   * Breaks test file 0, which every version must see, and repairs it. A version that does not recover is a finding, so
+   * that is a row. It proves nothing only when no version recovers: then the test failed for another reason.
+   */
   async plant() {
     const path = this.test(0);
     await this.agent.edit(...this.module(0, true));
@@ -151,7 +154,10 @@ class Scene {
     this.planted(`${path} broken`, fails, `exit ${broken.code} ${broken.text}`);
     await this.agent.edit(...this.module(0));
     const fixed = await this.agent.squeal(...this.ask(path));
-    this.planted(`${path} repaired`, fixed.code === 0, `exit ${fixed.code} ${fixed.text}`);
+    const passes = fixed.code === 0;
+    if (!passes)
+      this.note(`${path} does not pass after its repair: exit ${fixed.code} ${fixed.text}`);
+    this.row("a planted fault repaired, until it passes", passes ? fixed.ms / 1000 : null);
   }
 
   /** Whether the program that answers is the package under test: the command, and every process that stays. */

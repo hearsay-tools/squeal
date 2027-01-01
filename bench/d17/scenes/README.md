@@ -34,7 +34,7 @@ export default {
 **SAYS NOTHING** (exit 3) stands above the numbers when:
 
 - a version has no rows or other rows than the rest, ended early, or a number never came in any version;
-- a planted fault was not seen. The base breaks and repairs test 0 at the end by itself. If its result does not come by `status --wait`, give `ask: (path) => ["run", "suite", path, "--wait", 60000]`. `ownPlant: true` leaves it out, and then `s.planted` is yours;
+- a planted fault was not seen. The kit breaks test 0 at the end by itself, and repairs it: that gives the last row. If its result does not come by `status --wait`, give `ask: (path) => ["run", "suite", path, "--wait", 60000]`. `ownPlant: true` leaves it out, and then `s.planted` is yours;
 - another program answered than the package under test;
 - less than 3 GB of disk were left, or `SQUEAL_PEER_NODE` names no Node.
 
