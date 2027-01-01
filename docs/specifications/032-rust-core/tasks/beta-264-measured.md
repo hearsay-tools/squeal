@@ -4,10 +4,12 @@ Follow-up of row 032-1285, measured on 2026-12-31. Not reviewed.
 
 For the same test runs beta.264 executes 10 to 15 % fewer instructions than beta.263, in all three rounds with both. Against stable it executes 12 to 17 % more in three rounds and 5 % fewer in one, and stable did less test work. In processor seconds it takes about 40 to 50 % more than stable, from one corrected and one measured round. Where the rest of the daemon's time goes is in [busy-against-stable.md](busy-against-stable.md).
 
+These edits include `observe.test.ts`, whose old version caused two of the beta's four runs in each worktree. Without it beta.264 is 11 % below stable in processor seconds: [beta-265-measured.md](beta-265-measured.md).
+
 ## How it was measured
 
 - Private computers with 8 cores. Four rounds, numbered 8 to 11, each on one computer with the three versions one after the other. The order changed: 264/263/stable, 263/stable/264, stable/264/263, 264/stable/263. Rounds 9 and 10 ran on the same computer.
-- Round 11 was added to repair the processor seconds. Its beta.263 arm lost 12 % of the time to other customers, one of its test runs crashed and it finished 91 of 96 files, so it is used only for the correction of the seconds. The cause of the crash was not looked into.
+- Round 11 was added to repair the processor seconds. Its beta.263 arm lost 12 % of the time to other customers, and it finished 87 files instead of 96, so it is used only for the correction of the seconds. Squeal itself dropped one of its test runs, because a `git status` of its own took longer than 5 seconds (row 032-1321).
 - 4 worktrees of this repository. In each, the same 17 test files are edited, and 18 test files run: these and `test/version-sensitive.test.ts`, which was not edited. `observe.test.ts` is one of them.
 - An arm lasts at least 7 minutes, until all 72 test files (18 in each of the 4 worktrees) ran and nothing ended for a minute. That was 7 to 9 minutes.
 - beta.263 is the published package, stable is the content of its tag. beta.264 is a build of the merged commit 2c255d6a72 with the release settings, not the published package.
@@ -34,6 +36,7 @@ In billions.
 | 11 | stable | 157 (134 + 23) | 306 | 71.6 | 534 |
 
 - These counts are complete. A new thread inherits the counter, and the count of an ended thread stays. A program with 400 short threads gave exactly the expected number.
+- The user part hardly depends on steal, but the kernel part rises with it. The beta.263 arm of round 8 had 5.2 % steal, so its 151 is too high and the saving in round 8 looks larger than it is. Rounds 9 and 10 were quiet.
 - beta.264 against beta.263: 11 %, 10 % and 15 % fewer.
 - The saving is in the daemon's kernel part (36 %, 27 %, 27 %) and in Git (21 %, 23 %, 25 %). The daemon's user part is the same in rounds 8 and 9 and 8 % lower in round 10.
 - beta.264 against stable: 17 % more, 12 % more, 5 % fewer, 15 % more.
