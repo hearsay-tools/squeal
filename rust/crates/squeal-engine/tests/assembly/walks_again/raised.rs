@@ -14,7 +14,24 @@ fn six(name: &str) -> (Scratch, WorktreeEngine, Log) {
             let text = "import test from 'node:test';import './shared.mjs';test('x',()=>{});";
             t.write(&test(n), text);
         }
+        // It needs the most time, so its place is behind the others.
+        let wait = "await new Promise(r=>setTimeout(r,400))";
+        let text = format!(
+            "import test from 'node:test';import './shared.mjs';test('x',async()=>{{{wait}}});"
+        );
+        t.write(&test(LAST), &text);
     })
+}
+
+/// The tests whose runs are the next to start, when none goes on.
+fn starts(e: &mut WorktreeEngine, log: &mut Log) -> Vec<String> {
+    let running = |e: &WorktreeEngine| -> Vec<_> {
+        let files = e.status().files.into_iter();
+        let files = files.filter(|f| matches!(f.phase, Some(Phase::Running(_))));
+        files.map(|f| f.file.path).collect()
+    };
+    log.until(e, |_, e| !running(e).is_empty());
+    running(e)
 }
 
 /// Every test of the edit has run once, and no other.
@@ -35,9 +52,9 @@ fn a_test_that_somebody_waits_for_starts_first() {
             e.raise(&[test(LAST), test(3), "shared.mjs".into(), "none".into()]);
         }
         edit(&t, &mut e, "shared.mjs");
+        let first = starts(&mut e, &mut log);
+        assert_eq!(first.contains(&test(LAST)), waits, "{first:?}");
         log.rest(&mut e);
-        let first = log.runs[0].contains(&test(LAST));
-        assert_eq!(first, waits, "{:?}", log.runs);
         ran_once(&log);
         assert_as_fresh(&t, e);
     }
@@ -49,25 +66,15 @@ fn a_test_that_somebody_waits_for_starts_first() {
 fn a_queued_test_that_somebody_waits_for_starts_next() {
     let (t, mut e, mut log) = six("queued");
     edit(&t, &mut e, "shared.mjs");
-    log.until(&mut e, |_, e| {
-        let files = e.status().files;
-        files
-            .iter()
-            .any(|f| matches!(f.phase, Some(Phase::Running(_))))
-    });
-    let running = |e: &WorktreeEngine| -> Vec<_> {
-        let files = e.status().files.into_iter();
-        let files = files.filter(|f| matches!(f.phase, Some(Phase::Running(_))));
-        files.map(|f| f.file.path).collect()
-    };
-    let before = running(&e);
+    let before = starts(&mut e, &mut log);
     assert!(!before.contains(&test(LAST)), "{before:?}");
     e.raise(&[test(LAST)]);
-    log.until(&mut e, |_, e| {
-        let now = running(e);
-        !now.is_empty() && !now.iter().all(|f| before.contains(f))
-    });
-    assert!(running(&e).contains(&test(LAST)), "{:?}", running(&e));
+    let mut next = before.clone();
+    while next.iter().any(|f| before.contains(f)) {
+        log.step(&mut e);
+        next = starts(&mut e, &mut log);
+    }
+    assert!(next.contains(&test(LAST)), "{before:?} {next:?}");
     log.rest(&mut e);
     ran_once(&log);
     assert_as_fresh(&t, e);
@@ -82,8 +89,9 @@ fn a_wait_that_ended_raises_nothing() {
     e.raise(&[test(LAST)]);
     e.set_asked(false);
     edit(&t, &mut e, "shared.mjs");
+    let first = starts(&mut e, &mut log);
+    assert!(!first.contains(&test(LAST)), "{first:?}");
     log.rest(&mut e);
-    assert!(!log.runs[0].contains(&test(LAST)), "{:?}", log.runs);
     ran_once(&log);
     assert_as_fresh(&t, e);
 }
