@@ -52,7 +52,9 @@ pub enum Event {
 }
 
 impl Message {
-    pub(crate) fn decode(v: &Value) -> Result<Self, WireError> {
+    /// Takes the value: an answer can name thousands of files, and a copy of each costs as
+    /// much as a third of reading them.
+    pub(crate) fn decode(mut v: Value) -> Result<Self, WireError> {
         // A missing success is not a null success. Reject ambiguous envelopes
         // rather than, for example, resolving a pending call with an event.
         match (v.get("m"), v.get("ev"), v.get("r"), v.get("e")) {
@@ -67,11 +69,11 @@ impl Message {
                         };
                         HostStart::try_from(start)?;
                     }
-                    Ok(Self::Request {
-                        id: integer(id, "id")?,
-                        method,
-                        args: args.clone(),
-                    })
+                    let id = integer(id, "id")?;
+                    let Some(Value::Array(args)) = v.take("a") else {
+                        unreachable!("an array above");
+                    };
+                    Ok(Self::Request { id, method, args })
                 } else {
                     match (m, args.as_slice()) {
                         ("policy", [policy]) => {
@@ -85,11 +87,11 @@ impl Message {
                 }
             }
             (None, Some(ev), None, None) if v.get("id").is_none() => {
-                Ok(Self::Event(Event::decode(ev, v)?))
+                Ok(Self::Event(Event::decode(ev, &v)?))
             }
-            (None, None, Some(r), None) => Ok(Self::Reply {
+            (None, None, Some(_), None) => Ok(Self::Reply {
                 id: integer(&v["id"], "id")?,
-                result: Ok(r.clone()),
+                result: Ok(v.take("r").unwrap_or(Value::Null)),
             }),
             (None, None, None, Some(e)) => Ok(Self::Reply {
                 id: integer(&v["id"], "id")?,
@@ -182,5 +184,36 @@ impl Event {
             Self::Coverage(run) => object! {"ev" => "coverage", "run" => run},
             Self::Alive(run) => object! {"ev" => "alive", "run" => run},
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 032-1385: an answer can name each file of a project.
+    #[test]
+    fn neither_an_answer_nor_the_arguments_of_a_request_are_copied() {
+        let list = || array!["src/a.ts", "src/b.ts"];
+        let at = |v: &Value| v.as_array().unwrap().as_ptr();
+        let reply = list();
+        let before = at(&reply);
+        let Ok(Message::Reply { result, .. }) =
+            Message::decode(object! {"id" => 1i64, "r" => reply})
+        else {
+            panic!("a reply");
+        };
+        let result = result.unwrap();
+        assert_eq!((at(&result), &result), (before, &list()));
+
+        let Value::Array(args) = list() else {
+            unreachable!()
+        };
+        let before = args.as_ptr();
+        let request = object! {"id" => 1i64, "m" => "close", "a" => Value::Array(args)};
+        let Ok(Message::Request { args, .. }) = Message::decode(request) else {
+            panic!("a request");
+        };
+        assert_eq!((args.as_ptr(), Value::Array(args)), (before, list()));
     }
 }

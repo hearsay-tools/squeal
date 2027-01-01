@@ -12,13 +12,14 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use crate::{JsString, MAX_SAFE_INTEGER, Object, Value};
+use crate::{JsString, MAX_SAFE_INTEGER, Object, Value, object::FEW};
 
 /// Arrays and objects nested deeper than this are refused rather than overflow the stack of the
 /// recursive parser. A local limit: `JSON.parse` on Node 22.19 and 26.13 accepts at least 100,000
 /// levels (review wave 1-r2 R2-N2). Squeal's stored JSON nests a few levels. Whether runner JSON
 /// keeps this limit or gets an iterative parser is decided before it is read here.
 const MAX_DEPTH: usize = 1_000;
+const TOO_DEEP: &str = "nested too deep";
 
 /// Text that `JSON.parse` would refuse, or nesting deeper than 1,000 levels, which it would
 /// accept ([`parse`]).
@@ -28,6 +29,13 @@ pub struct ParseError {
     /// in Node's `SyntaxError` messages, which differ after a non-ASCII character.
     pub offset: usize,
     pub reason: &'static str,
+}
+
+impl ParseError {
+    /// Whether the text was refused for its nesting, which valid JSON can have.
+    pub fn too_deep(&self) -> bool {
+        self.reason == TOO_DEEP
+    }
 }
 
 impl fmt::Display for ParseError {
@@ -48,7 +56,18 @@ impl std::error::Error for ParseError {}
 /// [`ParseError`] (`nested too deep`, at the byte offset of its opening bracket), where
 /// `JSON.parse` would go on. Errors give byte offsets ([`ParseError::offset`]).
 pub fn parse(text: &str) -> Result<Value, ParseError> {
-    let mut parser = Parser { text, at: 0 };
+    parse_within(text, MAX_DEPTH)
+}
+
+/// As [`parse`], for a reader with a smaller limit: the array or object that is nested deeper
+/// than `levels` is refused, [`ParseError::too_deep`].
+pub fn parse_within(text: &str, levels: usize) -> Result<Value, ParseError> {
+    let levels = levels.min(MAX_DEPTH);
+    let mut parser = Parser {
+        text,
+        at: 0,
+        levels,
+    };
     parser.skip_space();
     let value = parser.value(0)?;
     parser.skip_space();
@@ -61,6 +80,7 @@ pub fn parse(text: &str) -> Result<Value, ParseError> {
 struct Parser<'a> {
     text: &'a str,
     at: usize,
+    levels: usize,
 }
 
 impl Parser<'_> {
@@ -114,8 +134,8 @@ impl Parser<'_> {
     }
 
     fn array(&mut self, depth: usize) -> Result<Value, ParseError> {
-        if depth > MAX_DEPTH {
-            return self.fail("nested too deep");
+        if depth > self.levels {
+            return self.fail(TOO_DEEP);
         }
         self.at += 1;
         let mut items = Vec::new();
@@ -140,12 +160,13 @@ impl Parser<'_> {
     }
 
     fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
-        if depth > MAX_DEPTH {
-            return self.fail("nested too deep");
+        if depth > self.levels {
+            return self.fail(TOO_DEEP);
         }
         self.at += 1;
         let mut entries: Vec<(JsString, Value)> = Vec::new();
-        let mut places: HashMap<JsString, usize> = HashMap::new();
+        // Most objects have a few names, each with one look at the others.
+        let mut places: Option<HashMap<JsString, usize>> = None;
         self.skip_space();
         if self.peek() == Some(b'}') {
             self.at += 1;
@@ -161,11 +182,20 @@ impl Parser<'_> {
             self.expect(b':', "expected `:`")?;
             self.skip_space();
             let value = self.value(depth)?;
-            match places.get(&key) {
-                Some(&place) => entries[place].1 = value,
-                None => {
+            let place = match &places {
+                Some(places) => places.get(&key).copied(),
+                None => entries.iter().position(|(k, _)| *k == key),
+            };
+            if let Some(place) = place {
+                entries[place].1 = value;
+            } else {
+                if let Some(places) = &mut places {
                     places.insert(key.clone(), entries.len());
-                    entries.push((key, value));
+                }
+                entries.push((key, value));
+                if places.is_none() && entries.len() > FEW {
+                    let named = entries.iter().enumerate();
+                    places = Some(named.map(|(at, (key, _))| (key.clone(), at)).collect());
                 }
             }
             self.skip_space();

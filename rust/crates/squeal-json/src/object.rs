@@ -25,7 +25,7 @@ enum Entries {
 }
 type Entry = (JsString, Value);
 /// Up to so many names are compared one by one.
-const FEW: usize = 32;
+pub(crate) const FEW: usize = 32;
 
 impl Entries {
     fn list(&self) -> &Vec<Entry> {
@@ -105,6 +105,11 @@ impl Object {
 
     /// Builds an object from entries whose keys are unique, in insertion order.
     pub(crate) fn from_unique(entries: Vec<(JsString, Value)>) -> Self {
+        if entries.iter().all(|(k, _)| array_index(k).is_none()) {
+            return Self {
+                entries: entries.into(),
+            };
+        }
         let (mut indexed, named): (Vec<_>, Vec<_>) = entries
             .into_iter()
             .partition(|(k, _)| array_index(k).is_some());
@@ -121,6 +126,16 @@ impl Object {
             Entries::Many(many) => many.1.find(&many.0, places::hash(key), |k| k == key),
         };
         place.map(|at| &self.entries.list()[at].1)
+    }
+
+    /// Takes the value of `key` and leaves `null` there, for one who needs nothing else of it.
+    pub fn take(&mut self, key: &str) -> Option<Value> {
+        let place = self.iter().position(|(k, _)| k == key)?;
+        let entries = match &mut self.entries {
+            Entries::Few(entries) => entries,
+            Entries::Many(many) => &mut many.0,
+        };
+        Some(std::mem::replace(&mut entries[place].1, Value::Null))
     }
 
     /// The entries in property order; a key may hold a lone surrogate.
