@@ -1,0 +1,144 @@
+diff --git a/rust/crates/squeal-cli/src/status_wait/mod.rs b/rust/crates/squeal-cli/src/status_wait/mod.rs
+index 733a99406b..6166476b31 100644
+--- a/rust/crates/squeal-cli/src/status_wait/mod.rs
++++ b/rust/crates/squeal-cli/src/status_wait/mod.rs
+@@ -353,6 +353,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
+                         .all(|f| p["revision"] == f.row.revision)
+             });
+         let mut synced = checked && store.unchanged(&selected);
++        if std::env::var_os("SQUEAL_PROBE_TRACE").is_some() {
++            let states: Vec<_> = selected.files.iter().map(|f| format!("{:?}", f.state)).collect();
++            eprintln!("PROBE {} pass {}ms call {}ms refreshed={refreshed} ready={} conflict={} quiet={} readers_pending={} proof={} still={still:?} checked={checked} synced={synced} {states:?}",
++                start.elapsed().as_millis(), pass.elapsed().as_millis(), call.as_millis(), yes(&obs["ready"]), yes(&obs["conflict"]), yes(&obs["quiet"]), selected.readers_pending, proof.is_some());
++        }
+         let looked = Instant::now();
+         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
+         if synced
+diff --git a/rust/crates/squeal-engine/src/assembly/drive.rs b/rust/crates/squeal-engine/src/assembly/drive.rs
+index 2226983a17..f09dd0f65f 100644
+--- a/rust/crates/squeal-engine/src/assembly/drive.rs
++++ b/rust/crates/squeal-engine/src/assembly/drive.rs
+@@ -42,7 +42,10 @@ impl WorktreeEngine {
+             self.watch.request_reconcile();
+         }
+         let compare = self.compare_installs();
+-        let wake = match self.drive(at, grant, &mut event, sample) {
++        let traced_before = (self.now, self.trace_line());
++        let driven = self.drive(at, grant, &mut event, sample);
++        self.trace(traced_before);
++        let wake = match driven {
+             Ok(next) => next,
+             Err(e) => {
+                 let message = e.to_string();
+@@ -737,3 +740,98 @@ impl WorktreeEngine {
+         Ok(())
+     }
+ }
++
++// PROBE, never merge: one line for each change of what a named wait depends on.
++impl WorktreeEngine {
++    fn trace_file() -> Option<&'static (String, String)> {
++        static AT: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
++        AT.get_or_init(|| {
++            let file = std::fs::read_to_string("/tmp/squeal-probe-file").ok()?;
++            Some((
++                format!("/tmp/squeal-probe-trace-{}", std::process::id()),
++                file.trim().to_owned(),
++            ))
++        })
++        .as_ref()
++    }
++    fn trace_line(&self) -> String {
++        let Some((_, file)) = Self::trace_file() else {
++            return String::new();
++        };
++        let named = self
++            .inventory
++            .projects
++            .keys()
++            .find_map(|p| self.inventory.id(&self.ledger, &TestFileRef::new(p.to_string(), file)));
++        let phase = named.and_then(|id| self.scheduler.state(id)).is_some();
++        let state = match self.state {
++            State::Dirty => "dirty",
++            State::Discover => "discover",
++            State::Fence => "fence",
++            State::Key => "key",
++            State::Publish => "publish",
++            State::Ready => "ready",
++            State::Quiet => "quiet",
++        };
++        let c = self.control();
++        let flights: Vec<String> = self
++            .flights
++            .iter()
++            .map(|f| {
++                format!(
++                    "{:?}:{}{}{}{}:{}",
++                    f.tier.kind,
++                    f.files.len(),
++                    if f.active() { "r" } else { "e" },
++                    if f.aside { "a" } else { "" },
++                    if f.files.iter().any(|x| x.path == *file) { "N" } else { "" },
++                    f.files.first().map_or("", |x| x.path.rsplit('/').next().unwrap())
++                )
++            })
++            .collect();
++        let mut changed: Vec<&[u8]> = self.changed.iter().filter_map(|&p| self.ledger.paths().resolve(p)).collect();
++        changed.sort();
++        let some: Vec<_> = changed.iter().take(3).map(|p| String::from_utf8_lossy(p)).collect();
++        format!(
++            "rev {} {state}{}/{}c{} READY={} partial={} files={} named={} sched={phase} pend={} defer={} recon={} restart={} chg={}{some:?} open={} loss={} runs={flights:?}",
++            c.revision,
++            self.scan.part(),
++            self.hosts.len(),
++            self.scan.closures.len() / 50 * 50,
++            c.ready,
++            self.inventory.partial,
++            self.inventory.len(),
++            named.is_some(),
++            self.pending().is_some(),
++            self.deferred.is_some(),
++            self.reconciling,
++            self.restart,
++            changed.len(),
++            self.scan.pick.is_some(),
++            self.last_loss.as_deref().unwrap_or("").chars().take(60).collect::<String>(),
++        )
++    }
++    fn trace(&self, (_, before): (u64, String)) {
++        use std::io::Write;
++        let Some((at, _)) = Self::trace_file() else {
++            return;
++        };
++        static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
++        let after = self.trace_line();
++        let mut last = LAST.lock().unwrap();
++        let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(at) else {
++            return;
++        };
++        let ms = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap()
++            .as_millis();
++        if before != *last {
++            let _ = writeln!(f, "{ms} {before}");
++        }
++        if after != before {
++            let _ = writeln!(f, "{ms} {after}");
++        }
++        *last = after;
++    }
++}
+diff --git a/rust/crates/squeal-engine/src/assembly/plan.rs b/rust/crates/squeal-engine/src/assembly/plan.rs
+index b4b229832d..127ca0f81f 100644
+--- a/rust/crates/squeal-engine/src/assembly/plan.rs
++++ b/rust/crates/squeal-engine/src/assembly/plan.rs
+@@ -16,7 +16,7 @@ pub(super) struct Inventory {
+     pub withdrawals: Option<u64>,
+     pub quiet_omitted: Option<usize>,
+     pub install_roots: Vec<(String, Option<PathId>)>,
+-    projects: HashMap<String, u32>,
++    pub(super) projects: HashMap<String, u32>,
+     names: Vec<String>,
+     // Host part and path table id. Project slots survive a relist in a different order.
+     entries: BTreeMap<FileId, Entry>,
