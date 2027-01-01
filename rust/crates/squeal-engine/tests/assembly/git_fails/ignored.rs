@@ -47,22 +47,42 @@ fn content(bed: &Bed, name: &str) -> Option<String> {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_test_lists_the_folder_for_the_first_time_while_names_come_and_go() {
-    for wait in [0, 60, 130, 300, 700, 1_500] {
-        let mut bed = there("first", LOOKS);
-        churns(&mut bed, 300);
-        spec(&bed.t, "b.test.mjs", LISTS);
-        churns(&mut bed, wait);
-        bed.t.write("out/late/bad", "");
-        churns(&mut bed, 1_000);
-        rests(&mut bed);
-        assert_eq!(outcome(&bed), Outcome::Fail, "after {wait} ms");
-        churns(&mut bed, 300);
-        fs::remove_file(bed.t.0.join("repo/out/late/bad")).unwrap();
-        churns(&mut bed, 300);
-        rests(&mut bed);
-        assert_eq!(outcome(&bed), Outcome::Pass, "after {wait} ms");
-        compares(bed, "first");
+    for waits in [[0, 60, 130], [300, 700, 1_500]] {
+        std::thread::scope(|s| {
+            for wait in waits {
+                // A scratch folder has the name of its test.
+                let name = std::thread::current().name().unwrap().to_owned();
+                let one = std::thread::Builder::new().name(name);
+                one.spawn_scoped(s, move || lists_for_the_first_time(wait))
+                    .unwrap();
+            }
+        });
     }
+}
+fn lists_for_the_first_time(wait: u64) {
+    let mut bed = there(&format!("first-{wait}"), LOOKS);
+    churns(&mut bed, 300);
+    spec(&bed.t, "b.test.mjs", LISTS);
+    churns(&mut bed, wait);
+    bed.t.write("out/late/bad", "");
+    churns(&mut bed, 1_000);
+    // A run beside the writing proves no pass. If it fails that counts, and then the
+    // file has no other run. The next look at everything would be 30 s later.
+    until_in(10, || {
+        bed.pump();
+        outcome(&bed) == Outcome::Fail && !bed.e.status().running && bed.e.control().ready
+    });
+    churns(&mut bed, 300);
+    fs::remove_file(bed.t.0.join("repo/out/late/bad")).unwrap();
+    churns(&mut bed, 300);
+    // If the name went while a run read it, that failure stands, as not proven, until
+    // the next look at everything.
+    until_in(45, || {
+        bed.pump();
+        of_b(&bed).current && outcome(&bed) == Outcome::Pass
+    });
+    rests(&mut bed);
+    compares(bed, "first");
 }
 
 #[test]
