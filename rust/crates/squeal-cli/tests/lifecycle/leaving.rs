@@ -142,6 +142,7 @@ pub(super) fn send(stream: &mut UnixStream, text: &str) {
 }
 
 /// Whether the client was still there. Any other error is the test's fault.
+/// On macOS a client that left before the first byte is not connected.
 fn delivered(stream: &mut UnixStream, text: &str) -> bool {
     match write(stream, text) {
         Ok(()) => true,
@@ -149,9 +150,8 @@ fn delivered(stream: &mut UnixStream, text: &str) -> bool {
             if matches!(
                 e.kind(),
                 io::ErrorKind::BrokenPipe
- | io::ErrorKind::ConnectionReset
- // macOS, if the client left before the first byte.
- | io::ErrorKind::NotConnected
+                    | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::NotConnected
             ) =>
         {
             false
