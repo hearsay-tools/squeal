@@ -1,0 +1,60 @@
+name: Pair 267
+on: {push: {branches: [probe/review-267-build]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - {which: head, rev: a0e5bf3fc10b80b45aa33dfbc04213c0b07ca426}
+          - {which: base, rev: 042cc93be8878074695c64b251ac18cdcd730684}
+    env:
+      WHICH: ${{ matrix.which }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, sparse-checkout: .github}
+      - run: cp .github/rows.c "$RUNNER_TEMP/"
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', persist-credentials: false, path: subject}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: subject/.node-version, cache: pnpm, cache-dependency-path: subject/pnpm-lock.yaml}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Build source
+        working-directory: subject/rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"
+          cp target/release/squeal "$TMPDIR/bins/$WHICH"
+          gcc -c -O3 -DOUTPUT_DIR=\"$TMPDIR\" "$TMPDIR/rows.c" -o "$TMPDIR/rows.o"
+          cargo rustc --release --locked -p squeal-cli --bin squeal -- -C link-arg="$TMPDIR/rows.o" -C link-arg=-Wl,--wrap=sqlite3_step
+          cp target/release/squeal "$TMPDIR/bins/$WHICH-rows"
+          git status --short
+          sha256sum "$TMPDIR"/bins/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pair-${{ matrix.which }}
+          path: ${{ runner.temp }}/bins
+          retention-days: 2
+      - name: Source checks
+        if: matrix.which == 'head'
+        working-directory: subject
+        run: |
+          git status --short
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          git diff --exit-code --stat
+
