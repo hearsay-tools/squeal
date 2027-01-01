@@ -130,3 +130,59 @@ fn news_ends_a_first_wait_while_results_are_to_come() {
     assert!(calls(&r).contains("ls-remote"));
     r.stop();
 }
+
+/// Two files without a result here, and a fetch of CI's that hangs.
+fn two_files() -> (Repo, Repo) {
+    let (from, remote) = publish();
+    fs::write(from.root.join("y.test.mjs"), TEST).unwrap();
+    from.git(&["add", "y.test.mjs"]);
+    from.git(&["commit", "-qm", "two"]);
+    from.git(&["push", "-q", "origin", "HEAD"]);
+    let r = clone(&remote);
+    let hangs = r#"test "$1" != fetch || { echo $$ > "$HOME/pid"; exec sleep 60; }"#;
+    trace(&r, hangs);
+    begin(&r);
+    until(|| r.home.join("pid").exists());
+    (from, r)
+}
+fn fails(r: &Repo) {
+    let text = "import test from 'node:test'; test('one',()=>{throw Error('edit')});";
+    fs::write(r.root.join("x.test.mjs"), text).unwrap();
+}
+fn failures(v: &Value) -> usize {
+    v["knownFailures"].as_array().unwrap().len()
+}
+/// It told the failure, and CI's results are still being fetched.
+#[track_caller]
+fn told_while_fetching(r: &Repo, v: &Value) {
+    assert_eq!((failures(v), counts(v)), (1, (1, 1)), "{v:?}");
+    assert_eq!(v["wait"]["outcome"], "quiet", "{v:?}");
+    let pid = fs::read_to_string(r.home.join("pid")).unwrap();
+    let alive = r.cmd("kill").args(["-0", pid.trim()]).output().unwrap();
+    assert!(alive.status.success(), "the wait outlived the fetch: {v:?}");
+}
+
+#[test]
+fn a_known_failure_is_told_while_another_file_waits_for_ci() {
+    let (_from, r) = two_files();
+    fails(&r);
+    until(|| failures(&r.status(&[], 0)) == 1);
+    let v = r.status(&["--wait", "20000"], 0);
+    told_while_fetching(&r, &v);
+    assert!(v["wait"]["waitedMs"].as_i64() < Some(1000), "{v:?}");
+    r.stop();
+}
+
+#[test]
+fn a_failure_that_comes_in_a_first_wait_ends_it() {
+    let (_from, r) = two_files();
+    let v = std::thread::scope(|s| {
+        let wait = s.spawn(|| r.status(&["--wait", "20000"], 0));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(!wait.is_finished());
+        fails(&r);
+        wait.join().unwrap()
+    });
+    told_while_fetching(&r, &v);
+    r.stop();
+}

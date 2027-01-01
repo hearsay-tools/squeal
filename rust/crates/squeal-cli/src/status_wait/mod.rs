@@ -394,6 +394,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let taking = opts.paths.is_empty()
             && yes(&obs["taking"])
             && n(&status["testFileCounts"]["unknown"]) > 0;
+        // A failure that an agent can act on is not held back for the others.
+        let failed = list(&status["knownFailures"])
+            .iter()
+            .any(|f| f["validity"] == "current" || yes(&f["unsaved"]));
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
@@ -429,7 +433,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     if report.transitions > 0 {
                         outcome = Some("news");
                     } else if report.pending == 0 {
-                        outcome = (!taking).then_some("quiet");
+                        outcome = (!taking || failed).then_some("quiet");
                     } else if held {
                         outcome = Some("on-hold");
                     }

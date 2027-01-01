@@ -145,8 +145,10 @@ daemon that listens.
   counts other files' changes separately, never as the wait's news.
 - A pathless wait does not end on quiet while `observation.taking` is set and a
   file is unknown (032-1344): the first look of this daemon for CI's results is
-  still open, or the engine has not taken over what it brought. It ends with the
-  wait's own limit, as a timeout with exit 0 (stable's code for unknown files),
+  still open, or the engine has not taken over what it brought. A known failure at
+  the present content ends the wait all the same, whether it was there before or
+  came during it. Otherwise it ends with its own limit, as a timeout with exit 0
+  (stable's code for unknown files),
   `wait.takingResults: true` and a line that says so. Only the first look of a
   registration counts. No later one and no retry holds a wait, and no other
   command reads the field. Stable has no such rule: its first listing takes
