@@ -659,6 +659,9 @@ impl WorktreeEngine {
         }
         let rev = batch.pass.revision();
         let changed = batch.changed();
+        if changed || batch.force_withdrawal {
+            self.note_news();
+        }
         if batch.switched.is_some() {
             self.switched.clone_from(&batch.switched);
         }

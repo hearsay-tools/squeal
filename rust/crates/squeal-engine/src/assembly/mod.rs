@@ -310,6 +310,11 @@ pub struct WorktreeEngine {
     // Only the local Vitest lane has a reusable second session. It never
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
+    /// The process of a named check, between two of its batches.
+    kept_pass: Option<run::Kept>,
+    /// How often something changed that a runner process has to hear of, or
+    /// all of them ended.
+    news: u64,
     pass: Option<PendingPass>,
     /// The last such pass that was accepted since the keys were published.
     switched: Option<crate::keying::Head>,
@@ -504,6 +509,8 @@ impl WorktreeEngine {
             affected: HashSet::new(),
             flights: vec![],
             parked_beside: None,
+            kept_pass: None,
+            news: 0,
             pass: None,
             switched: None,
             publishing: None,

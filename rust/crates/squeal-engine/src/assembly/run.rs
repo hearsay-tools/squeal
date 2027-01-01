@@ -21,12 +21,14 @@ pub struct PendingRun<'a> {
 
 mod claims;
 mod flight;
+mod kept;
 mod launch;
 mod poll;
 mod unresolved;
 mod warmup;
 mod workers;
 pub(super) use flight::Flight;
+pub(super) use kept::Kept;
 pub use unresolved::Unresolved;
 impl WorktreeEngine {
     /// Available exactly during `Write::Results`. Copy with that token outside
@@ -249,28 +251,23 @@ impl WorktreeEngine {
             self.gather.ends();
         }
         self.planner_wake = None;
+        let accepted = (self.outcomes.pending().unwrap().files.iter())
+            .all(|file| file.decision == Decision::Accepted);
+        let check = self.scheduler.keeps_process(f.tier.id);
         let keep = f.beside_batch()
             && self.state == State::Ready
             && f.epoch == self.ledger.epoch()
             && f.withdrawals == self.withdrawals
             && self.environment_matches(&f)
             && f.owned.as_ref().is_some_and(Host::healthy)
-            && self
-                .outcomes
-                .pending()
-                .unwrap()
-                .files
-                .iter()
-                .all(|file| file.decision == Decision::Accepted);
+            && accepted;
         if f.outlived() {
             if let Err(e) = self.end_outlived(&mut f) {
                 self.last_loss = Some(format!("ending the runner of {}: {e}", f.run));
             }
         } else if keep {
             self.parked_beside = f.owned.take().map(|host| (f.tier.lane, host));
-        } else if let Some(host) = f.owned.take()
-            && let Err(e) = self.retire_pass(host, Some(&f.logs))
-        {
+        } else if let Err(e) = self.leave_pass(&mut f, check, accepted) {
             self.last_loss = Some(format!("retiring {}: {e}", f.run));
         }
         let written = self.close_folders(&mut f);

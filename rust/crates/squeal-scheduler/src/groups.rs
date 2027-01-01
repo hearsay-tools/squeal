@@ -251,6 +251,19 @@ impl Scheduler {
         }
     }
 
+    /// The check whose next batch goes on in the runner process of this run: a
+    /// named one of normal priority (TS `LaneInstance`). None for other runs.
+    pub fn keeps_process(&self, run: RunId) -> Option<u32> {
+        let f = self.flights.get(&run)?;
+        let group = f.group().filter(|_| f.tier.kind == Kind::Slow)?;
+        self.groups[&group].policy.cuts.then_some(group)
+    }
+
+    /// Does a file of this group wait for a run?
+    pub fn waits_in_group(&self, id: u32) -> bool {
+        self.pending().any(|e| e.work.group == Some(id))
+    }
+
     /// One retry clock for a whole group, not one for every file.
     pub fn waits_for_slot(&self, id: u32) -> bool {
         self.groups.get(&id).is_some_and(|g| g.slot_retry.is_some())
