@@ -148,7 +148,10 @@ fn delivered(stream: &mut UnixStream, text: &str) -> bool {
         Err(e)
             if matches!(
                 e.kind(),
-                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+                io::ErrorKind::BrokenPipe
+ | io::ErrorKind::ConnectionReset
+ // macOS, if the client left before the first byte.
+ | io::ErrorKind::NotConnected
             ) =>
         {
             false
