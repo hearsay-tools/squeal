@@ -56,6 +56,14 @@ fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
     Ok(())
 }
 
+/// A session that owes no start message, so a tool hook may speak.
+fn at_stop(repo: &Repo) -> Pin {
+    write(repo, |tx, id| {
+        let facts = consumers::Facts::new(100, Harness::ClaudeCode);
+        Ok(consumers::open_at_stop(tx, &consumers::Key::new(id, "s", "main")?, &facts)?.unwrap())
+    })
+}
+
 /// `tool` and `decoded` read the list, the others did not.
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -68,10 +76,7 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
-    let pin = write(&repo, |tx, id| {
-        let facts = consumers::Facts::new(100, Harness::ClaudeCode);
-        Ok(consumers::open_at_stop(tx, &consumers::Key::new(id, "s", "main")?, &facts)?.unwrap())
-    });
+    let pin = at_stop(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     wait(|| {
@@ -89,10 +94,11 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
         })
         .unwrap_or_else(|e| panic!("{name}: {e:?}"))
     };
-    let decoded = || {
+    // Of a peer without a key it reads the text, and has no paths.
+    let decoded = |paths| {
         let cut = owner.fresh(end()).unwrap();
         cut.project(&pin, 200, None, live(), |_, i| {
-            assert!(i.closures[0].is_some());
+            assert_eq!(i.closures[0].is_some(), paths);
             Ok(())
         })
         .unwrap()
@@ -111,7 +117,7 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
             guard("prompt", Plan::News(news(Event::Prompt))),
             guard("stop", Plan::Both(news(Event::Stop))),
         ];
-        (tool, decoded(), others)
+        (tool, decoded(true), others)
     };
     // 032-1233: a later list that moved nothing leaves the row at its older
     // revision. The row counts as that of the list, for each plan.
@@ -169,7 +175,7 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
     // A read while the peer had no key, and the peer gets the same key back.
     write(&repo, |tx, id| unkeyed(tx, id, true));
     let tool = guard("tool", Plan::News(news(Event::Tool)));
-    let (read, stop) = (decoded(), guard("stop", Plan::Both(news(Event::Stop))));
+    let (read, stop) = (decoded(false), guard("stop", Plan::Both(news(Event::Stop))));
     write(&repo, move |tx, id| {
         let now = || -> Result<_> {
             Ok((
@@ -208,7 +214,7 @@ fn the_list_of_a_failing_file_must_stay_where_no_other_is_read() {
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
-    let pin = consumer(&repo);
+    let pin = at_stop(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
     failed(&h);
