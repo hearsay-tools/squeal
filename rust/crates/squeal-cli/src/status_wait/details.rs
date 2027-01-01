@@ -35,11 +35,15 @@ fn unknown<'a>(f: &selection::File, status: &'a Value) -> Option<&'a Value> {
 /// Of a known failure that no result proves (032-1333).
 fn not_saved(f: &selection::File, status: &Value) -> String {
     const LEAD: &str = "no result of it is saved";
-    match unknown(f, status).and_then(|v| v["reason"].as_str()) {
+    let mut text = match unknown(f, status).and_then(|v| v["reason"].as_str()) {
         Some(why) if why.starts_with(LEAD) => why.into(),
         Some(why) => format!("{LEAD}: {why}"),
         None => LEAD.into(),
+    };
+    if f.live == Some(phases::Phase::Running) {
+        text += "; it runs again now";
     }
+    text
 }
 
 /// One line for each file whose failure `named` lists and that keeps no result.

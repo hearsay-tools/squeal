@@ -92,14 +92,21 @@ fn a_retry_during_the_second_look_gets_a_run_of_its_own() {
 
 #[test]
 fn two_sessions_that_ask_during_the_second_look_share_one_run() {
-    let r = looking(2);
-    retry(&r, "one");
-    retry(&r, "two");
-    read(&r, 1);
-    release(&r, 2);
-    let first = end(&r, 0);
-    assert_eq!((&*first.0, &first), ("passed", &end(&r, 1)));
-    rests(&r, 3);
+    // Also once the daemon has asked for the run of the first one, which waits.
+    for queued in [false, true] {
+        let r = looking(2);
+        retry(&r, "one");
+        if queued {
+            read(&r, 0);
+            std::thread::sleep(std::time::Duration::from_millis(2_500));
+        }
+        retry(&r, "two");
+        read(&r, 1);
+        release(&r, 2);
+        let first = end(&r, 0);
+        assert_eq!((&*first.0, &first), ("passed", &end(&r, 1)), "{queued}");
+        rests(&r, 3);
+    }
 }
 
 /// The second session repaired something while the first one's retry ran.
