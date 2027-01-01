@@ -54,6 +54,8 @@ pub(super) struct Reads {
     /// Which of `paths` a run loaded. One that is not in `paths` is only kept:
     /// the walk of the run named it, here or in another worktree (032-1347).
     pub modules: BTreeSet<PathId>,
+    /// Read or loaded, and written by the test's own process (032-1196).
+    pub rewritten: BTreeSet<PathId>,
     /// Modules from outside the worktree, by their real paths (032-880).
     pub outside: BTreeSet<String>,
     pub directories: Directories,
@@ -221,6 +223,9 @@ impl Keying {
                         "modules" | "direct" => reads.modules.insert(id),
                         _ => reads.paths.insert(id),
                     };
+                    if field == "rewritten" {
+                        reads.rewritten.insert(id);
+                    }
                 }
             }
             for p in strings(&row["forgotten"], "paths")? {
@@ -425,6 +430,7 @@ impl Keying {
                 self.news.extend(&names);
             }
             held.paths.extend(&names);
+            held.rewritten.extend(&reads.rewritten);
             let mut grew = grow(&mut held.unnamed, reads.unnamed);
             // A mark counts from when its file is an input by a run.
             let marked = |p: &PathId| held.modules.contains(p);
