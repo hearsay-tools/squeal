@@ -54,6 +54,31 @@ fn the_whole_worktree_waits_as_before() {
     }
 }
 
+/// From then on one of its tests may read the source (032-1416). The only test that is
+/// listed still has its pass.
+#[test]
+fn a_runner_that_begins_to_fail_leaves_no_pass_for_a_source() {
+    for at in STEPS {
+        let told = wait_and(&with(PASS), (20_000, &[SOURCE]), at, no_vitest, false);
+        told.again();
+        assert_eq!(told.code, Some(3), "{}", told.why);
+        assert_eq!(told.selection()["reason"], "runner-failed", "{}", told.why);
+    }
+}
+
+/// A config that names Vitest, which is not installed.
+fn no_vitest(r: &Repo) {
+    edit("v.spec.mjs", "import './m.mjs';\n")(r);
+    let config = "// vitest\nexport default {test:{include:['*.spec.mjs']}};\n";
+    edit("vite.config.mjs", config)(r);
+    let sql = "SELECT count(*) FROM meta WHERE key LIKE 'failed-runners.%'";
+    until("no failed runner", || {
+        0 < db(r)
+            .query_row(sql, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    });
+}
+
 const JOINS: &str = "import test from 'node:test';import {n} from './m.mjs';
 test('j',()=>{throw Error('joined with '+n)});\n";
 
