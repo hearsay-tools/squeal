@@ -50,12 +50,19 @@ const FLAGS = {
  * and a test that forgets an `await` on a failing call passes (row 032-590).
  * The promise after it fails as it does, for its owner alone to handle.
  */
-const after = (result, see) =>
+const after = (result, see, fail) =>
   typeof result?.then === "function"
-    ? result.then((value) => {
-        see(value);
-        return value;
-      })
+    ? result.then(
+        (value) => {
+          see(value);
+          return value;
+        },
+        fail &&
+          ((error) => {
+            fail();
+            throw error;
+          }),
+      )
     : result;
 
 const replace = (target, name, make) => {
@@ -72,7 +79,7 @@ const replace = (target, name, make) => {
  * whether it is there or of what kind (an `f` that did not see the content),
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
  * folder with a name that the system made up (also `w`). `proof`, when
- * present, records a candidate call and may return a success observer.
+ * present, records a call on one file with its arguments, and may return an observer of it.
  * `making`, when present, gets the folder that a `mkdir` is about to make and whether it is
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
@@ -90,11 +97,11 @@ function wrapFs(api) {
     if (p !== null && typeof p === "object" && handles.has(p)) return handles.get(p);
     return api.scoped(p);
   };
-  const record = (kind, p, proof) => {
+  const record = (kind, p, proof, args) => {
     try {
       const abs = pathOf(p);
       if (abs === null) return;
-      if (proof && api.proof) return api.proof(proof, abs);
+      if (proof && api.proof) return api.proof(proof, abs, args);
       api.record(kind, abs);
     } catch {
       // never the test's failure
@@ -108,15 +115,24 @@ function wrapFs(api) {
       (original) =>
         function (...args) {
           Object.assign(calls, { name, kind });
-          const done = record(kind, args[index], proof);
-          const result = original.apply(this, args);
-          if (done) {
-            try {
-              done(args, result);
-            } catch {
-              // A recorder failure cannot turn a successful call into a throw.
-            }
+          const seen = record(kind, args[index], proof, args);
+          if (!seen) return original.apply(this, args);
+          let result;
+          try {
+            result = original.apply(this, args);
+          } catch (error) {
+            seen.end(false);
+            throw error;
           }
+          if (target === promises) {
+            seen.later();
+            return after(
+              result,
+              (value) => seen.end(true, value),
+              () => seen.end(false),
+            );
+          }
+          seen.end(true, result);
           return result;
         },
     );
@@ -271,14 +287,12 @@ function wrapFs(api) {
         },
     );
 
-  /** Tells the result of a call that succeeded to each observer. */
-  const tell = (result, ...observers) => {
-    for (const each of observers) {
-      try {
-        each?.(result);
-      } catch {
-        // A recorder failure cannot turn a successful call into a throw.
-      }
+  /** Tells the result of a call that succeeded to its observer. */
+  const tell = (result, observer) => {
+    try {
+      observer?.(result);
+    } catch {
+      // A recorder failure cannot turn a successful call into a throw.
     }
   };
 
@@ -286,7 +300,7 @@ function wrapFs(api) {
    * `mkdir` writes; whether it made the folder, only its result tells (032-1308). The options are
    * the test's: a look at them can run its code.
    */
-  const wrapMkdir = (name, proof) =>
+  const wrapMkdir = (name) =>
     replace(
       fs,
       name,
@@ -301,8 +315,8 @@ function wrapFs(api) {
           } catch {
             // never the test's failure
           }
-          const done = record("w", args[0], proof);
-          const see = (result) => tell(result, done && ((value) => done(args, value)), made);
+          record("w", args[0]);
+          const see = (result) => tell(result, made);
           const at = args.length - 1;
           const callback = args[at];
           if (made && name === "mkdir" && typeof callback === "function") {
@@ -363,25 +377,26 @@ function wrapFs(api) {
 
   wrapMkdirPromise();
   wrapMkdir("mkdir");
-  wrapMkdir("mkdirSync", "folder");
+  wrapMkdir("mkdirSync");
   for (const target of [fs, promises]) {
+    // Not of a call that gives its result to a callback.
+    const proves = (name, kind) => (target === promises || name.endsWith("Sync")) && kind;
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapCreate(target, name);
     for (const name of ["readFile", "readFileSync", "createReadStream"])
-      wrap(target, name, "f", 0, name === "readFileSync" && "read");
-    for (const name of ["stat", "statSync", "lstat", "lstatSync", "exists", "existsSync"]) {
-      wrap(target, name, "s");
+      wrap(target, name, "f", 0, name !== "createReadStream" && proves(name, "read"));
+    for (const name of ["stat", "lstat", "exists", "access"]) {
+      for (const each of [name, `${name}Sync`]) wrap(target, each, "s", 0, proves(each, "look"));
     }
-    for (const name of ["access", "accessSync"]) wrap(target, name, "s");
     for (const name of ["realpath", "realpathSync"]) wrap(target, name, "f");
     for (const name of ["readdir", "readdirSync", "opendir", "opendirSync"]) list(target, name);
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
-      wrap(target, name, "w", 0, name === "writeFileSync" && "write");
+      wrap(target, name, "w", 0, name.startsWith("write") && proves(name, "write"));
     }
     for (const name of ["createWriteStream", "rm"]) wrap(target, name, "w");
-    wrap(target, "rmSync", "w", 0, "remove");
-    for (const name of ["unlink", "unlinkSync", "rmdir", "rmdirSync", "truncate", "truncateSync"]) {
-      wrap(target, name, "w");
+    for (const name of ["rmSync", "unlink", "unlinkSync"]) {
+      wrap(target, name, "w", 0, proves(name, "remove"));
     }
+    for (const name of ["rmdir", "rmdirSync", "truncate", "truncateSync"]) wrap(target, name, "w");
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       wrap(target, name, "f", 0);
       wrap(target, name, "w", 1);
