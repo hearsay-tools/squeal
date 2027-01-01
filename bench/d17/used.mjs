@@ -119,8 +119,9 @@ await kit.measure(async () => {
   await sleep(20_000);
   for (let n = 0; n < 12; n++) {
     const named = n % 4 < 2;
-    const what = `edit until its result, wait for ${named ? "the test" : "the source file"}`;
-    await edit(first, what, n % 2 === 0, named ? TEST : MODULE);
+    const broken = n % 2 === 0;
+    const what = `${broken ? "break" : "fix"} until its result, wait for ${named ? "the test" : "the source file"}`;
+    await edit(first, what, broken, named ? TEST : MODULE);
     await sleep(4000);
   }
   await hooks();

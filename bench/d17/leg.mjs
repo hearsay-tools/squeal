@@ -13,8 +13,8 @@ const files = Number(count);
 const QUIET_CALLS = 30;
 const NEWS_CALLS = 10;
 const REST_MS = 60_000;
-/** The edits, by what the agent waits for afterwards: five of each. */
-const WAITS = { test: "the test", source: "the source file", none: "no name" };
+/** What the agent does after an edit: it waits with a name or without, or works on and is told. Three breaks each. */
+const WAITS = ["the test", "the source file", "no name", "told by a hook"];
 
 const kit = new Kit({ arm, install, lane, out, total: files + 1 }); // and the probe
 const { side, meter, first, second } = kit;
@@ -44,49 +44,60 @@ let version = 0;
 const setModule = (i, broken) =>
   put(first, plan.modulePath(i), plan.moduleText(i, broken, ++version));
 
-/** An edit of the source file `i`, with new bytes each time, and the agent's wait for its result. */
-async function edit(i, broken, wait) {
+/** Whether the answer to a wait is the edit's result. Without a name the exit code is 0 for a known failure too. */
+function isResult({ code, text }, i, broken, named) {
+  if (named) return code === (broken ? 1 : 0);
+  return broken
+    ? text.includes("FAIL") && text.includes(plan.testPath(i))
+    : !text.includes("FAIL") && /\d+ test files current/.test(text);
+}
+
+/** An edit of the source file `i`, with new bytes each time, until the agent has its result. */
+async function edit(i, broken, way) {
   const path = plan.modulePath(i);
-  const asked = { test: [plan.testPath(i)], source: [path], none: [] }[wait];
+  const what = broken ? "break" : "fix";
   const used = meter.seconds();
   setModule(i, broken);
   const from = now();
-  let told = said(await side.toolCall("Edit", path, first), broken) ? seconds(from) : null;
-  const reply = await side.squeal(["status", "--wait", "120000", ...asked], {
-    cwd: first,
-    ms: 180_000,
-  });
-  const took = seconds(from);
-  kit.cell("processor seconds until the edit's result", meter.seconds() - used);
-  const right = reply.code === (broken ? 1 : 0);
-  if (!right)
-    kit.wrong(
-      `edit ${i} ${broken ? "break" : "fix"}, wait ${wait}`,
-      `exit ${reply.code} ${reply.text}`,
-    );
-  kit.cell(`edit until its result, wait for ${WAITS[wait]}`, right ? took : null);
-  for (let n = 0; told === null && n < 120; n++) {
-    await sleep(250);
-    if (said(await side.toolCall("Read", path, first), broken)) told = seconds(from);
+  let told = said(await side.toolCall("Edit", path, first), broken);
+  let took = null;
+  if (way === "told by a hook") {
+    while (!told && seconds(from) < 60) {
+      await sleep(250);
+      told = said(await side.toolCall("Read", path, first), broken);
+    }
+    if (told) took = seconds(from);
+    else kit.wrong(`${what} ${i}: never told`);
+    kit.cell(`${what} until the agent is told by a hook`, took);
+  } else {
+    const asked = { "the test": [plan.testPath(i)], "the source file": [path] }[way] ?? [];
+    const ask = ["status", "--wait", "120000", ...asked];
+    const reply = await side.squeal(ask, { cwd: first, ms: 180_000 });
+    if (isResult(reply, i, broken, asked.length > 0)) took = seconds(from);
+    else kit.wrong(`${what} ${i}, wait for ${way}`, `exit ${reply.code} ${reply.text}`);
+    kit.cell(`${what} until its result, wait for ${way}`, took);
+    kit.cell(`processor seconds until the result of a ${what}`, meter.seconds() - used);
   }
-  if (told === null) kit.wrong(`edit ${i} ${broken ? "break" : "fix"}: never told`);
-  kit.cell("edit until the agent is told", told);
 }
 
 async function edits() {
-  for (let n = 0; n < 15; n++) {
-    await edit(5 + Math.floor(n / 2), n % 2 === 0, Object.keys(WAITS)[n % 3]);
-    if (!docker && (n === 6 || n === 11)) {
+  const turns = WAITS.length * 3;
+  for (let n = 0; n < turns; n++) {
+    for (const broken of [true, false]) {
+      await edit(5 + n, broken, WAITS[n % WAITS.length]);
+      // What is left to tell goes out now, not in the next edit.
+      await kit.quiet(first, 120_000);
+      await side.toolCall("Read", plan.modulePath(5 + n), first);
+      await sleep(2000);
+    }
+    if (!docker && (n === 4 || n === 9)) {
+      setModule(5 + n, false);
+      await side.toolCall("Edit", plan.modulePath(5 + n), first);
       const used = meter.seconds();
       await sleep(REST_MS);
       kit.cell("processor seconds in the minute after an edit", meter.seconds() - used);
     }
-    await kit.quiet(first, 120_000);
-    await sleep(2000);
   }
-  setModule(5 + 7, false);
-  await side.toolCall("Edit", plan.modulePath(12), first);
-  await kit.quiet(first, 120_000);
 }
 
 /** The shared module changes: every file runs again, and only the probe fails. */
@@ -139,6 +150,12 @@ async function hooks() {
       else kit.note(`no news in a ${kind} after a wait`);
     }
   await kit.restore();
+  await kit.quiet(first, 120_000);
+  for (let n = 0; n < NEWS_CALLS; n++) {
+    await side.start(first);
+    kit.cell("hook session start, Squeal runs already, ms", side.took);
+    await sleep(500);
+  }
 }
 
 async function session() {

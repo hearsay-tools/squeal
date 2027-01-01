@@ -18,7 +18,8 @@ const config = (more) => put(first, "squeal.config.json", `${JSON.stringify(more
 const LOOKUP = { baseline: { onStart: "lookup-only" } };
 
 /** An edit and the wait for its result; without one in `limit` ms the cell holds the limit, and the table says so. */
-async function edit(name, i, broken, ask, limit = 120_000) {
+async function edit(cell, i, broken, ask, limit = 120_000) {
+  const name = `${broken ? "break" : "fix"}, ${cell}`;
   const used = meter.seconds();
   change(i, broken);
   const from = now();
@@ -159,7 +160,8 @@ const LANES = {
           told = said(await side.toolCall("Read", path, first), broken);
         }
         if (!told) kit.wrong(`lint ${broken ? "fault" : "repair"} never told`);
-        kit.cell("edit until the agent is told of a lint result", told ? seconds(from) : null);
+        const what = `${broken ? "fault" : "repair"} until the agent is told of the lint result`;
+        kit.cell(what, told ? seconds(from) : null);
         kit.cell("processor seconds, edit with a lint result", meter.seconds() - used);
         await sleep(1500);
       }
@@ -177,7 +179,10 @@ const LANES = {
         await side.stop(first);
         const ask = ["status", "--wait", "120000", plan.testPath(i)];
         const reply = await side.squeal(ask, { cwd: first, ms: 180_000 });
-        kit.cell("group at Stop, from Stop until its result", seconds(from));
+        kit.cell(
+          `${broken ? "break" : "fix"}, group at Stop, from Stop until its result`,
+          seconds(from),
+        );
         if (reply.code !== (broken ? 1 : 0))
           kit.wrong("group at Stop", `exit ${reply.code} ${reply.text}`);
         await sleep(1500);

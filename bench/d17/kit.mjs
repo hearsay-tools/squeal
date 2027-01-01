@@ -47,7 +47,7 @@ export class Kit {
 
   /** A result that is not what the edit did. It stands above every time in the table. */
   wrong(what, more = "") {
-    this.record.wrong.push(`${what} ${more}`.trim().slice(0, 400));
+    this.record.wrong.push(`${what} ${more}`.trim().replace(/\s+/g, " ").slice(0, 300));
     this.save();
     console.log("WRONG", this.label, what, more);
   }
@@ -118,7 +118,7 @@ export class Kit {
     const used = this.meter.seconds();
     const from = now();
     await this.side.start(cwd);
-    this.cell("hook session start, ms", this.side.took);
+    this.cell(`hook session start, ${what}, ms`, this.side.took);
     await this.side.squeal(["start"], { cwd });
     const { ok, ended } = await this.all(cwd, 0, what);
     this.cell(`${what}, all results`, ok ? (ended - from) / 1000 : null);
