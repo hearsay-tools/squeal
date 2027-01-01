@@ -103,7 +103,11 @@ pub(super) fn detail(view: &StatusView<'_>) -> Result<Detail, Refusal> {
 /// The test files at these paths, in every project that lists one.
 pub(super) fn named(view: &StatusView<'_>, names: &[String]) -> Result<Detail, Refusal> {
     let own = |f: &FileView<'_>| names.iter().any(|n| f.path == n);
-    let rows: Vec<_> = view.files().filter(own).collect();
+    told(view, view.files().filter(own).collect())
+}
+
+/// These files of the view.
+pub(super) fn told(view: &StatusView<'_>, rows: Vec<FileView<'_>>) -> Result<Detail, Refusal> {
     let mut detail = project(rows.len(), 0, || rows.into_iter(), std::iter::empty)?;
     detail.withdrawals = view.withdrawals();
     Ok(detail)

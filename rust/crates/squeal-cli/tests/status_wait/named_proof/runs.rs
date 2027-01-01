@@ -11,7 +11,7 @@ while(!existsSync('../release'))await new Promise(r=>setTimeout(r,20));});\n";
 
 #[test]
 fn a_failure_whose_next_run_passes_is_no_failure() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         let r = with(FLAKY);
         for name in ["fixed", "release"] {
             fs::write(r.home.join(name), "").unwrap();
@@ -35,7 +35,7 @@ fn a_failure_whose_next_run_passes_is_no_failure() {
 
 #[test]
 fn a_retry_that_runs_is_not_answered_with_the_old_result() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         let r = with(FLAKY);
         fs::write(r.home.join("fixed"), "").unwrap();
         let told = wait(&r, (4000, &[FILE]), at, |r| {

@@ -198,3 +198,28 @@ fn a_wait_has_its_named_test_run_before_the_others_of_the_edit() {
         assert_eq!(first, waits, "{} ran: {before:?}", before.len());
     }
 }
+
+/// 032-1396: the last question of a status. A wait above does not ask which tests a
+/// source selects, as nothing in the first part can tell it all of them.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_look_that_waits_for_nothing_is_told_every_test_that_a_source_selects() {
+    let reader = "import './used.mjs';import test from 'node:test';test('x',()=>{});";
+    let r = Repo::with(reader, "1");
+    let told = |names: &[&str]| {
+        let reply = r.look_and(false, names, Duration::from_secs(20)).unwrap();
+        assert_eq!(reply["observation"]["ready"].as_bool(), Some(true));
+        reply["files"].as_array().map(Vec::len)
+    };
+    assert_eq!(told(&["used.mjs"]), Some(WIDE));
+    assert_eq!(told(&["used.mjs", "wide000.test.mjs"]), Some(WIDE));
+    assert_eq!(told(&["used.mjs", "x.test.mjs"]), Some(WIDE + 1));
+    assert_eq!(told(&["none.mjs"]), Some(0));
+    // It does not take long to tell which, but to compare them all with the store.
+    for n in WIDE..=500 {
+        fs::write(r.file(&format!("wide{n}.test.mjs")), reader).unwrap();
+    }
+    assert_eq!(told(&["used.mjs"]), None);
+    fs::remove_file(r.file("wide500.test.mjs")).unwrap();
+    assert_eq!(told(&["used.mjs"]), Some(500));
+}

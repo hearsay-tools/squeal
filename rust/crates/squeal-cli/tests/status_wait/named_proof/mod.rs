@@ -26,6 +26,7 @@ use std::{
 };
 
 const FILE: &str = "x.test.mjs";
+const STEPS: [Step; 4] = [Step::Before, Step::Proof, Step::Asked, Step::Told];
 const PASS: &str = "import test from 'node:test';import {n} from './m.mjs';
 test('t',()=>{if(n!==1)throw Error('n is '+n)});\n";
 const FAIL: &str = "import test from 'node:test';import {n} from './m.mjs';

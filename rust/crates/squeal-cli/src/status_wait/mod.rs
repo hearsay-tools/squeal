@@ -172,6 +172,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     let mut pauses = still::Rest::default();
     let mut names = by_name::names(&store);
+    let asked_last = by_name::asked(&store);
     let mut alone = false;
     if named_wait && let Some(l) = &live {
         match wake::remote(&store, end) {
@@ -380,6 +381,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if named_wait
             && !synced
             && refreshed
+            && !asked_last.is_empty()
             && let Some(l) = &live
         {
             // Results or edits of other files came meanwhile, or something else moved.
@@ -388,7 +390,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 selected: &selected,
                 status: &status,
             };
-            let now = own.proves(&look, by, |end| l.named(&selected.paths_of_files(), end));
+            let now = own.proves(&look, by, |end| l.named(&asked_last, end));
             synced = now.is_some_and(|now| store.stands(&selected, &now));
         }
         let looked = Instant::now();

@@ -14,7 +14,7 @@ fn held(r: &Repo) {
 /// It is told once nothing else lands, and nothing starts under a hold.
 #[test]
 fn a_hold_that_begins_is_told() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         let told = wait_and(&with(PASS), (20_000, &[FILE]), at, held, false);
         told.again();
         assert_eq!(told.code, Some(3), "{}", told.why);
@@ -34,7 +34,7 @@ fn git(r: &Repo, args: &[&str]) {
 /// No path that the test reads is part of it.
 #[test]
 fn a_conflict_that_begins_is_told() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         let r = with(PASS);
         git(&r, &["add", "."]);
         git(&r, &["commit", "-qm", "base"]);
@@ -61,7 +61,7 @@ fn a_conflict_that_begins_is_told() {
     }
 }
 
-fn sql(text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {
+pub(super) fn sql(text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {
     move |r| {
         let db = db(r);
         db.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -73,7 +73,7 @@ const GONE: &str = "UPDATE test_file_keys SET key=key||'-gone'";
 
 #[test]
 fn a_key_that_is_gone_is_no_verdict() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         for test in [PASS, FAIL] {
             let told = wait(&with(test), (2500, &[FILE]), at, sql(GONE));
             assert_eq!(told.code, Some(3), "{}", told.why);

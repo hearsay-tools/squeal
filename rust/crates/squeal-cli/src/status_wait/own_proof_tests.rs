@@ -68,7 +68,7 @@ fn a_result_that_only_others_disturb_is_proved() {
 
 #[test]
 fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
-    let changes: [Change; 17] = [
+    let changes: [Change; 16] = [
         ("no list", |s| {
             insert(&mut s.status, "testFilesListed", false)
         }),
@@ -86,9 +86,12 @@ fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
             s.selected.unmatched = vec!["y".into()]
         }),
         ("a source", |s| s.selected.unanswered = vec!["m.mjs".into()]),
-        ("by its folder", |s| s.selected.files[0].named = false),
-        ("also by a source", |s| s.selected.files[0].source = true),
-        ("also by a folder", |s| s.selected.files[0].folder = true),
+        ("a test that no runner lists", |s| {
+            s.selected.not_run = vec!["y.test.mjs".into()]
+        }),
+        ("one that waits for its moment", |s| {
+            s.selected.files[0].live = Some(phases::Phase::Awaits)
+        }),
         ("no row read", |s| s.selected.rows.clear()),
         ("pending", |s| s.selected.files[0].state = Validity::Pending),
         ("no verdict", |s| s.selected.files[0].verdict = None),
@@ -172,7 +175,7 @@ fn a_status_with_another_verdict_is_read_again() {
 
 #[test]
 fn another_answer_of_the_daemon_proves_nothing() {
-    let changes: [Change; 6] = [
+    let changes: [Change; 7] = [
         ("another key", |s| {
             insert(&mut s.now, "named", vec![row("", "old", false)]);
         }),
@@ -188,6 +191,10 @@ fn another_answer_of_the_daemon_proves_nothing() {
             insert(&mut s.now, "named", vec![row("b", "new", false)]);
         }),
         ("none of it", |s| insert(&mut s.now, "named", Value::Null)),
+        ("more than the source selects in the store", |s| {
+            let other = object! {"project"=>"","path"=>"y.test.mjs","key"=>"k","current"=>true,"known"=>object!{}};
+            insert(&mut s.now, "named", vec![row("", "new", false), other]);
+        }),
         ("no such file", |s| {
             insert(&mut s.now, "named", Vec::<Value>::new());
         }),
@@ -226,6 +233,21 @@ fn a_file_of_two_projects_needs_both() {
     assert!(!says(false, more).1);
 }
 
+/// Which files a source or a folder selects is part of the answer (032-1396).
+#[test]
+fn a_file_of_a_source_or_a_folder_is_proved_as_a_named_one() {
+    for fail in [false, true] {
+        let by = |source, folder| {
+            says(fail, |s| {
+                let f = &mut s.selected.files[0];
+                (f.named, f.source, f.folder) = (false, source, folder);
+            })
+        };
+        assert_eq!(by(true, false), PROVED);
+        assert_eq!(by(false, true), PROVED);
+    }
+}
+
 fn later() -> Instant {
     Instant::now() + Duration::from_secs(60)
 }
@@ -252,6 +274,10 @@ fn a_wait_asks_once_for_the_same_rows() {
     let mut lists = s.now.clone();
     insert(&mut lists, "ready", false);
     assert!(!look(&s, &Ok(lists)));
+    // Nor does it know every test of a source all the time.
+    let mut unknown = s.now.clone();
+    insert(&mut unknown, "named", Value::Null);
+    assert!(!look(&s, &Ok(unknown)));
     for _ in 0..3 {
         assert!(!look(&s, &Ok(s.now.clone())));
     }
@@ -260,7 +286,7 @@ fn a_wait_asks_once_for_the_same_rows() {
     assert!(!look(&s, &Ok(s.now.clone())));
     s.selected.rows = vec!["a new run".into()];
     assert!(look(&s, &Ok(yes)));
-    assert_eq!(asked, 5);
+    assert_eq!(asked, 6);
 }
 
 /// All its comparisons together get half a second.

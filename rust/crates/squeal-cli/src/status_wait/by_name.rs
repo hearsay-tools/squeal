@@ -7,12 +7,24 @@ pub(super) const MOST: usize = 50;
 
 /// The names that such an answer can be asked for: files of this worktree.
 pub(super) fn names(store: &Store) -> Vec<String> {
-    let inside = |p: &str| !p.split('/').any(|part| matches!(part, "" | "." | ".."));
     let mut files = store.names.iter();
     if store.names.len() > MOST || !files.all(|(p, dir)| !dir && inside(p)) {
         return vec![];
     }
     store.names.iter().map(|(p, _)| p.clone()).collect()
+}
+
+/// The names that the last question of a wait can be asked for (032-1396): also
+/// sources and folders of this worktree, but not the whole of it.
+pub(super) fn asked(store: &Store) -> Vec<String> {
+    if store.names.len() > own_proof::MOST || !store.names.iter().all(|(p, _)| inside(p)) {
+        return vec![];
+    }
+    store.names.iter().map(|(p, _)| p.clone()).collect()
+}
+
+fn inside(p: &str) -> bool {
+    !p.split('/').any(|part| matches!(part, "" | "." | ".."))
 }
 
 /// Whether the answer covers each selected file as the store has it: every

@@ -98,14 +98,6 @@ impl Selection {
             failed: false,
         }
     }
-    pub(super) fn paths_of_files(&self) -> Vec<String> {
-        let mut paths: Vec<_> = (self.files.iter())
-            .map(|f| f.row.test_file.path.to_string())
-            .collect();
-        paths.sort();
-        paths.dedup();
-        paths
-    }
     /// The paths that select nothing, but for those that `not_run` explains.
     pub fn unexplained(&self) -> Vec<&str> {
         let paths = self.unmatched.iter().map(String::as_str);

@@ -3,9 +3,10 @@
 //! A look proves the whole worktree by asking whether anything moved since it
 //! began. Each result of any other file moves the counts and the marker of the
 //! store, so beside many tests no look proved anything until the last had ended.
-//! Here the daemon is asked about the named files themselves, after the store was
+//! Here the daemon is asked about the selected files themselves, after the store was
 //! read: once it has compared what it lists with the disk, it says the key and the
-//! verdict that it has for each. If the store's rows say the same, before and after
+//! verdict that it has for each. Of a source or a folder it says which files these
+//! select at that moment (032-1396). If the store's rows say the same, before and after
 //! that, they are this moment's results, whatever the other files do.
 //!
 //! An edit meanwhile is no reason to start again (032-1396): with each one that the
@@ -57,7 +58,8 @@ impl Ask {
         // Another reader's comparison can go on, and then it refuses.
         let now = now.ok()?;
         let told = look.told(&now);
-        if !told && still(&now) {
+        // Of a source whose tests it does not know now it says nothing.
+        if !told && still(&now) && !now["named"].is_null() {
             self.denied = rows;
         }
         told.then_some(now)
@@ -88,6 +90,7 @@ impl Look<'_> {
             && sel.unseen.is_empty()
             && sel.unmatched.is_empty()
             && sel.unanswered.is_empty()
+            && sel.not_run.is_empty()
             && !sel.rows.is_empty()
             && sel.rows.len() == sel.files.len()
             && sel.files.iter().all(|f| open(f, status))
@@ -109,9 +112,8 @@ fn still(obs: &Value) -> bool {
     yes(&obs["ready"]) && !not.iter().any(|k| yes(&obs[*k]))
 }
 
-/// A named file with a verdict at its key, which the printed status has too. One
-/// without a key is left to a look at the whole, and so is one that a source or a
-/// folder selects as well: nothing here proves that these select no other.
+/// A selected file with a verdict at its key, which the printed status has too. One
+/// without a key is left to a look at the whole.
 fn open(f: &File, status: &Value) -> bool {
     let file = &f.row.test_file;
     let failed = list(&status["knownFailures"]).iter().any(|failure| {
@@ -121,15 +123,16 @@ fn open(f: &File, status: &Value) -> bool {
             && c["project"] == file.project.as_str()
             && c["testPath"] == file.path.as_str()
     });
-    f.named
-        && !f.source
-        && !f.folder
-        && !f.told
+    !f.told
+        && !f.left()
         && f.state == Validity::Current
         && f.row.key.is_some()
         && f.verdict.is_some()
         && failed == (f.verdict == Some("fail"))
 }
+
+/// More files than this are left to a look at the whole. The daemon tells no more.
+pub(super) const MOST: usize = 500;
 
 /// Whether one of these rows is this file, with its key and its verdict.
 pub(super) fn says(named: &[Value], f: &File) -> bool {
@@ -148,30 +151,36 @@ pub(super) fn says(named: &[Value], f: &File) -> bool {
 
 impl Store {
     /// The rows that the verdicts of these files rest on, one for each file. None, if
-    /// a name is more than one file or there are too many.
+    /// one has no verdict yet or they are too many.
     pub(super) fn rows(
         &self,
         db: &Snapshot<'_>,
         files: &[File],
     ) -> Result<Vec<String>, StoreError> {
-        if files.len() > by_name::MOST || !files.iter().all(|f| f.named) {
+        if files.len() > MOST || !files.iter().all(|f| f.state == Validity::Current) {
             return Ok(vec![]);
         }
-        files.iter().map(|f| self.row(db, f)).collect()
-    }
-    fn row(&self, db: &Snapshot<'_>, f: &File) -> Result<String, StoreError> {
-        let file = &f.row.test_file;
-        let at = (self.id.as_str(), file.project.as_str(), file.path.as_str());
-        let read = |sql: &str| {
-            let mut read = db.connection().prepare(sql)?;
-            squeal_states::last_run_sum(read.query(at)?)
+        let read = || {
+            let [mut a, mut b, mut c] = [
+                db.connection().prepare(KEY)?,
+                db.connection().prepare(CLASSES)?,
+                db.connection().prepare(squeal_states::LAST_RUN_ROWS)?,
+            ];
+            let row = |f: &File| {
+                let file = &f.row.test_file;
+                let at = (self.id.as_str(), file.project.as_str(), file.path.as_str());
+                let mut all = vec![];
+                for read in [&mut a, &mut b, &mut c] {
+                    all.push(squeal_states::last_run_sum(read.query(at)?)?);
+                }
+                Ok(all.join(" "))
+            };
+            files.iter().map(row).collect::<rusqlite::Result<_>>()
         };
-        let all = [KEY, CLASSES, squeal_states::LAST_RUN_ROWS].map(read);
-        let all: Result<Vec<_>, _> = all.into_iter().collect();
-        all.map(|rows| rows.join(" ")).map_err(|e| db.error(e))
+        read().map_err(|e| db.error(e))
     }
 
-    /// Whether the store and the disk have of the named files what this look read,
+    /// Whether the store and the disk have of the selected files what this look read,
     /// though the store moved for others. What came after `now`, the daemon's answer, is
     /// an edit of anything.
     pub fn stands(&self, cut: &Selection, now: &Value) -> bool {
@@ -179,7 +188,9 @@ impl Store {
             self.now(|db| self.rows(db, &cut.files))
                 .is_ok_and(|now| now == cut.rows)
         };
-        self.moved_on(cut, now) == Some(false) && rows()
+        // A folder cannot be compared. The daemon has listed what is in it just now.
+        let disk = || !cut.disk.contains(&disk::Stamp::Unknown);
+        self.moved_on(cut, now).map_or_else(disk, |moved| !moved) && rows()
     }
 }
 

@@ -2,12 +2,15 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
-fn edit(path: &'static str, text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {
+pub(super) fn edit(
+    path: &'static str,
+    text: &'static str,
+) -> impl Fn(&Repo) + Send + Sync + 'static {
     move |r| fs::write(r.root.join(path), text).unwrap()
 }
 
 /// As `edit`, back once the store has the new key of this file.
-fn recorded(path: &str, text: &str, file: &str, r: &Repo) {
+pub(super) fn recorded(path: &str, text: &str, file: &str, r: &Repo) {
     let (old, _) = row(r, file);
     fs::write(r.root.join(path), text).unwrap();
     until("no new revision", || row(r, file).0 != old);
@@ -15,29 +18,42 @@ fn recorded(path: &str, text: &str, file: &str, r: &Repo) {
 
 #[test]
 fn an_edit_of_the_named_file_is_no_pass() {
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+    for at in STEPS {
         let told = wait(&with(PASS), (20_000, &[FILE]), at, edit(FILE, FAIL));
         told.again();
         told.ends(1, "fail");
     }
 }
 
-/// At each step of a look for a test that passes and read this, it is not that pass
-/// which is told, whether the daemon has heard of the edit by then or not.
-fn no_pass(r: impl Fn() -> Arc<Repo>, path: &'static str, text: &'static str) {
-    let fails = |at, event: Box<dyn Fn(&Repo) + Send + Sync>| {
-        let told = wait(&r(), (20_000, &[FILE]), at, event);
+/// At each step of a look at these paths, which all pass, an edit makes one fail: that
+/// is told, whether the daemon has heard of the edit by then or not. `heard` comes back
+/// once the store has it.
+pub(super) fn fails(
+    r: impl Fn() -> Arc<Repo>,
+    paths: &[&str],
+    path: &'static str,
+    text: &'static str,
+    heard: impl Fn(&Repo) + Send + Sync + Copy + 'static,
+) {
+    let fails = |told: Told| {
         told.again();
         told.ends(1, "fail");
     };
     // The daemon compares the whole tree for its answer, so it sees this one before.
     // What comes after that answer has to be in the store.
     for at in [Step::Before, Step::Proof, Step::Asked] {
-        fails(at, Box::new(edit(path, text)));
+        fails(wait(&r(), (20_000, paths), at, edit(path, text)));
     }
-    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
-        fails(at, Box::new(move |r| recorded(path, text, FILE, r)));
+    for at in STEPS {
+        fails(wait(&r(), (20_000, paths), at, heard));
     }
+}
+
+/// As `fails`, of a test that read this.
+fn no_pass(r: impl Fn() -> Arc<Repo>, path: &'static str, text: &'static str) {
+    fails(r, &[FILE], path, text, move |r| {
+        recorded(path, text, FILE, r)
+    });
 }
 
 #[test]

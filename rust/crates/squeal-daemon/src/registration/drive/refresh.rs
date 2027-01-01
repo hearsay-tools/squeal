@@ -214,6 +214,13 @@ impl Driver {
             return Ok(true);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
+        // The last question of a status: its names can be sources and folders too.
+        if !call.waits
+            && !call.names.is_empty()
+            && let Response::Projected(s) = &mut snapshot
+        {
+            s.detail = analysis.named(&j.engine().standing_view(None), &call.names);
+        }
         if let (Command::Rest, Response::Projected(s)) = (&call.command, &mut snapshot) {
             s.observation.rest = j.engine_mut().rest_compared();
             if s.observation.rest.is_none() {
