@@ -4,7 +4,7 @@ import collections, contextlib, json, os, re, shutil, sqlite3, subprocess as sp,
 from pathlib import Path
 out, shape, rounds, builds = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), [a.split('=', 1) for a in sys.argv[4:]]
 FILES, EDITS, PERF = int(os.environ.get('FILES', 1000)), int(os.environ.get('EDITS', 10)), os.environ.get('PERF')
-# <base>[+few][+nocov][+two][@files]
+# <base>[+few][+nocov][+two][+code][@files]; code: 6,000 more source files with 90,000 functions, then a new worktree and a branch that changes 400 files
 label_shape = shape; shape, _, n = shape.partition('@'); FILES = int(n or FILES); shape, *OPTS = shape.split('+')
 PASSES, GROUP = Path('/home/runner/work/_temp/passes.ndjson'), Path('/sys/fs/cgroup/rig/cpu.stat')
 B, HOSTLOG = Path('/home/runner/r'), Path('/home/runner/work/_temp/host.ndjson')
@@ -26,6 +26,7 @@ WIDE, NODE, READS = shape != 'normal', shape.startswith('node'), 10 if 'few' in 
 MODULES = 500 if WIDE else 150 * GROUPS
 def part(i): return f'packages/core/src/features/feature-number-{i // 10:03}/component-part-{i:04}.mjs'
 def up(t): return f"'{'../' * 5}{t}'"
+def more(i, v=0): return ''.join(f'export function handlerOfTheThing{i}x{k}(a, b) {{\n  if (a > {k + v} && b) return a + b;\n  for (const c of [a, b]) if (c === {k}) return c;\n  return a ? {k} : b;\n}}\n' for k in range(15))
 def write():
     files = {'.gitignore': 'node_modules/\n', 'vitest.config.mjs': 'export default { test: { include: ["test/*.test.mjs"], maxWorkers: 4 } };\n',
              'package.json': json.dumps(dict(name='reports-fixture', private=True, type='module', devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', '@vitest/coverage-v8': '5.0.3'})),
@@ -42,6 +43,8 @@ def write():
         files[f'test/data/d{i:04}.json'] = json.dumps(dict(n=i)) + '\n'
         files[f'test/f{i:04}.test.mjs'] = f"import {{ readFileSync }} from 'node:fs';\nimport {{ expect, it }} from '{'../src/expect.mjs' if NODE else 'vitest'}';\nimport {{ index, call }} from '../src/group{g:02}x{n}.mjs';\nimport {{ shared }} from '../src/shared{g:02}.mjs';\n" \
             f"it('f{i:04} index', () => {{ call(1); expect(index + shared).toBe({2 * g}); }});\n" + (i % READS == 0) * f"it('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
+    if 'code' in OPTS:
+        for i in range(6000): files[f'packages/more/src/area-{i // 60:03}/some-longer-file-name-{i:04}.mjs'] = more(i)
     if NODE: files['src/expect.mjs'] = "import assert from 'node:assert';\nexport { test as it } from 'node:test';\nexport const expect = (a) => ({ toBe: (b) => assert.strictEqual(a, b) });\n"
     for p, t in files.items():
         (one / p).parent.mkdir(parents=True, exist_ok=True); (one / p).write_text(t)
@@ -180,6 +183,17 @@ def whole(label, program, rnd):
             at = time.time(); a = run(*sq, 'status', '--wait', '100000', f'test/{f.name}', ok=False); P.answers.append([round(at * 1000), round((time.time() - at) * 1000)])
             calm(1.5)
         say(a[-300:].replace('\n', ' | '))
+    if 'code' in OPTS:
+        src = lambda i: one / f'packages/more/src/area-{i // 60:03}/some-longer-file-name-{i:04}.mjs'
+        with Phase('edit of a source file no test loads', program, label, rnd, few):
+            for i in range(few): src(i * 70).write_text(more(i * 70, 1)); run(*sq, 'status', '--wait', '20000', src(i * 70).relative_to(one), ok=False); calm(1.5)
+        run('git', 'checkout', '-q', '--', '.'); calm()
+        run('git', 'worktree', 'remove', '--force', two, ok=False); run('git', 'branch', '-D', 'other', ok=False)
+        with Phase('a new worktree', program, label, rnd):
+            run('git', 'worktree', 'add', '-q', '-b', 'other', two); run('cp', '-al', one / 'node_modules', two / 'node_modules'); run(*sq, 'start', ok=False, cwd=two); calm(10)
+        for i in range(1000, 1400): (two / src(i).relative_to(one)).write_text(more(i, 2))
+        calm(10); run('git', 'commit', '-qam', 'many files', cwd=two); calm(10)
+        with Phase('a checkout that changes 400 files', program, label, rnd): run('git', 'checkout', '-q', '--detach', 'main', cwd=two); calm(10)
     say(run(*sq, 'stop', ok=False)[-120:])
     end = time.monotonic() + 20
     while time.monotonic() < end and any(v[0] == 'daemon' for v in procs().values()): time.sleep(.2)
