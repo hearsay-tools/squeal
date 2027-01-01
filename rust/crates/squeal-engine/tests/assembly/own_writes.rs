@@ -4,6 +4,9 @@
 use super::scratch::{gives_up, paused, spec, start};
 use super::*;
 
+#[path = "own_writes/mixed.rs"]
+mod mixed;
+
 const SHOT: &str = "const p='out/d/shot-'+process.hrtime.bigint();";
 const BACK: &str = "fs.writeFileSync(p,'1');fs.readFileSync(p);";
 /// The runner sees no write of a child, as of a server that the setup started.

@@ -264,6 +264,18 @@ no key, with the names of `doubt.rs` left out of both keys and of the report:
 - a folder that Git ignores and that the run listed or made again, whoever wrote
   in it. A shell, or a server that the setup started, reports no writes.
 
+What the run loaded as code is never in doubt, also if no key had it before:
+`modules`, `direct`, and for a runner that reports its modules as plain paths
+(`keying::loads`) each path. A child process that only says it read a module, and
+not that it loaded it, looks like one that read a picture. Then the failure can be
+of the old file, and the next run tells the repair. Stable does the same.
+
+Only the failures of such a file are told (`FileOutcome::only_failures`). A test
+that passes, is skipped or is not there can be so because of a file that somebody
+else has changed since. It is `Unknown`, and no earlier failure of it is called
+fixed or gone. So this is the one batch file whose states are part known and part
+`Unknown`.
+
 All else must be as sure as for a result that is saved. So an edit of a source, a
 file that Git does not ignore, or an ignored file elsewhere still refuses it, and
 a PASS is refused as before. A name is ignored if the last pass of Git said so

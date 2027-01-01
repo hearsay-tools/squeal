@@ -341,7 +341,7 @@ impl Keying {
 /// Whether a file that a run read, and that the runner did not name as a
 /// module, counts as one. node:test and pytest report nothing but what a test
 /// loads. Jest reads its modules like data, so there the name has to say it.
-fn loads(runner: &str, name: Option<&[u8]>) -> bool {
+pub(crate) fn loads(runner: &str, name: Option<&[u8]>) -> bool {
     const MODULES: [&[u8]; 8] = [b"js", b"cjs", b"mjs", b"jsx", b"ts", b"cts", b"mts", b"tsx"];
     match runner {
         "node-test" | "pytest" => true,

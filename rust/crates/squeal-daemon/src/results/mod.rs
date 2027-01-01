@@ -163,15 +163,16 @@ impl TryFrom<PendingRun<'_>> for Captured {
                 f.ignored_computed,
             ));
             // A file that keeps no result has none here either: no key.
+            // Of a run in doubt only the failures are known (032-1318).
+            let unknown = |s: &State| s.outcome == Outcome::Unknown;
             let seen = accepted || f.decision == Decision::Seen;
             if !seen && f.states.is_empty() {
                 continue;
             }
             if !f.states.iter().any(|s| s.check == Check::File)
                 || (accepted && f.key.is_empty())
-                || f.states
-                    .iter()
-                    .any(|s| (s.outcome == Outcome::Unknown) == seen)
+                || (accepted && f.states.iter().any(unknown))
+                || f.states.iter().all(unknown) == seen
             {
                 return Err(io::Error::other(format!(
                     "invalid state set for {:?} in {}",
