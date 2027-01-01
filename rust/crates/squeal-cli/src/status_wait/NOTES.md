@@ -219,14 +219,24 @@ daemon that listens.
   daemon each 200 ms whether one of up to 32 of the held files is still
   queued or running at its key (`Explicit::Holding`), and reads the two
   stored hold rows. While that is so, no verdict is possible and there is no
-  full look, once the wait has asked all it will ask at this revision. After
+  full look, once the wait has asked all it will ask at this revision and
+  knows the tests of each source it names. While tests run the daemon saves
+  now and then, and refuses such a question for some milliseconds. The next
+  look asks it again, a second later (032-1405). After
   a run the daemon looks at the tree and is not ready to prove a verdict: the
   wait asks again each 50 ms, for one ordinary pause at most. Any other
   answer leads to a full look: this question decides nothing. When such an
   early look does not end the wait, the next one comes when it did without
   the question, so no verdict waits for a pause that the early look began.
-  The last two seconds before the deadline stay with `pace.rs`. A pathless
-  wait makes full looks only.
+  The last two seconds before the deadline stay with `pace.rs`.
+- A pathless wait ends with the first news of an edit (032-1406). While a
+  test of an edit waits or runs, it asks the store each 50 ms whether a
+  newer run is stored, later in proportion to what it has waited, and each
+  200 ms at most. Only then it asks the daemon, as above but with no file,
+  and looks in full. A file that a question names counts as asked for, and
+  then it runs here although another worktree runs it at the same key. The
+  wait leaves no look out, and the next one after an early look comes
+  when it did before: at most two a second.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
