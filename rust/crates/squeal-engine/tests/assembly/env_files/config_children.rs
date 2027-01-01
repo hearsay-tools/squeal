@@ -273,7 +273,6 @@ fn an_edit_of_a_file_that_counted_as_made() {
 }
 
 /// A script saves the file each time that it has its result, at once, many times.
-/// And an editor saves every 0.7 s while somebody types. The last text counts.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn many_quick_edits_stay_edits() {
@@ -287,26 +286,53 @@ fn many_quick_edits_stay_edits() {
             0 => (format!("bad {n}"), Outcome::Fail),
             _ => (format!("none {n}"), Outcome::Pass),
         };
+        let start = Instant::now();
         t.write("data/word.txt", &word);
         live.ends(&wanted);
+        eprintln!("edit {n}: {:?}, {} loads", start.elapsed(), loads(&t));
     }
     live.0.shutdown().unwrap();
-    let t = fixture("made-typed", &config(code));
-    t.write("data/word.txt", "none");
-    let mut live = Live::start(&t);
-    live.ends(&Outcome::Pass);
-    let file = t.0.join("repo/data/word.txt");
-    let typing = std::thread::spawn(move || {
-        for n in 0..20 {
-            fs::write(&file, format!("none {n} typed")).unwrap();
-            std::thread::sleep(Duration::from_millis(700));
-        }
-        fs::write(&file, "bad at last").unwrap();
-    });
-    while_it_saves(&mut live, typing);
-    live.ends(&Outcome::Fail);
-    assert_eq!(live.rest(), 0);
-    live.0.shutdown().unwrap();
+}
+
+/// An editor saves every 0.7 s while somebody types. The last text counts, also
+/// where a load takes longer than that.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_saved_while_somebody_types_stays_an_input() {
+    for slow in [0, 700] {
+        let code = format!(
+            "const word=fs.readFileSync('data/word.txt','utf8');process.env.WORD_1360=word.startsWith('none')?'none':word;await new Promise(r=>setTimeout(r,{slow}));"
+        );
+        let t = fixture("made-typed", &config(&code));
+        t.write("data/word.txt", "none");
+        let mut live = Live::start(&t);
+        live.ends(&Outcome::Pass);
+        let file = t.0.join("repo/data/word.txt");
+        let typing = std::thread::spawn(move || {
+            for n in 0..20 {
+                fs::write(&file, format!("none {n} typed")).unwrap();
+                std::thread::sleep(Duration::from_millis(700));
+            }
+            fs::write(&file, "bad at last").unwrap();
+        });
+        while_it_saves(&mut live, typing);
+        let (start, made) = (Instant::now(), loads(&t));
+        // The starts got rarer meanwhile, and the next one can be half a minute away.
+        until_in(60, || {
+            live.step();
+            let s = live.0.status();
+            let known = s.files.iter().all(|f| f.current);
+            known && s.files[0].known.as_ref().unwrap().states[0].outcome == Outcome::Fail
+        });
+        eprintln!(
+            "{slow} ms more: {made} loads, then {} in {:?}",
+            loads(&t) - made,
+            start.elapsed()
+        );
+        live.ends(&Outcome::Fail);
+        assert_eq!(live.rest(), 0);
+        live.0.shutdown().unwrap();
+    }
 }
 
 /// Somebody saves the file in each of five loads, after it was read, while a
