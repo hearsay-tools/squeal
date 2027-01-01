@@ -1,0 +1,58 @@
+name: Review 1333 told
+on:
+  push:
+    branches: ['probe/review-1333-told-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 33
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [17d4158580045a5afe82cab2ef912fbf665a9ff1, b6c4d9d93071ff3bb51d84acc70a9eb2e9a39fbe]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust
+          rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - name: Ten rounds beside a run
+        working-directory: rust
+        run: |
+          cargo test --locked -p squeal-cli --test cli --no-run
+          git diff --exit-code
+          # Redirect the harness's hardwired tempdir to this job's own scratch directory.
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' crates/squeal-cli/tests/run/repo.rs
+          for i in {1..10}; do
+            echo "ROUND $i"
+            rc=0
+            cargo test --locked -p squeal-cli --test cli -- --ignored --test-threads=3 run::told::a_file_asked_for run::told::a_wait_holds_while run::told::a_told_failure_says run::told::a_manual_run_is_shown || rc=$?
+            echo "ROUND $i: $rc"
+          done
+          git diff --exit-code -- crates/squeal-cli/src crates/squeal-daemon/src
