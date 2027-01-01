@@ -20,7 +20,14 @@ impl Repo {
     }
     /// The answer for `x` alone, which no other reader takes for a whole list.
     fn answers(&self, text: &str) {
-        let reply = self.look(&["x.test.mjs"], SHORT).unwrap();
+        // For a moment a question whose time ran out still holds the place of the next one.
+        let end = Instant::now() + SHORT;
+        let reply = loop {
+            match self.look(&["x.test.mjs"], end - Instant::now()) {
+                Err(Refusal::Busy) => std::thread::sleep(Duration::from_millis(5)),
+                reply => break reply.unwrap(),
+            }
+        };
         let files = reply["files"].as_array().unwrap();
         let [x] = &files[..] else { panic!("{reply:?}") };
         assert!(x["path"] == "x.test.mjs" && x["project"] == "app", "{x:?}");
