@@ -15,7 +15,7 @@ The scene leaves out `observe.test.ts`, and that changes more than beta.265 does
 - `observe.test.ts` is left out in every arm. Its old version in the measured project commit sets its temporary folder inside the project, where Vitest makes new random folders in each run. It alone caused two more runs in each worktree. It is repaired since. A project with such a test still gets the repeated runs (row 032-1329).
 - An arm lasts at least 7 minutes, until all files ran and nothing ended for a minute.
 - The daemon's seconds are those of the whole process, from the kernel, ended threads included. Children are its ended child processes, almost all Git.
-- Simulated: the remote machine that runs the tests is the same computer. Its processor time is in no total.
+- Simulated: the remote machine that runs the tests is the same computer. Its processor time is in no total. When a beta closes a connection to it, the kernel books that machine's work to the daemon's children in one step of 240 to 590 s. These steps are left out of Children. Stable had no such step. Its steps of 3 to 16 s at the end of the large runs are its own `git check-ignore` calls, each timed by itself.
 
 ## Test runs after the edits
 
