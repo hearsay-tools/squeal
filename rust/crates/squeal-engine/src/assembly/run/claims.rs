@@ -71,6 +71,7 @@ impl WorktreeEngine {
         };
         let mut f = self.flights.remove(n);
         self.outcomes.unstart(&self.ledger, sequence);
+        let group = self.scheduler.keeps_process(f.tier.id);
         self.scheduler.finish(f.tier.id, Finish::NotStarted, []);
         self.planner_wake = None;
         if f.routed {
@@ -79,9 +80,7 @@ impl WorktreeEngine {
             }
             self.remote.inputs.lock().unwrap().release(&f.run);
         }
-        if let Some(host) = f.owned.take() {
-            self.retire_pass(host, Some(&f.logs))?;
-        }
+        self.leave_pass(&mut f, group, true)?;
         self.close_folders(&mut f);
         self.release_logs(f.logs)?;
         for (file, key, run) in held {

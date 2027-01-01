@@ -85,6 +85,9 @@ impl WorktreeEngine {
     }
     /// A wait has asked for the end of these files.
     pub fn await_files(&mut self, files: &[(TestFileRef, String)]) {
+        if files.is_empty() {
+            return;
+        }
         // The short gathering deadline is not the lifetime of the answer.
         for (file, key) in files {
             if let Some(id) = self.inventory.id(&self.ledger, file) {

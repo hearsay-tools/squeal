@@ -350,3 +350,23 @@ fn a_partial_group_slot_only_spends_the_workers_it_starts() {
     assert_eq!(t.files.len(), 2);
     assert_eq!(t.allocation, Allocation::Local(4));
 }
+
+/// 032-1407: the last process of a group still ends, so the next one waits. It
+/// cuts nothing for a place meanwhile, and an edit does not wait.
+#[test]
+fn a_held_group_starts_nothing_and_nothing_else_waits() {
+    let mut s = scheduler();
+    let run = background(&mut s, |w| w);
+    assert!(s.hold_groups(true));
+    assert!(!s.hold_groups(true));
+    ask(&mut s, 1, &manual(1), Origin::Edit);
+    idle(&mut s, 1);
+    s.enqueue(2, work(50), Origin::Edit);
+    assert_eq!(step(&mut s, 2), Step::Cancel(run.id, Cancel::Backlog));
+    assert!(s.finish(run.id, End::Cancelled, []));
+    let edit = start(&mut s, 2);
+    assert_eq!((edit.kind, edit.files[0]), (Kind::Edit, work(50).id));
+    complete(&mut s, &edit);
+    assert!(s.hold_groups(false));
+    assert_eq!(start(&mut s, 3).files, [manual(1).id]);
+}

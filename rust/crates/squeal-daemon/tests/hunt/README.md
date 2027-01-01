@@ -30,6 +30,11 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
   home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
   machine gets git's list of files, so here the files under `.build/` are not ignored.
+- `groups`: `true` puts the tests `p*` into two named checks of ten files. A check runs four files at a time,
+  and its batches share a runner process (032-1407). It adds the step `batches`, and the counts say how many
+  processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
+  the files of a named check.
+- `parallel`: how many seeds run at the same time.
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
@@ -44,7 +49,8 @@ that a test lists), `walk` (a test lists folders one by one, or, the next time, 
 recursive listing), `walk-tree` (what is in these folders changes, or goes and comes again), `shadow` (a
 name that an import takes before its present one), `commit`, `checkout`, `new-file`, `new-source` (a
 file that is no test, also one that an import takes before its present one), `deleted-file`, `config`,
-`lockfile`, `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
+`lockfile`, `batches` (only with `groups`: all files of a check change, and some of them, or the config, again
+when its first runs have begun), `withdrawal` (a first read here takes a key from the other worktree), `import` (results of
 another clone), `restart` (asked, or killed) and `foreign-writer` (another process changes the store).
 
 One in four times the hunt goes on before a step has settled, so steps also meet running tests.

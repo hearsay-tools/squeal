@@ -25,6 +25,11 @@ fn moved_valid(files: &[(TestFileRef, String)], release: bool) -> bool {
     keyed_valid(files)
 }
 
+/// No file asks only whether a look can prove anything now (032-1406).
+fn asked_valid(files: &[(TestFileRef, String)]) -> bool {
+    files.is_empty() || keyed_valid(files)
+}
+
 fn keyed(files: &[(TestFileRef, String)]) -> Vec<Value> {
     files
         .iter()
@@ -106,7 +111,7 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
             array!["move-up", *revision, *release, keyed(files)]
         }
         Explicit::Holding { revision, files } => {
-            if *revision < 0 || !keyed_valid(files) {
+            if *revision < 0 || !asked_valid(files) {
                 return Err(invalid());
             }
             array!["holding", *revision, keyed(files)]
@@ -178,7 +183,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
         [op, rev, files] if *op == "holding" => {
             let revision = rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?;
             let files = from_keyed(files)?;
-            if !keyed_valid(&files) {
+            if !asked_valid(&files) {
                 return Err(invalid());
             }
             Ok(Explicit::Holding { revision, files })

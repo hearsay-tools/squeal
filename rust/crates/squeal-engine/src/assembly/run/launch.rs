@@ -113,7 +113,11 @@ impl WorktreeEngine {
         };
         // On a machine too, a batch runs on the session that lists: another
         // one costs a connection and a start for every edit (032-1032).
-        let owned = if let Some(lane) = &lane
+        let kept = self.take_kept(&tier, part);
+        let news = kept.as_ref().map_or(self.news, |(_, since)| *since);
+        let owned = if let Some((host, _)) = kept {
+            Some(host)
+        } else if let Some(lane) = &lane
             && self.config.hosts[part].at().separate_pass()
         {
             Some(match &self.hosts[part] {
@@ -211,6 +215,7 @@ impl WorktreeEngine {
         let flight = Flight {
             group_slots,
             owned,
+            news,
             detached: false,
             covered: false,
             proven: None,

@@ -756,6 +756,19 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   keeps its old one (`owned`, `detached`).
   On a machine only the tier beside a batch, and the group and slow passes, open
   a session of their own: each one is a new connection (032-1032).
+- **The process of a named check** (`run/kept.rs`, 032-1407). The batches of a
+  check with normal priority share one local Vitest process, as in the stable.
+  Between two of them it waits in `kept_pass`: one in a worktree at most, for
+  10 s at most, and only while another batch may follow now (`goes_on`), since
+  it keeps what its global setup took. It is not told of edits. `news` counts
+  every accepted change, and a process that started before the last one ends
+  instead of taking the next batch. So does one whose batch was cut, was not
+  accepted, or met a hold or `retire_hosts`. The checks with low priority, the
+  `slow` group and a machine keep one process per batch.
+  A new process of any local Vitest check starts only after the last one has
+  gone: two global setups may need the same port. `retire_group` marks the
+  retiring `Worker`, and `fence_groups` holds the groups in the scheduler for
+  10 s at most. Nothing else waits. Do not retire such a process another way.
 - **Containers.** Runs go on beside each other in the one container of a
   project, and beside its listings (`container/place.rs`, 032-982). One thread
   checks, starts and closes the container, and it alone asks the open JS host.

@@ -143,7 +143,7 @@ fn deleted_file(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     name.clone()
 }
 
-fn config(h: &mut Hunt, at: usize, r: &mut Random) -> String {
+pub fn config(h: &mut Hunt, at: usize, r: &mut Random) -> String {
     let value = value(r);
     let text = format!("{}// {}\n", world::config(value), h.fresh());
     world::put(&h.root(at), "vitest.config.mjs", &text);

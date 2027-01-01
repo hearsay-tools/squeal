@@ -63,6 +63,8 @@ pub struct Standings<'a, 's, 'c> {
     pub(crate) retried: Retried<'a>,
     pub(crate) unbound: OnceCell<Option<String>>,
     pub(crate) not_current: OnceCell<i64>,
+    /// Of each lane, a test file that runs now and how many others do (`running_now`).
+    pub(crate) running: OnceCell<HashMap<String, (String, i64)>>,
 }
 
 impl<'a, 's, 'c> Standings<'a, 's, 'c> {
@@ -113,6 +115,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
             retried: Retried::new(r.retries, wt),
             unbound: OnceCell::new(),
             not_current: OnceCell::new(),
+            running: OnceCell::new(),
         })
     }
 

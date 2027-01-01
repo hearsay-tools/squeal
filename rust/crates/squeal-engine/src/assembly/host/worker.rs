@@ -112,6 +112,9 @@ pub(in crate::assembly) struct Worker {
     reap_group: bool,
     /// A run is still at work in the process that this one ends.
     pub(in crate::assembly) runs: bool,
+    /// It ends the process of a group. No group starts another one before it
+    /// has gone, or before this moment.
+    pub(in crate::assembly) fence: Option<u64>,
     writers: Vec<PathBuf>,
     logs: Vec<logs::RunLogs>,
     /// Of every run that has not ended.
@@ -142,6 +145,7 @@ impl Worker {
             done,
             reap_group: false,
             runs: false,
+            fence: None,
             writers: vec![],
             logs: vec![],
             cancels: vec![],

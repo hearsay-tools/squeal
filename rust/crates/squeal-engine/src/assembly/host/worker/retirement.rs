@@ -5,7 +5,9 @@ impl WorktreeEngine {
         self.stop_probe();
         self.cache.clear();
         self.stop_attempts();
-        let mut result = self.close_beside();
+        // One that is at work is not kept after its run either.
+        self.note_news();
+        let mut result = self.close_beside().and(self.close_kept());
         for (part, host) in self.hosts.drain(..).enumerate() {
             if matches!(host, Host::Failed) {
                 continue;
