@@ -1,0 +1,21 @@
+name: Probe a named test beside stable
+on: { push: { branches: ["probe/named-stable-1377"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  pairs:
+    strategy: { fail-fast: false, matrix: { files: [1600, 5000] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"; out/squeal-stable --version
+          for p in 1 2 3; do case $p in 1) o="stable base head";; 2) o="head stable base";; 3) o="base head stable";; esac; for v in $o; do head -1 /proc/stat | cut -c1-90; timeout 300 python3 named1377.py $v ${{ matrix.files }} $p $PWD/out/squeal-$v; done; done; true
