@@ -585,7 +585,12 @@ impl Evidence<'_> {
                 own(p) || id.is_some_and(|id| inputs.contains(&id) || absent.contains(&id))
             })
         };
-        if !environment.iter().all(named) {
+        // No ledger has a name for these.
+        let beside = |v: &Value| {
+            v.as_str()
+                .is_some_and(|p| selected.beside.iter().any(|b| b == p))
+        };
+        if !environment.iter().all(|v| named(v) || beside(v)) {
             return Some(false);
         }
         let Some(v) = self.observed else {

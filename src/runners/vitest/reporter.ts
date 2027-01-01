@@ -46,6 +46,8 @@ export class RunCollector {
   readonly log: string[] = [];
   /** Requested modules Vitest queued: past every run project's `globalSetup` (review wave-13bp B4). */
   queued = 0;
+  /** Row 032-1360: told of each of them: every global setup of the run has ended. */
+  onQueued?: () => void;
   reason: TestRunEndReason | null = null;
   cancelRequested = false;
   /** Set once `vitest.log` is written; later notes are appended to it. */
@@ -124,6 +126,7 @@ export class RunCollector {
     const ref = this.#ref(module.project.name, module.moduleId);
     if (!ref) return;
     this.queued++;
+    this.onQueued?.();
     if (this.started === undefined || this.#running.has(refKey(ref))) return;
     this.#hook("fileStarted", ref, () => {
       this.#running.set(refKey(ref), this.started?.(ref) ?? (() => {}));

@@ -155,6 +155,9 @@ pub struct Selection {
     pub(super) remote: Option<String>,
     /// It can keep no result, and its own file need not be in the ledger.
     pub(super) outside: bool,
+    /// The files outside the worktree that the key of its project has, there
+    /// or not (032-1360).
+    pub(super) beside: Vec<String>,
     pub(super) listings: Listings,
     /// Reported paths the run made and removed, verified or did not find.
     pub(super) scratch: HashSet<String>,
@@ -367,6 +370,7 @@ impl Selection {
             runtime: Runtime::default(),
             remote: None,
             outside: false,
+            beside: vec![],
             listings: Listings::default(),
             scratch: HashSet::new(),
             folders: HashSet::new(),
@@ -396,6 +400,11 @@ impl Selection {
     /// (`Listing::top`), whether or not the key has them.
     pub fn with_top(mut self, top: &Stamp) -> Self {
         self.listings.top = top.clone();
+        self
+    }
+
+    pub(crate) fn with_beside(mut self, names: impl Iterator<Item = String>) -> Self {
+        self.beside = names.collect();
         self
     }
 

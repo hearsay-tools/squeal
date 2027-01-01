@@ -63,20 +63,19 @@ export class ConfigStamps {
     root: string,
     files: ReadonlySet<string>,
     start: ReturnType<ReturnType<typeof observeSetup>>,
+    reads: ReadonlySet<string> = new Set(),
   ) {
     const { since, previous, loaded } = start;
     if (since === undefined) return loaded;
     const at = previous ? this.takenAt : since;
     for (const file of files) {
-      if (dirname(file) !== root || !basename(file).startsWith(".env")) continue;
+      const named = dirname(file) === root && basename(file).startsWith(".env");
+      if (!named && !reads.has(file)) continue;
       const before = this.stamps.get(file);
       if (!before) {
-        if (
-          (!previous || previous.get(file) === null) &&
-          (await statOrNull(file)) === null &&
-          missingSince(file, at)
-        )
-          loaded.set(file, null);
+        const found = await unstamped(file, { at, since: reads.has(file) ? since : null });
+        if (found !== undefined && (!previous || previous.get(file) === found))
+          loaded.set(file, found);
       } else if (
         (!previous || previous.get(file) === before.hash) &&
         changedBefore(before.stat, at) &&
@@ -109,6 +108,18 @@ export class ConfigStamps {
     });
     return list.filter((_, i) => moved[i]).sort();
   }
+}
+
+/** What a file that nobody stamped surely held: nothing since `at`, or (a read that the
+ * first start learned of) the bytes that are there since before the process. */
+async function unstamped(
+  file: string,
+  { at, since }: { at: number; since: number | null },
+): Promise<string | null | undefined> {
+  const stat = await statOrNull(file);
+  if (stat === null) return missingSince(file, at) ? null : undefined;
+  if (since === null || !changedBefore(stat, since)) return undefined;
+  return (await readStamp(file, true))?.hash;
 }
 
 async function rootInputs(paths: WorktreePaths): Promise<AbsolutePath[]> {

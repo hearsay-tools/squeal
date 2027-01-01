@@ -6,6 +6,7 @@ import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { FileImports, RunnerEnvironment } from "../../core/types/runner.js";
+import { type ConfigReads, foundBy, namesOf } from "./config-reads.js";
 import { isEnvFile } from "./env-files.js";
 import { fileImports, importClosure } from "./graph.js";
 import {
@@ -65,6 +66,7 @@ export function projectEnvironment(
         longerExtensions: longerExtensions(project),
         leadsImports: leadsImports(project),
         repeatsSetup: repeatsSetup(project),
+        reads: inputs.reads,
       },
       paths,
       context.injected,
@@ -78,11 +80,13 @@ export function projectEnvironment(
         ...inputs.globalSetup.files,
         ...inputs.missing,
         // Row 032-1096: only one that is there, so a project without any keeps its keys.
-        ...[...inputs.env].filter(isEnvFile),
+        ...[...inputs.env, ...inputs.reads.files].filter(isEnvFile),
       ],
       paths,
     ),
-    optionalFiles: relativeFiles(inputs.env, paths),
+    optionalFiles: [
+      ...new Set([...relativeFiles(inputs.env, paths), ...namesOf(inputs.reads, paths)]),
+    ].sort(compare),
     ...(filtersFrom === null ? {} : { filtersFrom }),
   };
 }
@@ -107,6 +111,8 @@ export interface ConfiguredProject {
   readonly leadsImports: boolean;
   /** `repeatsSetup` of `project.ts`. */
   readonly repeatsSetup: boolean;
+  /** Row 032-1360. Absent where nobody saw them: in a recorded run. */
+  readonly reads?: ConfigReads;
 }
 
 /**
@@ -128,7 +134,8 @@ export interface ConfiguredProject {
  * result is (row 015-11). With `children` the marker says so (020 D12): its
  * tests can see `NODE_V8_COVERAGE`. Only a project with `longerExtensions`
  * has that field (row 032-700), and `leadsImports` and
- * `repeatsSetup` alike (rows 032-718 and 032-788); every other keeps its keys.
+ * `repeatsSetup` alike (rows 032-718 and 032-788), and `found` with what the
+ * configuration asked for (row 032-1360); every other keeps its keys.
  */
 export function canonicalConfig(
   project: ConfiguredProject,
@@ -147,6 +154,7 @@ export function canonicalConfig(
     ...config
   } = project.serializedConfig as typeof project.serializedConfig & { isAgent?: unknown };
   const { seed: _seed, ...stableSequence } = sequence;
+  const found = project.reads === undefined ? null : foundBy(project.reads, paths);
   return JSON.stringify(
     canonicalize(
       {
@@ -161,6 +169,7 @@ export function canonicalConfig(
         ...(project.longerExtensions ? { longerExtensions: true } : {}),
         ...(project.leadsImports ? { leadsImports: true } : {}),
         ...(project.repeatsSetup ? { repeatsSetup: true } : {}),
+        ...(found === null ? {} : { found }),
       },
       paths,
     ),

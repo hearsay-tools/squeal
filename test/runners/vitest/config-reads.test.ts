@@ -1,0 +1,359 @@
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { VitestAdapter } from "../../../src/runners/vitest/adapter.js";
+import { callerOf } from "../../../src/runners/vitest/config-reads.js";
+import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
+import { type FixtureProject, openFixture, outcomes, ref, SLOW } from "./helpers.js";
+
+/*
+ * Row 032-1360: Vitest loads its configuration once, and runs a global setup
+ * once. What they read from the project is an input of every test they are for.
+ */
+
+const host = VitestAdapter.host(Date.now());
+const cwd = process.cwd();
+afterEach(() => process.chdir(cwd));
+/**
+ * As in a host process: the worktree is the working directory, and nothing of
+ * this file is on the stack of a start. The files are older than the start.
+ */
+const hosted = async (root: string, more: object = {}) => {
+  process.chdir(root);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return new Promise<Awaited<ReturnType<typeof createVitestAdapter>>>((resolve, reject) => {
+    setImmediate(() => createVitestAdapter({ root, host, ...more }).then(resolve, reject));
+  });
+};
+
+const TEST = "test/mode.test.ts";
+const MODE = `import { expect, it } from "vitest";
+it("mode", () => expect(process.env.MODE).toBe("good"));
+`;
+const config = (code: string, more = "") => `import fs from "node:fs";
+${code}
+export default { test: { include: ["test/mode.test.ts"], env: { MODE: String(mode) }${more} } };
+`;
+const READS = config(
+  'const mode = fs.readFileSync(new URL("./data/mode.txt", import.meta.url), "utf8");',
+);
+const open = (files: Record<string, string>, more: object = {}) =>
+  openFixture("basic", { [TEST]: MODE, ...files }, (root) => hosted(root, more));
+const run = async (fx: FixtureProject, file = TEST) =>
+  outcomes(await fx.adapter.run([ref(file)], fx.runOptions()));
+const environment = async (fx: FixtureProject, project = "") => {
+  const found = (await fx.adapter.environment()).find((e) => e.project === project);
+  if (found === undefined) throw new Error("no environment");
+  return found;
+};
+/** Without the env files, which every project names (032-1096). */
+const optional = async (fx: FixtureProject, project = "") =>
+  (await environment(fx, project)).optionalFiles?.filter((name) => !name.includes(".env"));
+const found = async (fx: FixtureProject) =>
+  JSON.parse((await environment(fx)).resolvedConfig).found;
+
+describe("vitest adapter: what a configuration reads (032-1360)", SLOW, () => {
+  it("another Squeal around the process reads for nobody, but hides nobody", () => {
+    const other = "/squeal/dist/observe/recorder.cjs";
+    expect(callerOf([other, "/p/postcss.config.mjs"])).toBeNull();
+    expect(callerOf(["/p/vitest.config.ts", other])).toEqual({
+      project: true,
+      from: "/p/vitest.config.ts",
+    });
+  });
+
+  it("an edit and its undo are followed, told or not", async () => {
+    const fx = await open({ "vitest.config.ts": READS, "data/mode.txt": "good" });
+    expect(await optional(fx)).toEqual(["data/mode.txt"]);
+    expect((await environment(fx)).files).toContain("data/mode.txt");
+    expect(await run(fx)).toEqual(["pass"]);
+    for (const told of [true, false]) {
+      for (const [text, outcome] of [
+        ["bad", "fail"],
+        ["good", "pass"],
+      ] as const) {
+        fx.write("data/mode.txt", text);
+        if (told) {
+          const answer = await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+          expect(answer.recreatedProjects).toEqual([""]);
+        }
+        expect(await run(fx)).toEqual([outcome]);
+      }
+    }
+  });
+
+  it("a configuration that reads nothing names nothing", async () => {
+    const fx = await open({ "vitest.config.ts": config('const mode = "good";') });
+    expect(await optional(fx)).toEqual([]);
+    expect(await found(fx)).toBeUndefined();
+    const plain = await openFixture("basic", {
+      [TEST]: MODE,
+      "vitest.config.ts": config('const mode = "good";'),
+    });
+    expect(await environment(plain)).toEqual(await environment(fx));
+  });
+
+  it("starts no instance anew when nothing that it read has moved", async () => {
+    let starts = 0;
+    const fx = await open(
+      { "vitest.config.ts": READS, "data/mode.txt": "good" },
+      { optimizer: () => starts++ },
+    );
+    await run(fx);
+    fx.write("test/math.test.ts", MODE);
+    await fx.adapter.invalidate([{ path: "test/math.test.ts", kind: "change" }]);
+    await run(fx);
+    expect(starts).toBe(1);
+  });
+
+  it.each([
+    ["a sync look", 'const mode = fs.existsSync("data/mode.txt") ? "bad" : "good";'],
+    [
+      "a promise",
+      'const mode = await fs.promises.access("data/mode.txt").then(() => "bad", () => "good");',
+    ],
+    [
+      "a callback",
+      'const mode = await new Promise((r) => fs.stat("data/mode.txt", (e) => r(e ? "good" : "bad")));',
+    ],
+    [
+      "a require",
+      'import { createRequire } from "node:module";\nlet mode = "good";\ntry { createRequire(import.meta.url)("./data/mode.txt"); } catch {}',
+    ],
+  ])("a file that is not there, by %s", async (_, code) => {
+    const fx = await open({ "vitest.config.ts": config(code) });
+    expect(await optional(fx)).toEqual(["data/mode.txt"]);
+    expect((await environment(fx)).files).not.toContain("data/mode.txt");
+    expect(await run(fx)).toEqual(["pass"]);
+    if (code.includes("createRequire")) return;
+    fx.write("data/mode.txt", "x");
+    await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "add" }]);
+    expect(await run(fx)).toEqual(["fail"]);
+    // Only asked for, so its bytes say nothing.
+    expect(await optional(fx)).toEqual([]);
+    expect(await found(fx)).toEqual({ present: ["data/mode.txt"], listed: {} });
+    fx.write("data/mode.txt", "y");
+    const same = await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+    expect(same.recreatedProjects).toEqual([]);
+    fx.remove("data/mode.txt");
+    await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "delete" }]);
+    expect(await run(fx)).toEqual(["pass"]);
+  });
+
+  it("the names in a folder that it lists, and not what the files say", async () => {
+    const fx = await open({
+      "vitest.config.ts": config(
+        'const mode = fs.readdirSync("data").length === 1 ? "good" : "bad";',
+      ),
+      "data/a.txt": "a",
+    });
+    const before = (await environment(fx)).resolvedConfig;
+    expect(await run(fx)).toEqual(["pass"]);
+    fx.write("data/a.txt", "b");
+    const same = await fx.adapter.invalidate([{ path: "data/a.txt", kind: "change" }]);
+    expect(same.recreatedProjects).toEqual([]);
+    fx.write("data/b.txt", "b");
+    await fx.adapter.invalidate([{ path: "data/b.txt", kind: "add" }]);
+    expect(await run(fx)).toEqual(["fail"]);
+    expect((await environment(fx)).resolvedConfig).not.toBe(before);
+    fx.remove("data/b.txt");
+    expect(await run(fx)).toEqual(["pass"]);
+    expect((await environment(fx)).resolvedConfig).toBe(before);
+  });
+
+  it("a file that the configuration writes is no input, nor its name", async () => {
+    let starts = 0;
+    const code = `fs.writeFileSync("data/made.json", String(Date.now()));
+fs.readFileSync("data/made.json");
+const mode = fs.readdirSync("data").includes("b.txt") ? "bad" : "good";`;
+    const fx = await open(
+      { "vitest.config.ts": config(code), "data/a.txt": "a" },
+      { optimizer: () => starts++ },
+    );
+    expect(await optional(fx)).toEqual([]);
+    const names = await found(fx);
+    expect(names).toEqual({ present: [], listed: { data: expect.any(String) } });
+    // It came during the first start, which was thus not sure of the names.
+    await run(fx);
+    const before = starts;
+    expect(before).toBeLessThan(3);
+    for (let i = 0; i < 3; i++) {
+      await fx.adapter.invalidate([{ path: "data/made.json", kind: "change" }]);
+      expect(await run(fx)).toEqual(["pass"]);
+    }
+    expect(starts).toBe(before);
+    fx.write("data/b.txt", "b");
+    await fx.adapter.invalidate([{ path: "data/b.txt", kind: "add" }]);
+    expect(await run(fx)).toEqual(["fail"]);
+    fx.remove("data/b.txt");
+    expect(await run(fx)).toEqual(["pass"]);
+    expect(await found(fx)).toEqual(names);
+  });
+
+  it("a file outside the project, and one behind a link", async () => {
+    const fx = await openFixture(
+      "basic",
+      {
+        [TEST]: MODE,
+        "vitest.config.ts": config(
+          'const mode = fs.readFileSync("../" + process.cwd().split("/").at(-1) + ".txt", "utf8") + fs.readFileSync("link.txt", "utf8");',
+        ),
+        "data/real.txt": "od",
+      },
+      (root) => {
+        writeFileSync(`${root}.txt`, "go");
+        symlinkSync("data/real.txt", join(root, "link.txt"));
+        return hosted(root);
+      },
+    );
+    try {
+      expect(await optional(fx)).toEqual([`${fx.root}.txt`, "data/real.txt", "link.txt"].sort());
+      expect((await environment(fx)).files).not.toContain(`${fx.root}.txt`);
+      expect(await run(fx)).toEqual(["pass"]);
+      writeFileSync(`${fx.root}.txt`, "ba");
+      expect(await run(fx)).toEqual(["fail"]);
+      writeFileSync(`${fx.root}.txt`, "go");
+      expect(await run(fx)).toEqual(["pass"]);
+      fx.write("data/real.txt", "x");
+      expect(await run(fx)).toEqual(["fail"]);
+    } finally {
+      rmSync(`${fx.root}.txt`);
+    }
+  });
+
+  it("a package reads for it: files, but no folders; a linked package is one of its modules", async () => {
+    const fx = await openFixture(
+      "basic",
+      {
+        [TEST]: MODE,
+        "vitest.config.ts": `import plugin from "a-plugin";
+import { mode } from "linked";
+${config("", "").replace("test: {", "plugins: [plugin()], test: {")}`,
+        "data/mode.txt": "good",
+        "data/style.css": "x",
+        "packages/linked/package.json": '{"name":"linked","type":"module","exports":"./index.js"}',
+        "packages/linked/index.js":
+          'import fs from "node:fs";\nexport const mode = fs.readFileSync("data/mode.txt", "utf8");\n',
+      },
+      (root) => {
+        const plugin = join(root, "node_modules/a-plugin");
+        mkdirSync(plugin, { recursive: true });
+        writeFileSync(
+          join(plugin, "package.json"),
+          '{"name":"a-plugin","type":"module","exports":"./index.js"}',
+        );
+        writeFileSync(
+          join(plugin, "index.js"),
+          `import fs from "node:fs";
+export default () => ({ name: "a", async configResolved() {
+  fs.readdirSync("data");
+  await fs.promises.readFile("data/style.css");
+  fs.existsSync("data/mode.txt");
+  fs.existsSync("data/none.css");
+  fs.readFileSync(new URL("./package.json", import.meta.url));
+} });
+`,
+        );
+        symlinkSync("../packages/linked", join(root, "node_modules/linked"));
+        return hosted(root);
+      },
+    );
+    expect(await optional(fx)).toEqual([
+      "data/mode.txt",
+      "data/none.css",
+      "data/style.css",
+      "packages/linked/index.js",
+    ]);
+    expect(await found(fx)).toBeUndefined();
+    expect(await run(fx)).toEqual(["pass"]);
+    // Node keeps the linked module, so only a new process reads the file again.
+    fx.write("data/mode.txt", "bad");
+    await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+    expect((fx.adapter as unknown as VitestAdapter).restartHost).toBe(true);
+  });
+
+  it("only the projects whose configuration reads it", async () => {
+    const own = (name: string, code: string) => ({
+      [`packages/${name}/vitest.config.ts`]: `import fs from "node:fs";
+${code}
+export default { test: { name: "${name}", include: ["*.test.ts"], env: { MODE: mode } } };
+`,
+      [`packages/${name}/mode.test.ts`]: MODE,
+    });
+    const fx = await open({
+      "vitest.config.ts": `import fs from "node:fs";
+fs.readFileSync("data/all.txt");
+export default { test: { projects: ["packages/*"] } };
+`,
+      "data/all.txt": "x",
+      "data/mode.txt": "good",
+      ...own("one", 'const mode = fs.readFileSync("data/mode.txt", "utf8");'),
+      ...own("two", 'const mode = "good";'),
+    });
+    expect(await optional(fx, "one")).toEqual(["data/all.txt", "data/mode.txt"]);
+    expect(await optional(fx, "two")).toEqual(["data/all.txt"]);
+    const before = await environment(fx, "two");
+    fx.write("data/mode.txt", "bad");
+    await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+    const { files: named, resolvedConfig } = await environment(fx, "two");
+    expect([named, resolvedConfig]).toEqual([before.files, before.resolvedConfig]);
+    const files = ["one", "two"].map((name) => ref(`packages/${name}/mode.test.ts`, name));
+    const report = await fx.adapter.run(files, fx.runOptions());
+    const byProject = report.results.map((r) => [r.check.project, r.outcome]).sort();
+    expect(byProject).toEqual([
+      ["one", "fail"],
+      ["two", "pass"],
+    ]);
+  });
+});
+
+describe("vitest adapter: what a global setup reads (032-1360)", SLOW, () => {
+  const setup = (code: string) => ({
+    // Vitest has a `MODE` of its own.
+    [TEST]: MODE.replace("env.MODE", "env.WORD_1360"),
+    "vitest.config.ts":
+      'export default { test: { include: ["test/mode.test.ts"], globalSetup: "./setup.ts" } };\n',
+    "setup.ts": `import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+export default async function () {
+  ${code}
+}
+`,
+  });
+  const observed = async (fx: FixtureProject) =>
+    (await fx.adapter.run([ref(TEST)], fx.runOptions())).environmentObserved;
+
+  it("is told by the run, and a change runs it again", async () => {
+    const fx = await open({
+      ...setup('process.env.WORD_1360 = fs.readFileSync("data/mode.txt", "utf8");'),
+      "data/mode.txt": "good",
+    });
+    expect(await optional(fx)).toEqual([]);
+    const told = [{ project: "", paths: ["data/mode.txt"] }];
+    expect(await observed(fx)).toEqual(told);
+    expect(await observed(fx)).toEqual(told);
+    for (const [text, outcome] of [
+      ["bad", "fail"],
+      ["good", "pass"],
+    ] as const) {
+      fx.write("data/mode.txt", text);
+      await fx.adapter.invalidate([{ path: "data/mode.txt", kind: "change" }]);
+      expect(await run(fx)).toEqual([outcome]);
+    }
+    fx.write("data/mode.txt", "bad");
+    expect(await run(fx)).toEqual(["fail"]);
+  });
+
+  it("names what was not there, and not what it or its process wrote", async () => {
+    const fx = await open(
+      setup(`process.env.WORD_1360 = fs.existsSync("data/none.txt") ? "bad" : "good";
+  fs.mkdirSync("data", { recursive: true });
+  fs.writeFileSync("data/own.txt", "x");
+  fs.readFileSync("data/own.txt");
+  await new Promise((r) => setTimeout(r, 30));
+  execFileSync(process.execPath, ["-e", "require('fs').writeFileSync('data/child.txt', 'x')"]);
+  fs.readFileSync("data/child.txt");`),
+    );
+    expect(await observed(fx)).toEqual([{ project: "", paths: ["data/none.txt"] }]);
+  });
+});

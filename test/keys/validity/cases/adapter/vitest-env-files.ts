@@ -50,6 +50,100 @@ it("loads the setting and the file", () => expect(text).toContain("TEST=1"));`,
   },
   {
     kind: "adapter:vitest",
+    name: "a hosted project whose configuration and global setup read files (row 032-1360)",
+    why: "032-1360: Vitest loads both once, and the last release named nothing that they read: an old pass stood after an edit. Each file is an input now, a name that is not there one too, and a folder by its names",
+    input: {
+      ...input({
+        // Nobody reads it. It makes the case one of a runner host.
+        ".env.production.local": "OTHER=1\n",
+        "vitest.config.ts": `import fs from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import linked from "linked";
+import { READ } from "a-plugin";
+const at = (path: string) => join(import.meta.dirname, path);
+const load = createRequire(import.meta.url);
+load("./config/one.cjs");
+try { load("./config/none.cjs"); } catch {}
+fs.writeFileSync(at("data/made.txt"), "x");
+fs.readFileSync(at("data/made.txt"));
+fs.existsSync(at("data/none.txt"));
+fs.existsSync(at("packages"));
+try { fs.symlinkSync("loop", at("loop")); } catch {}
+fs.existsSync(at("loop/below"));
+fs.readdirSync(at("data"));
+fs.readdirSync(at("config"), { recursive: true });
+fs.readFile(at("data/later.txt"), () => fs.existsSync(at("data/later-none.txt")));
+process.loadEnvFile(at("data/own.env"));
+try { process.loadEnvFile(new URL("https://example.com")); } catch {}
+// Modules that it does not load itself, one of a Squeal around it, and a copy with no such map.
+await import(\`data:text/javascript,import "\${new URL("./config/foreign.mjs", import.meta.url)}"\`);
+load("./config/observe/recorder.cjs")(() => fs.readFileSync(at("data/later.txt")));
+await fs.promises.writeFile(at("data/a.timestamp-1-a.mjs"), "\\n//# sourceMappingURL=data:application/json;base64,eA==");
+export default { plugins: [READ(at)], test: { projects: ["one", "two"].map((name) => ({
+  extends: \`./\${name}.config.ts\`, test: { name, include: ["*.test.ts"] } })) } };
+`,
+        "one.config.ts": `import fs from "node:fs";
+import { join } from "node:path";
+fs.readFileSync(join(import.meta.dirname, "data/word.txt"));
+export default { test: { globalSetup: "./setup.ts" } };
+`,
+        "two.config.ts": "export default {};\n",
+        "config/foreign.mjs": "export {};\n",
+        "config/observe/recorder.cjs":
+          'require("node:fs").readFileSync(__filename);\nmodule.exports = (call) => call();\n',
+        "config/one.cjs": 'require("./two.cjs");\n',
+        "config/two.cjs":
+          'require("./one.cjs");\nrequire("node:fs").readFileSync(require("node:path").join(__dirname, "../link.mjs"));\n',
+        "packages/linked/package.json": '{"name":"linked","type":"module","exports":"./index.js"}',
+        "packages/linked/index.js":
+          'import fs from "node:fs";\nexport default fs.readFileSync(new URL("../../data/word.txt", import.meta.url), "utf8");\n',
+        "node_modules/a-plugin/package.json":
+          '{"name":"a-plugin","type":"module","exports":"./i.js"}',
+        "node_modules/a-plugin/i.js": `import fs from "node:fs";
+export const READ = (at) => ({ name: "a", configResolved() {
+  fs.readdirSync(at("data")); fs.existsSync(at("data/word.txt")); fs.readFileSync(at("data/style.css"));
+} });
+`,
+        "data/word.txt": "one",
+        "data/real.txt": "one",
+        "data/later.txt": "one",
+        "data/own.env": "VALIDITY_OWN=1\n",
+        "data/style.css": "",
+        "setup.ts": `import fs from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+const load = createRequire(import.meta.url);
+export default function () {
+  load("./config/setup.cjs");
+  fs.readFileSync(join(import.meta.dirname, "data/style.css"));
+  fs.existsSync(join(import.meta.dirname, "data/none.txt"));
+  fs.writeFileSync(join(import.meta.dirname, "data/made.txt"), "x");
+}`,
+        "config/setup.cjs":
+          'require("node:fs").readFileSync(require("node:path").join(__dirname, "../data/real.txt"));\n',
+      }),
+      linkedOutside: { "value.mjs": "export const value = 1;\n" },
+      closures: [{ ...TEST, project: "one" }],
+      runs: [
+        {
+          files: ["one", "two"].map((project) => ({ ...TEST, project })),
+          touched: [],
+          unwaited: true,
+        },
+        // No setup runs again.
+        {
+          files: ["one", "two"].map((project) => ({ ...TEST, project })),
+          touched: [],
+          unwaited: true,
+        },
+      ],
+      hostWithDeniedEnv: ".env.production.local",
+      observe: true,
+    },
+  },
+  {
+    kind: "adapter:vitest",
     name: "a project without env files (row 032-1096)",
     why: "032-1096: the env files that could be there are named beside the environment and in no hash, so the key stays",
     input: input({}),

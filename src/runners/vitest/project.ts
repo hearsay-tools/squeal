@@ -4,6 +4,7 @@ import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import { readTsconfigPaths } from "../js-graph/tsconfig.js";
+import { type ConfigReads, NO_READS, readsFor } from "./config-reads.js";
 import { envFiles, everyEnvFile } from "./env-files.js";
 import { type ImportClosure, importClosure, missingCandidates } from "./graph.js";
 
@@ -70,12 +71,15 @@ export interface ProjectInputs {
   readonly missing: ReadonlySet<AbsolutePath>;
   /** Row 032-1096: `envFiles`, there or not. */
   readonly env: ReadonlySet<AbsolutePath>;
+  /** Row 032-1360: what its configuration read as it was loaded, the root's among it. */
+  readonly reads: ConfigReads;
 }
 
 export async function projectInputs(
   vitest: Vitest,
   project: TestProject,
   worktree: AbsolutePath,
+  read: ConfigReads = NO_READS,
 ): Promise<ProjectInputs> {
   const [setup, globalSetup] = await Promise.all([
     importClosure(project, project.config.setupFiles),
@@ -87,7 +91,9 @@ export async function projectInputs(
     ...missingCandidates(globalSetup, extensions),
   ]);
   const env = envFiles(vitest, project, worktree);
-  return { configFiles: projectConfigFiles(vitest, project), setup, globalSetup, missing, env };
+  const reads = readsFor(read, [vitest.vite.config.configFile, project.vite.config.configFile]);
+  const configs = projectConfigFiles(vitest, project);
+  return { configFiles: configs, setup, globalSetup, missing, env, reads };
 }
 
 /** True when a change to `path` affects every test file of the project. */
@@ -97,7 +103,8 @@ export function isProjectInput(inputs: ProjectInputs, path: AbsolutePath): boole
     inputs.setup.files.has(path) ||
     inputs.globalSetup.files.has(path) ||
     inputs.missing.has(path) ||
-    inputs.env.has(path)
+    inputs.env.has(path) ||
+    inputs.reads.files.has(path)
   );
 }
 

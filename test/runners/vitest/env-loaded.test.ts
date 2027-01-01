@@ -3,8 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { WorktreePaths } from "../../../src/core/fs/worktree-paths.js";
+import { ConfigRecorder } from "../../../src/runners/vitest/config-reads.js";
 import { ConfigStamps } from "../../../src/runners/vitest/config-stamps.js";
 import type { Loaded } from "../../../src/runners/vitest/env-loaded.js";
+
+const readers = { config: new ConfigRecorder(), setup: new ConfigRecorder() };
 
 // Model the two sides of createVitest with a clock beyond the filesystem's
 // tick, except where we explicitly place the first possible read on a write.
@@ -16,7 +19,7 @@ it("a later instance cannot certify a different or uncertain earlier process rea
   const later = () => Date.now() + 5000;
   const take = () => ConfigStamps.take(paths, [], later);
   const create = async (previous?: Loaded, since = later()) =>
-    (await take()).loaded(root, names, { since, previous, loaded: new Map() });
+    (await take()).loaded(root, names, { since, previous, loaded: new Map(), readers });
   try {
     const absent = await create();
     expect(absent.get(file)).toBeNull();
@@ -35,7 +38,7 @@ it("a later instance cannot certify a different or uncertain earlier process rea
     writeFileSync(`${file}.tmp`, "MODE=A");
     renameSync(`${file}.tmp`, file);
     expect(await create(changed)).toEqual(new Map());
-    const start = { since: later(), previous: first, loaded: new Map() };
+    const start = { since: later(), previous: first, loaded: new Map(), readers };
     expect(await before.loaded(root, names, start)).toEqual(new Map());
   } finally {
     rmSync(root, { recursive: true, force: true });

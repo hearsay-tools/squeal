@@ -393,12 +393,12 @@ impl Index {
     }
     pub fn selection(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Selection> {
         let key = self.get(ledger, file)?;
+        let project = &self.projects[&file.project];
+        let beside = project.outside.iter().map(|(name, _)| name.clone());
         (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
-            Selection::new(file.clone(), &key.key, key.inputs.clone()).with_key(
-                self.epoch,
-                &self.projects[&file.project].environment.hash,
-                key,
-            )
+            Selection::new(file.clone(), &key.key, key.inputs.clone())
+                .with_key(self.epoch, &project.environment.hash, key)
+                .with_beside(beside)
         })
     }
     /// Test files and the union of their inputs, not one copy per reader.

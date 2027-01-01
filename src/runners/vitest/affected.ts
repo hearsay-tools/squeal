@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { TestSpecification, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
+import type { ConfigReads } from "./config-reads.js";
 import { directImports, importClosure, isMissingTarget } from "./graph.js";
 import { isProjectInput, projectInputs, resolveExtensions, snapshotPath } from "./project.js";
 import { isPublic } from "./public-files.js";
@@ -32,6 +33,7 @@ export async function affectedTestFiles(
   specs: readonly TestSpecification[],
   changed: readonly AbsolutePath[],
   worktree: AbsolutePath,
+  reads?: ConfigReads,
 ): Promise<AffectedSpecifications> {
   if (changed.length === 0) return { direct: [], transitive: [] };
   const known = new Map(specs.map((s) => [specKey(s), s]));
@@ -61,7 +63,7 @@ export async function affectedTestFiles(
   const snapshots = changed.filter((p) => p.endsWith(".snap"));
   for (const project of vitest.projects) {
     const projectSpecs = specs.filter((s) => s.project === project);
-    const inputs = await projectInputs(vitest, project, worktree);
+    const inputs = await projectInputs(vitest, project, worktree, reads);
     if (changed.some((p) => isProjectInput(inputs, p))) {
       for (const spec of projectSpecs) add(spec, "environment");
     }
