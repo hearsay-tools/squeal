@@ -140,6 +140,10 @@ pub(super) fn print(
                 line = edit.line(status, a.outcome, &after);
             }
         }
+        if a.taking && a.outcome == "timeout" {
+            insert(&mut payload, "takingResults", true);
+            line += "; CI's results for this worktree are still being fetched, so wait again";
+        }
         line += &worktree(status);
         if a.outcome == "quiet" && edit::nothing_runs(status) {
             insert(&mut payload, "nothingRunsByItself", true);

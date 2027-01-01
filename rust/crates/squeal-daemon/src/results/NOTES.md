@@ -127,10 +127,13 @@ another state (032-657): its witness is then of the later run. The set must be
 whole and of one run, as above, and `runs` must have that run as completed. A
 failure in the set needs the witness and a run here (001-170).
 
-Tests that run on another machine ask in the same way (032-663). The machine is
-in the key, but the install in the key is the local one, so nothing is taken
-before the connected machine has shown an equal environment and install
-(`Lane::install_matches`). A key with an input that the run makes, or with
+Tests that run on another machine ask in the same way (032-663). The install in
+the key is always the one here. Where the Node in the key is the one here too,
+the key says all that a pass here needs: its result stands before the machine is
+connected, and also where it is lost, refuses, or has another environment
+(032-1340). Always so with `match-local`. Where the key has the Node of a
+machine, nothing is taken before the connected machine has shown an equal
+environment and install (`Lane::install_matches`). A key with an input that the run makes, or with
 imports that are not known whole, still needs its run; so does remote pytest.
 
 Stable's clean-up can also take the run behind a result that the engine still

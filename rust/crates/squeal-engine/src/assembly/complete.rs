@@ -178,9 +178,10 @@ impl WorktreeEngine {
         project: &str,
         key: &FileKey,
     ) -> bool {
-        self.hosts[part].takes_stored_results()
+        let environment = &index.projects[project].environment;
+        self.hosts[part].takes_stored_results(&environment.descriptor)
             && index.is_current(&self.ledger, key)
-            && (self.installs).one(&index.projects[project].environment.hash)
+            && self.installs.one(&environment.hash)
     }
     pub(super) fn forced(&self, file: &TestFileRef) -> bool {
         let id = self.inventory.id(&self.ledger, file);
