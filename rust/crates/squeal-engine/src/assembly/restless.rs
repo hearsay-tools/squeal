@@ -18,7 +18,34 @@ pub(super) struct Rustles {
     pub lost_ms: u64,
 }
 
+/// Who ran since the last look. A test that runs for a moment does so between
+/// two looks.
+#[derive(Default)]
+pub(super) struct Ran {
+    runs: HashSet<squeal_scheduler::RunId>,
+    /// What the tests of those list that are gone since.
+    listed: HashSet<Option<PathId>>,
+}
+
+impl Ran {
+    pub fn begins(&mut self, run: squeal_scheduler::RunId) {
+        self.runs.insert(run);
+    }
+}
+
 impl WorktreeEngine {
+    /// A run that leaves `flights`.
+    pub(super) fn note_gone(&mut self, flight: &Flight) {
+        if !self.ran.runs.remove(&flight.tier.id) {
+            return;
+        }
+        let known = |file| self.first.known(&self.inventory, &self.ledger, file);
+        for key in flight.files.iter().filter_map(known) {
+            let listed = key.listings.iter().map(|(dir, _)| *dir);
+            self.ran.listed.extend(listed);
+        }
+    }
+
     /// To list a folder again begins a listing, so it ends none, and it takes no
     /// run that has ended its proof.
     fn may_free(&self) -> bool {
@@ -78,7 +105,8 @@ impl WorktreeEngine {
         let patience = self.listed.waits_ms().max(3 * took);
         let lost = std::mem::take(&mut self.rustles.lost_ms);
         // What a run wrote last is found after its end.
-        let could_write = |f: &&Flight| f.active() || self.wrote.contains(&f.tier.id);
+        let ran = std::mem::take(&mut self.ran);
+        let could_write = |f: &&Flight| f.active() || ran.runs.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
         let (ledger, inventory, first) = (&self.ledger, &self.inventory, &self.first);
         let own = |dir: &Path| {
@@ -87,16 +115,20 @@ impl WorktreeEngine {
                 .ancestors()
                 .map(|dir| dir.as_os_str().as_encoded_bytes());
             let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
-            (runs.iter().flat_map(|f| &f.files)).any(|file| {
-                let key = first.known(inventory, ledger, file);
-                let named = |dir| key.is_some_and(|key| key.lists(dir));
-                // The worktree itself has no id.
-                above.iter().any(|&dir| dir.is_some() && named(dir)) || named(None)
-            })
+            // The worktree itself has no id.
+            let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
+                above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
+            };
+            let mut files = runs.iter().flat_map(|f| &f.files);
+            below(&|dir| ran.listed.contains(&dir))
+                || files.any(|file| {
+                    let key = first.known(inventory, ledger, file);
+                    key.is_some_and(|key| below(&|dir| key.lists(dir)))
+                })
         };
         (self.listing).note_moves(ledger, pass, self.now, (patience, lost), own);
         let active = self.flights.iter().filter(|f| f.active());
-        self.wrote = active.map(|f| f.tier.id).collect();
+        self.ran.runs = active.map(|f| f.tier.id).collect();
     }
 
     /// After a whole listing. The runs of the tests that list a folder were

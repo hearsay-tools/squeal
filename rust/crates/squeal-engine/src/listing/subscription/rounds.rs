@@ -324,3 +324,39 @@ fn nor_in_a_hidden_folder() -> io::Result<()> {
 fn nor_below_a_folder_that_is_listed() -> io::Result<()> {
     rounds("5", 2788, &["a/b", "e", "out/in"])
 }
+
+/// Below a hidden folder the watch is not told of each ignored folder that comes
+/// or goes. But what git lists from now on has to be told.
+#[test]
+fn what_git_no_longer_ignores_is_told_in_a_hidden_folder() -> io::Result<()> {
+    let mut tree = Tree::new("listed-again")?;
+    let root = tree.dir.join("repo");
+    sh(&root, "mkdir a/old.dir a/out.dir; touch a/out.dir/file");
+    tree.follow();
+    let dir = tree.ledger.intern(b"a")?;
+    tree.listing.hide(Some(dir));
+    tree.watch.request_reconcile();
+    tree.follow();
+    let told = |tree: &mut Tree, name: &str| {
+        sh(&root, &format!("sleep 0.012; echo x >> {name}"));
+        let paths = tree.hints().map_or(vec![], |hints| hints.paths);
+        tree.watch.request_reconcile(); // these hints are taken
+        tree.follow();
+        paths.iter().any(|path| path == Path::new(name))
+    };
+    assert!(!told(&mut tree, "a/out.dir/file"));
+    let full = |tree: &Tree| tree.listing.synced.as_ref().unwrap().excluded.clone();
+    let before = full(&tree);
+    sh(
+        &root,
+        "rmdir a/old.dir; mkdir a/new.dir; touch a/new.dir/file",
+    );
+    tree.follow();
+    assert_eq!(full(&tree), before);
+    sh(&root, "printf 'out/\n*.tmp\n' > .gitignore");
+    tree.follow();
+    assert_ne!(full(&tree), before);
+    assert!(told(&mut tree, "a/out.dir/file"));
+    tree.check("another list of ignored files");
+    Ok(())
+}

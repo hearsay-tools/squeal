@@ -204,7 +204,7 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
     bed.edits(3, 8);
     assert_eq!(bed.now("a.test.mjs"), None);
     drop(writer);
-    bed.until("the test that lists", 45, |b| b.now("a.test.mjs") == FAIL);
+    bed.until("the test that lists", 10, |b| b.now("a.test.mjs") == FAIL);
     bed.spoilt = false;
     fs::remove_dir_all(bed.t.0.join("repo/data/bad.tmp")).unwrap();
     // No event tells that an ignored folder went.

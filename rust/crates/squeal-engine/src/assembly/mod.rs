@@ -360,8 +360,7 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
-    /// The runs that were open at the last look (032-1394).
-    wrote: HashSet<squeal_scheduler::RunId>,
+    ran: restless::Ran,
     rustles: restless::Rustles,
     seldom: seldom::Seldom,
     gather: gather::Gather,
@@ -541,7 +540,7 @@ impl WorktreeEngine {
             retry_from: 0,
             failures: 0,
             looks: look::Looks::default(),
-            wrote: HashSet::new(),
+            ran: Default::default(),
             rustles: Default::default(),
             seldom: Default::default(),
             gather: Default::default(),

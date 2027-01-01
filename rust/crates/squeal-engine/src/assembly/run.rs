@@ -245,6 +245,7 @@ impl WorktreeEngine {
             self.last_loss = Some(format!("retirement: {e}"));
         }
         let mut f = self.flights.remove(0);
+        self.note_gone(&f);
         if !self.flights.iter().any(|f| self.proves(f)) {
             self.gather.ends();
         }
