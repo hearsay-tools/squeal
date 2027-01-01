@@ -1,0 +1,144 @@
+name: Review 1385
+on:
+  push:
+    branches: ['probe/review-1385-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  HEAD1385: 532c9f917eb6570c1666c309a7d36b5052610fe0
+  BASE1385: d59fddaccc95ee232cc9df60d08513b04ae4ba6f
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD1385 }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: |
+          git rev-parse HEAD
+          node -v
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/work"
+          echo "TMPDIR=$RUNNER_TEMP/work" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: rustup toolchain install && rustc -V
+      - name: Real watch, verified consumption before failure
+        working-directory: rust/crates/squeal-engine
+        run: |
+          sed -i 's/^    names: Names,/    pub(super) names: Names,/' src/listing/top.rs
+          sed -i '/let came = \&\*told.insert(watch.entries());/a\        if came.names.contains_key(Path::new("ask.tmp")) {eprintln!("REVIEW consumed ask.tmp");}' src/listing/top.rs
+          sed -i 's/Some(told) => watch.return_entries(told),/Some(told) => {if told.names.contains_key(Path::new("ask.tmp")){std::fs::write(self.repo.root.parent().unwrap().join("returned"), "yes").unwrap();} watch.return_entries(told)},/' src/listing/subscription.rs
+          cat >> src/listing/subscription/rounds/top.rs <<'RUST'
+          #[test]
+          fn review_recover() -> io::Result<()> {
+              let file = "touch item.dir; unlink item.dir";
+              let folder = "mkdir item.dir; rmdir item.dir";
+              let back = "mv e ../aside; mv ../aside e";
+              let hidden = "touch ignored.tmp; unlink ignored.tmp";
+              for (n,(before, during, after, moved, added)) in [
+                  (file, folder, hidden, true, false),
+                  (folder, file, hidden, true, false),
+                  (folder, hidden, file, true, false),
+                  (folder, folder, hidden, false, false),
+                  (back, hidden, hidden, true, false),
+                  (hidden, back, hidden, true, false),
+                  (hidden, hidden, back, true, false),
+                  ("touch keep", "mv keep mid", "mv mid finish", true, true),
+                  ("mkdir keep", "rmdir keep; touch keep", "mv keep finish", true, true),
+                  (hidden, "touch finish", hidden, true, true),
+                  (file, "touch item.dir", "unlink item.dir; mkdir item.dir", true, false),
+                  ("touch finish", folder, file, true, true),
+              ].into_iter().enumerate() {
+                  let mut t = Tree::new(&format!("review-{n}"))?;
+                  let root = t.dir.join("repo");
+                  t.listing.name_top();
+                  let old = t.listing.top().clone();
+                  let mut names = t.listing.top.names.clone();
+                  let ok = |s: &str| assert!(Command::new("/bin/sh").args(["-ec",s]).current_dir(&root).status().unwrap().success());
+                  ok(&format!("{before}; touch ask.tmp; unlink ask.tmp; echo data > a/file"));
+                  fs::write(t.dir.join("meanwhile/1"),format!("set -e; sleep 0.015; {during}; touch ../did"))?;
+                  let h = t.hints().unwrap();
+                  assert!(!h.reconcile && h.lost.is_none());
+                  let e = t.listing.stage_attached(&mut t.ledger,&mut t.watch,&h,t.now,wall()).err().unwrap();
+                  assert!(repeats(&h,&e),"{e}");
+                  assert!(t.dir.join("did").exists());
+                  assert!(t.dir.join("returned").exists());
+                  assert_eq!(&old,t.listing.top());
+                  ok(&format!("{after}; touch end.tmp; unlink end.tmp"));
+                  let h = match t.hints(){Some(h2)=>h.and(h2),None=>h};
+                  let p = t.listing.stage_attached(&mut t.ledger,&mut t.watch,&h,t.now,wall())?;
+                  let s = t.listing.top().clone();
+                  if added { names.insert(b"finish".to_vec()); }
+                  assert_eq!(names,t.listing.top.names,"names {n}");
+                  let texts: Vec<_> = names.iter().map(|n|std::str::from_utf8(n).unwrap()).collect();
+                  assert_eq!(s.names.as_deref(),Some(squeal_keys::files::names_hash(&texts).as_str()),"digest {n}");
+                  assert_eq!(s.moved!=old.moved,moved,"moved {n}");
+                  t.listing.accept(&mut t.ledger,p)?;
+                  t.watch.request_reconcile();
+                  t.follow();
+                  assert_eq!(s.names,t.listing.top().names);
+                  println!("REVIEW case={n} failed-after-take, moved={moved}, added={added}, names={texts:?}");
+              }
+              Ok(())
+          }
+          RUST
+          cat >> tests/assembly/git_fails/repeat.rs <<'RUST'
+          #[test]
+          #[ignore]
+          fn review_engine() {
+              let mut bed=rested_and("review-engine", "if(fs.readdirSync('.').includes('finish'))throw Error('found');");
+              let old = of_b(&bed).key;
+              let root=bed.t.0.join("repo");
+              bed.t.write(".gitignore","out/\n*.tmp\n");
+              rests(&mut bed);
+              let base=of_b(&bed).key;
+              let script="sleep 0.015; mv before mid; touch during.tmp; unlink during.tmp";
+              fs::write(bed.t.0.join("meanwhile/0"),script).unwrap();
+              bed.arm("check-ignore meanwhile\n");
+              bed.t.write("before","x");
+              bed.t.write("ask.tmp","");
+              fs::remove_file(root.join("ask.tmp")).unwrap();
+              until_in(15,||{bed.pump();bed.disturbed()});
+              assert!(root.join("mid").exists());
+              assert!(bed.t.0.join("returned").exists());
+              fs::rename(root.join("mid"),root.join("finish")).unwrap();
+              rests(&mut bed);
+              let new=of_b(&bed).key;
+              println!("REVIEW host keys {old:?} {base:?} {new:?}");
+              assert_ne!(base,new);
+              assert_eq!(outcome(&of_b(&bed)),Outcome::Fail);
+              println!("REVIEW warm reads {:?}",bed.e.learned());
+              for seeded in [false,true] {
+              let mut seed=Seed::default();
+              if seeded { seed.observed=bed.e.learned().cloned(); seed.globs=bed.e.inventory_globs().unwrap(); }
+              let mut cold=WorktreeEngine::start(bed.t.reg(),seed,0).unwrap();
+              let start=Instant::now();
+              until_in(30,||{pump(&mut cold,start.elapsed().as_millis() as u64);let f=cold.status().files; f.len()==2 && f.iter().all(|f| f.current)});
+              let f=cold.status().files.pop().unwrap();
+              println!("REVIEW cold seeded={seeded} key={} learned={:?}", f.key, cold.learned());
+              assert_eq!(outcome(&f),Outcome::Fail); if seeded {assert_eq!(new,f.key);}
+              cold.shutdown().unwrap();
+              }
+              compares(bed,Outcome::Fail,"finish");
+          }
+          RUST
+          cargo test --locked --test assembly review_engine -- --ignored --nocapture
