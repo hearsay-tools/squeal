@@ -48,6 +48,19 @@ impl PendingPass {
     pub(super) fn is_or_was_link(&self, listing: &Listing, id: PathId) -> bool {
         listing.is_or_was_link(&self.pass, id)
     }
+    /// The tree is as the last look left it. A name that a run has read since,
+    /// and that is not there, needs new keys but is no news of the tree.
+    pub(super) fn found_nothing(&self, ledger: &Ledger) -> bool {
+        let rev = self.pass.revision();
+        !self.changed()
+            && self.pass.moved().is_empty()
+            && !self.force_withdrawal
+            && ledger.head() == Some(rev.head())
+            && (rev.updates().iter()).all(|u| {
+                // A folder or a pipe has no record either, but it is there.
+                u.record.as_ref() == ledger.record(u.path) && !self.pass.occupied(u.path)
+            })
+    }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
@@ -669,14 +682,16 @@ impl WorktreeEngine {
             && batch.pass.redeclared().is_empty();
         // A byte-only rewrite can share the batch of a created output. A
         // presence change is safe to defer only for createdByRun itself.
-        let mut presence = HashSet::new();
-        if named && !self.flights.is_empty() {
+        let redeclared = !batch.pass.redeclared().is_empty();
+        let mut came = HashSet::new();
+        if !self.flights.is_empty() {
             for change in rev.changes() {
                 if change.old_hash.is_none() || change.new_hash.is_none() {
-                    presence.insert(change.path);
+                    came.insert(change.path);
                 }
             }
         }
+        let presence = if named { came.clone() } else { HashSet::new() };
         let settings = named && index.is_some_and(|i| env.iter().all(|&p| i.starts_with(p)));
         let numbered = rev.number().is_some();
         if numbered {
@@ -692,6 +707,7 @@ impl WorktreeEngine {
             self.moves.note(changes());
         }
         self.bar_aside(batch.reached_aside);
+        let folders = batch.pass.moved().to_vec();
         // A new reader isn't in impact. Remember even a move that a later
         // pass undoes, before or after learning handed the launch to outcomes.
         if !batch.pass.moved().is_empty() {
@@ -726,6 +742,11 @@ impl WorktreeEngine {
                 .iter()
                 .filter_map(|file| self.inventory.id(&self.ledger, file))
                 .collect();
+            let moves = (!anew && !impact.patches && !batch.lost && !batch.force_withdrawal)
+                .then(|| Moves::of(&self.ledger, &self.listing, &env, &came, &folders))
+                .flatten()
+                .filter(|_| !redeclared);
+            let mut by_run = HashSet::new();
             for f in &mut self.flights {
                 for (&id, file) in f.tier.files.iter().zip(&f.files) {
                     if !affected.contains(&id) {
@@ -763,11 +784,19 @@ impl WorktreeEngine {
                         })
                     {
                         f.env.entry(id).or_default().extend(&env);
+                    } else if f.unsent.is_none()
+                        && let (Some(moves), Some(index)) = (&moves, &self.inventory.index)
+                        && moves.by_run(&self.ledger, &self.listing, &self.keying, index, file)
+                    {
+                        f.by_run.insert(id);
+                        by_run.insert(id);
                     } else {
                         f.barred.insert(id);
                     }
                 }
             }
+            let barred = |id: &FileId| self.flights.iter().any(|f| f.barred.contains(id));
+            affected.retain(|id| !by_run.contains(id) || barred(id));
             self.affected.extend(affected);
             if !impact.invalidations.is_empty() {
                 // The next scan tells the hosts every edit since the last

@@ -122,3 +122,53 @@ fn such_a_move_makes_no_wait_longer() {
     s.enqueue(15_000, work(0, 2), Origin::Backlog);
     assert_eq!(start(&mut s, 20_001).kind, Kind::Backlog);
 }
+
+/// 032-1318. What the run may have written itself moved the key.
+fn by_run(path: u32, version: u64) -> Work {
+    Work {
+        by_run: true,
+        ..work(path, version)
+    }
+}
+
+#[test]
+fn what_a_run_may_have_written_itself_does_not_end_it() {
+    for origin in [Origin::Edit, Origin::Backlog] {
+        let mut s = Scheduler::new(Policy::new(1, 10, None));
+        s.enqueue(0, work(0, 1), origin);
+        let t = start(&mut s, 0);
+        for version in [2, 3] {
+            s.enqueue(1, by_run(0, version), Origin::Backlog);
+            for now in [1, 30_000, 200_000] {
+                assert_eq!(cut(&mut s, now), None, "{origin:?} {version}");
+            }
+        }
+        // It runs again at the key that it has now.
+        assert!(s.finish(t.id, End::Completed, [(work(0, 1).id, Report::Unknown)]));
+        let next = start(&mut s, 200_001);
+        assert_eq!(next.files, [work(0, 1).id]);
+        // What was so for one run says nothing of the next one.
+        s.enqueue(200_002, work(0, 4), Origin::Edit);
+        assert!(cut(&mut s, 200_002).is_some(), "{origin:?}");
+    }
+}
+
+#[test]
+fn an_edit_ends_it_whatever_its_own_writes_moved_before_or_after() {
+    for origin in [Origin::Edit, Origin::Backlog] {
+        for (before, after) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut s = Scheduler::new(Policy::new(1, 10, None));
+            s.enqueue(0, work(0, 1), origin);
+            start(&mut s, 0);
+            if before {
+                s.enqueue(1, by_run(0, 2), Origin::Backlog);
+                assert_eq!(cut(&mut s, 1), None);
+            }
+            s.enqueue(2, work(0, 3), Origin::Edit);
+            if after {
+                s.enqueue(2, by_run(0, 4), Origin::Backlog);
+            }
+            assert!(cut(&mut s, 2).is_some(), "{origin:?} {before} {after}");
+        }
+    }
+}

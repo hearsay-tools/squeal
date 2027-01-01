@@ -431,6 +431,12 @@ impl WorktreeEngine {
                 if back && changed.contains(&entry.path) {
                     work.priority = work.priority.min(Priority::Edited);
                 }
+                work.by_run = !baseline
+                    && !changed_selection
+                    && !back
+                    && !work.edited
+                    && !work.outside
+                    && self.moved_by_run(&next, id, &file);
                 let confirms = owed && self.later.confirmed(&file);
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);

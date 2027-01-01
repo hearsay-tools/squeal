@@ -16,6 +16,17 @@ pub(crate) struct Names {
     pub members: Arc<git::Membership>,
     /// What git did not look into: ignored entries and nested checkouts.
     pub opaque: BTreeSet<PathBuf>,
+    /// The checkouts among `opaque` that git does not ignore.
+    pub nested: BTreeSet<PathBuf>,
+}
+
+impl Names {
+    /// Did git ignore this name in the last pass? It says nothing of one that
+    /// was gone by then, unless its folder is ignored.
+    pub fn ignores(&self, name: &str) -> bool {
+        let mut above = Path::new(name).ancestors();
+        above.any(|dir| self.opaque.contains(dir) && !self.nested.contains(dir))
+    }
 }
 
 /// A directory read to its end, with its entries, NUL-terminated.

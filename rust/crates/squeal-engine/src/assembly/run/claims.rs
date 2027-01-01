@@ -23,7 +23,7 @@ impl WorktreeEngine {
 
     fn claims<'a>(&'a self, f: &'a Flight) -> impl Iterator<Item = (&'a TestFileRef, &'a str)> {
         f.tier.files.iter().zip(&f.files).filter_map(|(&id, file)| {
-            if f.barred.contains(&id) {
+            if f.moved_key(id) {
                 return None;
             }
             let work = self.scheduler.selected(f.tier.id, id)?;

@@ -85,7 +85,8 @@ fn counts(k: &Known) -> Counts {
             Outcome::Unknown => c.unknown += 1,
         }
     }
-    c.unsaved = k.key.is_none() && c.unknown == 0;
+    // Of a run in doubt the failures alone are known (032-1318).
+    c.unsaved = k.key.is_none() && (c.unknown == 0 || c.fail > 0);
     c
 }
 

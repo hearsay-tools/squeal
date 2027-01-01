@@ -124,6 +124,9 @@ pub struct Pass {
     relinked: BTreeSet<PathId>,
     /// Exact inputs recorded as absent for their place alone, not looked up.
     unseen: Vec<PathId>,
+    /// Exact inputs without a record, where the look found something: a folder,
+    /// a pipe, or a boundary that hides what is there.
+    occupied: BTreeSet<PathId>,
 }
 
 impl Pass {
@@ -135,6 +138,9 @@ impl Pass {
     }
     pub(crate) fn unseen(&self) -> &[PathId] {
         &self.unseen
+    }
+    pub(crate) fn occupied(&self, id: PathId) -> bool {
+        self.occupied.contains(&id)
     }
 }
 
@@ -231,6 +237,11 @@ impl Listing {
                 Ok(str::from_utf8(rel).map_err(io::Error::other)?.to_owned())
             })
             .collect()
+    }
+
+    /// Did git ignore this name in the last pass (`scratch::Names::ignores`)?
+    pub(crate) fn git_ignores(&self, name: &str) -> bool {
+        self.names.as_ref().is_some_and(|names| names.ignores(name))
     }
 
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
@@ -355,6 +366,7 @@ impl Listing {
         };
         let mut inspected = HashMap::with_capacity(selection.len());
         let mut unseen = Vec::new();
+        let mut occupied = BTreeSet::new();
         let seen = walk.inspect_all(threads, &root, ledger, &selection)?;
         for ((id, scope), seen) in selection.into_iter().zip(seen) {
             if preflight && rules.held.contains(&id) {
@@ -388,6 +400,9 @@ impl Listing {
                     continue;
                 }
                 rules.held.remove(&id);
+            }
+            if self.exact(id) && ledger.record(id).is_none() && !matches!(entry, Entry::Missing) {
+                occupied.insert(id);
             }
             // Not a held temporary, an uninspected member or a deferred
             // restart row. Remember this exception until a look reaches it.
@@ -480,6 +495,7 @@ impl Listing {
         let names = Arc::new(scratch::Names {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
+            nested: std::mem::take(&mut status.nested),
         });
         let top = self.look_top(&root, &membership, &status.ignored, watch)?;
         let batch = Batch {
@@ -543,6 +559,7 @@ impl Listing {
             top_moved,
             relinked,
             unseen,
+            occupied,
         })
     }
 
