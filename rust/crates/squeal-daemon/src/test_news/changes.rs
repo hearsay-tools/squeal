@@ -5,6 +5,7 @@ use crate::consumers::Pin;
 use rusqlite::{Error, Result, Transaction, params};
 use squeal_hooks::news::Changes;
 use squeal_json::{JsString, Value, parse};
+use std::{collections::HashMap, sync::Mutex};
 
 pub(super) struct Registration {
     pub keys: Value,
@@ -92,8 +93,67 @@ pub(super) fn registration(
     }))
 }
 
-/// The exact installed file set, not any tracked manifest or lockfile.
-pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Option<bool>> {
+/// What the paths of each worktree said of its packages, and the stamp of the
+/// ledger that had them. Every write of these rows by a daemon gives the ledger
+/// a new stamp, also one without a revision (`ledger::apply`).
+#[derive(Default)]
+pub(super) struct Installs(Mutex<HashMap<String, (String, Option<bool>)>>);
+
+/// The exact installed file set, not any tracked manifest or lockfile. Each
+/// hook asks, so all paths of a worktree are read once for each ledger.
+pub(super) fn installed(
+    tx: &Transaction<'_>,
+    wt: &str,
+    kept: Option<&Installs>,
+    b: &mut Budget,
+) -> Result<Option<bool>> {
+    let stamp = match kept {
+        Some(_) => crate::ledger::stamp(tx, wt)?,
+        None => None,
+    };
+    let known = kept.zip(stamp.as_ref()).and_then(|(kept, stamp)| {
+        let kept = kept.0.lock().unwrap();
+        let (_, found) = kept.get(wt).filter(|(at, _)| at == stamp)?;
+        Some(*found)
+    });
+    let found = match known {
+        Some(found) => {
+            #[cfg(all(debug_assertions, any(test, feature = "dev-harness")))]
+            {
+                let look = || locked(tx, wt, &mut Budget::default());
+                #[cfg(test)]
+                let look = || crate::writer::steps::without(look);
+                assert_eq!(look()?, found, "other paths under one stamp of the ledger");
+            }
+            found
+        }
+        None => {
+            #[cfg(test)]
+            SCANS.set(SCANS.get() + 1);
+            let found = locked(tx, wt, b)?;
+            if let (Some(kept), Some(stamp)) = (kept, stamp) {
+                kept.0.lock().unwrap().insert(wt.into(), (stamp, found));
+            }
+            found
+        }
+    };
+    // The guard compares what was found, never how.
+    tx.query_row("SELECT 'installed',?", [found], |r| b.row(r))?;
+    if found != Some(false) {
+        return Ok(found);
+    }
+    linked(tx, wt, b)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Worktrees whose paths were all read on this thread.
+    pub(super) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a package manager left its list among the files of the worktree.
+/// None: it has no files yet.
+fn locked(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Option<bool>> {
     const LOCKS: [&str; 9] = [
         "node_modules/.package-lock.json",
         "node_modules/.yarn-state.yml",
@@ -109,7 +169,7 @@ pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Resul
     let mut rows = q.query([wt])?;
     let mut result = None;
     while let Some(r) = rows.next()? {
-        b.row(r)?;
+        b.in_time()?;
         let path = r.get_ref(0)?.as_str()?;
         if LOCKS.iter().any(|s| {
             path.strip_suffix(s)
@@ -119,11 +179,14 @@ pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Resul
         }
         result = Some(false);
     }
-    // Packages behind a link have no row there: the listing never looks behind
-    // one (032-603). The keys do, and say here whether they found an install.
-    // The stable makes these tables with the first environment it stores.
-    if result.is_some()
-        && tx.table_exists(None, "environments")?
+    Ok(result)
+}
+
+/// Packages behind a link have no row there: the listing never looks behind
+/// one (032-603). The keys do, and say here whether they found an install.
+/// The stable makes these tables with the first environment it stores.
+fn linked(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Option<bool>> {
+    if tx.table_exists(None, "environments")?
         && tx.table_exists(None, "worktree_environment_hashes")?
     {
         let mut q = tx.prepare(
@@ -140,5 +203,5 @@ pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Resul
             }
         }
     }
-    Ok(result)
+    Ok(Some(false))
 }

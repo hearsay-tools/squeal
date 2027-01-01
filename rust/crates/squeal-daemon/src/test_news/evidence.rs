@@ -51,13 +51,13 @@ impl<'a> Context<'a> {
                 rows.replay(b)?;
                 saved.clone()
             } else {
-                let (data, rows) = b.record(|b| Durable::load(tx, wt, b))?;
+                let (data, rows) = b.record(|b| Durable::load(tx, wt, Some(&epoch.installs), b))?;
                 let data = Arc::new(data);
                 let _ = epoch.durable.set((wt.into(), data.clone(), rows.into()));
                 data
             }
         } else {
-            Arc::new(Durable::load(tx, wt, b)?)
+            Arc::new(Durable::load(tx, wt, None, b)?)
         };
         if let Some(read) = read {
             read.installed = durable.installed;
@@ -71,10 +71,15 @@ impl<'a> Context<'a> {
     }
 }
 impl Durable {
-    fn load(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<Self> {
+    fn load(
+        tx: &Transaction<'_>,
+        wt: &str,
+        installs: Option<&changes::Installs>,
+        b: &mut Budget,
+    ) -> Result<Self> {
         #[cfg(test)]
         LOADS.set(LOADS.get() + 1);
-        let installed = changes::installed(tx, wt, b)?;
+        let installed = changes::installed(tx, wt, installs, b)?;
         let mut runners = HashMap::new();
         let records = b.meta(tx, &format!("runners:{wt}"))?;
         for r in records.as_array().into_iter().flatten() {
