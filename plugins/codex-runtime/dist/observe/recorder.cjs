@@ -188,7 +188,8 @@ function install(settings) {
 
   /**
    * test file -> { f, l, r, w, d }: every path seen, and the ones not written out yet. Beside
-   * them `changed` and `looked` hold each path written or read, with the folders above it.
+   * them `changed` and `looked` hold each path written or read, with the folders above it. A
+   * `mkdir` only looks.
    */
   const seen = new Map();
   const pending = new Map();
@@ -273,11 +274,14 @@ function install(settings) {
       if (known.matched === abs) known.matched = null;
       if (kind === "w" && known.last?.abs === abs) known.last = null;
     }
-    if (known[kind].has(abs)) return false;
-    known[kind].add(abs);
-    const at = kind === "w" ? known.changed : LOOK_KINDS.includes(kind) ? known.looked : null;
+    // A `mkdir` takes nothing away. It only tells whether something is there (032-1329).
+    const changes = kind === "w" && !calls.name.startsWith("mkdir");
+    const looks = kind === "w" || LOOK_KINDS.includes(kind);
+    const at = changes ? known.changed : looks ? known.looked : null;
     for (let up = abs; at !== null && up.length > top.length && !at.has(up); up = path.dirname(up))
       at.add(up);
+    if (known[kind].has(abs)) return false;
+    known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
       sets = Object.fromEntries(KINDS.map((each) => [each, []]));
@@ -490,7 +494,7 @@ function install(settings) {
   /**
    * 032-1308. Before a `mkdir` of `abs`: what to call with its result once it succeeded. A folder
    * that it made held nothing before, so what the run finds there is its own, whatever its
-   * name. Not one that this file wrote to before: what it removed can be what it saw. Nor one
+   * name. Not one that this file changed before: what it removed can be what it saw. Nor one
    * that it looked at before it started a process, which can have removed it unseen. What a
    * process or thread of the test makes is not told apart from what stood there.
    */

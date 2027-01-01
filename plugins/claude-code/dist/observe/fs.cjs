@@ -8,6 +8,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isProxy } = require("node:util").types;
 
 const { O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL } = fs.constants;
 const O_ACCMODE = 3;
@@ -269,10 +270,20 @@ function wrapFs(api) {
         },
     );
 
+  /** Tells the result of a call that succeeded to each observer. */
+  const tell = (result, ...observers) => {
+    for (const each of observers) {
+      try {
+        each?.(result);
+      } catch {
+        // A recorder failure cannot turn a successful call into a throw.
+      }
+    }
+  };
+
   /**
    * `mkdir` writes; whether it made the folder, only its result tells (032-1308). The options are
-   * the test's: a look at them can run its code. Not of a promise: a handler on it hides a
-   * failure that the test forgot to await, and a promise after it comes a turn later.
+   * the test's: a look at them can run its code.
    */
   const wrapMkdir = (name, proof) =>
     replace(
@@ -290,15 +301,7 @@ function wrapFs(api) {
             // never the test's failure
           }
           const done = record("w", args[0], proof);
-          const see = (result) => {
-            for (const each of [() => done?.(args, result), () => made?.(result)]) {
-              try {
-                each();
-              } catch {
-                // A recorder failure cannot turn a successful call into a throw.
-              }
-            }
-          };
+          const see = (result) => tell(result, done && ((value) => done(args, value)), made);
           const at = args.length - 1;
           const callback = args[at];
           if (made && name === "mkdir" && typeof callback === "function") {
@@ -313,7 +316,43 @@ function wrapFs(api) {
         },
     );
 
-  wrap(promises, "mkdir", "w");
+  /**
+   * 032-1329. The same of a promise, by the one after it (`after`). That one comes a turn
+   * later, which a test can see only of a call that Node refuses at once. So Node's own promise
+   * where the arguments are not surely good, or only the test's code can tell.
+   */
+  const isGood = (abs, options) => {
+    if (abs.includes("\0")) return false;
+    if (options === undefined || options === null) return true;
+    if (typeof options !== "object" || isProxy(options)) return false;
+    return ["recursive", "mode"].every((name) => {
+      const own = Object.getOwnPropertyDescriptor(options, name);
+      if (own === undefined) return !(name in options);
+      const wanted = name === "mode" ? own.value >>> 0 : own.value === true;
+      return "value" in own && (own.value === undefined || own.value === wanted);
+    });
+  };
+  const wrapMkdirPromise = () =>
+    replace(
+      promises,
+      "mkdir",
+      (original) =>
+        function (...args) {
+          Object.assign(calls, { name: "mkdir", kind: "w" });
+          let made;
+          try {
+            const abs = api.scoped(args[0]);
+            if (abs !== null && isGood(abs, args[1])) made = api.making?.(abs, args[1] == null);
+          } catch {
+            // never the test's failure
+          }
+          record("w", args[0]);
+          const result = original.apply(this, args);
+          return made ? after(result, (value) => tell(value, made)) : result;
+        },
+    );
+
+  wrapMkdirPromise();
   wrapMkdir("mkdir");
   wrapMkdir("mkdirSync", "folder");
   for (const target of [fs, promises]) {
