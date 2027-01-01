@@ -1,0 +1,96 @@
+name: Review walk 1379b
+on:
+  push:
+    branches: ['probe/review-1379b-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  BASE: 733580826cf7bc644125cff54cca6d7889f54a34
+  LINE: d59fddaccc95ee232cc9df60d08513b04ae4ba6f
+  HEAD_SHA: 1c1e5a2614297e131d48f99052360752664d56a3
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [probe, tests]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          export TMPDIR="$RUNNER_TEMP/walk1379b"
+          mkdir "$TMPDIR"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          cp .github/review1379b.mts "$TMPDIR/probe.mts"
+          git checkout --detach "$HEAD_SHA"
+          git rev-parse HEAD
+          git status --short
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.part == 'probe'
+        run: |
+          ln -s "$PWD/node_modules" "$TMPDIR/node_modules"
+          for side in base line mutant; do
+            ref=$HEAD_SHA
+            if [[ $side == base ]]; then ref=$BASE; elif [[ $side == line ]]; then ref=$LINE; fi
+            mkdir "$TMPDIR/$side"
+            git archive "$ref" src package.json tsconfig.json | tar -xf - -C "$TMPDIR/$side"
+          done
+          sed -i 's/return disk.lost() ?/return false ?/' "$TMPDIR/mutant/src/runners/vitest/graph.ts"
+          grep 'return false ? walkImports' "$TMPDIR/mutant/src/runners/vitest/graph.ts"
+      - if: matrix.part == 'probe'
+        name: Changes during a walk
+        run: |
+          for side in base line head; do
+            src="$TMPDIR/$side"; if [[ $side == head ]]; then src=$PWD; fi
+            pnpm exec tsx "$TMPDIR/probe.mts" "$side" simple "$src"
+          done
+      - if: matrix.part == 'probe'
+        name: Removed second look and generated cases
+        run: |
+          pnpm exec tsx "$TMPDIR/probe.mts" mutant mutant "$TMPDIR/mutant"
+          pnpm exec tsx "$TMPDIR/probe.mts" head seeds "$PWD"
+      - if: matrix.part == 'probe'
+        name: Reappear
+        run: |
+          for side in base line head; do
+            src="$TMPDIR/$side"; if [[ $side == head ]]; then src=$PWD; fi
+            pnpm exec tsx "$TMPDIR/probe.mts" "$side" back "$src"
+          done
+      - if: matrix.part == 'tests'
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: '0.12.2'
+      - if: matrix.part == 'tests'
+        run: uv python install 3.10 3.13
+      - if: matrix.part == 'tests'
+        name: Node 26
+        run: |
+          node --version
+          pnpm exec vitest run test/runners/vitest/turn-imports.test.ts test/keys
+      - if: always() && matrix.part == 'tests'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - if: always() && matrix.part == 'tests'
+        name: Node 22
+        run: |
+          node --version
+          pnpm exec vitest run test/runners/vitest/turn-imports.test.ts test/keys
+      - if: always() && matrix.part == 'probe'
+        run: pnpm run lint
+      - if: always() && matrix.part == 'probe'
+        run: pnpm run typecheck
+      - if: always() && matrix.part == 'probe'
+        run: |
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
