@@ -299,11 +299,9 @@ impl Bundle {
 
     /// A told message writes slots and the view of its consumer, never a
     /// result, and neither does a `Cleanup`: the start that follows uses what
-    /// this one read (032-1018). A new turn also ends evidence.
+    /// this one read (032-1018). A new turn ends each finished read.
     pub(super) fn touches(&self) -> fn() -> Effect {
-        if self.advance {
-            || Effect::NoObservations
-        } else if self.view_only() {
+        if !self.advance && self.view_only() {
             || Effect::Settlement
         } else {
             Effect::no_result
