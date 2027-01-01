@@ -958,6 +958,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           const seen = this.#observer.take(
             built.completedFiles,
             withLooked(imported(built.completedFiles), declared),
+            { files: testFiles, served: this.#runtimeImports.served() },
           );
           const observed =
             outside.length === 0 ? seen : withOutside(seen ?? [], outside, built.completedFiles);

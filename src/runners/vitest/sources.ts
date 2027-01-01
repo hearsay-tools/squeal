@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import type { EnvironmentModuleNode } from "vite";
 import type { Vitest } from "vitest/node";
@@ -15,6 +16,12 @@ interface Stamp {
   readonly file: AbsolutePath;
   readonly stat: FileStat;
   readonly hash: string;
+  /**
+   * 032-1196: the sha1 of the source that Vite transformed, of a file that changed since the run
+   * began. `hash` is of a read of its own, which can be another one. `?`: of two sources, or
+   * not decided by its text alone.
+   */
+  source?: string;
   /** When the bytes were hashed: a stat this close to it may hide a same-size rewrite. */
   readonly hashedAt: EpochMs;
   /** When Vite read the file; a later check keeps it. */
@@ -128,6 +135,8 @@ export class SourceStamps {
 
   /** When the last run began, 0 before the first one. */
   #ranSince = 0;
+  /** When the run that goes on began. */
+  #began = Number.POSITIVE_INFINITY;
 
   constructor(
     readonly paths: WorktreePaths,
@@ -163,6 +172,18 @@ export class SourceStamps {
         return load(id, ...rest);
       };
       container.load = stamped as typeof container.load;
+      const transform = container.transform.bind(container);
+      container.transform = (code, id, ...rest) => {
+        const stamp = reads.stamps.get(id);
+        if (stamp && !changedBefore(stamp.stat, this.#began)) {
+          // Files that are not there yet can match a glob, so its text alone does not decide.
+          const source = code.includes("import.meta.glob")
+            ? "?"
+            : createHash("sha1").update(code).digest("hex");
+          stamp.source = (stamp.source ?? source) === source ? source : "?";
+        }
+        return transform(code, id, ...rest);
+      };
     }
   }
 
@@ -210,6 +231,7 @@ export class SourceStamps {
    * began and, as nobody knows better before the first run, all of them.
    */
   dropBuilt(vitest: Vitest): void {
+    this.#began = this.now();
     for (const environment of environments(vitest)) {
       const stamps = this.#containers.get(environment.pluginContainer)?.stamps;
       for (const [id, file] of cachedModules(environment)) {
@@ -243,6 +265,11 @@ export class SourceStamps {
     if (stat && sameStat(stat, stamp.stat) && !isRacy(stamp.stat, stamp.hashedAt)) return;
     if ((await readStamp(stamp.file))?.hash !== stamp.hash)
       environment.moduleGraph.invalidateModule(module);
+  }
+
+  /** What `environment` transformed last for the module `id` (`Stamp.source`). */
+  source(environment: Environment, id: string): string | undefined {
+    return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.source;
   }
 
   async #stamp(reads: Reads, id: string): Promise<void> {
@@ -314,6 +341,7 @@ export class SourceStamps {
     }
     if (loadedSince !== undefined) {
       this.#ranSince = loadedSince;
+      this.#began = Number.POSITIVE_INFINITY;
       const checked = new Set(checks.map(({ stamps, key }) => stamps.get(key)));
       for (const { stamps, key, file, stamp, loadedAt, after } of this.#held) {
         // A virtual input with no stamp at `hold` takes the one the check before the drop took.

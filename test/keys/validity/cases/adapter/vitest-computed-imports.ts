@@ -108,4 +108,36 @@ export const VITEST_COMPUTED_IMPORTS: readonly Case[] = [
       ],
     },
   },
+  {
+    kind: "adapter:vitest",
+    name: "modules that the test wrote whole before it imported them (032-1196)",
+    why: "032-1196: only a proof about a module is added to what the run observes, the list of reads is the same. One that imports a built-in module of Node has it, one that imports a file has not.",
+    input: {
+      observe: true,
+      files: {
+        "package.json": '{"name":"computed-own","private":true,"type":"module"}',
+        "value.mjs": "export const value = 1;",
+        "a.test.ts": lines(
+          'import { writeFileSync } from "node:fs";',
+          'import { expect, test } from "vitest";',
+          "const text = {",
+          "  own: 'import { sep } from \"node:path\"; export const value = sep.length;',",
+          "  below: 'export { value } from \"./value.mjs\";',",
+          "};",
+          'test.each(Object.entries(text))("%s", async (name, code) => {',
+          '  const file = import.meta.dirname + "/made-" + name + ".mjs";',
+          "  writeFileSync(file, code);",
+          "  expect((await import(/* @vite-ignore */ file)).value).toBe(1);",
+          "});",
+        ),
+        "held.test.ts": HELD,
+      },
+      runs: [
+        {
+          files: ["a.test.ts", "held.test.ts"].map((path) => ({ project: "", path })),
+          touched: [],
+        },
+      ],
+    },
+  },
 ];

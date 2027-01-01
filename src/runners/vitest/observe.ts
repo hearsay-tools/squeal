@@ -18,6 +18,7 @@ import {
 } from "../observe/runtime.js";
 import { ownNodeOptions } from "../process/recorders.js";
 import { instanceTempDirs } from "./broken.js";
+import { ownModules, type Served } from "./own-modules.js";
 import { plainModules } from "./packages.js";
 import type { ImportReads } from "./runtime-imports.js";
 
@@ -163,15 +164,25 @@ export class VitestObserver {
   /**
    * What the run's completed files were observed to read; `undefined` when not
    * observing. `imported`: what else each of them read through imports (rows 032-609, 032-621).
+   * `run`: all files of the run, and what Vite served them (`ownModules`).
    */
   take(
     completed: readonly TestFileRef[],
     imported: ReadonlyMap<AbsolutePath, ImportReads> = new Map(),
+    run: {
+      readonly files: readonly TestFileRef[];
+      readonly served: ReadonlyMap<AbsolutePath, readonly Served[]>;
+    } = { files: completed, served: new Map() },
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
     this.#dropCopies(recorded);
     const plain = plainModules(imported.keys(), this.paths);
+    const files = run.files.map((file) => this.paths.toAbsolute(file.path));
+    const own = [...imported.keys()].map(
+      (file) =>
+        [file, ownModules(file, { recorded, imported, served: run.served, files })] as const,
+    );
     const only = new Map<AbsolutePath, Set<AbsolutePath>>();
     for (const [file, { paths, missed, modules, other }] of imported) {
       const entry = recordedFile(recorded, file);
@@ -189,6 +200,14 @@ export class VitestObserver {
       }
       for (const path of missed) entry.missed.add(path);
       for (const path of modules) entry.modules.add(path);
+    }
+    for (const [file, modules] of own) {
+      const entry = recordedFile(recorded, file);
+      for (const path of modules) {
+        entry.verified ??= new Set();
+        entry.verified.add(path);
+        entry.modules.delete(path);
+      }
     }
     return observedInputs(recorded, completed, this.paths).map((row) => {
       const late = only.get(this.paths.toAbsolute(row.testFile.path));
