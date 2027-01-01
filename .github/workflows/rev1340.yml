@@ -1,0 +1,66 @@
+name: Review 1340 programs
+on:
+  push:
+    branches: ['probe/review-1340-**']
+permissions:
+  actions: read
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: 'squeal--v0.1.812', sparse-checkout: 'plugins/claude-code'}
+      - run: |
+          test "$(git rev-parse HEAD)" = ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+          tar czf "$RUNNER_TEMP/stable.tgz" plugins/claude-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable
+          path: ${{ runner.temp }}/stable.tgz
+          retention-days: 1
+  compare:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [head, base, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "OTHER=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - if: matrix.which != 'stable'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.which }}
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 53082237195
+      - if: matrix.which == 'stable'
+        uses: actions/download-artifact@v4
+        with:
+          name: stable
+          path: ${{ runner.temp }}
+      - name: Compare
+        env:
+          WHICH: ${{ matrix.which }}
+        run: |
+          export TMPDIR="$RUNNER_TEMP/t"
+          mkdir -m700 "$TMPDIR"
+          tar xzf "$RUNNER_TEMP/$WHICH.tgz" -C "$TMPDIR"
+          python3 -u probe1340.py | tee "$RUNNER_TEMP/$WHICH.txt"
+        shell: bash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ matrix.which }}
+          path: ${{ runner.temp }}/${{ matrix.which }}.txt
+          retention-days: 2
