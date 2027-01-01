@@ -63,71 +63,79 @@ fn an_edit_asks_git_for_the_files_twice() {
     bed.e.shutdown().unwrap();
 }
 
-type Change = fn(&Scratch);
-
 /// What comes at any moment between an edit and its result is in the end in the
 /// key, and no result from before it stands for it.
+fn at_any_moment(name: &str, change: impl Fn(&Scratch), last: Outcome) {
+    let mut moments = vec![];
+    for wait in (0..12).map(|n| n * 35) {
+        let mut bed = committed(&format!("names-{name}"));
+        bed.t.write("n.old", "");
+        rests(&mut bed);
+        bed.arm("");
+        reads(&bed.t, 1);
+        let edited = Instant::now();
+        while edited.elapsed() < Duration::from_millis(wait) {
+            bed.pump();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        moments.push(bed.calls("status"));
+        change(&bed.t);
+        // The watch tells what came, and a look follows.
+        let changed = Instant::now();
+        until_in(30, || {
+            bed.pump();
+            let s = bed.e.status();
+            changed.elapsed() > Duration::from_millis(700)
+                && bed.e.control().ready
+                && !s.running
+                && s.files.iter().all(|f| f.current)
+        });
+        let now = of_b(&bed.e);
+        assert_eq!(outcome(&now), last, "{name} after {wait} ms");
+        // Later git is asked anew, and it says nothing else.
+        bed.clock -= Duration::from_secs(31);
+        bed.arm("");
+        compares(&mut bed);
+        assert!(bed.calls("status") > 0, "{name} after {wait} ms");
+        let later = of_b(&bed.e);
+        assert_eq!(later.key, now.key, "{name} after {wait} ms");
+        assert_eq!(outcome(&later), last, "{name} after {wait} ms");
+        bed.e.shutdown().unwrap();
+    }
+    println!("{name}: git status had been asked {moments:?} times");
+}
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn what_comes_at_any_moment_of_an_edit_is_found() {
-    let changes: [(&str, Change, Outcome); 4] = [
-        ("new", |t| t.write("n.bad", ""), Outcome::Fail),
-        (
-            "renamed",
-            |t| {
-                let repo = t.0.join("repo");
-                fs::rename(repo.join("other.txt"), repo.join("n.bad")).unwrap();
-            },
-            Outcome::Fail,
-        ),
-        (
-            "ignored",
-            |t| t.write(".gitignore", "out/\nn.old\n"),
-            Outcome::Pass,
-        ),
-        (
-            "index",
-            |t| git(t, &["rm", "-q", "--cached", "other.txt"]),
-            Outcome::Pass,
-        ),
-    ];
-    for (name, change, last) in changes {
-        let mut moments = vec![];
-        for wait in (0..12).map(|n| n * 35) {
-            let mut bed = committed("names-moment");
-            bed.t.write("n.old", "");
-            rests(&mut bed);
-            bed.arm("");
-            reads(&bed.t, 1);
-            let edited = Instant::now();
-            while edited.elapsed() < Duration::from_millis(wait) {
-                bed.pump();
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            moments.push(bed.calls("status"));
-            change(&bed.t);
-            // The watch tells what came, and a look follows.
-            let changed = Instant::now();
-            until_in(30, || {
-                bed.pump();
-                let s = bed.e.status();
-                changed.elapsed() > Duration::from_millis(700)
-                    && bed.e.control().ready
-                    && !s.running
-                    && s.files.iter().all(|f| f.current)
-            });
-            let now = of_b(&bed.e);
-            assert_eq!(outcome(&now), last, "{name} after {wait} ms");
-            // Later git is asked anew, and it says nothing else.
-            bed.clock -= Duration::from_secs(31);
-            bed.arm("");
-            compares(&mut bed);
-            assert!(bed.calls("status") > 0, "{name} after {wait} ms");
-            let later = of_b(&bed.e);
-            assert_eq!(later.key, now.key, "{name} after {wait} ms");
-            assert_eq!(outcome(&later), last, "{name} after {wait} ms");
-            bed.e.shutdown().unwrap();
-        }
-        println!("{name}: git status had been asked {moments:?} times");
-    }
+fn a_new_file_at_any_moment_of_an_edit_is_found() {
+    at_any_moment("new", |t| t.write("n.bad", ""), Outcome::Fail);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_renamed_file_at_any_moment_of_an_edit_is_found() {
+    at_any_moment(
+        "renamed",
+        |t| {
+            let repo = t.0.join("repo");
+            fs::rename(repo.join("other.txt"), repo.join("n.bad")).unwrap();
+        },
+        Outcome::Fail,
+    );
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignore_rule_at_any_moment_of_an_edit_is_found() {
+    at_any_moment(
+        "ignored",
+        |t| t.write(".gitignore", "out/\nn.old\n"),
+        Outcome::Pass,
+    );
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn another_index_at_any_moment_of_an_edit_is_found() {
+    at_any_moment(
+        "index",
+        |t| git(t, &["rm", "-q", "--cached", "other.txt"]),
+        Outcome::Pass,
+    );
 }
