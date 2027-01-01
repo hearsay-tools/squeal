@@ -1,0 +1,33 @@
+name: Random edits beside a named wait
+on: { push: { branches: ["probe/named-hunt-1395"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - run: |
+          cd rust; rustup toolchain install; b(){ cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; cp target/debug/squeal ../out/squeal-$1; }
+          b proof; f=crates/squeal-cli/src/status_wait/own_proof.rs
+          python3 - $f <<'E'
+          import sys;f=sys.argv[1];s=open(f).read()
+          a='let Ok(now) = now else {\n            return false;\n        };\n        let told = look.told(&now);'; assert s.count(a)==1
+          s=s.replace(a,'let _ = now;\n        let told = true;\n        let now = Value::Null;'); a='self.moved_on(cut, status) == Some(false) && rows()'; assert s.count(a)==1
+          s=s.replace(a,'{ let _ = (cut, status, &rows); true }'); a='self.left.is_zero() || !look.agrees() || look.selected.rows == self.denied'; assert s.count(a)==1
+          s=s.replace(a,'!look.selected.files.iter().all(|f| f.verdict.is_some())'); open(f,'w').write(s)
+          f=f.replace('own_proof','selection');s=open(f).read();a='let state = class_of(Some(row), checks);';assert s.count(a)==1
+          open(f,'w').write(s.replace(a,'let state = match class_of(Some(row), checks) { Validity::Stale | Validity::Pending => Validity::Current, state => state };'))
+          E
+          b fault
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          for s in 1 2; do timeout 500 python3 named1377.py proof $PWD/out/squeal-proof $s 300; done
+          timeout 500 python3 named1377.py proof $PWD/out/squeal-proof 3 300 3000; timeout 500 python3 named1377.py proof $PWD/out/squeal-proof 4 300 1000
+          timeout 400 python3 named1377.py base $PWD/out/squeal-base 1 240; timeout 400 python3 named1377.py fault $PWD/out/squeal-fault 1 240; true
