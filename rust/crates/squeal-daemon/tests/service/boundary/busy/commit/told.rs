@@ -79,3 +79,147 @@ fn the_look_for_a_commit_gives_way_to_a_hook() {
     t.release("testFiles");
     wait(|| handle.fresh(end()).is_ok_and(|e| e.fresh));
 }
+
+/// The checks run after a commit, and `ls-tree` of the commit takes `delay`.
+/// The last edit breaks `a`, and nothing has run for it yet.
+fn breaks(delay: &str) -> (Fixture, Tree) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = Fixture::new();
+    let root = f.settings.root.clone();
+    let home = root.parent().unwrap().join("lane");
+    files(&root, &["app"]);
+    lane(&mut f.settings, home.clone(), peer_config());
+    let config = root.join("squeal.config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, text.replace(r#""at":"edit""#, r#""at":"commit""#)).unwrap();
+    repo::git(&root, &["add", "."]);
+    repo::git(&root, &["commit", "-qm", "initial"]);
+    f.settings.git = home.join("slow-git");
+    let text = format!(
+        "#!/bin/sh\n[ \"$1 $4\" = 'ls-tree --full-tree' ] && /bin/sleep {delay}\nexec /usr/bin/git \"$@\"\n"
+    );
+    fs::write(&f.settings.git, text).unwrap();
+    fs::set_permissions(&f.settings.git, fs::Permissions::from_mode(0o700)).unwrap();
+    let id = f.register();
+    let session = SESSIONS[0].into();
+    let t = Tree {
+        root,
+        home,
+        id,
+        session,
+    };
+    t.introduce(&f);
+    wait(|| batch(&f, &t, SESSIONS[1]).is_empty());
+    let handle = t.handle(&f);
+    let before = handle.last().unwrap().revision;
+    fs::write(t.home.join("fails"), "a.test.mjs").unwrap();
+    fs::write(t.root.join("a.test.mjs"), format!("{PASS}// broken")).unwrap();
+    let rests = |o: crate::registration::Observation| o.ready && !o.running;
+    wait(|| handle.last().is_ok_and(|o| o.revision > before && rests(o)));
+    (f, t)
+}
+
+/// What the end of the turn of `session` says, and how long it takes.
+fn turn(f: &Fixture, t: &Tree, session: &str, event: Event) -> (String, Duration) {
+    let began = Instant::now();
+    let mut hook = super::super::event(Harness::ClaudeCode, "main", None, event);
+    hook.session = session.into();
+    let mut reply = t.hook(f, &hook);
+    while let Ok(Reply::Pending { wait, retry_ms }) = reply {
+        thread::sleep(Duration::from_millis(retry_ms.into()));
+        let action = Action::Poll(wait);
+        reply = t.hook(
+            f,
+            &Hook {
+                action,
+                ..hook.clone()
+            },
+        );
+    }
+    let took = began.elapsed();
+    let Ok(Reply::Answer { answer, report, .. }) = reply else {
+        panic!("no answer: {:?}", reply.err())
+    };
+    if let Some(report) = report {
+        t.accept(f, &hook, report);
+    }
+    match answer {
+        Answer::Context(text) | Answer::Block(text) => (text.as_str().unwrap().into(), took),
+        _ => (String::new(), took),
+    }
+}
+
+const STOP: Event = Event::Stop {
+    active: false,
+    guarded: false,
+};
+
+/// The tool after the commit waits in vain, and the next one not at all. The
+/// turn that ends then still tells what the commit broke, as each session's.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_turn_that_ends_before_the_report_tells_what_the_commit_broke() {
+    for delay in ["0.68", "0.85", "1.25"] {
+        let (f, t) = breaks(delay);
+        repo::git(&t.root, &["commit", "-qam", "break"]);
+        let mut told = [String::new(), String::new()];
+        told[0] += &batch(&f, &t, SESSIONS[0]);
+        thread::sleep(Duration::from_millis(32));
+        told[0] += &batch(&f, &t, SESSIONS[0]);
+        assert_eq!(told, ["", ""], "{delay}: too early for this test");
+        let ends: [_; 2] = thread::scope(|scope| {
+            let one = |session| scope.spawn(|| turn(&f, &t, session, STOP));
+            SESSIONS.map(one).map(|turn| turn.join().unwrap())
+        });
+        for (told, (text, took)) in told.iter_mut().zip(ends) {
+            println!(
+                "{delay}: the turn ends after {took:?}, told {}",
+                text.contains(FAILED)
+            );
+            assert!(took < Duration::from_millis(1500), "{took:?}");
+            // Within 0.5 s the report cannot be there.
+            if delay != "1.25" {
+                assert!(text.contains(FAILED), "{delay}: {text:?}");
+            }
+            *told += &text;
+        }
+        wait(|| {
+            for (told, session) in told.iter_mut().zip(SESSIONS) {
+                *told += &batch(&f, &t, session);
+            }
+            told.iter().all(|t| t.contains(FAILED))
+        });
+        for (told, session) in told.iter_mut().zip(SESSIONS) {
+            *told += &batch(&f, &t, session);
+            assert_eq!(told.matches(FAILED).count(), 1, "{delay}: {told}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_prompt_before_the_report_tells_what_the_commit_broke() {
+    let (f, t) = breaks("0.85");
+    repo::git(&t.root, &["commit", "-qam", "break"]);
+    assert_eq!(batch(&f, &t, SESSIONS[0]), "");
+    let prompt = Event::Prompt { interactive: true };
+    let (text, took) = turn(&f, &t, SESSIONS[0], prompt);
+    println!("the prompt ends after {took:?}");
+    assert!(text.contains(FAILED), "{text:?}");
+}
+
+/// A turn waits for no commit that no tool asked for, and for none that is told.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_turn_without_a_commit_to_come_does_not_wait() {
+    let (f, t) = grouped();
+    let waits = || turn(&f, &t, SESSIONS[0], STOP).1;
+    // Less than the wait, and far more than a turn that ends takes.
+    let soon = Duration::from_millis(400);
+    assert!(waits() < soon);
+    let commit = ["commit", "-q", "--allow-empty", "-m", "the agent's"];
+    repo::git(&t.root, &commit);
+    assert!(waits() < soon, "no tool has asked");
+    wait(|| batch(&f, &t, SESSIONS[0]).contains("Commit "));
+    assert!(waits() < soon, "it has its report");
+}

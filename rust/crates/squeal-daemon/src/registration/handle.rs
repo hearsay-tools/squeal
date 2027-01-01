@@ -111,13 +111,35 @@ pub(super) struct Published {
     /// The last commit whose report a hook waited for in vain.
     #[cfg(feature = "daemon-allocator")]
     late: Mutex<Option<String>>,
+    /// The last commit whose report a hook asked for.
+    #[cfg(feature = "daemon-allocator")]
+    asked: Mutex<Option<String>>,
 }
 impl Published {
     pub(super) fn publish(&self, head: &Option<String>) {
         *self.head.lock().unwrap() = Some(head.clone());
         self.changed.notify_all();
     }
+    #[cfg(feature = "daemon-allocator")]
+    fn has(&self, head: &String) -> bool {
+        !Self::moved(&self.head.lock().unwrap(), head)
+    }
+    #[cfg(feature = "daemon-allocator")]
+    fn moved(seen: &Option<Option<String>>, head: &String) -> bool {
+        seen.as_ref().is_some_and(|s| s.as_ref() != Some(head))
+    }
+    /// Waits on publication outside the mailbox, never delaying peers.
+    #[cfg(feature = "daemon-allocator")]
+    fn reported(&self, head: &String, end: Instant) -> bool {
+        let left = end.saturating_duration_since(Instant::now());
+        let seen = self.head.lock().unwrap();
+        let wait = (self.changed).wait_timeout_while(seen, left, |s| Self::moved(s, head));
+        !Self::moved(&wait.unwrap().0, head)
+    }
 }
+/// The longest wait of a hook for the report of a commit, as in stable.
+#[cfg(feature = "daemon-allocator")]
+const HEAD_MOVE_WAIT: Duration = Duration::from_millis(500);
 /// Two comparisons of this time leave a hook none to tell its news, and one
 /// can still end in time (032-549).
 pub(crate) const SLOW: std::ops::Range<Duration> =
@@ -374,17 +396,13 @@ impl Handle {
     /// other tool waits for the same commit again (032-1376).
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn sync_on_head_move(&self, deadline: Instant) {
-        const HEAD_MOVE_WAIT_MS: u64 = 500;
-        let end = deadline.min(Instant::now() + Duration::from_millis(HEAD_MOVE_WAIT_MS));
+        let end = deadline.min(Instant::now() + HEAD_MOVE_WAIT);
         let Ok(Some(head)) = squeal_presence::read_git_head(&self.0.settings.root) else {
             return;
         };
         let published = &self.0.shared.seen;
-        let moved = |seen: &Option<Option<String>>| {
-            seen.as_ref().is_some_and(|s| s.as_ref() != Some(&head))
-        };
         let known = published.head.lock().unwrap().clone();
-        if !moved(&known) {
+        if !Published::moved(&known, &head) {
             // Another branch at the same commit changes no file, but some keys
             // (032-1021), and so does `git config`. Their results come with a
             // later hook.
@@ -403,22 +421,46 @@ impl Handle {
         // The owner can be in a long step.
         let by = Instant::now() + Duration::from_secs(30);
         let asked = self.ask(Command::Head(head.clone()), by, false);
-        if asked.is_err() || switched || published.late.lock().unwrap().as_ref() == Some(&head) {
+        if asked.is_err() || switched {
             return;
         }
-        // Wait on publication outside the mailbox, never delaying peers.
-        let (seen, _) = published
-            .changed
-            .wait_timeout_while(
-                published.head.lock().unwrap(),
-                end.saturating_duration_since(Instant::now()),
-                |seen| moved(seen),
-            )
-            .unwrap();
-        let late = moved(&seen);
-        drop(seen);
-        if late {
+        *published.asked.lock().unwrap() = Some(head.clone());
+        if published.late.lock().unwrap().as_ref() == Some(&head) {
+            return;
+        }
+        if !published.reported(&head, end) {
             *published.late.lock().unwrap() = Some(head);
+        }
+    }
+    /// A turn ends or begins. What a commit broke is known with its report at
+    /// the earliest, so one that a tool has asked for is waited for once more,
+    /// and then the runs that it started. No tool waits for it any longer, and
+    /// the turn would end without a word of them. Nothing where none is owed.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn sync_at_turn(&self, deadline: Instant) {
+        let published = &self.0.shared.seen;
+        let Some(head) = published.asked.lock().unwrap().clone() else {
+            return;
+        };
+        let end = deadline.min(Instant::now() + HEAD_MOVE_WAIT);
+        if published.has(&head) || Instant::now() >= end {
+            return;
+        }
+        // Another commit has an asker of its own.
+        let now = squeal_presence::read_git_head(&self.0.settings.root);
+        if !now.is_ok_and(|now| now.as_ref() == Some(&head)) {
+            return;
+        }
+        let by = Instant::now() + Duration::from_secs(30);
+        if self.ask(Command::Head(head.clone()), by, false).is_err()
+            || !published.reported(&head, end)
+        {
+            return;
+        }
+        // The owner answers after the step that followed the report.
+        let _ = self.status(true, end);
+        while Instant::now() < end && self.last().is_ok_and(|o| o.running || !o.ready) {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
     /// Even a hook answered from the store alone is a use of this worktree.
