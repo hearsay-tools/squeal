@@ -45,3 +45,18 @@ fn an_edit_is_its_file_and_new_names_are_their_folder() {
     all.sort_unstable();
     assert_eq!(all, ["./", "a/b.mjs", "c/", "c/new.mjs", "top.mjs"]);
 }
+
+#[test]
+fn what_is_due_always_has_a_time_to_look_again() {
+    let zero = Instant::now();
+    let at = |s: u64| zero + Duration::from_secs(s);
+    let every = Duration::from_secs(30);
+    // It rests: at its time, and no sooner.
+    assert_eq!(again(at(50), at(10), at(11), every), at(50));
+    // It was due, and the look failed: as CI is asked, or by its cost.
+    assert_eq!(again(at(10), at(10), at(11), every), at(41));
+    assert_eq!(again(at(5), at(10), at(15), every), at(115));
+    assert_eq!(again(at(5), at(10), at(99), every), at(699));
+    let hour = Duration::from_secs(3600);
+    assert_eq!(again(at(5), at(10), at(99), hour), at(699));
+}

@@ -12,6 +12,8 @@ use std::fs;
 pub(super) struct Last {
     served: Option<Served>,
     pace: Option<Pace>,
+    /// Since when, or from when on, files are due that no take has served.
+    due: Option<Instant>,
 }
 struct Served {
     /// The import, and the lists that were compared with it.
@@ -48,6 +50,15 @@ impl Pace {
     }
 }
 
+/// When to look again for what was due at `due`. A look that began by then and
+/// did not serve it has failed: as often as CI is asked, or less if that costs.
+fn again(due: Instant, began: Instant, now: Instant, every: Duration) -> Instant {
+    if due > began {
+        return due;
+    }
+    now + (now - began).saturating_mul(REST).max(every).min(IDLE.1)
+}
+
 /// What differs here from a commit: each file, and each folder with other names.
 struct Edits(HashSet<String>);
 impl Edits {
@@ -63,8 +74,22 @@ impl Edits {
 impl Work<'_> {
     pub(super) fn served(&self, id: String, waiting: HashSet<TestFileRef>) {
         let lists = self.input.lists.clone();
-        self.input.last.lock().unwrap().served = Some(Served { id, lists, waiting });
+        let mut last = self.input.last.lock().unwrap();
+        last.served = Some(Served { id, lists, waiting });
+        last.due = None;
     }
+    /// Nothing is due, or nobody has it.
+    pub(super) fn settled(&self) {
+        self.input.last.lock().unwrap().due = None;
+    }
+    pub(super) fn failed(&self) {
+        self.input.last.lock().unwrap().due = Some(self.began);
+    }
+    pub(super) fn due(&self) -> Option<Instant> {
+        let due = self.input.last.lock().unwrap().due?;
+        Some(again(due, self.began, Instant::now(), self.input.every))
+    }
+    /// Only a take that completed.
     pub(super) fn paid(&self, hash: String, began: Instant) {
         let pace = Pace {
             hash,
@@ -116,7 +141,9 @@ impl Work<'_> {
             Ok(None)
         })
     }
-    pub(super) fn reuse(&self, commit: &str, hash: &str) -> io::Result<bool> {
+    /// False if the file is gone. True is a completed take, or none that is due
+    /// now. No take of a `first` one has completed: it is neither compared nor rests.
+    pub(super) fn reuse(&self, commit: &str, hash: &str, first: bool) -> io::Result<bool> {
         let id = self.identity(hash)?;
         let lists = &self.input.lists;
         let moved = match &self.input.last.lock().unwrap().served {
@@ -128,8 +155,11 @@ impl Work<'_> {
             _ => None,
         };
         if moved.as_ref().is_some_and(HashSet::is_empty) {
+            self.settled();
             return Ok(true);
         }
+        // Until a take completes, whatever happens to this one.
+        self.failed();
         let dir = self
             .ctx
             .scratch
@@ -140,16 +170,20 @@ impl Work<'_> {
             return Ok(false);
         }
         // The store says what is due. The file is read only to be unpacked.
-        let due = self.relisted(&id, hash, moved.as_ref())?;
+        let due = if first {
+            None
+        } else {
+            self.relisted(&id, hash, moved.as_ref())?
+        };
         if due.as_ref().is_some_and(HashSet::is_empty) {
             self.served(id, HashSet::new());
             return Ok(true);
         }
-        if let Some(at) = self.rests(commit, hash, due.as_ref())? {
+        if !first && let Some(at) = self.rests(commit, hash, due.as_ref())? {
             if let Some(due) = due {
                 self.served(id, due);
             }
-            self.again.set(Some(at));
+            self.input.last.lock().unwrap().due = Some(at);
             return Ok(true);
         }
         let bytes = fs::read(path)?;
@@ -216,8 +250,10 @@ impl Work<'_> {
     }
     fn edits(&self, commit: &str) -> Option<Edits> {
         let mut edits = Edits(HashSet::new());
-        let diff = ["diff", "--no-ext-diff", "--no-renames", "--name-status"];
-        let diff = self.git(&[&diff[..], &["-z", commit, "--"]].concat(), 30)?;
+        // Another mode with the same bytes is no edit.
+        let diff = ["-c", "core.fileMode=false", "diff", "--no-ext-diff"];
+        let named = ["--no-renames", "--name-status", "-z", commit, "--"];
+        let diff = self.git(&[&diff[..], &named].concat(), 30)?;
         let diff = String::from_utf8_lossy(&diff);
         let mut words = diff.split('\0');
         while let (Some(kind), Some(path)) = (words.next(), words.next()) {

@@ -2,17 +2,20 @@
 //! export again. Each begin of a take writes one mark, so a trigger counts them.
 use super::*;
 
-const FILES: usize = 8;
+pub(super) const FILES: usize = 8;
 /// A run of it takes a while if the test says so.
-const SLOW: &str = "
+pub(super) const SLOW: &str = "
 if(fs.existsSync(process.env.HOME+'/slow'))await new Promise(r=>setTimeout(r,8000));";
 
 /// A repository with that many tests, its export and a clone of it.
 fn many(look: &str) -> (Repo, PathBuf, Repo) {
+    many_of(look, |_| format!("{TEST}{SLOW}"))
+}
+pub(super) fn many_of(look: &str, text: impl Fn(usize) -> String) -> (Repo, PathBuf, Repo) {
     let (from, _) = donor(&format!(r#","shared":{{"ref":"refs/squeal"{look}}}"#));
     for i in 0..FILES {
         fs::write(from.root.join(format!("data-{i}.mjs")), "export {};").unwrap();
-        fs::write(from.root.join(name(i)), format!("{TEST}{SLOW}")).unwrap();
+        fs::write(from.root.join(name(i)), text(i)).unwrap();
     }
     from.git(&["add", "."]);
     from.git(&["commit", "-qm", "many"]);
@@ -30,7 +33,7 @@ fn name(i: usize) -> String {
     format!("t{i}.test.mjs")
 }
 /// Its run loads a file that no import names.
-fn reads(i: usize) -> String {
+pub(super) fn reads(i: usize) -> String {
     format!("{TEST}\nconst of='./data-'; await import(of+'{i}.mjs');")
 }
 
@@ -43,9 +46,10 @@ fn taken(r: &Repo) -> i64 {
     r.count("SELECT count(*) FROM import_rekeys WHERE observed IS NOT 'previous'")
 }
 
-fn publish(from: &Repo, file: &Path) {
+pub(super) fn publish(from: &Repo, file: &Path) {
     from.run(&["ci", "publish", file.to_str().unwrap()], 0);
 }
+#[track_caller]
 fn all(r: &Repo) {
     until(|| r.status(&[], 0)["testFileCounts"]["current"] == 1 + FILES as i64);
 }
@@ -176,6 +180,12 @@ fn a_file_that_could_win_does_not_wait_for_those_that_cannot() {
     edit(&r, 3);
     look();
     assert_eq!(taken(&r), 0);
+    // Another mode is no edit.
+    fs::set_permissions(
+        peer.root.join(name(3)),
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .unwrap();
     peer.run(&["start"], 0);
     let new = "SELECT count(*) FROM import_rekeys r JOIN test_file_keys k
                USING(worktree_id,project,path,key) WHERE r.observed<>'previous'";

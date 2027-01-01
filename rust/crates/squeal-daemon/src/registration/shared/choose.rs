@@ -11,6 +11,7 @@ struct Look {
     next: Option<Instant>,
     until: Instant,
     // Kept on disk, but not yet in `imports` if a local run won admission.
+    // It stays until a take of it completed, or nobody has it any more.
     pending: Option<(String, String)>,
 }
 impl Search {
@@ -47,7 +48,7 @@ impl Search {
         if input.stopped() {
             self.looks.remove(&key);
         }
-        next.into_iter().chain(work.again.get()).min()
+        next
     }
 }
 impl Work<'_> {
@@ -68,8 +69,12 @@ impl Work<'_> {
         };
         let candidates: Vec<_> = line.lines().filter(|s| lower_oid(s)).collect();
         let mut held = self.held()?;
-        if let Some((commit, hash)) = &look.pending {
-            held.entry(commit.clone()).or_insert_with(|| hash.clone());
+        let mut first_take = None;
+        if let Some((commit, hash)) = &look.pending
+            && !held.contains_key(commit)
+        {
+            held.insert(commit.clone(), hash.clone());
+            first_take = Some(commit.clone());
         }
         let mut last = candidates
             .iter()
@@ -78,12 +83,14 @@ impl Work<'_> {
         self.clear(&candidates[..last])?;
         let mut lost = false;
         if let Some(&commit) = candidates.get(last)
-            && !self.reuse(commit, &held[commit])?
+            && !self.reuse(commit, &held[commit], first_take.as_deref() == Some(commit))?
         {
             last += 1;
             lost = true;
         }
-        look.pending = None;
+        if !lost {
+            look.pending = None;
+        }
         if last == 0 {
             look.next = None;
             return Ok(());
@@ -108,6 +115,13 @@ impl Work<'_> {
             self.note(&format!(
                 "could not list {prefix} on {remote}; tests run here as before"
             ));
+        }
+        if lost
+            && listed
+                .as_ref()
+                .is_some_and(|l| !l.contains_key(candidates[last - 1]))
+        {
+            self.forget(look);
         }
         let listed = listed.unwrap_or_default();
         if !listed.contains_key(base) && window > 0 {
@@ -140,19 +154,27 @@ impl Work<'_> {
                 self.note(&format!(
                     "refused {reference}: its commit is not on {branch}'s first-parent line"
                 ));
+                if lost && walked.is_some() {
+                    self.forget(look);
+                }
                 continue;
             }
             match self.fetch(remote, &reference, oid) {
-                Some(bytes) => {
-                    if let Err(e) = self.take(commit, &bytes, true, None) {
-                        if e.kind() == io::ErrorKind::WouldBlock {
-                            look.pending =
-                                Some((commit.into(), squeal_keys::digest::sha256_hex(&[&bytes])));
-                            return Err(e);
-                        }
-                        self.note(&format!("refused {reference}: {e}"));
+                Some(bytes) => match self.take(commit, &bytes, true, None) {
+                    Ok(()) => look.pending = None,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        look.pending =
+                            Some((commit.into(), squeal_keys::digest::sha256_hex(&[&bytes])));
+                        self.failed();
+                        return Err(e);
                     }
-                }
+                    Err(e) => {
+                        self.note(&format!("refused {reference}: {e}"));
+                        if lost {
+                            self.forget(look);
+                        }
+                    }
+                },
                 None => self.note(&format!(
                     "could not fetch {reference} on {remote}; tests run here as before"
                 )),
@@ -160,5 +182,10 @@ impl Work<'_> {
             break;
         }
         Ok(())
+    }
+    /// The lost export cannot be had again.
+    fn forget(&self, look: &mut Look) {
+        look.pending = None;
+        self.settled();
     }
 }

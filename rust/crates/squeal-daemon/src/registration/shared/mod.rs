@@ -16,7 +16,6 @@ use squeal_scheduler::RunId;
 use squeal_store::{StoreKind, repos::TestFileRef};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    cell::Cell,
     collections::{HashMap, HashSet},
     io,
     sync::{
@@ -215,9 +214,9 @@ impl Worker {
                         ctx: &ctx,
                         input: &input,
                         worktrees,
-                        again: Cell::default(),
+                        began: Instant::now(),
                     };
-                    let retry = reader.look(&work);
+                    let retry = reader.look(&work).into_iter().chain(work.due()).min();
                     if !input.stopped()
                         && let Some(p) = queue.0.lock().unwrap().roots.get_mut(&input.id)
                     {
@@ -259,8 +258,7 @@ struct Work<'a> {
     ctx: &'a Context,
     input: &'a Input,
     worktrees: u32,
-    /// When to look again for the files that wait for the next take.
-    again: Cell<Option<Instant>>,
+    began: Instant,
 }
 impl Work<'_> {
     fn read<T>(

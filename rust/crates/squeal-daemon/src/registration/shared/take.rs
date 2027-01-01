@@ -128,9 +128,9 @@ impl Work<'_> {
     ) -> io::Result<()> {
         let began = Instant::now();
         let hash = sha256_hex(&[bytes]);
-        let taken = self.unpack(commit, bytes, &hash, keep, due);
+        self.unpack(commit, bytes, &hash, keep, due)?;
         self.paid(hash, began);
-        taken
+        Ok(())
     }
     fn unpack(
         &self,
