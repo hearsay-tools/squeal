@@ -1,7 +1,11 @@
 //! 032-1362. After an edit its own tests are listed and run before the rest. A
 //! status that names them has its answer then. The runner of a second project
 //! is stopped here, so the rest is not listed before it goes on.
-use super::Repo;
+use super::{
+    Repo,
+    boundary::spawn_via,
+    relay::{CHECKPOINT, Relay},
+};
 use squeal_daemon::{
     launch,
     socket::{self, Request},
@@ -10,6 +14,7 @@ use squeal_json::{Value, parse};
 use std::{
     fs,
     process::Command,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -47,6 +52,7 @@ impl Listing {
         }
         put(&r, "y.test.mjs", PASS);
         put(&r, "z.spec.mjs", PASS);
+        put(&r, "lib.mjs", "");
         let mut daemon = r.start();
         r.status(&["--wait=30000", X], 0);
         r.stop();
@@ -173,4 +179,31 @@ fn an_edit_after_the_answer_ends_it() {
     let (code, _, lines) = l.ask(&["--wait=20000", X]);
     assert_eq!(code, 1, "{lines}");
     l.whole();
+}
+
+/// The edit lands when the daemon has answered and the command has read the results.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_while_the_answer_is_made_ends_it() {
+    for (path, text) in [("lib.mjs", "throw Error('no');"), (X, FAIL)] {
+        let l = Listing::new(&format!("import './lib.mjs';{PASS}"));
+        l.end_run();
+        assert_eq!(l.ask(&["--wait=20000", X]).0, 0);
+        let once = AtomicBool::new(false);
+        let file = l.r.root.join(path);
+        let relay = Relay::new(&l.r, move |seen| {
+            if seen.tag == CHECKPOINT && !once.swap(true, Ordering::AcqRel) {
+                fs::write(&file, text).unwrap();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            false
+        });
+        let (child, _) = spawn_via(&l.r, &relay, &["--wait=1500", X]);
+        let out = child.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Its next answer can have come already: the edited test runs first again.
+        let v = parse(&text).unwrap();
+        assert_ne!(out.status.code(), Some(0), "{path}: {}", v["selection"]);
+        l.whole();
+    }
 }
