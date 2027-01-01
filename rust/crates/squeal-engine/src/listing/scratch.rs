@@ -86,7 +86,8 @@ pub(crate) fn gone(root: &Path, rel: &Path) -> bool {
 }
 
 /// Is the project's `name` what a load looked for on its way to a module that
-/// this run found at `/name` (`outside`, 032-880)? The ending can differ: beside
+/// this run found at `/name` (`outside`, 032-880), or that it meant there, also
+/// if it did not load (`sought`, 032-1337)? The ending can differ: beside
 /// `/tmp/m.mjs` it asks for `tmp/m.mts` and `tmp/m/index.js`.
 fn on_the_way(name: &str, outside: &[&str], root: Option<&str>) -> bool {
     // RuntimeImports.#targets joins the absolute URL path to the Vitest
@@ -206,7 +207,8 @@ impl Listing {
                 }
                 other.insert(file.clone(), names);
             }
-            let outside: Vec<_> = strings(row, "outside").collect();
+            let outside = strings(row, "outside").chain(strings(row, "sought"));
+            let outside: Vec<_> = outside.collect();
             for p in new.into_iter().filter(|p| absent.contains(p)) {
                 // Of a run elsewhere nothing here tells who made a name there.
                 let counts = launch.there.is_none() || on_the_way(p, &outside, root);

@@ -110,7 +110,7 @@ impl Owner {
         commit: bool,
     ) -> io::Result<()> {
         let mut driver = Driver::default();
-        let mut sharing = shared::Subscription::default();
+        let mut sharing = shared::Subscription::new(self.mail.bell().clone());
         if self.pool.host.is_some() {
             driver.host = Some(host_wait::Desk::new(self, j.engine(), epoch()?));
             admission.on_answer(self.mail.alarm());
@@ -186,6 +186,7 @@ impl Owner {
             let stepped = driver.step(j.engine_mut(), &self.pool, admission);
             self.mail.steps(None);
             let mut wake = stepped?;
+            sharing.runs(j.engine());
             if driver.turns.answer(self, j.engine_mut()) {
                 wake = self.pool.now();
             }
@@ -240,6 +241,7 @@ impl Owner {
                 break;
             }
             driver.counters.coverage = j.coverage_stats();
+            driver.counters.taking = sharing.taking(j.imports_seen());
             if !commit {
                 driver.counters.analysis =
                     analysis.publish(j.engine(), driver.counters.coverage)?;

@@ -225,7 +225,7 @@ impl WorktreeEngine {
         if invalid {
             self.reconcile();
         }
-        self.looks.last = 0;
+        self.looks.last = (0, 0);
         self.submit()?;
         if again {
             self.restart_hosts(); // see `relist_for_folders`

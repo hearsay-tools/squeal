@@ -68,6 +68,23 @@ pub(super) struct Changes {
     pub judged: bool,
     pub reused: bool,
 }
+/// A result. Only these, as the earlier state, make a change that is told.
+pub(super) fn known(state: &CodeState) -> bool {
+    matches!(state.outcome, Outcome::Pass | Outcome::Fail)
+}
+impl Changes {
+    /// Takes the states without a result (032-1319). One that gets the mark of
+    /// an edit stays, since the mark is written with the results.
+    pub fn gaps(&mut self) -> Vec<CodeState> {
+        let marked: HashSet<_> = self.edits.iter().map(|(id, m, _)| (id, *m)).collect();
+        let stays = |s: &CodeState| known(s) || marked.contains(&(&s.check, s.measure));
+        let (stay, gaps) = std::mem::take(&mut self.states)
+            .into_iter()
+            .partition(stays);
+        self.states = stay;
+        gaps
+    }
+}
 pub(super) fn judge(
     prior: Prior,
     step: &Step,

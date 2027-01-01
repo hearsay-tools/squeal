@@ -5,6 +5,7 @@ use crate::{
     revision::FileStat,
 };
 use squeal_watch::Batch;
+use std::time::Instant;
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 mod first;
 
@@ -482,8 +483,9 @@ impl WorktreeEngine {
     pub(super) fn observe(&mut self, batch: &Batch, at: i64) -> io::Result<PendingPass> {
         let seen = self.observe_files(batch, at);
         match &seen {
-            // It is only due again.
-            Err(e) if self.looks_again(e) => (),
+            // It is only due again. Git can be silent for longer (032-1321).
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && self.looks_again(e) => (),
+            Err(e) if self.overdue(e) => (),
             Err(_) => self.look_failed = true,
             // One with news counts when it is taken in.
             Ok(pass) => self.look_failed &= self.pass_moved(pass),
@@ -504,9 +506,11 @@ impl WorktreeEngine {
             squeal_scheduler::Allocation::Remote(_) => 0,
         });
         self.listing.set_threads((self.reg.threads)(ended.sum()));
+        let start = Instant::now();
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
+        self.looks.took = start.elapsed();
         let pass = self.looked(pass)?;
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
@@ -721,6 +725,7 @@ impl WorktreeEngine {
             }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
+        self.name_shut_folders();
         self.look_failed = false;
         if batch.revealed && !self.hosts.is_empty() {
             self.invalidate_hosts();

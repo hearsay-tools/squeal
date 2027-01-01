@@ -183,6 +183,23 @@ impl WorktreeEngine {
         self.flights.len() > 1 || self.scheduler.queued().next().is_some()
     }
 
+    /// The runs under way, each with its files that have not ended.
+    pub fn runs_left(&self) -> impl Iterator<Item = (squeal_scheduler::RunId, usize)> {
+        let runs = self.flights.iter().map(|f| f.tier.id);
+        runs.map(|id| (id, self.scheduler.left_of(id)))
+    }
+    /// Those files.
+    pub fn running_files(&self) -> impl Iterator<Item = &TestFileRef> {
+        let files = self.flights.iter().flat_map(|f| {
+            let files = f.tier.files.iter().zip(&f.files);
+            files.map(|(&id, file)| (f.tier.id, id, file))
+        });
+        files.filter_map(|(run, id, file)| {
+            let (_, phase) = self.scheduler.state(id)?;
+            (phase == Phase::Running(run)).then_some(file)
+        })
+    }
+
     /// This file has no result here at this very key, its key now, and none is
     /// about to come from a run.
     fn lacks(&self, file: &TestFileRef, key: &str) -> bool {

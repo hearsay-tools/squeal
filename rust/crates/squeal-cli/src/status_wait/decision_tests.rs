@@ -43,6 +43,7 @@ pub(super) fn current(fail: bool) -> Answer {
         outcome: "settled",
         start: Instant::now(),
         edit: None,
+        taking: false,
         synced: true,
         asked: vec![],
         as_of: None,

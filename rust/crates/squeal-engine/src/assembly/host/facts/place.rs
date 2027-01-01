@@ -86,7 +86,8 @@ pub(in crate::assembly) struct PlaceFacts {
     /// Here a file can start with a stored result: another worktree's, or its own
     /// of an earlier state. The key of a machine's Python
     /// or of a command does not name the install of the run (032-736). JS on a
-    /// machine does once its lane has shown its install: not this cell's to say
+    /// machine does at a key of the Node here (032-1340), and at one of the
+    /// machine's Node once its lane has shown its install: `Host` says that
     /// (032-663).
     pub takes_stored_results: bool,
     /// A run that crashed before its first file is stored as unknown.
@@ -145,7 +146,7 @@ impl Place {
                 first_look: true,
                 evidence: Evidence::PerFile,
                 routable: Routable::Yes,
-                takes_stored_results: false,
+                takes_stored_results: true,
                 records_empty_crash: false,
                 host_logs: true,
                 slot: None,
