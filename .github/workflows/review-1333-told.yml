@@ -1,0 +1,81 @@
+name: Review 1333 told
+on:
+  push:
+    branches: ['probe/review-1333-told-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 57
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [17d4158580045a5afe82cab2ef912fbf665a9ff1, b6c4d9d93071ff3bb51d84acc70a9eb2e9a39fbe]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust
+          rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - name: Static checks
+        if: startsWith(matrix.sha, 'b6c4')
+        run: |
+          rc=0
+          for task in lint typecheck build; do
+            if pnpm run "$task"; then echo "STATIC OK $task"; else echo "STATIC RED $task"; rc=1; fi
+          done
+          git status --short
+          test -z "$(git status --porcelain)"
+          exit "$rc"
+      - name: Registration
+        if: always()
+        working-directory: rust
+        run: |
+          cargo build --locked -p squeal-cli
+          git diff --exit-code
+          sed -i -e 's/tempdir_in("\/tmp")/tempdir()/g' -e 's/tempfile_in("\/tmp")/tempfile()/g' crates/squeal-daemon/tests/hook_process/{command,fixture}.rs
+          rc=0
+          for i in 1 2 3; do
+            echo "ROUND $i"
+            cargo test --locked -p squeal-daemon --features dev-harness,daemon-allocator --no-fail-fast --lib --test '*' -- --include-ignored --test-threads=4 registration:: || rc=1
+          done
+          exit "$rc"
+      - name: Named and run
+        if: always() && startsWith(matrix.sha, 'b6c4')
+        working-directory: rust
+        run: |
+          sed -i 's/tempfile::tempdir_in("\/tmp")/tempfile::tempdir()/g' crates/squeal-cli/tests/{run/repo,status_wait/pruned,status_wait/relay,status_wait/mod}.rs
+          sed -i 's/tempfile::tempdir_in(fs::canonicalize("\/tmp").unwrap())/tempfile::tempdir()/' crates/squeal-cli/src/run/live/cap.rs
+          sed -i 's/env!("CARGO_TARGET_TMPDIR")/env!("TMPDIR")/' crates/squeal-cli/tests/run/{linked_outside,outside_preload}.rs
+          git diff --stat
+          cargo test --locked -p squeal-cli --no-fail-fast --bin squeal --test cli -- --include-ignored --test-threads=3 status_wait:: run::
