@@ -1,0 +1,51 @@
+name: Probe old names tests
+on: { push: { branches: ["probe/old-names2-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { part: [lib, tests, cli] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - run: cd rust; rustup toolchain install
+      - run: |
+          set +e; cd rust; F="--features dev-harness,daemon-allocator"
+          r(){ echo "## $*"; timeout 1500 "$@" > ../t.txt 2>&1; echo "exit $?"; grep -aE "^test result|FAILED|panicked|^error" -A6 ../t.txt | grep -v "^--\|0 passed; 0 failed" | cut -c1-400 | head -80; }
+          case ${{ matrix.part }} in
+          lib) cargo clippy --locked -q --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -30; echo "clippy ${PIPESTATUS[0]}"; cargo fmt --check; echo "fmt $?"
+            r cargo test --locked -q -p squeal-daemon $F --lib -- --include-ignored --test-threads 3 inventory:: results:: service:: writer:: launch::;;
+          tests) r cargo test --locked -q -p squeal-daemon $F --test store_and_engine -- --include-ignored --test-threads 3 inventory:: growth:: results::
+            r cargo test --locked -q -p squeal-daemon $F --test daemon_service -- --include-ignored --test-threads 3;;
+          cli) r cargo test --locked -q -p squeal-cli --test cli -- --include-ignored --test-threads 3 daemon:: lifecycle:: update::
+            r cargo test --locked -q -p squeal-cli --test startup -- --include-ignored --test-threads 3;;
+          esac; true
+  plant:
+    strategy: { fail-fast: false, matrix: { k: [0, 610] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: old, name: squeal-new, run-id: 53215438669, github-token: "${{ github.token }}" }
+      - run: cd rust; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2
+      - run: |
+          set +e; chmod +x old/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; O=$PWD/old/squeal-new N=$PWD/rust/target/debug/squeal; lscpu | grep "Model name"
+          for i in 1 2; do timeout 500 python3 plant.py $O old ${{ matrix.k }}; NEW=$N timeout 500 python3 plant.py $O new ${{ matrix.k }}; done; true
+      - uses: actions/upload-artifact@v4
+        if: matrix.k == 0
+        with: { name: squeal-1418, path: rust/target/debug/squeal, retention-days: 3 }

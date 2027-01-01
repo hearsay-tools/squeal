@@ -1,0 +1,53 @@
+# plant.py <squeal> <label> <names per test, 0 none>: 8 worktrees of one clone, 1,739 node:test files; memory at rest and processor time with and without a planted record
+import json,os,random,shutil,sqlite3,subprocess as sp,sys,tempfile,time
+SQ,L,K=sys.argv[1],sys.argv[2],int(sys.argv[3]);T=os.environ['TMPDIR'];H=tempfile.mkdtemp(prefix='p-',dir=T);P=H+'/repo';N,WT=1739,int(os.environ.get('WT','8'));random.seed(1)
+env=dict(PATH=os.environ['PATH'],HOME=H,TMPDIR=H,XDG_RUNTIME_DIR=H,SQUEAL_RUNNER_HOST=os.environ.get('RH',''))
+run=lambda*a,cwd=P:sp.run(a,cwd=cwd,env=env,capture_output=True,text=True)
+def put(n,t,r=P):
+ os.makedirs(os.path.dirname(r+'/'+n),exist_ok=True);open(r+'/'+n,'w').write(t)
+put('package.json','{"type":"module"}');put('.gitignore','node_modules/\n')
+put('squeal.config.json','{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}')
+for i in range(N//20+1):put(f'src/m{i}.mjs','export const v=0;\n')
+for i in range(N):put(f't/z{i:05}.test.mjs',f"import test from 'node:test';import{{v}}from'../src/m{i//20}.mjs';test('x',()=>v);")
+for j in range(1340):put(f'pkg{j%9}/src/part{j}/workers/main.ts','')
+run('git','init','-q');run('git','add','-A');run('git','-c','user.name=x','-c','user.email=x@example.org','commit','-qm','x')
+W=[P]
+for i in range(1,WT):run('git','worktree','add','-q','--detach',f'{H}/w{i}');W.append(f'{H}/w{i}')
+TK=os.sysconf('SC_CLK_TCK')
+def count():
+ v=dict(sqlite3.connect('file:'+store()+'?mode=ro',uri=True).execute("select key,value from meta where key='observed.app'")).get('observed.app','{}');return sum(map(len,json.loads(v).values())),len(v)>>20
+def daemon():
+ for p in os.listdir('/proc'):
+  try:
+   if p.isdigit() and '--serve-live' in(c:=open(f'/proc/{p}/cmdline').read()) and H in c:return p
+  except OSError:pass
+def cpu(p):f=open(f'/proc/{p}/stat').read().rsplit(')',1)[1].split();return(int(f[11])+int(f[12]))/TK
+def rss(p):return int([l for l in open(f'/proc/{p}/status') if 'RssAnon' in l][0].split()[1])/1024
+def quiet(p):
+ b=time.time();a=cpu(p);n=0
+ while n<4 and time.time()-b<60:
+  time.sleep(.5);c=cpu(p);n=n+1 if c-a<.03 else 0;a=c
+ return a
+store=lambda:sp.run(['find',P+'/.git','-name','store.sqlite'],capture_output=True,text=True).stdout.split()[0]
+try:
+ run(SQ,'start');r=run(SQ,'status','--wait','60000','t/z00000.test.mjs');quiet(daemon());run(SQ,'stop');time.sleep(1)
+ db=sqlite3.connect(store());print([ (k,len(v)) for k,v in db.execute("select key,value from meta where key glob 'observed*'")],r.stdout[:80])
+ if K:
+  pool=[f'pkg{j%9}/tmp/r{random.getrandbits(48):012x}/deep/m.mjs{e}' for j in range(1350) for e in('','.ts','.js','/index.js','/index.ts','.json','.mjs','.tsx')]+[f'pkg{j%9}/src/part{j}/workers/index{e}' for j in range(1340) for e in('','.js','.ts','.mjs','/index.js','/index.ts','.json','.tsx')]
+  v=json.dumps({f't/z{i:05}.test.mjs':sorted(random.sample(pool,K)) for i in range(N)},separators=(',',':'))
+  db.execute("insert or replace into meta(key,value) values('observed.app',?)",(v,));db.commit();print('planted',N*K,'names',len(v)>>20,'MB')
+ db.close()
+ SQ=os.environ.get('NEW',SQ);b=time.time();run(SQ,'start');print(f'{L} first answer of start {time.time()-b:.1f} s');p=daemon();print('cpu until then %.1f s, highest memory %d MB'%(cpu(p),int([l for l in open(f'/proc/{p}/status') if 'VmHWM' in l][0].split()[1])>>10))
+ for w in W[1:]:run(SQ,'start',cwd=w)
+ for w in W:run(SQ,'status','--wait','60000','t/z00000.test.mjs',cwd=w)
+ print('record names, MB',count());p=daemon();c=quiet(p);print(f'{L} start of {WT}: cpu {c:.1f} s, ready after {time.time()-b:.0f} s, RssAnon {rss(p):.0f} MB',flush=True)
+ pk=0
+ if os.environ.get('PERF'):pf=sp.Popen(['perf','record','-o',os.environ['PERF'],'-F','199','-g','-p',p],stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+ for i in range(int(os.environ.get('E','10'))):
+  w=W[i%WT];put(f'src/m{i}.mjs',f'export const v={i+1};\n',w);run(SQ,'status','--wait','30000',f'src/m{i}.mjs',cwd=w);pk=max(pk,rss(p))
+ d=quiet(p);print(f'{L} ten edits of a source with 20 tests: cpu {d-c:.1f} s, RssAnon {rss(p):.0f} MB, seen at most {pk:.0f} MB',flush=True)
+ if os.environ.get('PERF'):pf.send_signal(2);pf.wait()
+ print('record names, MB',count())
+finally:
+ for w in W:run(SQ,'stop',cwd=w)
+ shutil.rmtree(H,ignore_errors=True)
