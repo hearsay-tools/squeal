@@ -77,7 +77,7 @@ fn a_result_that_only_others_disturb_is_proved() {
 
 #[test]
 fn a_look_in_which_anything_else_moved_is_not_worth_the_question() {
-    let changes: [Change; 21] = [
+    let changes: [Change; 23] = [
         ("revision seen", |s| {
             insert(&mut s.observation, "revision", 2i64)
         }),
@@ -108,6 +108,8 @@ fn a_look_in_which_anything_else_moved_is_not_worth_the_question() {
         }),
         ("a source", |s| s.selected.unanswered = vec!["m.mjs".into()]),
         ("by its folder", |s| s.selected.files[0].named = false),
+        ("also by a source", |s| s.selected.files[0].source = true),
+        ("also by a folder", |s| s.selected.files[0].folder = true),
         ("no row read", |s| s.selected.rows.clear()),
         ("pending", |s| s.selected.files[0].state = Validity::Pending),
         ("no verdict", |s| s.selected.files[0].verdict = None),

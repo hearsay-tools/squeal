@@ -113,7 +113,8 @@ fn still(obs: &Value) -> bool {
 }
 
 /// A named file with a verdict at its key, which the printed status has too. One
-/// without a key is left to a look at the whole.
+/// without a key is left to a look at the whole, and so is one that a source or a
+/// folder selects as well: nothing here proves that these select no other.
 fn open(f: &File, status: &Value) -> bool {
     let file = &f.row.test_file;
     let failed = list(&status["knownFailures"]).iter().any(|failure| {
@@ -124,6 +125,8 @@ fn open(f: &File, status: &Value) -> bool {
             && c["testPath"] == file.path.as_str()
     });
     f.named
+        && !f.source
+        && !f.folder
         && !f.told
         && f.state == Validity::Current
         && f.row.key.is_some()
