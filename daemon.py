@@ -66,7 +66,7 @@ test('observed {name}',()=>{{appendFileSync({json.dumps(str(self.log))},process.
    s=self.states();return s if len(s)==n*len(self.roots) else None
   return self.until(settled,'current states')
  def branch(self,i,ref):
-  self.git(i,'switch','-q','--detach',ref);self.at_head(i,ref);self.ready()
+  self.git(i,'switch','-q','-c','case-'+ref,ref);self.at_head(i,ref);self.ready()
  def at_head(self,i,ref):
   self.until(lambda:self.query("SELECT CASE WHEN json_extract(m.value,'$.revision')>=r.number THEN json_extract(m.value,'$.head') ELSE r.head END FROM revisions r JOIN worktrees w ON w.id=r.worktree_id LEFT JOIN meta m ON m.key='head-move.'||w.id WHERE w.root=? ORDER BY r.number DESC LIMIT 1",str(self.roots[i]))==[(ref,)],('head',i,ref))
  def edit(self,i,dep,num):
@@ -97,14 +97,18 @@ def seed(side,s):
     for dep in ['p','q']:(f.root/f'{dep}.mjs').write_text(f'export default {100*j+1};\n')
     for k,name in enumerate(a):f.test(0,name,'q' if k==0 else 'p')
     refs.append(f.commit(0))
-   f.links(refs);f.start();f.ready();time.sleep(.4);who=rng.randrange(3);other=(who+1)%3;third=(who+2)%3
+   f.links(refs);f.start()
+   # Unreferenced text: the ageing rule deletes it on its first pass, after one minute.
+   with closing(sqlite3.connect(f.db)) as c:c.execute("INSERT INTO failure_texts VALUES ('unused-probe','unused','[]')");c.commit()
+   f.ready();time.sleep(.4);who=rng.randrange(3);other=(who+1)%3;third=(who+2)%3
    def edit(label,i,dep,red=False):
     num=(10000+100*s+len(steps))*(-1 if red else 1);checks.append(f.edit(i,dep,num));steps.append(label)
    edit('initial',who,'p');h=f.commit(who);f.at_head(who,h);edit('commit',other,'q');h2=f.commit(other);f.at_head(other,h2)
-   f.branch(who,refs[third]);edit('switch',third,'p');f.branch(who,h);edit('back',who,'q',True);edit('recover',who,'q')
-   # Unreferenced text: the ageing rule deletes it on its first pass, after one minute.
-   with closing(sqlite3.connect(f.db)) as c:c.execute("INSERT INTO failure_texts VALUES ('unused-probe','unused','[]')");c.commit()
-   f.until(lambda:not f.query("SELECT 1 FROM failure_texts WHERE id='unused-probe'"),'ageing',95,.25);edit('clean',other,'p')
+   f.branch(who,refs[third]);edit('switch',who,'p');hh=f.commit(who);f.at_head(who,hh);f.branch(who,h);edit('back',who,'q',True);edit('recover',who,'q')
+   try:f.until(lambda:not f.query("SELECT 1 FROM failure_texts WHERE id='unused-probe'"),'ageing',85,.25)
+   except TimeoutError:
+    print('NO-AGEING',side,s,f.query("SELECT value FROM meta WHERE key='prune:last-at'"),flush=True);f.unexpected+=1
+   edit('clean',other,'p')
    f.stop();f.start();edit('restart',third,'q');f.stop();f.start(True);edit('beta265',who,'p');f.stop();f.start();edit('return',other,'q',True)
    final=f.ready();f.stop()
    # Independent clone of each final set of inputs. No reused results or old process.
@@ -148,8 +152,8 @@ def mem(side,n):
    print('MEM-DONE',side,n,len(keys),points,'executions',len(f.log.read_text().splitlines()),'seconds',round(time.monotonic()-started,1),'walk rows',f.query('SELECT count(*) FROM test_file_imports'),flush=True)
   finally:f.stop()
 if sys.argv[1]=='seeds':
- with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-  tasks=[pool.submit(seed,side,s) for s in range(1,11) for side in ['base','head']]; results=[t.result() for t in tasks]
+ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+  tasks=[pool.submit(seed,side,s) for s in range(11,21) for side in ['base','head']]; results=[t.result() for t in tasks]
   print('PASSED',sum(results),'of',len(results));assert all(results)
 else:
  for n in [1,5]:

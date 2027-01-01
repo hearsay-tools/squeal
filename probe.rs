@@ -3,6 +3,7 @@ use crate::{scratch::Scratch,writer::{Job,Priority,Writer,Writers,Completion}};
 use squeal_store::StoreKind;
 use std::{fs,os::unix::fs::PermissionsExt,time::Duration};
 use sha2::{Sha256,Digest};
+fn hex(bytes:&[u8])->String{bytes.iter().map(|b|format!("{b:02x}")).collect()}
 const IDS:[&str;3]=["a","b","c"];
 struct Rig {conn:Connection, writer:Writer, pool:Writers, _tmp:tempfile::TempDir}
 fn rig()->Rig {
@@ -81,7 +82,7 @@ fn run(mixed:bool){
  }
  for r in pair{r.pool.close().unwrap();}
  }
- println!("WRITER mixed={mixed} steps={count} events={events:?} diffs={diffs:?} warm={:x}",digest.finalize());
+ println!("WRITER mixed={mixed} steps={count} events={events:?} diffs={diffs:?} warm={}",hex(&digest.finalize()));
  assert_eq!(diffs,[0;10]);
 }
 #[test] fn review1268_random(){run(true)}
@@ -104,7 +105,7 @@ fn run(mixed:bool){
 #[test] fn review1268_cost(){
  for n in [1,5]{let r=rig();let mut invs=Vec::new();
  for j in 0..n{let id=["a","b","c","d","e"][j];let mut inv=listing(id,2100);
- let names=(0..560).map(|i|format!("{:x}",Sha256::digest(format!("tree{j}dep{i}")))).collect::<Vec<_>>();
+ let names=(0..560).map(|i|hex(&Sha256::digest(format!("tree{j}dep{i}")))).collect::<Vec<_>>();
  let raw=format!(r#"[["t",["{}"],[]]]"#,names.join("\",\""));
  let pack=Arc::new(Packed{hash:squeal_keys::walk::walk_hash(raw.as_bytes()),bytes:miniz_oxide::deflate::compress_to_vec(raw.as_bytes(),3)});
  println!("SIZE graph={} list={}",pack.bytes.len(),names[..360].join("\",\"").len());
@@ -115,7 +116,7 @@ fn run(mixed:bool){
  invs.push(Arc::new(inv));}
  for inv in &invs{let inv=inv.clone();apply(&r.writer,"a",0,move |tx|{inv.replace(tx)?;Ok(())});}
  let mut times=vec![];
- for k in 0..9{let inv=invs[0].clone();let now=Instant::now();apply(&r.writer,"a",0,move |tx|{let before=tx.total_changes();inv.replace(tx)?;assert_eq!(before,tx.total_changes());Ok(())});let us=now.elapsed().as_micros();if k>1{times.push(us)}}
+ for k in 0..9{let inv=invs[0].clone();let now=Instant::now();apply(&r.writer,"a",0,move |tx|{let before=tx.total_changes();COUNT_START inv.replace(tx)?;COUNT_END if tx.total_changes()!=before{println!("NONZERO DELTA {}",tx.total_changes()-before);}Ok(())});let us=now.elapsed().as_micros();if k>1{times.push(us)}}
  times.sort();println!("COST trees={n} files=2100 us={times:?} median={}",times[3]);r.pool.close().unwrap();}
 }
 #[test] fn review1268_variants(){

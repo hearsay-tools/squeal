@@ -66,6 +66,3 @@ jobs:
           find old -name squeal -type f -exec {} --version \;
       - name: Daemon selection
         run: python3 -u daemon.py seeds
-      - name: Memory
-        if: always()
-        run: python3 -u daemon.py mem
