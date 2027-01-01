@@ -178,3 +178,49 @@ fn a_move_can_close_and_reopen_before_the_first_page() {
     assert_eq!(wait["edit"]["testFiles"], Value::Int(1));
     assert_eq!(wait["edit"]["pending"], Value::Int(0));
 }
+
+/// 032-1406. The result lands just after a look. The wait tells it soon, not at
+/// the next look a second later, and it has made no more looks for that.
+#[test]
+fn a_stored_result_ends_the_wait_soon() {
+    use super::{boundary::spawn_via, relay::*};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let r = pace::ready();
+    pace::blocked(&r, "x.test.mjs", "throw Error('broken');");
+    r.status(&["--wait=400", "x.test.mjs"], 3);
+    let (looks, home) = (AtomicUsize::new(0), r.home.clone());
+    let relay = Relay::new(&r, move |seen| {
+        // One before the edit window, then a look a second.
+        if seen.tag == STATUS && looks.fetch_add(1, Ordering::Relaxed) == 3 {
+            let gate = home.join("release");
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                fs::write(gate, "").unwrap();
+            });
+        }
+        false
+    });
+    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+    let newest = || -> i64 {
+        db.query_row("SELECT COALESCE(MAX(rowid),0) FROM runs", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    let before = newest();
+    let (child, started) = spawn_via(&r, &relay, &["--wait=20000"]);
+    while newest() == before {
+        assert!(started.elapsed() < Duration::from_secs(15), "no run stored");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let stored = Instant::now();
+    let (code, v, line) = pace::finish(child);
+    let late = stored.elapsed();
+    relay.drain();
+    let why = format!("{late:?} {}\n{line}", relay.timeline());
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(v["wait"]["outcome"], "news", "{why}");
+    assert!(late < Duration::from_millis(400), "{why}");
+    let looks = relay.calls().iter().filter(|c| c.tag == STATUS).count();
+    assert!(looks <= 6, "{looks} looks: {why}");
+}

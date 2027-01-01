@@ -194,6 +194,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // The next look after such an answer compares with the disk again.
         refreshed &= !std::mem::take(&mut alone);
         let disk = store.stamps();
+        // A run that is stored during this look can be missing in it.
+        let newest = opts.paths.is_empty().then(|| store.newest_run()).flatten();
         if opts.paths.is_empty()
             && window.is_none()
             && let Some(l) = &live
@@ -537,6 +539,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     // Without the answer about a source the wait does not know all
                     // its tests: each look asks again, none is left out (032-1405).
                     s.asked = asks.done(s.revision) && !selected.readers_pending;
+                }
+                if opts.wait.is_some()
+                    && let Some((edit, newest)) = edit.as_ref().zip(newest)
+                {
+                    let (revision, waited) = (n(&status["revision"]), start.elapsed());
+                    let open = &edit.open;
+                    still = still::Still::of_edits(revision, open, &selected, newest, waited);
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());

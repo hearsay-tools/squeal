@@ -228,8 +228,13 @@ daemon that listens.
   answer leads to a full look: this question decides nothing. When such an
   early look does not end the wait, the next one comes when it did without
   the question, so no verdict waits for a pause that the early look began.
-  The last two seconds before the deadline stay with `pace.rs`. A pathless
-  wait makes full looks only.
+  The last two seconds before the deadline stay with `pace.rs`.
+- A pathless wait ends with the first news of an edit (032-1406). While a
+  test of an edit waits or runs, it asks the store each 50 ms whether a
+  newer run is stored, later in proportion to what it has waited, and each
+  200 ms at most. Only then it asks the daemon, as above, and looks in
+  full. It leaves no look out, and the next one after an early look comes
+  when it did before: at most two a second.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
