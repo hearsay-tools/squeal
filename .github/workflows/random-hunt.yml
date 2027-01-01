@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
@@ -115,6 +116,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -136,6 +138,7 @@ jobs:
         working-directory: rust/crates/squeal-daemon
         shell: bash
         run: |
+          export TMPDIR="$RUNNER_TEMP"
           set +e # Its red runs are what a fault is for.
           export SQUEAL_NODE=$(command -v node)
           chmod +x "$RUNNER_TEMP/hunt/hunt"
