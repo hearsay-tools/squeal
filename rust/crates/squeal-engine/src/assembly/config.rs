@@ -313,6 +313,8 @@ impl Config {
                     policy.after.push(slot(pos)?);
                 }
             }
+            let priority = limits.get("priority").and_then(Value::as_str);
+            policy.cuts = g.index.is_some() && priority != Some("low");
             let defer = if g.name == "slow" {
                 Some(slow)
             } else {
