@@ -132,6 +132,19 @@ export interface HostLoads {
   readonly files: Readonly<
     Record<string, { readonly left: Readonly<Record<string, string>>; readonly times: number }>
   >;
+  /** Files that change soon after each load. Only from a process that replaced one. */
+  readonly late?: HostLate;
+}
+
+/** One load, for the next one to tell what has changed since. */
+export interface HostLate {
+  /** When it began and ended, by this machine's clock. */
+  readonly from: number;
+  readonly end: number;
+  /** A digest of what it found where there was no file. */
+  readonly rest: string;
+  /** By path: the blob id that it read, and how many loads in a row found the file changed soon after the one before. */
+  readonly files: Readonly<Record<string, { readonly read: string; readonly times: number }>>;
 }
 
 /** Row 032-1360: what the daemon kept of the Vitest host that this one replaces. */
@@ -198,6 +211,8 @@ export interface HostValues {
   readonly restartHost?: true;
   /** Row 032-1360: files that a configuration read as it was loaded, with the blob id that it did. */
   readonly readAs?: Readonly<Record<string, string | null>>;
+  /** Of `readAs`, files that are no input: the configuration's own doing changed them. A change now is an edit. */
+  readonly settled?: readonly string[];
   /** `omittedTestFiles()`. */
   readonly omittedTestFiles: number;
   /** Row 032-583: how many of them are left out for a reason. The Rust daemon reads the rest as gaps. */

@@ -692,7 +692,9 @@ impl WorktreeEngine {
             None => self.ledger.hash(p),
         };
         let anew = index.is_some_and(|i| {
-            (env.iter()).any(|&p| i.starts_with(p) && !self.read_as_it_is(p, now(p)))
+            (env.iter()).any(|&p| {
+                (i.starts_with(p) || self.was_settled(p)) && !self.read_as_it_is(p, now(p))
+            })
         });
         let named = !batch.lost
             && !batch.force_withdrawal

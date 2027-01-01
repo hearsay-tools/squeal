@@ -198,28 +198,114 @@ fn two_projects_that_write_after_the_read() {
     settles("two projects, listed before", &t, 2 * 4);
 }
 
-/// The process that the configuration starts ends, and one of its own writes the
-/// file later. Nobody knows of that one, so the loads get rarer.
+/// The configuration starts a process that ends and leaves one of its own, which
+/// writes the file when everything else is over. Nobody knows of that one.
+fn leaves_a_writer(wait: u32) -> String {
+    let late = format!("setTimeout(()=>{{{TIMED}}},{wait})");
+    format!(
+        "try{{fs.readFileSync('data/made.json')}}catch{{}}node(\"require('child_process').spawn(process.execPath,['-e',process.argv[1]],{{detached:true,stdio:'ignore'}}).unref()\",{late:?});"
+    )
+}
+/// It counts as the configuration's own after six loads in a row, and then there
+/// is a result and rest.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_generator_that_nobody_knows_of() {
-    let late = format!("setTimeout(()=>{{{TIMED}}},400)");
-    let code = format!(
-        "try{{fs.readFileSync('data/made.json')}}catch{{}}node(\"require('child_process').spawn(process.execPath,['-e',process.argv[1]],{{detached:true,stdio:'ignore'}}).unref()\",{late:?});"
-    );
-    let t = fixture("made-unknown", &config(&code));
-    let mut live = Live::start(&t);
-    let start = Instant::now();
-    let mut at = vec![];
-    while start.elapsed() < Duration::from_secs(20) {
+    for (name, code) in [
+        ("0.4 s later", leaves_a_writer(400)),
+        (
+            "in the load",
+            leaves_a_writer(300) + "await new Promise(r=>setTimeout(r,1500));",
+        ),
+    ] {
+        let t = fixture("made-unknown", &config(&code));
+        settles_late(name, &t);
+        settles_late(&format!("{name}, listed before"), &t);
+    }
+}
+fn settles_late(name: &str, t: &Scratch) {
+    let (before, start) = (loads(t), Instant::now());
+    let mut live = Live::start(t);
+    until_in(60, || {
         live.step();
-        if loads(&t) > at.len() {
-            at.push(start.elapsed().as_millis());
-        }
+        loads(t) - before >= 6
+    });
+    live.ends(&Outcome::Pass);
+    let (made, took) = (loads(t) - before, start.elapsed());
+    eprintln!("{name}: {made} loads in {took:?}");
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(12) {
+        live.step();
         std::thread::sleep(Duration::from_millis(4));
     }
-    eprintln!("loads at {at:?}");
-    assert!((4..=13).contains(&at.len()), "{at:?}");
+    live.ends(&Outcome::Pass);
+    assert_eq!((live.rest(), loads(t) - before), (0, 6), "{name}");
+    live.0.shutdown().unwrap();
+}
+
+/// Beside such a process somebody edits the file. Each edit that comes later
+/// than a second after a load is an edit, also after the file counted as made.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_of_a_file_that_counted_as_made() {
+    // It writes only what it wrote before, so that an edit stays.
+    let late = "const f=require('fs');setTimeout(()=>{if(f.readFileSync('data/word.txt','utf8')[0]==='t')f.writeFileSync('data/word.txt','t'+process.hrtime.bigint())},400)";
+    let code = format!(
+        "const word=fs.readFileSync('data/word.txt','utf8');process.env.WORD_1360=word[0]==='t'?'none':word;node(\"require('child_process').spawn(process.execPath,['-e',process.argv[1]],{{detached:true,stdio:'ignore'}}).unref()\",{late:?});"
+    );
+    let t = fixture("made-then-edit", &config(&code));
+    t.write("data/word.txt", "t");
+    let mut live = Live::start(&t);
+    until_in(60, || {
+        live.step();
+        loads(&t) >= 6
+    });
+    live.ends(&Outcome::Pass);
+    for (word, wanted) in [
+        ("bad", Outcome::Fail),
+        ("none", Outcome::Pass),
+        ("bad", Outcome::Fail),
+    ] {
+        t.write("data/word.txt", word);
+        live.ends(&wanted);
+    }
+    live.0.shutdown().unwrap();
+}
+
+/// A script saves the file each time that it has its result, at once, many times.
+/// And an editor saves every 0.7 s while somebody types. The last text counts.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn many_quick_edits_stay_edits() {
+    let code = "const word=fs.readFileSync('data/word.txt','utf8');process.env.WORD_1360=word.startsWith('none')?'none':word;";
+    let t = fixture("made-quick", &config(code));
+    t.write("data/word.txt", "none");
+    let mut live = Live::start(&t);
+    live.ends(&Outcome::Pass);
+    for n in 0..11 {
+        let (word, wanted) = match n % 2 {
+            0 => (format!("bad {n}"), Outcome::Fail),
+            _ => (format!("none {n}"), Outcome::Pass),
+        };
+        t.write("data/word.txt", &word);
+        live.ends(&wanted);
+    }
+    live.0.shutdown().unwrap();
+    let t = fixture("made-typed", &config(code));
+    t.write("data/word.txt", "none");
+    let mut live = Live::start(&t);
+    live.ends(&Outcome::Pass);
+    let file = t.0.join("repo/data/word.txt");
+    let typing = std::thread::spawn(move || {
+        for n in 0..20 {
+            fs::write(&file, format!("none {n} typed")).unwrap();
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        fs::write(&file, "bad at last").unwrap();
+    });
+    while_it_saves(&mut live, typing);
+    live.ends(&Outcome::Fail);
+    assert_eq!(live.rest(), 0);
     live.0.shutdown().unwrap();
 }
 

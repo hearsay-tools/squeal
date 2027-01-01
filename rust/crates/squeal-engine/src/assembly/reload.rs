@@ -134,6 +134,16 @@ impl WorktreeEngine {
     pub(super) fn next_reload(&self) -> u64 {
         self.reload.due.unwrap_or(u64::MAX)
     }
+    /// It was an input until the configuration's own doing changed it (`HostValues::settled`).
+    pub(super) fn was_settled(&self, id: PathId) -> bool {
+        let name = self.ledger.paths().resolve(id);
+        let Some(name) = name.and_then(|n| str::from_utf8(n).ok()) else {
+            return false;
+        };
+        let has =
+            |h: &Host| matches!(h, Host::Js(js) if js.values().settled.iter().any(|s| s == name));
+        self.hosts.iter().any(has)
+    }
     /// Every process that runs this has read the file as it now is. One that
     /// begins to read it does not count: it compares for itself.
     pub(super) fn read_as_it_is(&self, id: PathId, now: Content) -> bool {

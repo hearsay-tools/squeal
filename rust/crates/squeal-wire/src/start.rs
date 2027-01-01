@@ -80,6 +80,9 @@ pub struct HostValues {
     /// Files that a configuration read as it was loaded, by the blob id that it
     /// did; `None` where nothing was.
     pub read_as: BTreeMap<String, Option<String>>,
+    /// Of `read_as`, files that are no input: the configuration's own doing
+    /// changed them. A change now is somebody's edit.
+    pub settled: Vec<String>,
     /// What the load of a configuration moved itself, for the next process.
     pub loads: Option<Value>,
 }
@@ -131,6 +134,7 @@ impl TryFrom<&Value> for HostValues {
             widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
             restart_host: v["restartHost"] == Value::Bool(true),
             read_as: read_as(v.get("readAs"))?,
+            settled: settled(v.get("settled"))?,
             loads: v
                 .get("loads")
                 .map(|v| record(v, "values.loads"))
@@ -160,11 +164,26 @@ impl From<HostValues> for Value {
             }
             out.insert("readAs", read);
         }
+        if !v.settled.is_empty() {
+            let names = v.settled.into_iter().map(Value::from);
+            out.insert("settled", names.collect::<Vec<_>>());
+        }
         if let Some(loads) = v.loads {
             out.insert("loads", loads);
         }
         out.into()
     }
+}
+
+fn settled(v: Option<&Value>) -> Result<Vec<String>, WireError> {
+    const AT: WireError = Invalid("values.settled");
+    let Some(v) = v else {
+        return Ok(vec![]);
+    };
+    let names = v.as_array().ok_or(AT)?.iter();
+    names
+        .map(|name| name.as_str().map(|s| s.to_string()).ok_or(AT))
+        .collect()
 }
 
 fn read_as(v: Option<&Value>) -> Result<BTreeMap<String, Option<String>>, WireError> {

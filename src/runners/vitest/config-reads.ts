@@ -147,6 +147,9 @@ export class ConfigRecorder {
   /** By file, and by caller and kind, the last one at the end. */
   readonly #looks = new Map<AbsolutePath, Map<string, Look>>();
 
+  /** When the last start began. */
+  since = 0;
+
   /** The processes that it starts meanwhile. */
   readonly children = new ConfigChildren();
 
@@ -162,6 +165,7 @@ export class ConfigRecorder {
       for (const set of [this.#kept, this.#loaded, this.#foreign, this.#outside, this.#looks])
         set.clear();
     this.#root = this.#last = root;
+    this.since = Date.now();
     for (const set of [this.#read, this.#asked, this.#listed])
       for (const path of set.keys()) if (!this.#kept.has(path)) set.delete(path);
     for (const path of this.#from.keys()) if (!this.#kept.has(path)) this.#from.delete(path);

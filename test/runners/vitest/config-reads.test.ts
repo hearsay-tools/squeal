@@ -436,6 +436,59 @@ const mode = "good";`;
     }
   });
 
+  /** A child of the configuration leaves a process of its own behind, which writes when the load is over. */
+  const left = (code: string) =>
+    `execFileSync(process.execPath, ["-e", ${JSON.stringify(`require("child_process").spawn(process.execPath, ["-e", process.argv[1]], { detached: true, stdio: "ignore" }).unref()`)}, ${JSON.stringify(`const fs = require("fs"); setTimeout(() => { ${code} }, 400)`)}]);`;
+  const LATE = `${IMPORT}${config(`const word = fs.readFileSync("data/made.json", "utf8");
+${left('fs.writeFileSync("data/made.json", String(process.hrtime.bigint()))')}
+const mode = "good";`)}`;
+  const late = (fx: FixtureProject) =>
+    Object.values(vitest(fx).loads?.late?.files ?? {}).map((file) => file.times);
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("what nobody knows to write it, each time just after a load, is no input after six", async () => {
+    const notes: string[] = [];
+    const more = { note: (note: string) => notes.push(note) };
+    const fx = await open({ "vitest.config.ts": LATE, "data/made.json": "0" }, more);
+    for (const seen of [[], [], [1], [2], [3]]) {
+      expect([late(fx), vitest(fx).settled, notes]).toEqual([seen, undefined, []]);
+      expect(await optional(fx)).toContain("data/made.json");
+      await pause(900);
+      await next(fx, more);
+    }
+    // And each one after it, as long as nobody else writes the file.
+    for (const _ of [6, 7]) {
+      expect([late(fx), asks(fx), vitest(fx).settled]).toEqual([[4], false, ["data/made.json"]]);
+      expect(await optional(fx)).not.toContain("data/made.json");
+      expect(await run(fx)).toEqual(["pass"]);
+      expect(notes).toEqual([expect.stringContaining("data/made.json, which the Vitest")]);
+      await next(fx, more);
+    }
+    await pause(1100);
+    fx.write("data/made.json", "an edit");
+    await next(fx, more);
+    expect([late(fx), vitest(fx).settled]).toEqual([[], undefined]);
+    expect(await optional(fx)).toContain("data/made.json");
+  });
+
+  it.each([
+    ["an edit of another file that it reads", "data/other.txt"],
+    ["another configuration", "vitest.config.ts"],
+  ])("the count starts again with %s", async (_, name) => {
+    const text = LATE.replace("const word", 'fs.readFileSync("data/other.txt");\nconst word');
+    const files = { "vitest.config.ts": text, "data/made.json": "0", "data/other.txt": "0" };
+    const fx = await open(files);
+    for (const _ of [2, 3, 4]) {
+      await pause(900);
+      await next(fx);
+    }
+    expect(late(fx)).toEqual([2]);
+    await pause(1100);
+    fx.write(name, `${files[name as keyof typeof files]}\n`);
+    await next(fx);
+    expect(late(fx)).toEqual([]);
+  });
+
   it("projects that each make the same file: the second try counts, and its key says so", async () => {
     const own = (name: string, text: string) => ({
       [`packages/${name}/vitest.config.ts`]: `import fs from "node:fs";

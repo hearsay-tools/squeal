@@ -159,6 +159,7 @@ const events = {
       widths: { z: 1, a: 2 },
       restartHost: true,
       readAs: { a: "b1", no: null },
+      settled: ["a"],
       loads: { config: "c1", files: { "/w/a": { left: { bytes: "b2" }, times: 2 } } },
     },
   },

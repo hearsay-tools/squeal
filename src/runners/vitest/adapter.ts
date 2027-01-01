@@ -39,8 +39,15 @@ import {
 } from "./broken.js";
 import type { ConfigChildren } from "./config-children.js";
 import { Look } from "./config-looks.js";
-import { productsOf } from "./config-products.js";
-import { blobsOf, type ConfigReads, movedByItself, movedSince, NO_READS } from "./config-reads.js";
+import { productsOf, SOON_MS, type Span, waits } from "./config-products.js";
+import {
+  blobsOf,
+  type ConfigReads,
+  type ConfigRecorder,
+  movedByItself,
+  movedSince,
+  NO_READS,
+} from "./config-reads.js";
 import { ConfigStamps } from "./config-stamps.js";
 import {
   type CoverageBatch,
@@ -129,6 +136,9 @@ const CHILDREN_MS = 2_000;
 const madeItselfNote = (file: string) =>
   `The Vitest configuration reads ${file} and then writes it anew each time it is loaded. Squeal no longer counts this file as an input of the configuration: an edit of it alone runs no tests.`;
 
+const changesAfterNote = (file: string) =>
+  `${file}, which the Vitest configuration reads, changes each time just after the configuration was loaded. Squeal no longer counts this file as an input of the configuration. An edit of it still loads the configuration again.`;
+
 const NO_HINTS: VitestHints = { started: () => {}, size: () => {} };
 
 /**
@@ -165,6 +175,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   restartHost = false;
   /** Row 032-1360: the files that the configuration read, each with the blob id that it did. */
   readAs: Readonly<Record<RelativePath, string | null>> | undefined;
+  /** Of these, no inputs, as their change came with the load. The next one is an edit. */
+  settled: readonly RelativePath[] | undefined;
   /** What the load of the configuration moved itself, for the process that replaces this one. */
   loads: HostLoads | undefined;
   /**
@@ -382,13 +394,13 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   ): Promise<void> {
     const recorder = start?.readers.config;
     // The first process does not wait: most configurations write nothing.
-    if (this.before !== undefined) await recorder?.children.ended(CHILDREN_MS);
+    const span = recorder && this.before && (await this.#endOf(recorder));
     const reads =
       recorder?.stop(
         new Set([...this.#configFiles, ...everyEnvFile(vitest, this.paths.root)]),
         new Set([vitest, ...vitest.projects].flatMap((p) => p.vite.config.configFile ?? [])),
       ) ?? NO_READS;
-    const own = recorder && this.#productsOf(reads, recorder.children);
+    const own = recorder && this.#productsOf(reads, recorder.children, span);
     this.#reads = own?.reads ?? reads;
     this.#unsure = await this.#unsureOf(config, vitest);
     const blobs = blobsOf(this.#reads);
@@ -402,6 +414,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       return name === null ? [] : [[name, blob] as const];
     });
     this.readAs = named.length === 0 ? undefined : Object.fromEntries(named);
+    const settled = (own?.settled ?? []).flatMap((file) => this.paths.toRelative(file) ?? []);
+    this.settled = settled.length === 0 ? undefined : settled;
     this.#loaded = new Map();
     if (
       start &&
@@ -414,14 +428,23 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     }
   }
 
+  /** When a load in place of another one ends: with its processes, and some wait for what comes after them. */
+  async #endOf(recorder: ConfigRecorder): Promise<Span> {
+    await recorder.children.ended(CHILDREN_MS);
+    const [from, end, waited] = [recorder.since, Date.now(), waits(this.loads, recorder.since)];
+    if (waited) await new Promise((resolve) => setTimeout(resolve, 2 * SOON_MS));
+    return { from, end, waited };
+  }
+
   /** What the configuration makes anew in each load after it has read it. */
-  #productsOf(reads: ConfigReads, children: ConfigChildren) {
+  #productsOf(reads: ConfigReads, children: ConfigChildren, span: Span | undefined) {
     const counted = this.before?.moved ? movedByItself(reads) : reads;
-    const own = productsOf(counted, this.#configFiles, this.loads, children);
+    const own = productsOf(counted, this.#configFiles, this.loads, children, span);
     this.loads = own.loads;
     for (const file of own.made) {
       const name = this.paths.toRelative(file) ?? file;
-      noteOnce(this.paths.root, madeItselfNote(name), this.#note);
+      const note = own.settled.includes(file) ? changesAfterNote : madeItselfNote;
+      noteOnce(this.paths.root, note(name), this.#note);
     }
     return own;
   }

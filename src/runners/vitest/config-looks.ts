@@ -77,6 +77,11 @@ export class Look {
     return wordOf(this.#now(), this.file, this.kind, made);
   }
 
+  /** When the file that it read had last changed, by its stat. */
+  get changed(): number | undefined {
+    return this.#stat?.ctimeMs;
+  }
+
   /** The blob id that it read, `null` where nothing was. `undefined`: it did not ask for bytes. */
   get blob(): string | null | undefined {
     if (this.#found === null || this.#found === NOTHING) return null;
