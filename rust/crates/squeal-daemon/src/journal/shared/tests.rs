@@ -276,3 +276,61 @@ fn a_late_inventory_needs_an_unbroken_file_only_history() {
         assert_eq!(told(&mut db, 0).unwrap().len(), expected.len());
     }
 }
+
+/// 032-1332: W made its keys before B's commit, and writes them after it. The
+/// commit lists a folder whole that the store had, and is kept as a step: so W
+/// loses the key of that file alone, and both sides then follow the steps.
+#[test]
+fn a_crossing_inventory_loses_only_the_file_that_listed_a_known_folder_whole() {
+    let mut db = database();
+    let mut history = History::default();
+    let folder = |path: &str, whole: &[&str]| {
+        object! {
+            "testFile" => object! { "project" => "app", "path" => path },
+            "directories" => array!["src"], "recursive" => whole.to_vec()
+        }
+    };
+    let mut write = |db: &mut Connection, by: &str, row: Value, at: Option<u64>| {
+        let delta = Delta::new(Some(&object! {"observed" => array![row]}), vec![]).unwrap();
+        let tx = db.transaction().unwrap();
+        let mut late = at.map(|stamp| Publication {
+            stamp,
+            history: Some(&history),
+            missed: Some(vec![]),
+        });
+        let (growth, _, step) = super::publish(&tx, by, &delta, late.as_mut()).unwrap();
+        let missed = late.and_then(|l| l.missed);
+        tx.commit().unwrap();
+        history = history.next(step.unwrap());
+        (growth, missed, history.since(1, growth.after))
+    };
+    let _ = write(&mut db, "peer", folder("b.js", &[]), None);
+    let _ = write(&mut db, "peer", folder("b.js", &["src"]), None);
+    // The keys that W writes are from before the second commit.
+    for table in [
+        "test_file_keys SET key='k'",
+        "known_states SET validity='current'",
+    ] {
+        db.execute(&format!("UPDATE main.{table}"), []).unwrap();
+    }
+    let (growth, missed, steps) = write(&mut db, "w", reads("app", "a.js", "x"), Some(1));
+    assert_eq!((growth.before, growth.after), (2, 3));
+    let b = TestFileRef::new("app", "b.js");
+    assert_eq!(missed, Some(vec![b.clone()]));
+    assert_eq!(withheld(&db, "w"), ["app:b.js"]);
+    assert_eq!(told(&mut db, 1), Some(vec![b]));
+    assert_eq!(withheld(&db, "peer"), ["app:a.js"]);
+    // Each of them goes on from stamp 1 or 2 by these two steps.
+    let steps = steps.unwrap();
+    assert_eq!(steps.len(), 2);
+    let full = crate::inventory::load(&db.transaction().unwrap()).unwrap();
+    let rows = full.observed.unwrap();
+    assert_eq!(
+        steps[0].observed.as_ref().unwrap()["observed"][0],
+        rows["observed"][1]
+    );
+    assert_eq!(
+        steps[1].observed.as_ref().unwrap()["observed"][0],
+        rows["observed"][0]
+    );
+}
