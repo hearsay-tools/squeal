@@ -237,20 +237,19 @@ impl Relay {
         Self::telling(r, rule, |_| {})
     }
 
-    /// The counts of all files move in each look, as if another result had landed.
-    /// `at` runs at each step of it.
-    pub fn crowded(r: &Repo, at: impl Fn(Step) + Send + Sync + 'static) -> Self {
+    /// `at` runs at each step of a look. If it says so at the proof, the counts of all
+    /// files have moved, as if another result had landed.
+    pub fn crowded(r: &Repo, at: impl Fn(Step) -> bool + Send + Sync + 'static) -> Self {
         let at = Arc::new(at);
         let asked = at.clone();
-        let relay = Self::new(r, move |s| {
-            match s.checkpoint {
-                1 => at(Step::Before),
-                2 => at(Step::Proof),
-                _ => (),
-            }
-            s.checkpoint == 2
+        let relay = Self::new(r, move |s| match s.checkpoint {
+            1 => at(Step::Before) && false,
+            2 => at(Step::Proof),
+            _ => false,
         });
-        let around = move |told| asked(if told { Step::Told } else { Step::Asked });
+        let around = move |told| {
+            asked(if told { Step::Told } else { Step::Asked });
+        };
         assert!(relay.log.around.set(Box::new(around)).is_ok());
         relay
     }

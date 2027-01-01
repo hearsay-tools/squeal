@@ -10,6 +10,51 @@
 use super::*;
 use selection::File;
 use squeal_store::{Snapshot, StoreError};
+use std::io;
+
+/// So long a wait lets these comparisons take, all together. With a tree that needs
+/// more, it answers as before this question was there.
+const MOST_TIME: Duration = Duration::from_millis(500);
+
+/// The question of one wait. It compares the whole tree, so it ends a wait and is
+/// no part of each look.
+pub(super) struct Ask {
+    left: Duration,
+    /// The rows that the daemon did not confirm. It is not asked again about them.
+    denied: Vec<String>,
+}
+
+impl Ask {
+    pub fn new() -> Self {
+        Self {
+            left: MOST_TIME,
+            denied: vec![],
+        }
+    }
+    /// Whether the daemon confirms the named files of this look. `ask` has to answer
+    /// by the time that it gets.
+    pub fn proves(
+        &mut self,
+        look: &Look<'_>,
+        ask: impl FnOnce(Instant) -> io::Result<Value>,
+    ) -> bool {
+        if self.left.is_zero() || !look.agrees() || look.selected.rows == self.denied {
+            return false;
+        }
+        let began = Instant::now();
+        let now = ask(began + self.left);
+        self.left = self.left.saturating_sub(began.elapsed());
+        // Another reader's comparison can go on, and then it refuses.
+        let Ok(now) = now else {
+            return false;
+        };
+        let told = look.told(&now);
+        if !told && still(&now) {
+            self.denied.clone_from(&look.selected.rows);
+        }
+        told
+    }
+}
 
 /// What one look read and was told, in this order.
 pub(super) struct Look<'a> {

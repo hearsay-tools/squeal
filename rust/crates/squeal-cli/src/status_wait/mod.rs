@@ -160,6 +160,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         squeal_store::unsynced();
     }
     let mut asks = ask::Wait::default();
+    let mut own = own_proof::Ask::new();
     let mut refreshed = false;
     let mut confirmed = None;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
@@ -388,10 +389,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 status: &status,
                 proof,
             };
-            synced = look.agrees()
-                && l.named(&selected.paths_of_files(), by)
-                    .is_ok_and(|now| look.told(&now))
-                && store.stands(&selected, &status);
+            synced = own.proves(&look, |end| {
+                l.named(&selected.paths_of_files(), by.min(end))
+            }) && store.stands(&selected, &status);
         }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];

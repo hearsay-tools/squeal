@@ -6,7 +6,7 @@ use super::{
     Repo,
     boundary::spawn_via,
     guard::db,
-    pace::{finish, ready},
+    pace::{armed, finish, ready, release},
     relay::{Call, REFRESH, Relay, STATUS, Step},
 };
 use squeal_json::{Value, object, to_string};
@@ -78,12 +78,19 @@ fn wait(
         if step == at && due.swap(false, Ordering::AcqRel) {
             event(&here);
         }
+        true
     });
     let wait = format!("--wait={ms}");
     let (child, _) = spawn_via(r, &relay, &[&[&wait[..]], paths].concat());
+    let mut told = ended(child, &relay);
+    told.why = format!("{at:?} {}", told.why);
+    told
+}
+
+fn ended(child: std::process::Child, relay: &Relay) -> Told {
     let (code, v, stderr) = finish(child);
     relay.drain();
-    let why = format!("{at:?} calls:{}\n{stderr}\n{v}", relay.timeline());
+    let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
     let calls = relay.calls();
     Told {
         code,
@@ -241,25 +248,18 @@ fn a_key_that_came_back_is_the_same_result() {
     for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
         let r = with(test);
         let (here, due) = (r.clone(), AtomicBool::new(true));
-        let relay = Relay::crowded(&r, move |step| match step {
-            Step::Before if due.load(Ordering::Acquire) => sql(GONE)(&here),
-            Step::Proof if due.swap(false, Ordering::AcqRel) => {
-                sql("UPDATE test_file_keys SET key=replace(key,'-gone','')")(&here);
+        let relay = Relay::crowded(&r, move |step| {
+            match step {
+                Step::Before if due.load(Ordering::Acquire) => sql(GONE)(&here),
+                Step::Proof if due.swap(false, Ordering::AcqRel) => {
+                    sql("UPDATE test_file_keys SET key=replace(key,'-gone','')")(&here);
+                }
+                _ => (),
             }
-            _ => (),
+            true
         });
         let (child, _) = spawn_via(&r, &relay, &["--wait=20000", FILE]);
-        let (code_, v, stderr) = finish(child);
-        relay.drain();
-        let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
-        let calls = relay.calls();
-        let told = Told {
-            code: code_,
-            v,
-            calls,
-            why,
-        };
-        told.ends(code, result);
+        ended(child, &relay).ends(code, result);
     }
 }
 
@@ -332,4 +332,47 @@ fn a_folder_and_a_source_wait_as_before() {
         assert_eq!(told.selection()["result"], "none", "{}", told.why);
         assert_eq!(told.own().len(), 0, "{}", told.why);
     }
+}
+
+/// It compares the whole tree, so no look on the way asks for it.
+#[test]
+fn the_daemon_is_asked_once_when_the_named_result_is_there() {
+    let r = ready();
+    armed(&r);
+    let relay = Relay::crowded(&r, |_| true);
+    let (child, _) = spawn_via(&r, &relay, &["--wait=30000", FILE]);
+    sleep(Duration::from_millis(4200));
+    let released = relay.elapsed();
+    release(&r);
+    let told = ended(child, &relay);
+    told.ends(0, "pass");
+    assert!(told.looks() >= 4, "{}", told.why);
+    let [own] = told.own()[..] else {
+        panic!("{}", told.why)
+    };
+    assert!(own.at > released, "{}", told.why);
+}
+
+/// As with a tree that takes long to compare: the wait goes on without the answer,
+/// does not ask again, and ends when nothing else moves, as before.
+#[test]
+fn a_slow_comparison_does_not_hold_the_answer() {
+    let r = with(PASS);
+    let calm = Instant::now() + Duration::from_secs(4);
+    let relay = Relay::crowded(&r, move |step| {
+        if step == Step::Asked {
+            sleep(Duration::from_millis(1500));
+        }
+        Instant::now() < calm
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=20000", FILE]);
+    let told = ended(child, &relay);
+    told.ends(0, "pass");
+    let [own] = told.own()[..] else {
+        panic!("{}", told.why)
+    };
+    let next = told.calls.iter().find(|c| c.at > own.at).unwrap();
+    let held = next.at - own.at;
+    let (least, most) = (Duration::from_millis(400), Duration::from_millis(1400));
+    assert!(held > least && held < most, "{held:?} {}", told.why);
 }

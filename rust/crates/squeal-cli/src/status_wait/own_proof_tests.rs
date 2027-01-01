@@ -45,18 +45,23 @@ fn seen(fail: bool) -> Seen {
     }
 }
 
+impl Seen {
+    fn look(&self) -> Look<'_> {
+        Look {
+            observation: &self.observation,
+            selected: &self.selected,
+            before: &self.before,
+            status: &self.status,
+            proof: &self.proof,
+        }
+    }
+}
+
 /// Whether it is worth the question, and whether the answer proves it.
 fn says(fail: bool, change: impl FnOnce(&mut Seen)) -> (bool, bool) {
     let mut s = seen(fail);
     change(&mut s);
-    let look = Look {
-        observation: &s.observation,
-        selected: &s.selected,
-        before: &s.before,
-        status: &s.status,
-        proof: &s.proof,
-    };
-    (look.agrees(), look.told(&s.now))
+    (s.look().agrees(), s.look().told(&s.now))
 }
 
 const PROVED: (bool, bool) = (true, true);
@@ -220,4 +225,57 @@ fn a_file_of_two_projects_needs_both() {
         insert(&mut s.now, "named", rows);
     };
     assert!(!says(false, more).1);
+}
+
+/// The same rows, of which the daemon said no, are not worth a second comparison.
+#[test]
+fn a_wait_asks_once_for_the_same_rows() {
+    let mut s = seen(false);
+    let (mut ask, mut asked) = (Ask::new(), 0);
+    let yes = s.now.clone();
+    insert(&mut s.now, "named", vec![row("", "old", false)]);
+    let mut look = |s: &Seen, answer: &io::Result<Value>| {
+        ask.proves(&s.look(), |_| {
+            asked += 1;
+            match answer {
+                Ok(v) => Ok(v.clone()),
+                Err(e) => Err(e.kind().into()),
+            }
+        })
+    };
+    // Nothing was compared for these two: another reader has its turn, or it lists.
+    assert!(!look(&s, &Err(io::ErrorKind::WouldBlock.into())));
+    let mut lists = s.now.clone();
+    insert(&mut lists, "ready", false);
+    assert!(!look(&s, &Ok(lists)));
+    for _ in 0..3 {
+        assert!(!look(&s, &Ok(s.now.clone())));
+    }
+    s.selected.rows = vec!["a new run".into()];
+    assert!(look(&s, &Ok(yes.clone())));
+    insert(&mut s.proof, "revision", 2i64);
+    assert!(!look(&s, &Ok(yes)));
+    assert_eq!(asked, 4);
+}
+
+/// All its comparisons together get half a second.
+#[test]
+fn a_slow_comparison_is_given_up_for_the_whole_wait() {
+    let mut s = seen(false);
+    let mut ask = Ask::new();
+    let mut left = vec![];
+    for n in 0..4 {
+        s.selected.rows = vec![format!("run {n}")];
+        assert!(!ask.proves(&s.look(), |end| {
+            let time = end.saturating_duration_since(Instant::now());
+            left.push(time);
+            std::thread::sleep(time.min(Duration::from_millis(300)));
+            Err(io::ErrorKind::TimedOut.into())
+        }));
+    }
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(
+        left[0] <= MOST_TIME && left[1] <= Duration::from_millis(200),
+        "{left:?}"
+    );
 }
