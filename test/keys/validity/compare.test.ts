@@ -188,6 +188,7 @@ describe("the comparison, under a change unmade", SLOW, () => {
     const differing = result.cases.filter((c) => !c.outputsEqual).map((c) => c.name);
     expect(differing).toEqual([
       "a stat, a read and a listing",
+      "folders removed by each form of `rm`, and one removal that fails",
       "a read of the run's bytes below mkdtemp and a second observation",
       "files that the test writes before it asks for them, in each form",
     ]);
@@ -195,6 +196,9 @@ describe("the comparison, under a change unmade", SLOW, () => {
     expect(failures(result, release())).toEqual([
       expect.stringMatching(
         /^observe case "a stat, a read and a listing": .* raise RECORDER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^observe case "folders removed by each form of `rm`, and one removal that fails": .* raise RECORDER_VERSION/,
       ),
       expect.stringMatching(
         /^observe case "a read of the run's bytes below mkdtemp and a second observation": .* raise RECORDER_VERSION/,

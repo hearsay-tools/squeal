@@ -91,7 +91,8 @@ const replace = (target, name, make) => {
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
  * `tells`, when present, gets each path of a call that can say what was there before, or none for
- * all paths. `plain` is `scoped` without any record of the look.
+ * all paths. `plain` is `scoped` without any record of the look. `removed`, when present, gets
+ * each path that Node's own removal of a folder deletes.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -393,6 +394,107 @@ function wrapFs(api) {
         },
     );
 
+  /**
+   * 032-1380. Node removes a folder by the public functions of `fs`: for the callback and the
+   * promise form always, for `rmSync` before Node 24. What they see there, Node sees and not the
+   * test. So if the test learns nothing by the removal (`blind`), no look of these is recorded,
+   * and what goes is written (`removed`). Any other one is recorded like a removal by the test.
+   */
+  const removals = new Set();
+  /** Node looks at the path of a removal by another file, before `rm` returns. */
+  let starting = false;
+  const placeOf = (p) => {
+    try {
+      return api.plain(p);
+    } catch {
+      return null;
+    }
+  };
+  const wrapRemoval = (target, name) =>
+    replace(
+      target,
+      name,
+      (original) =>
+        function (...args) {
+          Object.assign(calls, { name, kind: "w" });
+          const seen = record("w", args[0], "remove", args);
+          const going = { abs: placeOf(args[0]), blind: seen?.blind === true };
+          // Nothing is recorded of it, so Node's own promise, which is a turn earlier.
+          if (going.abs === null) return original.apply(this, args);
+          const end = (worked) => {
+            removals.delete(going);
+            seen?.end(worked);
+          };
+          const at = args.length - 1;
+          const callback = args[at];
+          if (target !== promises && name === "rm" && typeof callback === "function") {
+            args[at] = function (...results) {
+              end(!results[0]);
+              return callback.apply(this, results);
+            };
+          }
+          removals.add(going);
+          let result;
+          try {
+            starting = going.blind && seen.quiet;
+            result = original.apply(this, args);
+          } catch (error) {
+            end(false);
+            throw error;
+          } finally {
+            starting = false;
+          }
+          if (name === "rmSync") end(true);
+          else seen?.later();
+          if (target !== promises) return result;
+          return after(
+            result,
+            () => end(true),
+            () => end(false),
+          );
+        },
+    );
+  /** Is this path only in removals that the test learns nothing by? */
+  const isBlind = (p) => {
+    const abs = removals.size === 0 ? null : placeOf(p);
+    if (abs === null) return false;
+    const around = [...removals].filter(
+      (each) => each.abs !== null && `${abs}${path.sep}`.startsWith(`${each.abs}${path.sep}`),
+    );
+    return around.length > 0 && around.every((each) => each.blind);
+  };
+  /** Does Node's own removal call `called` for `p`, and not the test beside it? */
+  const isRemoval = (called, p) => {
+    if (!isBlind(p)) return false;
+    // Only where both can be put back as they were. Else Node's look is recorded.
+    const before = ["prepareStackTrace", "stackTraceLimit"].map((name) => [
+      name,
+      Object.getOwnPropertyDescriptor(Error, name),
+    ]);
+    const isSafe = ({ 1: own }) =>
+      own === undefined || ("value" in own && own.writable && own.configurable);
+    if (!Object.isExtensible(Error) || !before.every(isSafe)) return false;
+    try {
+      const at = {};
+      Error.prepareStackTrace = (_, sites) => sites;
+      Error.stackTraceLimit = 1;
+      Error.captureStackTrace(at, called);
+      const by = at.stack[0].getFileName();
+      return by === "node:internal/fs/rimraf" || (starting && by === "node:internal/fs/utils");
+    } catch {
+      return false;
+    } finally {
+      for (const [name, own] of before) {
+        // Neither throws: that would be a failure of the test.
+        if (own) Reflect.defineProperty(Error, name, own);
+        else Reflect.deleteProperty(Error, name);
+      }
+    }
+  };
+  const plain = ["lstat", "readdir", "rmdir", "unlink"]
+    .flatMap((name) => [name, `${name}Sync`])
+    .map((name) => [name, fs[name]]);
+
   wrapMkdirPromise();
   wrapMkdir("mkdir");
   wrapMkdir("mkdirSync");
@@ -413,10 +515,9 @@ function wrapFs(api) {
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
       wrap(target, name, "w", 0, name.startsWith("write") && proves(name, "write"));
     }
-    for (const name of ["createWriteStream", "rm"]) wrap(target, name, "w");
-    for (const name of ["rmSync", "unlink", "unlinkSync"]) {
-      wrap(target, name, "w", 0, proves(name, "remove"));
-    }
+    wrap(target, "createWriteStream", "w");
+    for (const name of ["rm", "rmSync"]) wrapRemoval(target, name);
+    for (const name of ["unlink", "unlinkSync"]) wrap(target, name, "w", 0, proves(name, "remove"));
     for (const name of ["rmdir", "rmdirSync", "truncate", "truncateSync"]) wrap(target, name, "w");
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       wrap(target, name, "f", 0);
@@ -434,6 +535,18 @@ function wrapFs(api) {
     wrap(fs, name, "w");
   }
   for (const name of ["close", "closeSync"]) forget(fs, name);
+  for (const [name, original] of plain) {
+    replace(
+      fs,
+      name,
+      (recorded) =>
+        function called(...args) {
+          if (!isRemoval(called, args[0])) return recorded.apply(this, args);
+          if (/^(rmdir|unlink)/.test(name)) api.removed?.(args[0]);
+          return original.apply(this, args);
+        },
+    );
+  }
   if (api.tells) wrapOthers(api);
 }
 
