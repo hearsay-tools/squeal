@@ -8,6 +8,8 @@ use squeal_engine::assembly::FileStatus;
 
 #[path = "walks_again/asked.rs"]
 mod asked;
+#[path = "walks_again/beside.rs"]
+mod beside;
 #[path = "walks_again/elsewhere.rs"]
 mod elsewhere;
 #[path = "walks_again/long.rs"]
