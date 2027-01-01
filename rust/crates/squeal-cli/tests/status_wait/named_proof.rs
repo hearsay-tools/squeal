@@ -9,7 +9,7 @@ use super::{
     pace::{armed, finish, ready, release},
     relay::{Call, REFRESH, Relay, STATUS, Step},
 };
-use squeal_json::{Value, object, to_string};
+use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,
     sync::{
@@ -27,6 +27,20 @@ const FAIL: &str = "import test from 'node:test';import {n} from './m.mjs';
 import {appendFileSync} from 'node:fs';
 test('t',()=>{appendFileSync('../ran','x');throw Error('red with '+n)});\n";
 
+/// Whether the store has two runs, and the daemon has none that goes on or waits.
+fn two_runs(r: &Repo) -> bool {
+    let sql = "SELECT count(*) FROM runs WHERE end_state IS NOT NULL";
+    let ended: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
+    let mut status = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    let out = status.args(["status", "--json"]).output().unwrap();
+    let v = parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    let none = |phase: &str| {
+        let files = v["pendingTestFiles"][phase]["files"].as_array();
+        files.is_some_and(Vec::is_empty)
+    };
+    ended == 2 && none("running") && none("queued")
+}
+
 /// The file has run with this content, a new failure twice.
 fn with(test: &str) -> Arc<Repo> {
     let r = ready();
@@ -37,14 +51,7 @@ fn with(test: &str) -> Arc<Repo> {
         until("no second run", || {
             fs::read(r.home.join("ran")).unwrap().len() == 2
         });
-        until("the second is not saved", || {
-            let sql = "SELECT count(*),count(end_state) FROM runs";
-            let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
-            let (all, ended): (i64, i64) = db(&r).query_row(sql, [], read).unwrap();
-            all >= 2 && all == ended
-        });
-        // The daemon has taken note of that as well.
-        r.status(&["--wait=20000", FILE], 1);
+        until("the second does not end", || two_runs(&r));
     }
     Arc::new(r)
 }
