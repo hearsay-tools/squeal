@@ -1,0 +1,93 @@
+//! Somebody writes in ignored folders before, during and after a step
+//! (`HUNT_DISTURB=1`, 032-1401). What the step did is then told beside names that
+//! say nothing, and the hunt compares before it asks for a look at everything.
+use super::{
+    Hunt,
+    world::{self, LISTED},
+};
+use crate::random::Random;
+use std::{
+    fs,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+/// The watch tells of each change of these.
+pub const TOLD: &[&str] = &["edit", "build", "new-source", "new-file", "deleted-file"];
+/// Git ignores it, and no test lists it.
+const UNLISTED: &str = ".build/scratch";
+/// News wait for 500 ms at most, and a look follows.
+const DUE: Duration = Duration::from_millis(900);
+
+pub struct Writer {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<usize>,
+    asked: u64,
+}
+
+/// The name in the listed folder is there before and after, with the same bytes.
+fn write(root: &Path, count: usize) {
+    let new = root.join(".build/beside-new");
+    fs::write(&new, "2").unwrap();
+    fs::rename(&new, root.join(LISTED).join("busy-a")).unwrap();
+    if count.is_multiple_of(8) {
+        let folder = root.join(UNLISTED).join(format!("s-{count}"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("file"), "2").unwrap();
+        fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+impl Hunt {
+    pub fn write_beside(&mut self, at: usize, r: &mut Random) -> Writer {
+        let root = self.root(at);
+        let stop = Arc::new(AtomicBool::new(false));
+        let ends = stop.clone();
+        let pause = r.of(&[5, 40, 130]);
+        let asked = self.trees[at].engine().git_looks();
+        let thread = thread::spawn(move || {
+            let mut count = 0;
+            while !ends.load(Relaxed) {
+                write(&root, count);
+                count += 1;
+                thread::sleep(Duration::from_millis(pause));
+            }
+            count
+        });
+        self.turns_for(at, Duration::from_millis(200 + r.below(500) as u64));
+        Writer {
+            stop,
+            thread,
+            asked,
+        }
+    }
+
+    fn turns_for(&mut self, at: usize, time: Duration) {
+        let begun = Instant::now();
+        while begun.elapsed() < time {
+            self.trees[at].turn();
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Nobody asks for a look at everything.
+    pub fn compare_told(&mut self, at: usize, writer: Writer, r: &mut Random) {
+        self.turns_for(at, Duration::from_millis(r.below(900) as u64));
+        writer.stop.store(true, Relaxed);
+        assert!(writer.thread.join().unwrap() > 1, "nobody wrote");
+        self.turns_for(at, DUE);
+        let files = world::truth(&self.root(at)).len();
+        let whole = self.trees[at].settle(files);
+        let asked = self.trees[at].engine().git_looks() - writer.asked;
+        *(self.counts)
+            .entry("git status beside a writer".into())
+            .or_default() += asked as usize;
+        self.count("compared after the news alone");
+        self.check(at, "after the news alone", whole);
+    }
+}

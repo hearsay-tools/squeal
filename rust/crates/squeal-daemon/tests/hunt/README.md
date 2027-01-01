@@ -37,7 +37,11 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `parallel`: how many seeds run at the same time.
 - `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
   test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
-- `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
+  It also makes and removes folders in an ignored folder before, during and after an `edit`, `build`,
+  `new-source`, `new-file` or `deleted-file`, in one that a test lists and in one that no test does. Then the
+  hunt compares what the watch's news alone led to, before it asks for a look at everything (032-1401). The
+  count `git status beside a writer` says how often git was asked for its files there.
+- `faults`: `true` also builds seven known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -78,6 +82,7 @@ the list in `.github/workflows/random-hunt.yml`. There are six:
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
 | `withdrawn` | a reader does not see that the store calls nothing of a worktree proven (032-1256) | `OLD KEY` |
 | `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
+| `ignored` | One name in an ignored folder is enough for a look to take git's last list of files, also if a source file is told of beside it (032-1401) | a wrong verdict or key after the news alone |
 
 If a patch no longer applies, make it again from the code of today.
 

@@ -1,0 +1,11 @@
+--- a/rust/crates/squeal-engine/src/listing/subscription.rs
++++ b/rust/crates/squeal-engine/src/listing/subscription.rs
+@@ -196,7 +196,7 @@ impl Listing {
+             let now = dir.map(|dir| self.repo.root.join(dir).symlink_metadata());
+             now.is_some_and(|now| now.is_ok_and(|now| now.is_dir()))
+         };
+-        hints.paths.iter().all(ignored)
++        hints.paths.iter().any(ignored)
+     }
+ 
+     /// Initial registration. The first drain closes the gap after reading exclusions.
