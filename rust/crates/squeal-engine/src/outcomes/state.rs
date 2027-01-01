@@ -170,6 +170,8 @@ pub enum Decision {
 pub struct ResultBatch {
     pub seq: u64,
     pub run: Provenance,
+    /// The ledger's epoch as the run began.
+    pub began: u64,
     /// Revision and time at completion, for the transition log.
     pub revision: i64,
     pub at: i64,

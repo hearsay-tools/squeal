@@ -72,6 +72,9 @@ pub struct Outcomes {
     active: HashMap<u64, Flight>,
     running: HashMap<Id, u64>,
     known: HashMap<Id, Known>,
+    /// The ledger's epoch at the start of the run that gave the known result.
+    /// Of runs of this process only (032-1343).
+    began: HashMap<Id, u64>,
     pending: Option<ResultBatch>,
     /// Failed in a run that can have lost a process, each at this key. The
     /// next failure counts, so that a real one never waits for longer.
@@ -90,6 +93,7 @@ impl Outcomes {
             active: HashMap::new(),
             running: HashMap::new(),
             known: HashMap::new(),
+            began: HashMap::new(),
             pending: None,
             doubted: HashMap::new(),
             moving: HashMap::new(),
@@ -125,8 +129,16 @@ impl Outcomes {
         }
         self.running.remove(&id);
         self.failing.heard(&id, &known.states, true);
+        if self.known.get(&id).is_none_or(|k| k.run != known.run) {
+            self.began.remove(&id);
+        }
         self.known.insert(id, known);
         Ok(())
+    }
+
+    /// When the run of this known result began, if it was one of this process.
+    pub(crate) fn began(&self, ledger: &Ledger, file: &TestFileRef) -> Option<u64> {
+        self.began.get(&id(ledger, file)?).copied()
     }
 
     /// Last acknowledged observation, not necessarily current. Compare its key.
@@ -152,6 +164,7 @@ impl Outcomes {
         if let Some(id) = id(ledger, file) {
             self.running.remove(&id);
             self.known.remove(&id);
+            self.began.remove(&id);
             self.failing.forget(&id);
         }
         Ok(())
@@ -560,6 +573,7 @@ impl Outcomes {
         Ok(self.pending.insert(ResultBatch {
             seq,
             run: flight.run,
+            began: flight.epoch,
             revision: ledger.number(),
             at,
             end: reply.end,
@@ -583,6 +597,7 @@ impl Outcomes {
             let sure = file.decision == Decision::Accepted;
             self.failing.heard(&id, &file.states, sure);
             if !file.states.is_empty() {
+                self.began.insert(id.clone(), batch.began);
                 self.known.insert(
                     id,
                     Known {

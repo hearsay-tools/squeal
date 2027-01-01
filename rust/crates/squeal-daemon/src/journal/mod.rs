@@ -420,6 +420,10 @@ impl Journal {
                 results::dormant::lookup(tx, &id, files)
             })
         });
+        let scratch = self.scratch.clone();
+        self.engine.committed(move |env, commit, names| {
+            results::at_commit::blobs(&scratch, env, commit, names)
+        });
     }
 
     #[cfg(feature = "dev-harness")]

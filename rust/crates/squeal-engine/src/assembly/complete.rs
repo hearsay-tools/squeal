@@ -77,7 +77,7 @@ impl WorktreeEngine {
             return Ok(Default::default());
         };
         self.later.rejected.clear();
-        let mut files = Vec::new();
+        let (mut files, mut unread) = (Vec::new(), Vec::new());
         let mut at_first = HashSet::new();
         let cold = self.no_whole_inventory();
         let before = self.inventory.index.as_ref();
@@ -105,13 +105,16 @@ impl WorktreeEngine {
             }
             if !self.tentative_inventory() {
                 let part = self.scan.parts[&f.project] as usize;
+                if !self.stands_at(index, part, &f.project, key) {
+                    continue;
+                }
                 // node:test omits imports for an incomplete static closure.
                 // Its observed dynamic loads can differ between worktrees even
                 // at the same key. Jest, by contrast, never supplies imports.
-                if !self.stands_at(index, part, &f.project, key)
-                    || (self.config.hosts[part].at().missing_imports_block_reuse()
-                        && c.imports.is_none())
+                // What this worktree has already can still stand.
+                if self.config.hosts[part].at().missing_imports_block_reuse() && c.imports.is_none()
                 {
+                    unread.push((f.clone(), key.key.clone()));
                     continue;
                 }
             }
@@ -121,8 +124,9 @@ impl WorktreeEngine {
             }
             files.push((f.clone(), key.key.clone()));
         }
+        let mut inherited: Peers = self.carried(index, &unread).into_iter().collect();
         if files.is_empty() {
-            return Ok(Default::default());
+            return Ok((inherited, HashSet::new()));
         }
         let mut hits = match read(&files) {
             Ok(hits) => hits,
@@ -130,7 +134,9 @@ impl WorktreeEngine {
             Err(_) if !cold => Default::default(),
             Err(e) => return Err(e),
         };
-        let (mut inherited, mut held) = (HashMap::new(), HashSet::new());
+        let missed = files.iter().filter(|(f, _)| !hits.contains_key(f));
+        hits.extend(self.carried(index, missed));
+        let mut held = HashSet::new();
         for (f, key) in files {
             if let Some(id) = self.inventory.id(&self.ledger, &f) {
                 self.scheduler.looked_up(id, &key);

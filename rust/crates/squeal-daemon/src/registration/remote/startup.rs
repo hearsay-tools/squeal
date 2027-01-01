@@ -27,6 +27,10 @@ impl Owner {
             })
         });
         let scratch = self.pool.scratch.clone();
+        e.committed(move |env, commit, names| {
+            crate::results::at_commit::blobs(&scratch, env, commit, names)
+        });
+        let scratch = self.pool.scratch.clone();
         e.clone_times(move |files| {
             crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
                 crate::results::times::newest(tx, files)

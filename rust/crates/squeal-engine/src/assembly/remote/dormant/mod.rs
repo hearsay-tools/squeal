@@ -38,6 +38,7 @@ struct Listed {
 pub(in crate::assembly) struct Dormant {
     walks: Option<Walks>,
     pub(in crate::assembly) results: Option<Results>,
+    pub(in crate::assembly) committed: Option<carry::Committed>,
     pub inherited: HashMap<TestFileRef, Known>,
     enabled: bool,
     machine: Option<MachineCore>,

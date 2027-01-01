@@ -247,5 +247,7 @@ mod visibility;
 #[path = "asleep.rs"]
 mod asleep;
 
+#[path = "carried.rs"]
+mod carried;
 #[path = "imported.rs"]
 mod imported;
