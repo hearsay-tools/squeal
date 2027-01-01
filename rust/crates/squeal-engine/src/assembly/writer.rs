@@ -56,7 +56,10 @@ impl PendingPass {
             && self.pass.moved().is_empty()
             && !self.force_withdrawal
             && ledger.head() == Some(rev.head())
-            && (rev.updates().iter()).all(|u| u.record.as_ref() == ledger.record(u.path))
+            && (rev.updates().iter()).all(|u| {
+                // A folder or a pipe has no record either, but it is there.
+                u.record.as_ref() == ledger.record(u.path) && !self.pass.occupied(u.path)
+            })
     }
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
