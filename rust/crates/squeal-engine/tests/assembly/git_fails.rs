@@ -4,6 +4,8 @@ use super::scratch::{git, project, spec};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "git_fails/listed.rs"]
+mod listed;
 #[path = "git_fails/names.rs"]
 mod names;
 #[path = "git_fails/repeat.rs"]

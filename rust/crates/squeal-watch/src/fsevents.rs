@@ -356,7 +356,7 @@ impl Native {
             // A test lists this folder. What git does not describe there is
             // news by its name alone (inotify.rs).
             if let Some(dir) = path.parent()
-                && feed.spec.extra(dir)
+                && feed.spec.listed(dir)
             {
                 feed.hint(feed.now, dir);
             }
