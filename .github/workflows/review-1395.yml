@@ -1,0 +1,63 @@
+name: Review 1395 timing cuts
+on:
+  push:
+    branches: [probe/review-1395-race*]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  TMPDIR: ${{ github.workspace }}/../scratch
+jobs:
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [0,1,2]
+    steps:
+      - run: mkdir -m700 "$TMPDIR"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 40
+          persist-credentials: false
+      - run: |
+          cp trace.py "$TMPDIR"
+          if [ ${{ matrix.series }} = 0 ]; then
+            git switch --detach 1db33e0bf9bdbeb05e4b5b338fd2106f88088cad
+          else
+            git switch --detach 83a5cdb2fe2d1faf69278f2422184dbdbe7086fd
+          fi
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --exit-code --stat
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          sed -i '
+          /let call = pass.elapsed();/a\        stamp("observed");
+          /let mut selection = store.read/a\        stamp("read");
+          /let mut synced = checked .*store.unchanged/a\        if synced {stamp("whole");}
+          /if alone {$/a\        if alone {stamp("part");}
+          /synced = own.proves/i\        stamp("try");
+          /store.stands(\&selected, \&status);/a\        if synced {stamp("own");}
+          /let decided = report::decide/a\        stamp("decided");
+          $a\fn stamp(s: \&str) {eprintln!("TRACE {s} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros());}
+          ' crates/squeal-cli/src/status_wait/mod.rs
+          git diff
+          cargo build --locked -p squeal-cli
+          export TMPDIR="$RUNNER_TEMP"
+          python3 -u "$GITHUB_WORKSPACE/../scratch/trace.py" ${{ matrix.series }}
