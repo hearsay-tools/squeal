@@ -1,0 +1,56 @@
+name: Probe own writes tests
+on: { push: { branches: ["probe/edits-1396"] } }
+permissions: { contents: read }
+env: { RED: "077e6ef14b74ece0cb9ccc61d47c4b327487e9a1", GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { part: [n1, n2, n3, n4] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1324-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+            r1284-a-
+            r1284-short-
+            r1282-short-
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: tests
+        run: |
+          set +e; cd rust
+          t(){ echo "## $*"; timeout 900 cargo test --locked -q -p squeal-cli --test cli -- --include-ignored "$@" > ../t.txt 2>&1; r=$?; grep -aE "^test result|FAILED|panicked|^error" -A4 ../t.txt | grep -v "^--\|0 passed; 0 failed" | cut -c1-400 | head -${N:-60}; cp ../t.txt ../t-$((++i)).txt; }
+          m(){ echo "## RED: $1"; python3 - "$2" "$3" "$4" <<'E'
+          import sys
+          f='crates/squeal-cli/src/status_wait/'+sys.argv[1]; f={'selected.rs':'crates/squeal-daemon/src/registration/analysis/selected.rs','refresh.rs':'crates/squeal-daemon/src/registration/drive/refresh.rs'}.get(sys.argv[1],f); s=open(f).read(); print('found',s.count(sys.argv[2])); open(f,'w').write(s.replace(sys.argv[2],sys.argv[3]))
+          E
+          N=40 t --test-threads 4 named_proof; git checkout -q .; }
+          cargo test --locked -p squeal-cli --test cli --no-run 2>&1 | tail -1
+          B=$(ls -t target/debug/build/squeal-cli/*/out/cli-* target/debug/deps/cli-* 2>/dev/null | grep -v "\.d$" | head -1); cd crates/squeal-cli; end=$((SECONDS+900)); n=0
+          echo "## cold"; sync; sudo sh -c 'echo 3 > /proc/sys/vm/drop_caches'; timeout 300 ../../$B --include-ignored --test-threads 4 named_proof::edits > ../../../t-cold.txt 2>&1; grep -aE "^test |panicked" -A3 ../../../t-cold.txt | cut -c1-900
+          while [ $SECONDS -lt $end ]; do n=$((n+1)); timeout 300 ../../$B --include-ignored --test-threads 4 named_proof::edits > ../../../t-$n.txt 2>&1; grep -aE "^test result|panicked|FAILED" -A3 ../../../t-$n.txt | cut -c1-900; done; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "logs-${{ matrix.part }}", path: "t-*.txt", retention-days: 1 }
