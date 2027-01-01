@@ -12,8 +12,25 @@ const REASON: &str =
 #[derive(Default)]
 pub(super) struct Doubt {
     names: HashSet<String>,
+    /// Those of them that the test's own process is not seen to have written, or
+    /// that it listed: somebody else can have changed them meanwhile (032-1333).
+    others: HashSet<String>,
     /// These names count as the run's own now.
     pub aside: bool,
+}
+
+/// What moved during a run that told a failure, and that failure.
+pub(super) struct Moving {
+    names: HashSet<PathId>,
+    fails: Vec<(Check, Option<squeal_json::JsString>)>,
+}
+
+impl Moving {
+    /// The run before this one said the same, and the same names moved during it: so
+    /// each run moves them, by a program that it starts (032-1333).
+    pub fn again(&self, last: &Self) -> bool {
+        !self.names.is_empty() && self.names.is_subset(&last.names) && self.fails == last.fails
+    }
 }
 
 fn strings<'a>(row: &'a Value, field: &str) -> impl Iterator<Item = &'a str> + use<'a> {
@@ -42,9 +59,30 @@ impl Doubt {
         self.aside && self.names.contains(name)
     }
 
+    /// `keyed`: whether the run's key had this name.
+    fn new(row: &Value, names: HashSet<String>, keyed: impl Fn(&str) -> bool) -> Self {
+        let all = |fields: &[&str]| {
+            let all = fields.iter().flat_map(|field| strings(row, field));
+            all.collect::<HashSet<_>>()
+        };
+        let own = all(&["rewritten", "made", "unlisted"]);
+        let listed = all(&["directories", "recursive"]);
+        // It wrote this one and asked for it, and nobody saw which was first (032-1324).
+        let first = all(&["verifiedScratch"]);
+        let asked = all(&["rewritten"]);
+        let old = |p| asked.contains(p) && !first.contains(p) && keyed(p);
+        let others = names.iter().map(String::as_str);
+        let others = others.filter(|p| !own.contains(p) || listed.contains(p) || old(p));
+        Self {
+            others: others.map(str::to_owned).collect(),
+            names,
+            aside: false,
+        }
+    }
+
     /// A file that the test's own process wrote and that Git does not track, code
     /// too (032-1196). Else names that Git ignores: a file below a folder that the
-    /// run wrote, or a folder that it listed or made again. Of a folder nobody can
+    /// run wrote, or a folder that it listed or made. Of a folder nobody can
     /// tell who wrote in it: a helper process says nothing.
     fn of(
         row: &Value,
@@ -55,7 +93,7 @@ impl Doubt {
         loads: impl Fn(&str) -> bool,
     ) -> HashSet<String> {
         let name = |id: PathId| str::from_utf8(ledger.paths().resolve(id)?).ok();
-        let fields = ["directories", "recursive", "unlisted"];
+        let fields = ["directories", "recursive", "unlisted", "made"];
         let folders = fields.into_iter().flat_map(|field| strings(row, field));
         let folders: HashSet<_> = folders.collect();
         // `written` leaves out a file that the run only wrote and read back.
@@ -113,7 +151,12 @@ impl Outcomes {
             if failed.contains(&file)
                 && let Some(s) = flight.files.iter_mut().find(|s| s.file == file)
             {
-                s.doubt.names = Doubt::of(row, s, ledger, &ignores, &tracks, &loads);
+                let keyed = |p: &str| {
+                    let id = ledger.paths().lookup(p.as_bytes());
+                    id.is_some_and(|id| s.inputs.contains(&id))
+                };
+                let names = Doubt::of(row, s, ledger, &ignores, &tracks, &loads);
+                s.doubt = Doubt::new(row, names, keyed);
             }
         }
     }
@@ -143,16 +186,47 @@ impl FileOutcome {
 }
 
 impl Selection {
-    /// Leave the names in doubt out of both keys, or put them back.
+    /// The names in doubt that are not seen to be the test's own writes and that moved
+    /// during the run. None if one is new to the key: nobody knows what it was before.
+    pub(super) fn moving(
+        &self,
+        now: &Current,
+        ledger: &Ledger,
+        states: &[State],
+        stood: impl Fn(PathId) -> bool,
+    ) -> Option<Moving> {
+        let folders: HashSet<_> = self.listings.folders().collect();
+        let listed: HashSet<_> = self.listings.moved_to(&now.listings).collect();
+        let mut names = HashSet::new();
+        for name in &self.doubt.others {
+            let id = ledger.paths().lookup(name.as_bytes())?;
+            let file = self.inputs.contains(&id);
+            if !file && !folders.contains(&Some(id)) {
+                return None;
+            }
+            if file && !stood(id) || listed.contains(&Some(id)) {
+                names.insert(id);
+            }
+        }
+        let fails = states.iter().filter(|s| s.outcome == Outcome::Fail);
+        let fails = fails.map(|s| (s.check.clone(), s.fingerprint.clone()));
+        Some(Moving {
+            names,
+            fails: fails.collect(),
+        })
+    }
+
+    /// Leave the names in doubt out of both keys, or put them back. `own`: only
+    /// those that the test wrote itself.
     pub(super) fn set_aside(
         &mut self,
         now: &Current,
         ledger: &Ledger,
+        own: bool,
     ) -> Option<(Before, Current)> {
-        if self.doubt.names.is_empty() {
-            return None;
-        }
-        let names = self.doubt.names.iter();
+        let names = (self.doubt.names.iter()).filter(|p| !own || !self.doubt.others.contains(*p));
+        let mut names = names.peekable();
+        names.peek()?;
         let ids = names.filter_map(|p| ledger.paths().lookup(p.as_bytes()));
         let ids: HashSet<_> = ids.collect();
         let rest = |inputs: &[PathId]| {

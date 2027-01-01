@@ -254,6 +254,7 @@ pub(super) fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known
         key: Some(key.clone()),
         run,
         recorded_at: 1,
+        seen_at: None,
         remote: None,
         states: vec![state],
     };

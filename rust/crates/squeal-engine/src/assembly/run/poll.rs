@@ -15,15 +15,17 @@ impl WorktreeEngine {
         {
             if f.environment.is_none() && f.recheck.is_none() {
                 let run = f.run.clone();
-                let (call, tier) = (f.call.as_ref().and_then(Run::id), f.tier.id);
+                let (call, tier) = (f.call.as_ref().map(Run::id), f.tier.id);
                 let (scheduler, inventory, ledger) =
                     (&mut self.scheduler, &self.inventory, &self.ledger);
                 let mut drain = |host: &mut Host| {
                     host.drain(&mut self.events, &mut |ev| {
                         // An owned session's progress is still this tier's,
-                        // never another call's (host/events.rs for the shared host).
+                        // never another call's (host/events.rs for the shared host). A
+                        // guest's lane numbers its runs itself. The scheduler takes only
+                        // a file of this tier.
                         if let squeal_wire::Event::FileEnded { run, test_file } = &ev
-                            && call == Some(*run)
+                            && call.is_some_and(|id| id.is_none_or(|id| id == *run))
                             && let Some(file) = TestFileRef::from_json(test_file)
                             && let Some(id) = inventory.id(ledger, &file)
                         {

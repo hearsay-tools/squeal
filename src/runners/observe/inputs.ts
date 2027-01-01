@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { compare } from "../../core/fs/compare.js";
 import { gitDirOf } from "../../core/fs/git-layout.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -123,23 +123,14 @@ export function observedInputs(
         ].sort(compare);
       const temporary = among(entry.temporary);
       const made = among(madeAlone(testFile));
-      const verifiedScratch = rewritten.filter((path) => {
-        const abs = paths.toAbsolute(path);
-        const dir = dirname(abs);
-        return (
-          entry.verified?.has(abs) &&
-          entry.written.has(dir) &&
-          (entry.verified.has(dir) ||
-            (!entry.temporary.has(dir) && !entry.paths.has(dir) && !entry.listed.has(dir))) &&
-          !entry.paths.has(dirname(dir)) &&
-          !entry.missed.has(abs) &&
-          !entry.modules.has(abs) &&
-          !entry.missed.has(dir) &&
-          !entry.modules.has(dir) &&
-          !entry.listed.has(dirname(dir)) &&
-          entry.recursive.size === 0
-        );
-      });
+      // A folder that `mkdtemp` named has to be gone, with what the run wrote there.
+      const proven = (abs: AbsolutePath): boolean =>
+        entry.verified?.has(abs) === true &&
+        !entry.missed.has(abs) &&
+        !entry.modules.has(abs) &&
+        [...entry.temporary].every((top) => !abs.startsWith(`${top}${sep}`) || proven(top));
+      const verifiedScratch =
+        entry.recursive.size > 0 ? [] : rewritten.filter((path) => proven(paths.toAbsolute(path)));
       const direct = read.filter((path) => entry.direct.has(paths.toAbsolute(path)));
       const modules = read.filter((path) => entry.modules.has(paths.toAbsolute(path)));
       // A listing of a directory the run wrote is in no other field.

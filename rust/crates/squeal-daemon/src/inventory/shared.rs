@@ -192,6 +192,7 @@ impl Delta {
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         )?;
         let mut after = before;
+        let mut marks: BTreeMap<_, Vec<String>> = BTreeMap::new();
         for ((family, project), adds) in &self.additions {
             let key = family.key(project);
             let raw = get(&mut query, &key)?;
@@ -218,6 +219,17 @@ impl Delta {
                 let whole = whole.and_then(|w| w.get(name)).map_or(&[][..], |w| w);
                 added.record(*family, project, name, paths, additions, whole);
                 let old = paths.len();
+                if matches!(family, Direct | Modules) {
+                    let held = |p: &&String| {
+                        let at = paths.binary_search_by(|old| compare_utf16(old, p));
+                        at.is_ok()
+                    };
+                    let new: Vec<_> = additions.iter().filter(|p| !held(p)).cloned().collect();
+                    if !new.is_empty() {
+                        let of = marks.entry((project.as_str(), name.as_str()));
+                        of.or_default().extend(new);
+                    }
+                }
                 paths.extend_from_slice(additions);
                 sort_utf16(paths);
                 paths.dedup();
@@ -232,6 +244,9 @@ impl Delta {
                     None => family.encode(entries),
                 };
                 put.execute([key, text])?;
+                if matches!(family, Direct | Modules) {
+                    continue;
+                }
                 let all = projects
                     .entry(project.as_str())
                     .or_insert_with(|| Grown::Files(BTreeSet::new()));
@@ -242,11 +257,58 @@ impl Delta {
                 }
             }
         }
+        marked(&mut query, &marks, &mut projects)?;
         if after != before {
             put.execute([STAMP, &after.to_string()])?;
         }
         Ok((Growth { before, after }, projects))
     }
+}
+
+/// The mark that a run loaded a file is of the key of a test only where the
+/// file is a read of it. Of any other the walk named it, and the mark grows
+/// the record alone: no worktree has another key for it (032-1347).
+fn marked<'a>(
+    query: &mut Statement<'_>,
+    marks: &BTreeMap<(&'a str, &'a str), Vec<String>>,
+    projects: &mut BTreeMap<&'a str, Grown<'a>>,
+) -> Result<()> {
+    let mut open: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for &(project, name) in marks.keys() {
+        let known = match projects.get(project) {
+            Some(Grown::All) => true,
+            Some(Grown::Files(files)) => files.contains(name),
+            None => false,
+        };
+        if !known {
+            open.entry(project).or_default().push(name);
+        }
+    }
+    for (project, names) in open {
+        let key = Reads.key(project);
+        let Some(raw) = get(query, &key)? else {
+            continue;
+        };
+        let entries = match Map::read(Reads, &raw, names.iter().copied()) {
+            Some(map) => map.decode(Reads),
+            None => Reads.decode(&raw),
+        };
+        let entries = entries.map_err(|_| bad(&key))?;
+        let read = |name: &&str| {
+            let paths = entries.get(*name).map_or(&[][..], Vec::as_slice);
+            let mut new = marks[&(project, *name)].iter();
+            new.any(|p| paths.binary_search_by(|old| compare_utf16(old, p)).is_ok())
+        };
+        let files: BTreeSet<_> = names.into_iter().filter(read).collect();
+        if files.is_empty() {
+            continue;
+        }
+        let all = projects.entry(project);
+        if let Grown::Files(all) = all.or_insert_with(|| Grown::Files(BTreeSet::new())) {
+            all.extend(files);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]

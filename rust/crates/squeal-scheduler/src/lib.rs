@@ -90,6 +90,9 @@ pub struct Work {
     /// All that moved the key is what the open run of the file can have written
     /// itself (032-1318). It cuts nothing: the next run would write it again.
     pub by_run: bool,
+    /// Or it is that, and that the run, which has ended, read more than the key
+    /// had (032-1324). Nobody else moved anything.
+    pub itself: bool,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -130,6 +133,7 @@ impl Work {
             bare: None,
             outside: false,
             by_run: false,
+            itself: false,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,
@@ -320,6 +324,8 @@ struct Entry {
     by_names: bool,
     /// `Work::by_run`, of each move of the key since the open run began.
     by_run: bool,
+    /// The same of `Work::itself`.
+    itself: bool,
     /// Those names at the start of each.
     tried: Vec<std::sync::Arc<str>>,
     rest: Option<rest::Rest>,
@@ -433,6 +439,35 @@ impl Scheduler {
 
     pub fn queued(&self) -> impl Iterator<Item = &Work> {
         self.pending().map(|e| &e.work)
+    }
+
+    /// The phase to show. A file whose key moved without an edit while it ran is
+    /// queued at the new one, or rests, yet that run goes on (032-1333). An edit cuts
+    /// it, and where it does not, a named wait must find the file queued.
+    pub fn shown(&self, id: FileId, phase: Phase) -> Phase {
+        let goes_on = || {
+            let now = self.files.get(&id).filter(|e| e.by_run || !e.by_edit)?;
+            // Somebody asked for another run at the same key. That one has not begun.
+            let asked = |ran: &Work| now.work.forced && ran.key == now.work.key;
+            let open = |f: &&Flight| {
+                f.selected.get(&id).is_some_and(|ran| !asked(ran))
+                    && f.cancelled.is_none()
+                    && !f.ended.contains(&id)
+            };
+            self.flights.values().find(open).map(|f| f.tier.id)
+        };
+        match phase {
+            Phase::Queued | Phase::Unknown => goes_on().map_or(phase, Phase::Running),
+            _ => phase,
+        }
+    }
+
+    /// What is queued or runs, as `shown`.
+    pub fn shown_unfinished(&self) -> impl Iterator<Item = (&Work, Phase)> {
+        self.files
+            .values()
+            .map(|e| (&e.work, self.shown(e.work.id, e.phase)))
+            .filter(|(_, p)| matches!(p, Phase::Queued | Phase::Running(_)))
     }
 
     /// Queued and running work, with its phase.

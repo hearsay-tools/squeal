@@ -492,7 +492,7 @@ fn a_directory_left_behind_without_its_file_is_not_saved() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_scratch_file_left_behind_is_an_input_of_the_test_that_reads_it() {
     let t = Scratch::new("left");
-    let body = "fs.writeFileSync('left','1');read('left','1');";
+    let body = "fs.existsSync('left');fs.writeFileSync('left','1');read('left','1');";
     let mut e = start(&t, "left\n", &[], &[], body);
     // The first run made it. To every later one it is a file that stood there.
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Unstable);
@@ -547,3 +547,7 @@ fn a_name_two_files_of_one_run_write_is_neither_ones_own() {
 
 #[path = "scratch/nested.rs"]
 mod nested;
+#[path = "scratch/stood.rs"]
+mod stood;
+#[path = "scratch/written.rs"]
+mod written;

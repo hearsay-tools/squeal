@@ -1,4 +1,5 @@
 import { extname } from "node:path";
+import type { EnvironmentModuleNode } from "vite";
 import type { Vitest } from "vitest/node";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -227,6 +228,21 @@ export class SourceStamps {
    */
   readHash(environment: Environment, id: string): string | undefined {
     return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.hash;
+  }
+
+  /**
+   * 032-1374: drops what `environment` holds of `module` if its file has other bytes by now. A
+   * test can write a module in each run, and a Vitest that runs on would serve it the text of the
+   * run before. Bytes that this run has read already stay known (`#replaced`).
+   */
+  async refresh(environment: Environment, module: EnvironmentModuleNode): Promise<void> {
+    const id = module.id;
+    const stamp = id ? this.#containers.get(environment.pluginContainer)?.stamps.get(id) : null;
+    if (!stamp || cachedTransform(module) === null) return;
+    const stat = await statOrNull(stamp.file);
+    if (stat && sameStat(stat, stamp.stat) && !isRacy(stamp.stat, stamp.hashedAt)) return;
+    if ((await readStamp(stamp.file))?.hash !== stamp.hash)
+      environment.moduleGraph.invalidateModule(module);
   }
 
   async #stamp(reads: Reads, id: string): Promise<void> {

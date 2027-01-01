@@ -3,6 +3,7 @@
 
 mod doubt;
 mod other;
+mod pace;
 mod project;
 mod report;
 mod selection;
@@ -75,6 +76,9 @@ pub struct Outcomes {
     /// Failed in a run that can have lost a process, each at this key. The
     /// next failure counts, so that a real one never waits for longer.
     doubted: HashMap<Id, String>,
+    /// Only of files whose last run told a failure beside a name that moved.
+    moving: HashMap<Id, doubt::Moving>,
+    failing: pace::Failing,
 }
 
 impl Outcomes {
@@ -88,6 +92,8 @@ impl Outcomes {
             known: HashMap::new(),
             pending: None,
             doubted: HashMap::new(),
+            moving: HashMap::new(),
+            failing: Default::default(),
         }
     }
 
@@ -99,6 +105,7 @@ impl Outcomes {
                 "late or duplicate seed for {file:?}"
             )));
         }
+        self.failing.heard(&id, &known.states, false);
         self.known.insert(id, known);
         Ok(())
     }
@@ -117,6 +124,7 @@ impl Outcomes {
             return Err(io::Error::other(format!("ambiguous result for {file:?}")));
         }
         self.running.remove(&id);
+        self.failing.heard(&id, &known.states, true);
         self.known.insert(id, known);
         Ok(())
     }
@@ -144,6 +152,7 @@ impl Outcomes {
         if let Some(id) = id(ledger, file) {
             self.running.remove(&id);
             self.known.remove(&id);
+            self.failing.forget(&id);
         }
         Ok(())
     }
@@ -266,6 +275,12 @@ impl Outcomes {
         selected.map_or(&[], |s| &s.inputs)
     }
 
+    /// What the keys of this run have.
+    pub(crate) fn selected(&self, seq: u64) -> impl Iterator<Item = PathId> + '_ {
+        let files = self.active.get(&seq).into_iter().flat_map(|f| &f.files);
+        files.flat_map(|s| s.inputs.iter().copied())
+    }
+
     /// The files whose next run waits if this one is refused
     /// (`Scheduler::rests_if_refused`). It must then say why and how long. The
     /// scheduler alone counts.
@@ -348,7 +363,7 @@ impl Outcomes {
         } else {
             HashSet::new()
         };
-        let flight = self.active.remove(&seq).unwrap();
+        let mut flight = self.active.remove(&seq).unwrap();
         // As it was before the run began, also if it changed and came back.
         let stood = |inputs: &[PathId], absent: &HashSet<PathId>, own: &HashSet<PathId>| {
             let mut inputs = inputs.iter().filter(|p| !own.contains(p));
@@ -466,25 +481,45 @@ impl Outcomes {
                         });
                     }
                 }
-                if matches!(out.decision, Decision::Stale | Decision::Unstable)
-                    && let Some(now) = &now
-                    && let Some((before, now)) = s.set_aside(now, ledger)
-                {
+                // First with the test's own writes alone aside: then all that it
+                // read is as it was, and the failure is one of the files as they
+                // are now (032-1333). Else somebody else can have changed what it
+                // read, or a program that it started. The next runs tell which.
+                let last = self.moving.remove(&id);
+                for alone in [true, false] {
+                    if !matches!(out.decision, Decision::Stale | Decision::Unstable) {
+                        break;
+                    }
+                    let Some(now) = &now else { break };
+                    let Some((before, rest)) = s.set_aside(now, ledger, alone) else {
+                        continue;
+                    };
                     // All else is as sure as for a result that is saved.
-                    let sure = now.loaded.is_empty()
-                        && stood(&now.inputs, &s.absent(ledger), &own)
-                        && s.grown(&now).is_some_and(|new| {
-                            reply.names(&s, &now, ledger, &new) && kept(&new, &own, &s, &now)
+                    let sure = rest.loaded.is_empty()
+                        && stood(&rest.inputs, &s.absent(ledger), &own)
+                        && s.grown(&rest).is_some_and(|new| {
+                            reply.names(&s, &rest, ledger, &new) && kept(&new, &own, &s, &rest)
                         });
                     let (mut told, mut decision) = (FileOutcome::new(&s, id.1), out.decision);
                     if sure {
-                        s.grow(&now);
-                        decision = reply.decide(&mut told, &s, &now, ledger, previous, &self.roots);
+                        s.grow(&rest);
+                        decision =
+                            reply.decide(&mut told, &s, &rest, ledger, previous, &self.roots);
                     }
                     s.put_back(before);
                     let fails = told.states.iter().any(|s| s.outcome == Outcome::Fail);
                     if decision == Decision::Accepted && fails {
                         told.decision = Decision::Seen;
+                        let mut stands = alone;
+                        if !alone {
+                            let absent = s.absent(ledger);
+                            let stood = |p| stood(&[p], &absent, &own);
+                            if let Some(moving) = s.moving(now, ledger, &told.states, stood) {
+                                stands = last.as_ref().is_some_and(|last| moving.again(last));
+                                self.moving.insert(id.clone(), moving);
+                            }
+                        }
+                        told.seen_at = stands.then(|| now.key.clone());
                         told.only_failures(previous);
                         told.compare(previous, None, &self.roots);
                         out = told;
@@ -499,16 +534,26 @@ impl Outcomes {
                     out.decision = Decision::Unstable;
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
-                if refused && let Some(rest) = flight.rests.get(&s.file) {
+                if refused && let Some(rest) = flight.rests.get_mut(&s.file) {
+                    // Somebody waits to hear that it is repaired.
+                    let short = rest.itself && (self.failing.has(&id) || reply.fails(&s.file));
+                    if short {
+                        rest.previous = squeal_scheduler::Retry::Ordinary;
+                    }
                     let (reason, cause) =
                         reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
-                    out.cause = cause;
+                    out.cause = cause.filter(|_| !short);
                     out.rest(previous, reason, &self.roots);
                 }
             }
             out.there_only = s.runs_there_only();
             if (outside || out.there_only) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
+                out.seen_at = now.as_ref().map(|now| now.key.clone());
+            }
+            if outside {
+                // No key tells of an edit behind what keeps it from a result.
+                out.seen_at = None;
             }
             files.push(out);
         }
@@ -534,13 +579,17 @@ impl Outcomes {
             .take_if(|b| b.seq == seq)
             .ok_or_else(|| io::Error::other(format!("no pending result batch {seq}")))?;
         for file in batch.files {
+            let id = (file.file.project, file.path);
+            let sure = file.decision == Decision::Accepted;
+            self.failing.heard(&id, &file.states, sure);
             if !file.states.is_empty() {
                 self.known.insert(
-                    (file.file.project, file.path),
+                    id,
                     Known {
                         key: (file.decision == Decision::Accepted).then_some(file.key),
                         run: batch.run.clone(),
                         recorded_at: batch.at,
+                        seen_at: file.seen_at,
                         remote: file.remote,
                         states: file.states,
                     },

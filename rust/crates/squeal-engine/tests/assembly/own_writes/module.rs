@@ -158,3 +158,28 @@ await pause();if(value!=='good')throw Error('broken');";
     }
     e.shutdown().unwrap();
 }
+
+/// The module has another text than in the run before, and the Vitest that runs on
+/// holds the old one.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_old_text_of_the_module_fails_nobody() {
+    let text = [
+        "const want=fs.readFileSync('src','utf8');fs.mkdirSync('gen',{recursive:true});\
+fs.writeFileSync('gen/m.mjs','export const value='+JSON.stringify(want));",
+        COMPUTED,
+        "if(value!==want)throw Error('old');",
+    ];
+    for ignore in ["out/\n", "gen/\n"] {
+        let t = Scratch::new("module-text");
+        let mut e = start(&t, ignore, &[], &["src"], &body(&text));
+        assert!(!all(&mut e).1);
+        for now in ["new", "newer"] {
+            t.write("src", now);
+            e.reconcile();
+            let (seen, fails) = all(&mut e);
+            assert!(!fails && !seen.contains(&Decision::Seen), "{now} {seen:?}");
+        }
+        e.shutdown().unwrap();
+    }
+}

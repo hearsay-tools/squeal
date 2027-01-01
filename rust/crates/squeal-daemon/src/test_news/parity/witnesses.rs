@@ -12,6 +12,7 @@ pub(super) fn peer() -> Known {
             dirty: false,
         },
         recorded_at: 5,
+        seen_at: None,
         key: Some("A".into()),
         remote: None,
         states: [Check::File, Check::Test("case".into())]

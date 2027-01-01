@@ -73,8 +73,16 @@ impl Moves {
 
 impl WorktreeEngine {
     /// Has nothing but that moved the key of this file since its open run was sent?
-    pub(super) fn moved_by_run(&self, next: &Inventory, id: FileId, file: &TestFileRef) -> bool {
-        let of_file = |f: &&Flight| f.active() && f.tier.files.contains(&id);
+    /// `reads`: or what that run, which has ended, read below an ignored folder for
+    /// the first time.
+    pub(super) fn moved_by_run(
+        &self,
+        next: &Inventory,
+        id: FileId,
+        file: &TestFileRef,
+        reads: bool,
+    ) -> bool {
+        let of_file = |f: &&Flight| (reads || f.active()) && f.tier.files.contains(&id);
         let mut runs = self.flights.iter().filter(of_file).peekable();
         if next.partial || self.inventory.partial || runs.peek().is_none() {
             return false;
@@ -83,7 +91,22 @@ impl WorktreeEngine {
             let project = i.index.as_ref()?.projects.get(&file.project)?;
             Some(project.environment.hash.clone())
         };
+        // Of a name that Git does not ignore, somebody else can have been the maker.
+        let ignored = || {
+            let key = |i: &Inventory| i.index.as_ref()?.get(&self.ledger, file).cloned();
+            let (Some(old), Some(new)) = (key(&self.inventory), key(next)) else {
+                return false;
+            };
+            let names = |id: &PathId| str::from_utf8(self.ledger.paths().resolve(*id)?).ok();
+            let old: HashSet<_> = old.inputs.iter().collect();
+            let mut read = new.inputs.iter().filter(|p| !old.contains(p));
+            read.all(|p| names(p).is_some_and(|p| self.listing.git_ignores(p)))
+        };
         environment(next) == environment(&self.inventory)
-            && runs.all(|f| f.by_run.contains(&id) && !f.barred.contains(&id) && !f.bar_all)
+            && runs.all(|f| {
+                let own = f.by_run.contains(&id) || reads && f.learned.is_some();
+                own && !f.barred.contains(&id) && !f.bar_all
+            })
+            && (!reads || ignored())
     }
 }
