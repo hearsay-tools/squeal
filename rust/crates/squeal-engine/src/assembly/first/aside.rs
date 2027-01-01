@@ -27,7 +27,7 @@ impl Flight {
     }
     pub(in crate::assembly) fn waits_again(&mut self) {
         if self.aside {
-            self.waited += 1;
+            self.waited = self.waited.saturating_add(1);
             self.given_up |= self.waited > LISTINGS && !self.clean();
         }
     }
