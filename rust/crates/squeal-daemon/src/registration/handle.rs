@@ -454,6 +454,12 @@ impl Handle {
         if !now.is_ok_and(|now| now.as_ref() == Some(&head)) {
             return;
         }
+        #[cfg(test)]
+        let end = {
+            super::TURN_WAITED.set(Some(false));
+            let longer = super::AT_TURN.take().map(|at| at());
+            longer.map_or(end, |wait| deadline.min(Instant::now() + wait))
+        };
         let by = Instant::now() + Duration::from_secs(30);
         if self.ask(Command::Head(head.clone()), by, false).is_err()
             || !published.reported(&head, end)
@@ -465,6 +471,8 @@ impl Handle {
         while Instant::now() < end && self.last().is_ok_and(|o| o.running || !o.ready) {
             std::thread::sleep(Duration::from_millis(5));
         }
+        #[cfg(test)]
+        super::TURN_WAITED.set(Some(Instant::now() < end));
     }
     /// Even a hook answered from the store alone is a use of this worktree.
     /// Never wait for a mailbox slot or a reply. Stop can follow this look.
