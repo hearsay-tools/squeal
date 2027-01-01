@@ -46,8 +46,13 @@ impl Tree {
         fs::write(root.join("out/build"), "text").unwrap();
         fs::write(root.join("db/new"), "text").unwrap();
         let program = tmp.join("git");
-        fs::write(&program, GIT).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes it. If this one did, a child that another test
+        // starts meanwhile would hold it open, and nobody could run it.
+        let text = tmp.join("git.txt");
+        fs::write(&text, GIT).unwrap();
+        fs::set_permissions(&text, fs::Permissions::from_mode(0o755)).unwrap();
+        let copied = Command::new("/bin/cp").arg(&text).arg(&program).status();
+        assert!(copied.unwrap().success());
         let home = tmp.clone().into_os_string();
         let vars = [
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
