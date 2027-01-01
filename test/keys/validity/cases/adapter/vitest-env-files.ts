@@ -207,7 +207,9 @@ fs.mkdirSync("data/all", { recursive: true });
 fs.writeFileSync("data/all/" + t, ""); fs.writeFileSync("data/real.txt", t);
 try { fs.symlinkSync("real.txt", "data/link.txt"); } catch {}\`;
 execFileSync(process.execPath, ["-e", code], { cwd: import.meta.dirname });
-const run = { cwd: import.meta.dirname, stdio: "ignore" };
+// The last one outlives the driver: its coverage would come into the folder while that is removed.
+const env = { ...process.env, NODE_V8_COVERAGE: "" };
+const run = { cwd: import.meta.dirname, env, stdio: "ignore" };
 spawn(process.execPath, ["-e", "setTimeout(() => {}, 200)"], run).unref();
 spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], run).unref();
 export default { test: { include: ["*.test.ts"] } };
