@@ -73,6 +73,16 @@ fn held(p: &Pair) -> bool {
     .unwrap()
 }
 
+/// The same of the worktree of `MAIN` alone.
+fn held_here(p: &Pair) -> bool {
+    writer::snapshot(&p.f.service.scratch, StoreKind::Main, |tx| {
+        let sql = "SELECT worktree_id FROM consumers WHERE session_id=?";
+        let wt: String = tx.query_row(sql, [MAIN], |r| r.get(0))?;
+        Ok(writer::epoch(tx).unwrap().holds(&wt))
+    })
+    .unwrap()
+}
+
 /// They cost memory for each worktree, so an agent that waits has none.
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -175,8 +185,8 @@ fn ends(p: &Pair, root: &std::path::Path, agent: &str, action: Lifecycle) -> Lif
 }
 
 /// A hook of the other worktree's subagent, with the vote on what it says.
-fn child(p: &Pair, g: &Generation, now: Event) {
-    let mut hook = event(Harness::ClaudeCode, "kid", Some(g.clone()), now);
+fn child(p: &Pair, g: Option<Generation>, now: Event) {
+    let mut hook = event(Harness::ClaudeCode, "kid", g, now);
     hook.session = "far".into();
     let send = |hook: &Hook| {
         let request = Request::Hook {
@@ -215,15 +225,16 @@ fn an_agent_of_one_worktree_takes_no_results_from_another() {
         let p = decoded();
         opens(&p, "main");
         let kid = opens(&p, "kid");
+        child(&p, Some(kid), Event::SubagentStart { source: None });
         assert_eq!(agents(&p, "far"), 2);
         assert_eq!(at(&p, MAIN, PROMPT), None);
         assert_eq!(at(&p, MAIN, TOOL), None);
-        wait(|| held(&p));
+        wait(|| held_here(&p));
         match left {
-            2 => child(&p, &kid, TOOL),
+            2 => child(&p, None, TOOL),
             1 => {
                 let (active, fork) = (false, false);
-                child(&p, &kid, Event::SubagentStop { active, fork });
+                child(&p, None, Event::SubagentStop { active, fork });
             }
             _ => {
                 let action = Lifecycle::EndSession { generation: None };
@@ -243,7 +254,10 @@ fn an_agent_of_one_worktree_takes_no_results_from_another() {
 fn a_session_that_ends_lets_go_of_what_it_alone_used() {
     for alone in [true, false] {
         let p = decoded();
-        starts(&p, "t");
+        // Its start reads them too.
+        if !alone {
+            starts(&p, "t");
+        }
         for event in [|| PROMPT, || TOOL] {
             assert_eq!(at(&p, MAIN, event()), None);
             if !alone {

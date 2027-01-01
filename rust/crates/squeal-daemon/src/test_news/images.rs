@@ -406,6 +406,12 @@ impl Images {
         (lines.values()).any(|line| line.image.is_some() || line.decoding.is_some())
     }
 
+    #[cfg(test)]
+    pub fn holds(&self, wt: &str) -> bool {
+        let lines = self.0.lock().unwrap();
+        lines.get(wt).is_some_and(|line| line.image.is_some())
+    }
+
     /// One worktree of any size, and more while all fit in `most` checks. The
     /// one read last stays.
     fn bound(lines: &mut HashMap<Arc<str>, Line>, most: usize) {

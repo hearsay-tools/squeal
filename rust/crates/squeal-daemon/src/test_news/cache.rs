@@ -610,6 +610,11 @@ impl Epoch {
     }
 
     #[cfg(test)]
+    pub(crate) fn holds(&self, wt: &str) -> bool {
+        self.images.holds(wt)
+    }
+
+    #[cfg(test)]
     pub(super) fn refetched(&self) -> usize {
         self.base.get().unwrap().fetched
     }
