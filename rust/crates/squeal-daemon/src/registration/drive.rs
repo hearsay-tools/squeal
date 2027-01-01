@@ -419,6 +419,9 @@ impl Driver {
             return;
         }
         self.yield_look(e, &call.command, pool.now());
+        if !call.names.is_empty() {
+            e.raise(&call.names);
+        }
         let result = match &call.command {
             Command::Remote(payload) => self
                 .remote

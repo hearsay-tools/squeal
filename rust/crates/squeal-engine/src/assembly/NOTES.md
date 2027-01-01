@@ -541,11 +541,12 @@ time made each small edit a wide one, with a second listing. Differences to the 
 - What a checkout or a pull moved (`Moves`, 032-734) is no edit, here neither:
   it opens no first part, and an edit after it brings only its own tests.
 - Not when the last inventory names no test for the edit and no source file is
-  new: a new document alone would cost a listing for nothing. Not beside an open
-  run either: that one is judged by the whole inventory, and the rest would wait
-  for its end.
-- Except background runs that the edit cut (`first/aside.rs`, 032-1076). Once
-  they have ended, the first part begins and they wait aside. The first whole
+  new: a new document alone would cost a listing for nothing. Not while a run goes
+  on either: that one is judged by the whole inventory.
+- A run that has ended well, or by a cut of an edit, waits aside (`first/aside.rs`,
+  032-1076 for background runs, 032-1377 for all). The end of a run that goes on
+  begins the listing anew, and then the edit gets its first part (`First::beside`),
+  but not if the whole list was published before. The first whole
   listing that begins after their end judges them, file by file, as if there had
   been no first part. A first part cannot: it has no key of their files.
   - They stay in `flights`, behind the others, so what bars an open run bars them
@@ -554,8 +555,15 @@ time made each small edit a wide one, with a second listing. Differences to the 
     published first part knows only its own files.
   - A file that the first part takes, or that somebody asks to run anew, is
     barred there: an older result must not follow a newer one.
-  - After six more listings, about three edits, the run is given up and all its
-    files are queued again.
+  - After six more listings, about three edits, a cut run is given up and all its
+    files are queued again. One that ended well has all its results and is kept.
+  - One that ended well does not wait aside if somebody waits for its answer, also by
+    name, or if the edit's own test is known to take over 30 s. After 30 s the next
+    list is of everything, though an edit is due; an edit that ends that list goes
+    first again, for 30 s more (032-1384).
+- A test that a command waits for by name starts first after each list, and is the next
+  one if it is queued already (`raised.rs`, 032-1377). That lasts as long as the
+  wait, and changes the order only: no file runs for it that would not run.
 - `First::before` keeps the whole inventory until the next one. Keys, Python
   selections and settled evidence are compared with it, so the rest runs only
   what moved. `First::queue` keeps the others' queue, rests and waits
