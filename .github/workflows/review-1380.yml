@@ -1,0 +1,32 @@
+name: Review 1380 python
+on: { push: { branches: ['probe/review-1380-python'] } }
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  PIN: 691b2ebd2008960f903bc3955bec773a07cbd3e8
+  BASE: 2fe77a21c88d497e14142d689fa3833d3668d92a
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix: { node: ['22.19.0','26.13.0'] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git checkout -q --detach "$PIN"
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}', cache: pnpm}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          node -v; pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - run: pnpm exec vitest run test/keys/validity/compare.test.ts -t 'runs every case at the release'
