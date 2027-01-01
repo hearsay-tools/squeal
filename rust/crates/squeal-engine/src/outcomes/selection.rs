@@ -1,4 +1,4 @@
-use super::{Ledger, PathId, TestFileRef, Value};
+use super::{Ledger, PathId, TestFileRef, Value, doubt::Doubt};
 use crate::{
     keying::{Commit, Config, FileKey, Head, NO_HEAD},
     listing::{Git, Own, Stamp, Unmoved},
@@ -13,7 +13,7 @@ use std::{
 type ListingRead = (Option<PathId>, String);
 
 /// Supplied only by the key index, never by a runner report. None names root.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Listings {
     epoch: u64,
     unmoved: bool,
@@ -36,6 +36,19 @@ impl Listings {
             top: Stamp::default(),
             topped: key.top.is_some(),
         }
+    }
+
+    pub(super) fn folders(&self) -> impl Iterator<Item = Option<PathId>> + '_ {
+        self.reads.iter().map(|(dir, _)| *dir)
+    }
+
+    pub(super) fn without(&self, names: &HashSet<PathId>) -> Self {
+        let other = |dir: &Option<PathId>| dir.is_none_or(|dir| !names.contains(&dir));
+        let mut rest = self.clone();
+        rest.reads.retain(|(dir, _)| other(dir));
+        rest.trees.retain(other);
+        rest.linked.retain(other);
+        rest
     }
 
     /// No look has found these names moved since the run began.
@@ -104,6 +117,9 @@ impl Listings {
 /// key index, so two different keys cannot be compared.
 type Facts = Option<[String; 4]>;
 
+/// The inputs and listings of a selection, to put back.
+pub(super) type Before = (Arc<[PathId]>, Listings);
+
 fn facts(environment: &str, key: &FileKey) -> Facts {
     let facts = [environment, &key.dependencies, &key.runtime, &key.loose];
     Some(facts.map(str::to_owned))
@@ -150,6 +166,7 @@ pub struct Selection {
     pub(super) unmoved: Unmoved,
     /// See `Report::never`.
     pub(super) never: HashSet<PathId>,
+    pub(super) doubt: Doubt,
     /// The key names the worktree's `.git`.
     git: bool,
     /// What the repository says, if the key has that too.
@@ -315,7 +332,7 @@ impl Selection {
     }
 
     /// Judge the run as one of the key of `now`. Returns what it was before.
-    pub(super) fn grow(&mut self, now: &Current) -> (Arc<[PathId]>, Listings) {
+    pub(super) fn grow(&mut self, now: &Current) -> Before {
         // A link below a new recursive walk can have led to another directory at
         // launch. Node lists its names too, and no listing says so (032-1220).
         let mut trees = now.listings.trees.clone();
@@ -356,6 +373,7 @@ impl Selection {
             left: HashMap::new(),
             unmoved: Unmoved::default(),
             never: HashSet::new(),
+            doubt: Doubt::default(),
             git: false,
             head: None,
             there: None,
@@ -403,6 +421,9 @@ pub struct Current {
     /// behind a link: a look at the disk that finds one is no move of it.
     pub(super) beyond: Vec<PathId>,
     pub(super) listings: Listings,
+    /// It moved during the run, by what the run can have written itself: no
+    /// result of the run counts, but its failure is told (032-1318).
+    pub(crate) by_run: bool,
 }
 
 impl Current {
@@ -419,6 +440,28 @@ impl Current {
             outside: false,
             beyond: vec![],
             listings: Listings::default(),
+            by_run: false,
+        }
+    }
+
+    /// The same with only these inputs and listings.
+    pub(super) fn without(&self, inputs: Arc<[PathId]>, listings: Listings) -> Self {
+        Self {
+            loaded: self.loaded.clone(),
+            unmade: self.unmade.clone(),
+            guest: self.guest,
+            key: self.key.clone(),
+            inputs,
+            facts: self.facts.clone(),
+            runtime: Runtime {
+                excluded: self.runtime.excluded.clone(),
+                created: self.runtime.created.clone(),
+            },
+            remote: self.remote.clone(),
+            outside: self.outside,
+            beyond: self.beyond.clone(),
+            listings,
+            by_run: self.by_run,
         }
     }
 

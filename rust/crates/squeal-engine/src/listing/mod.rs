@@ -239,6 +239,11 @@ impl Listing {
             .collect()
     }
 
+    /// Did git ignore this name in the last pass (`scratch::Names::ignores`)?
+    pub(crate) fn git_ignores(&self, name: &str) -> bool {
+        self.names.as_ref().is_some_and(|names| names.ignores(name))
+    }
+
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
         self.repo.format
     }
@@ -490,6 +495,7 @@ impl Listing {
         let names = Arc::new(scratch::Names {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
+            nested: std::mem::take(&mut status.nested),
         });
         let top = self.look_top(&root, &membership, &status.ignored, watch)?;
         let batch = Batch {

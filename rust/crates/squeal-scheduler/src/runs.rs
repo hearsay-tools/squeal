@@ -160,8 +160,9 @@ impl Scheduler {
         // background goes on for the other files (032-760).
         let background = matches!(tier.kind, Kind::Backlog | Kind::Turn);
         let replaced = |id: &FileId| {
-            (self.files.get(id))
-                .is_none_or(|e| e.phase != Phase::Running(tier.id) && (e.by_edit || !background))
+            (self.files.get(id)).is_none_or(|e| {
+                e.phase != Phase::Running(tier.id) && !e.by_run && (e.by_edit || !background)
+            })
         };
         // A named batch runs on: its edited member runs beside it.
         if tier.kind != Kind::Batch && left.clone().all(replaced) {
@@ -169,7 +170,8 @@ impl Scheduler {
         }
         // Only work that could follow makes a run give way: what this lane's
         // fast tiers may start, or an asked group.
-        let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
+        let own = |e: &Entry| e.by_run && f.selected.contains_key(&e.work.id);
+        let due = || (self.due(now)).filter(|e| e.work.lane == tier.lane && !own(e));
         // The other ones of its own edit are due as well, and what a second
         // look goes before.
         let looks = f.selected[&tier.files[0]].second;
