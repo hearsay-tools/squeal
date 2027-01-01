@@ -38,8 +38,18 @@ export interface RecordedFile {
   readonly missed: Set<AbsolutePath>;
   /** A matching read and write in a written directory in a single recording stream. */
   verified?: Set<AbsolutePath>;
+  /** Each whole write, and removal, of a file that the test's own process wrote first (032-1196). */
+  wrote?: Map<AbsolutePath, OwnWrite[]>;
   /** Modules from outside the worktree, by their real paths (032-880). */
   readonly outside: Set<AbsolutePath>;
+}
+
+/** The test's own process had written these bytes by then. */
+export interface OwnWrite {
+  /** `process.hrtime.bigint()`: the same clock in all processes. */
+  readonly at: bigint;
+  /** The sha1 of the file, `-` once removed. */
+  readonly hash: string;
 }
 
 /**
@@ -80,8 +90,15 @@ export function takeRecorded(dir: AbsolutePath): Map<AbsolutePath, RecordedFile>
     }
   }
   for (const [test, entry] of recorded) {
-    if (!complete || !sources.get(test)) delete entry.verified;
-    else for (const path of repeated.get(test) ?? []) entry.verified?.delete(path);
+    if (!complete || !sources.get(test)) {
+      delete entry.verified;
+      delete entry.wrote;
+      continue;
+    }
+    for (const path of repeated.get(test) ?? []) {
+      entry.verified?.delete(path);
+      entry.wrote?.delete(path);
+    }
   }
   // Without a stream nobody can say that the folder was not there.
   if (complete) madeNew(recorded, lines);
@@ -176,7 +193,7 @@ export function recordedFile(
 type Recorded = Partial<
   Record<
     | ("t" | "f" | "l" | "r" | "w" | "d" | "m" | "g" | "k" | "h")
-    | ("c" | "e" | "u" | "n" | "b" | "a" | "o" | "v" | "x"),
+    | ("c" | "e" | "u" | "n" | "b" | "a" | "o" | "v" | "y" | "x"),
     unknown
   >
 >;
@@ -199,6 +216,12 @@ function addLine(
   if (value.v) {
     entry.verified ??= new Set();
     addAll(entry.verified, value.v);
+  }
+  for (const said of Array.isArray(value.y) ? value.y : []) {
+    const [, at, hash, path] = /^(\d+) (\S+) (.+)$/s.exec(String(said)) ?? [];
+    if (at === undefined || hash === undefined || path === undefined) continue;
+    entry.wrote ??= new Map();
+    entry.wrote.set(path, [...(entry.wrote.get(path) ?? []), { at: BigInt(at), hash }]);
   }
   if (value.x) {
     const paths = repeated.get(value.t) ?? new Set<string>();
