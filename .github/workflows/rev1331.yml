@@ -6,15 +6,12 @@ permissions:
   actions: read
   contents: read
 jobs:
-  build:
+  examine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 26
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d6886e7bf082ebdffc3a1d3509219f6eb5665d60
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -23,43 +20,14 @@ jobs:
         with:
           github-token: ${{ github.token }}
           name: bins
-          run-id: 53072068895
-          path: ${{ runner.temp }}/prior/
-      - name: Pinned build
-        working-directory: rust
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: |
-          git rev-parse HEAD
-          mkdir "$TMPDIR/bins"
-          cp "$TMPDIR/prior/base" "$TMPDIR/bins/base"
-          chmod +x "$TMPDIR/bins/base"
-          rustup toolchain install
-          cargo build --release --locked -p squeal-cli
-          cp target/release/squeal "$TMPDIR/bins/head"
-          sha256sum "$TMPDIR/bins/"*
-          git diff --exit-code
-      - uses: actions/checkout@v4
-        with:
-          path: rust/target/probe-data
-          persist-credentials: false
-          sparse-checkout: rev1331
-      - name: Replay
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python3 -u rust/target/probe-data/rev1331/contention.py
-      - name: Build short
-        working-directory: rust
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: |
-          sed -i -e 's/from_secs(30), Duration::from_secs(600)/from_secs(4), Duration::from_secs(4)/' -e 's/Duration::from_secs(60);/Duration::from_secs(1);/' crates/squeal-daemon/src/registration/shared/reuse.rs
-          git diff
-          cargo build --release --locked -p squeal-cli
-          cp target/release/squeal "$TMPDIR/bins/short"
-          git restore crates/squeal-daemon/src/registration/shared/reuse.rs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bins
+          run-id: 53078018097
           path: ${{ runner.temp }}/bins/
-          retention-days: 1
+      - name: Review
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          chmod +x "$TMPDIR/bins/"*
+          sha256sum "$TMPDIR/bins/"*
+          node --version
+          git rev-parse HEAD
+          python3 -u rev1331/matrix.py
