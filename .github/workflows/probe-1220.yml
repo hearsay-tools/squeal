@@ -1,0 +1,58 @@
+name: Probe own writes tests
+on: { push: { branches: ["probe/order-1377"] } }
+permissions: { contents: read }
+env: { RED: "15ad5f3fff", GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { part: [daemon] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1324-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+            r1284-a-
+            r1284-short-
+            r1282-short-
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: red
+        run: |
+          git checkout -q 15ad5f3fff -- rust/crates; cd rust; c=0
+          cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --tests -- --include-ignored a_look_has_its_named_test_run > ../red.txt 2>&1 || c=$?
+          echo "exit $c"; grep -aE "panicked at|^error" -A4 ../red.txt | cut -c1-700 | head -30; cd ..; git checkout -q HEAD -- rust/crates; touch rust/crates/*/src/*.rs rust/crates/*/src/*/*.rs
+      - name: red2
+        run: |
+          git checkout -q f366f24bb78684c3bd5b19682c89dcd47a6158fc -- rust/crates; cd rust; c=0
+          cargo test --locked -q -p squeal-engine --test assembly -- --include-ignored walks_again::beside > ../red.txt 2>&1 || c=$?
+          echo "exit $c"; grep -aE "panicked at|^error|test result: .* [1-9]" -A3 ../red.txt | cut -c1-500 | head -30; cd ..; git checkout -q HEAD -- rust/crates; find rust/crates -name '*.rs' -exec touch {} +
+      - name: green
+        run: |
+          cd rust; c=0; E="cargo test --locked -q -p squeal-engine --test assembly -- --include-ignored --test-threads 3"
+          for k in 1 2 3 4 5; do $E walks_again::raised walks_again::beside > ../o.txt 2>&1 || c=1; grep -aE "test result: .* [1-9][0-9]* passed|FAILED|panicked at" -A5 ../o.txt | cut -c1-900 | head -40; done
+          for f in walks_again first_part edit_first first_run groups start_cut named_cut kept_edits listing_edits cancel owed rests proof twice; do echo "## $f"; $E $f > ../o.txt 2>&1 || c=1; grep -aE "test result: .* [1-9][0-9]* passed|FAILED|panicked at" -A4 ../o.txt | cut -c1-900 | head -40; done
+          T="cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --tests -- --include-ignored --test-threads 3"
+          for k in 1 2 3 4; do $T first_part::by_name > ../o.txt 2>&1 || c=1; grep -aE "test result: .* [1-9][0-9]* passed|FAILED|panicked at" -A6 ../o.txt | cut -c1-1200 | head -50; done
+          exit $c
