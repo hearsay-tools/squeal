@@ -409,9 +409,9 @@ pub struct Scheduler {
     names: rest::Names,
     /// How often the files changed.
     changes: u64,
-    /// Projects whose broken setup had its start for what changed during
+    /// For each project, the starts of its broken setup for what changed during
     /// another one. Lasts until the files change while none of them runs.
-    caught_up: BTreeSet<u32>,
+    caught_up: BTreeMap<u32, u8>,
     /// Project and check of each setup that failed last time.
     broken: BTreeSet<(u32, Option<u32>)>,
 }
@@ -441,7 +441,7 @@ impl Scheduler {
             dormant: false,
             revision_at: None,
             changes: 0,
-            caught_up: BTreeSet::new(),
+            caught_up: BTreeMap::new(),
             broken: BTreeSet::new(),
         }
     }

@@ -340,7 +340,11 @@ impl WorktreeEngine {
         for id in written {
             self.scheduler.rest_briefly(id);
         }
+        let broken = !batch.setups.failed.is_empty();
         self.outcomes.ack(batch.seq)?;
+        if broken {
+            self.settle_held();
+        }
         self.run_again(outdated, f.tier.kind, f.tier.many);
         for id in f.tier.files {
             self.edit_moves.settle(id, &self.scheduler);

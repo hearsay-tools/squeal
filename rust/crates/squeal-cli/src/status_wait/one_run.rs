@@ -7,6 +7,8 @@
 //! One that ended as `lost` met no machine, and bars none either: the daemon
 //! asks the machine again, and runs nothing here for it. One that a machine
 //! refused bars the others as before, until that machine is lost (032-1278).
+//! While the global setup of its project is broken here, none bars: the file did
+//! not run, and no change of a key tells that the setup works again (032-1415).
 use super::{ask::Ask, *};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use squeal_states::{
@@ -208,24 +210,27 @@ fn turn(
     {
         return Ok(Turn::Elsewhere);
     }
-    let answered = |asked| answered(db, file, key, asked).map_err(|e| db.error(e));
+    let answered = |asked| answered(db, wt, file, key, asked).map_err(|e| db.error(e));
     Ok(match kept.asked(file, key) {
         Some(asked) if !answered(asked)? => Turn::Barred,
         _ => Turn::Ask(state),
     })
 }
 
-/// Whether a run has stored a result at this key since then.
+/// Whether a run has stored a result at this key since then, or a setup failed.
 fn answered(
     db: &Snapshot<'_>,
+    wt: &str,
     file: &TestFileRef,
     key: &str,
     asked: i64,
 ) -> rusqlite::Result<bool> {
     db.connection().query_row(
         "SELECT EXISTS(SELECT 1 FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?3
-         WHERE c.project=?1 AND c.test_path=?2 AND c.kind='file' AND r.recorded_at>=?4)",
-        (&file.project, &file.path, key, asked),
+         WHERE c.project=?1 AND c.test_path=?2 AND c.kind='file' AND r.recorded_at>=?4)
+         OR EXISTS(SELECT 1 FROM known_states s JOIN checks c ON c.id=s.check_id
+         WHERE s.worktree_id=?5 AND c.project=?1 AND c.kind='setup' AND s.outcome='fail')",
+        (&file.project, &file.path, key, asked, wt),
         |r| r.get(0),
     )
 }

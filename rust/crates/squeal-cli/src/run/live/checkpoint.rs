@@ -120,6 +120,26 @@ impl Live {
         .ok()
     }
 
+    /// The global setups of these projects that failed and have not worked since.
+    /// The stable counts them in every verdict (032-1415).
+    pub(in crate::run) fn broken_setups(&self, projects: &HashSet<&str>) -> io::Result<usize> {
+        let db = self.layout.database(StoreKind::Main)?;
+        let worktree = worktree_id_for(&self.root)?;
+        let rows = squeal_store::read(&db, StoreKind::Main, |s| {
+            let of = "SELECT c.project FROM known_states s JOIN checks c ON c.id=s.check_id
+                      WHERE s.worktree_id=? AND c.kind='setup' AND s.outcome='fail'";
+            let mut query = s.connection().prepare(of).map_err(|e| s.error(e))?;
+            let rows = query.query_map([&worktree], |row| row.get::<_, String>(0));
+            let rows: Result<Vec<_>, _> = rows.map_err(|e| s.error(e))?.collect();
+            rows.map_err(|e| s.error(e))
+        });
+        let rows = rows.map_err(io::Error::other)?;
+        Ok(rows
+            .iter()
+            .filter(|p| projects.contains(p.as_str()))
+            .count())
+    }
+
     /// Completion is a committed writer fact, not a local count of current files.
     /// Its row keeps the request's revision until it completes, then names the
     /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.

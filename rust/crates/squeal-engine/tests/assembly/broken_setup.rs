@@ -191,10 +191,10 @@ fn a_check_on_request_only_waits_again() {
     s.e.shutdown().unwrap();
 }
 
-/// What it writes before it fails looks like a change, and is none.
+/// What it writes before it fails can be an edit. It gets a few starts, and ends.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_broken_setup_that_writes_a_file_does_not_start_itself_again() {
+fn a_broken_setup_that_writes_a_file_does_not_start_itself_for_ever() {
     for (name, mode) in [
         ("setup-writes", "broken writes"),
         ("setup-writes-slow", "broken writes slow"),
@@ -205,7 +205,7 @@ fn a_broken_setup_that_writes_a_file_does_not_start_itself_again() {
             s.e.reconcile();
             s.wait(500);
         }
-        assert_eq!((s.starts(), s.current()), (2, 0), "{mode}");
+        assert_eq!((s.starts(), s.current()), (4, 0), "{mode}");
         s.e.shutdown().unwrap();
     }
 }
@@ -227,9 +227,15 @@ fn edits_during_a_slow_broken_setup_get_one_start_together() {
             let text = format!("import {{it}} from 'vitest';it('t{n}',()=>{{}});");
             s.edit(path, &text);
         }
+        // One more edit of the same file during that start is not lost.
+        until_in(40, || {
+            s.step();
+            s.starts() == 2
+        });
+        s.edit(path, "import {it} from 'vitest';it('last',()=>{});");
         s.settles();
         s.wait(500);
-        assert_eq!((s.starts(), s.current()), (2, 0), "{path}");
+        assert_eq!((s.starts(), s.current()), (3, 0), "{path}");
         s.e.shutdown().unwrap();
     }
 }

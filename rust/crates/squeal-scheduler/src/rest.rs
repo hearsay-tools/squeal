@@ -244,9 +244,10 @@ impl Scheduler {
         self.names_moved(self.flights.get(&run)?, now)
     }
 
-    /// Its runs were refused, and none is open or queued now.
+    /// Its runs were refused, and none is open or queued now. Not if its setup
+    /// failed: nothing is known of the file itself, and who asks gets a start.
     pub fn rests(&self, id: FileId) -> bool {
-        self.files.get(&id).is_some_and(|e| e.rest.is_some())
+        (self.files.get(&id)).is_some_and(|e| e.rest.is_some() && !e.blocked())
             && self.state(id).is_some_and(|(_, p)| p == Phase::Unknown)
     }
 
@@ -292,7 +293,8 @@ impl Scheduler {
     /// Repeated env-only writes will not settle by waiting longer. A new
     /// key or an explicit request wakes the file as usual.
     pub fn wait_for_edit(&mut self, id: FileId) {
-        if let Some(entry) = self.files.get_mut(&id).filter(|e| e.rest.is_some()) {
+        let rests = |e: &&mut Entry| e.rest.is_some() && !e.blocked();
+        if let Some(entry) = self.files.get_mut(&id).filter(rests) {
             entry.rest = Some(Rest::Asked);
         }
     }

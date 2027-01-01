@@ -26,6 +26,21 @@ pub(super) fn now() -> Option<i128> {
 }
 
 impl WorktreeEngine {
+    /// A file whose tests have run with its present inputs waits for no setup: a
+    /// run that somebody forced and that did not start takes no result away.
+    pub(super) fn settle_held(&mut self) {
+        let held: Vec<_> = self.scheduler.held_by_setup().collect();
+        for id in held.into_iter().filter(|&id| self.inventory.contains(id)) {
+            let file = self.inventory.file(&self.ledger, id);
+            let index = self.inventory.index.as_ref();
+            let key = index.and_then(|i| i.get(&self.ledger, &file));
+            if key.is_some_and(|key| self.hit(&self.inventory, id, &file, key)) {
+                let work = self.work(&self.inventory, id, &file);
+                self.scheduler.cached(work);
+            }
+        }
+    }
+
     /// Was everything in this revision written before the last broken setup ended?
     /// It can write a file before it fails, and the change is seen after its run.
     /// Taken for an edit, it would start the setup again, for ever.

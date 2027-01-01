@@ -3,6 +3,11 @@
 //! else is queued behind it does not try it again.
 use super::*;
 
+/// How often in a row a broken setup starts again for what changed during its
+/// last start. An edit made then must get its start, but the setup can write
+/// files itself, and would start itself for ever.
+const CATCH_UPS: u8 = 3;
+
 /// What a run said of the setups of its projects.
 pub(super) struct Setups {
     failed: BTreeSet<u32>,
@@ -60,9 +65,6 @@ impl Scheduler {
                 e.end_rest();
             }
         }
-        // All that changed while it ran gets one start together. What changes
-        // during that one waits for the next change: the setup can write files
-        // itself, and would start itself for ever.
         for &project in &said.started {
             self.broken.remove(&(project, group));
             self.caught_up.remove(&project);
@@ -72,7 +74,14 @@ impl Scheduler {
         }
     }
 
-    /// After `end_setups`, for a run that says nothing of its setups too.
+    /// What waits for a setup to work. Not a second look: its file has a result,
+    /// and that one stands until the look.
+    pub fn held_by_setup(&self) -> impl Iterator<Item = FileId> {
+        let held = self.files.iter().filter(|(_, e)| e.blocked());
+        held.filter(|(_, e)| !e.work.second).map(|(&id, _)| id)
+    }
+
+    /// All that changed while it ran gets one start together. After `end_setups`, for a run that says nothing of its setups too.
     pub(super) fn catch_up_setups(&mut self, f: &Flight) {
         if self.changes == f.changes {
             return;
@@ -80,10 +89,16 @@ impl Scheduler {
         let projects: BTreeSet<u32> = f.tier.files.iter().map(|id| id.project).collect();
         for project in projects {
             let failed = (f.setups.as_ref()).is_some_and(|s| s.failed.contains(&project));
-            if !failed || self.caught_up.insert(project) {
+            if !failed || self.catches_up(project) {
                 self.retry_setups(|p| p == project);
             }
         }
+    }
+
+    fn catches_up(&mut self, project: u32) -> bool {
+        let starts = self.caught_up.entry(project).or_default();
+        *starts = starts.saturating_add(1);
+        *starts <= CATCH_UPS
     }
 
     /// The files changed, so each broken setup gets one more start. While one
@@ -91,7 +106,7 @@ impl Scheduler {
     pub(super) fn change_setups(&mut self) {
         self.changes += 1;
         let runs = self.broken_runs();
-        self.caught_up.retain(|p| runs.contains(p));
+        self.caught_up.retain(|p, _| runs.contains(p));
         self.retry_setups(|p| !runs.contains(&p));
     }
 
@@ -110,7 +125,7 @@ impl Scheduler {
         let runs = self.broken_runs();
         let broken: BTreeSet<u32> = self.broken.iter().map(|&(project, _)| project).collect();
         for project in broken.difference(&runs) {
-            if self.caught_up.insert(*project) {
+            if self.catches_up(*project) {
                 self.retry_setups(|p| p == *project);
             }
         }

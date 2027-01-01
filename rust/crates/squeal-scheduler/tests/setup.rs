@@ -58,8 +58,11 @@ fn a_broken_setup_starts_once_for_each_change() {
         fails(&mut s, &tier);
         assert_eq!(next(&mut s, now), None);
         assert_eq!(next(&mut s, now + 250_000), None);
+        assert!(s.held_by_setup().eq((0..6).map(id)));
         for n in 0..6 {
-            assert!(s.rests(id(n)));
+            // No run of its own was refused: who asks for it gets a start.
+            assert!(!s.rests(id(n)));
+            s.wait_for_edit(id(n));
             assert_eq!(s.state(id(n)).unwrap().1, Phase::Unknown);
         }
         // An edit that moves no key.
@@ -77,12 +80,15 @@ fn changes_during_a_start_get_one_start_together() {
         let tier = next(&mut s, now).unwrap();
         (1..6).for_each(|n| s.note_revision(now + n));
         fails(&mut s, &tier);
-        let tier = next(&mut s, now + 10).expect("for the last state");
-        // As a setup does that writes a file.
-        s.note_revision(now + 11);
-        fails(&mut s, &tier);
-        assert_eq!(next(&mut s, now + 20), None);
-        s.note_revision(now + 30);
+        // An edit during that start counts as well. But it can be the setup
+        // that writes a file each time, so this ends.
+        for n in 1..4 {
+            let tier = next(&mut s, now + 10 * n).expect("for the last state");
+            s.note_revision(now + 10 * n + 1);
+            fails(&mut s, &tier);
+        }
+        assert_eq!(next(&mut s, now + 50), None);
+        s.note_revision(now + 60);
     }
 }
 
@@ -131,7 +137,7 @@ fn a_change_during_a_run_that_works_frees_the_files_at_once() {
 
 /// The engine hears of what a broken setup wrote only after its end.
 #[test]
-fn what_a_broken_setup_wrote_starts_it_once_at_most() {
+fn what_a_broken_setup_wrote_does_not_start_it_for_ever() {
     let mut s = scheduler();
     (0..4).for_each(|n| s.enqueue(0, work(n, FAST), Origin::Edit));
     for round in 1..4 {
@@ -143,7 +149,7 @@ fn what_a_broken_setup_wrote_starts_it_once_at_most() {
                 s.note_late_revision(now);
             }
         }
-        assert_eq!(starts, 2);
+        assert_eq!(starts, 4);
         s.note_revision(round * 100 + 60);
         assert_eq!(queued(&s), [0, 1, 2, 3]);
     }
@@ -226,7 +232,7 @@ fn a_new_process_of_one_check_brings_back_every_file() {
     s.enqueue(0, work(4, Some(2)), Origin::Edit);
     let tier = next(&mut s, 1).unwrap();
     fails(&mut s, &tier);
-    assert!(s.rests(id(4)));
+    assert!(s.held_by_setup().eq([0, 1, 4].map(id)));
     assert!(s.request(id(4), "k4"));
     let tier = next(&mut s, 2).unwrap();
     assert_eq!(tier.files, [id(4)]);
@@ -258,5 +264,6 @@ fn a_second_look_keeps_the_result_it_looks_at() {
     s.enqueue(1, look, Origin::Backlog);
     fails(&mut s, &tier);
     assert!(s.looks_again(id(1)));
+    assert!(s.held_by_setup().eq([id(0)]));
     assert_eq!(queued(&s), Vec::<u32>::new());
 }
