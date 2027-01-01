@@ -1,0 +1,47 @@
+name: Review 267b mac
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  one:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: beta266, rev: 5b3da3f6b427d0b28f6779820acf7e30aec53bc6}
+          - {name: be3, rev: be3dde3c03a5c64a7d1fe4c803f7772f90430798}
+          - {name: n96d, rev: 96d0351285075f96a622a3659b72097962f75894}
+          - {name: line, rev: 1db33e0bf9bdbeb05e4b5b338fd2106f88088cad}
+          - {name: head, rev: 8e530fd8385270c4a2a0f78a3236a0935d1b761c}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', fetch-depth: 1, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.rev }}; cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          bin=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          cd crates/squeal-engine; T=pending_writes::only_a_pass_of_plain_writes_names_its_files
+          mkdir "$RUNNER_TEMP/r"
+          one() { local s=$SECONDS; "$bin" "$T" --exact --ignored --nocapture > "$RUNNER_TEMP/r/$1" 2>&1; echo "RUN $1 exit $? $((SECONDS-s))s $(grep -o 'pending_writes.rs:[0-9]*' "$RUNNER_TEMP/r/$1" | head -1) $(grep -E '^ *left:' "$RUNNER_TEMP/r/$1" | head -1) $(grep -c '1 passed' "$RUNNER_TEMP/r/$1")"; }
+          for i in $(seq 1 16); do one alone-$i; done
+          for k in $(seq 1 8); do for j in 1 2 3; do one three-$k-$j & done; wait; done
+          for m in alone three; do echo "SUM ${{ matrix.name }} $m runs $(ls "$RUNNER_TEMP/r" | grep -c "^$m") passed $(grep -l '1 passed' "$RUNNER_TEMP/r/$m"* | wc -l)"; done
