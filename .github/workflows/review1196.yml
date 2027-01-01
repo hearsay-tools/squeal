@@ -1,0 +1,70 @@
+name: Review own writes sequences
+on:
+  push:
+    branches: ['probe/review-1196-b4']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  sequences:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {first: 0, last: 36, fault: fail}
+          - {first: 36, last: 72, fault: late}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 5}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py seed.py mutate.py "$RUNNER_TEMP/p/"
+          git switch --detach 49641c1e74f8d2e86b3211cbe77b792937525cad
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Build
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Plain
+        run: python3 "$TMPDIR/seed.py" plain ${{ matrix.first }} ${{ matrix.last }}
+      - name: Git
+        run: python3 "$TMPDIR/seed.py" ${{ matrix.fault }} 0 72
+      - uses: actions/setup-node@v4
+        if: matrix.first == 36
+        with: {node-version: '22.19.0'}
+      - name: Scratch and red at floor
+        if: matrix.first == 36
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          "$SQUEAL_NODE" --version
+          for sha in 49641c1e74f8d2e86b3211cbe77b792937525cad fa3147c2d2c232d447b512cb65d7ffe52dea9106; do
+            git switch --detach "$sha"
+            git rev-parse HEAD
+            git status --short
+            for i in 1 2 3 4; do
+              cargo test -q --locked -p squeal-engine --test assembly -- scratch::written::the_folder_of_such_a_file_is_an_input_and_not_what_else_is_in_it --include-ignored --exact || echo "SCRATCH FAILED $sha $i"
+            done
+          done
+          git restore --source=49641c1e74f8d2e86b3211cbe77b792937525cad -- crates/squeal-engine/tests/assembly/own_writes.rs crates/squeal-engine/tests/assembly/own_writes/module.rs
+          git status --short
+          cargo test -q --locked -p squeal-engine --test assembly -- own_writes::module --include-ignored --test-threads=2 > "$TMPDIR/red" 2>&1 || true
+          tail -15 "$TMPDIR/red"
+          grep '2 passed; 4 failed' "$TMPDIR/red"
+      - name: Negative control
+        if: matrix.first == 0
+        run: |
+          python3 "$TMPDIR/mutate.py"
+          git diff --stat
+          (cd rust && cargo build -q --locked -p squeal-cli)
+          python3 "$TMPDIR/seed.py" mutant 0 8
