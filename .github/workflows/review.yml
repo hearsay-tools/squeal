@@ -1,0 +1,64 @@
+name: Check cuts
+on:
+  push:
+    branches: ['probe/review-1353-1322-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  first:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [pairs, controls]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cp .github/first.py .github/pool.py "$RUNNER_TEMP/"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git fetch -q --depth=1 origin refs/tags/squeal--v0.1.812
+          mkdir "$RUNNER_TEMP/stable"
+          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$RUNNER_TEMP/stable"
+          ref=40ae463369d13372a036d7ba70f5a7bc8cf8b172
+          git fetch -q --depth=1 origin "$ref"
+          git checkout -q --detach "$ref"
+          git rev-parse HEAD
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - run: cd rust && rustup toolchain install && cargo build --locked -q -p squeal-cli
+      - run: |
+          mkdir "$TMPDIR/head" "$TMPDIR/beta"
+          cp rust/target/debug/squeal "$TMPDIR/head/"
+          cp -r plugins/claude-code/dist "$TMPDIR/head/dist"
+          if [ '${{ matrix.side }}' = pairs ]; then
+            git fetch --depth=1 origin refs/tags/squeal--v0.2.0-beta.266
+            git checkout -q --detach FETCH_HEAD
+            git rev-parse HEAD
+            (cd rust && cargo build --locked -p squeal-cli)
+            cp rust/target/debug/squeal "$TMPDIR/beta/"
+            cp -r plugins/claude-code/dist "$TMPDIR/beta/dist"
+            ! cmp -s "$TMPDIR/head/squeal" "$TMPDIR/beta/squeal"
+          fi
+      - if: matrix.side == 'pairs'
+        run: python3 "$TMPDIR/pool.py" pairs
+      - if: matrix.side == 'controls'
+        run: python3 "$TMPDIR/pool.py" stream
+      - if: always() && matrix.side == 'controls'
+        run: python3 "$TMPDIR/pool.py" mixed
