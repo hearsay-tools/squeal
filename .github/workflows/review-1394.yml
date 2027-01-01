@@ -1,0 +1,61 @@
+name: Review 1394
+on:
+  push:
+    branches: ['probe/review-1394-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [scene, head, base]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 24}
+      - run: cp -r review1394 "$RUNNER_TEMP/" && git checkout --detach 38bfae1ebaf13c0c242b35dabac633ba1de52c25
+        # Fetch the reviewed parent too.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Checks
+        if: matrix.part == 'assembly'
+        continue-on-error: true
+        run: pnpm run lint && pnpm run typecheck
+      - name: Engine
+        working-directory: rust
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/tmp" SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          mkdir -p "$TMPDIR"
+          rustup toolchain install
+          git rev-parse HEAD
+          git status --short
+          if [ "${{ matrix.part }}" != scene ]; then
+            if [ "${{ matrix.part }}" = base ]; then git checkout --detach 8e530fd8385270c4a2a0f78a3236a0935d1b761c; fi
+            git rev-parse HEAD
+            cargo test --locked -p squeal-engine --test assembly --no-run
+            for i in {1..20}; do
+              cargo test --locked -p squeal-engine --test assembly -- listings::a_change_in_an_unnamed_directory_while_idle_is_not_current --exact --ignored || echo BAD-$i
+            done
+            exit 0
+          fi
+          bash -eo pipefail "$RUNNER_TEMP/review1394/scene.sh"
