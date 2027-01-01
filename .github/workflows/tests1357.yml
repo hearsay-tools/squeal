@@ -1,0 +1,161 @@
+name: Probe git calls 1357 tests
+'on':
+  push:
+    branches:
+    - probe/git-1357-near
+    - probe/git-1357-wide
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+jobs:
+  near:
+    name: near
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        pair:
+        - dev-first
+        what:
+        - tests
+        - guards
+    steps:
+    - &id001
+      uses: actions/checkout@v4
+    - &id002
+      name: Toolchain from rust-toolchain.toml
+      working-directory: rust
+      run: rustup toolchain install && rustc --version
+    - &id003
+      name: Restore the cargo registry and rust/target
+      uses: actions/cache/restore@v4
+      with:
+        path: '~/.cargo/registry/index
+
+          ~/.cargo/registry/cache
+
+          ~/.cargo/git/db
+
+          rust/target
+
+          '
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+        restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+    - &id004
+      uses: pnpm/action-setup@v6.1.0
+    - &id005
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.19.0
+        cache: pnpm
+    - &id006
+      run: pnpm install --frozen-lockfile
+    - &id007
+      name: Remember Node 22.19
+      run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+    - &id008
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+    - &id009
+      uses: astral-sh/setup-uv@v10.3.0
+      with:
+        version: 0.12.2
+        enable-cache: true
+    - &id010
+      name: Pythons for the pytest fixtures
+      run: uv python install 3.10 3.13
+    - &id011
+      name: Build the squeal binary
+      working-directory: rust
+      run: cargo build --locked -p squeal-cli
+    - &id012
+      name: Select Node pairing
+      env:
+        PAIR: ${{ matrix.pair }}
+      run: "dev=$(command -v node)\ncase \"$PAIR\" in\n  floor-first) primary=$FLOOR_NODE; peer=$dev ;;\n  dev-first) primary=$dev; peer=$FLOOR_NODE ;;\n  *) exit 1 ;;\nesac\necho \"SQUEAL_NODE=$primary\" >> \"$GITHUB_ENV\"\necho \"SQUEAL_PEER_NODE=$peer\" >> \"$GITHUB_ENV\"\n"
+    - name: fmt and clippy
+      run: rustup component add clippy rustfmt; cargo fmt --check && cargo clippy --locked -j 4 -p squeal-engine -p squeal-watch -p squeal-wire --all-targets -- -D warnings
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''tests'''
+    - name: new tests
+      run: 'cargo test --locked -j 4 -p squeal-engine --lib -- listing:: && cargo test --locked -j 4 -p squeal-engine --test listing && cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 git_fails::names::'
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''tests'''
+    - name: watch and wire
+      run: cargo test --locked -j 4 -p squeal-watch -p squeal-wire
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''tests'''
+    - name: near tests
+      run: 'cargo test --locked -j 4 -p squeal-engine --test assembly && cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored --test-threads=2 git_fails:: closed_folders:: known_files:: seldom:: regrow:: git_look:: nested_repository:: edit_first::'
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''tests'''
+    - name: each guard taken out is red
+      run: python3 ../mutate.py
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''guards'''
+    - name: the old code is red
+      run: 'git fetch -q --unshallow origin; git fetch -q origin cez/60735288-line267 && git checkout 9afbe17387 -- crates/squeal-engine/src crates/squeal-watch/src crates/squeal-wire/src && if cargo test --locked -j 4 -p squeal-engine --test assembly -- --ignored --nocapture --test-threads=1 git_fails::names::an_edit_asks; then echo NOT RED; exit 1; fi 2>&1 | tee ../old.txt; grep -q "test result: FAILED" ../old.txt'
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''guards'''
+    - name: counts at rest, mine
+      run: 'B=$(cargo test --locked -j 4 -p squeal-engine --test assembly --no-run 2>&1 | sed -n ''s/.*(\(.*assembly-[0-9a-f]*\)).*/\1/p'' | tail -1); B=$(realpath "$B"); cd crates/squeal-engine
+
+        for r in 1 2 3 4 5 6 7 8; do for k in 1 2 3; do "$B" --ignored --nocapture --exact git_fails::folders_that_come_and_go_hold_nothing_up > "$RUNNER_TEMP/c.$r.$k" 2>&1 & done; wait; done
+
+        cat "$RUNNER_TEMP"/c.* | grep "git status in 3 s" | sed ''s/.*[.][.][.] //'' | sort | uniq -c; cat "$RUNNER_TEMP"/c.* | grep "test result" | cut -c1-40 | sort | uniq -c'
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''tests'''
+    - name: counts at rest of the old code red
+      run: 'B=$(cargo test --locked -j 4 -p squeal-engine --test assembly --no-run 2>&1 | sed -n ''s/.*(\(.*assembly-[0-9a-f]*\)).*/\1/p'' | tail -1); B=$(realpath "$B"); cd crates/squeal-engine
+
+        for r in 1 2 3 4 5 6 7 8; do for k in 1 2 3; do "$B" --ignored --nocapture --exact git_fails::folders_that_come_and_go_hold_nothing_up > "$RUNNER_TEMP/c.$r.$k" 2>&1 & done; wait; done
+
+        cat "$RUNNER_TEMP"/c.* | grep "git status in 3 s" | sed ''s/.*[.][.][.] //'' | sort | uniq -c; cat "$RUNNER_TEMP"/c.* | grep "test result" | cut -c1-40 | sort | uniq -c'
+      working-directory: rust
+      timeout-minutes: 20
+      if: '!cancelled() && matrix.what == ''guards'''
+    if: github.ref_name == 'probe/git-1357-near'
+  wide:
+    name: Engine host tests (${{ matrix.pair }}, ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pair:
+        - dev-first
+        - floor-first
+        part:
+        - remote
+        - files
+        - rest
+    steps:
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - *id005
+    - *id006
+    - *id007
+    - *id008
+    - *id009
+    - *id010
+    - *id011
+    - *id012
+    - name: Engine host tests and live worktrees
+      working-directory: rust
+      timeout-minutes: 30
+      env:
+        PART: ${{ matrix.part }}
+      run: node ../scripts/check-rust-shards.mjs engine --run "$PART"
+    if: github.ref_name == 'probe/git-1357-wide'
