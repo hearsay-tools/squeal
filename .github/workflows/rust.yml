@@ -23,7 +23,7 @@ jobs:
           cargo build -q --locked -p squeal-cli || exit 1
           export SQUEAL_BIN=$PWD/target/debug/squeal
           t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result|FAILED|^  *--> crates" "$RUNNER_TEMP/out" | sort -u | head -60; return $r; }
-          words() { echo "=== WORDS $1"; SQUEAL_TEST_SEEDS=$SEEDS timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 the_words_of_seeded_sessions > "$RUNNER_TEMP/$1.out" 2>&1 || { rc=1; grep -E "^error|panicked|^  *--> crates" -A6 "$RUNNER_TEMP/$1.out" | head -60; }; grep -E "^WORDS" "$RUNNER_TEMP/$1.out" > "$RUNNER_TEMP/$1.words"; wc -l < "$RUNNER_TEMP/$1.words"; }
+          words() { echo "=== WORDS $1"; SQUEAL_TEST_SEEDS=$SEEDS timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 the_words_of_seeded_sessions > "$RUNNER_TEMP/$1.out" 2>&1 || { rc=1; grep -E "^error|panicked|^  *--> crates" -A6 "$RUNNER_TEMP/$1.out" | head -60; }; grep -E "^WORDS" "$RUNNER_TEMP/$1.out" | sed -E 's/load [0-9.]+ per CPU/load N per CPU/g; s/recorded (just now|[0-9]+ s(econds)? ago)/recorded N ago/g' > "$RUNNER_TEMP/$1.words"; wc -l < "$RUNNER_TEMP/$1.words"; }
           if [ "$JOB" = words ]; then
             SEEDS=12
             git checkout -q $BASE -- $S; words base1; words base2; git checkout -q HEAD -- $S; words trial1; words trial2
@@ -32,8 +32,9 @@ jobs:
             echo "=== the cases, base1"; grep -E "^CASE|^SESSION" "$RUNNER_TEMP/base1.out" | head -210; echo "=== refused, trial1"; grep -E "^CASE" "$RUNNER_TEMP/trial1.out" | sed 's/.*| //' | sort | uniq -c; echo "=== the words, base1"; cut -c1-700 "$RUNNER_TEMP/base1.words" | head -210
             exit $rc
           fi
-          git checkout -q $BASE -- $S; t "OLD CODE" --lib -- --ignored --test-threads=1 quiet::turn hook_read::walks large_walks && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
-          t "NEW, turn and walks" --lib -- --ignored --test-threads=1 quiet::turn hook_read::walks large_walks || rc=1
+          git checkout -q $BASE -- $S; t "OLD CODE" --lib -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }; t "OLD CODE, lists" --test store_and_engine -- --ignored --test-threads=1 walks && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
+          t "NEW, turn" --lib -- --ignored --test-threads=1 quiet::turn || rc=1
+          t "NEW, store and engine" --test store_and_engine -- --ignored --test-threads=1 || rc=1
           t "NEW, all that is not ignored" || rc=1
           t "NEW, hook reads, news, settlement, reread" --lib -- --ignored --test-threads=1 --skip the_words hook_read:: test_news:: settlement:: reread:: || rc=1
           t "NEW, hooks and settlement" --test hooks_and_settlement --test hook_protocol -- --ignored --test-threads=1 || rc=1
