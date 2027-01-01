@@ -13,7 +13,7 @@
 //! the place of a name only if it is missing in every worktree. If it comes later,
 //! the key says so (`squeal-directory`, 032-609), with or without the name below it.
 //! So no result of before answers then. It can cost a run that the name alone would
-//! not have cost.
+//! not have cost, so a record that would get less than an eighth shorter stays.
 use super::{sets::Family, splice::changed};
 use crate::{
     journal::queue::Request,
@@ -105,7 +105,8 @@ fn shorten(scratch: &Scratch, writer: &Writer, key: &str, roots: &[PathBuf]) -> 
             kept.extend(paths.1);
         }
     }
-    let Some(brief) = brief(&raw, roots, &kept).filter(|brief| brief.len() < raw.len()) else {
+    let worth = |brief: &String| brief.len() < raw.len() - raw.len() / 8;
+    let Some(brief) = brief(&raw, roots, &kept).filter(worth) else {
         return Ok(true);
     };
     let key = key.to_owned();

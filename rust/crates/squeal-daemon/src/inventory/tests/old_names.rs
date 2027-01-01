@@ -111,6 +111,7 @@ fn a_loaded_module_and_an_odd_text_stay() {
 }
 
 struct Store {
+    root: PathBuf,
     _dir: tempfile::TempDir,
     scratch: Scratch,
     writers: Writers,
@@ -136,6 +137,7 @@ fn store(names: &str) -> Store {
     set("observed.app", names);
     set("observedModules.app", r#"{"a.test.js":["lib/2.js"]}"#);
     Store {
+        root,
         _dir: dir,
         scratch,
         writers,
@@ -167,6 +169,19 @@ fn a_store_is_looked_at_once() {
     s.db.execute("UPDATE meta SET value=? WHERE key='observed.app'", [names])
         .unwrap();
     assert_eq!(s.clean(), names);
+}
+
+#[test]
+fn a_record_with_few_such_names_stays() {
+    let many: Vec<_> = (100..200).map(|n| format!(r#""src/{n}.js""#)).collect();
+    let names = format!(
+        r#"{{"a.test.js":[{},"tmp/1/m.js","tmp/2/m.js"]}}"#,
+        many.join(",")
+    );
+    let s = store(&names);
+    folder(&s.root, "src");
+    assert_eq!(s.clean(), names);
+    assert!(s.marked());
 }
 
 /// A worktree can be on a disk that is not there now.
