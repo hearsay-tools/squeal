@@ -232,3 +232,97 @@ fn a_run_asked_beside_an_open_one_is_shown_as_queued() {
         assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id));
     }
 }
+
+/// Its file has ended, and another file of the same run has not. The result comes
+/// with the end of the run, so until then nobody is told to run it (032-1333).
+#[test]
+fn a_file_that_ended_is_shown_as_running_until_its_run_has_ended() {
+    for moved_first in [false, true] {
+        let (mut s, t) = running(Origin::Backlog);
+        let id = work(0, 1).id;
+        let shown = |s: &Scheduler| s.shown(id, s.state(id).unwrap().1);
+        if moved_first {
+            s.enqueue(1, by_run(0, 2), Origin::Backlog);
+        }
+        assert!(s.file_ended(2, t.id, id));
+        if !moved_first {
+            // Without a move this is so anyway.
+            assert_eq!(shown(&s), Phase::Running(t.id));
+            s.enqueue(3, by_run(0, 2), Origin::Backlog);
+        }
+        assert_eq!(shown(&s), Phase::Running(t.id), "{moved_first}");
+        let all = t.files.iter().map(|&id| (id, Report::Unknown));
+        assert!(s.finish(t.id, End::Completed, all));
+        assert_eq!(shown(&s), Phase::Queued);
+    }
+}
+
+/// `shown` is for readers. What a file is owed does not change by it: one more run
+/// for whoever asks after the file has ended, and not two (032-1333).
+#[test]
+fn a_file_asked_for_after_it_ended_runs_once_more() {
+    for moved_first in [false, true] {
+        for (asks, forced) in [(0, false), (1, false), (2, false), (1, true), (2, true)] {
+            let what = format!("{moved_first} {asks} {forced}");
+            let (mut s, t) = running(Origin::Backlog);
+            let id = work(0, 1).id;
+            let mut steps = [true, false];
+            if !moved_first {
+                steps.reverse();
+            }
+            for moves in steps {
+                match moves {
+                    true => s.enqueue(1, by_run(0, 2), Origin::Backlog),
+                    false => assert!(s.file_ended(1, t.id, id)),
+                }
+            }
+            for _ in 0..asks {
+                if forced {
+                    let asked = Work {
+                        forced: true,
+                        ..work(0, 2)
+                    };
+                    s.enqueue(2, asked, Origin::Backlog);
+                }
+                assert!(s.request(id, &work(0, 2).key), "{what}");
+            }
+            assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id), "{what}");
+            let others = (1..3).map(|n| (work(n, 1).id, Report::Accepted));
+            let all = others.chain([(id, Report::Unknown)]);
+            assert!(s.finish(t.id, End::Completed, all));
+            let next = start(&mut s, 200_001);
+            assert_eq!(next.files, [id], "{what}");
+            assert!(s.finish(next.id, End::Completed, [(id, Report::Accepted)]));
+            assert_eq!(s.state(id).unwrap().1, Phase::Settled, "{what}");
+            let idle = s.step(900_000, |ask| Some(Grant::local(ask.want)));
+            assert!(matches!(idle, Step::Idle(_)), "{what}: {idle:?}");
+        }
+    }
+}
+
+/// A run that is cut or dies after the file has ended tells nothing of it.
+#[test]
+fn a_run_that_is_cut_or_dies_is_not_shown_for_a_file_that_ended() {
+    let id = work(0, 1).id;
+    let begun = || {
+        let (mut s, t) = running(Origin::Backlog);
+        s.enqueue(1, by_run(0, 2), Origin::Backlog);
+        assert!(s.file_ended(1, t.id, id));
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id));
+        (s, t)
+    };
+    let shown = |s: &Scheduler| s.shown(id, s.state(id).unwrap().1);
+    let (mut s, t) = begun();
+    s.enqueue(2, work(9, 1), Origin::Edit);
+    assert_eq!(cut(&mut s, 2), Some(Cancel::Backlog));
+    // From the cut on, not only from the end of the run.
+    assert_eq!(shown(&s), Phase::Queued);
+    assert!(s.finish(t.id, End::Cancelled, []));
+    assert_eq!(shown(&s), Phase::Queued);
+    for end in [End::Cancelled, End::Returned, End::TimedOut, End::Lost] {
+        let (mut s, t) = begun();
+        assert!(s.finish(t.id, end, []));
+        assert_eq!(shown(&s), Phase::Queued, "{end:?}");
+        assert_eq!(s.running().count(), 0);
+    }
+}

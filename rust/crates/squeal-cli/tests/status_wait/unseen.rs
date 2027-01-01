@@ -9,7 +9,7 @@ const LIB: &str = "export const x = 1;";
 const TEST: &str = "import test from 'node:test'; import {x} from './lib.mjs'; test('x',()=>{if(x!==1)throw Error('x')});";
 
 /// Two test files with a stored pass, one of which reads `lib.mjs`, and no daemon.
-fn tested() -> Repo {
+pub(super) fn tested() -> Repo {
     let r = Repo::new();
     fs::write(r.root.join("lib.mjs"), LIB).unwrap();
     fs::write(r.root.join("reads.test.mjs"), TEST).unwrap();

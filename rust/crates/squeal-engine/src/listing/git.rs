@@ -160,9 +160,17 @@ pub(super) struct Settings {
 }
 
 impl Repository {
-    /// None: nobody can say whether they are the same later.
-    fn settings(&self) -> Option<Settings> {
-        let core = self.tree().ok()?.core_settings().ok()?;
+    /// None: nobody can say whether they are the same later. Only a git that
+    /// hangs is an error: what a look asks next would hang too, for as long again.
+    fn settings(&self) -> io::Result<Option<Settings>> {
+        match self.tree().and_then(|tree| tree.core_settings()) {
+            Ok(core) => Ok(self.read_settings(core)),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => Err(e),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn read_settings(&self, core: Vec<u8>) -> Option<Settings> {
         let var = |name: &str| {
             let var = self.env.iter().find(|(key, _)| key == name);
             var.map(|(_, value)| Path::new(value))
@@ -230,7 +238,7 @@ impl super::Listing {
             || old.lists.is_none()
             || old.lists != self.ignore_lists()
             || old.settings.is_none()
-            || old.settings != self.repo.settings()
+            || old.settings != self.repo.settings()?
         {
             return Ok(None);
         }
@@ -258,7 +266,7 @@ impl super::Listing {
             && members.lists.is_some()
             && members.lists == self.ignore_lists()
             && members.settings.is_some()
-            && members.settings == self.repo.settings();
+            && members.settings == self.repo.settings().ok().flatten();
         same.then(|| (raw.clone(), shut.clone()))
     }
 
@@ -269,7 +277,15 @@ impl super::Listing {
         self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
         let lists = self.ignore_lists();
-        let settings = self.repo.settings();
+        // A comparison for a hook or a wait has little time and no use for them:
+        // `known` and `known_paths` ask for those of today themselves. Only one
+        // that finds something reads them, after it, for the listing that follows.
+        let compares = self.repo.deadline.is_some();
+        let settings = if compares {
+            None
+        } else {
+            self.repo.settings()?
+        };
         // A look that may leave out a folder that moves is no proof for later.
         let keeps = self.reads_names.get() && !self.moving;
         let answer = self.repo.tree()?.raw_status(self.moving)?;
@@ -282,7 +298,7 @@ impl super::Listing {
                 && before.is_some()
                 && old.index == before
                 && old.lists == lists
-                && old.settings == settings
+                && (compares || old.settings == settings)
                 && old.status == raw
                 && old.closed == closed
                 && index(&self.repo.root) == before
@@ -336,6 +352,12 @@ impl super::Listing {
             Listed::Known(Arc::new(paths), shut)
         } else {
             Listed::Unclear
+        };
+        let settings = if compares {
+            let old = self.membership.as_ref().and_then(|m| m.settings.clone());
+            old.filter(|old| self.repo.settings().ok().flatten().as_ref() == Some(old))
+        } else {
+            settings
         };
         Ok((
             status,

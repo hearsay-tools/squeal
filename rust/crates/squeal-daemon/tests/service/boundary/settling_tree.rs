@@ -250,7 +250,7 @@ impl Tree {
         self.hook_in(f, hook, Duration::from_millis(1800))
     }
 
-    fn hook_in(&self, f: &Fixture, hook: &Hook, time: Duration) -> Result<Reply, Refusal> {
+    pub fn hook_in(&self, f: &Fixture, hook: &Hook, time: Duration) -> Result<Reply, Refusal> {
         let request = Request::Hook {
             registration: self.id.clone(),
             root: self.root.clone(),

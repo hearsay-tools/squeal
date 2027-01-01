@@ -1,6 +1,6 @@
 //! All calls after discovery name both the clone incarnation and the root's registration.
 mod warmup;
-use crate::serving;
+use crate::{remote::owner::unlocked, serving};
 use squeal_daemon::{
     launch,
     scratch::Scratch,
@@ -69,31 +69,71 @@ pub(super) fn lives(root: &Path, e: &io::Error) -> bool {
         Err(e) => !gone(&e) && listens(root),
     }
 }
+/// How long a wait stays for a daemon that `passing` tells of. One in another
+/// runtime directory looks the same, and never listens here.
+const PASSING: Duration = Duration::from_secs(10);
+
+/// Whether a daemon is about to come or to leave, after a look that found none
+/// (`e`). Each holds its lock from before its program begins until it has ended,
+/// and listens only in between. One that serves no worktree here listens too, so
+/// it is not meant (032-1388).
+fn passing(root: &Path, e: &io::Error, listening: bool) -> bool {
+    use io::ErrorKind::*;
+    let Ok(layout) = Scratch::open_live(root) else {
+        return false;
+    };
+    let absent = match e.kind() {
+        NotConnected => true,
+        NotFound | ConnectionRefused => !listening,
+        _ => false,
+    };
+    absent && matches!(unlocked(layout.lifetime_lock()), Ok(false))
+}
+
 /// A daemon that can prove that it does not serve this worktree does so at once.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// So long a wait looks for a daemon that nothing tells of, as the stable
+/// release does: the next one can begin only now (032-1388).
+const NONE: Duration = Duration::from_millis(1200);
+
 impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
-        let mut by = end.min(Instant::now() + super::SETTLE);
+        let began = Instant::now();
+        let mut by = end.min(began + NONE);
+        let mut listened = true;
         loop {
-            let unanswered = match Self::observe(root, by) {
+            // Nothing is given up on what was seen before a pause: the look
+            // after the last one has time of its own, and decides.
+            let last = Instant::now() + serving::AGAIN >= by;
+            let look = end.min(by.max(Instant::now() + LOOK));
+            let unanswered = match Self::observe(root, look) {
                 Ok((live, _)) => return Ok(live),
                 Err(e) if serving::is_full(&e) => return Err(e),
                 Err(e) => e,
             };
+            // One that has just begun to listen registers this worktree next.
+            let listening = listens(root);
+            let came = !std::mem::replace(&mut listened, listening) && listening;
             // The socket answers before the writers and initial root
             // are ready. Keep waiting while a daemon is there, without
             // waiting out a long --wait on a missing or stopped daemon.
-            if !gone(&unanswered) {
-                by = end.min(Instant::now() + super::SETTLE);
-            }
-            // Another look would only be cut short, and say less than this one.
-            if Instant::now() + serving::AGAIN >= by {
+            if !gone(&unanswered)
+                || came
+                || (began.elapsed() < PASSING && passing(root, &unanswered, listening))
+            {
+                by = by.max(end.min(Instant::now() + super::SETTLE));
+            } else if last {
                 return Err(unanswered);
             }
             std::thread::sleep(
                 Duration::from_millis(40).min(by.saturating_duration_since(Instant::now())),
             );
+            // Another look would only be cut short, and say less than this one:
+            // the time that ran out is then no sign that a daemon is there.
+            if Instant::now() + serving::AGAIN >= end {
+                return Err(unanswered);
+            }
         }
     }
     /// A plain presence probe never resumes a registration.
@@ -218,11 +258,26 @@ impl Live {
     }
     /// The look of a status that names its files. One at rest is compared, and
     /// so is each look after it: only then no host has to open (032-1264).
-    pub(super) fn look(&self, refresh: bool, end: Instant) -> io::Result<Value> {
+    /// With `names`, all of them files: an answer for these test files alone can
+    /// come before the whole list. It is `named` in what this returns (032-1362).
+    pub(super) fn look(&self, refresh: bool, names: &[String], end: Instant) -> io::Result<Value> {
         if self.rest.take().is_none() && !refresh {
             return self.status(false, end);
         }
-        let seen = self.refresh(true, end)?;
+        let seen = if names.is_empty() {
+            self.refresh(true, end)?
+        } else {
+            let reply = self.call(end, |root, registration| Request::Look {
+                root,
+                registration,
+                names: names.to_vec(),
+            })?;
+            let mut seen = reply["observation"].clone();
+            if !reply["files"].is_null() {
+                super::insert(&mut seen, "named", reply["files"].clone());
+            }
+            seen
+        };
         self.rest.set(seen["rest"].as_i64());
         Ok(seen)
     }
@@ -298,6 +353,16 @@ impl Live {
         confirmed: Option<i64>,
         end: Instant,
     ) -> io::Result<super::phases::Phases> {
+        self.pages(obs, confirmed, true, end)
+    }
+    /// `ready`: each page has to be of a confirmed list.
+    fn pages(
+        &self,
+        obs: &Value,
+        confirmed: Option<i64>,
+        ready: bool,
+        end: Instant,
+    ) -> io::Result<super::phases::Phases> {
         let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
         let total = obs["fileCount"]
             .as_i64()
@@ -321,11 +386,18 @@ impl Live {
             }
             // HEAD can change without a revision. A page from before the
             // confirmed look cannot say that the commit selected nothing.
-            if page["withdrawals"].as_i64() < confirmed.max(obs["withdrawals"].as_i64()) {
+            if page["withdrawals"].as_i64() < confirmed.max(obs["withdrawals"].as_i64())
+                || ready && page["observation"]["ready"].as_bool() != Some(true)
+            {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
             Ok(page)
         })
+    }
+    /// The queue beside a run whose list the daemon could not confirm in time. It
+    /// only shows that a file runs or waits, and proves no result (032-1333).
+    pub(super) fn beside_a_run(&self, end: Instant) -> io::Result<super::phases::Phases> {
+        self.pages(&self.status(false, end)?, None, false, end)
     }
     pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end

@@ -6,6 +6,7 @@ use squeal_text::{
     words::{plural, shell_word},
 };
 
+const OTHERS: &str = "Squeal still lists the other test files; this says nothing of them.";
 const NOT_LISTED: &str = "not a test file any runner here lists";
 
 /// What an answer without proof waits for, if it names no edit (032-1264).
@@ -197,6 +198,10 @@ pub(super) fn named(
     insert(&mut payload, "paths", sel.paths.clone());
     insert(&mut payload, "complete", complete);
     insert(&mut payload, "leftForPause", left.files);
+    if a.alone {
+        insert(&mut payload, "othersListed", false);
+        lines.push(OTHERS.into());
+    }
     let judged = counts.iter().sum::<i64>();
     let c = count_checks(&failed);
     let mut failures = object! {"tests"=>c.tests as i64,"testFiles"=>c.test_files as i64};

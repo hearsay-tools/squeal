@@ -117,7 +117,8 @@
 
   It still stats every one of these files, the named inputs and the folders, and
   does not count as the last whole look (`seldom.rs`). Each comparison for a hook
-  or a wait asks git, also while this look is due.
+  or a wait asks git, also while this look is due. It does not ask for the settings
+  unless it finds something.
 - The key step and the check before a result is saved match `inputs` with the
   names that `git ls-files` gave. They take those of the last look by the same rules
   (`known_paths`, `names_stand`), and read the watch's queue to its end first

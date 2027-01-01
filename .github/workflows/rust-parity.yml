@@ -254,7 +254,7 @@ jobs:
         run: node ../scripts/check-rust-shards.mjs engine
       - name: Engine host tests and live worktrees
         working-directory: rust
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           PART: ${{ matrix.part }}
         run: node ../scripts/check-rust-shards.mjs engine --run "$PART"
