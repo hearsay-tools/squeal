@@ -61,7 +61,11 @@ impl Bed {
         fs::write(&own, GIT.replace("DIR", t.0.to_str().unwrap())).unwrap();
         fs::set_permissions(&own, fs::Permissions::from_mode(0o755)).unwrap();
         // `slow` takes 5 s. A busy Mac can need more than 2 s for a call of its own.
-        let limit = if cfg!(target_os = "macos") { "4000" } else { "2000" };
+        let limit = if cfg!(target_os = "macos") {
+            "4000"
+        } else {
+            "2000"
+        };
         fs::write(t.0.join("git-timeout"), limit).unwrap();
         let e = if there {
             missed_there::there(&t)
