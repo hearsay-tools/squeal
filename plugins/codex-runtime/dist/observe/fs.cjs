@@ -397,12 +397,19 @@ function wrapFs(api) {
   /**
    * 032-1380. Node removes a folder by the public functions of `fs`: for the callback and the
    * promise form always, for `rmSync` before Node 24. What they see there, Node sees and not the
-   * test, which learns only whether the removal succeeded. So no look of these is recorded, and
-   * what goes is written (`removed`). Whether the folder was there tells the test nothing if
-   * the removal is forced (`quiet`).
+   * test. So if the test learns nothing by the removal (`blind`), no look of these is recorded,
+   * and what goes is written (`removed`). Any other one is recorded like a removal by the test.
    */
-  let removals = 0;
-  let quiet = false;
+  const removals = new Set();
+  /** Node looks at the path of a removal by another file, before `rm` returns. */
+  let starting = false;
+  const placeOf = (p) => {
+    try {
+      return api.plain(p);
+    } catch {
+      return null;
+    }
+  };
   const wrapRemoval = (target, name) =>
     replace(
       target,
@@ -411,8 +418,11 @@ function wrapFs(api) {
         function (...args) {
           Object.assign(calls, { name, kind: "w" });
           const seen = record("w", args[0], "remove", args);
+          const going = { abs: placeOf(args[0]), blind: seen?.blind === true };
+          // Nothing is recorded of it, so Node's own promise, which is a turn earlier.
+          if (going.abs === null) return original.apply(this, args);
           const end = (worked) => {
-            removals -= 1;
+            removals.delete(going);
             seen?.end(worked);
           };
           const at = args.length - 1;
@@ -423,16 +433,16 @@ function wrapFs(api) {
               return callback.apply(this, results);
             };
           }
-          removals += 1;
+          removals.add(going);
           let result;
           try {
-            quiet = seen?.quiet === true;
+            starting = going.blind && seen.quiet;
             result = original.apply(this, args);
           } catch (error) {
             end(false);
             throw error;
           } finally {
-            quiet = false;
+            starting = false;
           }
           if (name === "rmSync") end(true);
           else seen?.later();
@@ -444,24 +454,41 @@ function wrapFs(api) {
           );
         },
     );
-  /** Does Node's own removal call `called`, and not the test beside it? */
-  const isRemoval = (called) => {
-    if (removals === 0) return false;
-    const made = Object.getOwnPropertyDescriptor(Error, "prepareStackTrace");
-    const limit = Error.stackTraceLimit;
+  /** Is this path only in removals that the test learns nothing by? */
+  const isBlind = (p) => {
+    const abs = removals.size === 0 ? null : placeOf(p);
+    if (abs === null) return false;
+    const around = [...removals].filter(
+      (each) => each.abs !== null && `${abs}${path.sep}`.startsWith(`${each.abs}${path.sep}`),
+    );
+    return around.length > 0 && around.every((each) => each.blind);
+  };
+  /** Does Node's own removal call `called` for `p`, and not the test beside it? */
+  const isRemoval = (called, p) => {
+    if (!isBlind(p)) return false;
+    // Only where both can be put back as they were. Else Node's look is recorded.
+    const before = ["prepareStackTrace", "stackTraceLimit"].map((name) => [
+      name,
+      Object.getOwnPropertyDescriptor(Error, name),
+    ]);
+    const isSafe = ({ 1: own }) =>
+      own === undefined || ("value" in own && own.writable && own.configurable);
+    if (!Object.isExtensible(Error) || !before.every(isSafe)) return false;
     try {
       const at = {};
       Error.prepareStackTrace = (_, sites) => sites;
       Error.stackTraceLimit = 1;
       Error.captureStackTrace(at, called);
       const by = at.stack[0].getFileName();
-      return by === "node:internal/fs/rimraf" || (quiet && by === "node:internal/fs/utils");
+      return by === "node:internal/fs/rimraf" || (starting && by === "node:internal/fs/utils");
     } catch {
       return false;
     } finally {
-      Error.stackTraceLimit = limit;
-      if (made) Object.defineProperty(Error, "prepareStackTrace", made);
-      else delete Error.prepareStackTrace;
+      for (const [name, own] of before) {
+        // Neither throws: that would be a failure of the test.
+        if (own) Reflect.defineProperty(Error, name, own);
+        else Reflect.deleteProperty(Error, name);
+      }
     }
   };
   const plain = ["lstat", "readdir", "rmdir", "unlink"]
@@ -514,7 +541,7 @@ function wrapFs(api) {
       name,
       (recorded) =>
         function called(...args) {
-          if (!isRemoval(called)) return recorded.apply(this, args);
+          if (!isRemoval(called, args[0])) return recorded.apply(this, args);
           if (/^(rmdir|unlink)/.test(name)) api.removed?.(args[0]);
           return original.apply(this, args);
         },

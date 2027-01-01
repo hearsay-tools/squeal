@@ -26,11 +26,9 @@ const call = (options: string) => `await new Promise((r,x)=>fs.rm(d,${options},(
 describe("a folder that Node removes for the test", { timeout: 60_000 }, () => {
   it.each([
     `fs.rmSync(d,${all});`,
-    "fs.rmSync(d,{recursive:true});",
     `await fs.promises.rm(d,${all});`,
-    "await fs.promises.rm(d,{recursive:true,maxRetries:3,retryDelay:1});",
+    "await fs.promises.rm(d,{recursive:true,force:true,maxRetries:3,retryDelay:1});",
     call(all),
-    call("{recursive:true}"),
     `await (await import("node:util")).promisify(fs.rm)(d,${all});`,
     // Two at once, and one that goes on beside what the test does elsewhere.
     `await Promise.all([fs.promises.rm(d+"/sub",${all}),fs.promises.rm(d+"/f",${all})]);await fs.promises.rm(d,${all});`,
@@ -39,12 +37,91 @@ describe("a folder that Node removes for the test", { timeout: 60_000 }, () => {
     const seen = inOld(body);
     expect(seen.proven).toEqual(written);
     expect(seen.read).toEqual([]);
-    // Whether the folder itself was there can be asked, never what is in it.
     const more = seen.rewritten.filter((name) => !written.includes(name));
-    expect(seen.unlisted).toEqual(more.filter((name) => name !== "cache/else"));
-    // Only without `force` the test hears whether the folder was there.
-    expect(more.includes("cache/old")).toBe(!body.includes("force:true"));
+    expect(more.filter((name) => name !== "cache/else")).toEqual([]);
   });
+
+  // Without `force` the test hears whether the folder was there, and of no name in it.
+  it("is none either when the test made it", () => {
+    const body = `fs.rmSync(d,${all});fs.mkdirSync(d);fs.writeFileSync(d+"/f","1");fs.readFileSync(d+"/f");`;
+    for (const remove of [
+      `await fs.promises.rm(d,{recursive:true});`,
+      `fs.rmSync(d,{recursive:true});`,
+      call("{recursive:true}"),
+      `await fs.promises.rm(d,${all});`,
+    ]) {
+      const seen = inOld(body + remove);
+      const own = (name: string) => name !== "cache/old" || remove.includes("force");
+      expect(seen.proven).toEqual(written);
+      expect(seen.rewritten.filter(own)).toEqual(written);
+      // It can list its own files too.
+      const listed = inOld(`${body}fs.readdirSync(d);${remove}`);
+      expect(listed.rewritten.filter(own)).toEqual(written);
+    }
+  });
+
+  // Here the native `rmSync` of a later Node has no look of its own, and the test none either.
+  it.each([
+    "await fs.promises.rm(d,{recursive:true});",
+    call("{recursive:true}"),
+    `await fs.promises.rm(d,{recursive:true,get force(){return true}});`,
+    `fs.existsSync(d);await fs.promises.rm(d,${all});`,
+    `fs.statSync(d);${call(all)}`,
+    `fs.existsSync(d+"/no");${call(all)}`,
+    `(await import("node:child_process")).execFileSync("/bin/ls",[d]);await fs.promises.rm(d,${all});`,
+    `const gone=fs.promises.rm(d,${all});(await import("node:child_process")).execFileSync("/bin/ls",["cache"]);await gone;`,
+  ])("is looked into if the test can learn something by it: %s", (body) => {
+    const seen = inOld(body);
+    expect(seen.rewritten).toContain("cache/old");
+    expect(seen.unlisted).not.toContain("cache/old");
+    expect(seen.proven).not.toContain("cache/old");
+  });
+
+  const removals = [`fs.rmSync(d,${all});`, `await fs.promises.rm(d,${all});`, call(all)];
+  // The review of 032-1380: a listing of a folder that the run also removed was in no field.
+  it.each(
+    removals.flatMap((remove) =>
+      [
+        "fs.readdirSync(d);",
+        "fs.readdirSync(d,{withFileTypes:true});",
+        "fs.readdirSync(d,{recursive:true});",
+        "await fs.promises.readdir(d);",
+        "await new Promise((r)=>fs.readdir(d,r));",
+        "fs.opendirSync(d).closeSync();",
+        "for await(const _ of await fs.promises.opendir(d));",
+        'fs.readdirSync(d+"/sub");',
+        'fs.symlinkSync("old","cache/link");fs.readdirSync("cache/link");',
+        'fs.readdirSync(d);fs.writeFileSync(d+"/f","1");',
+      ].map((look) => look + remove),
+    ),
+  )("stays an input if the test listed it: %s", (body) => {
+    const seen = inOld(body);
+    expect(seen.rewritten).toContain("cache/old");
+    expect(seen.unlisted).not.toContain("cache/old");
+    expect(seen.proven).not.toContain("cache/old");
+  });
+
+  it.each([
+    `const gone=fs.promises.rm(d,${all});fs.readdirSync(d);await gone;`,
+    `const gone=new Promise((r)=>fs.rm(d,${all},r));fs.readdirSync(d+"/sub");await gone;`,
+  ])("stays an input if the test listed it beside the removal: %s", (body) => {
+    const seen = inOld(body);
+    expect(seen.rewritten).toContain("cache/old");
+    expect(seen.unlisted).not.toContain("cache/old");
+  });
+
+  it.each(removals)("leaves a listing of the folder above it: %s", (remove) => {
+    expect(inOld(`fs.readdirSync("cache");${remove}`).read).toContain("cache");
+  });
+
+  it.each(["fs.rm(d+'/f',{force:true},r)", "fs.promises.rm(d+'/f',{force:true}).then(r)"])(
+    "asks for the kind of what it may not remove: %s",
+    (remove) => {
+      const seen = inOld(`await new Promise((r)=>${remove});`, "");
+      expect(seen.rewritten).toContain("cache/old/f");
+      expect(seen.proven).toEqual([]);
+    },
+  );
 
   it("is none either when each entry goes by its name", () => {
     // As `remove` of fs-extra does for the entries of a folder.
@@ -69,7 +146,7 @@ describe("a folder that Node removes for the test", { timeout: 60_000 }, () => {
   ])("is still tied to what the test asked: %s", (body, name) => {
     const seen = inOld(`fs.statSync(d);${body}`);
     expect([...seen.read, ...seen.rewritten]).toContain(name);
-    expect(seen.unlisted.includes("cache/old")).toBe(name !== "cache/old");
+    if (name === "cache/old") expect(seen.unlisted).not.toContain(name);
     expect(seen.proven).not.toContain(name);
   });
 
@@ -108,5 +185,36 @@ describe("a folder that Node removes for the test", { timeout: 60_000 }, () => {
     const plain = observe(files, "main.mjs", { off: true }).stdout;
     expect(observe(files).stdout).toBe(plain);
     expect(plain).toContain("ENOENT");
+  });
+
+  it.each([
+    "Object.freeze(Error);",
+    'Object.defineProperty(Error,"stackTraceLimit",{value:5,writable:false,configurable:true});',
+    'Object.defineProperty(Error,"stackTraceLimit",{get:()=>5,configurable:true});',
+    'Object.defineProperty(Error,"prepareStackTrace",{get:()=>undefined,configurable:true});',
+    'Object.defineProperty(Error,"prepareStackTrace",{value:undefined,writable:false,configurable:true});',
+    "delete Error.stackTraceLimit;",
+    "Object.preventExtensions(Error);",
+    "",
+  ])("leaves `Error` as the test made it: %s", (change) => {
+    const body = `${change}
+      const own=()=>JSON.stringify(["prepareStackTrace","stackTraceLimit"].map((n)=>{
+        const at=Object.getOwnPropertyDescriptor(Error,n);return at?[typeof at.get,at.value,at.writable,at.configurable,at.enumerable]:null}));
+      const before=own();
+      for(const rm of [()=>fs.promises.rm("a",${all}),()=>new Promise((r,x)=>fs.rm("b",${all},(e)=>e?x(e):r())),async()=>fs.rmSync("c",${all})])await rm();
+      process.stdout.write(String(own()===before)+["a","b","c"].map((n)=>fs.existsSync(n)));`;
+    const files = Object.fromEntries(["a/f", "b/sub/f", "c/f"].map((name) => [name, "1"]));
+    const main = { ...files, "main.mjs": `import fs from "node:fs";${body}` };
+    expect(observe(main).stdout).toBe("truefalse,false,false");
+  });
+
+  it("leaves Node's promise of a path that it does not record", () => {
+    // Each `.` is a turn that the promise takes to settle.
+    const main = `import fs from "node:fs";
+      for(const p of [5,"node_modules/no\\0"]){let on=true;const gone=fs.promises.rm(p).then(()=>{},()=>{}).then(()=>{on=false});
+      for(let i=0;on&&i<9;i++){process.stdout.write(".");await null}process.stdout.write("|");await gone}`;
+    const plain = observe({ "main.mjs": main }, "main.mjs", { off: true }).stdout;
+    expect(observe({ "main.mjs": main }).stdout).toBe(plain);
+    expect(plain).toMatch(/^\.{2,8}\|/);
   });
 });

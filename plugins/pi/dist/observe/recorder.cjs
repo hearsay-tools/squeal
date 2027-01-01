@@ -200,7 +200,8 @@ function install(settings) {
    * them `changed` and `looked` hold each path written or read, with the folders above it. A
    * `mkdir` only looks. `own` holds what the test wrote itself (`proof`), `cleared` what
    * only Node looked at, as it removed it for the test: the test learns nothing of that.
-   * `touched`, `told` and `anew`: see `tells`.
+   * `touched`, `told` and `anew`: see `tells`. `shown`: each folder that the test listed with
+   * what stood there before it.
    */
   const seen = new Map();
   const pending = new Map();
@@ -304,6 +305,7 @@ function install(settings) {
         touched: new Set(),
         told: new Set(),
         anew: new Set(),
+        shown: new Set(),
       };
       seen.set(file, known);
     }
@@ -368,6 +370,7 @@ function install(settings) {
         else if (!asked(known, abs)) known.cleared.add(abs);
       }
       if (!nested) {
+        if ((kind === "l" || kind === "r") && !isAnew(known, abs)) known.shown.add(abs);
         touch(known, abs);
         disown(file, known, abs);
         // A listing can have shown what was there before.
@@ -559,9 +562,15 @@ function install(settings) {
       ? isUint8Array(value) && compare(value, bytes) === 0
       : encoding !== undefined && value === bufferText.call(bytes, encoding);
   /** Does `rmSync` with these options say the same whether anything was there or not? */
-  const isForced = (options) => {
+  const isForced = (options) => isSet(options, "force");
+  const isSet = (options, name) => {
     if (options === null || typeof options !== "object" || isProxy(options)) return false;
-    return Object.getOwnPropertyDescriptor(options, "force")?.value === true;
+    return Object.getOwnPropertyDescriptor(options, name)?.value === true;
+  };
+  /** Does the call with `p` go to `abs` itself, and not through a link? */
+  const isPlain = (p, abs) => {
+    const real = path.dirname(realRoot + abs.slice(root.length));
+    return realpath(path.dirname(abs)) === real && isStraight(p);
   };
   const isWithin = (abs, name) => name === abs || name.startsWith(withSep(abs));
   const asked = (known, abs) =>
@@ -580,7 +589,8 @@ function install(settings) {
    *
    * Records `abs` for the call `kind` with `args`. May return an observer of that call: `later`
    * once a promise goes on beside the test, `end` with whether it succeeded and its result.
-   * `quiet` says of a removal that the test learns nothing by it.
+   * `blind` says of a removal that the test learns nothing by what Node looks at for it, and
+   * `quiet` that it does not hear either whether anything was there.
    */
   const proof = (kind, abs, args) => {
     const file = current();
@@ -615,6 +625,24 @@ function install(settings) {
     }
     const encoding = kind === "read" ? encodingOf(args[1]) : undefined;
     const quiet = kind === "remove" && isForced(args[1]);
+    /**
+     * 032-1380. Whatever stood there is removed, and before and beside that the test asked
+     * nothing of it: not of the folder, of a name in it or of the names beside it, here or in a
+     * process that it started. Or the test made all of it itself.
+     */
+    const isBlind = () => {
+      if (kind !== "remove" || branched.has(file) || !isSet(args[1], "recursive")) return false;
+      if (isAnew(known, abs)) return true;
+      const above = [...folders(path.dirname(abs))];
+      const isShown = known.shown.has(above[0]) || above.some((up) => known.r.has(up));
+      return quiet && !isShown && !isTold(known, abs);
+    };
+    let blind = isBlind();
+    try {
+      blind &&= isPlain(args[0], abs);
+    } catch {
+      blind = false;
+    }
     if (kind === "write" && names.length === 0) names.push(abs);
     // Until it ended nobody knows what the file holds.
     const data = kind === "write" ? wholeOf(args) : undefined;
@@ -626,8 +654,7 @@ function install(settings) {
       }
     }
     const holds = (result) => {
-      if (realpath(path.dirname(abs)) !== path.dirname(realRoot + abs.slice(root.length))) return;
-      if (!isStraight(args[0])) return;
+      if (!isPlain(args[0], abs)) return;
       if (isListed(known, path.dirname(abs))) return;
       const now = known.own.get(abs);
       if (kind === "write") {
@@ -650,11 +677,19 @@ function install(settings) {
       return true;
     };
     return {
+      blind,
       quiet,
       later: () => {
         proving = null;
       },
       end: (worked, result) => {
+        // What the test saw of the folder is an input, also if nothing else asked for it. Node's
+        // own looks would have said so, and the native `rmSync` has none.
+        const saw = kind === "remove" && [...known.shown].some((name) => isWithin(abs, name));
+        if (saw || (blind && !(worked && isBlind()))) {
+          proving = null;
+          for (const each of ["f", "l"]) add(file, each, abs);
+        }
         proving = { abs, kind };
         try {
           if (worked && !branched.has(file)) {
