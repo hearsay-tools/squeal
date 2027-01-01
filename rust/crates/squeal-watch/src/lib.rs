@@ -40,6 +40,11 @@ impl Batch {
             lost: newer.lost.or(self.lost),
         }
     }
+    /// Only names that somebody touched: nothing was lost, and nothing wants a
+    /// look at everything, as `.git`, `.gitignore` and a new watch do.
+    pub fn only_names(&self) -> bool {
+        !self.paths.is_empty() && !self.reconcile && self.lost.is_none()
+    }
 }
 
 #[derive(Debug)]

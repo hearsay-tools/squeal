@@ -692,5 +692,7 @@ mod lazy_imports;
 mod package_readings;
 #[path = "assembly/shared_walks.rs"]
 mod shared_walks;
+#[path = "assembly/waiting_hints.rs"]
+mod waiting_hints;
 #[path = "assembly/walks_again.rs"]
 mod walks_again;

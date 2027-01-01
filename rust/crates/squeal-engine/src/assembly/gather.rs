@@ -43,6 +43,8 @@ pub(super) struct Gather {
     goes_on: Option<bool>,
     /// How often runs that had ended were judged by a look at all files.
     pub looks: u64,
+    /// How often one ended beside news of the watch and needed no new listing.
+    pub hinted: u64,
 }
 
 impl Default for Gather {
@@ -57,6 +59,7 @@ impl Default for Gather {
             took: Duration::ZERO,
             goes_on: None,
             looks: 0,
+            hinted: 0,
         }
     }
 }
@@ -133,6 +136,12 @@ impl WorktreeEngine {
     /// Looks at all files that judged runs. Diagnostic only.
     pub fn judging_looks(&self) -> u64 {
         self.gather.looks
+    }
+
+    /// Runs that ended beside news of the watch and needed no new listing
+    /// (032-1401). Diagnostic only.
+    pub fn hinted_ends(&self) -> u64 {
+        self.gather.hinted
     }
 
     /// The runs that have ended wait for others that are about to.

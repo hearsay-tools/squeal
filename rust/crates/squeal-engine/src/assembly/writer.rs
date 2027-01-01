@@ -20,7 +20,8 @@ pub(super) struct PendingPass {
     switched: Option<Head>,
     /// Some listings were looked at for the first time, and nothing else.
     first: bool,
-    preserve_index: bool,
+    /// It leaves the publication and its epoch as they are.
+    pub(super) preserve_index: bool,
     pub(super) environment_confirmed: bool,
     pub(super) force_withdrawal: bool,
 }

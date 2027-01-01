@@ -237,11 +237,12 @@ impl WorktreeEngine {
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.
-        if ended
+        let unproven = ended
             && self.outcomes.pending().is_none()
             && !self.can_verify_tier()
-            && !self.refills_first()
-        {
+            && !self.refills_first();
+        let hinted = unproven && self.only_hints_wait();
+        if unproven && !hinted {
             // The container replied after cleanup. Keep the edit's fresh
             // listing due, but no result of a barred repeat needs its proof.
             let retire = self.can_record_empty_crash() || self.barred_repeat();
@@ -282,6 +283,11 @@ impl WorktreeEngine {
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;
             self.look(batch, at, why)?;
+            if hinted && self.hints_told_nothing() {
+                self.gather.hinted += 1;
+            } else if hinted {
+                self.relist_ended();
+            }
             return Ok(now);
         }
         if more {

@@ -373,6 +373,28 @@ impl WorktreeEngine {
             })
     }
 
+    /// The run that ended could be judged, but for names that the watch told of
+    /// and no look has read yet (032-1401). They get a narrow look first, and if
+    /// it finds nothing, the look that judges the run begins after it. What
+    /// needs a whole look is no such name: lost events, a new watch, `.git`.
+    pub(super) fn only_hints_wait(&mut self) -> bool {
+        let names = self.deferred.as_ref().is_some_and(|b| b.only_names());
+        if !names || self.watch.needs_rearm() || self.now < self.looks.again {
+            return false;
+        }
+        // Every other condition is the one of a run that nothing waits for.
+        let hints = self.deferred.take();
+        let can = self.can_verify_tier();
+        self.deferred = hints;
+        can
+    }
+
+    /// Their look is over, and it leaves the publication as it is. A look that
+    /// somebody disturbed keeps them, and says nothing.
+    pub(super) fn hints_told_nothing(&self) -> bool {
+        self.state == State::Ready && self.pass.as_ref().is_some_and(|p| p.preserve_index)
+    }
+
     /// A pytest run had the environment that is published.
     fn selected(&self, f: &Flight) -> bool {
         !matches!(self.hosts[f.part], Host::Pytest(_))

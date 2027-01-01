@@ -161,3 +161,30 @@ fn two_batches_in_one_keep_all_that_either_says() {
         assert!(both.reconcile && matches!(both.lost, Some(Loss::Dropped)));
     }
 }
+
+/// 032-1401. What a narrow look answers, and what needs one at everything.
+#[test]
+fn only_names_are_neither_a_loss_nor_a_look_at_everything() {
+    let batch = |feed: &mut Feed| feed.drain(1_000).unwrap().only_names();
+    let fresh = || {
+        let mut feed = Feed::new(0, WatchSpec::default()).unwrap();
+        feed.drain(0).unwrap();
+        feed
+    };
+    let mut feed = fresh();
+    feed.hint(500, Path::new("src/a"));
+    assert!(batch(&mut feed));
+    for rules in [".git", "src/.gitignore"] {
+        let mut feed = fresh();
+        feed.hint(500, Path::new("src/a"));
+        feed.hint(500, Path::new(rules));
+        assert!(!batch(&mut feed), "{rules}");
+    }
+    let mut feed = fresh();
+    feed.hint(500, Path::new("src/a"));
+    feed.report_loss(Loss::Dropped);
+    assert!(!batch(&mut feed));
+    let mut feed = fresh();
+    feed.look_after_run();
+    assert!(!batch(&mut feed));
+}

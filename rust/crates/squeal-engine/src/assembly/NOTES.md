@@ -662,6 +662,14 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   listing anew. So a long listing waits for that also when the run has a session
   of its own, for 2 s at most (`cut_ends_soon`, 032-1076). One that began just
   before the end asked for walks, and the next listing had to wait for them.
+- **A run that ends while the watch has news** (`only_hints_wait`, 032-1401). Tests
+  that write scratch folders bring such news all the time, and they say nothing
+  about the run. So the names get their narrow look in that same step, and if it
+  leaves the publication as it is, the run is judged as any other: by a whole look
+  that begins after it. News that come during that look wait for the next one.
+  Everything else lists again as before: a loss, `.git`, `.gitignore`, a new watch,
+  a look that somebody disturbed, and a look that found something. The runs of
+  slots had the same way already (`refills_first`).
 - **One look for several runs** (`gather.rs`, 032-1034). A look at all files, and
   a listing if the run read something new, costs the same for one run and for
   twenty. So runs of slots that ended well wait for each other: 25 ms, or three
