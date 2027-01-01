@@ -50,7 +50,8 @@ impl Life {
     fn begin(&mut self, repo: &Repo, name: &str) {
         let mut j = match &self.machine {
             Some(machine) => machine.start(repo, &self.root, name),
-            None => repo.at(&self.root, name),
+            None => { let mut reg=repo.registration(&self.root,name); reg.whole_listing=0; reg.long_listing=0;
+                Journal::start(&repo.scratch,&repo.writer,reg,0,100).unwrap() },
         };
         let id = j.engine().worktree().to_owned();
         self.id.clone_from(&id);
