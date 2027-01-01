@@ -56,7 +56,7 @@ def procs():
     r = {}
     for d in Path('/proc').iterdir():
         with contextlib.suppress(OSError, ValueError, IndexError):
-            if d.name.isdigit() and b'RIG1226=1' in (d / 'environ').read_bytes():
+            if d.name.isdigit() and (b'RIG1226=1' in (d / 'environ').read_bytes() or os.readlink(d / 'exe').startswith('/home/runner/work/_temp/p/')):
                 c = (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
                 f = (d / 'stat').read_text().rsplit(')', 1)[1].split()
                 role = 'host' if 'runner-host' in c else 'daemon' if re.search(r' (daemon|store|--serve-live(-inherited)?)( |$)|store-(writer|relay)', c) else 'other'
@@ -126,6 +126,8 @@ def whole(label, program, rnd):
         say(run(*sq, 'start', ok=False)[-200:])
         end = time.monotonic() + 400
         while time.monotonic() < end and sql('select count(key) from test_file_keys') != [(FILES,)]: time.sleep(.3)
+    say('processes', [(p, v[0], v[1], Path(f'/proc/{p}/cmdline').read_bytes().replace(b'\0', b' ').decode()[:150]) for p, v in procs().items()])
+    if not any(v[0] == 'daemon' for v in procs().values()): raise SystemExit('no daemon seen')
     rec = None
     if PERF:
         pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
