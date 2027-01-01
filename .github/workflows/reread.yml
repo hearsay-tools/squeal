@@ -1,0 +1,55 @@
+name: Review 267b reread
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  one:
+    runs-on: ${{ matrix.os || 'macos-26' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: beta266, rev: 5b3da3f6b427d0b28f6779820acf7e30aec53bc6}
+          - {name: head, rev: 8e530fd8385270c4a2a0f78a3236a0935d1b761c}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', fetch-depth: 1, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: .probe, fetch-depth: 1, persist-credentials: false}
+      - run: |
+          python3 .probe/.github/reread.py rust/crates/squeal-daemon/tests/service/boundary/reread.rs
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.rev }}; cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        shell: bash
+        run: |
+          set +e
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          cargo test --locked -p squeal-daemon --features dev-harness --test daemon_service --test hooks_and_settlement --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          R=$RUNNER_TEMP/r; mkdir $R; T=service::faults::hooks_test::driver::boundary::live::reread::a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch
+          cd crates/squeal-daemon
+          for b in $(jq -r 'select(.executable != null and .profile.test) | .executable' "$RUNNER_TEMP/built"); do "$b" --list --ignored 2>/dev/null | grep "^$T: test" > "$R/found" && B=$b; done
+          test -x "$B" || { echo no test; exit 3; }
+          one() { local s=$SECONDS; if [ $2 = lose ]; then export PROBE_LOSE=1; fi; "$B" $T --exact --ignored --nocapture > $R/$1 2>&1; echo "RUN $1 $2 exit $? $((SECONDS-s))s $(grep -c ONCE $R/$1) $(grep -h 'panicked' $R/$1 | head -1)"; grep -hoE '(ANSWERED|AGAIN) .*' $R/$1 | sed "s/^/DETAIL $1 /"; if grep -q ANSWERED $R/$1 || [ $1 = a1 ] || [ $1 = a2 ]; then grep -h GITCALLS $R/$1 | sed "s/^/DETAIL $1 /"; fi; }
+          for k in $(seq 1 12); do (one a$k $([ $((k%2)) = 0 ] && echo lose || echo keep)); done
+          for k in $(seq 1 7); do for j in 1 2 3 4; do (one b$k.$j $([ $((j%2)) = 0 ] && echo lose || echo keep)) & done; wait; done
+          exit 0
