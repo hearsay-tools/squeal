@@ -109,11 +109,16 @@
   this holds:
   - No event named a file and nothing was lost since that look (`doubts_files`),
     the watch tells of every change and nothing else is mounted (`told_all`).
+    An event in a folder that git ignored then, and that still is a folder, does
+    not count, except for a `.git` or `.gitignore` (`ignores_all`, 032-1401). Git
+    calls no folder ignored in which it tracks a file.
   - HEAD, the index, `info/exclude`, `config`, all `core.*` settings and the
     ignore list outside the worktree that they name are the same. Git is asked
     for HEAD and the settings, about 1 ms each.
   - Git was asked in the last 30 s. The look that closes the listing of a run
     with no edit may be later, at most 4.5 min (`may_know_files`).
+
+  A look that is only for such ignored names takes the list too, in any state.
 
   It still stats every one of these files, the named inputs and the folders, and
   does not count as the last whole look (`seldom.rs`). Each comparison for a hook
