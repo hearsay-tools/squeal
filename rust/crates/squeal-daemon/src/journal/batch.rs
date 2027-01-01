@@ -1,7 +1,8 @@
 use super::{Journal, queue::Request, shared};
 use crate::{
     inventory::{self, parts::PART, sweep::Sweep},
-    ledger, results,
+    ledger,
+    results::{self, Files},
     writer::{Before, Effect, Job, Priority},
 };
 use rusqlite::Transaction;
@@ -186,8 +187,13 @@ impl Journal {
                     };
                     let (growth, taken, step) =
                         shared::publish(tx, &id, &delta, Some(&mut publication))?;
-                    let (retained, notifications) = results::dormant::adopt_inventory(
-                        tx, &id, &inherited, revision, at, tentative, &payable,
+                    let ((retained, notifications), proven) = results::dormant::take_over(
+                        tx,
+                        &id,
+                        &inherited,
+                        (revision, at),
+                        tentative,
+                        &payable,
                     )?;
                     // A state only follows its file's key, demand and result. These
                     // keys name all that this worktree knew, also what its own run
@@ -206,7 +212,8 @@ impl Journal {
                             dirty.dedup();
                         }
                         dirty.extend(inherited.keys().cloned());
-                        results::reclassify_files(tx, &id, &removed, &dirty)?;
+                        let files = Files::Changed(&dirty);
+                        results::reclassify_beside(tx, &id, &removed, files, &proven)?;
                         dirty.extend(removed);
                         if partial {
                             // Its rows alone have the new revision (032-1235).
@@ -221,10 +228,10 @@ impl Journal {
                             }
                         }
                     } else if partial && known && retained.is_empty() && removed.is_empty() {
-                        results::reclassify_partial(tx, &id)?;
+                        results::reclassify_partial(tx, &id, &proven)?;
                         Effect::Verified
                     } else {
-                        results::reclassify(tx, &id, &removed)?;
+                        results::reclassify_beside(tx, &id, &removed, Files::All, &proven)?;
                         Effect::Verified
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;

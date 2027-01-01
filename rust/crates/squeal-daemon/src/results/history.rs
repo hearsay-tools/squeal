@@ -217,19 +217,33 @@ pub(super) fn witness(
     body: &str,
     len: usize,
 ) -> Result<()> {
+    witness_of(evidence, put, (wt, file), run, body, len, |_| Ok(())).map(|_| ())
+}
+
+/// Its name and value. `visit` sees each row that it is the proof of.
+pub(super) fn witness_of(
+    evidence: &mut Evidence<'_>,
+    put: &mut Statement<'_>,
+    (wt, file): (&str, &TestFileRef),
+    run: &str,
+    body: &str,
+    len: usize,
+    mut visit: impl FnMut(&Row<'_>) -> Result<()>,
+) -> Result<(String, String)> {
     let key = name(wt, file);
     let mut count = 0;
     let sum = evidence
-        .digest(wt, file, &key, run, body, |_| {
+        .digest(wt, file, &key, run, body, |row| {
             count += 1;
-            Ok(())
+            visit(row)
         })?
         .ok_or(Error::QueryReturnedNoRows)?;
     if count != len {
         return Err(Error::InvalidQuery);
     }
-    put.execute(params![key, format!("{sum}:{body}")])?;
-    Ok(())
+    let value = format!("{sum}:{body}");
+    put.execute(params![key, value])?;
+    Ok((key, value))
 }
 
 mod decode;

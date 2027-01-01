@@ -31,6 +31,21 @@ impl Batch {
     pub fn finish(self) {
         LAST.set(self.next);
     }
+    /// Keeps what it had for the files that it did not see.
+    pub fn finish_beside(mut self) {
+        for (name, image) in std::mem::take(&mut self.previous) {
+            if !self.next.contains_key(&name) {
+                self.save(name, image);
+            }
+        }
+        self.finish();
+    }
+    /// A file that stands without another look.
+    pub fn carry(&mut self, name: String) {
+        if let Some(image) = self.previous.remove(&name) {
+            self.save(name, image);
+        }
+    }
     pub fn take(&mut self, name: &str, value: &str) -> Option<Image> {
         self.previous.remove(name).filter(|e| e.witness == value)
     }

@@ -22,7 +22,8 @@ pub(crate) use imported::{Mark, lost, mark};
 #[cfg(feature = "dev-harness")]
 pub use inventory::classified;
 pub(crate) use inventory::{
-    Invalidation, invalidate, invalidate_files, reclassify_files, reclassify_partial,
+    Files, Invalidation, invalidate, invalidate_files, reclassify_beside, reclassify_files,
+    reclassify_partial,
 };
 pub use inventory::{reclassify, settle};
 pub use legacy::legacy_copied;

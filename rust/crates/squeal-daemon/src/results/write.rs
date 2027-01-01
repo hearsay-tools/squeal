@@ -92,10 +92,13 @@ impl<'a> Writer<'a> {
             Check::File => ("file", Cow::Borrowed("")),
             Check::Test(n) => ("test", n.to_string_lossy()),
         };
+        // Nearly every check is known: one look-up, not two (032-1390).
+        let check = params![file.project, file.path, kind, name];
+        if let Some(id) = self.find.query_row(check, |r| r.get(0)).optional()? {
+            return Ok(id);
+        }
         self.check
-            .execute(params![file.project, file.path, kind, name, at])?;
-        self.find
-            .query_row(params![file.project, file.path, kind, name], |r| r.get(0))
+            .insert(params![file.project, file.path, kind, name, at])
     }
 
     fn result(&mut self, b: &Captured, c: &Change, id: i64, key: &str, s: &State) -> Result<()> {

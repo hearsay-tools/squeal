@@ -1,6 +1,7 @@
 mod partial;
 use super::*;
 use crate::inventory::Handover;
+use dormant::Proven;
 pub(crate) use partial::reclassify_partial;
 use rusqlite::{Error, OptionalExtension, Statement};
 use squeal_json::{object, parse};
@@ -142,7 +143,7 @@ fn drop_files<'a>(
 /// After replacing test_file_keys, before committing that same transaction.
 /// No result lookup: shared rows can have the same timestamp and owner-independent key.
 pub fn reclassify(tx: &Transaction<'_>, worktree: &str, delisted: &[TestFileRef]) -> Result<()> {
-    reconcile(tx, worktree, delisted, Files::All)
+    reclassify_beside(tx, worktree, delisted, Files::All, &Proven::new())
 }
 
 pub(crate) fn reclassify_files(
@@ -151,20 +152,24 @@ pub(crate) fn reclassify_files(
     delisted: &[TestFileRef],
     changed: &[TestFileRef],
 ) -> Result<()> {
-    reconcile(tx, worktree, delisted, Files::Changed(changed))
+    let files = Files::Changed(changed);
+    reclassify_beside(tx, worktree, delisted, files, &Proven::new())
 }
 
-enum Files<'a> {
+pub(crate) enum Files<'a> {
     All,
     Changed(&'a [TestFileRef]),
     Keyed,
 }
 
-fn reconcile(
+/// After a take-over in this transaction. The files that it proved stand as
+/// they are, so nobody looks at them a second time (032-1390).
+pub(crate) fn reclassify_beside(
     tx: &Transaction<'_>,
     worktree: &str,
     delisted: &[TestFileRef],
     files: Files<'_>,
+    proven: &Proven,
 ) -> Result<()> {
     let mut forget = tx.prepare("DELETE FROM meta WHERE key=?")?;
     let mut remove = tx.prepare(&format!("DELETE FROM main.known_states WHERE {SCOPE}"))?;
@@ -176,7 +181,7 @@ fn reconcile(
         .prepare("SELECT 1 FROM known_states WHERE worktree_id=?")?
         .exists([worktree])?
     {
-        classify_files(tx, worktree, files)?;
+        classify_files(tx, worktree, files, proven)?;
     }
     runners(tx, worktree)
 }
@@ -191,7 +196,12 @@ pub fn classified(worktree: &str) -> usize {
     (CLASSIFIED.lock().unwrap().get(worktree)).map_or(0, |n| *n)
 }
 
-fn classify_files(tx: &Transaction<'_>, worktree: &str, files: Files<'_>) -> Result<()> {
+fn classify_files(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    files: Files<'_>,
+    proven: &Proven,
+) -> Result<()> {
     let mut evidence = history::Evidence::new(tx)?;
     let mut cache = crate::inventory::witness::Batch::new();
     // Encode SQLite integers directly. JS number formatting rounds IDs above 2^53.
@@ -223,6 +233,10 @@ fn classify_files(tx: &Transaction<'_>, worktree: &str, files: Files<'_>) -> Res
             project: row.get(0)?,
             path: row.get(1)?,
         };
+        if proven.contains(&file) {
+            cache.carry(history::name(worktree, &file));
+            return Ok(());
+        }
         let key: Option<String> = row.get(2)?;
         let pending: Option<String> = row.get(3)?;
         // Take IDs from the actual witnessed rows, not from metadata. Never

@@ -4,6 +4,7 @@
 //! records the original run, not a new one. What it changes here is a
 //! transition of this worktree, once, as from a run (032-649).
 use super::*;
+use crate::inventory::witness::{Batch, Image};
 use history::Evidence;
 use rusqlite::{OptionalExtension, Statement};
 use squeal_engine::outcomes::{Known, transitions};
@@ -103,6 +104,10 @@ pub(crate) fn lookup(
 /// The files that kept what they had, with that, and the news of the others.
 pub(crate) type Adopted = (Vec<(TestFileRef, Option<Known>)>, Vec<Notification>);
 
+/// Files whose rows this transaction wrote with their proof, for the very key
+/// that the file has now. They are current as they are (032-1390).
+pub(crate) type Proven = HashSet<TestFileRef>;
+
 #[cfg(test)]
 pub(crate) fn adopt(
     tx: &Transaction<'_>,
@@ -114,6 +119,7 @@ pub(crate) fn adopt(
     adopt_inventory(tx, wt, files, revision, at, false, &HashSet::new())
 }
 
+#[cfg(test)]
 pub(crate) fn adopt_inventory(
     tx: &Transaction<'_>,
     wt: &str,
@@ -123,10 +129,23 @@ pub(crate) fn adopt_inventory(
     tentative: bool,
     payable: &HashSet<TestFileRef>,
 ) -> Result<Adopted> {
+    Ok(take_over(tx, wt, files, (revision, at), tentative, payable)?.0)
+}
+
+pub(crate) fn take_over(
+    tx: &Transaction<'_>,
+    wt: &str,
+    files: &HashMap<TestFileRef, Known>,
+    (revision, at): (i64, i64),
+    tentative: bool,
+    payable: &HashSet<TestFileRef>,
+) -> Result<(Adopted, Proven)> {
     let (mut retained, mut notes) = (Vec::new(), Vec::new());
+    let mut proven = Proven::new();
     if files.is_empty() {
-        return Ok((retained, notes));
+        return Ok(((retained, notes), proven));
     }
+    let mut images = Batch::new();
     let mut evidence = Evidence::new(tx)?;
     // Copy the witnessed snapshot, not the peer's potentially newer state.
     let mut occupied = tx.prepare(OCCUPIED)?;
@@ -206,15 +225,15 @@ pub(crate) fn adopt_inventory(
         let queued = keyed
             .query_row(params![wt, f.project, f.path, key], |r| r.get::<_, bool>(0))
             .optional()?;
-        if queued.is_none() || evidence.run_sum(&p.run_id)?.is_none() {
+        let (Some(queued), Some(sum)) = (queued, evidence.run_sum(&p.run_id)?) else {
             retained.push((f.clone(), None));
             continue;
-        }
+        };
         touch.execute(params![at, key, p.run_id, before])?;
         // 032-1130: capture kept this miss queued before the writer knew
         // whether it could take the engine's hit. No further inventory is
         // due after publish settles it. A tentative list proves no debt.
-        if queued == Some(true) && settles(k) {
+        if queued && settles(k) {
             settle.execute(params![wt, f.project, f.path, key, revision])?;
         }
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
@@ -256,19 +275,34 @@ pub(crate) fn adopt_inventory(
             "dirty"=>p.dirty,"at"=>k.recorded_at,"key"=>k.key.as_ref(),
             "remote"=>k.remote.as_ref(),"order"=>order,"producer"=>&p.worktree,
         });
-        history::witness(
+        let (mut image, mut whole) = (Image::default(), true);
+        let (name, witness) = history::witness_of(
             &mut evidence,
             &mut writer.witness,
-            wt,
-            f,
+            (wt, f),
             &p.run_id,
             &body,
             k.states.len(),
+            |row| {
+                whole = whole && image.capture(row)?;
+                Ok(())
+            },
         )?;
+        // The proof is at the key of the file, whatever run is asked for. Only
+        // an unknown outcome still needs its class.
+        if k.states.iter().all(|s| s.outcome != Outcome::Unknown) {
+            proven.insert(f.clone());
+        }
+        if whole {
+            (image.run, image.sum) = (p.run_id.clone(), sum);
+            (image.witness, image.key) = (witness, k.key.clone());
+            images.save(name, image);
+        }
     }
+    images.finish_beside();
     failures.save(tx)?;
     if !answered.is_empty() {
         unresolved::answered(tx, wt, &answered)?;
     }
-    Ok((retained, notes))
+    Ok(((retained, notes), proven))
 }

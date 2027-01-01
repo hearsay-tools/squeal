@@ -5,6 +5,7 @@ use crate::results::{apply, dormant};
 use rusqlite::types::Value as Cell;
 
 mod sequences;
+mod taken;
 
 fn rows(tx: &Transaction<'_>, sql: &str) -> Vec<Vec<Cell>> {
     let mut statement = tx.prepare(sql).unwrap();
@@ -53,7 +54,7 @@ fn compare(tx: &Transaction<'_>, trace: &str) {
         .unwrap();
     crate::inventory::witness::clear();
     let start = tx.total_changes();
-    reclassify_partial(tx, ROOT).unwrap();
+    reclassify_partial(tx, ROOT, &Default::default()).unwrap();
     for ((table, actual), expected) in ["known_states", "state_born", "meta"]
         .into_iter()
         .zip(image())

@@ -2,7 +2,7 @@
 //! or another writer. Partition *this transaction's* rows, not a dirty list.
 use super::*;
 
-pub(crate) fn reclassify_partial(tx: &Transaction<'_>, wt: &str) -> Result<()> {
+pub(crate) fn reclassify_partial(tx: &Transaction<'_>, wt: &str, proven: &Proven) -> Result<()> {
     // `classify` cannot match a NULL key, whatever the witness. Demand wins
     // even over an unknown outcome. Do not touch a state with no file row,
     // or fire its marker trigger when both derived columns already match.
@@ -20,5 +20,5 @@ pub(crate) fn reclassify_partial(tx: &Transaction<'_>, wt: &str) -> Result<()> {
     )?;
     // A surviving key need not be one we brought. Recheck every witness,
     // including the ones for files a different writer touched.
-    reconcile(tx, wt, &[], Files::Keyed)
+    reclassify_beside(tx, wt, &[], Files::Keyed, proven)
 }
