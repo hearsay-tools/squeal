@@ -324,7 +324,8 @@ export default () => ({ name: "a", async configResolved() {
     const fx = await open({
       "vitest.config.ts": `import { createRequire } from "node:module";
 ${config('const mode = createRequire(import.meta.url)("./config/mode.cjs").mode;')}`,
-      "config/mode.cjs": 'exports.mode = require("node:fs").readFileSync("data/mode.txt", "utf8");\n',
+      "config/mode.cjs":
+        'exports.mode = require("node:fs").readFileSync("data/mode.txt", "utf8");\n',
       "data/mode.txt": "good",
     });
     const names = ["config/mode.cjs", "data/mode.txt"];
