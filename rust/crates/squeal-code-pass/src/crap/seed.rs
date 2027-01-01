@@ -257,6 +257,9 @@ pub(super) fn seed(
             if !step.enabled(m) || (!reset && old.is_some_and(stays)) {
                 continue;
             }
+            // An edit since the cut still counts as one.
+            let left = old.filter(|_| first).map(|&i| &prior.states[i]);
+            let at = left.map_or(step.revision, |s| s.counted_at);
             let state = CodeState {
                 check: check.clone(),
                 measure: m,
@@ -264,8 +267,8 @@ pub(super) fn seed(
                 value: None,
                 threshold: None,
                 blob: file.blob.clone(),
-                counted_at: step.revision,
-                changed_at: step.revision,
+                counted_at: at,
+                changed_at: at,
             };
             let seeds = match reset && old.is_some() {
                 true => &mut seeds.over,
