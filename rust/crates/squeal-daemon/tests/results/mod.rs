@@ -203,6 +203,51 @@ fn failure_repeat_recovery_retirement_and_loss_after_restart() {
     );
 }
 
+/// 032-1318. Of a run in doubt the engine tells the failures alone.
+#[test]
+fn a_failure_beside_unknown_checks_is_stored_without_a_key() {
+    let mut db = store();
+    inventory(&mut db, "w", Some("A"));
+    run(&mut db, "w", "A", "first", &[("x", "fail"), ("y", "pass")]);
+    let before = history(&mut db, "w")[0].1.states.clone();
+    inventory(&mut db, "w", Some("B"));
+    let now = report(&[("x", "pass"), ("y", "fail")]);
+    let now = Completion::Report(&now);
+    let doubted = edited(&mut db, "w", "B", "doubted", now, &["p"], "", |b| {
+        let file = &mut b.files[0];
+        file.decision = Decision::Seen;
+        for s in &mut file.states {
+            if s.outcome != Outcome::Fail {
+                (s.outcome, s.summary) = (Outcome::Unknown, Some("in doubt".into()));
+            }
+        }
+        file.transitions = transitions(
+            &before,
+            &file.states,
+            &squeal_keys::volatile::TempRoots::new(&["/tmp"]),
+        );
+    });
+    let events = apply(&mut db, &doubted);
+    let kind = |name: &str| {
+        let of = |n: &&results::Notification| match &n.transition.check {
+            Check::Test(n) => n.to_string_lossy() == name,
+            _ => name.is_empty(),
+        };
+        events.iter().find(of).map(|n| n.transition.kind)
+    };
+    assert_eq!(kind("x"), Some(Kind::ToUnknown));
+    assert_eq!(kind("y"), Some(Kind::PassToFail));
+    assert_eq!(kind(""), Some(Kind::ToUnknown));
+    assert_eq!(events.len(), 3);
+    let known = &history(&mut db, "w")[0].1;
+    assert_eq!((&known.key, known.states.len()), (&None, 3));
+    let saved = "SELECT count(*) FROM results WHERE run_id='doubted'";
+    assert_eq!(count(&db, saved), 0);
+    // A start after it, and the run that proves both.
+    run(&mut db, "w", "B", "third", &[("x", "fail"), ("y", "pass")]);
+    assert_eq!(history(&mut db, "w")[0].1.key.as_deref(), Some("B"));
+}
+
 #[test]
 fn rollback_retries_the_same_bytes_duplicate_run_never_replaces() {
     let mut db = store();

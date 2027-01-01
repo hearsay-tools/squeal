@@ -1,6 +1,7 @@
 //! A per-registration result barrier. One successful write acknowledges one
 //! batch. Never feed unfiltered host results to the scheduler or the store.
 
+mod doubt;
 mod other;
 mod project;
 mod report;
@@ -22,7 +23,7 @@ use squeal_store::repos::TestFileRef;
 use std::{
     collections::{HashMap, HashSet},
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 struct Flight {
@@ -409,14 +410,15 @@ impl Outcomes {
                 self.running.remove(&id);
                 // An absent file is an input, but no part of the key.
                 let grown = now.as_ref().is_some_and(|now| {
-                    now.loaded.is_empty()
+                    !now.by_run
+                        && now.loaded.is_empty()
                         && (now.key != s.key || now.inputs.len() != s.inputs.len())
                         && stood(&now.inputs, &s.absent(ledger), &own)
                         && s.grown(now).is_some_and(|new| {
                             reply.names(&s, now, ledger, &new) && kept(&new, &own, &s, now)
                         })
                 });
-                if let Some(now) = &now
+                if let Some(now) = now.as_ref()
                     && now.key != s.key
                     && grown
                 {
@@ -432,19 +434,20 @@ impl Outcomes {
                         (s.inputs, s.listings) = before;
                         out = FileOutcome::new(&s, id.1);
                     }
-                } else if let Some(now) = now.filter(|now| now.key == s.key) {
+                } else if let Some(now) = now.as_ref().filter(|now| now.key == s.key && !now.by_run)
+                {
                     if grown {
-                        s.grow(&now);
+                        s.grow(now);
                     }
                     // Only at the very same key, never for a grown one. A
                     // later disk movement than the ledger still vetoes it.
-                    let mut stable = own;
+                    let mut stable = own.clone();
                     let certified = now.loaded.iter().all(|&p| {
                         !moved.contains(&p) && reply.loaded(ledger, &s.file, p) == Some(true)
                     });
                     stable.extend(&now.loaded);
                     out.decision = if certified && stood(&s.inputs, &s.absent(ledger), &stable) {
-                        reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
+                        reply.decide(&mut out, &s, now, ledger, previous, &self.roots)
                     } else {
                         Decision::Unstable
                     };
@@ -461,6 +464,30 @@ impl Outcomes {
                             summary: reply.failure.clone(),
                             fingerprint: None,
                         });
+                    }
+                }
+                if matches!(out.decision, Decision::Stale | Decision::Unstable)
+                    && let Some(now) = &now
+                    && let Some((before, now)) = s.set_aside(now, ledger)
+                {
+                    // All else is as sure as for a result that is saved.
+                    let sure = now.loaded.is_empty()
+                        && stood(&now.inputs, &s.absent(ledger), &own)
+                        && s.grown(&now).is_some_and(|new| {
+                            reply.names(&s, &now, ledger, &new) && kept(&new, &own, &s, &now)
+                        });
+                    let (mut told, mut decision) = (FileOutcome::new(&s, id.1), out.decision);
+                    if sure {
+                        s.grow(&now);
+                        decision = reply.decide(&mut told, &s, &now, ledger, previous, &self.roots);
+                    }
+                    s.put_back(before);
+                    let fails = told.states.iter().any(|s| s.outcome == Outcome::Fail);
+                    if decision == Decision::Accepted && fails {
+                        told.decision = Decision::Seen;
+                        told.only_failures(previous);
+                        told.compare(previous, None, &self.roots);
+                        out = told;
                     }
                 }
                 let mut words = flight.words.clone();

@@ -365,7 +365,11 @@ impl Store {
                     .filter(|_| {
                         row.key.is_none() || matches!(state, Validity::Stale | Validity::Unknown)
                     })
-                    .filter(|c| c.outcome[Outcome::Unknown.index()] == 0)
+                    // Of a run in doubt the failures alone are known (032-1318).
+                    .filter(|c| {
+                        c.outcome[Outcome::Unknown.index()] == 0
+                            || c.outcome[Outcome::Fail.index()] > 0
+                    })
                     .and_then(|c| {
                         [Outcome::Fail, Outcome::Pass]
                             .into_iter()

@@ -440,7 +440,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   for before creating it. Stable saves both. Repeated refusals on one key
   get the scheduler's backoff, not a current result.
 
-**Still refused, on purpose, without this proof:**
+**Still refused, on purpose, without this proof** (a failure is told all the same,
+at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 
 - **A run that leaves its scratch behind. The stable saves it.** The next run
   would find what this one left, so its result says nothing about the next
