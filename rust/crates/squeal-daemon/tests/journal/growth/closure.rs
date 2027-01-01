@@ -6,6 +6,7 @@ use squeal_json::{Value, parse};
 use std::collections::BTreeSet;
 
 mod any_order;
+mod marks;
 
 const X: &str = "x.test.mjs";
 
