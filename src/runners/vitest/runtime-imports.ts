@@ -8,6 +8,7 @@ import type { TestFileRef } from "../../core/types/keys.js";
 import { ComputedImports } from "./computed-imports.js";
 import { resolutionCandidates } from "./graph.js";
 import type { OutsideImports } from "./outside-imports.js";
+import { importsNothing, type Served } from "./own-modules.js";
 import { resolveExtensions } from "./project.js";
 import type { SourceStamps } from "./sources.js";
 import { fileOfUrl } from "./urls.js";
@@ -67,17 +68,19 @@ export class RuntimeImports {
   readonly #ours = new WeakSet<Fetcher>();
   readonly #computed = new ComputedImports();
   #looked: Looked[] = [];
+  #served = new Map<AbsolutePath, Served[]>();
 
   constructor(
     private readonly paths: WorktreePaths,
     private readonly outside: OutsideImports,
     /** Of the current instance. */
-    private readonly sources: () => Pick<SourceStamps, "refresh">,
+    private readonly sources: () => Pick<SourceStamps, "refresh" | "source">,
   ) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
   attach(vitest: Vitest): void {
     this.#looked = [];
+    this.#served = new Map();
     this.#computed.clear();
     for (const project of vitest.projects) {
       const owner = project as TestProject & { _fetcher?: Fetcher };
@@ -94,6 +97,7 @@ export class RuntimeImports {
     const { root } = project.config;
     const extensions = resolveExtensions(project);
     return async (url, importer, environment, ...rest) => {
+      const at = process.hrtime.bigint();
       if (importer !== undefined) await this.#refresh(url, root, importer, environment);
       let served: { readonly id?: string };
       try {
@@ -111,12 +115,20 @@ export class RuntimeImports {
       // None for an external module, which Node loads where the recorder sees it, nor for one
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
+        const source = this.sources().source(environment, served.id);
+        const alone = importsNothing(environment, served.id);
+        this.#note(fileOfUrl(served.id), { at, source, alone });
         if (!this.#computed.note(served.id, importer, environment)) return served;
         const file = fileOfUrl(served.id);
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );
         this.#look(paths, this.#sought(url, root), importer, environment);
+      } else if (importer !== undefined) {
+        // The worker has the module, or Node loads it: nobody knows of which bytes it is.
+        for (const file of this.#targets(url, root)) {
+          this.#note(file, { at, source: undefined, alone: false });
+        }
       }
       return served;
     };
@@ -131,6 +143,18 @@ export class RuntimeImports {
         await this.sources().refresh(environment, module);
       }
     }
+  }
+
+  #note(file: AbsolutePath | null, answer: Served): void {
+    if (file === null || !this.paths.isProjectFile(file)) return;
+    const answers = this.#served.get(file);
+    if (answers) answers.push(answer);
+    else this.#served.set(file, [answer]);
+  }
+
+  /** What Vite answered in this run, by the file of the module. */
+  served(): ReadonlyMap<AbsolutePath, readonly Served[]> {
+    return this.#served;
   }
 
   /** What is missing is asked now: the run can make it later. */

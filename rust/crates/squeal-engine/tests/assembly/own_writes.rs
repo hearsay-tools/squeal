@@ -10,6 +10,8 @@ mod mixed;
 mod module;
 #[path = "own_writes/pace.rs"]
 mod pace;
+#[path = "own_writes/saved.rs"]
+mod saved;
 
 const SHOT: &str = "const p='out/d/shot-'+process.hrtime.bigint();";
 const BACK: &str = "if(!fs.existsSync(p))fs.writeFileSync(p,'1');fs.readFileSync(p);";

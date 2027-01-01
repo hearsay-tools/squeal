@@ -489,9 +489,20 @@ recorders, loads-only reports, routed runs and guests get no exception.
   other observations. The ignored check uses the existing git batch.
 - Limits: this does not prove that no unobserved native call ran, or that a
   future write will succeed under different filesystem permissions. No
-  exemption for a generated module, or for a numbered folder the run looked
-  for before creating it. Stable saves both. Repeated refusals on one key
+  exemption for a numbered folder the run looked for before creating it.
+  Stable saves that. Repeated refusals on one key
   get the scheduler's backoff, not a current result.
+- **A module that the test wrote and then imported (032-1196).** Vite reads it in
+  the host, so the recorder sees no read of the worker. It tells the time and the
+  hash of each whole write instead. The host reports the module in
+  `verifiedScratch`, and no longer as a module, if each time that the test asked
+  Vite for it the last write before was the test's own, and Vite transformed the
+  bytes of that write (`vitest/own-modules.ts`). Not if the test file ran in two
+  projects, if another test file of the run wrote, read or loaded it, if it
+  imports any file or package, or lists files with `import.meta.glob`, or if it
+  is no `.js`, `.mjs` or `.json`: a `tsconfig.json` decides about the others.
+  The rules of this list apply as to any other name. A path that stands in the
+  test, `import("./out/m.mjs")`, is in the walk, so it stays an input.
 
 **Still refused, on purpose, without this proof** (a failure is told all the same,
 at no key, see `outcomes/NOTES.md`, 032-1318)**:**
