@@ -28,6 +28,19 @@ pub struct Batch {
     /// First reason since the last drain. A loss always requests reconciliation.
     pub lost: Option<Loss>,
 }
+impl Batch {
+    /// Both in one, `newer` last.
+    pub fn and(mut self, newer: Self) -> Self {
+        self.paths.extend(newer.paths);
+        self.paths.sort();
+        self.paths.dedup();
+        Self {
+            paths: self.paths,
+            reconcile: self.reconcile || newer.reconcile,
+            lost: newer.lost.or(self.lost),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum Loss {

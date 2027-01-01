@@ -20,6 +20,7 @@ pub(crate) use trees::There;
 mod views;
 pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;
+pub(crate) use subscription::repeats;
 pub use top::Stamp;
 
 use crate::{

@@ -17,6 +17,14 @@ pub(super) fn failed(watch: &mut Watch) {
     watch.lose_entries();
 }
 
+/// 032-1385. Somebody wrote while a look read the few names of its hints. It has
+/// changed neither the ledger nor the rules of the watch, so a look for the same
+/// hints and the newer ones finds all that a whole one would find because of
+/// them. Whoever asked for it has to keep the hints.
+pub(crate) fn repeats(hints: &Hints, e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::WouldBlock && !hints.reconcile && hints.lost.is_none()
+}
+
 impl Synced {
     pub(super) fn new(
         listing: &Listing,
@@ -100,7 +108,11 @@ impl Listing {
             Ok(pass) => pass,
             Err(e) => {
                 self.doubts_files = true;
-                failed(watch);
+                if repeats(hints, &e) {
+                    watch.lose_entries();
+                } else {
+                    failed(watch);
+                }
                 return Err(e);
             }
         };
@@ -148,6 +160,8 @@ impl Listing {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod rounds;
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
