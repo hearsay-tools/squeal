@@ -1,0 +1,50 @@
+name: Probe a named result while edits go on
+on: { push: { branches: ["probe/named-edits-1396"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd rust; rustup toolchain install; b(){ cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; mkdir -p ../o; cp target/debug/squeal ../o/squeal-$1; }
+          b keys; f=crates/squeal-cli/src/status_wait/own_proof.rs
+          python3 - $f <<'E'
+          import sys;f=sys.argv[1];s=open(f).read()
+          def r(a,b):
+              global s
+              assert s.count(a)==1,a; s=s.replace(a,b)
+          r('let told = look.told(&now);','let told = true;')
+          r('self.moved_on(cut, now) == Some(false) && rows()','{ let _ = (cut, now, &rows); true }')
+          r('self.left.is_zero() || !look.agrees() || rows == self.denied','!look.selected.files.iter().all(|f| f.verdict.is_some())'); open(f,'w').write(s)
+          f=f.replace('own_proof','selection');s=open(f).read()
+          r('let state = class_of(Some(row), checks);','let state = match class_of(Some(row), checks) { Validity::Stale | Validity::Pending => Validity::Current, state => state };'); open(f,'w').write(s)
+          E
+          b fault
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal-keys, path: o, retention-days: 1 }
+  pairs:
+    needs: build
+    strategy: { fail-fast: false, max-parallel: 3, matrix: { include: [ { v: "proof keys", n: 6 }, { v: "keys proof", n: 6 }, { v: hunt }, { v: "stable keys", n: 4 } ] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-proof, run-id: 53156011275, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-keys }
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"
+          h(){ timeout 420 python3 hunt1396.py $1 $PWD/out/squeal-$1 $2 $3 $4 $5; }
+          if [ "${{ matrix.v }}" = hunt ]; then h fault 1 90 0 .5; h keys 1 240 0 .5; h keys 2 240 3000 .8; h keys 3 240 1000 .3; h keys 4 240 0 0; h keys 5 240 3000 0; h proof 2 200 3000 .8; exit 0; fi
+          o="${{ matrix.v }}"; for p in $(seq ${{ matrix.n }}); do for v in $o; do head -1 /proc/stat | cut -c1-90; timeout 300 python3 named1377.py $v 5000 $p $PWD/out/squeal-$v; done; set -- $o; f=$1; shift; o="$* $f"; done; true
