@@ -127,19 +127,7 @@ impl WorktreeEngine {
             }
             self.ask_at = self.now.saturating_add(1_000);
         }
-        if let Some(mut next) = self.watch.drain(self.now) {
-            if let Some(old) = self.deferred.take() {
-                next.reconcile |= old.reconcile;
-                next.lost = next.lost.or(old.lost);
-                next.paths.extend(old.paths);
-                next.paths.sort();
-                next.paths.dedup();
-            }
-            // Taken in, as in `drive`: `deferred` is owed the look from here.
-            self.reconciling &= !next.reconcile;
-            self.deferred = Some(next);
-            self.seldom.why = Why::Other;
-        }
+        self.join_hints(self.now);
         if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
             self.retry_at = self.retry_at.min(self.retry_from);
         }
@@ -147,6 +135,28 @@ impl WorktreeEngine {
             .min(self.ask_at)
             .min(self.watch.next_wake())
             .max(self.now)
+    }
+    /// What came since goes into the look that is due already.
+    fn join_hints(&mut self, now: u64) {
+        if let Some(next) = self.watch.drain(now) {
+            let next = match self.deferred.take() {
+                Some(old) => old.and(next),
+                None => next,
+            };
+            // Taken in, as in `drive`: `deferred` is owed the look from here.
+            self.reconciling &= !next.reconcile;
+            self.note_hints(&next);
+            self.deferred = Some(next);
+            self.seldom.why = Why::Other;
+        }
+    }
+    fn note_hints(&self, batch: &Batch) {
+        if let Some(kept) = &self.kept
+            && !batch.paths.is_empty()
+        {
+            kept.edited
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
@@ -218,12 +228,12 @@ impl WorktreeEngine {
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
             }
-            if let (Some(kept), Some(batch)) = (&self.kept, &self.deferred)
-                && !batch.paths.is_empty()
-            {
-                kept.edited
-                    .store(true, std::sync::atomic::Ordering::Release);
+            if let Some(batch) = &self.deferred {
+                self.note_hints(batch);
             }
+        } else if self.deferred.is_some() && self.looks.disturbed() {
+            // Also in the pause, since their own wait begins when they are read.
+            self.join_hints(now);
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.

@@ -415,6 +415,12 @@ impl Watch {
         entries
     }
 
+    /// A look that failed gives back what `entries` gave it. The next call has that
+    /// too, as if there had been no call between (032-1385).
+    pub fn return_entries(&mut self, old: Entries) {
+        self.feed.entries.add(old);
+    }
+
     /// What `entries` gave has been of no use.
     pub fn lose_entries(&mut self) {
         self.feed.entries.lost = true;

@@ -10,6 +10,7 @@ mod recorded;
 pub(crate) use leads::{Inside, Leads, Loaded, Place, within};
 pub use recorded::Folders;
 mod scratch;
+mod settled;
 mod split;
 mod still;
 mod subscription;
@@ -18,7 +19,8 @@ mod trees;
 pub(crate) use trees::There;
 mod views;
 pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
-use subscription::Synced;
+pub(crate) use subscription::repeats;
+use subscription::{Around, Synced};
 pub use top::Stamp;
 
 use crate::{
@@ -27,20 +29,26 @@ use crate::{
 };
 use git::{Repository, Status};
 use inspect::{Entry, Root};
-use squeal_watch::{Batch as Hints, Watch, WatchSpec};
+use squeal_watch::{Batch as Hints, Entries, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     io,
-    os::unix::ffi::OsStrExt,
-    path::Path,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
 fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
+}
+
+/// Is this the name of `dir`, or of something in it?
+fn is_in(name: &[u8], dir: &[u8]) -> bool {
+    let rest = name.strip_prefix(dir);
+    dir.is_empty() || rest.is_some_and(|rest| matches!(rest, [] | [b'/', ..]))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -379,8 +387,15 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| subscription::failed(watch))
+        self.observe(
+            ledger,
+            watch,
+            hints,
+            now,
+            created_at,
+            &mut Around::default(),
+        )
+        .inspect_err(|_| subscription::failed(watch))
     }
 
     fn observe(
@@ -390,7 +405,10 @@ impl Listing {
         hints: &Hints,
         now: u64,
         created_at: i64,
-        synced: &mut Option<Synced>,
+        Around {
+            synced,
+            top: told_top,
+        }: &mut Around,
     ) -> io::Result<Pass> {
         let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
@@ -588,7 +606,7 @@ impl Listing {
             opaque: std::mem::take(&mut status.excluded),
             nested: std::mem::take(&mut status.nested),
         });
-        let top = self.look_top(&root, &membership, &status.ignored, watch)?;
+        let top = self.look_top(&root, &membership, &status.ignored, watch, told_top)?;
         let batch = Batch {
             trigger,
             created_at,
@@ -670,12 +688,25 @@ impl Listing {
         status: &Status,
         mut unchanged: impl FnMut(PathId, &Path) -> io::Result<bool>,
     ) -> io::Result<Vec<(PathId, Scope)>> {
+        // Nearly each look has a few hints, and asks this of each file.
+        let plain = |p: &PathBuf| {
+            p.components()
+                .collect::<PathBuf>()
+                .into_os_string()
+                .into_vec()
+        };
+        let few =
+            (hints.paths.len() <= 16).then(|| hints.paths.iter().map(plain).collect::<Vec<_>>());
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
-            Ok(full
-                || path(ledger.paths().require(id)?)
-                    .ancestors()
-                    .any(|p| roots.contains(p)))
+            if full {
+                return Ok(true);
+            }
+            let name = ledger.paths().require(id)?;
+            Ok(match &few {
+                Some(few) => few.iter().any(|hint| is_in(name, hint)),
+                None => path(name).ancestors().any(|p| roots.contains(p)),
+            })
         };
         let mut ids = Vec::with_capacity(members.len());
         for &id in members {

@@ -379,9 +379,12 @@ impl WorktreeEngine {
         self.listing.set_known(false);
         let mut pass = match pass {
             Err(e) if self.looks_again(&e) => {
-                // Its hints go into the next look, which is a whole one.
+                // Its hints go into the next look. That is a whole one, unless
+                // somebody wrote while this one read a few names: it changed
+                // nothing, so the next one sees all that it would have.
+                let few = crate::listing::repeats(&batch, &e);
                 self.deferred = Some(Batch {
-                    reconcile: true,
+                    reconcile: !few,
                     ..batch
                 });
                 return Ok(());

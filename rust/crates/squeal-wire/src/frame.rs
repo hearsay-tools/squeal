@@ -67,32 +67,9 @@ fn decode_line(line: &[u8]) -> Result<Option<Message>, WireError> {
         return Ok(None);
     };
     let text = std::str::from_utf8(&line[at + MARKER.len()..]).map_err(WireError::Utf8)?;
-    check_nesting(text)?;
-    let value = squeal_json::parse(text).map_err(WireError::Json)?;
-    Message::decode(&value).map(Some)
-}
-
-// Check before calling the recursive JSON parser. Only count delimiters;
-// leave all grammar validation and escape decoding to squeal-json.
-fn check_nesting(text: &str) -> Result<(), WireError> {
-    let mut depth = 0usize;
-    let mut quoted = false;
-    let mut bytes = text.bytes();
-    while let Some(b) = bytes.next() {
-        match b {
-            b'"' => quoted = !quoted,
-            b'\\' if quoted => {
-                bytes.next();
-            }
-            b'[' | b'{' if !quoted => {
-                depth += 1;
-                if depth > MAX_DEPTH {
-                    return Err(WireError::Depth);
-                }
-            }
-            b']' | b'}' if !quoted => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    Ok(())
+    let value = squeal_json::parse_within(text, MAX_DEPTH).map_err(|e| match e.too_deep() {
+        true => WireError::Depth,
+        false => WireError::Json(e),
+    })?;
+    Message::decode(value).map(Some)
 }
