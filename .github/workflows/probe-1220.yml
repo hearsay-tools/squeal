@@ -1,0 +1,18 @@
+name: Probe stacks of an edit
+on: { push: { branches: ["probe/stacks-1418"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", RUSTFLAGS: "-Cforce-frame-pointers=yes", CARGO_PROFILE_RELEASE_STRIP: none, CARGO_PROFILE_RELEASE_DEBUG: "line-tables-only" }
+jobs:
+  perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: cd rust && cargo build --locked -q --release -p squeal-cli
+      - run: |
+          set +e; sudo apt-get update -qq; sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1; sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          PERF=$RUNNER_TEMP/perf.data E=3 WT=3 timeout 500 python3 plant.py $PWD/rust/target/release/squeal perf 610
+          perf script -i $RUNNER_TEMP/perf.data -F comm,ip,sym,dso 2>/dev/null | python3 fold.py; true
