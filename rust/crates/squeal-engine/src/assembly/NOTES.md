@@ -208,7 +208,8 @@ There is no store connection, socket, shared capacity manager or runtime here.
   listing, the look that judges it) leave the pause as it is while they find
   nothing, and it begins anew with them (032-1284). A name that a run has read
   since and that is not there, now or before, is nothing (`found_nothing`,
-  032-1325): it needs new keys, which `withdraws` still says. They can come between two
+  032-1325). A folder or a pipe there is something, though it has no record
+  (`Pass::occupied`). The name needs new keys, which `withdraws` still says. They can come between two
   ticks, so the last tick of a pause comes early enough to end it in time. The
   listing for a run that ended needs one pass, the one that closes it: the one
   before it is left out (`Watch::may_skip`) while no event came, the rules are

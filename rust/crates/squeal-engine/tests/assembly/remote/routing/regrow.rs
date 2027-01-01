@@ -349,6 +349,9 @@ impl Rest {
             "squeal.config.json",
             r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#,
         );
+        t.write(".gitignore", "hidden/\n");
+        fs::create_dir(t.0.join("repo/hidden")).unwrap();
+        t.write("hidden/one", "");
         let e = listed(&t, &[]);
         let mut rest = Self {
             t,
@@ -535,5 +538,36 @@ fn still_looked_for(again: bool) {
     println!("looks after a change: {seen:?}");
     for (what, _, after) in seen {
         assert_eq!(after, [1, 3, 7], "{what}");
+    }
+}
+
+/// The run asked for the name before it was there, so no look knows it, and git
+/// ignores the folder that it is in. Whatever stands there now came since.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_comes_at_a_missed_name_in_an_ignored_folder_ends_the_pause() {
+    let seen = ["nothing", "file", "folder", "link", "pipe"].map(|what| {
+        let mut rest = Rest::new("rest-came");
+        let gate = rest.open("hidden/needle");
+        let at = rest.t.0.join("repo/hidden/needle");
+        match what {
+            "nothing" => (),
+            "file" => fs::write(at, "").unwrap(),
+            "folder" => fs::create_dir(at).unwrap(),
+            "link" => std::os::unix::fs::symlink("one", at).unwrap(),
+            _ => {
+                let made = std::process::Command::new("mkfifo").arg(at).status();
+                assert!(made.unwrap().success());
+            }
+        }
+        rest.end(gate);
+        let after = rest.ticks(8);
+        rest.e.shutdown().unwrap();
+        (what, after)
+    });
+    println!("looks after something came: {seen:?}");
+    for (what, after) in seen {
+        let wanted: &[usize] = if what == "nothing" { &[] } else { &[1, 3, 7] };
+        assert_eq!(after, wanted, "{what}");
     }
 }
