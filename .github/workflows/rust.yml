@@ -11,8 +11,10 @@ on:
       scene: {default: ""}
       hooks: {default: ""}
       mem: {default: ""}
+      first: {default: ""}
+      line: {default: "042cc93be8878074695c64b251ac18cdcd730684"}
 permissions: {contents: read, actions: read}
-env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be8878074695c64b251ac18cdcd730684, FILES: "${{ inputs.files }}"}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: "${{ inputs.line }}", FILES: "${{ inputs.files }}"}
 jobs:
   reports:
     runs-on: ubuntu-24.04
@@ -96,6 +98,14 @@ jobs:
           P=$RUNNER_TEMP/p
           for entry in ${{ inputs.mem }}; do IFS=: read -r size rounds <<< "$entry"
             python3 -u probe1226/mem.py $RUNNER_TEMP/out $size $rounds beta=$P/beta now=$P/keep unread20=$P/keep,UNREAD=20 rest0=$P/keep,REST=0 rest10=$P/keep,REST=10
+          done
+      - name: The first hook after a Stop
+        if: ${{ !cancelled() && inputs.first != '' }}
+        run: |
+          set -euo pipefail
+          P=$RUNNER_TEMP/p; lscpu | grep -E '^(Model name|CPU\(s\)):'
+          for entry in ${{ inputs.first }}; do IFS=: read -r size rounds <<< "$entry"
+            python3 -u probe1226/first.py $RUNNER_TEMP/out $size $rounds kept=$P/named dropped=$P/extra
           done
       - name: Profile of the hooks
         if: ${{ !cancelled() && inputs.hooks != '' }}
