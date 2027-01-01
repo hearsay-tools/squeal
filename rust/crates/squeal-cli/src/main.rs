@@ -70,6 +70,10 @@ squeal_daemon::install_daemon_allocator!();
 
 fn main() -> ExitCode {
     let origin = Instant::now();
+    if let Err(e) = squeal_daemon::allocator::for_sqlite() {
+        eprintln!("squeal: {e}");
+        return ExitCode::FAILURE;
+    }
     let Ok(args) = std::env::args_os()
         .skip(1)
         .map(std::ffi::OsString::into_string)
