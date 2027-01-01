@@ -1,7 +1,7 @@
 //! 032-1076. An edit's own test is listed and run first, and the background run
 //! that the edit cut waits aside meanwhile. The whole listing that follows
 //! judges it. So what it had finished is saved, and nothing of it is weaker.
-use super::busy::{self, busy, now, ready};
+use super::busy::{self, busy_from, now, ready};
 use super::*;
 use crate::linked_folders::{npm, package};
 use squeal_engine::{assembly::FileStatus, outcomes::FileOutcome};
@@ -10,28 +10,36 @@ use squeal_store::repos::TestFileRef;
 
 /// What was published and saved since the edit. The pool is asked after each
 /// step, as the daemon does: a tier that takes a place there needs an offer.
-struct Seen {
+pub(super) struct Seen {
     seat: Admission,
     /// Whether each list was a first part.
-    parts: Vec<bool>,
+    pub parts: Vec<bool>,
     /// With the number of whole lists before it.
     saved: Vec<(usize, ResultBatch)>,
+    /// How far the clock has jumped.
+    pub later: u64,
 }
 impl Seen {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let pool = Capacity::new(8.try_into().unwrap(), 1.try_into().unwrap());
         Self {
             seat: pool.register().unwrap(),
             parts: vec![],
             saved: vec![],
+            later: 0,
         }
+    }
+    /// What was seen so far does not count.
+    pub fn forget(&mut self) {
+        self.parts.clear();
+        self.saved.clear();
     }
     fn wholes(&self) -> usize {
         self.parts.iter().filter(|part| !**part).count()
     }
     /// True: a list was published, and nothing else has happened since.
     fn step(&mut self, e: &mut WorktreeEngine) -> bool {
-        let at = now();
+        let at = now() + self.later;
         let mut turn = self.seat.turn(at);
         let step = e.step_with(at, 1_000 + at as i64, |ask| turn.offer(ask), |_| {});
         turn.finish(e.charged_tiers());
@@ -48,11 +56,11 @@ impl Seen {
             self.saved.push((self.wholes(), batch.clone()));
         }
         e.ack(token).unwrap();
-        self.seat.turn(now()).interrupted(e.charged_tiers());
+        self.seat.turn(at).interrupted(e.charged_tiers());
         listed
     }
     #[track_caller]
-    fn until(&mut self, e: &mut WorktreeEngine, done: impl Fn(&Self, &WorktreeEngine) -> bool) {
+    pub fn until(&mut self, e: &mut WorktreeEngine, done: impl Fn(&Self, &WorktreeEngine) -> bool) {
         let start = Instant::now();
         while !done(self, e) {
             let (parts, status) = (&self.parts, || e.status());
@@ -77,7 +85,7 @@ impl Seen {
             c.ready && !c.running && files.iter().all(done)
         });
     }
-    fn change(&mut self, t: &Scratch, e: &mut WorktreeEngine, name: &str, text: &str) {
+    pub fn change(&mut self, t: &Scratch, e: &mut WorktreeEngine, name: &str, text: &str) {
         let before = e.control().revision;
         t.write(name, text);
         self.until(e, |_, e| e.control().revision > before);
@@ -87,7 +95,7 @@ impl Seen {
         self.saved.iter().find(|(_, b)| b.end == End::Cancelled)
     }
     /// Each result that counts, with the number of whole lists before it.
-    fn of<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (usize, &'a FileOutcome)> {
+    pub fn of<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (usize, &'a FileOutcome)> {
         self.saved.iter().flat_map(move |(wholes, b)| {
             let files = b.files.iter().filter(move |f| {
                 f.file.path == format!("{name}.test.mjs") && f.decision == Decision::Accepted
@@ -95,7 +103,7 @@ impl Seen {
             files.map(|f| (*wholes, f))
         })
     }
-    fn runs(&self, name: &str) -> usize {
+    pub fn runs(&self, name: &str) -> usize {
         self.of(name).count()
     }
 }
@@ -109,17 +117,19 @@ fn quick(imports: &str, name: &str) -> String {
 it('x',()=>appendFileSync('../did-{name}','x'));"
     )
 }
-fn did(t: &Scratch, name: &str) -> usize {
+pub(super) fn did(t: &Scratch, name: &str) -> usize {
     fs::read_to_string(t.0.join(format!("did-{name}"))).map_or(0, |s| s.len())
 }
 
-/// `leaf`, `other` and `bad` have ended in the open run, and `slow` has not.
 /// More tests than a first part has room for load `y.mjs`, as `other` does.
-fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
+pub(super) fn start_files(
+    name: &str,
+    seed: impl FnOnce(&Scratch) -> Seed,
+) -> (Scratch, WorktreeEngine) {
     let t = Scratch::new(name);
     let mut reg = t.reg();
     reg.whole_listing = 0;
-    let mut e = busy(&t, reg);
+    let e = busy_from(&t, reg, r#"{"coverage":{"enabled":false}}"#, seed(&t));
     t.write("y.mjs", "export default 1;");
     t.write("other.test.mjs", &quick("import './y.mjs';", "other"));
     let bad = quick("", "bad").replace("'x'))", "'x')||expect(1).toBe(2))");
@@ -133,6 +143,12 @@ fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
             &quick("import './y.mjs';", name),
         );
     }
+    (t, e)
+}
+
+/// `leaf`, `other` and `bad` have ended in the open run, and `slow` has not.
+fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
+    let (t, mut e) = start_files(name, |_| Seed::default());
     prepare(&t);
     ready(&mut e);
     let files = e.status().files.into_iter().map(|f| f.file);

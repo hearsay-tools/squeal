@@ -10,6 +10,7 @@ mod recorded;
 pub(crate) use leads::{Inside, Leads, Loaded, Place, within};
 pub use recorded::Folders;
 mod scratch;
+mod settled;
 mod split;
 mod still;
 mod subscription;
@@ -18,7 +19,8 @@ mod trees;
 pub(crate) use trees::There;
 mod views;
 pub(crate) use scratch::{Git, Launch, Own, Scratch, Unmoved, gone};
-use subscription::Synced;
+pub(crate) use subscription::repeats;
+use subscription::{Around, Synced};
 pub use top::Stamp;
 
 use crate::{
@@ -27,20 +29,26 @@ use crate::{
 };
 use git::{Repository, Status};
 use inspect::{Entry, Root};
-use squeal_watch::{Batch as Hints, Watch, WatchSpec};
+use squeal_watch::{Batch as Hints, Entries, Watch, WatchSpec};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     io,
-    os::unix::ffi::OsStrExt,
-    path::Path,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
 fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
+}
+
+/// Is this the name of `dir`, or of something in it?
+fn is_in(name: &[u8], dir: &[u8]) -> bool {
+    let rest = name.strip_prefix(dir);
+    dir.is_empty() || rest.is_some_and(|rest| matches!(rest, [] | [b'/', ..]))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,6 +114,12 @@ pub struct Listing {
     knows_files: bool,
     /// A look took changes that the watch told, and none was accepted since.
     doubts_files: bool,
+    /// On both clocks, the last look that asked git (`seldom.rs`).
+    asked: Option<(u64, i64)>,
+    /// Somebody reads git's names beside the looks, so a look keeps them.
+    reads_names: std::cell::Cell<bool>,
+    /// Nothing came since the last look began.
+    names_stand: bool,
     /// From the last look, accepted or not.
     top: top::Top,
     /// Up to which `Stamp::moved` the keys know the names, once one needs them.
@@ -118,7 +132,7 @@ pub struct Listing {
 /// what the rules name beside it.
 #[derive(PartialEq)]
 pub(crate) struct RawPaths {
-    pub raw: Vec<u8>,
+    pub raw: Arc<Vec<u8>>,
     pub listed: usize,
     /// The folders that git could not open, each with a slash: the tracked names
     /// in them are in `raw`, and no other (032-1321).
@@ -182,6 +196,19 @@ impl Listing {
     pub(crate) fn set_known(&mut self, known: bool) {
         self.knows_files = known;
     }
+    /// For the next key step only: nobody told of a change since the last look
+    /// began, so git would list the same names (032-1357).
+    pub(crate) fn set_names_stand(&mut self, stand: bool) {
+        self.names_stand = stand;
+    }
+    /// Whether a look asked git so short a time ago. With `at` the time counts
+    /// in which the computer slept.
+    pub(crate) fn asked_within(&self, now: u64, at: Option<i64>, time: u64) -> bool {
+        self.asked.is_some_and(|(then, wall)| {
+            let past = at.map_or(Ok(0), |at| u64::try_from(at.saturating_sub(wall)));
+            now.saturating_sub(then) < time && past.is_ok_and(|past| past < time)
+        })
+    }
     pub(crate) fn git_looks(&self) -> u64 {
         self.git_looks.get()
     }
@@ -234,17 +261,19 @@ impl Listing {
 
     /// Declared input membership uses the registration, not any runner's PATH.
     pub(crate) fn raw_paths(&self) -> io::Result<RawPaths> {
-        let answer = self.repo.tree()?.raw_paths(self.moving)?;
-        let mut raw = answer.out;
+        self.reads_names.set(true);
+        let (mut raw, shut) = match self.known_paths() {
+            Some(known) => known,
+            None => {
+                let answer = self.repo.tree()?.raw_paths(self.moving)?;
+                (Arc::new(answer.out), answer.closed)
+            }
+        };
         let listed = raw.len();
         for name in self.ignored() {
-            raw.extend(name.bytes().chain([0]));
+            Arc::make_mut(&mut raw).extend(name.bytes().chain([0]));
         }
-        Ok(RawPaths {
-            raw,
-            listed,
-            shut: answer.closed,
-        })
+        Ok(RawPaths { raw, listed, shut })
     }
 
     /// The folders that git may not open.
@@ -321,6 +350,9 @@ impl Listing {
             git_looks: Default::default(),
             knows_files: false,
             doubts_files: true,
+            asked: None,
+            reads_names: Default::default(),
+            names_stand: false,
             top: Default::default(),
             topped: None,
             names: None,
@@ -355,8 +387,15 @@ impl Listing {
         now: u64,
         created_at: i64,
     ) -> io::Result<Pass> {
-        self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| subscription::failed(watch))
+        self.observe(
+            ledger,
+            watch,
+            hints,
+            now,
+            created_at,
+            &mut Around::default(),
+        )
+        .inspect_err(|_| subscription::failed(watch))
     }
 
     fn observe(
@@ -366,7 +405,10 @@ impl Listing {
         hints: &Hints,
         now: u64,
         created_at: i64,
-        synced: &mut Option<Synced>,
+        Around {
+            synced,
+            top: told_top,
+        }: &mut Around,
     ) -> io::Result<Pass> {
         let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
@@ -564,7 +606,7 @@ impl Listing {
             opaque: std::mem::take(&mut status.excluded),
             nested: std::mem::take(&mut status.nested),
         });
-        let top = self.look_top(&root, &membership, &status.ignored, watch)?;
+        let top = self.look_top(&root, &membership, &status.ignored, watch, told_top)?;
         let batch = Batch {
             trigger,
             created_at,
@@ -646,12 +688,25 @@ impl Listing {
         status: &Status,
         mut unchanged: impl FnMut(PathId, &Path) -> io::Result<bool>,
     ) -> io::Result<Vec<(PathId, Scope)>> {
+        // Nearly each look has a few hints, and asks this of each file.
+        let plain = |p: &PathBuf| {
+            p.components()
+                .collect::<PathBuf>()
+                .into_os_string()
+                .into_vec()
+        };
+        let few =
+            (hints.paths.len() <= 16).then(|| hints.paths.iter().map(plain).collect::<Vec<_>>());
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
-            Ok(full
-                || path(ledger.paths().require(id)?)
-                    .ancestors()
-                    .any(|p| roots.contains(p)))
+            if full {
+                return Ok(true);
+            }
+            let name = ledger.paths().require(id)?;
+            Ok(match &few {
+                Some(few) => few.iter().any(|hint| is_in(name, hint)),
+                None => path(name).ancestors().any(|p| roots.contains(p)),
+            })
         };
         let mut ids = Vec::with_capacity(members.len());
         for &id in members {

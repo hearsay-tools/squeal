@@ -9,6 +9,16 @@ pub(super) fn busy(t: &Scratch, reg: Registration) -> WorktreeEngine {
 }
 
 pub(super) fn busy_with(t: &Scratch, reg: Registration, config: &str) -> WorktreeEngine {
+    busy_from(t, reg, config, Seed::default())
+}
+
+/// `seed`: what is known from before.
+pub(super) fn busy_from(
+    t: &Scratch,
+    reg: Registration,
+    config: &str,
+    seed: Seed,
+) -> WorktreeEngine {
     install(t);
     t.write("squeal.config.json", config);
     t.write(
@@ -35,7 +45,7 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});"#,
     );
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     fs::write(t.0.join("gate"), "").unwrap();
-    WorktreeEngine::start(reg, Seed::default(), 0).unwrap()
+    WorktreeEngine::start(reg, seed, 0).unwrap()
 }
 
 // Native hints debounce on the engine clock, so it must advance.

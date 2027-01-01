@@ -46,6 +46,14 @@ fn path(v: &Value) -> io::Result<PathBuf> {
 fn args(v: &Value) -> io::Result<&[Value]> {
     v.as_array().map(Vec::as_slice).ok_or_else(invalid)
 }
+/// A file below the root.
+fn name(v: &Value) -> io::Result<String> {
+    let name = text(v)?;
+    if name.len() > 4096 || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Err(invalid());
+    }
+    Ok(name.to_owned())
+}
 fn flag(v: &Value) -> io::Result<bool> {
     v.as_bool().ok_or_else(invalid)
 }
@@ -233,6 +241,11 @@ impl Request {
                 files,
                 rest,
             } => (REFRESH, array![utf8(root)?, registration, *files, *rest]),
+            Self::Look {
+                root,
+                registration,
+                names,
+            } => (REFRESH, array![utf8(root)?, registration, names.as_slice()]),
             Self::Run {
                 root,
                 registration,
@@ -376,6 +389,11 @@ impl Request {
                     files: flag(files)?,
                     rest: flag(rest)?,
                 },
+                (REFRESH, [root, reg, names]) => Self::Look {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
+                },
                 (
                     CHECKPOINT,
                     [
@@ -400,13 +418,7 @@ impl Request {
                         ..Default::default()
                     };
                     for raw in args(files)? {
-                        let name = text(raw)?;
-                        if name.len() > 4096
-                            || name.split('/').any(|p| matches!(p, "" | "." | ".."))
-                        {
-                            return Err(invalid());
-                        }
-                        query.files.insert(name.to_owned());
+                        query.files.insert(name(raw)?);
                     }
                     Self::Checkpoint {
                         root: path(root)?,

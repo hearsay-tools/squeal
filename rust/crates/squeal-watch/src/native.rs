@@ -146,6 +146,20 @@ impl Watch {
             && self.native.as_ref().is_some_and(Native::tells_all)
     }
 
+    /// Since the last call something came that can change what git lists, such
+    /// as a repository in a folder, and no batch names it (032-1357).
+    pub fn take_unnamed(&mut self) -> bool {
+        std::mem::take(&mut self.feed.unnamed)
+    }
+
+    /// Nothing came since the last batch, up to now: what git listed for the
+    /// look at that batch is what it would list again (032-1357). Without a
+    /// watch that tells each change this is never so.
+    pub fn is_quiet(&mut self) -> bool {
+        let more = self.pump();
+        !more && !self.feed.unnamed && self.told_all()
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {
@@ -181,14 +195,17 @@ impl Watch {
             self.request_reconcile();
             self.anew = true;
             let old = std::mem::replace(&mut self.feed.spec, spec);
-            if (self.native.is_some() || self.limit.is_some())
-                && !self.grow(&old)
-                && let Err(e) = self.attach()
-            {
-                self.feed.spec = old;
-                return Err(e);
+            let mut grown = true;
+            if self.native.is_some() || self.limit.is_some() {
+                grown = self.grow(&old);
+                if !grown && let Err(e) = self.attach() {
+                    self.feed.spec = old;
+                    return Err(e);
+                }
             }
             self.rearm = false;
+            // The names that are dropped here are in no batch.
+            self.feed.unnamed |= !grown || !self.feed.pending.is_empty();
             self.feed.pending.clear();
             let spec = &self.feed.spec;
             self.feed.temps.retain(|p, _| spec.includes(p));
@@ -396,6 +413,12 @@ impl Watch {
             entries.names.clear();
         }
         entries
+    }
+
+    /// A look that failed gives back what `entries` gave it. The next call has that
+    /// too, as if there had been no call between (032-1385).
+    pub fn return_entries(&mut self, old: Entries) {
+        self.feed.entries.add(old);
     }
 
     /// What `entries` gave has been of no use.

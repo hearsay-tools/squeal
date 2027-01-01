@@ -105,22 +105,21 @@ impl Drop for Reports {
     }
 }
 
+/// Each step of a rebase is a commit, and only its end has a report.
+fn rebasing(root: &std::path::Path) -> bool {
+    let git = squeal_store::layout::git_dir_of(root).ok().flatten();
+    git.is_some_and(|git| git.join("rebase-merge").is_dir() || git.join("rebase-apply").is_dir())
+}
+
 impl Reports {
+    fn last_look(&self) -> Option<&str> {
+        let last = self.observations.back().or(self.seen.as_ref());
+        last.map(String::as_str)
+    }
+
     pub(super) fn stage(&mut self, root: &std::path::Path, head: Option<&str>) {
         self.staged = head
-            .filter(|&h| {
-                self.observations
-                    .back()
-                    .or(self.seen.as_ref())
-                    .map(String::as_str)
-                    != Some(h)
-                    && !squeal_store::layout::git_dir_of(root)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|git| {
-                            git.join("rebase-merge").is_dir() || git.join("rebase-apply").is_dir()
-                        })
-            })
+            .filter(|&h| self.last_look() != Some(h) && !rebasing(root))
             .map(str::to_owned);
     }
 
@@ -275,6 +274,16 @@ impl Analysis {
             .observations
             .back()
             .is_some_and(|head| e.ledger().head().and_then(|h| h.head.as_ref()) == Some(head))
+    }
+
+    /// Nothing is left to find out for a report of `head`. It comes, or there
+    /// is none as long as a rebase goes on.
+    pub(in crate::registration) fn has_looked_at(
+        &self,
+        root: &std::path::Path,
+        head: &str,
+    ) -> bool {
+        self.reports.last_look() == Some(head) || rebasing(root)
     }
 
     pub(in crate::registration) fn preparing(&self) -> bool {

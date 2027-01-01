@@ -243,6 +243,7 @@ impl WorktreeEngine {
             given_up: false,
             aside: false,
             waited: 0,
+            yields_until: None,
             remote,
             routed,
             machines: HashMap::new(),

@@ -1,4 +1,4 @@
-use squeal_watch::{Feed, WatchSpec};
+use squeal_watch::{Batch, Feed, Loss, WatchSpec};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -143,4 +143,21 @@ fn exceeding_temp_capacity_does_not_schedule_a_tight_full_pass_loop() {
     assert!(!feed.hold_temp(2, Path::new("a.tmp.4999.a"), true, false));
     assert!(feed.drain(2).is_none());
     assert!(feed.drain(5001).unwrap().paths.len() < 5000);
+}
+
+#[test]
+fn two_batches_in_one_keep_all_that_either_says() {
+    let batch = |paths: &[&str], reconcile, lost| Batch {
+        paths: paths.iter().map(PathBuf::from).collect(),
+        reconcile,
+        lost,
+    };
+    let both = batch(&["b", "c"], false, None).and(batch(&["a", "b"], false, None));
+    assert_eq!(both.paths, ["a", "b", "c"].map(PathBuf::from));
+    assert!(!both.reconcile && both.lost.is_none());
+    for (one, two) in [(true, false), (false, true)] {
+        let loss = |lost: bool| lost.then_some(Loss::Dropped);
+        let both = batch(&[], one, loss(one)).and(batch(&[], two, loss(two)));
+        assert!(both.reconcile && matches!(both.lost, Some(Loss::Dropped)));
+    }
 }

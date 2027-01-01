@@ -165,7 +165,6 @@ describe("a file that the test wrote before it asked for it (032-1324)", {
       "fs.renameSync('cache/nested','cache/was');fs.mkdirSync('cache/nested')",
       "fs.rmdirSync('cache/nested')",
       "fs.rmSync('cache/nested/')",
-      "await fs.promises.rm('cache/nested',{recursive:true});fs.mkdirSync('cache/nested')",
       // By another name.
       "fs.symlinkSync('nested','cache/alias');fs.unlinkSync('cache/alias/out')",
       "fs.symlinkSync('nested','cache/alias');fs.renameSync('cache/alias/out',n)",

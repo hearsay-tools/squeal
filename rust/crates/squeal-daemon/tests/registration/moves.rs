@@ -6,6 +6,9 @@ use rusqlite::OptionalExtension;
 use squeal_json::Value;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "moves/left.rs"]
+mod left;
+
 /// Less than the wait, which is 0.5 s, and far more than a look at the reflog.
 const NO_WAIT: Duration = Duration::from_millis(250);
 

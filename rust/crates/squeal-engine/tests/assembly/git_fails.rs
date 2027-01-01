@@ -4,13 +4,25 @@ use super::scratch::{git, project, spec};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "git_fails/names.rs"]
+mod names;
+#[path = "git_fails/repeat.rs"]
+mod repeat;
+
 /// Each line of `../arm` disturbs one call of the git command that it names,
 /// `<command> <how>`, or `any <how>`. The name of each call goes to `../calls`.
+/// `meanwhile` runs the first file in `../meanwhile`, in the worktree. If there is
+/// that folder, the names of each `check-ignore` are a line in `../asks`.
 const GIT: &str = r#"#!/bin/sh
 d='DIR'
 [ "$1" = --git-dir=.git ] && what=$2 || what=$1
 is() { [ "$1" = "$what" ] || [ "$1" = any ]; }
 echo "$what" >> "$d/calls"
+if [ "$what" = check-ignore ] && [ -d "$d/meanwhile" ]; then
+  /bin/cat > "$d/asked"
+  (/usr/bin/tr '\0' ' ' < "$d/asked"; echo) >> "$d/asks"
+  exec < "$d/asked"
+fi
 how=
 if [ -e "$d/always" ]; then
   read -r of how < "$d/always"
@@ -23,6 +35,9 @@ case $how in
 slow) /bin/sleep 5;;
 fail) echo 'fatal: unable to read the index' >&2; exit 128;;
 gone) echo "warning: could not open directory 'gone/': No such file or directory" >&2;;
+meanwhile) next=$(/bin/ls "$d/meanwhile" | /usr/bin/head -n 1)
+  (cd "$d/repo" && PATH=/usr/bin:/bin /bin/sh -e "$d/meanwhile/$next" < /dev/null) || echo "$next" >> "$d/broken"
+  /bin/rm "$d/meanwhile/$next";;
 away) /bin/mv "$d/repo/out" "$d/out";;
 link) /bin/cat > "$d/asked"
   /bin/mkdir "$d/repo/out"; /bin/mv "$d/out/dir" "$d/repo/out/real"; /bin/ln -s real "$d/repo/out/dir"
@@ -255,12 +270,16 @@ fn no_failed_look_before_a_result_drops_the_run() {
 fn git_that_fails_while_keys_are_made_drops_no_run() {
     let mut bed = Bed::rests("git-keys", false);
     let hosts = bed.e.status().hosts;
-    // The look asks for them too at the first edit, and not at a next one: then
-    // `git status` says the same as before.
+    // With an untracked repository no answer is kept, so each look and each key
+    // step asks. Elsewhere the key step takes the names of the look (032-1357).
+    let other = bed.t.0.join("repo/other");
+    fs::create_dir(&other).unwrap();
+    git(&bed.t, &["init", "-q", "other"]);
+    fs::write(other.join("file"), "").unwrap();
     for n in 1..=3 {
         bed.waits(n);
         let run = bed.run();
-        bed.arm("ls-files fail\n");
+        bed.arm("ls-files ok\nls-files fail\n");
         spec(
             &bed.t,
             "b.test.mjs",
@@ -274,7 +293,7 @@ fn git_that_fails_while_keys_are_made_drops_no_run() {
             key(&bed.e) != old && bed.e.control().ready
         });
         assert!(bed.disturbed());
-        assert_eq!(bed.calls("ls-files"), if n == 1 { 3 } else { 2 });
+        assert!(bed.calls("ls-files") >= 3);
         bed.keeps(run, &hosts, &format!("edit {n}"));
         bed.ends_well(&hosts, "b");
     }

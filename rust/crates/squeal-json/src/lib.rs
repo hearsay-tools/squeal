@@ -18,7 +18,7 @@ mod write;
 pub use jsonc::parse_jsonc;
 pub use number::number;
 pub use object::Object;
-pub use parse::{ParseError, parse};
+pub use parse::{ParseError, parse, parse_within};
 pub use string::JsString;
 pub use write::{quote, quote_js, to_string, to_string_pretty};
 
@@ -93,6 +93,14 @@ impl Value {
     /// An object's property; `None` for a missing one or a value that is no object.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_object().and_then(|object| object.get(key))
+    }
+
+    /// Takes the value of `key` out of an object and leaves `null` there.
+    pub fn take(&mut self, key: &str) -> Option<Value> {
+        match self {
+            Value::Object(object) => object.take(key),
+            _ => None,
+        }
     }
 }
 

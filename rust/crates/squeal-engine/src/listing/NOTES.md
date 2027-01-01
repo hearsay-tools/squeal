@@ -103,17 +103,35 @@
   `chmod` is a hint. Status gets one note for each such folder. A folder that may be
   listed but not searched, or a file alone that may not be read, still fails the look.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
-- One look does not ask git for the files, only what HEAD is (`known`, 032-1220): the one that closes a listing
-  after a run. It takes the list of files from the last accepted look if no event
-  named a file and nothing was lost since that one (`doubts_files`), the watch
-  tells of every change and nothing else is mounted (`Watch::told_all`), and HEAD,
-  the index, `info/exclude` and `config` are the same. At most 4.5 min after git
-  was asked, or it asks again (`may_know_files`). It still stats every one of
-  these files, the named inputs and the folders. What it leaves out is a new file
-  that nobody told of, for example after an edit of an ignore list outside the
-  worktree, and it does not count as the last whole look (`seldom.rs`). The look
-  before a result is saved always asks git, and finds that file before then. So
-  does each comparison for a hook or a wait, also while this look is due.
+- An edit asks git for the files twice: in its own look, and in the look before its
+  result is saved, which always asks (032-1357). Between them the look that closes a
+  listing takes the list of files from the last look (`known`, 032-1220) if all of
+  this holds:
+  - No event named a file and nothing was lost since that look (`doubts_files`),
+    the watch tells of every change and nothing else is mounted (`told_all`).
+  - HEAD, the index, `info/exclude`, `config`, all `core.*` settings and the
+    ignore list outside the worktree that they name are the same. Git is asked
+    for HEAD and the settings, about 1 ms each.
+  - Git was asked in the last 30 s. The look that closes the listing of a run
+    with no edit may be later, at most 4.5 min (`may_know_files`).
+
+  It still stats every one of these files, the named inputs and the folders, and
+  does not count as the last whole look (`seldom.rs`). Each comparison for a hook
+  or a wait asks git, also while this look is due. It does not ask for the settings
+  unless it finds something.
+- The key step and the check before a result is saved match `inputs` with the
+  names that `git ls-files` gave. They take those of the last look by the same rules
+  (`known_paths`, `names_stand`), and read the watch's queue to its end first
+  (`Watch::is_quiet`): a file that came a moment ago has its event there. An event
+  that names no file (`.git`, an ignore list, an excluded folder itself, a watch that
+  could not be set) is kept as `unnamed` and speaks against it too. Git is asked if
+  the list is not complete: while a folder moves, with a repository inside the
+  worktree that git does not track, or if `ls-files` and `git status` name different
+  closed folders. That is so for an ignored folder with a tracked file in it: only
+  `git status` opens it.
+  A look asks for these names only to keep them if its `git status` is unchanged. If
+  that call fails, the look stands without them, and no look tries again until
+  `git status` says something else.
 - Disk work on files is scoped to the hints and their old and new descendants.
   Startup, changed extras, loss, explicit reconciliation, changed HEAD and
   ignore-file hints cause full passes. Only a fresh empty ledger at revision
@@ -128,15 +146,19 @@
   stat for files and links only. Hash and re-stat unsettled, changed and
   unverified inputs; never publish an unstable read.
 - Every named directory is checked on every pass, including ignored entries
-  on disk. A non-recursive read may reuse the last acknowledged digests only
-  for a worktree-device parent already inspected and verified by this walk
-  (Linux ext, XFS or tmpfs). Device, inode, mtime and ctime must match and
+  on disk. A read may reuse what the last acknowledged pass read only for a
+  worktree-device folder (Linux ext, XFS or tmpfs) that this pass visited:
+  as the parent of a file, or, if no file led there, on its own (`settled.rs`,
+  032-1385). The look for one file comes to few parents, and read all the
+  others again. Device, inode, mtime and ctime must match and
   both times must have settled before *both* looks. No shortcut on watch
   loss, rearm, moving reads, a link, a nested boundary or an unknown view.
+  Where there was no folder, the visit must find the same. If a way moves
+  during the visits, the folders on it are read and the others are not.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
-  limit: 2,000,000 entries. The view keeps only identity and digests, not
-  names or serialized trees. Ordinary local filesystem calls do not have a
+  limit: 2,000,000 entries. The view keeps only identity, digests and the names
+  of the folders and links in it, where a recursive read goes on. Ordinary local filesystem calls do not have a
   wall-clock guarantee. There is no atomic git/filesystem snapshot: observe
   again on new hints, at completion and periodically. Directory links are
   not expanded. No durable listing reuse: Wave 6 must restore registrations
@@ -445,8 +467,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   (032-1324), so what was there before said nothing to the test. The folder need not be
   new, and more than one file can have the proof. Followed are `readFileSync`,
   `writeFileSync`, `existsSync`, `accessSync` for no more than being there, `rmSync` and
-  `unlinkSync`, and the promise forms but `rm`.
-- Only these keep it when they come before the write: `rmSync` with `force`, `mkdir`, and
+  `unlinkSync`, and the promise forms. Of the callback forms only `rm` (032-1380).
+- Only these keep it when they come before the write: `rm` with `force`, `mkdir`, and
   a look at the folder alone. Any other call can tell by its success or error what was
   there, also one on a folder above, and ends it for the whole run (`tells` in the
   recorder, which also gets each `fs` function that it does not know). What the test
@@ -460,8 +482,24 @@ recorders, loads-only reports, routed runs and guests get no exception.
 - The write says that its folder is there. So the folder is an input, by its being there
   and not by its names, but for one that the run made new or `mkdtemp` named
   (`Kind::Rewritten`, `lies_in`). If somebody removes it, the test runs once more.
-- What Node looks at while it removes something for the test is recorded as before, so
-  stored rows and their keys are the same. It is no look of the test (`cleared`).
+- What Node looks at for a removal is left out only if the test learns nothing by it
+  (032-1380, `blind`). `fs.rm` is JavaScript that goes through the public `lstat` and
+  `readdir` in the callback and the promise form, and before Node 24 in `rmSync` too. The
+  recorder knows such a call by its caller, `node:internal/fs/rimraf`, so a look of the test
+  beside the removal still counts. What Node deletes there is written.
+  - Blind is a removal with its own `recursive: true` and `force: true`, of a folder that the
+    test did not ask for: not for it, for a name in it or for the names beside it, by itself
+    or in a process or thread that it started. Without `recursive` the removal fails on a
+    folder, so the kind of the path is an input. The options must be a
+    plain object of enumerable values (`isBare`): Node copies only those, and a getter or a
+    proxy is a call of the test. What such a call does is recorded as the test's. A path
+    through a link and a failed removal are not blind either.
+  - Blind is also the removal of what the test itself made. Without `force` Node first asks
+    whether the name is there, and this look stays.
+  - Each other removal is recorded with all of Node's looks. If the test had listed
+    something there, the folder is reported as looked at and listed (`shown`), also if
+    Node has no look of its own (the native `rmSync`). The run is then refused: a listing of
+    a folder that the run also wrote is not in `directories`, so nothing else tells of it.
 - For `mkdtemp` the recorder reports only after a successful removal. The folder itself
   may be a rewrite, so it too needs a written parent. A random-looking name alone proves
   nothing. An incomplete recording or two streams for the same test file loses the proof.
@@ -658,6 +696,10 @@ if it is the first run that reported the listing.
   everything each time (032-762). On macOS it
   never tells one, since the system names a change later: there ignored entries
   refuse a run too.
+- The watch tells an entry once. A look that fails because somebody wrote gives
+  back what it was told (`Watch::return_entries`, 032-1385), for the next one. To
+  call the names moved after each such look ended the runs and the listing of every
+  test that lists the root.
 - A glob of a module, the runner's settings and a walk list the root with all
   names, as before: a glob loads ignored files too. If a file has both, its key
   has the full list alone.

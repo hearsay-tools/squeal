@@ -103,10 +103,25 @@ impl WorktreeEngine {
     /// ended. It can take the files that git named last (032-1220): the look that
     /// judges the run asks again. Not if git was asked so long ago that the next
     /// tick could be too late.
+    ///
+    /// Any other look that begins or closes a listing can take them too, if git
+    /// was asked within the last 30 s: the one after an edit, and the one for a
+    /// run whose keys are the first part of a listing (032-1357).
     pub(super) fn may_know_files(&self, at: i64) -> bool {
-        self.state == State::Fence
-            && self.flights.iter().any(|f| f.covered && !f.aside)
-            && self.waited(at) + RECONCILE <= LONGEST
+        let listing = matches!(self.state, State::Dirty | State::Discover | State::Fence);
+        listing && self.listing.asked_within(self.now, Some(at), RECONCILE)
+            || self.state == State::Fence
+                && self.flights.iter().any(|f| f.covered && !f.aside)
+                && self.waited(at) + RECONCILE <= LONGEST
+    }
+
+    /// Before a key step: whether git would list what it did for the last look.
+    /// Reads what the watch has until now, so a file that came just before it
+    /// counts. Nothing may wait for a look.
+    pub(super) fn names_stand(&mut self) -> bool {
+        self.deferred.is_none()
+            && self.listing.asked_within(self.now, None, RECONCILE)
+            && self.watch.is_quiet()
     }
 
     /// What the look in `batch` is for. Takes a regular one out while it is not

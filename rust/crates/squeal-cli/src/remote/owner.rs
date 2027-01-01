@@ -111,7 +111,8 @@ fn of_target(target: io::Result<Target>) -> Liveness {
 
 /// Whether no process holds the lock at `path` (a missing file is free). A
 /// shared, non-blocking attempt, released at once, as the hook probe does.
-fn unlocked(path: io::Result<std::path::PathBuf>) -> io::Result<bool> {
+/// Whether nobody holds the lock at `path`.
+pub(crate) fn unlocked(path: io::Result<std::path::PathBuf>) -> io::Result<bool> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

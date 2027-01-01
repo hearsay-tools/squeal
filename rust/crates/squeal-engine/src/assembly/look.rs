@@ -49,6 +49,13 @@ pub(super) struct Looks {
     pub rewritten: HashSet<PathId>,
 }
 
+impl Looks {
+    /// The last one failed because somebody wrote, and it is due again.
+    pub fn disturbed(&self) -> bool {
+        self.disturbed > 0 && self.again > 0
+    }
+}
+
 impl WorktreeEngine {
     /// Keeps count of each look, and says with the pause that it may be repeated.
     pub(super) fn looked<T>(&mut self, look: io::Result<T>) -> io::Result<T> {
