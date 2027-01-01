@@ -3,6 +3,11 @@ Two scenes on the worktree of rig.py: ten commits with fifty tool calls beside r
 import uuid
 src = open(__file__.replace('scene.py', 'rig.py')).read().split('\nout.mkdir(')[0]
 exec(compile(src, 'rig.py', 'exec'))
+_run = run
+def run(*a, **k): return _run('/usr/bin/git' if a[0] == 'git' else a[0], *a[1:], **k)
+def slow_git(ms):
+    """Each Git call of a daemon takes this much longer, as on a disk or a repository that is slower. No processor time."""
+    (H / 'git').write_text(f'#!/bin/sh\n/bin/sleep {ms / 1000}\necho >> {B}/git-calls\nexec /usr/bin/git "$@"\n'); (H / 'git').chmod(0o755)
 KIND = {'SessionStart': 'session-start', 'PreToolUse': 'pre-tool-use', 'PostToolBatch': 'post-tool-batch', 'UserPromptSubmit': 'user-prompt-submit', 'Stop': 'stop'}
 
 class Session:
@@ -52,6 +57,7 @@ def commits(s, label, rnd):
             if seen() == head: got = time.monotonic() - at
             time.sleep(.05)
         late.append(got and round(got, 2))
+    if GIT_MS: say('slow git calls so far', len((B / 'git-calls').read_text().splitlines()) if (B / 'git-calls').exists() else 0)
     lines = [l for t in text for l in t.split('\n') if 'Commit ' in l]
     r = note(scene='commits', build=label, round=rnd, files=FILES, hooks=len(waits), ms=waits, waited=sum(w >= 480 for w in waits), seconds=round(sum(waits) / 1000, 1), report_after=late, commit_lines=len(lines), same_line_twice=len(lines) - len(set(lines)))
     say(json.dumps(r)); say('   ', lines[:3])
@@ -94,6 +100,7 @@ def one_build(label, program, rnd):
         shutil.copytree(state / 'logs', out / f'logs-hooks-{label}-{rnd}', dirs_exist_ok=True)
 
 SCENES = os.environ.get('SCENES', 'commits singles').split(); GAP = next((int(x[6:]) / 1000 for x in SCENES if x.startswith('every=')), 1.5)
-out.mkdir(parents=True, exist_ok=True); make(); first = run('git', 'rev-parse', 'HEAD'); say('made', FILES, 'files')
+GIT_MS = next((int(x[4:]) for x in SCENES if x.startswith('git=')), 0)
+out.mkdir(parents=True, exist_ok=True); make(); GIT_MS and slow_git(GIT_MS); first = run('git', 'rev-parse', 'HEAD'); say('made', FILES, 'files')
 for r in range(rounds):
     for label, program in (builds if r % 2 == 0 else builds[::-1]): one_build(label, program, r)
