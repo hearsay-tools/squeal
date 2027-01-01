@@ -79,6 +79,23 @@ def steady(s, label, rnd):
             late.append(got and round(got, 2)); calm(1)
         say(json.dumps(note(scene='steady', build=label, round=rnd, files=FILES, beat=beat, report_after=late)))
 
+def busy(s, label, rnd):
+    """Edits at each beat from 6 s before a commit to 40 s after it: when its report comes, and whether that is only after the edits end."""
+    for beat in (5, 2, 1, .5):
+        late, hooks = [], []
+        for c in range(4):
+            began, k, at, got, head = time.monotonic(), 0, None, None, None
+            while got is None and (at is None or time.monotonic() - at < 90):
+                now = time.monotonic()
+                if (at is None or now - at < 40) and now >= began + k * beat:
+                    f = one / f'test/f{(c * 31 + k * 7) % 900 + 2:04}.test.mjs'; f.write_text(f.read_text() + f'// busy {rnd} {beat} {c} {k}\n'); hooks.append(s.tool('Edit', f.relative_to(one), old_string='', new_string='//')[0]); k += 1
+                if at is None and time.monotonic() - began >= 6:
+                    run('git', 'add', '-A'); run('git', 'commit', '-qm', f'busy {beat} {c}'); head = run('git', 'rev-parse', 'HEAD'); at = time.monotonic(); hooks.append(s.tool('Bash')[0])
+                if head and seen() == head: got = time.monotonic() - at
+                time.sleep(.05)
+            late.append(got and round(got, 2)); calm(1)
+        say(json.dumps(note(scene='busy', build=label, round=rnd, files=FILES, git=GIT_MS, beat=beat, report_after=late, hook=sorted(hooks)[len(hooks) // 2], waited=sum(h >= 480 for h in hooks))))
+
 def singles(s, label, rnd):
     """One hook at a time on a calm daemon. news: a test was edited to fail, or to pass again, and its run has ended."""
     def cost(name, act, n, before=lambda i: None):
@@ -108,6 +125,7 @@ def one_build(label, program, rnd):
     s = Session(program); say('start', s.hook('SessionStart', source='startup')[0], 'prompt', s.hook('UserPromptSubmit', prompt='begin')[0]); calm()
     if 'commits' in SCENES: commits(s, label, rnd)
     if 'steady' in SCENES: steady(s, label, rnd)
+    if 'busy' in SCENES: busy(s, label, rnd)
     if 'singles' in SCENES: singles(s, label, rnd)
     run(*sq, 'stop', ok=False); end = time.monotonic() + 20
     while time.monotonic() < end and any(v[0] == 'daemon' for v in procs().values()): time.sleep(.2)
