@@ -406,6 +406,14 @@ fn epoch() -> io::Result<i64> {
     i64::try_from(at.as_millis()).map_err(io::Error::other)
 }
 
+#[cfg(all(test, feature = "daemon-allocator"))]
+thread_local! {
+    /// As a turn on this thread begins to wait for a commit. Returns how long.
+    pub(crate) static AT_TURN: std::cell::Cell<Option<Box<dyn FnOnce() -> Duration>>> = const { std::cell::Cell::new(None) };
+    /// Whether that wait ended with the report and its runs. None: no wait.
+    pub(crate) static TURN_WAITED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static AFTER_FRESH_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
