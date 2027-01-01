@@ -265,7 +265,7 @@ impl WorktreeEngine {
             open,
             before,
         };
-        self.ran.begins(flight.tier.id);
+        self.ran.insert(flight.tier.id);
         self.flights
             .insert(place.unwrap_or(self.flights.len()), flight);
         if !self.claim_before_send {

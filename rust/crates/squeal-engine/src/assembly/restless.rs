@@ -18,34 +18,7 @@ pub(super) struct Rustles {
     pub lost_ms: u64,
 }
 
-/// Who ran since the last look. A test that runs for a moment does so between
-/// two looks.
-#[derive(Default)]
-pub(super) struct Ran {
-    runs: HashSet<squeal_scheduler::RunId>,
-    /// What the tests of those list that are gone since.
-    listed: HashSet<Option<PathId>>,
-}
-
-impl Ran {
-    pub fn begins(&mut self, run: squeal_scheduler::RunId) {
-        self.runs.insert(run);
-    }
-}
-
 impl WorktreeEngine {
-    /// A run that leaves `flights`.
-    pub(super) fn note_gone(&mut self, flight: &Flight) {
-        if !self.ran.runs.remove(&flight.tier.id) {
-            return;
-        }
-        let known = |file| self.first.known(&self.inventory, &self.ledger, file);
-        for key in flight.files.iter().filter_map(known) {
-            let listed = key.listings.iter().map(|(dir, _)| *dir);
-            self.ran.listed.extend(listed);
-        }
-    }
-
     /// To list a folder again begins a listing, so it ends none, and it takes no
     /// run that has ended its proof.
     fn may_free(&self) -> bool {
@@ -104,9 +77,8 @@ impl WorktreeEngine {
         self.rustles.from = self.now + took + LOOKS_MS;
         let patience = self.listed.waits_ms().max(3 * took);
         let lost = std::mem::take(&mut self.rustles.lost_ms);
-        // What a run wrote last is found after its end.
-        let ran = std::mem::take(&mut self.ran);
-        let could_write = |f: &&Flight| f.active() || ran.runs.contains(&f.tier.id);
+        // What a run wrote last is found after its end, by the look that judges it.
+        let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
         let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
         let (ledger, inventory, first) = (&self.ledger, &self.inventory, &self.first);
         let own = |dir: &Path| {
@@ -120,30 +92,14 @@ impl WorktreeEngine {
                 above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
             };
             let mut files = runs.iter().flat_map(|f| &f.files);
-            below(&|dir| ran.listed.contains(&dir))
-                || files.any(|file| {
-                    let key = first.known(inventory, ledger, file);
-                    key.is_some_and(|key| below(&|dir| key.lists(dir)))
-                })
+            files.any(|file| {
+                let key = first.known(inventory, ledger, file);
+                key.is_some_and(|key| below(&|dir| key.lists(dir)))
+            })
         };
         (self.listing).note_moves(ledger, pass, self.now, (patience, lost), own);
         let active = self.flights.iter().filter(|f| f.active());
-        self.ran.runs = active.map(|f| f.tier.id).collect();
-    }
-
-    /// After a whole listing. The runs of the tests that list a folder were
-    /// refused while nobody could, and they need not rest for that any more.
-    pub(super) fn wake_readers(&mut self) {
-        let freed = self.listing.take_freed();
-        if freed.is_empty() {
-            return;
-        }
-        let rows = self.inventory.rows();
-        let reads = rows.filter(|(.., key)| freed.iter().any(|&dir| key.lists(Some(dir))));
-        for id in reads.map(|(id, ..)| id).collect::<Vec<_>>() {
-            self.scheduler.end_rest(id);
-        }
-        self.planner_wake = None;
+        self.ran = active.map(|f| f.tier.id).collect();
     }
 
     /// No event tells that a folder stands still, so a look begins by itself.

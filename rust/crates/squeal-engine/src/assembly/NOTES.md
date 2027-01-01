@@ -788,7 +788,7 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   while. What a test writes where it lists does not hide it, so note each run that
   was open since the last look, also one that began and ended between two.
   A folder is listed again only when no listing and no judgement is under way.
-  That wakes its readers, whose runs were refused for it.
+  Its readers had no key meanwhile, which also ends the rest of their refused runs.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

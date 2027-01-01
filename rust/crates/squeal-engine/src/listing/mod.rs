@@ -105,7 +105,6 @@ pub struct Listing {
     restless: restless::Restless,
     /// See `set_frees`.
     frees: bool,
-    freed: Vec<PathId>,
     declared: declared::Declared,
     /// See `Root::moving`.
     moving: bool,
@@ -350,7 +349,6 @@ impl Listing {
             trees: trees::Trees::default(),
             restless: Default::default(),
             frees: false,
-            freed: vec![],
             declared: Default::default(),
             moving: false,
             threads: 1,

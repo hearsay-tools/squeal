@@ -220,6 +220,29 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
     bed.e.shutdown().unwrap();
 }
 
+/// Its refused runs let a test rest. Once it can be listed again that is over.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_test_rests_no_longer_than_the_folder_moves() {
+    let mut bed = Bed::new(false, false);
+    let body = "fs.readdirSync('data');\
+                fs.writeFileSync(`data/${process.hrtime.bigint()}.tmp`,'')";
+    spec(&bed.t, "a.test.mjs", body);
+    let phase = |b: &Bed| {
+        let files = b.e.status().files;
+        let a = files.iter().find(|f| f.file.path == "a.test.mjs");
+        a.filter(|_| b.e.status().ready).and_then(|a| a.phase)
+    };
+    bed.until("its rest", 15, |b| phase(b) == Some(Phase::Unknown));
+    let writer = Writer::new(&bed.t);
+    bed.edits(2, 15);
+    drop(writer);
+    bed.until("its turn", 8, |b| {
+        !matches!(phase(b), None | Some(Phase::Unknown))
+    });
+    bed.e.shutdown().unwrap();
+}
+
 /// 032-1318: what it says is told, however often it writes there.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]

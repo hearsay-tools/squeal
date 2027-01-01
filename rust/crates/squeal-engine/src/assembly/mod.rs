@@ -360,7 +360,8 @@ pub struct WorktreeEngine {
     /// Discoveries that failed one after another.
     failures: u32,
     looks: look::Looks,
-    ran: restless::Ran,
+    /// The runs that began or went on since the last look (032-1394).
+    ran: HashSet<squeal_scheduler::RunId>,
     rustles: restless::Rustles,
     seldom: seldom::Seldom,
     gather: gather::Gather,

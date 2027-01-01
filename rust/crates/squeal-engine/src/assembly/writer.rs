@@ -333,7 +333,6 @@ impl WorktreeEngine {
                 self.listed_before = None;
                 self.compared.set(None);
                 self.later.published(self.now);
-                self.wake_readers();
             } else {
                 self.later.gave_way();
             }

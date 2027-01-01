@@ -8,7 +8,7 @@ use super::{
     path,
     views::{Directory, Read, bare, try_look},
 };
-use crate::{paths::PathId, revision::Ledger};
+use crate::revision::Ledger;
 use rustix::fs::{Stat, statat};
 use std::{
     collections::BTreeMap,
@@ -146,12 +146,10 @@ impl Listing {
     ) {
         let frees = std::mem::take(&mut self.frees);
         let folders = &mut self.restless.0;
-        let freed = &mut self.freed;
         for Found { dir, read } in std::mem::take(&mut pass.observed.found) {
             let folder = folders.entry(dir).or_insert_with(|| Folder::new(now));
             if folder.hidden && frees && folder.still(read.as_ref(), now) {
                 folder.free(now);
-                freed.extend(dir);
             }
             // A look that was not accepted finds the same move again.
             if read.is_some() && read == folder.seen {
@@ -201,10 +199,6 @@ impl Listing {
             let dir = ledger.paths().lookup(dir.as_os_str().as_encoded_bytes());
             dir.is_some() && self.restless.hides(dir)
         })
-    }
-    /// The folders that are listed again since this was asked last.
-    pub(crate) fn take_freed(&mut self) -> Vec<PathId> {
-        std::mem::take(&mut self.freed)
     }
     /// The next look has not been told of all that came.
     pub(crate) fn doubt_files(&mut self) {
