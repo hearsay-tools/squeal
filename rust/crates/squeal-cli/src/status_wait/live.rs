@@ -87,13 +87,14 @@ impl Live {
             if !gone(&unanswered) {
                 by = end.min(Instant::now() + super::SETTLE);
             }
-            // Another look would only be cut short, and say less than this one.
-            if Instant::now() + serving::AGAIN >= by {
-                return Err(unanswered);
-            }
             std::thread::sleep(
                 Duration::from_millis(40).min(by.saturating_duration_since(Instant::now())),
             );
+            // Another look would only be cut short, and say less than this one:
+            // the time that ran out is then no sign that a daemon is there.
+            if Instant::now() + serving::AGAIN >= by {
+                return Err(unanswered);
+            }
         }
     }
     /// A plain presence probe never resumes a registration.
