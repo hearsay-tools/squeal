@@ -1,0 +1,29 @@
+name: Review 1355 key fixtures
+on:
+  push:
+    branches: ['probe/review-1355-keys']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0','26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 'a02b8c2753e6e7aa788d3695fdead864b9b61b6c', fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2', enable-cache: true}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse HEAD; git status --short; node -v
+          pnpm install --frozen-lockfile
+          uv python install 3.10 3.13
+          pnpm exec vitest run test/keys/validity/compare.test.ts test/keys/validity/pytest.test.ts
