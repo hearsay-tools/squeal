@@ -4,7 +4,7 @@ use crate::{
     results,
     writer::{Effect, Writers},
 };
-use std::os::unix::fs::PermissionsExt;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 #[test]
 fn import_groups_preserve_other_keys_and_do_not_restore_a_withdrawn_pass() {

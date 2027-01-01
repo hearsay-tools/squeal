@@ -159,13 +159,31 @@ impl Walks {
     }
 }
 impl ListsView {
-    /// A content edit can move a key while leaving its import list unchanged.
-    pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-            || (self.0.len() == other.0.len()
-                && self.0.iter().all(|(f, (_, list))| {
-                    other.0.get(f).is_some_and(|(_, old)| list.own == old.own)
-                }))
+    /// The files with another list than in `old`, or with none there. A content
+    /// edit can move a key while leaving its import list unchanged.
+    pub fn moved(&self, old: &Self) -> HashSet<TestFileRef> {
+        if Arc::ptr_eq(&self.0, &old.0) {
+            return HashSet::new();
+        }
+        let other = |(f, (_, list)): &(&TestFileRef, &(String, Arc<List>))| {
+            old.0.get(*f).is_none_or(|(_, old)| list.own != old.own)
+        };
+        let moved = self.0.iter().filter(other);
+        moved.map(|(f, _)| f.clone()).collect()
+    }
+    pub fn key(&self, file: &TestFileRef) -> Option<&str> {
+        self.0.get(file).map(|(key, _)| key.as_str())
+    }
+    /// Those of `files` with a wanted name in the list. It asks once for each name.
+    pub fn having(
+        &self,
+        files: &mut dyn Iterator<Item = &TestFileRef>,
+        wanted: impl FnMut(&str) -> bool,
+    ) -> HashSet<TestFileRef> {
+        let entries = self.1.having(wanted);
+        let has = |slot: usize| entries.get(slot) == Some(&true);
+        let list = |f: &TestFileRef| self.0.get(f).is_some_and(|(_, l)| l.own.slots().any(has));
+        files.filter(|f| list(f)).cloned().collect()
     }
 
     pub fn paths(&self, file: &TestFileRef) -> Option<Vec<String>> {
