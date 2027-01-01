@@ -115,6 +115,19 @@ fn a_peer_that_waits_for_its_listing_keeps_its_lists() {
     }
 }
 
+/// Withdrawn on this connection, so the mirror still knows who wrote the list.
+#[test]
+fn a_peer_that_loses_one_key_here_loses_that_list() {
+    let (mut store, mut a, _) = pair(6);
+    let tx = store.db.transaction().unwrap();
+    assert!(results::invalidate_files(&tx, "b", &[file(4)]).unwrap());
+    tx.commit().unwrap();
+    a.at += 1;
+    store.publish(&a);
+    let writers: Vec<_> = (0..6).map(|i| writer(&store, i)).collect();
+    assert_eq!(writers, ["b", "b", "b", "b", "a", "b"]);
+}
+
 /// 032-1268. The look for a walk or for the writer of a list reads the long rows.
 #[test]
 fn listings_without_a_change_read_no_list_and_no_walk() {
@@ -129,8 +142,9 @@ fn listings_without_a_change_read_no_list_and_no_walk() {
     for tree in &trees {
         store.publish(tree);
     }
-    let mut listings = |store: &mut Store, trees: &mut [Inventory; 3]| {
-        (walks_read::READ.take(), lists_read::READ.take());
+    let listings = |store: &mut Store, trees: &mut [Inventory; 3]| {
+        walks_read::READ.take();
+        lists_read::READ.take();
         for tree in trees {
             tree.at += 1;
             prepare(store, tree);

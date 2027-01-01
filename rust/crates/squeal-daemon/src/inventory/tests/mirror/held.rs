@@ -122,7 +122,9 @@ fn a_walk_that_was_rolled_back_is_stored_by_the_next_listing() {
             } else {
                 inv.replace(tx)?;
             }
-            let walks: i64 = tx.query_row(MINE, [], |r| r.get(0))?;
+            let sql = "SELECT count(*) FROM test_file_imports WHERE key=?";
+            let key = inv.files[&file(3)].key.as_ref();
+            let walks: i64 = tx.query_row(sql, [key], |r| r.get(0))?;
             assert_eq!(walks, 1);
             if fail {
                 return Err(rusqlite::Error::InvalidQuery);
