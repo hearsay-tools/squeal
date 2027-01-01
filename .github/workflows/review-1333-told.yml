@@ -1,0 +1,285 @@
+name: Review 1333 told
+on:
+  push:
+    branches: ['probe/review-1333-told-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 33
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [17d4158580045a5afe82cab2ef912fbf665a9ff1, b6c4d9d93071ff3bb51d84acc70a9eb2e9a39fbe]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = '${{ matrix.sha }}'
+          test -z "$(git status --porcelain)"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cd rust
+          rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: |
+          cd rust
+          cargo build --locked -p squeal-cli
+          git diff --exit-code
+      - name: Scripts
+        run: |
+          cat > "$TMPDIR/probe.py" <<'PY'
+          import os, json, statistics, tempfile, subprocess, time, sqlite3, sys, random, traceback
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          bin=Path.cwd()/'rust/target/debug/squeal'
+          modules=Path.cwd()/'node_modules'
+          now=time.monotonic
+          class Fixture:
+           def __init__(self,config):
+            self.h=Path(tempfile.mkdtemp(prefix='r'))
+            self.r=self.h/'repo'; self.r.mkdir()
+            self.env=dict(HOME=str(self.h),XDG_RUNTIME_DIR=str(self.h),TMPDIR=str(self.h),PATH=os.environ['PATH'],GIT_NO_REPLACE_OBJECTS='1')
+            (self.r/'node_modules').mkdir()
+            self.put('squeal.config.json',json.dumps(config))
+            self.put('.gitignore','node_modules/\nout/\n')
+            self.put('package.json','{"type":"module"}')
+           def put(self,name,txt):
+            f=self.h/'swap'; f.write_text(txt); f.replace(self.r/name)
+           def init(self):
+            for args in [['init','-q'],['add','.'],['-c','user.name=Review','-c','user.email=r@example.org','commit','-qm','seed']]:
+             subprocess.run(['git']+args,cwd=self.r,env=self.env,check=True)
+           def call(self,*args):
+            start=now(); p=subprocess.run([bin,*args],cwd=self.r,env=self.env,capture_output=True,text=True,timeout=60)
+            return p.returncode,p.stdout,p.stderr,round(1000*(now()-start),1)
+           def expect(self,code,*args):
+            c,t,e,d=self.call(*args)
+            assert c==code,(args,c,code,t[:1600],e[:500],d)
+            return t
+           def events(self):
+            f=self.h/'events'; return f.read_text().splitlines() if f.exists() else []
+           def until(self,cond,seconds=15):
+            end=now()+seconds
+            while not cond():
+             assert now()<end,('timed out',self.events(),self.call('status')[:3]);time.sleep(.02)
+           def stop(self):
+            self.expect(0,'stop')
+
+          def latency():
+           f=Fixture({'coverage':{'enabled':False}})
+           for name in ['vitest','@vitest']:
+            (f.r/'node_modules'/name).symlink_to((modules/name).resolve())
+           f.put('vitest.config.mjs',"export default {test:{globals:true,testTimeout:45000,include:['*.test.mjs']}};")
+           (f.r/'out').mkdir(); f.put('out/x','before')
+           f.put('src.mjs','export const slow=false;')
+           f.put('d.test.mjs',"""import fs from 'node:fs'; import {slow} from './src.mjs';
+           test('d',async()=>{if(!fs.existsSync('out/x'))fs.writeFileSync('out/x','after');fs.readFileSync('out/x');
+           await new Promise(r=>setTimeout(r,slow?2500:2300));fs.appendFileSync('../events','d'+slow+'\\n');});""")
+           f.put('e.test.mjs',"""import fs from 'node:fs';import {slow} from './src.mjs';test('e',async()=>{
+           fs.appendFileSync('../events','begin'+slow+'\\n'); await new Promise(r=>setTimeout(r,slow?28500:3600));
+           fs.appendFileSync('../events','end'+slow+'\\n');});""")
+           f.init()
+           try:
+            f.expect(0,'run','tests','--wait','40000');time.sleep(2)
+            (f.r/'out/x').rename(f.h/'old');f.put('src.mjs','export const slow=true;')
+            f.until(lambda: {'dtrue','begintrue'}<=set(f.events()),25);time.sleep(.6)
+            times=[];shown=0
+            for i in range(20):
+             c,t,e,d=f.call('status','d.test.mjs');times.append(d)
+             print('TIMING',i,c,d,t[:400].replace('\n',' '))
+             assert 'endtrue' not in f.events(),f.events()
+             assert c==3,(c,t,e,f.events())
+             shown+=int('running: d.test.mjs' in t or 'queued: d.test.mjs' in t)
+            print('LATENCY',times,'median',statistics.median(times),'p95',sorted(times)[18],'shown',shown)
+            c,t,e,d=f.call('run','tests','d.test.mjs','--wait','230')
+            print('SHORT',c,d,t[:450],e[:200]);assert c==3 and d<3000,(c,d,t)
+           finally:f.stop()
+
+          def test(name,bad,ms,mark):
+           return f"""import fs from 'node:fs';import test from 'node:test';test('{name}',async()=>{{
+           fs.appendFileSync('../events','{mark}\\n');await new Promise(r=>setTimeout(r,{ms}));
+           fs.appendFileSync('../events','done:{mark}\\n');if({str(bad).lower()})throw Error('broken-{name}');}});"""
+          def checkstatus(ans,expected,paths,settled,wait=False):
+           c,t,e,d=ans
+           j=json.loads(t);s=j['selection']; files=s['testFiles']; bypath={i['path']:i for i in files}
+           assert j['wait' if wait else 'named']==s and c==s['code'] and s['result']=={0:'pass',1:'fail',3:'none'}[c],(c,s,e)
+           assert len(files)==len(bypath) and set(bypath)<=set(paths),(s,paths)
+           if settled or c!=3:
+            assert set(bypath)==set(paths) and c==int(any(expected[n] for n in paths)),(c,s,expected)
+            for n,v in bypath.items():
+             assert v['state']=='current' and v['verdict']==('fail' if expected[n] else 'pass'),(s,expected)
+           for n,v in bypath.items():
+            if v['state']=='pending': assert 'verdict' not in v,(n,s)
+           return (c,s.get('reason'),[v['state'] for v in files])
+
+          def sequence(i,rng):
+           paths=['x.test.mjs','a.test.mjs','b.test.mjs','q.test.mjs']; x,a,b,q=paths
+           expected={x:bool(i%2),a:bool(rng.randrange(2)),b:bool(rng.randrange(2)),q:True}
+           f=Fixture({'coverage':{'enabled':False},'nodeTest':[{'name':'app','include':['**/*.test.mjs']}], 'checks':[{'name':'suite','runner':'nodeTest','at':'manual','tests':[a,b]},{'name':'other','runner':'nodeTest','at':'manual','tests':['s.test.mjs']}]})
+           for n in paths:f.put(n,test(n,not expected[n] if n!=q else True,5,'old:'+n))
+           f.put('s.test.mjs',test('s',True,10,'unrequested'));f.init()
+           try:
+            f.expect(1,'run','tests','--wait','16000')
+            f.expect(int(not expected[a] or not expected[b]),'run','suite','--wait','16000')
+            # The source of each new result is independent of every other test.
+            for n in rng.sample([a,b],2): f.put(n,test(n,expected[n],rng.randrange(10,65),n))
+            f.put(x,test(x,expected[x],rng.randrange(920,1430),x))
+            f.until(lambda:x in f.events())
+            commands={'plain':['status',x],'json':['status',x,'--json'],'short':['status','--wait','90',x,'--json'], 'narrow':['run','tests',x,'--wait','18000'],'group':['run','suite','--wait','18000'],'retry':['retry',q,'--reason','environment']}
+            def ask(label):
+             time.sleep(rng.random()*.045)
+             assert 'done:'+x not in f.events(),('too late',label,f.events())
+             return f.call(*commands[label])
+            labels=rng.sample(list(commands),6)
+            with ThreadPoolExecutor(max_workers=6) as pool: out=dict(zip(labels,pool.map(ask,labels)))
+            for label,n,bad in [('group',2,expected[a] or expected[b]),('narrow',1,expected[x])]:
+             c,t,e,d=out[label]; assert c==int(bad) and f'; {n} test file' in t.splitlines()[0],(label,c,t[:1700],e[:250],d,expected)
+            c,t,e,d=out['plain']; assert c==3 and 'no verdict' in t.lower(),(c,t,e,expected)
+            short=checkstatus(out['short'],expected,[x],False,True); assert short[0]==3,short
+            snap=checkstatus(out['json'],expected,[x],False); assert snap[0]==3,snap
+            c,t,e,d=out['retry']; assert c==0 and q in t,(c,t,e)
+            with sqlite3.connect('file:'+str(f.r/'.git/squeal/store.sqlite')+'?mode=ro',uri=True) as db:
+             def retry():
+              row=db.execute("select value from meta where key='retries'").fetchone()
+              return json.loads(row[0])[-1] if row else {}
+             f.until(lambda:retry().get('end') is not None,10)
+             r=retry(); assert r['testFile']['path']==q and r['end']['outcome']=='failed' and r['end']['runId'],r
+            final=checkstatus(f.call('status','--wait','15000',*paths,'--json'),expected,paths,True,True)
+            last=checkstatus(f.call('status',x,'--json'),expected,[x],True)
+            events=f.events(); assert 'unrequested' not in events and all(n in events and 'done:'+n in events for n in [x,a,b]),events
+            print('SEQUENCE',i,'OK',list(expected.values()),labels,short,snap,final,last,events)
+           finally:f.stop()
+
+          def broken():
+           f=Fixture({'coverage':{'enabled':False},'nodeTest':[{'name':'gone','node':'./node_modules/no-such-node','include':['**/*.test.mjs']}]})
+           f.put('x.test.mjs',test('x',True,0,'broken'));f.init()
+           try:
+            c,t,e,d=f.call('run','tests','--wait','750'); print('BAD_LIST',c,d,t[:500],e[:200]); assert c==3 and d<4000
+           finally:f.stop()
+          if sys.argv[1]=='latency':latency()
+          if sys.argv[1]=='broken':broken()
+          if sys.argv[1]=='seed':
+           start=int(sys.argv[2]); fails=0
+           for i in range(start,start+40):
+            try:sequence(i,random.Random(1333000+i))
+            except Exception:
+             traceback.print_exc(); print('SEQUENCE',i,'ERROR');fails+=1
+             if fails>=3 and i<start+4:break
+           print('SEED TOTAL',start,i-start+1,'errors',fails);assert not fails
+
+          def reload_case():
+           cfg={'coverage':{'enabled':False},'checks':[{'name':'custom'+str(n),'runner':'vitest','at':'manual','tests':[str(n)+'.test.mjs']} for n in range(6)]}
+           f=Fixture(cfg)
+           for name in ['vitest','@vitest']:
+            (f.r/'node_modules'/name).symlink_to((modules/name).resolve())
+           f.put('vitest.config.mjs',"""import fs from 'node:fs';
+           export default async()=>{if(!JSON.parse(fs.readFileSync('squeal.config.json','utf8')).checks){fs.appendFileSync('../events','reload\\n');await new Promise(r=>setTimeout(r,4750))};return {test:{globals:true,testTimeout:15000,include:['*.test.mjs']}}};""")
+           f.put('5.test.mjs',"test('last',()=>{});")
+           f.put('x.test.mjs',"import fs from 'node:fs';test('long',async()=>{fs.appendFileSync('../events','running\\n');await new Promise(r=>setTimeout(r,2400));fs.appendFileSync('../events','ran\\n')});")
+           f.init()
+           try:
+            f.expect(0,'run','tests','x.test.mjs');f.until(lambda:'running' in f.events())
+            f.put('squeal.config.json','{"coverage":{"enabled":false}}');f.until(lambda:'reload' in f.events())
+            print('RELOAD',f.events()); res=f.call('status','5.test.mjs');print('LOOK RELOAD',res)
+            s=f.call('status','--wait','20000','5.test.mjs');print('AFTER RELOAD',s,f.events())
+            print('DAEMON STATE',f.call('status','--full'))
+            for p in list(f.h.rglob('*.log')):
+             data=p.read_text(errors='replace');
+             if 'panic' in data or 'index out of bounds' in data:print('DIAGNOSTIC',p.name,data[-1500:])
+            assert s[0]==0,s
+           finally:f.stop()
+          if sys.argv[1]=='reload':reload_case()
+
+          def changing():
+           f=Fixture({'coverage':{'enabled':False},'nodeTest':[{'name':'app','include':['**/*.test.mjs']}]});x='x.test.mjs'
+           f.put(x,test('x',False,0,'old'));f.init()
+           try:
+            f.expect(0,'run','tests',x,'--wait','12000')
+            def change():
+             end=now()+1.15; i=0
+             while now()<end:
+              f.put(x,test('x',True,850,'new')+f'//{i}'); i+=1;time.sleep(.013)
+             return i
+            with ThreadPoolExecutor(max_workers=1) as pool:
+             edits=pool.submit(change);time.sleep(.1)
+             c,t,e,d=f.call('run','tests',x,'--wait','420');print('CHURN',c,d,t[:400],e[:100],edits.result());assert c==3 and d<3000
+            f.expect(1,'status','--wait','16000',x)
+           finally:f.stop()
+          if sys.argv[1]=='churn':changing()
+          PY
+          cat > "$TMPDIR/fault.py" <<'PY'
+          from pathlib import Path
+          f=Path('crates/squeal-cli/src/run/live/cap.rs')
+          s=f.read_text().replace('tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap())','tempfile::tempdir()')
+          s=s.replace('        match request {','''        let page = matches!(request, Request::Explicit { action: Explicit::Page { .. }, .. });
+                  match request {''',1)
+          s=s.replace('Ok(object! {"observation"=>object! {"revision"=>1}})','''let count = self.runs.load(SeqCst);
+                  let ready = !page || (count > 1 && self.reads.load(SeqCst) == 1);
+                  let name = if ready { "fresh" } else { "tentative" };
+                  let obs = object! {"revision"=>1,"ready"=>ready,"fileCount"=>1,"conflict"=>false,"quiet"=>false,"running"=>true};
+                  Ok(object! {"observation"=>obs,"files"=>squeal_json::array![name],"withdrawals"=>1})''')
+          s+='''
+          #[test]
+          fn review_tentative_is_not_an_inventory() {
+           let daemon = with(Duration::ZERO, Duration::from_millis(650), |live| {
+             let v=live.inventory(true).unwrap();
+             assert_eq!(v["files"][0], "fresh", "accepted unconfirmed page: {v:?}");
+             let started=Instant::now();let e=live.inventory(true).unwrap_err();
+             eprintln!("deadline: {:?} after {:?}",e,started.elapsed());
+             assert_eq!(e.kind(),io::ErrorKind::TimedOut);
+             assert!(started.elapsed()<Duration::from_secs(2));
+           });
+           assert!(daemon.runs.load(SeqCst)>4);
+          }
+          '''
+          f.write_text(s)
+          PY
+      - name: Plain timing during the edit
+        run: python3 -u "$TMPDIR/probe.py" latency
+      - name: Failed listing
+        if: always()
+        run: python3 -u "$TMPDIR/probe.py" broken
+      - name: Continuous edits
+        if: always()
+        run: python3 -u "$TMPDIR/probe.py" churn
+      - name: Change groups while a run settles
+        if: always()
+        run: python3 -u "$TMPDIR/probe.py" reload
+      - name: Eighty overlapping sequences
+        if: always() && startsWith(matrix.sha, 'b6c4')
+        run: |
+          rc=0
+          for i in 0 40; do python3 -u "$TMPDIR/probe.py" seed "$i" || rc=1; done
+          test "$rc" = 0
+          git diff --exit-code
+      - name: Deliberate unconfirmed page fault
+        if: always() && startsWith(matrix.sha, 'b6c4')
+        working-directory: rust
+        run: |
+          python3 "$TMPDIR/fault.py"
+          cargo test --locked -p squeal-cli --bin squeal review_tentative -- --nocapture
+          sed -i 's/if current\["ready"\].as_bool() != Some(true)/if false/' crates/squeal-cli/src/run/live.rs
+          git diff -- crates/squeal-cli/src/run/live.rs
+          if cargo test --locked -p squeal-cli --bin squeal review_tentative -- --nocapture > "$TMPDIR/mutant" 2>&1; then echo not-caught; exit 1; fi
+          cat "$TMPDIR/mutant"
+          grep 'accepted unconfirmed page' "$TMPDIR/mutant"
