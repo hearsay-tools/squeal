@@ -6,8 +6,9 @@ runtime, config and cache folders. The test environment of the project builds
 the application and starts a server; the build, the state and the screenshots
 of failed tests are in one Git-ignored folder of the project.
 
-The repairs were tried on 2027-01-01: row 1318, then rows 1333 and 1329 on top of
-it, in the last two sections. The sections before them describe beta.264.
+The repairs were tried on 2027-01-01, in the last three sections: row 1318, then
+rows 1333 and 1329 on top of it, then their repaired head beside stable. The
+sections before them describe beta.264.
 
 ## Result
 
@@ -163,3 +164,54 @@ list the run as running after about 10 s, while the run lasted 62 s.
 Limits: one test. The load at the edits was 10.5 to 11.9, and up to 43 during the
 runs, from other work. So the seconds of the runs do not compare with the section
 above; the time after the run's end does.
+
+## The repaired head of 1333 (commit 0fdea359af) beside stable 0.1.812, 2027-01-01
+
+Own builds and clones, empty stores, test A, this machine only, UTC. Every 3 to 5 s
+a script wrote down what the status shows and if a test process is really alive.
+Three rounds on the head. One round on stable, which was cut short (below).
+
+| | head, round 1 | round 2 | round 3 | stable, 1 round |
+|---|---|---|---|---|
+| First failing run | 50.0 s | 52.0 s | 71.4 s | 63.7 s |
+| Answer of the waiting command after the edit | 73.9 s | 71.1 s | 89.1 s | 85.7 s |
+| ... after that run's end | 1.5 s | 1.4 s | 1.4 s | 1.1 s |
+| Runs for the break | 1 | 2 | 2 | 1 |
+| Result of the failure saved | no | no | no | yes |
+| Repair during the wait | pass, old failure not named | the same | the same | not tried |
+| ... answer after the break / after the repair | 228.9 / 204.7 s | 268.1 / 232.9 s | 271.1 / 220.9 s | |
+| At rest, broken, 5 minutes: runs of any test | 0 | 0 | 0 | not measured |
+| `squeal status` at rest | known 2, listed once, exit 0 | the same | the same | known, exit 0 |
+| `squeal status <file>` at rest | each failure once, exit 1 | the same | the same | each failure once, exit 1 |
+| `--json <file>` at rest | "fail", exit 1 | the same | the same | "fail", exit 1 |
+
+The head's three rests are 234 looks, all the same. "No verdict" and the double
+list of the section above are gone. Stable's looks came after its failing run,
+while it ran other tests, so not at rest.
+
+**Is a run shown as running until its end?**
+
+| Run | Head | Stable |
+|---|---|---|
+| over 60 s, no state file moves during it | yes: 7 runs, 138 of 141 looks; the other 3 are single looks 14 to 16 s in | not seen |
+| the environment's state file moves during it | **no**: it vanishes from the text and from `--json` at the first move | **yes**: 13 of 13 looks, file state pending, though the file was written 12 s in |
+| the repeat after a told failure | text of `status <file>`: **no**, 0 of 27 looks; `--json`: 27 of 27 with one file running | no repeat: the failure is saved |
+
+- The moves on the head: in a run of 92.6 s at 7 and 16 s. It was missing in the 7
+  looks from 9 to 39 s and then shown to its end, while its process lived all the
+  time. The status said "Unknown" and no file running. The same in two runs that the
+  repair cut short, and in the first run of the empty store, from 3 to 58 s; there
+  the list of test files was not ready either.
+- Each such move is a new revision on the head. Stable made none: its only revision
+  in the round is the edit. Its first run, which built the environment, was shown in
+  28 of 28 looks.
+- During a repeat the head's `status <file>` goes back to "no result", exit 3, and
+  the failure to "Earlier failures", for about 12 to 20 s, then it is known again. Row
+  1333 names this limit.
+
+Limits: one test. The load was 7.2 to 13.0 at the head's edits and up to 21 during
+the runs, 12.3 at stable's edit, from other work. Stable had begun on its own to
+run the rest of the project's tests after the first pass, with about 1,700 test
+files queued, so it was stopped after the first break: no repair and no 5 minutes
+at rest for it. "Running" for stable means listed as pending and counted in
+`--json`; the count can hold other tests in the failing run, not in the first run.
