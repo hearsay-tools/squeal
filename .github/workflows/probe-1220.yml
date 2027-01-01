@@ -1,0 +1,23 @@
+name: Probe removal shapes
+on: { push: { branches: ["probe/removal-1324"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { node: [22.19.0, 26.13.0] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}" }
+      - run: pnpm install --frozen-lockfile | tail -1
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir ../pk ../b266; (cd ../pk && npm init -y >/dev/null && npm i --silent fs-extra@11.3.0 rimraf@6.0.1); git worktree add -q ../stable squeal--v0.1.812
+          gh release download squeal--v0.2.0-beta.266 -p squeal-linux-x64.tar.gz -D ../b266 && tar -xzf ../b266/squeal-linux-x64.tar.gz -C ../b266; find ../b266 -maxdepth 3 | head -20
+      - run: |
+          export NM=$PWD/node_modules/ PK=$(realpath ../pk)/node_modules/ TMPDIR=$RUNNER_TEMP N=$(dirname $(command -v node)); B=$(realpath $(find ../b266 -type f -name squeal -perm -u+x | head -1)); echo "$B"
+          python3 rmshapes.py beta266 $N $B; python3 rmshapes.py stable812 $N node $(realpath ../stable)/plugins/claude-code/dist/cli/squeal.mjs
