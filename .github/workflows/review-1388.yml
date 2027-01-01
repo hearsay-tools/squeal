@@ -1,0 +1,45 @@
+name: Review 032-1388
+on: { push: { branches: ['probe/review-1388-*'] } }
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  BASE: 92ae3059d764f5db0c7678d2a4eecfd5140d2b32
+  CAND: 89abe3abaf7c0b31750bfdb2a7441bc84da84d41
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Pin the checkout
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          mkdir -m700 "$RUNNER_TEMP/r"
+          cp pair.py "$RUNNER_TEMP/r/"
+          git switch --detach "$CAND"
+          git rev-parse HEAD; git status --short; node --version
+          cd rust; rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: probe1388-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+      - name: 200 starts with five simultaneous waits each
+        run: |
+          git rev-parse HEAD; test -z "$(git status --porcelain)"
+          (cd rust; cargo build -q --locked -p squeal-cli --bin squeal)
+          mkdir "$TMPDIR/head"; cp rust/target/debug/squeal "$TMPDIR/head/squeal-bin"
+          sha256sum "$TMPDIR/head/squeal-bin"
+          python3 -u "$TMPDIR/pair.py"
