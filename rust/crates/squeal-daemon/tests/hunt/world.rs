@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::machine;
+use super::{disturb, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -51,7 +51,12 @@ pub fn create(root: &Path) {
         ".build/\nwalk/cache/\n"
     };
     put(root, "walk/a/file", "x");
-    put(root, ".gitignore", &format!("node_modules\n{built}"));
+    let busy = if disturb::asked() {
+        "/.hunt-busy\n"
+    } else {
+        ""
+    };
+    put(root, ".gitignore", &format!("node_modules\n{busy}{built}"));
     put(
         root,
         "squeal.config.json",
@@ -94,6 +99,9 @@ pub fn create(root: &Path) {
 pub fn ignored(root: &Path) {
     put(root, &format!("{LISTED}/vx.js"), "export default 2;\n");
     put(root, &format!("{LISTED}/e0"), "2");
+    if disturb::asked() {
+        disturb::files(root);
+    }
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
     fs::create_dir_all(root.join("node_modules")).unwrap();

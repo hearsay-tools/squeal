@@ -143,6 +143,7 @@ impl WorktreeEngine {
         for id in reads.map(|(id, ..)| id).collect::<Vec<_>>() {
             self.scheduler.end_rest(id);
         }
+        self.planner_wake = None;
     }
 
     /// No event tells that a folder stands still, so a look begins by itself.

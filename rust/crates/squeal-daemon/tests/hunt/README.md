@@ -30,6 +30,8 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
   home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
   machine gets git's list of files, so here the files under `.build/` are not ignored.
+- `disturb`: `true` has a program write each millisecond, for about half a second, in the folder that one
+  test lists, after each step that changes files. The names and the verdicts stay the same (032-1385, 032-1394).
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 

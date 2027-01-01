@@ -24,6 +24,10 @@ on:
         description: Run the tests on "another machine", a stand-in for ssh
         type: boolean
         default: false
+      disturb:
+        description: After each step that changes files, write in a listed folder for a while
+        type: boolean
+        default: false
       faults:
         description: Also build the known faults, which the hunt has to find
         type: boolean
@@ -43,6 +47,7 @@ env:
   HUNT_ONLY: ${{ inputs.only }}
   SHADOW: ${{ inputs.shadow }}
   MACHINE: ${{ inputs.machine }}
+  DISTURB: ${{ inputs.disturb }}
 
 jobs:
   plan:
@@ -141,6 +146,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/hunt/hunt"
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
+          if [ "$DISTURB" = true ]; then export HUNT_DISTURB=1; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}

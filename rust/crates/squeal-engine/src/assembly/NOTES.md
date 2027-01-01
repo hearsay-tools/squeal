@@ -781,6 +781,14 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   read whole in it is `unlisted`, so only the tests that list it have no usable
   key and no result. For the next second no hint is taken, or somebody who
   writes all the time would hold up the listing and the edits of others.
+- **A folder that moves between the looks** (032-1394). These looks succeed, but
+  each ends the listing under way, and a run is judged by a look that finds
+  nothing moved. After three moves in a row the folder is hidden (`restless.rs`
+  here and in `listing/`): `unlisted` in each look, until it was still for a
+  while. What a test writes where it lists does not hide it, so note each run that
+  was open since the last look, also one that began and ended between two.
+  A folder is listed again only when no listing and no judgement is under way.
+  That wakes its readers, whose runs were refused for it.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs
