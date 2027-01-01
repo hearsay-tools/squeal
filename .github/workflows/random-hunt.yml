@@ -1,5 +1,5 @@
 name: Review own writes
-run-name: '1318 independent gates and hooks'
+run-name: '1318 independent transient and stop'
 on: workflow_dispatch
 permissions: { contents: read, actions: read }
 env:
@@ -8,7 +8,6 @@ jobs:
   live:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy: {fail-fast: false, max-parallel: 1, matrix: {part: [gate, story]}}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -33,19 +32,7 @@ jobs:
             jq '.commit,.version' "$RUNNER_TEMP/$kind/bundle.json"
           done
           for kind in head base stable; do "$RUNNER_TEMP/$kind/bin/squeal" --version; done
-      - name: Controlled edits
-        if: matrix.part == 'gate'
+      - name: Transient and stop
         run: |
-          for place in local loop; do
-            export place
-            printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" "$place" gate > "$TMPDIR/$1-$place-gate.log" 2>&1; echo "$1 $place gate exited $?"' _
-            for i in head base stable; do cat "$TMPDIR/$i-$place-gate.log"; done
-          done
-      - name: Claude and lifecycle
-        if: matrix.part == 'story'
-        run: |
-          for place in local loop; do
-            export place
-            printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" "$place" story > "$TMPDIR/$1-$place-story.log" 2>&1; echo "$1 $place story exited $?"' _
-            for i in head base stable; do cat "$TMPDIR/$i-$place-story.log"; done
-          done
+          printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" local temp > "$TMPDIR/$1-temp.log" 2>&1; echo "$1 local temp exited $?"' _
+          for i in head base stable; do cat "$TMPDIR/$i-temp.log"; done

@@ -78,98 +78,33 @@ def watch(label,secs,first=0):
  hook(label); hook(label);say('CHECK',label,'calls',n+2,'events',[(r[0],r[3:]) for r in events()[first:]])
  stats(label)
 
-def story():
+def transient():
  def flag(i):put('src.mjs',f'export const mode={i};\n')
  flag(0)
  for suite in ['vt','nt']:
-  text(suite,'story',"""import {mode} from '../src.mjs';
- test('primary',async()=>{mark('begin',mode);if(mode%2){shot();await delay(400);mark('done',mode);throw Error('RED-'+mode)} });
- test('sibling',()=>{});""")
-  text(suite,'other',"import {mode} from '../src.mjs';test('independent',()=>{mark('green',mode)});")
+  put('out/'+suite+'-temp/ready','yes')
+  text(suite,'temp',"""import {mode} from '../src.mjs';
+ test('artifact',async()=>{
+   mark('begin',mode);
+   if(mode===1)await delay(850);
+   const v=fs.readFileSync(dir+'/ready','utf8');mark('value',mode,v);
+   if(v==='no'||mode===2){
+    shot();mark('shot',mode);await delay(mode===2?5500:1200);mark('done',mode);throw Error('NOT READY-'+mode)
+   }
+ })""")
  conf();run(SQ,'run','--all','--wait','20000',show=True);watch('baseline',5)
- for phase in [1,2,3]:
-  n=len(events());flag(phase);watch('edit'+str(phase),14 if place=='loop' else 10,n)
-  if phase==1:
-   t=time.time();n=len(events())
-   for bound in (30,60,120,155):
-    time.sleep(max(0,bound-time.time()+t));say('IDLE',bound,[(r[0],round(r[1]/1000-t,1),r[3:]) for r in events()[n:]]);hook('idle'+str(bound));stats('idle'+str(bound),False)
- if place=='loop':return
- run('git','worktree','add','-q','-b','branch',W);shutil.copytree(P/'node_modules',W/'node_modules',symlinks=True);shutil.copytree(P/'out',W/'out');shutil.copyfile(P/'src.mjs',W/'src.mjs');n=len(events());run(SQ,'start',root=W,show=True);time.sleep(4);run(SQ,'run','vt/story.test.mjs','--wait','10000',root=W,show=True);time.sleep(4);say('PEER',[(r[0],r[2]==str(W),r[3:]) for r in events()[n:]]);run(SQ,'stop',root=W,show=True)
- n=len(events());run(SQ,'retry','vt/story.test.mjs','--reason','environment',show=True);watch('retry',5,n)
- n=len(events());run(SQ,'run','nt/story.test.mjs','--wait','10000',show=True);watch('run',4,n)
- n=len(events());run(SQ,'stop',show=True);run(SQ,'start',show=True);watch('restart',9,n)
- n=len(events());(P/'nt/story.test.mjs').unlink();(P/'vt/story.test.mjs').rename(P/'vt/renamed.test.mjs');watch('delete+rename',9,n)
- n=len(events());flag(4);watch('fix',7,n)
-
-def gate():
- cases=['source','outside','same','pass','module','dynamic','fs','child','mixed','late','rule','aba','nested','exclude'] if place=='local' else ['source','same','pass','mixed']
- for ci,name in enumerate(cases):
-  for suite in ['vt','nt']:
-   dir=f'out/{suite}-{name}'; src=f'{suite}-{name}.mjs';put(src,'export const mode=0;\n')
-   path=dir+'/flag' if name!='outside' else f'out/{suite}-separate/flag';val='good' if name=='pass' else 'bad'; put(path,val)
-   gen=dir+'/generated.mjs';put(gen,"export const value='bad';\n")
-   if name=='nested':
-    run('git','init','-qb','work',root=P/dir)
-   intro=f"import {{mode}} from '../{src}';\n";read=f"fs.readFileSync('{path}','utf8')"
-   if name=='source':read="mode===1?'bad':'good'"
-   if name=='module':intro+=f"import {{value}} from '../{gen}';\n";read='value'
-   if name=='dynamic':read="(await import(/* @vite-ignore */ '../'+dir+'/generated.mjs')).value"
-   if name=='fs':read="fs.readFileSync(dir+'/generated.mjs','utf8').includes('bad')?'bad':'good'"
-   if name=='child':read="execFileSync(process.execPath,['-e',`import('./${dir}/generated.mjs').then(m=>process.stdout.write(m.value))`],{encoding:'utf8'})"
-   setup=''
-   if place=='loop' and name!='source':setup=f"fs.mkdirSync(dir,{{recursive:true}});if(!fs.existsSync('{path}'))fs.writeFileSync('{path}','{val}');"
-   warm='true' if name in ['dynamic','child'] else 'false'
-   body=intro+f"""test('signal',async()=>{{
-    if(mode===0 && {warm})return;
-    {setup}
-    const val={read};
-    if(mode===0){{if('{name}'==='mixed')throw Error('A-FAIL');return}}
-    if(val==='bad' || '{name}'==='pass' || '{name}'==='mixed')shot();
-    mark('read',val,mode); await delay('{name}'==='late'?300:2100);mark('end',val,mode);
-    if('{name}'==='mixed'){{if(val==='good')throw Error('A-FAIL');return}}
-    if(val==='bad')throw Error('OLD-'+id);
-   }});"""
-   if name=='aba':
-    body=intro+f"""test('signal',async()=>{{
-     if(mode===0){{fs.readFileSync('{path}');throw Error('ALWAYS-RED')}}
-     mark('waiting');await delay(350);const val={read};mark('read',val);await delay(350);shot();mark('end',val);
-     if(val!=='good')throw Error('ALWAYS-RED');
-    }});test('other',()=>{{if(mode)throw Error('ALSO-RED')}});"""
-   if name=='mixed':body+="test('other',()=>{if(mode===1)throw Error('B-FAIL')});"
-   text(suite,name,body)
- if place=='local':
-  (B/'excludes').write_text('/out/*-exclude/\n')
-  # The baseline has both external and internal ignore rules.
-  run('git','init','-qb','main');run('git','config','core.excludesFile',str(B/'excludes'))
-  put('.gitignore','node_modules\n'+''.join('/out/'+d.name+'/\n' for d in (P/'out').iterdir() if not d.name.endswith('-exclude')))
- conf();run(SQ,'run','--all','--wait','30000',show=True);time.sleep(5);hook('baseline');stats('baseline');
- for name in cases:
-  n=len(events()); begin=time.time();todo={'vt','nt'}
-  for suite in todo:put(f'{suite}-{name}.mjs','export const mode=1;\n')
-  if name=='aba':
-   handled=n
-   while time.time()-begin<11:
-    for r in events()[handled:]:
-     handled+=1
-     if not r[0].endswith('-aba') or r[3]=='end':continue
-     put('out/'+r[0]+'/flag','good' if r[3]=='waiting' else 'bad');say('ABA',r[0],r[3:],int(time.time()*1000)-r[1]);todo.discard(r[0][:2])
-    time.sleep(.018)
-  while todo and time.time()-begin<23:
-   for r in events()[n:]:
-    suite=r[0][:2];dir='out/'+r[0];target=Path(r[2]);
-    if suite not in todo or r[0]!=f'{suite}-{name}' or r[3]!=('end' if name=='late' else 'read'):continue
-    assert target.is_relative_to(B),target
-    if name=='rule':put('.gitignore',(P/'.gitignore').read_text().replace('/'+dir+'/\n',''))
-    if name=='exclude':(B/'excludes').write_text('')
-    if name=='source':put(f'{suite}-{name}.mjs','export const mode=2;\n')
-    elif name in ['module','dynamic','fs','child']:put(dir+'/generated.mjs',"export const value='good';\n",target)
-    else:put(dir+'/flag' if name!='outside' else f'out/{suite}-separate/flag','bad' if name=='pass' else 'good',target)
-    say('EDIT',name,suite,r[3:],int(time.time()*1000)-r[1],target==P);todo.remove(suite)
-   time.sleep(.025)
-  if todo:say('NO MARK',name,todo)
-  watch(name,12 if place=='loop' else 9,n)
- say('TRACES',[(r[0],r[1],r[3:]) for r in events()]);say('FULL',run(SQ,'status','--full')[:3200])
-try:
- (story if case=='story' else gate)()
-finally:
- run(SQ,'stop',show=True)
+ n=len(events());flag(1);handled=n;seen=set();begin=time.time()
+ while time.time()-begin<22 and len(seen)<4:
+  for r in events()[handled:]:
+   handled+=1
+   if r[3] not in ('begin','value') or tuple([r[0],r[3]]) in seen:continue
+   put('out/'+r[0]+'/ready','no' if r[3]=='begin' else 'yes');seen.add((r[0],r[3]));say('EDIT',r[0],r[3:],int(time.time()*1000)-r[1])
+  time.sleep(.015)
+ watch('transient',15,n);time.sleep(22);watch('idle',3,n)
+ n=len(events());flag(2);begin=time.time()
+ while time.time()-begin<10 and not any(r[3]=='shot' for r in events()[n:]):time.sleep(.02)
+ time.sleep(.55);say('CHECK','beforeStop',[(r[0],r[3:]) for r in events()[n:]]);run(SQ,'stop',show=True);stats('stopped',False)
+ flag(3);run(SQ,'start',show=True);watch('resumed',14,n)
+ n=len(events());flag(4);watch('next',7,n)
+try:transient()
+finally:run(SQ,'stop',show=True)
