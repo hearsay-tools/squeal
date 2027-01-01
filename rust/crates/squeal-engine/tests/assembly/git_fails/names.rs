@@ -19,7 +19,7 @@ fn rests(bed: &mut Bed) {
     });
 }
 fn of_b(e: &WorktreeEngine) -> FileStatus {
-    e.status().files.last().unwrap().clone()
+    e.status().files.pop().unwrap()
 }
 fn outcome(file: &FileStatus) -> Outcome {
     file.known.as_ref().unwrap().states[0].outcome

@@ -144,8 +144,12 @@ enum Listed {
     NotKept,
     /// Not the same closed folders as `git status` beside it.
     Unclear,
-    Known(Arc<Vec<u8>>, Vec<Vec<u8>>),
+    Known(Names, Closed),
 }
+/// As `git ls-files -z` writes them.
+type Names = Arc<Vec<u8>>;
+/// The folders that it could not open, each with a slash.
+type Closed = Vec<Vec<u8>>;
 
 /// Git's settings about files, wherever they are written, and the list of ignored
 /// files outside the worktree that they name. No event tells of those.
@@ -244,7 +248,7 @@ impl super::Listing {
 
     /// What git would list now, from the last look, accepted or not. Only while
     /// the watch says that nothing came since that look began (`set_names_stand`).
-    pub(super) fn known_paths(&self) -> Option<(Arc<Vec<u8>>, Vec<Vec<u8>>)> {
+    pub(super) fn known_paths(&self) -> Option<(Names, Closed)> {
         let members = &self.names.as_ref().filter(|_| self.names_stand)?.members;
         let Listed::Known(raw, shut) = &members.listed else {
             return None;
