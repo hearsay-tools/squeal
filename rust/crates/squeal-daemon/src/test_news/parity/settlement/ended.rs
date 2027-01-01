@@ -94,7 +94,10 @@ fn a_result_stored_beside_the_record_of_a_subagent_is_read() {
         (0..before).for_each(|_| record(&case));
         let run = case.writers.writer(Main).submit(result).unwrap();
         (0..after).for_each(|_| record(&case));
-        assert!(matches!(run.wait_until(deadline()), Completion::Committed(())));
+        assert!(matches!(
+            run.wait_until(deadline()),
+            Completion::Committed(())
+        ));
         let [a, _] = case.check(1, Some(&guards));
         assert!(!a.same_digest(&guards[0]), "the result is news");
     }
