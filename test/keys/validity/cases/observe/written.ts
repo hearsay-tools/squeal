@@ -260,7 +260,7 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
   {
     kind: "observe",
     name: "directories that mkdir made new, found, or could not make",
-    why: "032-1308: the recorder also tells which directories a mkdir of the test's own process made new, by a call or a callback; the paths, listings and directories written are kept as before, by a promise too",
+    why: "032-1308: the recorder also tells which directories a mkdir of the test's own process made new, by a call, a callback or (032-1329) a promise; the paths, listings and directories written are kept as before",
     input: {
       files: {
         "old/f": "1\n",
@@ -296,6 +296,16 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         `  execFileSync(process.execPath, ["-e", 'const fs = require("node:fs"); fs.mkdirSync("e"); fs.rmdirSync("e");']);`,
         '  fs.mkdirSync("e");',
         '  fill("e");',
+        // By a promise: two at once, and one whose options are not surely good.
+        "  const o = { recursive: true };",
+        '  await Promise.all([fs.promises.mkdir("g/h", o), fs.promises.mkdir("g/h", o)]);',
+        '  fill("g/h");',
+        '  await fs.promises.mkdir("i", { mode: "0700" });',
+        '  fill("i");',
+        '  await fs.promises.mkdir("j", { recursive: 1 }).catch(() => {});',
+        '  await fs.promises.mkdir("j\\0").catch(() => {});',
+        '  await fs.promises.mkdir("j", "0700");',
+        '  fill("j");',
         // Another test file of the run looks into one of them.
         '  globalThis[Symbol.for("squeal.currentTestFile")] = path.resolve("test/other.test.js");',
         '  fs.readFileSync("d/value.txt");',
@@ -315,6 +325,7 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         'const path = require("node:path");',
         'fs.readFileSync("src/value.txt");',
         'try { fs.mkdirSync(new URL("file://elsewhere/dir")); } catch {}',
+        'fs.promises.mkdir(new URL("file://elsewhere/dir")).catch(() => {});',
         "const { resolve } = path;",
         "path.resolve = (...args) => {",
         '  if (args.length === 2) throw new Error("test spy");',
