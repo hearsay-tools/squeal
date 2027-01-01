@@ -1,0 +1,70 @@
+name: Review 1395 focused groups
+on:
+  push:
+    branches: [probe/review-1395-focus*]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: '22.19.0'
+            peer: '26.13.0'
+          - node: '26.13.0'
+            peer: '22.19.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 40
+          persist-credentials: false
+      - run: |
+          git switch --detach 83a5cdb2fe2d1faf69278f2422184dbdbe7086fd
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.peer }}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: |
+          node --version
+          "$SQUEAL_PEER_NODE" --version
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git diff --exit-code --stat
+          git status --short
+      - if: matrix.node == '26.13.0'
+        run: |
+          pnpm run lint || echo 'FAILED LINT'
+          pnpm run typecheck || echo 'FAILED TYPECHECK'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -p squeal-cli
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node) SQUEAL_BIN="$PWD/target/debug/squeal"
+          failed=0
+          cargo test --locked -p squeal-cli --bin squeal -- status_wait:: --include-ignored --test-threads=1 || failed=1
+          cargo test --locked -p squeal-cli --test cli -- status_wait:: --include-ignored --test-threads=1 || failed=1
+          cargo test --locked -p squeal-engine --test assembly -- walks_again:: discovery:: --include-ignored --test-threads=1 || failed=1
+          cargo test --locked -p squeal-daemon --features dev-harness --test daemon_service -- socket:: first_part::by_name:: --include-ignored --test-threads=1 || failed=1
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- registration::drive::order:: --include-ignored --test-threads=1 || failed=1
+          git status --short
+          exit "$failed"
