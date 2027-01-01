@@ -209,18 +209,21 @@ fn a_prompt_before_the_report_tells_what_the_commit_broke() {
     assert!(text.contains(FAILED), "{text:?}");
 }
 
-/// A turn waits for no commit that no tool asked for, and for none that is told.
+/// A turn waits for no commit that no tool asked for, and for none that is
+/// told. The check is for the commit: one for the Stop would run in it.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_turn_without_a_commit_to_come_does_not_wait() {
-    let (f, t) = grouped();
-    let waits = || turn(&f, &t, SESSIONS[0], STOP).1;
-    // Less than the wait, and far more than a turn that ends takes.
-    let soon = Duration::from_millis(400);
-    assert!(waits() < soon);
-    let commit = ["commit", "-q", "--allow-empty", "-m", "the agent's"];
-    repo::git(&t.root, &commit);
-    assert!(waits() < soon, "no tool has asked");
+    let (f, t) = breaks("0");
+    let ends = |when: &str| {
+        let took = turn(&f, &t, SESSIONS[0], STOP).1;
+        println!("{when}: the turn ends after {took:?}");
+        // The wait is 0.5 s, and a turn takes about 0.05 s.
+        assert!(took < Duration::from_millis(400), "{when}: {took:?}");
+    };
+    ends("no commit");
+    repo::git(&t.root, &["commit", "-qam", "break"]);
+    ends("no tool has asked");
     wait(|| batch(&f, &t, SESSIONS[0]).contains("Commit "));
-    assert!(waits() < soon, "it has its report");
+    ends("it has its report");
 }
