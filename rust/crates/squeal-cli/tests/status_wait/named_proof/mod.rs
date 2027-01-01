@@ -1,0 +1,168 @@
+//! 032-1395: the result of a named test file counts while others land. In each
+//! look here the counts of all files move, as when another result lands. So each
+//! answer comes from the question about the named files alone, and each event comes
+//! at a fixed step of the look.
+mod edits;
+mod holds;
+mod runs;
+mod sets;
+mod time;
+use super::{
+    Repo,
+    boundary::spawn_via,
+    guard::db,
+    pace::{armed, finish, ready, release},
+    relay::{Call, REFRESH, Relay, STATUS, Step},
+};
+use squeal_json::{Value, object, to_string};
+use std::{
+    fs,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::sleep,
+    time::{Duration, Instant, SystemTime},
+};
+
+const FILE: &str = "x.test.mjs";
+const PASS: &str = "import test from 'node:test';import {n} from './m.mjs';
+test('t',()=>{if(n!==1)throw Error('n is '+n)});\n";
+const FAIL: &str = "import test from 'node:test';import {n} from './m.mjs';
+import {appendFileSync} from 'node:fs';
+test('t',()=>{appendFileSync('../ran','x');throw Error('red with '+n)});\n";
+
+/// Whether the store has the result of the last run that wrote to `../ran`.
+fn saved(r: &Repo) -> bool {
+    let wrote = fs::metadata(r.home.join("ran"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let wrote = wrote.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    let sql = "SELECT max(recorded_at) FROM results r JOIN checks c ON r.check_id=c.id
+        WHERE c.full_name='t'";
+    let at: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
+    at as u128 > wrote.as_millis()
+}
+
+/// The file has run with this content, a new failure twice.
+fn with(test: &str) -> Arc<Repo> {
+    let r = ready();
+    fs::write(r.root.join("m.mjs"), "export const n=1;\n").unwrap();
+    fs::write(r.root.join(FILE), test).unwrap();
+    r.status(&["--wait=20000", FILE], (test != PASS).into());
+    if test != PASS {
+        until("no second run", || {
+            fs::read(r.home.join("ran")).unwrap().len() == 2
+        });
+        until("the second is not saved", || saved(&r));
+        // The daemon has taken note of that as well.
+        r.status(&["--wait=20000", FILE], 1);
+    }
+    Arc::new(r)
+}
+
+struct Told {
+    code: Option<i32>,
+    v: Value,
+    calls: Vec<Call>,
+    why: String,
+}
+impl Told {
+    fn selection(&self) -> &Value {
+        &self.v["selection"]
+    }
+    fn own(&self) -> Vec<&Call> {
+        self.calls.iter().filter(|c| c.own()).collect()
+    }
+    fn looks(&self) -> usize {
+        let full = |c: &&Call| c.tag == STATUS || c.tag == REFRESH && !c.own();
+        self.calls.iter().filter(full).count()
+    }
+    /// The look with the event did not count.
+    fn again(&self) {
+        assert!(self.looks() > 1, "{}", self.why);
+    }
+    fn ends(&self, code: i32, result: &str) {
+        let why = &self.why;
+        assert_eq!(self.code, Some(code), "{why}");
+        assert_eq!(self.selection()["outcome"], "settled", "{why}");
+        assert_eq!(self.selection()["result"], result, "{why}");
+        let failures = self.selection()["verdict"]["failures"]["tests"].as_i64();
+        assert_eq!(failures, Some(i64::from(code == 1)), "{why}");
+    }
+}
+
+/// A wait of `ms` for these paths, with `event` once, at this step of a look.
+fn wait(
+    r: &Arc<Repo>,
+    what: (u64, &[&str]),
+    at: Step,
+    event: impl Fn(&Repo) + Send + Sync + 'static,
+) -> Told {
+    wait_and(r, what, at, event, true)
+}
+
+/// `on`: others land also in the looks after that one.
+fn wait_and(
+    r: &Arc<Repo>,
+    (ms, paths): (u64, &[&str]),
+    at: Step,
+    event: impl Fn(&Repo) + Send + Sync + 'static,
+    on: bool,
+) -> Told {
+    let (here, due) = (r.clone(), AtomicBool::new(true));
+    let calm = AtomicBool::new(false);
+    let relay = Relay::crowded(r, move |step| {
+        if step == Step::Before && !on && !due.load(Ordering::Acquire) {
+            calm.store(true, Ordering::Release);
+        }
+        if step == at && due.swap(false, Ordering::AcqRel) {
+            event(&here);
+        }
+        !calm.load(Ordering::Acquire)
+    });
+    let wait = format!("--wait={ms}");
+    let (child, _) = spawn_via(r, &relay, &[&[&wait[..]], paths].concat());
+    let mut told = ended(child, &relay);
+    told.why = format!("{at:?} {}", told.why);
+    told
+}
+
+fn ended(child: std::process::Child, relay: &Relay) -> Told {
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
+    let calls = relay.calls();
+    Told {
+        code,
+        v,
+        calls,
+        why,
+    }
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < end, "{what}");
+        sleep(Duration::from_millis(5));
+    }
+}
+
+/// The revision of the file's row, and what it waits for.
+fn row(r: &Repo) -> (i64, Option<String>) {
+    let sql = "SELECT revision,pending FROM test_file_keys WHERE path=?";
+    let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+    db(r).query_row(sql, [FILE], read).unwrap()
+}
+
+#[test]
+fn a_named_result_counts_while_others_land() {
+    for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
+        let told = wait(&with(test), (20_000, &[FILE]), Step::Asked, |_| ());
+        told.ends(code, result);
+        assert_eq!(told.looks(), 1, "{}", told.why);
+        assert_eq!(told.own().len(), 1, "{}", told.why);
+    }
+}
