@@ -1,0 +1,47 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-steps1b']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: bc7ce053b878f59a5ce83f1015b7b42f84ad14f5}
+          - {which: base, rev: e4b3caab45ab856573c99c6a72a55af189ca29bf}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 7, persist-credentials: false}
+      - run: |
+          cp review.py "$RUNNER_TEMP/"
+          git checkout --detach ${{ matrix.rev }}
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli
+        working-directory: rust
+      - run: |
+          git fetch -q --depth=1 origin 'refs/tags/squeal--v0.1.812'
+          git rev-parse FETCH_HEAD^{commit}
+          mkdir "$TMPDIR/stable"
+          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$TMPDIR/stable"
+      - name: Vitest
+        run: python3 -u "$TMPDIR/review.py" ${{ matrix.which }} vitest
+      - name: Jest
+        if: always()
+        run: |
+          cp -r test/fixtures/jest/jest-30 "$TMPDIR/jest"
+          pnpm --dir "$TMPDIR/jest" install --frozen-lockfile --ignore-scripts
+          python3 -u "$TMPDIR/review.py" ${{ matrix.which }} jest
