@@ -17,6 +17,12 @@ fn a_folder_that_stood_keeps_the_result_until_it_goes() {
         [MAKE, LOOK, OWN].concat(),
         [LOOK, MAKE, OWN].concat(),
         ["fs.statSync('out/a');", OWN].concat(),
+        [
+            MAKE,
+            LOOK,
+            "execFileSync('/bin/sh',['-c','printf 1 > out/a/$$']);",
+        ]
+        .concat(),
     ] {
         let t = Scratch::new("stood");
         let mut e = engine(&t, "out/a/old", &body);

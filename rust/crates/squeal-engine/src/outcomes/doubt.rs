@@ -57,15 +57,20 @@ impl Doubt {
         self.aside && self.names.contains(name)
     }
 
-    fn new(row: &Value, names: HashSet<String>) -> Self {
+    /// `keyed`: whether the run's key had this name.
+    fn new(row: &Value, names: HashSet<String>, keyed: impl Fn(&str) -> bool) -> Self {
         let all = |fields: &[&str]| {
             let all = fields.iter().flat_map(|field| strings(row, field));
             all.collect::<HashSet<_>>()
         };
         let own = all(&["rewritten", "made", "unlisted"]);
         let listed = all(&["directories", "recursive"]);
+        // It wrote this one and asked for it, and nobody saw which was first (032-1324).
+        let first = all(&["verifiedScratch"]);
+        let asked = all(&["rewritten"]);
+        let old = |p| asked.contains(p) && !first.contains(p) && keyed(p);
         let others = names.iter().map(String::as_str);
-        let others = others.filter(|p| !own.contains(p) || listed.contains(p));
+        let others = others.filter(|p| !own.contains(p) || listed.contains(p) || old(p));
         Self {
             others: others.map(str::to_owned).collect(),
             names,
@@ -134,7 +139,12 @@ impl Outcomes {
             if failed.contains(&file)
                 && let Some(s) = flight.files.iter_mut().find(|s| s.file == file)
             {
-                s.doubt = Doubt::new(row, Doubt::of(row, s, ledger, &ignores, &loads));
+                let keyed = |p: &str| {
+                    let id = ledger.paths().lookup(p.as_bytes());
+                    id.is_some_and(|id| s.inputs.contains(&id))
+                };
+                let names = Doubt::of(row, s, ledger, &ignores, &loads);
+                s.doubt = Doubt::new(row, names, keyed);
             }
         }
     }

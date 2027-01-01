@@ -180,15 +180,16 @@ describe("the comparison, under a change unmade", SLOW, () => {
 
   it("fails when the recorder stops recording stat'ed paths, naming its version (risk 2)", async () => {
     const path = "src/runners/observe/fs.cjs";
-    const stats = '["stat", "statSync", "lstat", "lstatSync", "exists", "existsSync"]';
+    const stats = '["stat", "lstat", "exists", "access"]';
     const result = await compare(
-      edited(path, `for (const name of ${stats})`, "for (const name of [])"),
+      edited(path, `for (const name of ${stats})`, `for (const name of ["access"])`),
     );
     expect(result.fired).toBe(true);
     const differing = result.cases.filter((c) => !c.outputsEqual).map((c) => c.name);
     expect(differing).toEqual([
       "a stat, a read and a listing",
       "a read of the run's bytes below mkdtemp and a second observation",
+      "files that the test writes before it asks for them, in each form",
     ]);
     expect(result.uncovered).toEqual([]);
     expect(failures(result, release())).toEqual([

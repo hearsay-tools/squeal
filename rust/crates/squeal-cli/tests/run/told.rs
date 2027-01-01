@@ -16,8 +16,7 @@ fn repo(ms: u32) -> Repo {
     r.put(".gitignore", "node_modules/\nout/\n");
     fs::create_dir(r.root.join("out")).unwrap();
     r.put("out/old", "");
-    let shot =
-        "const p='out/shot-'+process.hrtime.bigint();fs.writeFileSync(p,'1');fs.readFileSync(p);";
+    let shot = "const p='out/shot-'+process.hrtime.bigint();if(!fs.existsSync(p))fs.writeFileSync(p,'1');fs.readFileSync(p);";
     let wait = format!("await new Promise((r)=>setTimeout(r,{ms}));");
     let end = "fs.appendFileSync('../ends','x');throw Error('ouch')";
     r.put(
@@ -28,7 +27,7 @@ fn repo(ms: u32) -> Repo {
 }
 
 /// A folder that each run makes anew, and one that a program of the test fills.
-const CLEAN: &str = "fs.rmSync('out/d',{recursive:true,force:true});fs.mkdirSync('out/d');fs.writeFileSync('out/d/a',''+Date.now());fs.readFileSync('out/d/a');";
+const CLEAN: &str = "fs.rmSync('out/d',{recursive:true,force:true});fs.mkdirSync('out/d');if(!fs.existsSync('out/d/a'))fs.writeFileSync('out/d/a',''+Date.now());fs.readFileSync('out/d/a');";
 const CHILD: &str = "fs.mkdirSync('out/d',{recursive:true});execFileSync('/bin/sh',['-c','date +%N > out/d/a']);fs.readFileSync('out/d/a');";
 const MANUAL: &str = r#"{"coverage":{"enabled":false},"checks":[{"name":"browser","runner":"vitest","at":"manual"}]}"#;
 
@@ -262,8 +261,7 @@ fn foreign(was: &str, now: &str, op: &str, args: &[&str], code: i32) -> String {
     text
 }
 
-const TRACE: &str =
-    "const p='out/d/trace-'+process.hrtime.bigint();fs.writeFileSync(p,'1');fs.readFileSync(p);";
+const TRACE: &str = "const p='out/d/trace-'+process.hrtime.bigint();if(!fs.existsSync(p))fs.writeFileSync(p,'1');fs.readFileSync(p);";
 
 #[test]
 #[ignore = "requires pnpm install"]
@@ -286,6 +284,31 @@ fn a_break_by_somebody_else_during_the_run_is_told() {
         let text = foreign("ok", "bad", op, args, 1);
         assert!(text.contains("ouch"), "{args:?}: {text}");
     }
+}
+
+/// The test writes that file too, after it has read it: so it is not its own alone (032-1324).
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_repair_of_a_file_that_the_test_writes_too_ends_its_failure() {
+    const OP: &str =
+        "const v=fs.readFileSync('out/d/input','utf8').trim();fs.writeFileSync('out/d/input',v);";
+    let r = reader("bad ", OP);
+    let run = ["run", "browser", D, "--wait", "30000"];
+    r.cli(&run, 1);
+    let before = ends(&r);
+    r.put("out/d/input", "bad ");
+    let text = std::thread::scope(|scope| {
+        let run = scope.spawn(|| r.cli(&run, 3));
+        let end = Instant::now() + Duration::from_secs(20);
+        while ends(&r) == before && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        r.put("out/d/input", "ok");
+        run.join().unwrap()
+    });
+    assert!(!text.contains("ouch"), "{text}");
+    let status = status_with(&r, "Known failures: 0");
+    assert!(status.contains("Known failures: 0"), "{status}");
 }
 
 /// The stable release ran the file since, and its rows take the place of ours.
