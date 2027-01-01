@@ -31,6 +31,16 @@ def fixture():
     run('git', 'init', '-q', '-b', 'main'); run('git', 'add', '.'); run('git', 'commit', '-qm', 'stock')
     for w in roots[1:]: run('git', 'worktree', 'add', '-q', '--detach', w)
     for w in roots: (w / 'node_modules').mkdir()
+import threading
+class Top(threading.Thread):
+    """The highest RssAnon of the daemon, read every 20 ms: of its whole life, and from a moment on."""
+    def __init__(t): super().__init__(daemon=True); t.whole = t.since = 0; t.ends = False; t.start()
+    def run(t):
+        pid = None
+        while not t.ends:
+            pid = pid or daemon()
+            if pid: m = rss(pid); t.whole = max(t.whole, m); t.since = max(t.since, m)
+            time.sleep(.02 if pid else .2)
 def median(v): v = sorted(v); return v[len(v) // 2]
 def start(pack, **more):
     env.update(more)
@@ -49,7 +59,7 @@ def stop(pack):
     while time.monotonic() < end and daemon(): time.sleep(.2)
 def bench(label, pack, more, rnd):
     for k in ('PROBE_UNREAD', 'PROBE_REST'): env.pop(k, None)
-    start(pack, **more); calm(2); pid = daemon(); r = dict(build=label, round=rnd, size=size, calm=round(rss(pid)))
+    top = Top(); start(pack, **more); calm(2); pid = daemon(); first = round(top.whole); top.since = 0; r = dict(build=label, round=rnd, size=size, calm=round(rss(pid)))
     s = [(w, str(uuid.uuid4())) for w in roots]; said = 0
     for w, i in s: hook(pack, w, i, 'SessionStart', source='startup')
     def each(event, gap=0, **data):
@@ -74,7 +84,7 @@ def bench(label, pack, more, rnd):
         hook(pack, *s[0], 'UserPromptSubmit', prompt='x'); hook(pack, *s[0], 'Stop', stop_hook_active=False); time.sleep(1); r['after'][wait] = round(rss(pid))
     prompt(); r['stop_without_a_tool'] = median(halt()); time.sleep(3)
     prompt(); tool(); time.sleep(25); v = halt(); r |= dict(stop_25s_after_the_last_tool=median(v), most=max(v))
-    r['messages'] = said; say(json.dumps(r))
+    top.ends = True; r |= dict(highest_start=first, highest_work=round(top.since), highest=round(top.whole)); r['messages'] = said; say(json.dumps(r))
     with open(out / 'mem.ndjson', 'a') as f: f.write(json.dumps(r) + '\n')
     assert pid == daemon(), 'another daemon'; stop(pack)
 out.mkdir(parents=True, exist_ok=True); fixture(); say('made', size)
