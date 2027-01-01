@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One job of the D17 table on a GitHub runner: installs the runner, then measures stable, the beta and stable
 # again, in turn. Usage: job.sh <lane> <files> <pairs> <packages folder> <results folder>
+# The lane `scene` takes one scene file from run.json, with stable, the base and the version under test.
 set -euo pipefail
 LANE=$1 FILES=$2 PAIRS=$3 PACKAGES=$4 OUT=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -12,6 +13,10 @@ case $LANE in
   jest | docker-jest) TOOL=jest@30.2.0 ;;
   lint) TOOL="vitest@5.0.3 oxlint@1.90.0" ;;
   beside | writer | writes) TOOL=vitest@5.0.3 ;;
+  scene)
+    SCENE=$HERE/scenes/$(node -p 'require(process.argv[1]).scene' "$HERE/run.json")
+    TOOL=$(node "$HERE/scene.mjs" tools "$SCENE")
+    ;;
   *) TOOL="" ;;
 esac
 if [ -n "$TOOL" ]; then
@@ -35,6 +40,18 @@ FROM node:26-bookworm-slim
 RUN apt-get update -qq && apt-get install -yqq python3 python3-venv git >/dev/null
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.2.0
 IMAGE
+fi
+if [ "$LANE" = scene ]; then
+  mapfile -t SIDES <"$PACKAGES/versions.txt"
+  for pair in $(seq 1 "$PAIRS"); do
+    for k in "${!SIDES[@]}"; do
+      read -r arm tag <<<"${SIDES[$(((k + pair - 1) % ${#SIDES[@]}))]}"
+      echo "== $SCENE run $pair $arm, $(date -u +%T)"
+      timeout 3000 node "$HERE/scene.mjs" "$arm" "$PACKAGES/$arm" "$SCENE" "$pair" "$tag" "$OUT/$arm-$pair.json" ||
+        echo "$arm $pair ended with $?"
+    done
+  done
+  exit
 fi
 case $LANE in
   lint | beside | writer | writes) LEG=scenes.mjs ;;

@@ -1,10 +1,9 @@
 // What the runner jobs do not show: `node scenes.mjs <arm> <install> <lane> <files> <out.json>`, started by job.sh.
 // Each lane is a project of its own with Vitest 5.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { project, put } from "../runners/project.mjs";
 import { now, sleep } from "../runners/side.mjs";
 import { Kit, said, seconds } from "./kit.mjs";
+import { listing, program } from "./scenes/writer.mjs";
 
 const [arm, install, lane, count, out] = process.argv.slice(2);
 const files = Number(count);
@@ -64,20 +63,10 @@ const LANES = {
   /** A program writes eight times a second into an ignored folder that one test lists. */
   writer: {
     write() {
-      put(first, ".gitignore", "node_modules\n.tmp\n");
-      put(first, "scratch/keep", "");
-      const text = `import { readdirSync } from "node:fs";\nimport { join } from "node:path";\nimport { expect, test } from "vitest";\nimport { f } from "../src/m0.js";\ntest("lists", () => {\n  readdirSync(join(import.meta.dirname, "../scratch"), { recursive: true });\n  expect(f(1)).toBe(2);\n});\n`;
-      put(first, plan.testPath(0), text);
+      for (const [path, text] of listing(plan)) put(first, path, text);
     },
     async session() {
-      const folder = join(first, "scratch/.tmp");
-      let n = 0;
-      const timer = setInterval(() => {
-        const at = join(folder, `p${n++ % 5}`);
-        rmSync(at, { recursive: true, force: true });
-        mkdirSync(at, { recursive: true });
-        writeFileSync(join(at, "x.js"), String(n));
-      }, 125);
+      const end = program(first);
       try {
         await sleep(3000);
         const used = meter.seconds();
@@ -95,7 +84,7 @@ const LANES = {
           await sleep(2000);
         }
       } finally {
-        clearInterval(timer);
+        end();
       }
       await kit.all(first, 0, "after the writing");
     },

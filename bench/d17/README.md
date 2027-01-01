@@ -8,6 +8,8 @@ bench/d17/run.sh <40-character commit>                                          
 bench/d17/run.sh <beta tag> --lanes jest,pytest --files 60 --pairs 1 --start    # a quick look; only starts it
 ```
 
+To measure or reproduce one thing of your own, write a scene: [scenes/README.md](scenes/README.md).
+
 It runs on GitHub's machines, at most seven jobs at a time, never on the development host. Both sides are what users get: the plugin at the stable tag (`git archive`) and the beta's release archive.
 
 ## How it compares
