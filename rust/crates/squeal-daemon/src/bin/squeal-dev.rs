@@ -30,6 +30,10 @@ squeal_daemon::install_daemon_allocator!();
 
 fn main() -> ExitCode {
     let origin = Instant::now();
+    if let Err(e) = squeal_daemon::allocator::for_sqlite() {
+        eprintln!("squeal: {e}");
+        return ExitCode::FAILURE;
+    }
     let mut args = env::args_os().skip(1);
     let op = args.next();
     if op.as_deref() == Some(std::ffi::OsStr::new("hook")) {

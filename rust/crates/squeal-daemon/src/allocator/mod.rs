@@ -28,6 +28,23 @@ macro_rules! install_daemon_allocator {
     };
 }
 
+/// SQLite, which is C, takes its memory from this allocator too. Call it at the
+/// start of `main`: SQLite takes the setting only until its first use, and a
+/// later call is an error.
+#[cfg(target_os = "linux")]
+pub fn for_sqlite() -> io::Result<()> {
+    sqlite::install()
+}
+
+/// The system allocator of macOS serves both.
+#[cfg(not(target_os = "linux"))]
+pub fn for_sqlite() -> io::Result<()> {
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+mod sqlite;
+
 /// Current settings, not just the requested startup options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Controls {
