@@ -11,7 +11,10 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { round: 9, order: "stable beta.265" }
+          - { round: 1, order: "stable beta.260 beta.264 beta.265 beta.266", back: "beta.266 beta.265 beta.264 beta.260 stable" }
+          - { round: 2, order: "beta.265 beta.266 stable beta.260 beta.264", back: "beta.264 beta.260 stable beta.266 beta.265" }
+          - { round: 3, order: "beta.260 beta.264 beta.265 beta.266 stable", back: "stable beta.266 beta.265 beta.264 beta.260" }
+          - { round: 4, order: "beta.264 beta.265 beta.266 stable beta.260", back: "beta.260 stable beta.266 beta.265 beta.264" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1, persist-credentials: false }
@@ -42,14 +45,15 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           sudo bpftrace probe-1383/exits.bt > "$RUNNER_TEMP/exits.txt" 2> "$RUNNER_TEMP/exits.err" &
           sleep 12; tail -c 600 "$RUNNER_TEMP/exits.txt"; head -c 2000 "$RUNNER_TEMP/exits.err"
+          grep -q "^@us" "$RUNNER_TEMP/exits.txt"
       - name: Measure
         run: |
           R=$RUNNER_TEMP/results/m${{ matrix.round }}; mkdir -p "$R"; n=0
-          for v in ${{ matrix.order }}; do
+          for v in ${{ matrix.order }} ${{ matrix.back }}; do
             n=$((n + 1)); D=$RUNNER_TEMP/v/$v; side="--backend rust --squeal-bin $D/bin/squeal"; [ "$v" = stable ] && side="--backend ts"
             mkdir -p "$RUNNER_TEMP/w$n"
             timeout 2400 node --disable-warning=ExperimentalWarning probe-1383/cell.mjs --label "$v" $side --plugin "$D" --template "$RUNNER_TEMP/p500" \
-              --files 500 --worktrees 6 --seed ${{ matrix.round }} --steps 16 --out "$R/${n}_$v" --work "$RUNNER_TEMP/w$n" --exits "$RUNNER_TEMP/exits.txt" || echo "CELL FAILED $v $?"
+              --files 500 --worktrees 6 --seed $((${{ matrix.round }} * 2 + (n - 1) / 5)) --steps 16 --out "$R/${n}_$v" --work "$RUNNER_TEMP/w$n" --exits "$RUNNER_TEMP/exits.txt" || echo "CELL FAILED $v $?"
             [ -f "$R/${n}_$v/cell.json" ] && mv "$R/${n}_$v" "$R/s$(((n - 1) / 5 + 1))_${n}_$v"
             df -h "$RUNNER_TEMP" | tail -1
           done
