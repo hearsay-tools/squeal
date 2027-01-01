@@ -114,7 +114,7 @@ impl Live {
             };
             // One that has just begun to listen registers this worktree next.
             let listening = listens(root);
-            let came = listening && !std::mem::replace(&mut listened, listening);
+            let came = !std::mem::replace(&mut listened, listening) && listening;
             // The socket answers before the writers and initial root
             // are ready. Keep waiting while a daemon is there, without
             // waiting out a long --wait on a missing or stopped daemon.

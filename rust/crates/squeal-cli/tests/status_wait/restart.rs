@@ -3,7 +3,9 @@
 use super::{Repo, unseen::tested};
 use squeal_json::Value;
 use std::{
-    fs::File,
+    fs::{self, File},
+    os::unix::{fs::PermissionsExt, net::UnixListener},
+    process::Child,
     thread::{scope, sleep},
     time::{Duration, Instant},
 };
@@ -40,30 +42,68 @@ fn a_long_wait_with_no_daemon_says_so_at_once() {
     }
 }
 
+fn linked(r: &Repo, args: &[&str]) -> (Option<i32>, String) {
+    let mut command = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+    let done = command.current_dir(r.home.join("a")).args(args).output();
+    let done = done.unwrap();
+    (done.status.code(), String::from_utf8(done.stdout).unwrap())
+}
+
+/// A daemon that serves another worktree, and not the linked one.
+fn elsewhere(r: &Repo) -> Child {
+    let add = ["worktree", "add", "-q", "--detach", "../a"];
+    assert!(r.cmd("git").args(add).status().unwrap().success());
+    let daemon = r.start();
+    for args in [&["start"][..], &["stop"]] {
+        let (code, text) = linked(r, args);
+        assert_eq!(code, Some(0), "{args:?} {text}");
+    }
+    daemon
+}
+
+/// How long a wait in the linked worktree takes until it finds no daemon.
+fn unserved(r: &Repo) -> Duration {
+    let began = Instant::now();
+    let (code, text) = linked(r, &["status", "--wait=20000", "x.test.mjs"]);
+    assert_eq!(code, Some(3), "{text}");
+    assert!(text.contains("no daemon"), "{text}");
+    began.elapsed()
+}
+
 /// It serves another worktree, and holds its lock for that.
 #[test]
 fn nor_does_it_wait_for_a_daemon_that_left_this_worktree() {
     let r = tested();
-    let add = ["worktree", "add", "-q", "--detach", "../a"];
-    assert!(r.cmd("git").args(add).status().unwrap().success());
-    let mut daemon = r.start();
-    let linked = r.home.join("a");
-    let at = |args: &[&str]| {
-        let mut command = r.cmd(env!("CARGO_BIN_EXE_squeal"));
-        let done = command.current_dir(&linked).args(args).output().unwrap();
-        (done.status.code(), String::from_utf8(done.stdout).unwrap())
-    };
-    for args in [&["start"][..], &["stop"]] {
-        let (code, text) = at(args);
-        assert_eq!(code, Some(0), "{args:?} {text}");
-    }
+    let mut daemon = elsewhere(&r);
     for _ in 0..3 {
-        let began = Instant::now();
-        let (code, text) = at(&["status", "--wait=20000", "x.test.mjs"]);
-        assert_eq!(code, Some(3), "{text}");
-        assert!(text.contains("no daemon"), "{text}");
-        assert!(began.elapsed() < SHORT, "{:?}", began.elapsed());
+        let took = unserved(&r);
+        assert!(took < SHORT, "{took:?}");
     }
+    r.stop();
+    assert!(daemon.wait().unwrap().success());
+}
+
+/// It registers the worktree only after that. The lock is no sign any more after
+/// 10 s, so a wait ends at 10.75 s, unless a listener that came holds it up.
+#[test]
+fn a_wait_stays_for_a_daemon_that_has_just_begun_to_listen() {
+    let r = tested();
+    let mut daemon = elsewhere(&r);
+    let socket = r.layout().unwrap().socket().unwrap();
+    let (kept, dead) = (socket.with_extension("kept"), socket.with_extension("dead"));
+    // Nobody listens on this one.
+    drop(UnixListener::bind(&dead).unwrap());
+    fs::set_permissions(&dead, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::hard_link(&socket, &kept).unwrap();
+    fs::rename(&dead, &socket).unwrap();
+    let took = scope(|s| {
+        let wait = s.spawn(|| unserved(&r));
+        sleep(Duration::from_millis(10_400));
+        fs::rename(&kept, &socket).unwrap();
+        wait.join().unwrap()
+    });
+    assert!(took > Duration::from_millis(11_100), "{took:?}");
+    assert!(took < Duration::from_secs(15), "{took:?}");
     r.stop();
     assert!(daemon.wait().unwrap().success());
 }
