@@ -1,0 +1,133 @@
+name: Allocator entries 1390
+on:
+  push:
+    branches: [probe/review-1390-entries*]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  PIN: dd654f964ea43233f71a23893b596cff71dea70e
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp review/entries.py "$RUNNER_TEMP/p/"
+          git checkout --detach "$PIN"
+          git rev-parse HEAD
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-release-${{ env.TARGET }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+      - name: Static build
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
+          cd rust
+          rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET" -p squeal-cli
+          file target/$TARGET/release/squeal
+          cargo tree --locked -p squeal-cli --target "$TARGET" -e normal,features --prefix none | grep -E '^(rusqlite|libsqlite3-sys|tikv-jemalloc.*) (v|feature)' | sort -u
+          git status --short
+      - name: Entry points then crash recovery
+        run: python3 -u "$TMPDIR/entries.py" "rust/target/$TARGET/release/squeal"
+      - name: Focused allocator tests
+        working-directory: rust
+        run: |
+          cargo test --locked --release --target "$TARGET" -p squeal-daemon --features daemon-allocator --lib --test daemon_service allocator:: -- --nocapture
+  arm:
+    needs: cli
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      TARGET: aarch64-unknown-linux-musl
+      CC_aarch64_unknown_linux_musl: musl-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+      RUSTFLAGS: '-C target-feature=+crt-static'
+      JEMALLOC_SYS_WITH_LG_PAGE: '16'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PIN }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-release-${{ env.TARGET }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock', '.github/workflows/rust-release.yml') }}
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y musl-tools
+          rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET" -p squeal-cli
+          file target/$TARGET/release/squeal
+          target/$TARGET/release/squeal --version
+          cargo test --locked --release --target "$TARGET" -p squeal-daemon --features daemon-allocator --lib --test daemon_service allocator:: -- --nocapture
+  gnu:
+    needs: cli
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PIN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          rustup toolchain install
+          cargo check --locked -p squeal-daemon --no-default-features --lib
+          cargo build --locked -p squeal-cli -p squeal-daemon --features squeal-daemon/dev-harness
+          target/debug/squeal --version
+          target/debug/squeal-dev || test "$?" -eq 1
+          cargo test --locked -p squeal-daemon --features daemon-allocator --lib --test daemon_service allocator:: -- --nocapture
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
