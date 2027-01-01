@@ -40,6 +40,10 @@ pub fn create(root: &Path) {
         READER,
         &test(&format!("test('t',()=>{{{reads}}});\n")),
     );
+}
+
+/// Git carries it into no other worktree.
+pub fn ignored(root: &Path) {
     put(root, READ, "2");
 }
 

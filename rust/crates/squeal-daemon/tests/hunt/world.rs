@@ -101,6 +101,9 @@ pub fn create(root: &Path) {
 pub fn ignored(root: &Path) {
     put(root, &format!("{LISTED}/vx.js"), "export default 2;\n");
     put(root, &format!("{LISTED}/e0"), "2");
+    if beside::asked() {
+        beside::ignored(root);
+    }
     put(root, ".build/out.txt", "2");
     put(root, ".build/d0.txt", "2");
     fs::create_dir_all(root.join("node_modules")).unwrap();
