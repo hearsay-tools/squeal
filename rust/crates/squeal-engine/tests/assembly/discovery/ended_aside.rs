@@ -4,12 +4,21 @@
 use super::busy::{now, ready};
 use super::cut_aside::{Seen, did, start_files};
 use super::*;
+use squeal_engine::outcomes::{Check, Known, Provenance, State};
 use squeal_scheduler::Kind;
+use squeal_store::repos::TestFileRef;
 
 /// An edit of `y.mjs` reaches more tests than a first part has room for.
 /// `end`: what `slow` does at last.
 fn start(name: &str, end: &str) -> (Scratch, WorktreeEngine) {
-    let (t, mut e) = start_files(name);
+    start_from(name, end, |_| Seed::default())
+}
+fn start_from(
+    name: &str,
+    end: &str,
+    seed: impl FnOnce(&Scratch) -> Seed,
+) -> (Scratch, WorktreeEngine) {
+    let (t, mut e) = start_files(name, seed);
     t.write("slow-input.mjs", "export default 1;");
     let slow = fs::read_to_string(t.0.join("repo/slow.test.mjs")).unwrap();
     let slow = slow.replace("async()=>{", "async()=>{appendFileSync('../did-slow','x');");
@@ -163,6 +172,66 @@ fn an_ended_run_that_somebody_waits_for_does_not_let_the_edit_go_first() {
         assert_eq!(did(&t, "slow"), 1, "{asked}");
         e.shutdown().unwrap();
     }
+}
+
+/// The edit's own test would keep the run waiting for longer than that.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_with_a_long_test_of_its_own_does_not_go_before_an_ended_run() {
+    for (ms, parts) in [(30_001., [false].as_slice()), (29_000., &[true, false])] {
+        let name = format!("ended-long-{ms}");
+        let mut known = Known {
+            key: None,
+            run: Provenance {
+                worktree: String::new(),
+                run_id: "old-1".into(),
+                revision: 0,
+                commit: None,
+                dirty: false,
+            },
+            recorded_at: 0,
+            seen_at: None,
+            remote: None,
+            states: vec![State {
+                check: Check::File,
+                outcome: Outcome::Pass,
+                duration_ms: Some(ms),
+                location: None,
+                summary: None,
+                fingerprint: None,
+            }],
+        };
+        let seed = |t: &Scratch| {
+            let root = t.0.join("repo");
+            let worktree = squeal_keys::files::worktree_id(root.to_str().unwrap());
+            known.run.worktree = worktree;
+            Seed {
+                known: vec![(TestFileRef::new("", "leaf.test.mjs"), known)],
+                ..Seed::default()
+            }
+        };
+        let (t, mut e) = start_from(&name, "", seed);
+        let mut seen = running(&t, &mut e, 2);
+        ends(&t, &mut e, &mut seen, 2);
+        seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        assert_eq!(seen.parts, parts, "{ms}");
+        assert_eq!(did(&t, "slow"), 1, "{ms}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// A run that broke has files without a result. They are not kept waiting.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_run_that_broke_does_not_let_the_edit_go_first() {
+    let (t, mut e) = start("ended-broken", "process.kill(process.pid,'SIGKILL');");
+    let mut seen = running(&t, &mut e, 2);
+    ends(&t, &mut e, &mut seen, 2);
+    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+    seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+    assert_eq!(seen.parts, [false]);
+    e.shutdown().unwrap();
 }
 
 /// The failure is news once. A later run that fails the same way is none, also

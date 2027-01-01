@@ -1,7 +1,7 @@
 //! 032-1076. An edit's own test is listed and run first, and the background run
 //! that the edit cut waits aside meanwhile. The whole listing that follows
 //! judges it. So what it had finished is saved, and nothing of it is weaker.
-use super::busy::{self, busy, now, ready};
+use super::busy::{self, busy_from, now, ready};
 use super::*;
 use crate::linked_folders::{npm, package};
 use squeal_engine::{assembly::FileStatus, outcomes::FileOutcome};
@@ -122,11 +122,14 @@ pub(super) fn did(t: &Scratch, name: &str) -> usize {
 }
 
 /// More tests than a first part has room for load `y.mjs`, as `other` does.
-pub(super) fn start_files(name: &str) -> (Scratch, WorktreeEngine) {
+pub(super) fn start_files(
+    name: &str,
+    seed: impl FnOnce(&Scratch) -> Seed,
+) -> (Scratch, WorktreeEngine) {
     let t = Scratch::new(name);
     let mut reg = t.reg();
     reg.whole_listing = 0;
-    let e = busy(&t, reg);
+    let e = busy_from(&t, reg, r#"{"coverage":{"enabled":false}}"#, seed(&t));
     t.write("y.mjs", "export default 1;");
     t.write("other.test.mjs", &quick("import './y.mjs';", "other"));
     let bad = quick("", "bad").replace("'x'))", "'x')||expect(1).toBe(2))");
@@ -145,7 +148,7 @@ pub(super) fn start_files(name: &str) -> (Scratch, WorktreeEngine) {
 
 /// `leaf`, `other` and `bad` have ended in the open run, and `slow` has not.
 fn start(name: &str, prepare: fn(&Scratch)) -> (Scratch, WorktreeEngine, Seen) {
-    let (t, mut e) = start_files(name);
+    let (t, mut e) = start_files(name, |_| Seed::default());
     prepare(&t);
     ready(&mut e);
     let files = e.status().files.into_iter().map(|f| f.file);
