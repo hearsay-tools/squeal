@@ -11,10 +11,14 @@ impl Repo {
         self.f.settings.root.join(name)
     }
     fn look(&self, names: &[&str], within: Duration) -> Result<Value, Refusal> {
+        self.look_and(true, names, within)
+    }
+    fn look_and(&self, waits: bool, names: &[&str], within: Duration) -> Result<Value, Refusal> {
         let request = Request::Look {
             root: self.f.settings.root.clone(),
             registration: self.id.clone(),
             names: names.iter().map(|n| n.to_string()).collect(),
+            waits,
         };
         self.f.service.dispatch(request, Instant::now() + within)
     }
@@ -152,28 +156,33 @@ fn a_look_after_a_change_is_not_answered_by_the_first_part_before_it() {
 }
 
 /// 032-1377: very many tests read the edited source, and the named one is the last
-/// of them. It runs before those that nobody asked for.
+/// of them. It runs before those that nobody asked for. A status that does not wait
+/// for it changes no order.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_look_has_its_named_test_run_before_the_others_of_the_edit() {
+fn a_wait_has_its_named_test_run_before_the_others_of_the_edit() {
     let reader = "import './used.mjs';import test from 'node:test';test('x',()=>{});";
     let last = format!("wide{:03}.test.mjs", WIDE - 1);
-    let r = Repo::with(reader, "1");
-    let ran = || -> Vec<String> {
-        let seen = r.status();
-        let files = seen["files"].as_array().unwrap().iter();
-        let ran = files.filter(|f| !f["known"].is_null());
-        let paths = ran.map(|f| f["path"].as_str().unwrap().to_owned());
-        paths.filter(|p| p.starts_with("wide")).collect()
-    };
-    assert_eq!(ran(), [""; 0]);
-    fs::write(r.file("used.mjs"), "export default 2;").unwrap();
-    r.look(&[&last], Duration::from_secs(20)).unwrap();
-    let mut before = vec![];
-    wait_for(|| {
-        before = ran();
-        before.contains(&last)
-    });
-    // The first part, and what ran beside it or ended since.
-    assert!(before.len() <= 16, "{} ran: {before:?}", before.len());
+    for waits in [true, false] {
+        let r = Repo::with(reader, "1");
+        let ran = || -> Vec<String> {
+            let seen = r.status();
+            let files = seen["files"].as_array().unwrap().iter();
+            let ran = files.filter(|f| !f["known"].is_null());
+            let paths = ran.map(|f| f["path"].as_str().unwrap().to_owned());
+            paths.filter(|p| p.starts_with("wide")).collect()
+        };
+        assert_eq!(ran(), [""; 0]);
+        fs::write(r.file("used.mjs"), "export default 2;").unwrap();
+        r.look_and(waits, &[&last], Duration::from_secs(20))
+            .unwrap();
+        let mut before = vec![];
+        wait_for(|| {
+            before = ran();
+            before.contains(&last)
+        });
+        // The first part, and what ran beside it or ended since.
+        let first = before.len() <= 16;
+        assert_eq!(first, waits, "{} ran: {before:?}", before.len());
+    }
 }

@@ -104,6 +104,8 @@ pub(super) struct Call {
     /// Of a `Refresh` by a status that names its files: these alone can answer
     /// it, before the whole list is there (`drive/by_name.rs`).
     pub names: Vec<String>,
+    /// It waits for the results of `names`.
+    pub waits: bool,
     pub reply: SyncSender<io::Result<Response>>,
 }
 #[derive(Default)]
@@ -519,10 +521,15 @@ impl Handle {
     pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
         self.project(Command::Refresh(files), deadline)
     }
-    /// `projected_refresh` for a status that names these files.
-    pub(crate) fn look_at(&self, names: Vec<String>, deadline: Instant) -> io::Result<Projected> {
+    /// `projected_refresh` for a status that names these files, and `waits` for them.
+    pub(crate) fn look_at(
+        &self,
+        names: Vec<String>,
+        waits: bool,
+        deadline: Instant,
+    ) -> io::Result<Projected> {
         let reply = crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(Command::Refresh(false), deadline, true, names)
+            self.exchange(Command::Refresh(false), deadline, true, (names, waits))
         })?;
         let Response::Projected(snapshot) = reply else {
             unreachable!()
@@ -606,14 +613,14 @@ impl Handle {
         deadline: Instant,
         project: bool,
     ) -> io::Result<Receiver<io::Result<Response>>> {
-        self.ask_for(command, deadline, project, vec![])
+        self.ask_for(command, deadline, project, Default::default())
     }
     fn ask_for(
         &self,
         command: Command,
         deadline: Instant,
         project: bool,
-        names: Vec<String>,
+        (names, waits): (Vec<String>, bool),
     ) -> io::Result<Receiver<io::Result<Response>>> {
         self.live()?;
         remaining(deadline)?;
@@ -623,6 +630,7 @@ impl Handle {
             .try_send(Mail::Call(Call {
                 project,
                 names,
+                waits,
                 command,
                 asked: Instant::now(),
                 deadline,
@@ -642,7 +650,7 @@ impl Handle {
         project: bool,
     ) -> io::Result<Response> {
         crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(command, deadline, project, vec![])
+            self.exchange(command, deadline, project, Default::default())
         })
     }
     fn exchange(
@@ -650,7 +658,7 @@ impl Handle {
         command: Command,
         deadline: Instant,
         project: bool,
-        names: Vec<String>,
+        (names, waits): (Vec<String>, bool),
     ) -> io::Result<Response> {
         #[cfg(test)]
         let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
@@ -661,7 +669,7 @@ impl Handle {
             before();
         }
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
-        let rx = self.ask_for(command, deadline, project, names)?;
+        let rx = self.ask_for(command, deadline, project, (names, waits))?;
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();

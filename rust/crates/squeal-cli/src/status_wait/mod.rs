@@ -222,7 +222,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .and_then(|l| {
                 heard(match opts.paths.is_empty() {
                     true => l.status(!refreshed, by),
-                    false => l.look(!refreshed, &names, by),
+                    false => l.look(!refreshed, (&names, named_wait), by),
                 })
             });
         let call = pass.elapsed();
