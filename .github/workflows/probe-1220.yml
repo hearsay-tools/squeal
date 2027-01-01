@@ -1,0 +1,22 @@
+name: Probe a named source and the comparison
+on: { push: { branches: ["probe/named-source-1396"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  pairs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - run: |
+          cd rust; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; cp target/debug/squeal ../out/squeal-cmp
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          for p in 1 2 3; do case $p in 1) o="stable head cmp";; 2) o="head cmp stable";; 3) o="cmp stable head";; esac; for v in $o; do timeout 200 python3 named1377.py $v 5000 $p $PWD/out/squeal-$v; done; done; true
