@@ -91,7 +91,8 @@ const replace = (target, name, make) => {
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
  * `tells`, when present, gets each path of a call that can say what was there before, or none for
- * all paths. `plain` is `scoped` without any record of the look.
+ * all paths. `plain` is `scoped` without any record of the look. `removed`, when present, gets
+ * each path that Node's own removal of a folder deletes.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -393,6 +394,80 @@ function wrapFs(api) {
         },
     );
 
+  /**
+   * 032-1380. Node removes a folder by the public functions of `fs`: for the callback and the
+   * promise form always, for `rmSync` before Node 24. What they see there, Node sees and not the
+   * test, which learns only whether the removal succeeded. So no look of these is recorded, and
+   * what goes is written (`removed`). Whether the folder was there tells the test nothing if
+   * the removal is forced (`quiet`).
+   */
+  let removals = 0;
+  let quiet = false;
+  const wrapRemoval = (target, name) =>
+    replace(
+      target,
+      name,
+      (original) =>
+        function (...args) {
+          Object.assign(calls, { name, kind: "w" });
+          const seen = record("w", args[0], "remove", args);
+          const end = (worked) => {
+            removals -= 1;
+            seen?.end(worked);
+          };
+          const at = args.length - 1;
+          const callback = args[at];
+          if (target !== promises && name === "rm" && typeof callback === "function") {
+            args[at] = function (...results) {
+              end(!results[0]);
+              return callback.apply(this, results);
+            };
+          }
+          removals += 1;
+          let result;
+          try {
+            quiet = seen?.quiet === true;
+            result = original.apply(this, args);
+          } catch (error) {
+            end(false);
+            throw error;
+          } finally {
+            quiet = false;
+          }
+          if (name === "rmSync") end(true);
+          else seen?.later();
+          if (target !== promises) return result;
+          return after(
+            result,
+            () => end(true),
+            () => end(false),
+          );
+        },
+    );
+  /** Does Node's own removal call `called`, and not the test beside it? */
+  const isRemoval = (called) => {
+    if (removals === 0) return false;
+    const made = Object.getOwnPropertyDescriptor(Error, "prepareStackTrace");
+    const limit = Error.stackTraceLimit;
+    try {
+      const at = {};
+      Error.prepareStackTrace = (_, sites) => sites;
+      Error.stackTraceLimit = 1;
+      Error.captureStackTrace(at, called);
+      const by = at.stack[0].getFileName();
+      return by === "node:internal/fs/rimraf" || (quiet && by === "node:internal/fs/utils");
+    } catch {
+      return false;
+    } finally {
+      Error.stackTraceLimit = limit;
+      if (made) Object.defineProperty(Error, "prepareStackTrace", made);
+      else delete Error.prepareStackTrace;
+    }
+  };
+  const plain = ["lstat", "readdir", "rmdir", "unlink"]
+    .flatMap((name) => [name, `${name}Sync`])
+    .map((name) => [name, fs[name]]);
+
   wrapMkdirPromise();
   wrapMkdir("mkdir");
   wrapMkdir("mkdirSync");
@@ -413,10 +488,9 @@ function wrapFs(api) {
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
       wrap(target, name, "w", 0, name.startsWith("write") && proves(name, "write"));
     }
-    for (const name of ["createWriteStream", "rm"]) wrap(target, name, "w");
-    for (const name of ["rmSync", "unlink", "unlinkSync"]) {
-      wrap(target, name, "w", 0, proves(name, "remove"));
-    }
+    wrap(target, "createWriteStream", "w");
+    for (const name of ["rm", "rmSync"]) wrapRemoval(target, name);
+    for (const name of ["unlink", "unlinkSync"]) wrap(target, name, "w", 0, proves(name, "remove"));
     for (const name of ["rmdir", "rmdirSync", "truncate", "truncateSync"]) wrap(target, name, "w");
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       wrap(target, name, "f", 0);
@@ -434,6 +508,18 @@ function wrapFs(api) {
     wrap(fs, name, "w");
   }
   for (const name of ["close", "closeSync"]) forget(fs, name);
+  for (const [name, original] of plain) {
+    replace(
+      fs,
+      name,
+      (recorded) =>
+        function called(...args) {
+          if (!isRemoval(called)) return recorded.apply(this, args);
+          if (/^(rmdir|unlink)/.test(name)) api.removed?.(args[0]);
+          return original.apply(this, args);
+        },
+    );
+  }
   if (api.tells) wrapOthers(api);
 }
 

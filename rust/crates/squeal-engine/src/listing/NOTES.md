@@ -445,8 +445,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   (032-1324), so what was there before said nothing to the test. The folder need not be
   new, and more than one file can have the proof. Followed are `readFileSync`,
   `writeFileSync`, `existsSync`, `accessSync` for no more than being there, `rmSync` and
-  `unlinkSync`, and the promise forms but `rm`.
-- Only these keep it when they come before the write: `rmSync` with `force`, `mkdir`, and
+  `unlinkSync`, and the promise forms. Of the callback forms only `rm` (032-1380).
+- Only these keep it when they come before the write: `rm` with `force`, `mkdir`, and
   a look at the folder alone. Any other call can tell by its success or error what was
   there, also one on a folder above, and ends it for the whole run (`tells` in the
   recorder, which also gets each `fs` function that it does not know). What the test
@@ -460,8 +460,12 @@ recorders, loads-only reports, routed runs and guests get no exception.
 - The write says that its folder is there. So the folder is an input, by its being there
   and not by its names, but for one that the run made new or `mkdtemp` named
   (`Kind::Rewritten`, `lies_in`). If somebody removes it, the test runs once more.
-- What Node looks at while it removes something for the test is recorded as before, so
-  stored rows and their keys are the same. It is no look of the test (`cleared`).
+- What Node looks at while it removes a folder is no look of the test, and no listing
+  (032-1380). `fs.rm` is JavaScript that goes through the public `lstat` and `readdir` in
+  the callback and the promise form, and before Node 24 in `rmSync` too. The recorder knows
+  such a call by its caller, `node:internal/fs/rimraf`, so a look of the test beside the
+  removal still counts. What Node deletes there is written. Without `force` Node first asks
+  whether the name is there, and the test hears that: this look stays (`cleared`).
 - For `mkdtemp` the recorder reports only after a successful removal. The folder itself
   may be a rewrite, so it too needs a written parent. A random-looking name alone proves
   nothing. An incomplete recording or two streams for the same test file loses the proof.

@@ -580,6 +580,7 @@ function install(settings) {
    *
    * Records `abs` for the call `kind` with `args`. May return an observer of that call: `later`
    * once a promise goes on beside the test, `end` with whether it succeeded and its result.
+   * `quiet` says of a removal that the test learns nothing by it.
    */
   const proof = (kind, abs, args) => {
     const file = current();
@@ -591,8 +592,12 @@ function install(settings) {
     } else if (own?.has(abs)) names.push(abs);
     const first = kind === "write" && !(before && (asked(before, abs) || isTold(before, abs)));
     const ends = kind === "remove" && before?.fresh === abs;
-    const clean =
-      ends && !before.f.has(abs) && ![abs, path.dirname(abs)].some((dir) => isListed(before, dir));
+    // Also at the end of a removal that goes on beside the test. Node itself can have looked.
+    const isClean = () =>
+      ends &&
+      !(before.f.has(abs) && !before.cleared.has(abs)) &&
+      ![abs, path.dirname(abs)].some((dir) => isListed(before, dir));
+    const clean = isClean();
     const free = typeof file === "string" && !settings.started && !branched.has(file);
     const follows = free && proving === null && (names.length > 0 || first || kind === "remove");
     // Node's own functions call others of `fs` that are wrapped too.
@@ -645,6 +650,7 @@ function install(settings) {
       return true;
     };
     return {
+      quiet,
       later: () => {
         proving = null;
       },
@@ -655,7 +661,8 @@ function install(settings) {
             if (kind === "remove") {
               for (const name of names)
                 if (known.own.get(name) === open.get(name)) known.own.get(name).gone = true;
-              if (clean && names.some((name) => known.v.has(name))) add(file, "v", abs);
+              if (clean && isClean() && names.some((name) => known.v.has(name)))
+                add(file, "v", abs);
               if (ends) known.fresh = null;
               if (!quiet) touch(known, abs);
               known.anew.add(abs);
@@ -672,6 +679,17 @@ function install(settings) {
         if (kind === "write" || kind === "remove") tells(abs);
       },
     };
+  };
+
+  /** Node deletes `p` within the removal of a folder, which says all that there is to say of it. */
+  const removed = (p) => {
+    const before = proving;
+    try {
+      proving = { abs: toPath(p), kind: "remove" };
+      recordKinds(["w"], p);
+    } finally {
+      proving = before;
+    }
   };
 
   /**
@@ -727,7 +745,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, making, tells, plain, calls });
+  wrapFs({ scoped, record, proof, removed, making, tells, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
