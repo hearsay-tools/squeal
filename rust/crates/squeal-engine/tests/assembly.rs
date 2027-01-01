@@ -448,6 +448,8 @@ mod session_node;
 mod start_cut;
 #[path = "assembly/start_folders.rs"]
 mod start_folders;
+#[path = "assembly/stored_there.rs"]
+mod stored_there;
 #[path = "assembly/times.rs"]
 mod times;
 #[path = "assembly/unanswered.rs"]

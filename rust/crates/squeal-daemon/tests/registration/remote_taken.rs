@@ -228,34 +228,66 @@ fn an_own_earlier_remote_result_stands_again() {
 
 /// Another machine of the same kind took the guest's place, and its install is
 /// another one. The keys do not show that: they have this machine's install.
+/// It lists nothing, so nothing is taken.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_guest_with_another_install_takes_nothing() {
-    for planning in ["remote", "local"] {
-        let two = Two::new("match-local", planning, object! {});
-        if planning == "local" {
-            // The scripted machine cannot equal a listing made here.
-            fs::remove_file(two.home.join(".config/squeal/pools.json")).unwrap();
+    let two = Two::new("match-local", "remote", object! {});
+    let first = two.start(&two.repo.root);
+    current(&first, None);
+    retire(first);
+    two.machine(object! {"installedDependencies"=>"another"}, true);
+    let second = two.start(&two.peer);
+    wait(|| refused(&two));
+    for _ in 0..3 {
+        let files = second.status(true, end()).unwrap().detail.unwrap().files;
+        assert!(files.iter().all(|f| !f.current), "{files:?}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    retire(second);
+}
+
+fn refused(two: &Two) -> bool {
+    let id = squeal_store::layout::worktree_id_of_real_path(two.peer.to_str().unwrap());
+    read(&two.repo, &format!("notes.{id}")).is_some_and(|n| n.contains(" refused"))
+}
+
+/// 032-1340: listed here, the key says all that a pass here needs. So that
+/// stands as it does with no machine, and a pass with another install does not,
+/// even if it is the install of the machine.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_pass_made_here_stands_beside_a_guest_with_another_install() {
+    for same in [true, false] {
+        let two = Two::new("match-local", "local", object! {});
+        // The scripted machine cannot equal a listing made here.
+        fs::remove_file(two.home.join(".config/squeal/pools.json")).unwrap();
+        let (root, peer) = (&two.repo.root, &two.peer);
+        if !same {
+            fs::create_dir_all(root.join("node_modules")).unwrap();
+            let lock =
+                r#"{"lockfileVersion":3,"packages":{"node_modules/demo":{"version":"2.0.0"}}}"#;
+            fs::write(root.join("node_modules/.package-lock.json"), lock).unwrap();
         }
-        let first = two.start(&two.repo.root);
+        let first = two.start(root);
         let pass = current(&first, None);
         retire(first);
-        two.stack("match-local", planning);
+        two.stack("match-local", "local");
         two.machine(object! {"installedDependencies"=>"another"}, true);
-        let second = two.start(&two.peer);
-        let id = squeal_store::layout::worktree_id_of_real_path(two.peer.to_str().unwrap());
-        wait(|| read(&two.repo, &format!("notes.{id}")).is_some_and(|n| n.contains(" refused")));
-        let files = || second.status(true, end()).unwrap().detail.unwrap().files;
-        if planning == "local" {
-            wait(|| {
-                files()
-                    .first()
-                    .is_some_and(|f| Some(&f.key) == pass.key.as_ref())
-            });
-        }
+        let second = two.start(peer);
+        wait(|| refused(&two));
+        let file = || {
+            let detail = second.refresh(true, end()).unwrap().detail.unwrap();
+            detail.files.into_iter().next()
+        };
+        wait(|| file().is_some_and(|f| !f.key.is_empty()));
         for _ in 0..3 {
-            let files = files();
-            assert!(files.iter().all(|f| !f.current), "{planning}: {files:?}");
+            let f = file().unwrap();
+            assert_eq!(Some(&f.key) == pass.key.as_ref(), same);
+            assert_eq!(f.current, same, "{f:?}");
+            if same {
+                assert_eq!(f.known.as_ref(), Some(&pass));
+            }
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         retire(second);
