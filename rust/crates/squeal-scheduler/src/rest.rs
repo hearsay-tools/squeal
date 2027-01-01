@@ -45,6 +45,8 @@ pub struct Resting {
     /// It waits for other names in the worktree itself, or for an edit: at
     /// these it has had its runs.
     pub names: bool,
+    /// Its key moved during the run, and nobody else moved it (`Work::itself`).
+    pub itself: bool,
 }
 
 fn wait_ms(refused: u32) -> u64 {
@@ -91,12 +93,25 @@ impl Entry {
         self.spared < SPARED && !self.by_names
     }
 
+    /// The end of a run whose key has moved meanwhile, which was counted then. Its
+    /// own writes alone keep the row of one key (032-1324): else each run would start it again.
+    pub(super) fn refused_since(&mut self, run: RunId, cause: Option<RestCause>) {
+        if self.counted != Some(run) {
+            return;
+        }
+        let previous = std::mem::take(&mut self.retry);
+        if self.itself && self.rest.is_some() {
+            self.retry = previous.after(cause);
+        }
+    }
+
     /// An edit cuts this run, which was counted when the key moved.
     fn pardon(&mut self, run: RunId) {
         if self.counted != Some(run) || !self.can_spare() {
             return;
         }
         self.counted = None;
+        self.retry = Retry::Ordinary;
         self.refused = self.refused.saturating_sub(1);
         self.spared += 1;
         if self.rest.take().is_some() {
@@ -161,6 +176,9 @@ impl Entry {
             Phase::Settled => self.forgive(),
             Phase::Unknown if old.rest.is_some() => self.phase = Phase::Unknown,
             _ => (),
+        }
+        if self.itself && !outside {
+            self.retry = old.retry; // until the run ends and says why
         }
         if !outside {
             return;
@@ -255,6 +273,7 @@ impl Scheduler {
             previous: entry.retry,
             runs,
             names,
+            itself: !running && entry.itself,
             wait_ms: (!self.asked_only(&entry.work)).then(|| wait_ms(runs)),
         })
     }

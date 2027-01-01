@@ -6,6 +6,8 @@ use super::*;
 
 #[path = "own_writes/mixed.rs"]
 mod mixed;
+#[path = "own_writes/pace.rs"]
+mod pace;
 
 const SHOT: &str = "const p='out/d/shot-'+process.hrtime.bigint();";
 const BACK: &str = "if(!fs.existsSync(p))fs.writeFileSync(p,'1');fs.readFileSync(p);";

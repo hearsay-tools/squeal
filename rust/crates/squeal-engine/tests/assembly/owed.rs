@@ -118,7 +118,7 @@ fn key_of(e: &WorktreeEngine, path: &str) -> String {
         .key
 }
 
-fn restart(t: &Scratch, seed: Seed, owed: Vec<TestFileRef>) -> WorktreeEngine {
+pub(crate) fn restart(t: &Scratch, seed: Seed, owed: Vec<TestFileRef>) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.incarnation = "restart".into();
     let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();

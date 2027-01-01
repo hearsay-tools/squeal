@@ -243,6 +243,9 @@ impl Scheduler {
             let same = old.work.key == entry.work.key;
             let only = matches!(old.phase, Phase::Running(_)) || old.by_run;
             entry.by_run = open && only && (entry.work.by_run || same && old.by_run);
+            let only = matches!(old.phase, Phase::Running(_)) || old.itself;
+            let itself = entry.work.by_run || entry.work.itself;
+            entry.itself = open && only && (itself || same && old.itself);
             if old.phase != Phase::Settled {
                 origin = origin.min(old.origin);
                 entry.keep(old, news);
@@ -335,6 +338,7 @@ impl Entry {
             counted: None,
             by_names: false,
             by_run: false,
+            itself: false,
             tried: vec![],
             rest: None,
             batch: None,

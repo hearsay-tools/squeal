@@ -126,6 +126,9 @@ pub struct Rest {
     pub listings: Vec<(Option<PathId>, String)>,
     /// Only names in the worktree itself moved during this run.
     pub names: bool,
+    /// Only the run itself moved its key: what it can have written, or what it read
+    /// for the first time (032-1324).
+    pub itself: bool,
     /// Files that changed in the linked folders that it uses.
     pub outside: Vec<String>,
 }

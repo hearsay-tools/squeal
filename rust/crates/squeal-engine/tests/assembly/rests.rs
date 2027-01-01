@@ -73,7 +73,12 @@ fn a_test_that_changes_its_inputs_with_every_run_runs_ever_more_seldom() {
         assert!(why.contains("; next run not before "), "{why}");
         quiet(&mut e, now + 29_000);
         now += 30_000;
-        for wait in [60_000, 120_000] {
+        // Below no ignored folder somebody else can have moved it (032-1324).
+        let waits = match ignore {
+            "" => [60_000, 120_000],
+            _ => [3_600_000, 7_200_000],
+        };
+        for wait in waits {
             assert!(refused(&mut e, now));
             quiet(&mut e, now + wait - 1_000);
             now += wait;
