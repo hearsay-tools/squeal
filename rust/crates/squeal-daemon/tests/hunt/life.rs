@@ -113,6 +113,37 @@ impl Life {
         }
     }
 
+    /// A look with a deadline, as of a hook (`named`: of its files) or a wait.
+    /// Some: the file, its key and whether it passes, of all that it calls current
+    /// at that moment, and whether a part alone answered.
+    #[allow(clippy::type_complexity)]
+    pub fn ask(&mut self, named: bool) -> Result<(bool, Vec<(String, String, bool)>), &'static str> {
+        let end = Instant::now() + Duration::from_millis(1500);
+        loop {
+            self.save();
+            let e = self.journal().engine_mut();
+            let said = match named {
+                true => e.poll_confirm_named(epoch(), end),
+                false => e.poll_confirm_inputs(epoch(), end),
+            };
+            match said {
+                Ok(Some(true)) => break,
+                Ok(Some(false)) => return Err("refused"),
+                Ok(None) => thread::sleep(Duration::from_millis(1)),
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Err("late"),
+                Err(_) => return Err("failed"),
+            }
+        }
+        let e = self.engine();
+        let view = if named { e.named_view() } else { e.status_view() };
+        let files = view.files().filter(|f| f.current).map(|f| {
+            let fail = squeal_engine::outcomes::Outcome::Fail;
+            let passes = !f.known.unwrap().states.iter().any(|s| s.outcome == fail);
+            (f.path.to_owned(), f.key.to_owned(), passes)
+        });
+        Ok((!e.control().ready, files.collect()))
+    }
+
     pub fn turn(&mut self) {
         self.step();
         self.save();
