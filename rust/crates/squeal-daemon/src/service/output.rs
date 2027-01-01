@@ -73,6 +73,9 @@ fn known(k: Counts) -> Value {
         && let Value::Object(o) = &mut row
     {
         o.insert("unsaved", true);
+        if k.stands {
+            o.insert("stands", true);
+        }
     }
     row
 }
@@ -212,6 +215,7 @@ mod tests {
                 dirty: true,
             },
             recorded_at: 4,
+            seen_at: Some("new".into()),
             remote: None,
             states: [
                 Outcome::Fail,
@@ -253,7 +257,7 @@ mod tests {
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
         assert_eq!(
             squeal_json::to_string(&file(detail.files.remove(0))),
-            r#"{"project":"app","path":"é\".mjs","key":"new","current":false,"phase":"unknown","known":{"runId":"run","revision":3,"recordedAt":4,"pass":1,"fail":2,"skip":1,"unknown":1,"unsaved":true},"rests":true}"#
+            r#"{"project":"app","path":"é\".mjs","key":"new","current":false,"phase":"unknown","known":{"runId":"run","revision":3,"recordedAt":4,"pass":1,"fail":2,"skip":1,"unknown":1,"unsaved":true,"stands":true},"rests":true}"#
         );
         let waiting = File {
             edit: None,

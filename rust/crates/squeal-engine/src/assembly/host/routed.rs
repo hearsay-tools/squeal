@@ -4,7 +4,7 @@
 use super::*;
 use crate::assembly::remote::Remote;
 use squeal_remote::{
-    connect::{Error, Result},
+    connect::{Error, OpenCalls, Result},
     daemon_lane::{LaneSpec, Runner},
     lane::{Adapter, RunRequest, TierSizer},
     machine_share::{ListingRetry, ListingScope},
@@ -51,6 +51,8 @@ pub(in crate::assembly) struct Routed {
     handoff: Option<squeal_scheduler::capacity::Handoff>,
     staged: Staged,
     widths: Widths,
+    /// The messages to its machine that have no answer yet.
+    pub open_calls: OpenCalls,
     /// Called after each answer of its thread.
     ring: Arc<OnceLock<squeal_wire::Ring>>,
 }
@@ -81,6 +83,7 @@ impl Routed {
             pid: pid.clone(),
             call: reg.call_timeout,
             cancel: reg.cancel_timeout(),
+            cut: reg.cut_timeout(),
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
@@ -115,6 +118,7 @@ impl Routed {
                 let (send, events) = mpsc::channel();
                 let here = local.separate(send.clone());
                 let mut spec = template.clone().vitest(Some((id, here.clone())));
+                spec.open_calls = OpenCalls::default();
                 spec.event = Arc::new(move |event| {
                     let _ = send.send(event.clone());
                 });
@@ -150,6 +154,7 @@ impl Routed {
         let identity = remote.identity.clone().unwrap();
         let owned = spec.per_pass;
         let retry = spec.retry.clone();
+        let open_calls = spec.open_calls.clone();
         let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
@@ -195,6 +200,7 @@ impl Routed {
             handoff: remote.handoff.clone(),
             staged: Staged::default(),
             widths: Widths::default(),
+            open_calls,
             ring: Arc::default(),
         })
     }
@@ -255,6 +261,15 @@ impl Routed {
     pub(in crate::assembly) fn retire(&self, run: &str) -> Option<Value> {
         self.staged.take(Some(run)); // A run that never left keeps no claim.
         self.evidence.end(run)?.lock().unwrap().retire()
+    }
+    /// For the part of the run that is here, before its cancel. A cut run gives
+    /// up 2 s before the engine does, which would start the whole lane again.
+    pub(in crate::assembly) fn limit(&self, run: &str, budget: Duration, cause: CancelCause) {
+        const SOONER: Duration = Duration::from_secs(2);
+        if let Some(evidence) = self.evidence.get(run) {
+            let own = budget.saturating_sub(SOONER).max(budget.min(SOONER));
+            evidence.lock().unwrap().limit(Instant::now() + own, cause);
+        }
     }
     /// The selection of the native runs here, before the evidence goes.
     pub(in crate::assembly) fn ran(&self, run: &str) -> Option<Arc<str>> {
@@ -330,11 +345,7 @@ impl Routed {
                 run.options["runId"].as_js_str().unwrap(),
             )
         })?;
-        let reply = Reply {
-            rx,
-            started: Instant::now(),
-            budget,
-        };
+        let reply = Reply::new(rx, budget);
         Ok(Run::Native(reply, cancel))
     }
 }

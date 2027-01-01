@@ -192,7 +192,10 @@ fn after_path_option(args: &[String]) -> Option<&[String]> {
         } else {
             matches!(
                 suffix,
-                ("-o", "ServerAliveInterval=15" | "LogLevel=ERROR") | ("-i", _)
+                (
+                    "-o",
+                    "ServerAliveInterval=10" | "ServerAliveInterval=15" | "LogLevel=ERROR"
+                ) | ("-i", _)
             )
         };
         if delimiter || is_multiplexed_suffix(&rest[i..]) {

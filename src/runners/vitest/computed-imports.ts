@@ -34,11 +34,14 @@ export class ComputedImports {
   #asked = new WeakMap<DevEnvironment, Map<string, Asked>>();
   #edges: Edge[] = [];
   readonly #by = new Map<EnvironmentModuleNode, EnvironmentModuleNode[]>();
+  /** What such an import loaded, with all that it imports in turn. */
+  readonly #below = new Set<EnvironmentModuleNode>();
 
   clear(): void {
     this.#asked = new WeakMap();
     this.#edges = [];
     this.#by.clear();
+    this.#below.clear();
   }
 
   /** After Vite served the module `id` to `importer`. True for the first load by a computed name. */
@@ -48,10 +51,17 @@ export class ComputedImports {
     const asked = this.#importer(importer, environment);
     if (asked.seen.has(target)) return false;
     asked.seen.add(target);
+    if (!this.plain(target, importer, environment)) this.#below.add(target);
     if (asked.named.has(target)) return false;
     this.#edges.push({ above: asked.nodes, target });
     this.#by.set(target, [...(this.#by.get(target) ?? []), ...asked.nodes]);
     return true;
+  }
+
+  /** Is this an import that stands in a file, with no computed name above it in this run? */
+  plain(module: EnvironmentModuleNode, importer: string, environment: DevEnvironment): boolean {
+    const { named, nodes } = this.#importer(importer, environment);
+    return named.has(module) && !nodes.some((node) => this.#below.has(node));
   }
 
   #importer(importer: string, environment: DevEnvironment): Asked {

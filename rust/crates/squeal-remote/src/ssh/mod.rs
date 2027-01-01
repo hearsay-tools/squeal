@@ -28,6 +28,25 @@ pub fn shell_quote(word: &str) -> String {
     }
 }
 
+/// Two questions go unanswered, 10 s apart, and the third time ssh gives up:
+/// a machine that is gone ends the connection within 30 s. sshd answers them,
+/// so a runner may take longer over its own answer (032-1363).
+pub(crate) const ALIVE: [&str; 4] = [
+    "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=2",
+];
+
+/// For a connection that stays. The target's own choice comes first.
+pub(crate) fn watched(target: &SshTarget) -> SshTarget {
+    let mut target = target.clone();
+    if !target.args.iter().any(|a| a.contains("ServerAlive")) {
+        target.args.splice(0..0, ALIVE.map(Into::into));
+    }
+    target
+}
+
 pub fn ssh_args(target: &SshTarget, command: &str) -> Vec<String> {
     let mut args = vec!["-T".into(), "-o".into(), "BatchMode=yes".into()];
     args.extend_from_slice(&target.args);
@@ -70,7 +89,7 @@ pub fn control_socket(
 
 /// User options come first: OpenSSH uses the first value of each option.
 pub fn multiplexed(target: &SshTarget, socket: &Path, persist_seconds: f64) -> SshTarget {
-    let mut shared = target.clone();
+    let mut shared = watched(target);
     shared.args.extend([
         "-o".into(),
         "ControlMaster=auto".into(),

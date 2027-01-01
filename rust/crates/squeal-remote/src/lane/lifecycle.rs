@@ -74,7 +74,9 @@ impl Lane {
         (self.o.note)(&format!("remote {}: {text}", self.target()), "remote-lane")
     }
     pub fn report(&self) -> LaneReport {
-        self.state.lock().unwrap().report.clone()
+        let mut report = self.state.lock().unwrap().report.clone();
+        report.step = self.o.open_calls.step();
+        report
     }
     /// Whether the machine that this lane is connected to now has shown that its
     /// environment and install are those of the keys.

@@ -25,6 +25,12 @@ pub struct Group {
     /// A `"low"` priority group: its tiers ask the host's slow lane (TS
     /// `poolLaneOf`, 019 D3). The caller sets it from the group's priority.
     pub low: bool,
+    /// An edit may cut its run, as it cuts a run of its own (TS `tierKindOf`): a
+    /// named check whose priority is not `"low"`. The caller sets it.
+    pub cuts: bool,
+    /// An edit's files of it ask for no place in the pool, as an edit's run has
+    /// none (TS `ungated`). The caller sets it.
+    pub ungated: bool,
 }
 
 impl Group {
@@ -37,6 +43,8 @@ impl Group {
             after_fast: true,
             after: Vec::new(),
             low: false,
+            cuts: false,
+            ungated: false,
         }
     }
 }
@@ -54,6 +62,11 @@ impl GroupState {
         if let Some(from) = self.deferred.take() {
             self.spent = self.spent.saturating_add(now.saturating_sub(from));
         }
+    }
+
+    /// What an edit queues here starts as soon as there is room.
+    pub(super) fn at_edit(&self) -> bool {
+        matches!(self.policy.moment, Moment::Edit { .. })
     }
 
     fn pauses(&self) -> bool {
@@ -254,8 +267,9 @@ impl Scheduler {
         // anything, this machine only when it runs nothing else, and then no
         // other group: see NOTES, "Lanes and slots" (032-551).
         let here = (self.running()).any(|t| !matches!(t.allocation, Allocation::Remote(_)));
-        let asked =
-            (self.running()).any(|t| t.kind == Kind::Slow && t.allocation == Allocation::Unleased);
+        let asked = (self.running()).any(|t| {
+            t.kind == Kind::Slow && t.pool.explicit && t.allocation == Allocation::Unleased
+        });
         // Background work waits for these groups, so no other one goes before.
         let waited = self.asked(now);
         let mut ids: Vec<_> = self.groups.keys().copied().collect();
@@ -316,6 +330,11 @@ impl Scheduler {
                 continue;
             }
             queue.retain(|e| e.work.lane == lane && e.work.part == part);
+            // The rest of the check is the background's, and waits for a place.
+            let ungated = !explicit && group.policy.ungated && queue[0].edits();
+            if ungated {
+                queue.retain(|e| e.edits());
+            }
             queue.truncate(self.group_limit(id));
             let least = group.policy.workers_per_file;
             // 365: the host lane and exemption ride with the tier to a
@@ -340,7 +359,7 @@ impl Scheduler {
                     queue.truncate(workers / least);
                 }
                 Allocation::Remote(width)
-            } else if explicit {
+            } else if explicit || ungated {
                 Allocation::Unleased
             } else {
                 let ask = Ask {

@@ -172,6 +172,9 @@ impl WorktreeEngine {
                 true => self.listing.launch_there(&self.ledger, f.epoch),
                 false => self.listing.launch(&mut self.watch),
             };
+            if let Some(launch) = f.launch.as_mut().filter(|_| !f.routed) {
+                launch.stand(&self.ledger, self.outcomes.selected(sequence));
+            }
         }
         let call = f
             .owned

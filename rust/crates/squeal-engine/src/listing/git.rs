@@ -347,6 +347,13 @@ impl super::Listing {
 }
 
 impl Membership {
+    /// A member that git status does not call untracked.
+    pub(super) fn tracks(&self, id: PathId, name: &str) -> bool {
+        let untracked = |r: &[u8]| r.strip_prefix(b"? ") == Some(name.as_bytes());
+        self.ids.binary_search(&id).is_ok()
+            && !records(&self.status).is_ok_and(|mut all| all.any(untracked))
+    }
+
     pub(super) fn cacheable(&self) -> bool {
         // An absent index can stand for one comparison, not for reuse
         // of a listing across passes.

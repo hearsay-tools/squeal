@@ -72,7 +72,7 @@ fn kept(source: &str) {
     // What a plugin loads is of the project: the environment of the key grew,
     // so the first run is not one of the new key, and there is a second.
     let plugin = source == "setup_hook.py";
-    let observed = python_kit::learned(&mut e, !plugin);
+    let observed = python_kit::learned(&mut e, !plugin, &walk.file);
     if plugin {
         assert_stored(&mut e, Outcome::Pass);
     }
@@ -204,7 +204,8 @@ fn a_peer_names_the_hidden_file_during_the_run() {
         let t = gated();
         open(&t, "gate");
         let mut e = start(&t);
-        let observed = python_kit::learned(&mut e, true);
+        let walk = inventory_paths(&mut e, "test_sample.py");
+        let observed = python_kit::learned(&mut e, true, &walk.file);
         e.shutdown().unwrap();
         open(&t, "read");
         fs::write(t.0.join("gate"), "").unwrap();

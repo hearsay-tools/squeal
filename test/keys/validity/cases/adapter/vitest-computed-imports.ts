@@ -78,4 +78,34 @@ export const VITEST_COMPUTED_IMPORTS: readonly Case[] = [
       ],
     },
   },
+  {
+    kind: "adapter:vitest",
+    name: "a module that the test writes again between computed imports (032-1374)",
+    why: "032-1374: Vite's module is dropped before such an import if the file has other bytes. What the run says and stores is alike.",
+    input: {
+      observe: true,
+      files: {
+        "package.json": '{"name":"computed-again","private":true,"type":"module"}',
+        "a.test.ts": lines(
+          'import { writeFileSync } from "node:fs";',
+          'import { expect, test } from "vitest";',
+          'test("writes", async () => {',
+          '  const file = import.meta.dirname + "/made.mjs";',
+          '  for (const value of ["1", "1", "2"]) {',
+          '    writeFileSync(file, "export default " + value);',
+          '    const loaded = await import(/* @vite-ignore */ file + "?" + performance.now());',
+          "    expect(loaded.default).toBe(Number(value));",
+          "  }",
+          "});",
+        ),
+        "held.test.ts": HELD,
+      },
+      runs: [
+        {
+          files: ["a.test.ts", "held.test.ts"].map((path) => ({ project: "", path })),
+          touched: [],
+        },
+      ],
+    },
+  },
 ];

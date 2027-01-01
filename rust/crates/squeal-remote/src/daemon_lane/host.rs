@@ -85,6 +85,7 @@ impl Pool {
                     launch.export = export.clone();
                     launch.before_force = spec.before_force.clone();
                     launch.exit = share.exit_signal();
+                    launch.open_calls = spec.open_calls.clone();
                     let let_in = launch.let_in.clone();
                     let mut opts = connect::RemoteHostOptions::new(
                         launch.clone(),

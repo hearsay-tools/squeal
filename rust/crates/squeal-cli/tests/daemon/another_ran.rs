@@ -125,7 +125,7 @@ fn beside_one(on_start: &str, lacks: Lacks) -> Two {
     let here = match lacks {
         Lacks::Fails => "await new Promise(r=>setTimeout(r,90000))",
         Lacks::Rests => {
-            "const s=String(Math.random()); fs.writeFileSync('left',s); if(fs.readFileSync('left','utf8')!==s) throw 1; return"
+            "const s=String(Math.random()); fs.existsSync('left'); fs.writeFileSync('left',s); if(fs.readFileSync('left','utf8')!==s) throw 1; return"
         }
         Lacks::Runner => "return",
     };

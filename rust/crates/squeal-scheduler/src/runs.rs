@@ -147,9 +147,12 @@ impl Scheduler {
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
         let tier = &f.tier;
+        // The run of a named check, or of the slow tests, which nothing cuts.
+        let group = f.group().filter(|_| tier.kind == Kind::Slow);
+        let group = group.map(|id| &self.groups[&id]);
         if f.slot
             || f.selected[&tier.files[0]].slot.is_some()
-            || tier.kind == Kind::Slow
+            || group.is_some_and(|g| !g.policy.cuts)
             || f.ended.len() == tier.files.len()
         {
             return None;
@@ -186,7 +189,7 @@ impl Scheduler {
         {
             return Some(Cancel::Backlog);
         }
-        if tier.kind == Kind::Turn {
+        if tier.kind == Kind::Turn || group.is_some_and(|g| !g.at_edit()) {
             return None;
         }
         let mut rank = u64::MAX;
@@ -196,13 +199,20 @@ impl Scheduler {
             }
             rank = rank.min(e.batch.unwrap_or(u64::MAX));
         }
-        let waiting = due().any(|e| {
-            e.batch.is_some_and(|b| b < rank)
-                || (tier.kind != Kind::Batch
-                    && !spared
-                    && e.origin == Origin::Edit
-                    && e.seq > f.seq)
-        });
+        // A named check's files wait in a lane of their own.
+        let later = |e: &Entry| e.origin == Origin::Edit && e.seq > f.seq;
+        let mates = || {
+            let mates = self.pending().filter(|e| e.work.group == f.group());
+            mates.filter(|e| e.work.lane == tier.lane && e.ready_at <= now && !own(e))
+        };
+        let waiting = if group.is_some() {
+            mates().any(later)
+        } else {
+            due().any(|e| {
+                e.batch.is_some_and(|b| b < rank)
+                    || (tier.kind != Kind::Batch && !spared && later(e))
+            })
+        };
         if waiting {
             let end = tier.estimated_end;
             if end - now as f64 > 30_000.0 || now as f64 >= end + 30_000.0 {
@@ -304,6 +314,11 @@ impl Scheduler {
                 entry.work.priority = entry.work.priority.min(before);
             }
             if !runs {
+                let cause = match results.get(&id) {
+                    Some(&Report::Refused(cause)) => Some(cause),
+                    _ => None,
+                };
+                entry.refused_since(run, cause);
                 continue;
             }
             if end != End::NotStarted {

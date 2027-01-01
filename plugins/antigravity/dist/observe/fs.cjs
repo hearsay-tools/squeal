@@ -50,17 +50,31 @@ const FLAGS = {
  * and a test that forgets an `await` on a failing call passes (row 032-590).
  * The promise after it fails as it does, for its owner alone to handle.
  */
-const after = (result, see) =>
+const after = (result, see, fail) =>
   typeof result?.then === "function"
-    ? result.then((value) => {
-        see(value);
-        return value;
-      })
+    ? result.then(
+        (value) => {
+          see(value);
+          return value;
+        },
+        fail &&
+          ((error) => {
+            fail();
+            throw error;
+          }),
+      )
     : result;
+
+/** The functions that `wrapFs` has, or that ask nothing of a path. */
+const handled = new Map();
+const SILENT =
+  /^([A-Z_]|f(chmod|chown|datasync|stat|sync|utimes)(Sync)?$|readv?(Sync)?$|unwatchFile$)/;
 
 const replace = (target, name, make) => {
   const original = target?.[name];
   if (typeof original !== "function") return;
+  if (!handled.has(target)) handled.set(target, new Set());
+  handled.get(target).add(name);
   const wrapped = make(original);
   Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
   target[name] = wrapped;
@@ -72,10 +86,12 @@ const replace = (target, name, make) => {
  * whether it is there or of what kind (an `f` that did not see the content),
  * `l` listed, `r` listed with `recursive: true` (also `l`), `w` written, `n` a
  * folder with a name that the system made up (also `w`). `proof`, when
- * present, records a candidate call and may return a success observer.
+ * present, records a call on one file with its arguments, and may return an observer of it.
  * `making`, when present, gets the folder that a `mkdir` is about to make and whether it is
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
+ * `tells`, when present, gets each path of a call that can say what was there before, or none for
+ * all paths. `plain` is `scoped` without any record of the look.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -90,11 +106,15 @@ function wrapFs(api) {
     if (p !== null && typeof p === "object" && handles.has(p)) return handles.get(p);
     return api.scoped(p);
   };
-  const record = (kind, p, proof) => {
+  const record = (kind, p, proof, args) => {
     try {
       const abs = pathOf(p);
       if (abs === null) return;
-      if (proof && api.proof) return api.proof(proof, abs);
+      if (proof && api.proof) return api.proof(proof, abs, args);
+      // A copy reads a folder with all that is in it.
+      if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
+        api.tells?.(abs);
+      }
       api.record(kind, abs);
     } catch {
       // never the test's failure
@@ -108,15 +128,26 @@ function wrapFs(api) {
       (original) =>
         function (...args) {
           Object.assign(calls, { name, kind });
-          const done = record(kind, args[index], proof);
-          const result = original.apply(this, args);
-          if (done) {
-            try {
-              done(args, result);
-            } catch {
-              // A recorder failure cannot turn a successful call into a throw.
-            }
+          // More than whether it is there: its mode can be somebody else's (032-1324).
+          const asksMore = proof === "look" && args[1] != null && args[1] !== 0;
+          const seen = record(kind, args[index], !asksMore && proof, args);
+          if (!seen) return original.apply(this, args);
+          let result;
+          try {
+            result = original.apply(this, args);
+          } catch (error) {
+            seen.end(false);
+            throw error;
           }
+          if (target === promises) {
+            seen.later();
+            return after(
+              result,
+              (value) => seen.end(true, value),
+              () => seen.end(false),
+            );
+          }
+          seen.end(true, result);
           return result;
         },
     );
@@ -204,7 +235,10 @@ function wrapFs(api) {
           Object.assign(calls, { name, kind: reads ? "f" : "w" });
           try {
             abs = api.scoped(p);
-            if (abs !== null) opening(abs, rest[0]);
+            if (abs !== null) {
+              api.tells?.(abs);
+              opening(abs, rest[0]);
+            }
           } catch {
             abs = null;
           }
@@ -271,14 +305,12 @@ function wrapFs(api) {
         },
     );
 
-  /** Tells the result of a call that succeeded to each observer. */
-  const tell = (result, ...observers) => {
-    for (const each of observers) {
-      try {
-        each?.(result);
-      } catch {
-        // A recorder failure cannot turn a successful call into a throw.
-      }
+  /** Tells the result of a call that succeeded to its observer. */
+  const tell = (result, observer) => {
+    try {
+      observer?.(result);
+    } catch {
+      // A recorder failure cannot turn a successful call into a throw.
     }
   };
 
@@ -286,7 +318,7 @@ function wrapFs(api) {
    * `mkdir` writes; whether it made the folder, only its result tells (032-1308). The options are
    * the test's: a look at them can run its code.
    */
-  const wrapMkdir = (name, proof) =>
+  const wrapMkdir = (name) =>
     replace(
       fs,
       name,
@@ -301,8 +333,8 @@ function wrapFs(api) {
           } catch {
             // never the test's failure
           }
-          const done = record("w", args[0], proof);
-          const see = (result) => tell(result, done && ((value) => done(args, value)), made);
+          record("w", args[0]);
+          const see = (result) => tell(result, made);
           const at = args.length - 1;
           const callback = args[at];
           if (made && name === "mkdir" && typeof callback === "function") {
@@ -363,25 +395,29 @@ function wrapFs(api) {
 
   wrapMkdirPromise();
   wrapMkdir("mkdir");
-  wrapMkdir("mkdirSync", "folder");
+  wrapMkdir("mkdirSync");
   for (const target of [fs, promises]) {
+    // Not of a call that gives its result to a callback.
+    const proves = (name, kind) => (target === promises || name.endsWith("Sync")) && kind;
     for (const name of ["mkdtemp", "mkdtempSync"]) wrapCreate(target, name);
     for (const name of ["readFile", "readFileSync", "createReadStream"])
-      wrap(target, name, "f", 0, name === "readFileSync" && "read");
-    for (const name of ["stat", "statSync", "lstat", "lstatSync", "exists", "existsSync"]) {
-      wrap(target, name, "s");
+      wrap(target, name, "f", 0, name !== "createReadStream" && proves(name, "read"));
+    for (const name of ["stat", "lstat", "exists", "access"]) {
+      const looks = !name.endsWith("stat");
+      for (const each of [name, `${name}Sync`]) {
+        wrap(target, each, "s", 0, looks && proves(each, "look"));
+      }
     }
-    for (const name of ["access", "accessSync"]) wrap(target, name, "s");
     for (const name of ["realpath", "realpathSync"]) wrap(target, name, "f");
     for (const name of ["readdir", "readdirSync", "opendir", "opendirSync"]) list(target, name);
     for (const name of ["writeFile", "writeFileSync", "appendFile", "appendFileSync"]) {
-      wrap(target, name, "w", 0, name === "writeFileSync" && "write");
+      wrap(target, name, "w", 0, name.startsWith("write") && proves(name, "write"));
     }
     for (const name of ["createWriteStream", "rm"]) wrap(target, name, "w");
-    wrap(target, "rmSync", "w", 0, "remove");
-    for (const name of ["unlink", "unlinkSync", "rmdir", "rmdirSync", "truncate", "truncateSync"]) {
-      wrap(target, name, "w");
+    for (const name of ["rmSync", "unlink", "unlinkSync"]) {
+      wrap(target, name, "w", 0, proves(name, "remove"));
     }
+    for (const name of ["rmdir", "rmdirSync", "truncate", "truncateSync"]) wrap(target, name, "w");
     for (const name of ["copyFile", "copyFileSync", "cp", "cpSync"]) {
       wrap(target, name, "f", 0);
       wrap(target, name, "w", 1);
@@ -398,6 +434,39 @@ function wrapFs(api) {
     wrap(fs, name, "w");
   }
   for (const name of ["close", "closeSync"]) forget(fs, name);
+  if (api.tells) wrapOthers(api);
+}
+
+/** What is not known here can say anything of the paths that it gets, also in a later Node. */
+function wrapOthers(api) {
+  const tell = (name, args) => {
+    try {
+      // A pattern names no folder.
+      if (name.startsWith("glob")) return api.tells();
+      for (const each of args) {
+        const isPath = typeof each === "string" || each instanceof URL || Buffer.isBuffer(each);
+        const abs = isPath ? api.plain(each) : null;
+        if (abs !== null) api.tells(abs);
+      }
+    } catch {
+      // never the test's failure
+    }
+  };
+  for (const target of [fs, fs.promises]) {
+    for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(target))) {
+      if (typeof value !== "function" || SILENT.test(name) || handled.get(target)?.has(name))
+        continue;
+      replace(
+        target,
+        name,
+        (original) =>
+          function (...args) {
+            tell(name, args);
+            return original.apply(this, args);
+          },
+      );
+    }
+  }
 }
 
 /** Beyond it a new value is not known as random, so its paths are inputs. */

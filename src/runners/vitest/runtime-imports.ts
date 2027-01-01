@@ -9,6 +9,7 @@ import { ComputedImports } from "./computed-imports.js";
 import { resolutionCandidates } from "./graph.js";
 import type { OutsideImports } from "./outside-imports.js";
 import { resolveExtensions } from "./project.js";
+import type { SourceStamps } from "./sources.js";
 import { fileOfUrl } from "./urls.js";
 
 /** What a worker asks for a module: the same function in every project that shares a server. */
@@ -70,6 +71,8 @@ export class RuntimeImports {
   constructor(
     private readonly paths: WorktreePaths,
     private readonly outside: OutsideImports,
+    /** Of the current instance. */
+    private readonly sources: () => Pick<SourceStamps, "refresh">,
   ) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
@@ -91,6 +94,7 @@ export class RuntimeImports {
     const { root } = project.config;
     const extensions = resolveExtensions(project);
     return async (url, importer, environment, ...rest) => {
+      if (importer !== undefined) await this.#refresh(url, root, importer, environment);
       let served: { readonly id?: string };
       try {
         served = (await fetch(url, importer, environment, ...rest)) as typeof served;
@@ -116,6 +120,17 @@ export class RuntimeImports {
       }
       return served;
     };
+  }
+
+  /** Of an import by a computed name or below one: the test can have just written that file (032-1374). */
+  async #refresh(url: string, root: string, importer: string, environment: DevEnvironment) {
+    const { moduleGraph } = environment;
+    for (const file of this.#targets(url, root)) {
+      for (const module of moduleGraph.getModulesByFile(file) ?? []) {
+        if (this.#computed.plain(module, importer, environment)) continue;
+        await this.sources().refresh(environment, module);
+      }
+    }
   }
 
   /** What is missing is asked now: the run can make it later. */

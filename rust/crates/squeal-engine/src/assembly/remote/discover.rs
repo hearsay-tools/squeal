@@ -1,7 +1,7 @@
 use super::*;
 use crate::keying::{Identity, Producer};
 use host::facts::Routable;
-use squeal_remote::{daemon_lane::Runner, lane::PlanError};
+use squeal_remote::{connect::OpenCalls, daemon_lane::Runner, lane::PlanError};
 use squeal_wire::{
     ClientError, Method,
     runner::{self, Affected, Closure, Environment, Places, Shared},
@@ -26,6 +26,10 @@ type Failure = (ClientError, Option<Value>);
 struct Progress {
     method: Method,
     since: Instant,
+    /// Each message has a limit of its own, which its connection keeps: for
+    /// each part of a large change, for an install, for the answer. The budget
+    /// is for the time between them (032-1363).
+    calls: OpenCalls,
     /// Not the published files, environment and machine once more.
     moved: bool,
     walks: Walks,
@@ -65,6 +69,10 @@ impl Progress {
             return budget.max(Duration::from_millis(start));
         }
         budget
+    }
+
+    fn is_over(&self, budget: Duration) -> bool {
+        self.calls.idle(self.since) >= self.limit(budget)
     }
 
     fn timeout(&self, budget: Duration) -> ClientError {
@@ -124,7 +132,7 @@ impl host::Routed {
         budget: Duration,
     ) -> Result<host::Reply<Affected>, ClientError> {
         let rx = self.submit(move |r, _| affected(r, &paths))?;
-        Ok(host::Reply::new(rx, budget))
+        Ok(host::Reply::new(rx, budget).of_lane(&self.open_calls))
     }
     /// For a run that has ended (032-1032). None: the session that listed is
     /// gone, or an edit is on its way to it.
@@ -145,7 +153,7 @@ impl host::Routed {
             let projects = projects.iter().map(|e| js_project(e, &here, &shared));
             Ok(Some((files, projects.collect::<io::Result<_>>()?)))
         })?;
-        Ok(host::Reply::new(rx, budget))
+        Ok(host::Reply::new(rx, budget).of_lane(&self.open_calls))
     }
 }
 impl Discovery {
@@ -175,6 +183,7 @@ impl Discovery {
                 Method::Invalidate
             },
             since: Instant::now(),
+            calls: h.open_calls.clone(),
             moved: false,
             walks: Walks {
                 known,
@@ -186,21 +195,20 @@ impl Discovery {
         let active = Arc::downgrade(&progress);
         let rx = h.submit(move |r, stop| {
             // Only a decoded planning reply earns the next call a fresh
-            // budget. Queue time counts, and a late reply cannot revive a
-            // stall even if the owner hasn't polled it yet.
+            // budget. A late reply cannot revive a stall even if the owner
+            // hasn't polled it yet.
             let advance = |method| -> io::Result<()> {
                 if stop.load(Ordering::Acquire) {
                     return Err(io::ErrorKind::Interrupted.into());
                 }
                 let active = active.upgrade().ok_or(io::ErrorKind::Interrupted)?;
                 let mut p = active.lock().unwrap();
-                let now = Instant::now();
-                if now.duration_since(p.since) >= p.limit(budget) {
+                if p.is_over(budget) {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
                 if let Some(method) = method {
                     p.method = method;
-                    p.since = now;
+                    p.since = Instant::now();
                 }
                 Ok(())
             };
@@ -401,11 +409,7 @@ impl Discovery {
                 (ClientError::Invalid(e.to_string()), reason)
             }
             Err(mpsc::TryRecvError::Disconnected) => (ClientError::Closed, None),
-            Err(mpsc::TryRecvError::Empty)
-                if progress.since.elapsed() < progress.limit(self.budget) =>
-            {
-                return None;
-            }
+            Err(mpsc::TryRecvError::Empty) if !progress.is_over(self.budget) => return None,
             Err(_) => (progress.timeout(self.budget), None),
         };
         Some(Err((error, reason)))
@@ -522,6 +526,7 @@ mod tests {
                 progress: Arc::new(Mutex::new(Progress {
                     method: Method::Closure,
                     since: Instant::now(),
+                    calls: OpenCalls::default(),
                     moved: false,
                     walks: Walks {
                         files: vec![TestFileRef::new("app", "a")],
@@ -545,6 +550,7 @@ mod tests {
         let progress = Arc::new(Mutex::new(Progress {
             method: Method::Closure,
             since: Instant::now(),
+            calls: OpenCalls::default(),
             moved: false,
             walks: Walks {
                 closures: vec![None, None],

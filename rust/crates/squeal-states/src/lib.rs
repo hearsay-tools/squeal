@@ -63,7 +63,7 @@ pub use input::{
 pub use policy_facts::PolicyFacts;
 pub use queue::{NEWEST_RUN, QUEUE_UNKNOWN, Queue, newest_run};
 pub use results::FingerprintRules;
-pub use unsaved::{last_run_key, unsaved_run};
+pub use unsaved::{LAST_RUN_ROWS, last_run_key, last_run_sum, unsaved_run};
 
 /// One attempt's sections and the data behind them. Imports, runtime and unknown files borrow
 /// these same keys. The unknown-file projection also borrows the grouped and notable states.

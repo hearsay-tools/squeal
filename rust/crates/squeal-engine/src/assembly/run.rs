@@ -4,7 +4,7 @@ use crate::{
     outcomes::{Completion, Current, Decision, End, Next, Rest, Words},
     revision::Disk,
 };
-use host::Run;
+use host::{Run, outlived};
 use squeal_scheduler::{Allocation, End as Finish, Kind, Report, Tier};
 use squeal_wire::{ClientError, runner::CancelDelivery};
 
@@ -113,6 +113,7 @@ impl WorktreeEngine {
                 },
                 listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
                 names: rest.names,
+                itself: rest.itself,
                 outside: (f.moved.folders.iter())
                     .filter(|_| f.moved.users.contains(&id))
                     .map(|(folder, file)| format!("{folder}/{file}"))
@@ -135,8 +136,10 @@ impl WorktreeEngine {
         let ignores = |name: &str| self.listing.git_ignores(name);
         let runner = self.config.hosts[f.part].runner();
         let loads = |name: &str| crate::keying::loads(runner, Some(name.as_bytes()));
+        let tracks = |id, name: &str| self.listing.git_tracks(id, name);
+        let report = f.valid_report();
         self.outcomes
-            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores, loads);
+            .doubt(f.sequence, &self.ledger, report, ignores, tracks, loads);
         let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
@@ -259,7 +262,11 @@ impl WorktreeEngine {
                 .files
                 .iter()
                 .all(|file| file.decision == Decision::Accepted);
-        if keep {
+        if f.outlived() {
+            if let Err(e) = self.end_outlived(&mut f) {
+                self.last_loss = Some(format!("ending the runner of {}: {e}", f.run));
+            }
+        } else if keep {
             self.parked_beside = f.owned.take().map(|host| (f.tier.lane, host));
         } else if let Some(host) = f.owned.take()
             && let Err(e) = self.retire_pass(host, Some(&f.logs))

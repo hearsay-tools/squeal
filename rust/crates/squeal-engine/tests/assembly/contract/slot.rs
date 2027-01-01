@@ -21,6 +21,7 @@ fn slow(t: &Scratch) -> Seed {
             dirty: false,
         },
         recorded_at: 0,
+        seen_at: None,
         remote: None,
         states: vec![State {
             check: Check::File,

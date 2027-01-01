@@ -514,8 +514,12 @@ mod contract;
 mod discovery;
 #[path = "assembly/kit.rs"]
 mod kit;
+#[path = "assembly/named_cut.rs"]
+mod named_cut;
 #[path = "assembly/native.rs"]
 mod native;
+#[path = "assembly/pool_lane.rs"]
+mod pool_lane;
 #[path = "assembly/remote.rs"]
 mod remote;
 

@@ -119,6 +119,15 @@ cannot be told apart is run after that rest at the latest.
   each time, as with `mkdtemp`. Status keeps the unknown result and says what
   starts it again. A new key, changed settings or a request starts a new row.
   A loss, memory pressure or a linked folder settling is not such a cause.
+- A key that only the run itself moves keeps that row (032-1324). `Work::itself` says
+  so: all that moved is what the open run can have written below an ignored folder, or
+  what it read there for the first time. Then the same cause twice is an hour too. For
+  changed inputs the cause has the names that moved (`RestCause::OwnWrites`), so a build
+  or an install beside the run has the short row. `refused_since` counts it once the run
+  has ended, since the key moved before. Everything else starts the short row: an
+  edit, a commit or an install that moves the key, a linked folder, a lost run, and
+  any move with no run of the file open. The engine gives no cause for a test
+  whose last word was a failure (`outcomes/pace.rs`): somebody waits for its repair.
 - Like stable's refusal count, this lives in memory, per worktree and file.
   A restart hands over the owed run, not the count. One-second refusals start
   at 0, 1, 2, 33 and 3,634 seconds in each active worktree. A peer can share
@@ -210,6 +219,11 @@ and `finish`, in any order of ending.
   here, and no other group starts here beside it; the stable starts it beside
   the backlog. A fast tier still starts beside a group that runs already,
   unless more files of that request wait for this machine.
+- **A group and the host's pool** (032-1361). `Group::low` asks the pool's slow
+  lane. `Group::ungated` (TS `ungated`) needs no place for the files of an edit:
+  the tier is `Unleased`, and takes only those files. The group's other files
+  ask, unlike in the stable. `Unleased` alone does not mean asked for:
+  `t.pool.explicit` does. The engine sets both in `assembly/config.rs`.
 - **Room for an asked group** (`asked.rs`, 032-574). Because it needs this
   machine for itself, background work must make room, or the group waits for
   the whole queue. While its files wait only for runs in flight, no background
@@ -225,6 +239,11 @@ and `finish`, in any order of ending.
   slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
   Remote work and work here are not in each other's way, except on a host that
   takes one run at a time.
+- **An edit cuts the run of a named check** (`Group::cuts`, 032-1353) as it cuts
+  an edit's tier: at once if every file that still runs has a new key, and for
+  another file of the check if more than 30 s are left. Not one of low priority,
+  the slow tests, or a runner that cannot cancel. A check that waits for a pause
+  has nothing to start, so only the first rule holds there.
 - **Back from the remote machine.** A tier that the planner counts as remote
   (`Allocation::Remote`) never runs here in the same dispatch, whatever its
   kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
@@ -267,8 +286,7 @@ This is engine scheduling, not CLI or daemon parity. The engine resolves
 policies, key stability, claim/load observations, checkpoint membership,
 remote availability, clock conversion and host cancellation grace. The crate
 models whole-file named waits, not focused checks, ordered/leading `--at`
-requests or persisted wait handover. Slow groups here use low-priority lanes; configured normal-priority group
-special cases, token ranking and cross-worktree slot arbitration are not
+requests or persisted wait handover. Token ranking and cross-worktree slot arbitration are not
 modeled. Width inputs are min/max clamps. Policy intervals and stored duration
 inputs are integral milliseconds. A new scheduler starts with no elapsed
 waits. There is no live launcher to benchmark in Wave 5.

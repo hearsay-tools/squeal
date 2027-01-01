@@ -446,8 +446,15 @@ before if there is one of every file, else those of the listing when it is done.
 The runner is asked only if its walks do not name their imports. Vitest can read
 every file for the answer, in one call that nothing ends. The next edit waits
 behind that call, and after `call_timeout` the runner is lost and the listing
-starts again (032-959). The same holds for a
-lane, and for the second question about the sources without a namesake.
+starts again (032-959). The same holds for the second question about the sources
+without a namesake. On a lane the limit is the message's own, 120 s.
+
+**A lane's limits (032-1363).** Each message to a machine has its own, which the
+connection keeps: 120 s, 30 minutes for an install. `call_timeout` counts only
+while none is open (`OpenCalls::idle`): a git look, reading what is to be sent, a
+wait for a machine that wakes. It once covered all of it together, and one
+install after a lockfile change cost the connection and the list. A machine that
+is gone is noticed by ssh (`ALIVE`), not by these limits.
 
 The answer is about every path in `changed`. A scan may have been told of
 others (`invalidations`): an earlier listing that ended before it counted took
@@ -797,6 +804,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
   the run was cut before. A run that takes longer costs its host and a
   listing of every test file (032-776).
+  A lane's run here has the same, less 2 s, so that it gives up before the
+  engine does, and hears the same reason (`Routed::limit`, 032-1322). If the
+  host answers that the run goes on, as a global setup does that nothing
+  interrupts, the results count and the host is ended (`end_outlived`, in a
+  lane `Opened::outlived`). No run starts until it is gone: two runs of a file
+  are never at work at once.
 - **Times.** A file that has no time of its own in this worktree gets that of
   its newest result in any worktree of the clone (`times.rs`, 032-777), looked
   up once. It orders files that wait for the same reason and limits a batch by

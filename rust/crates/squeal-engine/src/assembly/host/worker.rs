@@ -1,5 +1,6 @@
 mod retirement;
 use super::*;
+use squeal_remote::connect::OpenCalls;
 use squeal_wire::{Ring, runner::InvalidatedPath};
 use std::{
     os::{
@@ -73,6 +74,8 @@ pub(in crate::assembly) struct Reply<T> {
     pub(super) rx: Receiver<io::Result<T>>,
     pub(super) started: Instant,
     pub(super) budget: Duration,
+    /// Of a lane: the budget does not count while one of them is open.
+    pub(super) calls: OpenCalls,
 }
 impl<T> Reply<T> {
     pub fn new(rx: Receiver<io::Result<T>>, budget: Duration) -> Self {
@@ -81,13 +84,18 @@ impl<T> Reply<T> {
             rx,
             started,
             budget,
+            calls: OpenCalls::default(),
         }
+    }
+    pub fn of_lane(mut self, calls: &OpenCalls) -> Self {
+        self.calls = calls.clone();
+        self
     }
     pub fn try_take(&self) -> Option<Result<T, ClientError>> {
         Some(match self.rx.try_recv() {
             Ok(v) => v.map_err(Into::into),
             Err(TryRecvError::Disconnected) => Err(ClientError::Closed),
-            Err(TryRecvError::Empty) if self.started.elapsed() < self.budget => return None,
+            Err(TryRecvError::Empty) if self.calls.idle(self.started) < self.budget => return None,
             Err(_) => Err(ClientError::Lost {
                 reason: "native host deadline".into(),
                 timed_out: true,
@@ -102,6 +110,8 @@ pub(in crate::assembly) struct Worker {
     thread: Option<JoinHandle<()>>,
     done: Receiver<io::Result<()>>,
     reap_group: bool,
+    /// A run is still at work in the process that this one ends.
+    pub(in crate::assembly) runs: bool,
     writers: Vec<PathBuf>,
     logs: Vec<logs::RunLogs>,
     /// Of every run that has not ended.
@@ -131,6 +141,7 @@ impl Worker {
             thread: Some(thread),
             done,
             reap_group: false,
+            runs: false,
             writers: vec![],
             logs: vec![],
             cancels: vec![],
@@ -157,11 +168,7 @@ impl Worker {
                 ring: self.ring.clone(),
             }))
             .map_err(|_| ClientError::Closed)?;
-        Ok(Reply {
-            rx,
-            started: Instant::now(),
-            budget,
-        })
+        Ok(Reply::new(rx, budget))
     }
     pub fn discover(
         &self,

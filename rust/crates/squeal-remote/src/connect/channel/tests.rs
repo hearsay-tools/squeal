@@ -14,6 +14,7 @@ fn ended() -> Channel {
         done: Mutex::new(done),
         state: Arc::new(State::new(HostRunner::Vitest, Arc::default()).unwrap().0),
         deadlines: Deadlines::default(),
+        open_calls: Default::default(),
     }
 }
 

@@ -62,6 +62,7 @@ pub(super) fn known(r: &mut Random) -> Known {
     Known {
         run,
         recorded_at: 10,
+        seen_at: None,
         key: None,
         remote: None,
         states: states.collect(),

@@ -8,6 +8,11 @@ impl Entry {
         self.origin == Origin::Edit || (self.batch.is_some() && !self.broad)
     }
 
+    /// An edit since the start, or a named wait for one.
+    pub(super) fn edits(&self) -> bool {
+        self.first() && !self.older()
+    }
+
     /// Changed before the daemon started, and no named wait moved it up.
     fn older(&self) -> bool {
         self.work.older && self.batch.is_none()
@@ -534,7 +539,7 @@ impl Scheduler {
             let entry = self.files.get_mut(file).unwrap();
             selected.insert(*file, entry.work.clone());
             entry.phase = Phase::Running(id);
-            entry.by_run = false;
+            (entry.by_run, entry.itself) = (false, false);
             if matches!(next.kind, Kind::Backlog | Kind::Turn) {
                 entry.takes_its_turn();
             }

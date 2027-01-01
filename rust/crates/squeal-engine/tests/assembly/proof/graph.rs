@@ -224,13 +224,9 @@ def test_sample():
 "#);
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     e.enable_kit();
-    assert!(
-        !inventory_paths(&mut e, "test_sample.py")
-            .file
-            .iter()
-            .any(|p| p == "dep.py")
-    );
-    let observed = python_kit::learned(&mut e, true);
+    let walk = inventory_paths(&mut e, "test_sample.py").file;
+    assert!(!walk.iter().any(|p| p == "dep.py"));
+    let observed = python_kit::learned(&mut e, true, &walk);
     let run = e.take_kit_run().unwrap();
     assert_eq!(run.learned.as_ref(), Some(&observed));
     let file = &run.committed.files[0].file;
