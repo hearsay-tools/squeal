@@ -35,5 +35,5 @@ exec /usr/bin/git "$@"
         r.__exit__();f.env['PATH']=old
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(dir=TMP,prefix='rv') as d:
-        make(Path(d))
+        make(Path(d),True)
         for v in ('base','head'):race(v,1)

@@ -3,72 +3,31 @@ on:
   push:
     branches: [probe/rev1331-7f5f0e74]
 permissions:
+  actions: read
   contents: read
 jobs:
-  build:
+  examine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      GIT_NO_REPLACE_OBJECTS: '1'
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 43adb95872a1adb7f1eb80a7147df31ba70c0e41
-          fetch-depth: 15
           persist-credentials: false
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: Pinned cargo builds
-        working-directory: rust
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: |
-          git rev-parse HEAD
-          mkdir "$TMPDIR/bins"
-          rustup toolchain install
-          cargo build --release --locked -p squeal-cli
-          cp target/release/squeal "$TMPDIR/bins/head"
-          cargo fmt --check
-          git diff --exit-code
-          sed -i -e 's/from_secs(30), Duration::from_secs(600)/from_secs(4), Duration::from_secs(4)/' -e 's/Duration::from_secs(60);/Duration::from_secs(1);/' crates/squeal-daemon/src/registration/shared/reuse.rs
-          git diff
-          cargo build --release --locked -p squeal-cli
-          cp target/release/squeal "$TMPDIR/bins/short"
-          git restore crates/squeal-daemon/src/registration/shared/reuse.rs
-          git checkout --detach 6951d951fb7689585791d83e80f56432cbd07e64
-          git rev-parse HEAD
-          cargo build --release --locked -p squeal-cli
-          cp target/release/squeal "$TMPDIR/bins/base"
-          sha256sum "$TMPDIR/bins/"*
-          git checkout --detach 43adb95872a1adb7f1eb80a7147df31ba70c0e41
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
           name: bins
+          run-id: 53072068895
           path: ${{ runner.temp }}/bins/
-          retention-days: 1
-      - uses: actions/checkout@v4
-        with:
-          path: rust/target/probe-data
-          persist-credentials: false
-          sparse-checkout: rev1331
-      - name: Fixture smoke
+      - name: Review
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 -u rust/target/probe-data/rev1331/run.py
-      - name: Unit checks
-        if: always()
-        working-directory: rust
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: cargo test --release --locked -p squeal-daemon --features dev-harness --lib registration::shared::reuse -- --nocapture
-      - name: TS checks on clean head
-        if: always()
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git status --short
-          git diff --exit-code
+          chmod +x "$TMPDIR/bins/"*
+          sha256sum "$TMPDIR/bins/"*
+          node --version
+          git rev-parse HEAD
+          python3 -u rev1331/c.py

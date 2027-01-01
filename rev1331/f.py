@@ -30,7 +30,7 @@ def wait(f,secs=12):
         if now()>end:raise Exception('not settled '+str(f))
         sleep(.01)
 
-def make(root):
+def make(root,dynamic=False):
     global env,up,a,b,ci,rootdir
     rootdir=root; d=root/'donor'; up=root/'up'; d.mkdir(); (d/'node_modules').mkdir()
     env=dict(HOME=str(root),TMPDIR=str(root),XDG_RUNTIME_DIR=str(root),PATH=os.environ['PATH'],SQUEAL_CI_DIST=str(dist),SQUEAL_RUNNER_HOST=str(dist/'cli/squeal.mjs'),GIT_NO_REPLACE_OBJECTS='1')
@@ -40,7 +40,7 @@ def make(root):
     (d/'squeal.config.json').write_text(json.dumps(config));(d/'.gitignore').write_text('node_modules/\nignored\n')
     (d/'package.json').write_text('{"name":"fixture","private":true}')
     for i in range(N):
-        (d/name(i)).write_text(test(i,learn=i==38))
+        (d/name(i)).write_text(test(i,learn=dynamic and i==38))
         for p in 'pd':(d/f'{p}{i}.mjs').write_text('export default 1;\n')
     ci={}
     for k in [0,1]:
@@ -111,10 +111,10 @@ class Clone:
     def Q(self,q,*args):return self.db.execute(q,args).fetchall()
     def one(self,q,*args):return self.Q(q,*args)[0][0]
     def states(self,w):return dict(self.Q("select c.test_path,s.outcome from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.kind='test' and s.validity='current'",uid(w)))
-    def key(self,w,i):return self.one('select key from test_file_keys where worktree_id=? and path=?',uid(w),name(i))
+    def key(self,w,i):return self.one('select max(key) from test_file_keys where worktree_id=? and path=?',uid(w),name(i))
     def origin(self,w,i):return self.one("select max(coalesce(s.origin_worktree,'local')) from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.test_path=? and c.kind='test' and s.validity='current'",uid(w),name(i))
     def takes(self):return self.one('select count(*) from probe_t')
-    def local(self):return self.Q('select distinct w,run,f,k from probe_r')
+    def local(self):return self.Q('select distinct w,run,f,k from probe_r order by rowid')
     def ready(self,w,i,prev):return self.key(w,i)!=prev and self.states(w).get(name(i))
     def edit(self,w,i,content):
         old=self.key(w,i); t=now(); (w/name(i)).write_text(content);wait(lambda:self.ready(w,i,old));return round((now()-t)*1000)

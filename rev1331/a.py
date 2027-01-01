@@ -11,14 +11,13 @@ def keys(r):
         data=s.encode();return hashlib.sha1(f'blob {len(data)}\0'.encode()+data).hexdigest()
     widened=set();plain=set();first=[]
     for i in range(N):
-        if i==38:continue
         t=f.ci[0][name(i)]; kp=t['keyParts']; parts=['squeal-check-key/2',envhash,t['project'],t['path'],kp['dependencies']]
         if kp['runtime']:parts.append(kp['runtime'])
         start=json.dumps(parts,separators=(',',':'))+'\0';p=f'p{i}.mjs';d=f'd{i}.mjs';
         def calc(names):
             mat=start+''.join(a+'\0'+blob(s)+'\0' for a,s in sorted(names))
             return hashlib.sha256(mat.encode()).hexdigest()
-        entries=[(p,'export default 1;\n'),(name(i),test(i))]
+        entries=[("package.json",'{"name":"fixture","private":true}'),(p,'export default 1;\n'),(name(i),test(i))]
         found=calc(entries);k=r.key(r.x,i)
         if found!=k:first.append((i,found,k))
         plain.add(k); widened.add(calc(entries+[(d,'export default 1;\n')]))
