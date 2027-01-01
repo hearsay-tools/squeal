@@ -201,8 +201,9 @@ fn a_look_that_fails_silences_no_later_one() {
 
 /// Each call of Git takes longer than a hook waits, as on a large repository or
 /// a loaded computer. The report comes without another hook. No other session
-/// is without an answer for longer than one listing, which beta.266 has too:
-/// four calls of Git on the engine's thread, 2.4 s in both.
+/// is without an answer for longer than one listing. That is five calls of Git
+/// on the engine's thread, 3.0 s here: the four of beta.266 and `git config`,
+/// which takes a few milliseconds and spares other calls (032-1357).
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_look_that_is_cut_off_has_its_report_and_silences_no_session() {
@@ -228,7 +229,7 @@ fn a_look_that_is_cut_off_has_its_report_and_silences_no_session() {
     });
     assert!(hook.join().unwrap() >= WHOLE_WAIT);
     println!("longest time without an answer: {longest:?}");
-    assert!(longest < Duration::from_secs(3), "{longest:?}");
+    assert!(longest < Duration::from_millis(3500), "{longest:?}");
     assert_eq!(bed.told(), [commit]);
     bed.ends();
 }
