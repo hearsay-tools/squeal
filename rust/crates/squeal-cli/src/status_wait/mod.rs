@@ -219,7 +219,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // It was busy and did not take the question of this pass.
         let busy = std::cell::Cell::new(false);
         let mut heard = |reply: std::io::Result<Value>| {
-            busy.set(reply.as_ref().is_err_and(move_up::busy));
+            busy.set(refused::busy(&reply));
             reply.map_err(|e| lost = Some(e)).ok()
         };
         // Do not consume the one Refresh before the edit start read.

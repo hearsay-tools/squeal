@@ -10,6 +10,12 @@ const AGAIN: Duration = Duration::from_millis(200);
 /// One look in full in this time stays: for all that the store can say alone.
 const FULL: Duration = Duration::from_secs(10);
 
+/// The daemon's own word that it is busy. Any other error can mean that it is
+/// gone, and only a look in full says so.
+pub(super) fn busy(reply: &std::io::Result<Value>) -> bool {
+    reply.as_ref().is_err_and(move_up::busy)
+}
+
 #[derive(Default)]
 pub(super) struct Refused {
     /// When the last look in full ended.
@@ -17,10 +23,8 @@ pub(super) struct Refused {
 }
 
 impl Refused {
-    /// Whether to ask again in place of the rest of this look. The first look
-    /// of a wait, one in a while and the last ones are always in full. Only for
-    /// the daemon's own word that it is busy: any other error can mean that it
-    /// is gone, and only a look in full says so.
+    /// Whether a refused wait asks again in place of the rest of this look. The
+    /// first look of a wait, one in a while and the last ones are in full.
     pub fn again(&self, now: Instant, end: Instant) -> bool {
         self.full.is_some_and(|at| now.duration_since(at) < FULL)
             && end.saturating_duration_since(now) > still::NEAR + AGAIN
@@ -51,6 +55,27 @@ impl Refused {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_daemon_that_says_so_is_busy() {
+        use std::io::{Error, ErrorKind::*};
+        assert!(busy(&Err(crate::serving::refused(Refusal::Busy))));
+        assert!(!busy(&Ok(Value::Null)));
+        // A socket's own limit has the same kind, and says nothing of a daemon.
+        assert!(!busy(&Err(Error::from_raw_os_error(libc::EAGAIN))));
+        for kind in [
+            NotFound,
+            ConnectionRefused,
+            NotConnected,
+            UnexpectedEof,
+            TimedOut,
+        ] {
+            assert!(!busy(&Err(kind.into())), "{kind:?}");
+        }
+        for gone in [Refusal::NotRegistered, Refusal::Unavailable, Refusal::Full] {
+            assert!(!busy(&Err(crate::serving::refused(gone))), "{gone:?}");
+        }
+    }
 
     #[test]
     fn a_look_in_full_comes_first_once_in_a_while_and_at_the_end() {
