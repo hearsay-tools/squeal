@@ -218,11 +218,26 @@ impl Live {
     }
     /// The look of a status that names its files. One at rest is compared, and
     /// so is each look after it: only then no host has to open (032-1264).
-    pub(super) fn look(&self, refresh: bool, end: Instant) -> io::Result<Value> {
+    /// With `names`, all of them files: an answer for these test files alone can
+    /// come before the whole list. It is `named` in what this returns (032-1362).
+    pub(super) fn look(&self, refresh: bool, names: &[String], end: Instant) -> io::Result<Value> {
         if self.rest.take().is_none() && !refresh {
             return self.status(false, end);
         }
-        let seen = self.refresh(true, end)?;
+        let seen = if names.is_empty() {
+            self.refresh(true, end)?
+        } else {
+            let reply = self.call(end, |root, registration| Request::Look {
+                root,
+                registration,
+                names: names.to_vec(),
+            })?;
+            let mut seen = reply["observation"].clone();
+            if !reply["files"].is_null() {
+                super::insert(&mut seen, "named", reply["files"].clone());
+            }
+            seen
+        };
         self.rest.set(seen["rest"].as_i64());
         Ok(seen)
     }

@@ -7,6 +7,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
 #[path = "first_part/before.rs"]
 mod before;
+#[path = "first_part/by_name.rs"]
+mod by_name;
 #[path = "first_part/confirmed.rs"]
 mod confirmed;
 #[path = "first_part/open.rs"]

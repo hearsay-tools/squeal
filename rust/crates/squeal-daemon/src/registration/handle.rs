@@ -101,6 +101,9 @@ pub(super) struct Call {
     pub asked: Instant,
     pub deadline: Instant,
     pub project: bool,
+    /// Of a `Refresh` by a status that names its files: these alone can answer
+    /// it, before the whole list is there (`drive/by_name.rs`).
+    pub names: Vec<String>,
     pub reply: SyncSender<io::Result<Response>>,
 }
 #[derive(Default)]
@@ -508,6 +511,16 @@ impl Handle {
     pub fn projected_refresh(&self, files: bool, deadline: Instant) -> io::Result<Projected> {
         self.project(Command::Refresh(files), deadline)
     }
+    /// `projected_refresh` for a status that names these files.
+    pub(crate) fn look_at(&self, names: Vec<String>, deadline: Instant) -> io::Result<Projected> {
+        let reply = crate::took::part(crate::took::Part::Engine, || {
+            self.exchange(Command::Refresh(false), deadline, true, names)
+        })?;
+        let Response::Projected(snapshot) = reply else {
+            unreachable!()
+        };
+        Ok(snapshot)
+    }
     pub(crate) fn page(
         &self,
         revision: i64,
@@ -585,6 +598,15 @@ impl Handle {
         deadline: Instant,
         project: bool,
     ) -> io::Result<Receiver<io::Result<Response>>> {
+        self.ask_for(command, deadline, project, vec![])
+    }
+    fn ask_for(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+        names: Vec<String>,
+    ) -> io::Result<Receiver<io::Result<Response>>> {
         self.live()?;
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
@@ -592,6 +614,7 @@ impl Handle {
             .tx
             .try_send(Mail::Call(Call {
                 project,
+                names,
                 command,
                 asked: Instant::now(),
                 deadline,
@@ -611,10 +634,16 @@ impl Handle {
         project: bool,
     ) -> io::Result<Response> {
         crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(command, deadline, project)
+            self.exchange(command, deadline, project, vec![])
         })
     }
-    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+    fn exchange(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+        names: Vec<String>,
+    ) -> io::Result<Response> {
         #[cfg(test)]
         let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
         #[cfg(test)]
@@ -624,7 +653,7 @@ impl Handle {
             before();
         }
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
-        let rx = self.ask(command, deadline, project)?;
+        let rx = self.ask_for(command, deadline, project, names)?;
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();

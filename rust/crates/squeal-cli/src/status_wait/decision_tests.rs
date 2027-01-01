@@ -46,6 +46,7 @@ pub(super) fn current(fail: bool) -> Answer {
         taking: false,
         synced: true,
         asked: vec![],
+        alone: false,
         as_of: None,
     }
 }

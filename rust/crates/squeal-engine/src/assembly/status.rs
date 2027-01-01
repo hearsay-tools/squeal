@@ -321,6 +321,9 @@ pub struct FileView<'a> {
     pub current: bool,
     pub known: Option<&'a Known>,
     pub phase: Option<Phase>,
+    /// It waits for a run at this key, also while `phase` shows an older one that
+    /// goes on (`Scheduler::shown`). Whoever asks for a run joins that next one.
+    pub queued: bool,
     /// Waiting for a group's moment that no request opened. Phase pages
     /// include files not yet queued, not just `scheduler.awaits_moment`.
     pub awaits_moment: bool,
@@ -518,7 +521,8 @@ impl<'a> StatusView<'a> {
             // A second look leaves the result as it is, up to its own (032-904).
             let looking = e.scheduler.looks_again(id);
             let looks_again = looking || e.owes_second_look(&name.0, path, &key.key);
-            let phase = e.scheduler.state(id).map(|(_, phase)| match looking {
+            let raw = e.scheduler.state(id).map(|(_, phase)| phase);
+            let phase = raw.map(|phase| match looking {
                 true => Phase::Settled,
                 false => e.scheduler.shown(id, phase),
             });
@@ -542,6 +546,7 @@ impl<'a> StatusView<'a> {
                     current,
                     known,
                     phase,
+                    queued: !looking && raw == Some(Phase::Queued),
                     awaits_moment: !matches!(phase, Some(Phase::Running(_)))
                         && e.scheduler.awaits_moment(id),
                     moment_pending: false,
