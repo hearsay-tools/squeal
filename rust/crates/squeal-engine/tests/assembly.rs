@@ -518,6 +518,8 @@ mod kit;
 mod named_cut;
 #[path = "assembly/native.rs"]
 mod native;
+#[path = "assembly/pool_lane.rs"]
+mod pool_lane;
 #[path = "assembly/remote.rs"]
 mod remote;
 

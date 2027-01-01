@@ -5,6 +5,8 @@ pub(crate) mod channel;
 mod exit;
 mod export;
 pub(crate) use export::Export;
+mod open;
+pub use open::{OpenCalls, Step};
 mod paths;
 mod pump;
 mod session;
@@ -13,7 +15,7 @@ use crate::{
     commands_there::{CommandError, CommandNeeds, CommandsThere, commands_there, ssh_look},
     provider::{RemotePlaces, SshTarget},
     settings::Coverage,
-    ssh::{RunOptions, spawn_ssh},
+    ssh::{RunOptions, spawn_ssh, watched},
 };
 pub use adapter::*;
 use channel::Channel;
@@ -134,6 +136,8 @@ pub struct Launch {
     pub(crate) export: Export,
     /// Set once ssh let a command in.
     pub let_in: Arc<AtomicBool>,
+    /// What its channel waits for.
+    pub open_calls: OpenCalls,
 }
 impl Launch {
     pub fn new(
@@ -157,6 +161,7 @@ impl Launch {
             exit: Arc::default(),
             export: Export::default(),
             let_in: Arc::default(),
+            open_calls: OpenCalls::default(),
         }
     }
     /// One command there ends at once when the daemon stops.
@@ -204,7 +209,11 @@ impl Launch {
             self.runner,
             self.nice,
         );
-        Channel::open(spawn_ssh(&self.env, &self.target, &cmd)?, self, hook)
+        Channel::open(
+            spawn_ssh(&self.env, &watched(&self.target), &cmd)?,
+            self,
+            hook,
+        )
     }
     fn look(&self, commands: &CommandNeeds) -> Result<CommandsThere> {
         let mut look = ssh_look(&self.env, &self.target, &self.places, self.limit());
