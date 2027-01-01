@@ -1,0 +1,42 @@
+name: Review 266 cost
+on: {push: {branches: [probe/review-266-cost]}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  story:
+    strategy: {fail-fast: false, max-parallel: 4, matrix: {what: [first,second,third]}}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 042cc93be8878074695c64b251ac18cdcd730684
+          git diff --exit-code HEAD^ -- . ':!.github'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin d5f31c584628b466e44b1bda07494de41148ab0f
+          mkdir "$TMPDIR/prev"
+          git archive d5f31c584628b466e44b1bda07494de41148ab0f plugins/claude-code/dist | tar -x -C "$TMPDIR/prev"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53078568191
+          pattern: pair-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/bins
+      - run: |
+          chmod +x "$TMPDIR"/bins/*
+          sha256sum "$TMPDIR"/bins/*
+          "$TMPDIR/bins/head" --version
+          "$TMPDIR/bins/base" --version
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+      - run: python3 -u .github/cost.py ${{ matrix.what }}
