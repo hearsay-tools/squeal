@@ -2,7 +2,7 @@ set -euo pipefail
 export TMPDIR=$RUNNER_TEMP
 cd rust
 rustup toolchain install
-cargo test --locked --release -p squeal-daemon --lib inventory::tests::mirror
+cargo test --locked --release -p squeal-daemon --features daemon-allocator --lib inventory::tests::mirror
 bad=0
 for who in head base; do
  if [[ $who == base ]]; then git checkout --detach "$BASESHA"; fi
@@ -23,13 +23,13 @@ RUST
  else
    sed -i 's/COLD_RESET/;/;s/COUNTS/"no cache"/' "$dir/tests/mirror/probe.rs"
  fi
- cargo test --locked --release -p squeal-daemon --lib review1268 --no-run
+ cargo test --locked --release -p squeal-daemon --features daemon-allocator --lib review1268 --no-run
  for case in edges random empty variants cost; do
    echo "REVIEW $who $case"
-   cargo test --locked --release -p squeal-daemon --lib review1268_$case -- --nocapture || bad=1
+   cargo test --locked --release -p squeal-daemon --features daemon-allocator --lib review1268_$case -- --nocapture || bad=1
  done
  if [[ $who == head ]]; then
-    if PLANT=1 cargo test --locked --release -p squeal-daemon --lib review1268_random -- --nocapture > "$TMPDIR/fault" 2>&1; then echo 'plant missed';bad=1;fi
+    if PLANT=1 cargo test --locked --release -p squeal-daemon --features daemon-allocator --lib review1268_random -- --nocapture > "$TMPDIR/fault" 2>&1; then echo 'plant missed';bad=1;fi
     grep -E 'DIFFERENCE|PLANTED DETECTED' "$TMPDIR/fault" || bad=1
  fi
  git restore --source=HEAD -- "$dir/tests/mirror.rs" "$dir/rows.rs" "$dir/mirror.rs" crates/squeal-engine/src/keying/index.rs

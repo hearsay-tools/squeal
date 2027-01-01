@@ -4,7 +4,7 @@ from contextlib import closing
 T=Path(os.environ['TMPDIR']); B=T/'bin'; host=(Path.cwd()/'plugins/claude-code/dist/cli/squeal.mjs').resolve();beta=next((T/'old').rglob('bin/squeal'))
 class Fixture:
  def __init__(self,path,side,n=3):
-  self.side=side;self.path=path;self.live=[];self.exe=None
+  self.unexpected=0;self.side=side;self.path=path;self.live=[];self.exe=None
   self.roots=[path/f'w{i}' for i in range(n)];self.root=self.roots[0];self.log=path/'executions';self.log.touch()
   self.db=self.root/'.git/squeal/store.sqlite'
   self.env={'PATH':os.environ['PATH'],'GIT_NO_REPLACE_OBJECTS':'1','GIT_CONFIG_NOSYSTEM':'1'}
@@ -68,7 +68,7 @@ test('observed {name}',()=>{{appendFileSync({json.dumps(str(self.log))},process.
  def branch(self,i,ref):
   self.git(i,'switch','-q','--detach',ref);self.at_head(i,ref);self.ready()
  def at_head(self,i,ref):
-  self.until(lambda:self.query('SELECT head FROM revisions JOIN worktrees ON worktrees.id=worktree_id WHERE root=? ORDER BY number DESC LIMIT 1',str(self.roots[i]))==[(ref,)],('head',i,ref))
+  self.until(lambda:self.query("SELECT CASE WHEN json_extract(m.value,'$.revision')>=r.number THEN json_extract(m.value,'$.head') ELSE r.head END FROM revisions r JOIN worktrees w ON w.id=r.worktree_id LEFT JOIN meta m ON m.key='head-move.'||w.id WHERE w.root=? ORDER BY r.number DESC LIMIT 1",str(self.roots[i]))==[(ref,)],('head',i,ref))
  def edit(self,i,dep,num):
   self.ready();time.sleep(.12);previous=self.log.read_text().splitlines();root=self.roots[i]
   tests=sorted(p.name.split('.')[0] for p in root.glob('*.test.mjs') if f"from './{dep}.mjs'" in p.read_text());assert 0<len(tests)<3
@@ -78,7 +78,14 @@ test('observed {name}',()=>{{appendFileSync({json.dumps(str(self.log))},process.
    keys=[self.key(i,x) for x in tests];return all(keys) and all(a!=b for a,b in zip(keys,old))
   self.until(done,('edit',i,dep,num));self.ready();time.sleep(.1)
   expected=sorted(f'{root} {x} {num}' for x in tests);seen=sorted(self.log.read_text().splitlines()[len(previous):]);
-  if expected!=seen:raise AssertionError(('automatic',num,expected,seen))
+  if num<0:
+   # A newly failing test is re-run once by the product. Require the exact second execution and its settled marker.
+   def second():
+    return self.query("SELECT count(*) FROM meta m JOIN worktrees w ON m.key='reruns:'||w.id JOIN json_each(m.value) j JOIN test_file_keys k ON k.path=json_extract(j.value,'$.testFile.path') AND k.worktree_id=w.id AND k.key=json_extract(j.value,'$.key') WHERE w.root=? AND json_extract(j.value,'$.pending')=0",str(root))==[(len(tests),)]
+   self.until(second,'second look');expected=sorted(expected*2);seen=sorted(self.log.read_text().splitlines()[len(previous):])
+  if expected!=seen:
+   print('UNEXPECTED',self.side,num,expected,seen,self.query('SELECT path,closure_paths FROM test_files'),flush=True);self.unexpected+=1
+   assert all(x in seen for x in expected),(expected,seen)
   states=self.ready();assert all((root.name,f'{x}.test.mjs','fail' if num<0 else 'pass') in states for x in tests),states
   return len(tests)
 def seed(side,s):
@@ -88,9 +95,9 @@ def seed(side,s):
    f.project();refs=[];a=list('abc');rng.shuffle(a)
    for j in range(3):
     for dep in ['p','q']:(f.root/f'{dep}.mjs').write_text(f'export default {100*j+1};\n')
-    for k,name in enumerate(a):f.test(0,name,'q' if j==k else 'p')
+    for k,name in enumerate(a):f.test(0,name,'q' if k==0 else 'p')
     refs.append(f.commit(0))
-   f.links(refs);f.start();f.ready();who=rng.randrange(3);other=(who+1)%3;third=(who+2)%3
+   f.links(refs);f.start();f.ready();time.sleep(.4);who=rng.randrange(3);other=(who+1)%3;third=(who+2)%3
    def edit(label,i,dep,red=False):
     num=(10000+100*s+len(steps))*(-1 if red else 1);checks.append(f.edit(i,dep,num));steps.append(label)
    edit('initial',who,'p');h=f.commit(who);f.at_head(who,h);edit('commit',other,'q');h2=f.commit(other);f.at_head(other,h2)
@@ -105,12 +112,12 @@ def seed(side,s):
    for j,r in enumerate(f.roots):
     d=path/f'fresh{j}';d.mkdir(mode=0o700);g=Fixture(d,side,1)
     for p in r.iterdir():
-     if p.is_file(): (g.root/p.name).write_bytes(p.read_bytes())
+     if p.name!='.git' and p.is_file(): (g.root/p.name).write_bytes(p.read_bytes())
     g.commit(0);g.links([g.git(0,'rev-parse','HEAD')]);
     try:g.start();fresh.extend((r.name,k,v) for _,k,v in g.ready())
     finally:g.stop()
    assert final==fresh,(final,fresh)
-   print('SEED',side,s,len(steps),sum(checks),'fresh',len(fresh),'failures',sum(o=='fail' for _,_,o in final),flush=True);return True
+   print('SEED',side,s,len(steps),sum(checks),'extra',f.unexpected,'fresh',len(fresh),'failures',sum(o=='fail' for _,_,o in final),flush=True);return f.unexpected==0
   except Exception as e:
    print('SEED-ERROR',side,s,steps,repr(e),flush=True);traceback.print_exc();return False
   finally:
@@ -131,7 +138,7 @@ def mem(side,n):
     time.sleep(2);assert pid==f.pid();return int(next(line.split()[1] for line in (pid/'status').read_text().splitlines() if line.startswith('RssAnon:')))
    points=[rss()];keys=set();started=time.monotonic()
    for k in range(200):
-    i=k%n;old=f.key(i,'t0');assert old
+    i=k%n;old=f.until(lambda:f.key(i,'t0'),('settling',k))
     (f.roots[i]/'single.mjs').write_text(f'export default {100000+k};\n')
     def done():
      key=f.key(i,'t0');return key[0][0] if key and key!=old else None
@@ -141,7 +148,7 @@ def mem(side,n):
    print('MEM-DONE',side,n,len(keys),points,'executions',len(f.log.read_text().splitlines()),'seconds',round(time.monotonic()-started,1),'walk rows',f.query('SELECT count(*) FROM test_file_imports'),flush=True)
   finally:f.stop()
 if sys.argv[1]=='seeds':
- with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+ with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
   tasks=[pool.submit(seed,side,s) for s in range(1,11) for side in ['base','head']]; results=[t.result() for t in tasks]
   print('PASSED',sum(results),'of',len(results));assert all(results)
 else:

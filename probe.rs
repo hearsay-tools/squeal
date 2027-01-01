@@ -16,13 +16,13 @@ fn rig()->Rig {
 fn apply(w:&Writer,id:&'static str,fail:usize,f:impl Fn(&Transaction<'_>)->Result<()>+Send+'static){
  let job=Job::new(id,Priority::Reconcile,move |tx|{
     own::LIMITS.set((0,0));f(tx)?;
-    if fail==1{return Err(rusqlite::Error::InvalidQuery)}
+    if fail==1{return Err(rusqlite::Error::InvalidParameterName("probe-abort".into()))}
     if fail==2{tx.execute_batch("CREATE TEMP TABLE parent(id INTEGER PRIMARY KEY);CREATE TEMP TABLE child(id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED); INSERT INTO child VALUES(1);")?;}
     Ok(())
  });
  match (fail,w.submit(job).unwrap().wait_until(Instant::now()+Duration::from_secs(60))){
  (0,Completion::Committed(()))=>(),
- (1,Completion::RolledBack{error,..})=>assert!(error.to_string().contains("Query is not read-only")||error.to_string().contains("Invalid query")||error.to_string().contains("invalid query")||error.to_string().contains("InvalidQuery")||error.to_string().contains("not valid"),"{error:?}"),
+ (1,Completion::RolledBack{error,..})=>assert!(error.to_string().contains("probe-abort"),"{error:?}"),
  (2,Completion::RolledBack{error,..})=>assert!(error.to_string().contains("FOREIGN KEY"),"{error:?}"),
  bad=>panic!("unexpected outcome {bad:?}")}
 }

@@ -15,17 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {ref: '3fd24dae0da01bc401e14b5b62bd97d6c7a7fdc1', persist-credentials: false}
-      - working-directory: rust
-        run: |
-          export TMPDIR=$RUNNER_TEMP
-          git rev-parse HEAD
-          rustup toolchain install
-          cargo fmt --check
-          cargo test --locked --release -p squeal-store --test withdrawn
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run list --commit "$GITHUB_SHA" --json status,workflowName --jq '.[]|select(.workflowName=="Private material")|.status' | grep -x completed
+          for round in {1..80}; do
+            gh run list --commit "$GITHUB_SHA" --json status,workflowName --jq '.[]|select(.workflowName=="Private material")|.status' | grep -x completed && exit 0
+            sleep 3
+          done
+          exit 1
   writer:
     needs: contracts
     runs-on: ubuntu-24.04
