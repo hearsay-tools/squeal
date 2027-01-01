@@ -1,0 +1,194 @@
+name: Review1376
+on:
+  push:
+    branches: ['probe/review-1376-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [25d320d5b0e4f9915bee4f6923086630600d3360, 5169ab7a29f7f23efb590e1fc60bca006b4e781d]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.sha }}
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -euxo pipefail
+          D=crates/squeal-daemon/tests
+          cat >> "$D/service/boundary/busy/commit.rs" <<'RS'
+          fn review_call(f:&Fixture,t:&Tree,id:&str,event:Event) -> String {
+              let agent=if matches!(event,Event::SubagentStop{..}) {"child"}else{"main"};let mut hook=super::event(Harness::ClaudeCode,agent,None,event);
+              hook.session=id.into();
+              let mut reply=t.hook(f,&hook);
+              while let Ok(Reply::Pending {wait,retry_ms})=reply {
+                  thread::sleep(Duration::from_millis(retry_ms.into()));
+                  reply=t.hook(f,&Hook{action:Action::Poll(wait),..hook.clone()});
+              }
+              let Ok(Reply::Answer{report,answer,..})=reply else {return format!("REFUSED {:?}",reply.err())};
+              if let Some(report)=report {t.accept(f,&hook,report);}
+              match answer { Answer::Context(x)|Answer::Block(x)=>x.as_str().unwrap().into(),_=>String::new() }
+          }
+          fn review_tool(f:&Fixture,t:&Tree,id:&str) -> String {review_call(f,t,id,Event::PostToolBatch{edited:true})}
+          fn review_stored(f:&Fixture,head:&str)->bool {
+              writer::snapshot(&f.service.scratch,StoreKind::Main,|tx|tx.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'commit-reports:%' AND json_extract(value,'$.seen')=?)",[head],|r|r.get::<_,bool>(0))).unwrap()
+          }
+          const RVSTOP:Event=Event::Stop{active:false,guarded:false};
+          const RVPROMPT:Event=Event::Prompt{interactive:true};
+          const RVTOOL:Event=Event::PostToolBatch{edited:true};
+          fn rv_setup(at:&str,large:bool)->(Fixture,Tree) {
+              let mut f=Fixture::new();let root=f.settings.root.clone();let home=root.parent().unwrap().join("lane");
+              files(&root,&["app"]);lane(&mut f.settings,home.clone(),peer_config());
+              let config=root.join("squeal.config.json"); let source=fs::read_to_string(&config).unwrap();
+              fs::write(&config,source.replace(r#""at":"edit""#,&format!(r#""at":"{at}""#))).unwrap();
+              if large {
+                  let js=home.join("peer.cjs");let s=fs::read_to_string(&js).unwrap();
+                  fs::write(js,s.replace("const results = files.map", "const results = Array.from({length: 400}, (_,i)=>i).flatMap(i=>files.map").replace("fullName: \"works\"", "fullName: 'works'+i").replace("  }));\n  const proof", "  })));\n  const proof")).unwrap();
+              }
+              repo::git(&root,&["add","."]);repo::git(&root,&["commit","-qm","initial"]);
+              f.settings.git=home.join("review-git");
+              let text=r#"#!/bin/sh
+          if [ -f "$0.failed" ]; then echo 1 >> "$0.faults"; exit 128; fi
+          if [ -f "$0.busy" ]; then /bin/sleep .60; fi
+          if [ "$1" = ls-tree ] && [ "$4" = --full-tree ] && [ -f "$0.slow" ]; then echo 1 >> "$0.started"; /bin/sleep "$(/bin/cat "$0.slow")"; fi
+          exec /usr/bin/git "$@"
+          "#;
+              fs::write(&f.settings.git,text).unwrap();fs::set_permissions(&f.settings.git,fs::Permissions::from_mode(0o700)).unwrap();
+              let id=f.register();let t=Tree{root,home,id,session:"s".into()}; t.introduce(&f);(f,t)
+          }
+          fn rv_call(f:&Fixture,t:&Tree,id:&str,label:&str,event:Event) {
+              let head=squeal_presence::read_git_head(&t.root).unwrap().unwrap();
+              let h=t.handle(f); let st=Instant::now();let s=review_call(f,t,id,event);let ms=st.elapsed().as_millis();
+              println!("EDGE {label} {id} ms={ms} stored={} running={:?} held={} failed={} bytes={} speech={:.165?}", review_stored(f,&head),h.last().map(|o|o.running),t.held("run"),s.matches(FAILED).count(),s.len(),s.chars().take(165).collect::<String>());
+          }
+          #[test]
+          #[ignore]
+          fn review1376_edges_news(){
+              for (mode,large) in [("slow",false),("busy",false),("slow",true),("busy",true)] {
+                  let (f,t)=rv_setup("stop",large);t.edit(&f,"a.test.mjs","news","fail");
+                  fs::write(t.home.join(format!("review-git.{mode}")),"2.5").unwrap();
+                  repo::git(&t.root,&["commit","-qam","break"]);
+                  t.handle(&f).sync_on_head_move(Instant::now()+Duration::from_millis(500));
+                  rv_call(&f,&t,"s",&format!("known-{mode}-{large}"),RVSTOP);
+                  rv_call(&f,&t,"s","after-known",RVPROMPT);
+              }
+          }
+          #[test]
+          #[ignore]
+          fn review1376_edges_waits(){
+              let (f,t)=rv_setup("stop",false);
+              for _ in 0..12 {rv_call(&f,&t,"s","no-commit",RVSTOP);}
+              let old=squeal_presence::read_git_head(&t.root).unwrap().unwrap();
+              repo::git(&t.root,&["branch","side"]);
+              fs::write(t.home.join("review-git.failed"),"").unwrap();
+              repo::git(&t.root,&["commit","--allow-empty","-qm","one"]);
+              rv_call(&f,&t,"s","asked",RVTOOL);
+              for evt in [RVSTOP,RVPROMPT,RVSTOP] {rv_call(&f,&t,"s","failed",evt);}
+              repo::git(&t.root,&["switch","-q","side"]);rv_call(&f,&t,"s","away",RVSTOP);
+              repo::git(&t.root,&["switch","-q","-"]);rv_call(&f,&t,"s","back",RVSTOP);
+              repo::git(&t.root,&["commit","--allow-empty","--amend","-qm","new"]);rv_call(&f,&t,"s","amended",RVSTOP);
+              rv_call(&f,&t,"s","asked-amend",RVTOOL);
+              repo::git(&t.root,&["reset","--soft",&old]);rv_call(&f,&t,"s","reset",RVSTOP);
+              println!("EDGE faults={:?}",fs::read_to_string(t.home.join("review-git.faults")).map(|s|s.lines().count()));
+          }
+          #[test]
+          #[ignore]
+          fn review1376_edges_long(){
+              let (f,t)=rv_setup("commit",false);wait(||review_tool(&f,&t,"other").is_empty());
+              lifecycle(&f,Harness::ClaudeCode,"child",Origin::Start{source:None});
+              let h=t.handle(&f);let before=h.last().unwrap().revision;
+              fs::write(t.home.join("fails"),"a.test.mjs").unwrap();
+              fs::write(t.root.join("a.test.mjs"),format!("{PASS}// new failure")).unwrap();
+              wait(||h.last().is_ok_and(|o|o.revision>before && o.ready && !o.running));
+              t.hold("run");fs::write(t.home.join("review-git.slow"),".85").unwrap();
+              repo::git(&t.root,&["commit","-qam","break"]);
+              rv_call(&f,&t,"s","first",RVTOOL);
+              rv_call(&f,&t,"s","fork",Event::SubagentStop{active:false,fork:true});
+              thread::scope(|scope| {
+                  scope.spawn(|| {thread::sleep(Duration::from_secs(4));t.release("run");});
+                  let a=scope.spawn(||rv_call(&f,&t,"s","pair",RVSTOP));
+                  let b=scope.spawn(||rv_call(&f,&t,"other","pair",RVSTOP));
+                  a.join().unwrap();b.join().unwrap();
+                  for evt in [RVSTOP,RVPROMPT,RVSTOP] {rv_call(&f,&t,"s","post-report",evt);}
+              });
+              t.settled(&f,"a.test.mjs","fail");
+              for id in ["s","other"] {rv_call(&f,&t,id,"release",RVSTOP);rv_call(&f,&t,id,"again",RVTOOL);}
+          }
+          #[test]
+          #[ignore]
+          fn review1376_edges_grouped(){
+              for _ in 0..5 {
+                  let (f,t)=grouped(); rv_call(&f,&t,"s","grouped-first",RVSTOP);
+                  repo::git(&t.root,&["commit","-q","--allow-empty","-m","the agent's"]);rv_call(&f,&t,"s","grouped-second",RVSTOP);
+                  wait(||review_tool(&f,&t,"s").contains("Commit "));rv_call(&f,&t,"s","grouped-third",RVSTOP);
+              }
+          }
+          #[test]
+          #[ignore]
+          fn review1376_stop() {
+              for delay in [".68", ".85", "1.25"] {
+                  let mut f=Fixture::new();let root=f.settings.root.clone();let home=root.parent().unwrap().join("lane");
+                  files(&root,&["app"]);lane(&mut f.settings,home.clone(),peer_config());
+                  let config=root.join("squeal.config.json"); let source=fs::read_to_string(&config).unwrap();
+                  fs::write(&config,source.replace(r#""at":"edit""#,r#""at":"commit""#)).unwrap();
+                  repo::git(&root,&["add","."]);repo::git(&root,&["commit","-qm","initial"]);
+                  f.settings.git=home.join("review-git");
+                  let text=format!("#!/bin/sh\nif [ \"$1\" = ls-tree ] && [ \"$4\" = --full-tree ]; then echo 1 >> ../lane/started; /bin/sleep {delay}; fi\nexec /usr/bin/git \"$@\"\n");
+                  fs::write(&f.settings.git,text).unwrap();
+                  fs::set_permissions(&f.settings.git,fs::Permissions::from_mode(0o700)).unwrap();
+                  let id=f.register();let t=Tree{root,home,id,session:"s".into()};t.introduce(&f);
+                  let h=t.handle(&f);let before=h.last().unwrap().revision;
+                  fs::write(t.home.join("fails"),"a.test.mjs").unwrap();
+                  fs::write(t.root.join("a.test.mjs"),format!("{PASS}// new failure")).unwrap();
+                  wait(||h.last().is_ok_and(|o|o.revision>before && o.ready && !o.running));
+                  repo::git(&t.root,&["commit","-qam","break"]);
+                  let hash=squeal_presence::read_git_head(&t.root).unwrap().unwrap();
+                  let start=Instant::now();let elapsed=||start.elapsed().as_millis();
+                  let failure=||writer::snapshot(&f.service.scratch,StoreKind::Main,|tx|tx.query_row("SELECT count(*) FROM known_states WHERE outcome='fail' AND validity='current'",[],|r|r.get::<_,i64>(0))).unwrap();
+                  for step in 0..4 {
+                      if step==1 {thread::sleep(Duration::from_millis(32));}
+                      if step==3 {thread::sleep(Duration::from_millis(2400));}
+                      let start=elapsed();let event=if step==2{Event::Stop{active:false,guarded:false}}else{Event::PostToolBatch{edited:true}};
+                      let text=review_call(&f,&t,"s",event);
+                      println!("STOP {delay} #{step} started={start} end={} read={} saved={} fail={} text={text:?}",elapsed(),t.home.join("started").exists(),review_stored(&f,&hash),failure());
+                  }
+                  println!("STOP {delay} new={:?}",review_tool(&f,&t,"new"));
+              }
+          }
+          RS
+          if [[ "${{ matrix.sha }}" == 5169* ]]; then cargo test --locked -p squeal-daemon --features dev-harness --lib -- review1376_stop --ignored --nocapture --test-threads=1; fi
+          cargo test --locked -p squeal-daemon --features dev-harness --lib -- review1376_edges --ignored --nocapture --test-threads=1
