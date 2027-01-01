@@ -723,9 +723,13 @@ impl Driver {
         }
         let observation = self.counters.observe(view.control(), pool.now());
         if call.project {
+            let detail = match files {
+                true => Some(projection::detail(&view)),
+                false => (!call.names.is_empty()).then(|| projection::named(&view, &call.names)),
+            };
             Response::Projected(Snapshot {
                 observation,
-                detail: files.then(|| projection::detail(&view)),
+                detail,
             })
         } else {
             Response::Full(Snapshot {

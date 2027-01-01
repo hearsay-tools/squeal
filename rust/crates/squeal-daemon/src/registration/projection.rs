@@ -100,6 +100,15 @@ pub(super) fn detail(view: &StatusView<'_>) -> Result<Detail, Refusal> {
     Ok(detail)
 }
 
+/// The test files at these paths, in every project that lists one.
+pub(super) fn named(view: &StatusView<'_>, names: &[String]) -> Result<Detail, Refusal> {
+    let own = |f: &FileView<'_>| names.iter().any(|n| f.path == n);
+    let rows: Vec<_> = view.files().filter(own).collect();
+    let mut detail = project(rows.len(), 0, || rows.into_iter(), std::iter::empty)?;
+    detail.withdrawals = view.withdrawals();
+    Ok(detail)
+}
+
 fn bytes(f: &FileView<'_>) -> usize {
     f.project.len()
         + f.path.len()

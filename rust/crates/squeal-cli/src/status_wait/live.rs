@@ -273,20 +273,32 @@ impl Live {
         let seen = if names.is_empty() {
             self.refresh(true, end)?
         } else {
-            let reply = self.call(end, |root, registration| Request::Look {
-                root,
-                registration,
-                names: names.to_vec(),
-                waits,
-            })?;
-            let mut seen = reply["observation"].clone();
-            if !reply["files"].is_null() {
-                super::insert(&mut seen, "named", reply["files"].clone());
+            let (mut seen, files) = self.ask_named(names, waits, end)?;
+            // Of a whole list `named` asks this, after the store was read.
+            if !super::yes(&seen["ready"]) && !files.is_null() {
+                super::insert(&mut seen, "named", files);
             }
             seen
         };
         self.rest.set(seen["rest"].as_i64());
         Ok(seen)
+    }
+    /// What the daemon says of these test files, once it has compared everything
+    /// that it lists with the disk. They are `named` in what this returns, if it
+    /// says anything of them (032-1395).
+    pub(super) fn named(&self, names: &[String], end: Instant) -> io::Result<Value> {
+        let (mut seen, files) = self.ask_named(names, false, end)?;
+        super::insert(&mut seen, "named", files);
+        Ok(seen)
+    }
+    fn ask_named(&self, names: &[String], waits: bool, end: Instant) -> io::Result<(Value, Value)> {
+        let reply = self.call(end, |root, registration| Request::Look {
+            root,
+            registration,
+            names: names.to_vec(),
+            waits,
+        })?;
+        Ok((reply["observation"].clone(), reply["files"].clone()))
     }
     fn refresh(&self, rest: bool, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| Request::Refresh {

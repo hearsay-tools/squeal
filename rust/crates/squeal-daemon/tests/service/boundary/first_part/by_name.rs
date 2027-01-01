@@ -66,6 +66,12 @@ impl Repo {
         let mut paths: Vec<_> = files.map(|f| f["path"].as_str().unwrap()).collect();
         paths.sort();
         assert_eq!(paths, names);
+        let x = (reply["files"].as_array().unwrap().iter())
+            .find(|f| f["path"] == "x.test.mjs")
+            .unwrap();
+        let key: String = self.sql("SELECT key FROM test_file_keys WHERE path='x.test.mjs'");
+        assert_eq!(x["key"], key.as_str());
+        assert_eq!(x["current"].as_bool(), Some(true));
     }
 }
 
