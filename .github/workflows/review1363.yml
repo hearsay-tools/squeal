@@ -1,0 +1,56 @@
+name: Lane review 1363
+on:
+  push:
+    branches: ['probe/review-1363-*']
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    strategy:
+      fail-fast: false
+      matrix: { side: [head, base] }
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: |
+          cp -r .github/r1363 "$RUNNER_TEMP/"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/rust/target" >> "$GITHUB_ENV"
+          ref=9e9a28a87560b8b49dba492f34162722bf81cd7d
+          if [ '${{ matrix.side }}' = base ]; then ref=40ae463369d13372a036d7ba70f5a7bc8cf8b172; fi
+          git checkout -q --detach "$ref"
+          git rev-parse HEAD
+          git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          cd rust
+          rustup toolchain install
+          cargo build --locked -q -p squeal-cli
+      - run: python3 -u "$TMPDIR/r1363/check.py" ${{ matrix.side }}
+      - if: always() && matrix.side == 'head'
+        run: python3 -u "$TMPDIR/r1363/extra.py"
+      - if: always() && matrix.side == 'head'
+        run: |
+          cd rust
+          cp -r crates/squeal-remote/src/connect "$TMPDIR/original-connect"
+          sed -i 's/book.open.remove(\&self.id);/let _ = self.id;/' crates/squeal-remote/src/connect/open.rs
+          if cargo test --locked -p squeal-remote --lib only_the_time_without_a_message_counts > "$TMPDIR/mutation.log" 2>&1; then echo 'MISSED'; exit 1; fi
+          tail -30 "$TMPDIR/mutation.log"
+          grep 'only_the_time_without_a_message_counts .*FAILED' "$TMPDIR/mutation.log"
