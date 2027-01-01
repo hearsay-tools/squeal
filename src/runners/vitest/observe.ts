@@ -1,13 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import type { Vitest } from "vitest/node";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { ObservedInputs } from "../../core/types/runner.js";
 import { observedInputs } from "../observe/inputs.js";
-import { recordedFile, takeRecorded } from "../observe/read.js";
+import { type RecordedFile, recordedFile, takeRecorded } from "../observe/read.js";
 import {
   observeEnv,
   observeRecorder,
@@ -26,6 +26,14 @@ import type { ImportReads } from "./runtime-imports.js";
  * (spec 020 D13.2) add the same one.
  */
 export const OBSERVED_ADAPTER_SUFFIX = `+observe.${RECORDER_VERSION}`;
+
+/** The name of Vitest's copy of a module, a SHA-1. */
+const COPY = /^[0-9a-f]{40}$/;
+
+function environmentsOf(vitest: Vitest): string[] {
+  const servers = [vitest.vite, ...vitest.projects.map((p) => p.vite)];
+  return [...new Set(servers.flatMap((vite) => Object.keys(vite?.environments ?? {})))];
+}
 
 /**
  * The recorder in one Vitest instance's workers (spec 001 D4; task 001-132;
@@ -52,6 +60,8 @@ export class VitestObserver {
   /** The projects that got `#cleaned` for want of a `NODE_OPTIONS` of their config's. */
   #filled = new Set<string>();
   #recorder: AbsolutePath | null | undefined;
+  /** Folders in the worktree that the current instance copies modules to. */
+  #copies: ReadonlySet<AbsolutePath> = new Set();
 
   constructor(
     private readonly paths: WorktreePaths,
@@ -117,7 +127,11 @@ export class VitestObserver {
       this.#unobserve(vitest, this.#cleaned);
       return;
     }
-    this.#skipOwn(vitest);
+    this.#copies = new Set(
+      instanceTempDirs(vitest)
+        .filter((dir) => this.#out !== null && dir.startsWith(`${this.paths.root}${sep}`))
+        .flatMap((dir) => environmentsOf(vitest).map((name) => join(dir, name))),
+    );
     const recorder = this.#recorder;
     if (this.#out === null || !recorder) return;
     for (const project of vitest.projects) {
@@ -129,23 +143,19 @@ export class VitestObserver {
   }
 
   /**
-   * Row 032-1329: a config that puts the temporary folder into the worktree is read after
-   * `start`. Vitest then copies the modules it loads into folders there, each with a name of its
-   * own making that no later instance has. They are no input, and only they are left out.
+   * Row 032-1329: a config that puts the temporary folder into the worktree is read after `start`.
+   * Vitest then copies each module it loads to `<its own folder>/<environment>/<hash>` there, under
+   * a name that no later instance has. They are no input. Only names of that form are left out: a
+   * setup can put more into the folder, such as a link to what an edit changes.
    */
-  #skipOwn(vitest: Vitest): void {
-    const settings = this.#injected.SQUEAL_OBSERVE;
-    if (this.#out === null || settings === undefined) return;
-    const inside = `${this.paths.root}${sep}`;
-    const own = instanceTempDirs(vitest).filter((dir) => dir.startsWith(inside));
-    if (own.length === 0) return;
-    const parsed = JSON.parse(settings) as { skip: string[] };
-    const text = JSON.stringify({ ...parsed, skip: [...parsed.skip, ...own] });
-    this.#injected = { ...this.#injected, SQUEAL_OBSERVE: text };
-    // A workspace's projects inherit the root's. A config that is a project by itself has its own.
-    for (const { config } of [vitest, ...vitest.projects]) {
-      const env = config.env as Record<string, unknown> | undefined;
-      if (env?.SQUEAL_OBSERVE === settings) env.SQUEAL_OBSERVE = text;
+  #dropCopies(recorded: ReadonlyMap<AbsolutePath, RecordedFile>): void {
+    if (this.#copies.size === 0) return;
+    for (const { paths, direct, modules, missed } of recorded.values()) {
+      for (const set of [paths, direct, modules, missed]) {
+        for (const path of set) {
+          if (COPY.test(basename(path)) && this.#copies.has(dirname(path))) set.delete(path);
+        }
+      }
     }
   }
 
@@ -159,6 +169,7 @@ export class VitestObserver {
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
+    this.#dropCopies(recorded);
     const plain = plainModules(imported.keys(), this.paths);
     const only = new Map<AbsolutePath, Set<AbsolutePath>>();
     for (const [file, { paths, missed, modules, other }] of imported) {
@@ -190,6 +201,7 @@ export class VitestObserver {
     if (this.#out !== null) rmSync(this.#out, { recursive: true, force: true });
     this.#out = null;
     this.#injected = {};
+    this.#copies = new Set();
     this.#cleaned = undefined;
     this.#filled.clear();
   }

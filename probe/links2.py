@@ -4,8 +4,9 @@ import traceback
 def config(prefix):return f'''import path from 'node:path';import fs from 'node:fs';
 process.env.TMPDIR=path.resolve('{prefix}');fs.mkdirSync(process.env.TMPDIR,{{recursive:true}});
 export default {{test:{{projects:['one','two'].map(name=>({{test:{{name,include:['test/'+name+'.test.mjs'],pool:'threads',globalSetup:['./init.mjs']}}}}))}}}};'''
-def extra(label):
+def extra(label,version):
  f=Project(label,'vitest',False);f.put('squeal.config.json',json.dumps({'baseline':{'onStart':'lookup-then-run-missing'},'coverage':{'enabled':False}})); f.put('vitest.config.mjs',config('.stage'))
+ pkg=json.loads((f.root/'package.json').read_text());pkg['devDependencies']['vitest']=version;f.put('package.json',json.dumps(pkg));label+=' '+version
  f.put('.gitignore','node_modules\n.stage/\n.stage2/\n');f.put('init.mjs',"""import fs from 'node:fs';import path from 'node:path';
 export default function init(project){
   const dir=project.tmpDir;
@@ -34,6 +35,6 @@ test('input',()=>{const wd=inject('wd');const v=fs.readFileSync(wd+"""+repr(('/f
   check('init',35);check('one');check('two');check('config',12)
   r=f.run('node','node_modules/vitest/vitest.mjs','run');print('EXTRA fresh',label,r.returncode,r.stdout[-800:],r.stderr[-800:])
  finally:f.stop()
-for label in ['fix','base']:
- try:extra(label)
+for version in ['5.0.3','4.1.12']:
+ try:extra('fix',version)
  except Exception:traceback.print_exc()

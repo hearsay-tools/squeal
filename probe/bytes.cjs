@@ -17,19 +17,21 @@ const targeted=[
 `const mode={valueOf(){log('coerced');return 7}};await p.mkdir('x',{recursive:true,mode}).catch(err)`,
 `const o=Object.create(new Proxy({},{has(t,k){log('has',k);return false}}));await p.mkdir('x',o);`,
 `const o=Object.create(new Proxy({},{has(t,k){o.recursive=true;return false}}));await p.mkdir('gone/x',o).then(()=>log('success'),err)`,
+`await Promise.race([p.mkdir('bad\\0/../x'),Promise.resolve('win')]).then(log,err)`,
+`await Promise.race([p.mkdir(Buffer.from('bad\\0/../x')),Promise.resolve('win')]).then(log,err)`,
+`const x=p.mkdir('bad\\0/../x');x.catch(err);queueMicrotask(()=>log('tick'));`,
+`fs.mkdirSync('tree/in',{recursive:true});fs.symlinkSync('tree/in','link');fs.mkdirSync('link/../old');log(fs.readdirSync('old'));`,
+`fs.mkdirSync('tree/in',{recursive:true});fs.symlinkSync('tree/in','link');await require('util').promisify(fs.mkdir)('link/../old');log(fs.readdirSync('old'));`,
+`fs.mkdirSync('tree/in',{recursive:true});fs.symlinkSync('tree/in','link');await p.mkdir('link/../old');log(fs.readdirSync('old'));`,
 `const b=Buffer.from('x');b.toString=()=>{log('called');return 'x'};await p.mkdir(b);`,
-`const o={recursive:true,get mode(){log('getter');return 448}};await p.mkdir('a',o);`,
-`const o=new Proxy({recursive:true},{get(t,k){log(k);return t[k]}});await p.mkdir('a',o)`,
-`for(const opts of [{mode:0xffffffff},{recursive:1},'x',null]){const a=p.mkdir('x',opts).catch(err);queueMicrotask(()=>log('tick'));await a}`,
-`await Promise.race([p.mkdir('old').catch(err),Promise.resolve(2)]).then(log);`,
-`await Promise.all([p.mkdir('old'),p.mkdir('fresh')]).catch(err)`,
-`await p.mkdir('old')`,
-`fs.chmodSync('old',0o500);await p.mkdir('old/no').catch(err);fs.chmodSync('old',0o700)`,
-`const d=p.mkdir('x');await new Promise(r=>setTimeout(r,60));log(await Promise.race([d,Promise.resolve(1)]))`,
-`await p.mkdir('old/a/b',{recursive:true});fs.symlinkSync('old/a','link');await p.mkdir('link/x');await p.mkdir(pathToFileURL('url'));await p.mkdir(Buffer.from('buf'));process.chdir('old');await p.mkdir('cwd')`,
-`const x=p.mkdir('bad\\0');x.catch(err);queueMicrotask(()=>log('tick'))`,
-`p.mkdir('old')`,
-`await p.mkdir('old',{recursive:true});fs.renameSync('old','moved');await p.mkdir('old')`,
+`await p.mkdir(Buffer.from([0xff]));log(fs.readdirSync('\uFFFD'));`,
+`fs.mkdirSync('tree/in',{recursive:true});fs.symlinkSync('tree/in','link');await p.mkdir(Buffer.from('link/../old'));log(fs.readdirSync('old'));`,
+`fs.mkdirSync('tree/in',{recursive:true});fs.symlinkSync('tree/in','link');await p.mkdir('link/../old',{recursive:true});log(fs.readdirSync('old'));`,
+`fs.symlinkSync('old','alias');await p.mkdir('alias/created',{recursive:true});log(fs.readdirSync('old'));`,
+`await p.mkdir('old/sub',{recursive:true});await p.rename('old','moved');await p.mkdir('old',{recursive:true});log(fs.readdirSync('old'));`,
+`await p.mkdir('old',{recursive:true});await p.rm('old',{recursive:true});await p.mkdir('old');log(fs.readdirSync('old'));`,
+`await Promise.all([p.mkdir('old/child',{recursive:true}),p.mkdir('old/child',{recursive:true})]);log(fs.readdirSync('old'));`,
+`await p.mkdir('old',{recursive:true});await Promise.allSettled([p.mkdir('old'),p.mkdir('old',{recursive:true})]);log(fs.readdirSync('old'));`,
 ];
 let s=1329;const int=n=>((s=(Math.imul(s,1664525)+1013904223)>>>0)>>>8)%n;
 function program(i){let code=''; for(let j=0;j<14;j++){
@@ -39,12 +41,12 @@ const a=JSON.stringify(name==='mkdtemp'?'temp-':p()); const param=[a,`Buffer.fro
 const opt=name==='mkdir'?['',',{recursive:true}',',{recursive:false}',',{mode:448}',',{mode:"0700"}',',{recursive:1}',',null'][int(7)]:name==='rm'?',{recursive:true,force:true}':name==='rename'?','+JSON.stringify(p()):name==='writeFile'?`, 'value'`:'';
 code+=`await step('${name}',${int(3)},${param}${opt});\n`}
 return code+['',`p.mkdir('missing/no')`,`p.mkdir('z',{recursive:1})`,`await Promise.all([p.mkdir('new',{recursive:true}),p.mkdir('new',{recursive:true})]);`,`await Promise.race([p.mkdir('q'),Promise.resolve('tick')]).then(log)`,`p.mkdir('ok')`][i%6]}
-function run(source,version,idx){fs.mkdirSync(root);fs.mkdirSync(root+'/old');fs.writeFileSync(root+'/old/file','ok');fs.writeFileSync(file,pre+source+'\n})()\n');
-const env={...process.env,SQUEAL_OBSERVE:JSON.stringify({out,root,file})};const r=spawnSync(process.execPath,[...(version?['--require',(version==='head'?process.cwd():temp+'/base')+recorder]:[]),file],{cwd:root,env,encoding:'utf8',timeout:5000});
+function run(source,version,idx){fs.mkdirSync(root);fs.mkdirSync(root+'/old');fs.mkdirSync(root+'/\uFFFD');fs.writeFileSync(root+'/\uFFFD/file','old');fs.writeFileSync(root+'/old/file','ok');fs.writeFileSync(file,pre+source+'\n})()\n');
+const env={...process.env,SQUEAL_OBSERVE:JSON.stringify({out,root,file})};const r=spawnSync(process.execPath,[...(version?['--require',version==='fix'?process.cwd()+recorder:temp+'/'+version+'-pkg/dist/observe/recorder.cjs']:[]),file],{cwd:root,env,encoding:'utf8',timeout:5000});
 if(r.error)throw r.error;
-if(idx===12&&version&&mode==='targeted'){for(const name of fs.readdirSync(out)){const entries=fs.readFileSync(out+'/'+name,'utf8').trim().split('\n').map(JSON.parse);if(entries.some(e=>e.w?.includes(root+'/url'))) console.log('paths',version,entries.flatMap(e=>e.b||[]))}}
+if(version){for(const name of fs.readdirSync(out)){const entries=fs.readFileSync(out+'/'+name,'utf8').trim().split('\n').map(JSON.parse);console.log('made',idx,version,entries.flatMap(e=>e.b||[]).map(x=>x.split(root+'/').at(-1)));fs.unlinkSync(out+'/'+name)}}
 fs.rmSync(root,{recursive:true});return JSON.stringify([r.status,r.signal,r.stdout,r.stderr.split('\n').filter(l=>!l.startsWith('    at ')||l.includes('program.cjs'))])}
 let total=0,errs=0,miss=0,exits={};for(let i=0;i<(mode==='random'?2000:targeted.length);i++){
-const source=mode==='random'?program(i):targeted[i];const a=run(source,null,i),c=run(source,'head',i);total++;const [exit,,stdout]=JSON.parse(a);exits[exit]=(exits[exit]||0)+1;errs+=(stdout.match(/"err"/g)||[]).length;
-if(mode==='targeted'||a!==c){const b=run(source,'base',i);if(a!==c)miss++;if(miss<8) console.log('CASE',i,'baseEqual',a===b,'headEqual',a===c,a===c?'':JSON.stringify({source,a,b,c}))}
+const source=mode==='random'?program(i):targeted[i];const a=run(source,null,i),c=run(source,'fix',i);total++;const [exit,,stdout]=JSON.parse(a);exits[exit]=(exits[exit]||0)+1;errs+=(stdout.match(/"err"/g)||[]).length;
+if(mode==='targeted'||a!==c){const b=run(source,'base',i);if(a!==c)miss++;if(miss<8) console.log('CASE',i,'baseEqual',a===b,'fixEqual',a===c,a===c?'':JSON.stringify({source,a,b,c}))}
 if(total%500===0)console.log('progress',total)}console.log('RESULT',process.version,{total,errs,miss,exits},'files',fs.readdirSync(out).length)
