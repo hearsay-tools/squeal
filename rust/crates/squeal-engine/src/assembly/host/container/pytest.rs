@@ -183,7 +183,7 @@ impl<'a> Run<'a> {
             }
             parts
         };
-        let width = self.job.width().min(batches.len());
+        let width = self.job.workers.min(batches.len());
         let mut parts = std::thread::scope(|threads| {
             let rest: Vec<_> = (1..width).map(|_| threads.spawn(work)).collect();
             let mut parts = work();

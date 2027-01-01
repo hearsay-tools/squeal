@@ -31,9 +31,9 @@ fn stop_while_taking_back_permits_keeps_the_proven_sibling_without_a_refusal() {
     struct Stops;
     impl Permits for Stops {
         fn away(&self) {}
-        fn back(&self, r: &RunRequest) -> Option<Option<usize>> {
+        fn back(&self, r: &RunRequest) -> Option<usize> {
             r.stop.store(true, SeqCst);
-            Some(Some(1))
+            Some(1)
         }
     }
     let d = tempfile::tempdir().unwrap();

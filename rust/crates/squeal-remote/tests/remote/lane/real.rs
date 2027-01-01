@@ -209,9 +209,9 @@ struct Counted {
 }
 impl Permits for Counted {
     fn away(&self) {}
-    fn back(&self, _: &RunRequest) -> Option<Option<usize>> {
+    fn back(&self, _: &RunRequest) -> Option<usize> {
         assert!(!self.queues, "a run counted as remote started here");
-        Some(Some(1))
+        Some(1)
     }
     fn queues(&self) -> bool {
         self.queues

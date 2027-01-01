@@ -8,7 +8,7 @@ use squeal_remote::settings::RemoteTier;
 struct Entitled(bool);
 impl Permits for Entitled {
     fn away(&self) {}
-    fn back(&self, _: &RunRequest) -> Option<Option<usize>> {
+    fn back(&self, _: &RunRequest) -> Option<usize> {
         panic!("no local fallback in this control");
     }
     fn sizes_remote_grant(&self) -> bool {

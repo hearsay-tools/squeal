@@ -126,9 +126,7 @@ pub trait Adapter: Send + Sync {
 pub type TierSizer<'a> = Box<dyn Fn(&Value, usize) -> usize + 'a>;
 pub trait Permits: Send + Sync {
     fn away(&self);
-    /// Wait until the run may go on here. None: it may not. Inside, the
-    /// processes of its new grant; without one it keeps what it was sent with.
-    fn back(&self, run: &RunRequest) -> Option<Option<usize>>;
+    fn back(&self, run: &RunRequest) -> Option<usize>;
     /// The planner counts this run as remote. What the lane would run here
     /// goes back to its queue instead (`returned` in the report, 032-551).
     fn queues(&self) -> bool {
