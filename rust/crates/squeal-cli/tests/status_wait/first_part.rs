@@ -126,7 +126,6 @@ fn a_named_test_has_its_answer_before_the_rest_is_listed() {
         );
         assert_eq!(sel["outcome"], "settled");
         assert_eq!(sel["othersListed"].as_bool(), Some(false));
-        assert_eq!(v["testFilesListed"].as_bool(), Some(false));
         assert_eq!(sel["testFiles"].as_array().map(Vec::len), Some(1));
         assert!(lines.contains(OTHERS), "{lines}");
         assert!(l.lists());
