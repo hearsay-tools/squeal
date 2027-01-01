@@ -7,11 +7,11 @@ on:
       seeds:
         description: How many seeds, each in a job of its own
         type: string
-        default: "4"
+        default: "8"
       steps:
         description: Steps for each seed
         type: string
-        default: "28"
+        default: "40"
       only:
         description: Kinds of steps, with commas (default, all)
         type: string
@@ -76,10 +76,13 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: 983f73b7874aee60095e1887a7e88f724737c861, persist-credentials: false}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -115,6 +118,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -122,6 +126,8 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with: {ref: 983f73b7874aee60095e1887a7e88f724737c861, persist-credentials: false}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"; git rev-parse HEAD
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
