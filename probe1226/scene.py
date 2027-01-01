@@ -79,7 +79,7 @@ def singles(s, label, rnd):
     cost('stop, no news', lambda: s.hook('Stop', stop_hook_active=False), 5, lambda i: s.hook('UserPromptSubmit', prompt='go on'))
 
 def one_build(label, program, rnd):
-    sq = program.split(); run('git', 'checkout', '-q', '-B', 'main', first); shutil.rmtree(state, ignore_errors=True)
+    sq = program.split(); run('git', 'reset', '-q', '--hard'); run('git', 'checkout', '-q', '-B', 'main', first); shutil.rmtree(state, ignore_errors=True)
     say('===', label, run(*sq, 'start', ok=False)[-120:])
     say(run(*sq, 'run', '--all', '--wait', '800000', ok=False)[-160:].replace('\n', ' | ')); calm()
     if sql('select count(*) from results') == [(0,)]: raise SystemExit('no test ran')
