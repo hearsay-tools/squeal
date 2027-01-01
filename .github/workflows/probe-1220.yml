@@ -1,0 +1,42 @@
+name: Probe removal repair
+on: { push: { branches: ["probe/removal3-1380"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { part: [newest, floor] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "NEW_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile | tail -1
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1380-${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            r1380-
+            r1324-
+            r1333-
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: tests
+        run: |
+          [ ${{ matrix.part }} = floor ] && N=$FLOOR_NODE || N=$NEW_NODE; export SQUEAL_NODE=$N SQUEAL_PEER_NODE=$FLOOR_NODE PATH=$(dirname $N):$PATH; node --version; bad=0
+          node_modules/.bin/vitest run test/keys 2>&1 | grep -E "FAIL|Tests |Test Files|Error:" | sort | uniq -c | head -40; [ ${PIPESTATUS[0]} = 0 ] || bad=1
+          M(){ for k in 1 2 3 4 5 6 7 8; do (cd rust; cargo test --locked -q -p squeal-engine --test assembly -- --include-ignored --test-threads 4 made_there > ../o.txt 2>&1 || true; echo "$1 $(grep -aE '^test result' ../o.txt | cut -c1-70) $(grep -a 'panicked at' ../o.txt | head -2 | cut -c1-200)"); done; }
+          M ours; git checkout -q 2fe77a21c88d497e14142d689fa3833d3668d92a -- plugins/claude-code/dist; M line; exit $bad
