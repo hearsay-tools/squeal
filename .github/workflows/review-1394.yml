@@ -1,0 +1,67 @@
+name: Review 1394
+on:
+  push:
+    branches: ['probe/review-1394-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [scene, lint, control]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 24}
+      - run: cp -r review1394 "$RUNNER_TEMP/" && git checkout --detach 38bfae1ebaf13c0c242b35dabac633ba1de52c25
+        # Fetch the reviewed parent too.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Checks
+        if: matrix.part == 'assembly'
+        continue-on-error: true
+        run: pnpm run lint && pnpm run typecheck
+      - name: Engine
+        working-directory: rust
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/tmp" SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          mkdir -p "$TMPDIR"
+          rustup toolchain install
+          git rev-parse HEAD
+          git status --short
+          p="$RUNNER_TEMP/review1394"
+          case '${{ matrix.part }}' in
+            control)
+              git checkout --detach 8e530fd8385270c4a2a0f78a3236a0935d1b761c
+              cd crates/squeal-engine
+              echo 'impl WorktreeEngine {pub fn hidden1394(&self)->bool {false} pub fn lost1394(&mut self){} }' >>src/assembly/mod.rs
+              echo '#[path="assembly/review1394.rs"] mod review1394;' >>tests/assembly.rs
+              sed 's/b.moves();/b.check("stand",false);/g;s/,true);/,false);/g' "$p/scene.rs" >tests/assembly/review1394.rs
+              cargo test --locked --test assembly -- review1394::replacement --nocapture ;;
+            lint)
+              cat "$p/lint.rs" >>crates/squeal-daemon/tests/service/analysis.rs
+              sed -i 's|"/tmp",|env!("TMPDIR"),|' crates/squeal-daemon/tests/service/fixture.rs
+              sed -i '/let name = bare(ledger, dir)?;/a\            std::fs::write(self.repo.root.join("../hidden1394"), name).unwrap();' crates/squeal-engine/src/listing/restless.rs
+              cargo test --locked -p squeal-daemon --features dev-harness --test daemon_service -- review1394_lint --nocapture ;;
+            scene) bash -eo pipefail "$p/scene.sh" ;;
+          esac
