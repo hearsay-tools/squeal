@@ -18,6 +18,8 @@ const SHARE: u32 = 50;
 const SOON: Duration = Duration::from_millis(50);
 /// The last full looks belong to `pace`, which plans them by the deadline.
 const NEAR: Duration = Duration::from_secs(2);
+/// Early looks of a wait without names take at most one part in this many.
+const EARLY: u32 = 5;
 /// How many files one question names. With a broad edit it takes long until
 /// the last of so many, spread over the queue, has run.
 const FILES: usize = 32;
@@ -39,9 +41,16 @@ pub(super) struct Still {
     pub asked: bool,
     files: Vec<(TestFileRef, String)>,
     holds: selection::Holds,
-    /// Each new run can have what this wait is for: the newest one it has seen,
-    /// and how often it asks.
-    runs: Option<(i64, Duration)>,
+    /// A wait without names: what it has heard of, and how often it asks.
+    edits: Option<Edits>,
+}
+
+#[derive(Clone, Copy)]
+struct Edits {
+    /// Each run after this one can have what the wait is for. `None` after a
+    /// look that proved nothing: the next one that can, can have it.
+    newest: Option<i64>,
+    step: Duration,
 }
 
 impl Still {
@@ -78,22 +87,29 @@ impl Still {
             asked: false,
             files,
             holds: selected.holds.clone(),
-            runs: None,
+            edits: None,
         })
     }
 
     /// For a wait without names, while a test of an edit waits or runs. It ends
     /// with the first news of an edit, so any run that is stored after `newest`
-    /// can end it. It names no file to the daemon: a file that is asked about
-    /// counts as asked for, and would no longer wait for the run of another
-    /// worktree.
-    pub fn of_edits(revision: i64, selected: &Selection, newest: i64, waited: Duration) -> Self {
+    /// can end it, and so can the next look after one that proved nothing, as
+    /// beside the save of a run. It names no file to the daemon: a file that is
+    /// asked about counts as asked for, and would no longer wait for the run of
+    /// another worktree.
+    pub fn of_edits(
+        revision: i64,
+        selected: &Selection,
+        newest: Option<i64>,
+        waited: Duration,
+    ) -> Self {
+        let step = (waited / SHARE).clamp(FIRST, LOOK);
         Self {
             revision,
             asked: false,
             files: vec![],
             holds: selected.holds.clone(),
-            runs: Some((newest, (waited / SHARE).clamp(FIRST, LOOK))),
+            edits: Some(Edits { newest, step }),
         }
     }
 
@@ -102,7 +118,7 @@ impl Still {
         if store.holds()? != self.holds {
             return Some(Heard::Look);
         }
-        if let Some((newest, _)) = self.runs
+        if let Some(newest) = self.edits.and_then(|e| e.newest)
             && store.newest_run()? <= newest
         {
             return Some(Heard::Held);
@@ -138,6 +154,12 @@ pub(super) struct Rest {
     /// by this time, as before, and none comes early until then: changes that
     /// come and go cost at most twice the looks.
     due: Option<Instant>,
+    /// When the last pause ended.
+    woke: Option<Instant>,
+    /// A wait without names looks early no sooner than this. The first early
+    /// look is free, and each waits until the time since the one before pays
+    /// for that one. The ordinary looks between them change nothing of it.
+    paid: Option<Instant>,
 }
 
 impl Rest {
@@ -150,13 +172,25 @@ impl Rest {
         end: Instant,
     ) {
         let skip = still.as_ref().is_some_and(|s| s.asked);
-        let step = still.as_ref().and_then(|s| s.runs).map_or(LOOK, |r| r.1);
+        let edits = still.as_ref().and_then(|s| s.edits);
+        let step = edits.map_or(LOOK, |e| e.step);
+        self.looked();
+        let again = edits.map(|_| self.paid.unwrap_or_else(Instant::now));
         let ask = still
             .zip(live)
             .map(|(still, live)| move |by| still.hear(live, store, by));
-        self.until(pause, skip, step, ask, end);
+        self.until(pause, skip, step, ask, end, again);
+        self.woke = Some(Instant::now());
     }
 
+    /// A look has ended, and with it what an early one costs.
+    fn looked(&mut self) {
+        if let Some(woke) = self.woke.filter(|_| self.due.is_some()) {
+            self.paid = Some(woke + woke.elapsed() * EARLY);
+        }
+    }
+
+    /// `again`: a wait without names, and when its next early look is paid for.
     fn until(
         &mut self,
         pause: Duration,
@@ -164,6 +198,7 @@ impl Rest {
         look: Duration,
         ask: Option<impl Fn(Instant) -> Option<Heard>>,
         end: Instant,
+        again: Option<Instant>,
     ) {
         let mut due = Instant::now() + pause;
         let mut early = self.due.take();
@@ -174,7 +209,8 @@ impl Rest {
                 std::thread::sleep(step);
                 let heard = ask(due.max(Instant::now() + LOOK));
                 let now = Instant::now();
-                let before = now < early.map_or(due, |t| t.min(due));
+                let next = early.map_or(due, |t| t.min(due));
+                let before = now < next;
                 match heard {
                     Some(Heard::Held) if skip || before => {
                         // Every look up to now would have been for nothing.
@@ -187,9 +223,12 @@ impl Rest {
                     Some(Heard::NotReady) if before => {
                         step = SOON;
                     }
-                    Some(Heard::Look) if early.is_none() => {
-                        self.due = Some(due).filter(|due| now < *due);
+                    Some(Heard::Look) if again.map_or(early.is_none(), |t| t <= now) => {
+                        self.due = before.then_some(next);
                         return;
+                    }
+                    Some(Heard::Look) if again.is_some_and(|t| t < next) => {
+                        step = again.map_or(SOON, |t| t - now);
                     }
                     _ => break,
                 }
@@ -220,7 +259,14 @@ mod tests {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let ask = |_| heard(from.elapsed().as_millis());
-        rest.until(Duration::from_millis(pause), true, LOOK, Some(ask), end);
+        rest.until(
+            Duration::from_millis(pause),
+            true,
+            LOOK,
+            Some(ask),
+            end,
+            None,
+        );
         from.elapsed().as_millis()
     }
 
@@ -244,7 +290,14 @@ mod tests {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let held = |_| Some(Heard::Held);
-        Rest::default().until(Duration::from_millis(500), false, LOOK, Some(held), end);
+        Rest::default().until(
+            Duration::from_millis(500),
+            false,
+            LOOK,
+            Some(held),
+            end,
+            None,
+        );
         let took = from.elapsed().as_millis();
         assert!((500..950).contains(&took), "{took}");
     }
@@ -281,5 +334,62 @@ mod tests {
         let gone = |at| (at < 700).then_some(Heard::Held);
         let took = slept(&mut Rest::default(), 1000, gone);
         assert!((1000..1700).contains(&took), "{took}");
+    }
+
+    /// How many looks of `cost` ms a wait without names makes in `span` ms, and
+    /// how many of them early, when the daemon always says that one can end it.
+    fn looks(cost: u64, span: u64) -> (u32, u32) {
+        let rest = &mut Rest::default();
+        let (from, pause) = (Instant::now(), Duration::from_millis(200));
+        let end = from + Duration::from_secs(60);
+        let (mut all, mut early) = (0, 0);
+        while from.elapsed() < Duration::from_millis(span) {
+            rest.looked();
+            let again = Some(rest.paid.unwrap_or_else(Instant::now));
+            let ask = |_| Some(Heard::Look);
+            rest.until(pause, false, FIRST, Some(ask), end, again);
+            rest.woke = Some(Instant::now());
+            all += 1;
+            early += u32::from(rest.due.is_some());
+            std::thread::sleep(Duration::from_millis(cost));
+        }
+        (all, early)
+    }
+
+    /// The ordinary looks between them do not make the next early one free.
+    #[test]
+    fn early_looks_of_a_wait_without_names_take_a_fifth_of_its_time() {
+        let (looks, early) = looks(120, 3000);
+        // One is free, and each of the others is paid for by 600 ms.
+        assert!((2..=6).contains(&early), "{early} of {looks}");
+        assert!(looks >= 8, "{early} of {looks}");
+    }
+
+    /// A new failure has a second run, and only that one has the news. A named
+    /// wait keeps its one early look.
+    #[test]
+    fn a_wait_without_names_looks_early_again_when_looks_cost_little() {
+        for (names, cost, soon) in [(false, 20, true), (false, 120, false), (true, 20, false)] {
+            let from = Instant::now();
+            let end = from + Duration::from_secs(60);
+            let mut rest = Rest::default();
+            for at in [100, 300] {
+                let ask = |_| {
+                    let now = from.elapsed().as_millis();
+                    Some(if now < at { Heard::Held } else { Heard::Look })
+                };
+                rest.looked();
+                let again = (!names).then(|| rest.paid.unwrap_or_else(Instant::now));
+                let pause = Duration::from_secs(1);
+                rest.until(pause, false, FIRST, Some(ask), end, again);
+                rest.woke = Some(Instant::now());
+                if at == 100 {
+                    std::thread::sleep(Duration::from_millis(cost));
+                }
+            }
+            let took = from.elapsed().as_millis();
+            assert_eq!((300..600).contains(&took), soon, "{names} {cost} {took}");
+            assert!(took < 1400, "{names} {cost} {took}");
+        }
     }
 }

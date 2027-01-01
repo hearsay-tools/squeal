@@ -175,7 +175,9 @@ fn a_queue_the_daemon_does_not_tell_keeps_the_wait_open() {
         &r,
         |_| false,
         |cut| {
-            cut.insert("queue", Value::Null);
+            if cut.get("queue").is_some() {
+                cut.insert("queue", Value::Null);
+            }
         },
     );
     let run = |args: &[&str]| {

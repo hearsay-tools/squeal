@@ -103,7 +103,7 @@ pub(super) struct Seen {
 /// reply as moved.
 pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
 
-/// Runs on each answer that tells the daemon's queue before the CLI gets it. It may change the
+/// Runs on each answer that tells the daemon's queue or what it observes before the CLI gets it. It may change the
 /// answer, or hold it by sleeping.
 pub(super) type Told = dyn Fn(&mut squeal_json::Object) + Send + Sync;
 
