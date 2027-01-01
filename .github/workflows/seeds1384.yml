@@ -1,0 +1,69 @@
+name: Review 1384 seeds
+on:
+  push:
+    branches: [probe/review-1384-seeds]
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 512a29783f4e4c051393ebed9a77d989ec3c167d}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+        if: always()
+      - run: pnpm run build && git diff --exit-code && git status --short
+        if: always()
+  seed:
+    needs: check
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix: {shard: [0,1,2]}
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          cd rust
+          rustup toolchain install
+          cat ../seeded.rs >> crates/squeal-engine/tests/assembly/discovery/ended_aside.rs
+          sed -i 's/^    saved: Vec/    pub saved: Vec/' crates/squeal-engine/tests/assembly/discovery/cut_aside.rs
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node)
+          cargo test --locked -p squeal-engine --test assembly -- review_sequences --ignored --nocapture
+      - if: always() && matrix.shard == 1
+        run: |
+          cd rust
+          SQUEAL_NODE=$(command -v node) cargo test --locked -p squeal-engine --test assembly -- review_two_clocks --ignored --nocapture
+      - if: always() && matrix.shard == 0
+        run: |
+          cd rust
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node)
+          sed -i 's/self.bar_aside(batch.reached_aside);/let _ = batch.reached_aside;/' crates/squeal-engine/src/assembly/writer.rs
+          if cargo test --locked -p squeal-engine --test assembly -- review_fault --ignored --nocapture > "$TMPDIR/fault" 2>&1; then cat "$TMPDIR/fault"; exit 1; fi
+          cat "$TMPDIR/fault"
+          grep BAR_MISSED "$TMPDIR/fault"
