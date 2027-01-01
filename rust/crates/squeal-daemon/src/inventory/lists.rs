@@ -1,5 +1,10 @@
 //! The list of paths of each test file. Keep the actual writer of a reused list.
 use super::{File, TestFileRef, mirror::Walk, own::Write};
+#[cfg(test)]
+thread_local! {
+    /// Stored lists that this thread read to find their writer.
+    pub(super) static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 use rusqlite::{OptionalExtension, Result, Statement, Transaction, params};
 
 pub(super) struct Lists<'a> {
@@ -8,6 +13,7 @@ pub(super) struct Lists<'a> {
     claim: Statement<'a>,
     bound: Statement<'a>,
     peer: Statement<'a>,
+    keeps: Statement<'a>,
     has_key: Statement<'a>,
     unbound: Statement<'a>,
     package: Statement<'a>,
@@ -57,6 +63,9 @@ impl<'a> Lists<'a> {
                    AND w.key=k.key AND w.list_updated_by=t.updated_by
                    AND w.list_updated_at=t.updated_at AND w.recorded_at=t.updated_at
                    AND NOT EXISTS (SELECT 1 FROM test_file_list_package_views WHERE project=?1 AND path=?2)",
+            )?,
+            keeps: tx.prepare(
+                "SELECT 1 FROM main.test_file_keys WHERE worktree_id=?3 AND project=?1 AND path=?2 AND key=?4",
             )?,
             has_key: tx.prepare(
                 "SELECT 1 FROM test_file_keys WHERE worktree_id=?3 AND project=?1 AND path=?2 AND key IS ?4",
@@ -118,7 +127,17 @@ impl<'a> Lists<'a> {
     /// Whether another worktree wrote the stored list, at the key that it has
     /// in this transaction. Only the exact bound write counts.
     pub fn of_a_peer(&mut self, file: &TestFileRef) -> Result<bool> {
+        #[cfg(test)]
+        READ.set(READ.get() + 1);
         self.peer.exists([&file.project, &file.path, self.by])
+    }
+
+    /// What is left of `of_a_peer` when the mirror proves that `writer` wrote the
+    /// stored list, bound to this key: that it has the key still. As there, one
+    /// that only waits for its next listing has it.
+    pub fn keeps(&mut self, file: &TestFileRef, writer: &str, key: &str) -> Result<bool> {
+        let id = [&file.project, &file.path, writer, key];
+        Ok(writer != self.by && self.keeps.exists(id)?)
     }
 
     /// Whether the writer still has the key that it had with this write.

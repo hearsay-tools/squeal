@@ -14,6 +14,7 @@
 //! `forget`. The sweep clock is not evidence. It outlives the connection.
 use super::TestFileRef;
 use rusqlite::{OptionalExtension, Result, Transaction};
+use squeal_keys::digest::sha256;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -40,9 +41,23 @@ pub(crate) fn forget() {
 pub(super) struct Mirror {
     seen: Option<(i64, Option<String>)>,
     pub files: HashMap<TestFileRef, Shared>,
+    pub walks: Walks,
     /// Exact walk candidates. Only the store can prove a key is unused.
     pub loose: HashSet<(TestFileRef, String)>,
 }
+
+/// Which graph the store has at the key of a file, of every worktree and not
+/// only of the one that wrote the list (032-1268). The stored row is long, and
+/// SQLite reads a dozen of them to find one: that table has its rows in the
+/// tree of its keys. A stored walk never changes, it only goes (`pruned`).
+#[derive(Default)]
+pub(super) struct Walks {
+    stored: HashMap<Sum, Sum>,
+    /// Graphs that another one had the key before.
+    others: HashMap<Sum, Vec<Sum>>,
+}
+/// Half a digest. 32 worktrees with 2,600 files each need 4 MB.
+type Sum = [u8; 16];
 
 /// What the store holds for one test file, as it was last written here.
 #[derive(Eq, PartialEq)]
@@ -63,6 +78,43 @@ pub(super) struct Walk {
     pub key: String,
     pub environment: String,
     pub hash: String,
+}
+
+fn place(file: &TestFileRef, key: &str) -> Sum {
+    sum([&file.project, &file.path, key])
+}
+fn graph(walk: &Walk) -> Sum {
+    sum(["", &walk.environment, &walk.hash])
+}
+fn sum(parts: [&str; 3]) -> Sum {
+    *sha256(&[parts.join("\0").as_bytes()])
+        .first_chunk()
+        .unwrap()
+}
+
+impl Walks {
+    /// Whether the store has exactly this walk, if it was asked before.
+    pub fn holds(&self, file: &TestFileRef, walk: &Walk) -> Option<bool> {
+        let (place, graph) = (place(file, &walk.key), graph(walk));
+        if self.stored.get(&place) == Some(&graph) {
+            return Some(true);
+        }
+        let others = self.others.get(&place);
+        others.is_some_and(|o| o.contains(&graph)).then_some(false)
+    }
+    pub fn answer(&mut self, file: &TestFileRef, walk: &Walk, holds: bool) {
+        let (place, graph) = (place(file, &walk.key), graph(walk));
+        if holds {
+            self.stored.insert(place, graph);
+        } else {
+            self.others.entry(place).or_default().push(graph);
+        }
+    }
+    fn gone(&mut self, file: &TestFileRef, key: &str) {
+        let place = place(file, key);
+        self.stored.remove(&place);
+        self.others.remove(&place);
+    }
 }
 
 fn seen(tx: &Transaction<'_>) -> Result<(i64, Option<String>)> {
@@ -106,6 +158,7 @@ impl Mirror {
         }
     }
     pub fn pruned(&mut self, file: &TestFileRef, key: &str) {
+        self.walks.gone(file, key);
         if let Some(shared) = self.files.get_mut(file)
             && shared.walk.as_ref().is_some_and(|w| w.key == key)
         {

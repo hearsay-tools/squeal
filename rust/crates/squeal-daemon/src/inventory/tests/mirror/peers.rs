@@ -1,7 +1,7 @@
 //! 032-1221. One list per test file for all worktrees: who writes it when they
 //! are at different commits.
 use super::{
-    super::super::own,
+    super::super::{lists as lists_read, own, walks as walks_read},
     writers::{changes, prepare, trusted},
     *,
 };
@@ -9,7 +9,7 @@ use super::{
 const MINUTE: i64 = 60_000;
 
 /// With lists too long for the hooks that need all of them.
-fn store() -> Store {
+pub(super) fn store() -> Store {
     let store = Store::new();
     own::LIMITS.set((0, 0));
     store
@@ -17,7 +17,7 @@ fn store() -> Store {
 
 /// A worktree at a commit of its own: other keys, and another list for `other`
 /// of its files.
-fn at_commit(name: &str, n: usize, other: usize) -> Inventory {
+pub(super) fn at_commit(name: &str, n: usize, other: usize) -> Inventory {
     let mut inv = listing(name, n);
     for i in 0..n {
         let row = inv.files.get_mut(&file(i)).unwrap();
@@ -98,6 +98,71 @@ fn lists_without_a_change(of: fn(usize, &mut File)) {
     assert_eq!((rows, texts), (0, 0), "of 30 listings of 40 files");
     let of_c = "SELECT count(*) FROM test_files WHERE updated_by='c'";
     assert_eq!(store.count(of_c), 40);
+}
+
+/// An edit there hides all its keys until its next listing (032-1256).
+#[test]
+fn a_peer_that_waits_for_its_listing_keeps_its_lists() {
+    let (mut store, mut a, _) = pair(6);
+    squeal_store::withdrawn::hide(&store.db, false).unwrap();
+    let tx = store.db.transaction().unwrap();
+    assert!(results::invalidate(&tx, "b", None).unwrap());
+    tx.commit().unwrap();
+    for _ in 0..2 {
+        a.at += 1;
+        store.publish(&a);
+        assert!((0..6).all(|i| writer(&store, i) == "b"));
+    }
+}
+
+/// Withdrawn on this connection, so the mirror still knows who wrote the list.
+#[test]
+fn a_peer_that_loses_one_key_here_loses_that_list() {
+    let (mut store, mut a, _) = pair(6);
+    let tx = store.db.transaction().unwrap();
+    assert!(results::invalidate_files(&tx, "b", &[file(4)]).unwrap());
+    tx.commit().unwrap();
+    a.at += 1;
+    store.publish(&a);
+    let writers: Vec<_> = (0..6).map(|i| writer(&store, i)).collect();
+    assert_eq!(writers, ["b", "b", "b", "b", "a", "b"]);
+}
+
+/// 032-1268. The look for a walk or for the writer of a list reads the long rows.
+#[test]
+fn listings_without_a_change_read_no_list_and_no_walk() {
+    let mut store = store();
+    let mut trees = ["a", "b", "c"].map(|name| at_commit(name, 40, 15));
+    // At the key of `a` another graph than that of `b`: only one is stored.
+    for (tree, graph) in trees.iter_mut().zip(["x", "y"]) {
+        let other = walks::view("w", "k", graph).files.remove(&walks::file());
+        let row = tree.files.get_mut(&file(39)).unwrap();
+        (row.key, row.walk) = (Some("one".into()), other.unwrap().walk);
+    }
+    for tree in &trees {
+        store.publish(tree);
+    }
+    let listings = |store: &mut Store, trees: &mut [Inventory; 3]| {
+        walks_read::READ.take();
+        lists_read::READ.take();
+        for tree in trees {
+            tree.at += 1;
+            prepare(store, tree);
+            store.publish(tree);
+        }
+        (walks_read::READ.take(), lists_read::READ.take())
+    };
+    assert_eq!(listings(&mut store, &mut trees), (0, 0));
+    assert_eq!(listings(&mut store, &mut trees), (0, 0));
+    rekey(&mut trees[0], 7, "an edit");
+    assert_eq!(listings(&mut store, &mut trees), (1, 0));
+    let sql = "INSERT INTO meta VALUES ('x','y')";
+    store.other.execute(sql, []).unwrap();
+    assert!(
+        listings(&mut store, &mut trees).0 > 0,
+        "after a commit of another process"
+    );
+    assert_eq!(listings(&mut store, &mut trees).0, 0);
 }
 
 /// `context::quiet` and `hook_read::owner` say something only with the proof of

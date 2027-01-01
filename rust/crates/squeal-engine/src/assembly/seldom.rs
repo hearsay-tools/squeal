@@ -116,7 +116,8 @@ impl WorktreeEngine {
         let why = std::mem::take(&mut self.seldom.why);
         if batch.is_some()
             && why == Why::Run
-            && self.state == State::Dirty
+            // The listing can have begun in the step in which the run ended.
+            && matches!(self.state, State::Dirty | State::Discover)
             && self.watch.may_skip()
             && self.rests_on_look()
             // The next tick is still in time.
@@ -166,8 +167,8 @@ impl WorktreeEngine {
             }
             pause = (2 * pause).min(LONGEST);
         }
-        let same = |pass: &PendingPass| !pass.withdraws(&self.ledger);
-        if self.pass.as_ref().is_some_and(same) {
+        let nothing = |pass: &PendingPass| pass.found_nothing(&self.ledger);
+        if self.pass.as_ref().is_some_and(nothing) {
             self.seldom = Seldom::after(pause, last, seen);
         }
         Ok(())

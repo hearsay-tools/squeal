@@ -1,4 +1,5 @@
 use super::{super::coverage::Saved, *};
+use crate::journal::queue::Request;
 use rustix::fs::{Mode, OFlags, open, openat};
 use squeal_code_pass::{
     crap::{self, Condition, Loader, Memory, Pending, Step, Unknown},
@@ -126,6 +127,41 @@ fn read(root: &Path, path: &str, limit: i64) -> Read {
         Err(e) => Read::Failed(e.to_string()),
     }
 }
+/// The clone's counts, which the pass shares with the other worktrees.
+pub(super) struct Counts<'a> {
+    db: &'a Backend,
+    /// The last part, which the writer may still have.
+    open: Option<Request<()>>,
+}
+impl<'a> Counts<'a> {
+    pub fn new(db: &'a Backend) -> Self {
+        Self { db, open: None }
+    }
+    /// Always after a pass, also one that failed.
+    pub fn settle(&mut self) -> io::Result<()> {
+        self.db.settle(&mut self.open)
+    }
+}
+impl pass::Shelf for Counts<'_> {
+    fn read(
+        &mut self,
+        look: &mut dyn FnMut(&rusqlite::Transaction<'_>) -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<()> {
+        // What it counted is stored. The next pass goes on from there.
+        if self.db.stale() {
+            return Err(shelf(io::ErrorKind::Interrupted.into()));
+        }
+        self.db.read(|tx| look(tx)).map_err(shelf)
+    }
+    fn write(&mut self, counts: pass::Shelved) -> rusqlite::Result<()> {
+        self.db
+            .keep(&mut self.open, move |tx| counts.apply(tx))
+            .map_err(shelf)
+    }
+}
+fn shelf(e: io::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(e))
+}
 fn patterns(v: &Value) -> Vec<JsString> {
     v.as_array()
         .unwrap()
@@ -181,15 +217,19 @@ impl Consumer for Code {
             .plan(cursor, &policy, input.revision, at)
             .map_err(io::Error::other)?;
         let snapshot = db.read(|tx| plan.read(tx))?;
-        let batch = snapshot
-            .compute(|name| {
+        let mut counts = Counts::new(db);
+        let batch = snapshot.compute(
+            |name| {
                 if db.stale() {
                     Read::Moved
                 } else {
                     read(input.env.root(), name, policy.max_file_bytes)
                 }
-            })
-            .map_err(io::Error::other)?;
+            },
+            &mut counts,
+        );
+        counts.settle()?;
+        let batch = batch.map_err(io::Error::other)?;
         if let Some(batch) = batch {
             let batch = Arc::new(batch);
             for i in 0..batch.stages() {
@@ -435,11 +475,14 @@ fn replacement_at_cleanup_keeps_the_same_revision_wake() {
         tx.commit().unwrap();
         let mut read = Some(read);
         let batch = snapshot
-            .compute(|path| match path {
-                "foo.ts" => read.take().unwrap(),
-                "ok.ts" => Read::Bytes(sibling.to_vec()),
-                _ => panic!("unexpected path: {path}"),
-            })
+            .compute(
+                |path| match path {
+                    "foo.ts" => read.take().unwrap(),
+                    "ok.ts" => Read::Bytes(sibling.to_vec()),
+                    _ => panic!("unexpected path: {path}"),
+                },
+                &mut &db,
+            )
             .unwrap()
             .unwrap();
         let tx = db.connection().unchecked_transaction().unwrap();

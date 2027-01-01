@@ -110,35 +110,18 @@ impl Snapshot<'_> {
         }
         let summary = plan.summary;
         let start = summary["provider"] != COVERAGE_RECORD_VERSION;
-        let mut files = Vec::new();
-        let mut seeds = Vec::new();
-        for (i, mut input) in plan.files.into_iter().enumerate() {
-            input.prior.stored = batch.switch.is_none();
-            if i % 32 == 0 {
-                batch.stage_seeds(&mut seeds);
-            }
-            let count = input.count.take().map(|row| row.decode()).transpose()?;
-            if start || reseed {
-                if let Some(c) = &count {
-                    seed(
-                        step,
-                        &input.file,
-                        c,
-                        &mut input.prior,
-                        start && !summary.is_null(),
-                        &mut seeds,
-                    );
-                } else {
-                    let f = &plan.failed[input.file.path.as_str()];
-                    if start && (f["blob"] != input.file.blob.as_str() || !f["retryAt"].is_null()) {
-                        batch.report.counting = true;
-                        return Ok(batch);
-                    }
-                }
-            }
-            files.push((input, count));
+        // Such a file is still to be counted: no judgement yet, only the whole
+        // parts of seeds before it.
+        let counting = plan.files.iter().position(|input| {
+            let f = &plan.failed[input.file.path.as_str()];
+            start
+                && input.count.is_none()
+                && (f["blob"] != input.file.blob.as_str() || !f["retryAt"].is_null())
+        });
+        if counting.is_none() {
+            batch.work = plan.work;
         }
-        batch.stage_seeds(&mut seeds);
+        let mut seeds = Vec::new();
         let odd: HashMap<_, _> = (plan.odd.into_iter())
             .map(|(test, r)| (test, CoverageRecord::decode(&r.assemble(&self.parts))))
             .collect();
@@ -146,12 +129,30 @@ impl Snapshot<'_> {
             .map(|(&test, record)| (test, record.as_ref().map(Indexed::new)))
             .collect();
         let tests = &plan.tests;
-        batch.work = plan.work;
         let mut next = Object::new();
         let mut quiet = Vec::new();
         let brought = brought(&plan.pulled, &summary);
         let mut pending = Object::new();
-        for (input, count) in files {
+        // One file at a time: the counts of a whole tree are large.
+        for (i, mut input) in plan.files.into_iter().enumerate() {
+            input.prior.stored = batch.switch.is_none();
+            if i % 32 == 0 {
+                batch.stage_seeds(&mut seeds);
+            }
+            if counting == Some(i) {
+                batch.report.counting = true;
+                return Ok(batch);
+            }
+            let count = input.count.take().map(|row| row.judged()).transpose()?;
+            if let Some(c) = &count
+                && (start || reseed)
+            {
+                let reset = start && !summary.is_null();
+                seed(step, &input.file, c, &mut input.prior, reset, &mut seeds);
+            }
+            if counting.is_some() {
+                continue;
+            }
             let file = &input.file;
             let path = file.path.as_str();
             let before = &summary["files"][path];
@@ -190,6 +191,7 @@ impl Snapshot<'_> {
             }
             next.insert(path, e.summary);
         }
+        batch.stage_seeds(&mut seeds);
         let mut out = Object::new();
         out.insert("v", 1_i64);
         out.insert(

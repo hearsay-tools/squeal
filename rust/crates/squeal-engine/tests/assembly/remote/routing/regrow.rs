@@ -1,6 +1,9 @@
 //! 032-525: the end of a routed run used to ask the lane for every walk again.
 use super::*;
 
+#[path = "regrow/rest.rs"]
+mod rest;
+
 const FILES: usize = 8;
 
 fn walks(t: &Scratch) -> usize {
