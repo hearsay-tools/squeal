@@ -106,6 +106,12 @@ pub struct Listing {
     knows_files: bool,
     /// A look took changes that the watch told, and none was accepted since.
     doubts_files: bool,
+    /// On both clocks, the last look that asked git (`seldom.rs`).
+    asked: Option<(u64, i64)>,
+    /// Somebody reads git's names beside the looks, so a look keeps them.
+    reads_names: std::cell::Cell<bool>,
+    /// Nothing came since the last look began.
+    names_stand: bool,
     /// From the last look, accepted or not.
     top: top::Top,
     /// Up to which `Stamp::moved` the keys know the names, once one needs them.
@@ -118,7 +124,7 @@ pub struct Listing {
 /// what the rules name beside it.
 #[derive(PartialEq)]
 pub(crate) struct RawPaths {
-    pub raw: Vec<u8>,
+    pub raw: Arc<Vec<u8>>,
     pub listed: usize,
     /// The folders that git could not open, each with a slash: the tracked names
     /// in them are in `raw`, and no other (032-1321).
@@ -182,6 +188,19 @@ impl Listing {
     pub(crate) fn set_known(&mut self, known: bool) {
         self.knows_files = known;
     }
+    /// For the next key step only: nobody told of a change since the last look
+    /// began, so git would list the same names (032-1357).
+    pub(crate) fn set_names_stand(&mut self, stand: bool) {
+        self.names_stand = stand;
+    }
+    /// Whether a look asked git so short a time ago. With `at` the time counts
+    /// in which the computer slept.
+    pub(crate) fn asked_within(&self, now: u64, at: Option<i64>, time: u64) -> bool {
+        self.asked.is_some_and(|(then, wall)| {
+            let past = at.map_or(Ok(0), |at| u64::try_from(at.saturating_sub(wall)));
+            now.saturating_sub(then) < time && past.is_ok_and(|past| past < time)
+        })
+    }
     pub(crate) fn git_looks(&self) -> u64 {
         self.git_looks.get()
     }
@@ -234,17 +253,19 @@ impl Listing {
 
     /// Declared input membership uses the registration, not any runner's PATH.
     pub(crate) fn raw_paths(&self) -> io::Result<RawPaths> {
-        let answer = self.repo.tree()?.raw_paths(self.moving)?;
-        let mut raw = answer.out;
+        self.reads_names.set(true);
+        let (mut raw, shut) = match self.known_paths() {
+            Some(known) => known,
+            None => {
+                let answer = self.repo.tree()?.raw_paths(self.moving)?;
+                (Arc::new(answer.out), answer.closed)
+            }
+        };
         let listed = raw.len();
         for name in self.ignored() {
-            raw.extend(name.bytes().chain([0]));
+            Arc::make_mut(&mut raw).extend(name.bytes().chain([0]));
         }
-        Ok(RawPaths {
-            raw,
-            listed,
-            shut: answer.closed,
-        })
+        Ok(RawPaths { raw, listed, shut })
     }
 
     /// The folders that git may not open.
@@ -315,6 +336,9 @@ impl Listing {
             git_looks: Default::default(),
             knows_files: false,
             doubts_files: true,
+            asked: None,
+            reads_names: Default::default(),
+            names_stand: false,
             top: Default::default(),
             topped: None,
             names: None,

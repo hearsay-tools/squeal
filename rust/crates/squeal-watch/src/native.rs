@@ -195,14 +195,17 @@ impl Watch {
             self.request_reconcile();
             self.anew = true;
             let old = std::mem::replace(&mut self.feed.spec, spec);
-            if (self.native.is_some() || self.limit.is_some())
-                && !self.grow(&old)
-                && let Err(e) = self.attach()
-            {
-                self.feed.spec = old;
-                return Err(e);
+            let mut grown = true;
+            if self.native.is_some() || self.limit.is_some() {
+                grown = self.grow(&old);
+                if !grown && let Err(e) = self.attach() {
+                    self.feed.spec = old;
+                    return Err(e);
+                }
             }
             self.rearm = false;
+            // The names that are dropped here are in no batch.
+            self.feed.unnamed |= !grown || !self.feed.pending.is_empty();
             self.feed.pending.clear();
             let spec = &self.feed.spec;
             self.feed.temps.retain(|p, _| spec.includes(p));

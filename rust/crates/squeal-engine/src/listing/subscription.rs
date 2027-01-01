@@ -90,10 +90,26 @@ impl Listing {
         let mut synced = self.synced.take();
         self.names = None;
         self.doubts_files |= !hints.paths.is_empty() || hints.lost.is_some();
-        self.knows_files &= !self.doubts_files && watch.told_all();
+        self.knows_files &= !self.doubts_files && watch.is_quiet();
+        // Also if this look asks git: it counts from now on.
+        self.doubts_files |= watch.take_unnamed();
+        let asked = self.git_looks.get();
         let pass = self.observe(ledger, watch, hints, now, created_at, &mut synced);
         self.knows_files = false;
-        let mut pass = pass.inspect_err(|_| failed(watch))?;
+        let mut pass = match pass {
+            Ok(pass) => pass,
+            Err(e) => {
+                self.doubts_files = true;
+                failed(watch);
+                return Err(e);
+            }
+        };
+        if self.git_looks.get() != asked {
+            self.asked = Some((now, created_at));
+            // Git said something else, and that may never be accepted.
+            let same = |(a, b): (&Arc<_>, &Arc<_>)| Arc::ptr_eq(a, b);
+            self.doubts_files |= !self.membership.iter().zip(&pass.membership).any(same);
+        }
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());

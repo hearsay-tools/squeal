@@ -395,6 +395,68 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// But for one that is ignored and holds a tracked file: only status opens it.
+    /// The engine keeps an answer only where the two agree (032-1357).
+    #[test]
+    fn status_and_ls_files_name_the_same_closed_folders() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("squeal-closed-{}", std::process::id()));
+        let all = [
+            "tracked",
+            "mixed",
+            "untracked",
+            "empty",
+            "ignored",
+            "above/below",
+            "named/ignored",
+            "nested",
+        ];
+        for name in all {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let tree = Tree {
+            root: &dir,
+            git: Path::new("/usr/bin/git"),
+            env: &[],
+            temp_dir: &dir,
+            timeout: Duration::from_secs(20),
+        };
+        let git = |args: &[&str]| drop(tree.observe(args, &[]).unwrap());
+        git(&["init", "-q"]);
+        for name in ["tracked/a", "mixed/a", "ignored/a", "above/below/a"] {
+            std::fs::write(dir.join(name), "").unwrap();
+            git(&["add", "-f", name]);
+        }
+        for name in ["mixed/b", "untracked/a", "ignored/b", "named/ignored/a"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        std::fs::write(dir.join(".gitignore"), "ignored/\n").unwrap();
+        git(&["init", "-q", "nested"]);
+        let mode = |name: &str, mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.join(name), mode).unwrap();
+        };
+        let mut wrong = vec![];
+        for closed in all.map(|name| vec![name]).into_iter().chain([all.to_vec()]) {
+            closed.iter().for_each(|name| mode(name, 0));
+            let sorted = |mut answer: Answer| {
+                answer.closed.sort();
+                answer.closed
+            };
+            let status = sorted(tree.raw_status(false).unwrap());
+            let listed = sorted(tree.raw_paths(false).unwrap());
+            closed.iter().for_each(|name| mode(name, 0o755));
+            let mut but_ignored = status.clone();
+            but_ignored.retain(|name| name != b"ignored/");
+            assert_eq!(status != but_ignored, closed.contains(&"ignored"));
+            if but_ignored != listed {
+                wrong.push((closed, status, listed));
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
     #[test]
     fn large_attribute_input_cannot_deadlock_with_output_or_a_stuck_reader() {
         let tmp = std::env::temp_dir();

@@ -4,6 +4,8 @@ use squeal_watch::{Batch, Loss, Watch};
 use squeal_worktree::WorktreeEnv;
 use std::{fs, path::Path, process::Command, time::Duration};
 
+mod names;
+
 fn git(root: &Path, args: &[&str]) {
     let out = Command::new("/usr/bin/git")
         .args(["-c", "user.name=T", "-c", "user.email=t@example.org"])
