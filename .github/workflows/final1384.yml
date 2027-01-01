@@ -1,0 +1,77 @@
+name: Review 1384 compare
+on:
+  push:
+    branches: [probe/review-1384-compare]
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 512a29783f4e4c051393ebed9a77d989ec3c167d}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --exit-code
+  compare:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        include:
+          - {which: base, sha: 9afbe17387cb28dc8514c830004f20eaafbf81ea}
+          - {which: head, sha: 512a29783f4e4c051393ebed9a77d989ec3c167d}
+          - {which: hunt, sha: 512a29783f4e4c051393ebed9a77d989ec3c167d}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.sha }}'}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: git rev-parse HEAD && pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          cd rust
+          rustup toolchain install
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - if: matrix.which != 'hunt'
+        run: |
+          cd rust
+          name='first_part::named::a_first_part_does_not_answer_after_its_lane_is_lost'
+          cargo test --locked -p squeal-engine --test assembly --no-run
+          good=0
+          for i in {1..20}; do
+            echo "ROUND $i"
+            if cargo test --locked -p squeal-engine --test assembly -- --ignored --exact "$name" | tee "$TMPDIR/round" && grep -q '1 passed' "$TMPDIR/round"; then good=$((good+1)); fi
+          done
+          echo "ROUNDS OK $good"
+          test "$good" = 20
+      - if: always() && matrix.which == 'head'
+        run: |
+          cd rust
+          cargo test --locked -p squeal-engine --test assembly -- --ignored --test-threads=2 discovery::ended_aside:: remote::routing::first_part:: remote::routing::idle:: remote::routing::waits:: remote::routing::refused:: remote::routing::regrow::rest:: remote::routing::edit_cut:: remote::routing::provisional:: remote::routing::after_run:: remote::routing::discovery:: remote::routing::long_steps:: remote::routing::backoff:: remote::edits_between_export_and_first_discovery_reach_the_guest
+      - if: matrix.which == 'hunt'
+        run: |
+          cd rust
+          set -o pipefail
+          for seed in 1 2 3 4; do
+            echo "SEED $seed"
+            HUNT_STEPS=28 HUNT_SEED=$seed cargo test --locked -p squeal-daemon --features dev-harness --lib -- hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$TMPDIR/said"
+            grep 'HUNT CLEAN' "$TMPDIR/said"
+          done
