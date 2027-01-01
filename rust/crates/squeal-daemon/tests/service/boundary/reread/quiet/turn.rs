@@ -98,6 +98,14 @@ fn each_of_two_sessions_is_told_once_whatever_the_other_decoded() {
     }
 }
 
+/// Only when it was first seen stays from before: what changed since then.
+fn without_changes(text: &str) -> String {
+    let lines = text
+        .lines()
+        .filter(|l| !l.contains("since this session started"));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// A session that starts again knows as little as a new one.
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -107,7 +115,9 @@ fn a_session_that_starts_again_is_told_what_a_new_one_is_told() {
     assert_eq!(regressions(at(&p, MAIN, PROMPT)), 1);
     assert_eq!(at(&p, MAIN, STOP), None);
     let reset = starts(&p, MAIN);
-    assert_eq!(reset, starts(&p, "new"));
+    let new = starts(&p, "new");
+    assert!(new.contains("x.test.mjs > works"), "{new}");
+    assert_eq!(without_changes(&reset), without_changes(&new));
     run(&p.f, &p.id, PASS);
     for session in [MAIN, "new"] {
         let told = at(&p, session, STOP).expect("the fix");
@@ -123,18 +133,19 @@ fn a_later_turn_reads_what_another_process_wrote() {
     let p = decoded();
     starts(&p, "t");
     run(&p.f, &p.id, &again());
-    // Decoded for the one session, and not told yet to the other.
-    assert_eq!(regressions(at(&p, MAIN, PROMPT)), 1);
-    assert_eq!(at(&p, MAIN, STOP), None);
+    for session in [MAIN, "t"] {
+        assert_eq!(regressions(at(&p, session, PROMPT)), 1, "{session}");
+        assert_eq!(at(&p, session, STOP), None, "{session}");
+    }
     let path = p.f.service.scratch.database(StoreKind::Main).unwrap();
     let other = rusqlite::Connection::open(path).unwrap();
     other.busy_timeout(Duration::from_secs(5)).unwrap();
-    let sql = "UPDATE known_states SET summary='from elsewhere' WHERE outcome='fail'
-        AND worktree_id=(SELECT id FROM worktrees WHERE root=?)";
-    let root = p.f.settings.root.to_str().unwrap();
-    assert_eq!(other.execute(sql, [root]).unwrap(), 1);
+    let sql = "UPDATE consumer_views SET outcome='pass' WHERE session_id='t' AND outcome='fail'";
+    assert_eq!(other.execute(sql, []).unwrap(), 1);
     FETCHED.take();
-    let told = at(&p, "t", STOP).expect("the failure");
-    assert!(told.contains("from elsewhere"), "{told}");
+    assert_eq!(regressions(at(&p, "t", STOP)), 1);
     assert!(FETCHED.take() > 0);
+    for session in ["t", MAIN] {
+        assert_eq!(at(&p, session, STOP), None, "{session}");
+    }
 }
