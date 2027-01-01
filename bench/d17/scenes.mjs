@@ -81,8 +81,10 @@ const LANES = {
       try {
         await sleep(3000);
         const used = meter.seconds();
+        const daemon = meter.look().daemon;
         await sleep(30_000);
         kit.cell("processor seconds in half a minute of writing, no edit", meter.seconds() - used);
+        kit.cell("processor, of them the daemon", meter.look().daemon - daemon);
         for (let n = 0; n < 8; n++) {
           const i = 20 + Math.floor(n / 2);
           await edit(
@@ -97,7 +99,30 @@ const LANES = {
       } finally {
         clearInterval(timer);
       }
-      await kit.all(first, 0, "after the writing");
+      const last = now();
+      const seen = { at: null, said: [] };
+      const watch = async (limit) => {
+        let before = "";
+        while (seconds(last) < limit) {
+          const { json } = await side.status(first, [plan.testPath(0)]);
+          const all = await side.counts(first);
+          const text = JSON.stringify({ sel: json?.selection, missing: json?.missing, files: json?.testFiles, phases: json?.testFilesByPhase, all });
+          if (text !== before) console.log("SEEN", arm, seconds(last).toFixed(1), text.slice(0, 1500));
+          before = text;
+          if (all?.passing === files) return seconds(last);
+          await sleep(500);
+        }
+        return null;
+      };
+      if (process.env.ASK === "no") kit.cell("UNASKED seconds after the last write", await watch(200));
+      else {
+        const asked = side.squeal(["run", "--all", "--wait", "200000"], { cwd: first, ms: 260_000 });
+        kit.cell("ASKED seconds after the last write", await watch(200));
+        const reply = await asked;
+        console.log("ASK", arm, reply.code, (reply.ms / 1000).toFixed(1), reply.text.slice(0, 600));
+      }
+      const { text } = await side.squeal(["status", "--full", plan.testPath(0)], { cwd: first });
+      console.log("FULL", arm, text.slice(0, 1500));
     },
   },
 

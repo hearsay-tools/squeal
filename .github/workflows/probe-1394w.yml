@@ -1,0 +1,39 @@
+name: Probe 1394 writer
+on: {push: {branches: ['probe/1394-*']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', GH_TOKEN: '${{ github.token }}', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, STAMP: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d, HEAD94: 38bfae1ebaf13c0c242b35dabac633ba1de52c25}
+jobs:
+  writer:
+    name: ${{ matrix.arm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy: {fail-fast: false, matrix: {arm: [stable, beta, head]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: true}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Packages
+        run: |
+          set -euo pipefail
+          bench/beta-check/load/package.sh ${{ matrix.arm == 'stable' && 'squeal--v0.1.812' || '$STAMP' }} "$RUNNER_TEMP/package"
+          if [ ${{ matrix.arm }} = head ]; then
+            git fetch -q --depth 1 origin "$BASE" "$STAMP" "$HEAD94"
+            git worktree add -q "$RUNNER_TEMP/src" "$HEAD94"
+            git diff "$BASE" "$STAMP" | git -C "$RUNNER_TEMP/src" apply
+            cd "$RUNNER_TEMP/src/rust"; rustup toolchain install; cargo build --release --locked -p squeal-cli
+            cp target/release/squeal "$RUNNER_TEMP/package/bin/squeal"
+          fi
+      - name: Rounds
+        run: |
+          set -uo pipefail
+          mkdir -p "$HOME/deps/writer" "$RUNNER_TEMP/out"; echo '{"name":"p","private":true}' > "$HOME/deps/writer/package.json"
+          (cd "$HOME/deps/writer" && npm install --silent --no-audit --no-fund vitest@5.0.3)
+          export D17_CGROUP=/sys/fs/cgroup/d17
+          sudo mkdir -p "$D17_CGROUP/harness"; sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"; echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+          grep -m1 'model name' /proc/cpuinfo
+          arm=${{ matrix.arm == 'stable' && 'stable' || 'beta' }}
+          for round in 1 2 3 4 5; do
+            echo "== round $round ${{ matrix.arm }}"; export ASK=yes; [ $round -gt 3 ] && export ASK=no
+            timeout 1200 node bench/d17/scenes.mjs $arm "$RUNNER_TEMP/package" writer 1600 "$RUNNER_TEMP/out/$round.json" || echo "ended with $?"
+          done
