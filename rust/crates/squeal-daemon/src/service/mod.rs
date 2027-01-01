@@ -612,6 +612,9 @@ fn serve_layout(
             at(Phase::Preparing);
         },
     )?;
+    // A long record costs only time, so the daemon starts with it as well.
+    crate::inventory::old_names::before_ready(&scratch, &writers.writer(StoreKind::Main))
+        .unwrap_or_else(|e| eprintln!("old names of the record: {e}"));
     server.preparing(false);
     start.done("opening the stores");
     let service = Service::new(

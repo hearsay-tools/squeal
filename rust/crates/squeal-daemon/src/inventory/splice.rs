@@ -172,6 +172,58 @@ pub(crate) fn without<'a>(
     })
 }
 
+/// The text of a map with other paths for some. `change` gets a name and its
+/// paths, and says all that the entry has from now on, `None` for no change.
+/// `None` for any text that is not as a map is written.
+pub(super) fn changed<'a>(
+    raw: &'a str,
+    mut change: impl FnMut(&'a str, &[&'a str]) -> Option<Vec<&'a str>>,
+) -> Option<String> {
+    let text = raw.as_bytes();
+    if raw == "{}" {
+        return Some(raw.into());
+    }
+    let mut out = String::with_capacity(raw.len() / 4);
+    let (mut at, mut paths) = (0, vec![]);
+    while matches!((text.get(at)?, at), (b'{', 0) | (b',', 1..)) {
+        let end = string(text, at + 1)?;
+        let close = array(text, end + 1)?;
+        if text[end] != b':' {
+            return None;
+        }
+        let entry = &raw[end + 2..close - 1];
+        paths.clear();
+        let mut from = end + 2;
+        while from < close - 1 {
+            let to = string(text, from)?;
+            paths.push(&raw[from + 1..to - 1]);
+            from = to + 1;
+        }
+        out.push_str(&raw[at..end + 2]);
+        // An escape is rare. Such an entry stays.
+        let name = &raw[at + 2..end - 1];
+        let plain = !name.contains('\\') && !entry.contains('\\');
+        match plain.then(|| change(name, &paths)).flatten() {
+            Some(mut paths) => {
+                paths.sort_unstable_by(|a, b| compare_utf16(a, b));
+                paths.dedup();
+                for (n, path) in paths.iter().enumerate() {
+                    out.push_str(if n == 0 { "\"" } else { ",\"" });
+                    out.push_str(path);
+                    out.push('"');
+                }
+            }
+            None => out.push_str(entry),
+        }
+        out.push(']');
+        at = close;
+    }
+    (&raw[at..] == "}").then(|| {
+        out.push('}');
+        out
+    })
+}
+
 /// The end of the string that starts at `at`.
 fn string(text: &[u8], mut at: usize) -> Option<usize> {
     if text.get(at) != Some(&b'"') {

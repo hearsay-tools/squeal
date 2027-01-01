@@ -7,6 +7,7 @@ mod lists;
 pub(crate) mod made;
 pub(crate) mod made_up;
 mod mirror;
+pub(crate) mod old_names;
 mod own;
 pub(crate) use own::gone;
 pub(crate) mod parts;
