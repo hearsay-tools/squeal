@@ -332,3 +332,89 @@ fn a_repair_by_somebody_else_after_the_run_makes_its_failure_an_earlier_one() {
     let text = r.cli(&run, 3);
     assert!(!text.contains("ouch"), "{text}");
 }
+
+/// What `status <file>` says, and its JSON.
+fn looks(r: &Repo) -> (String, Value) {
+    let look = |args: &[&str]| {
+        let out = r.cmd(env!("CARGO_BIN_EXE_squeal")).args(args).output();
+        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
+    };
+    let text = look(&["status", D]);
+    let all = squeal_json::parse(&look(&["status", D, "--json"])).unwrap();
+    (text, all)
+}
+
+/// The first such look that `is`, or the last one in 20 s.
+fn look_with(r: &Repo, is: impl Fn(&str, &Value) -> bool) -> (String, Value) {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let (text, all) = looks(r);
+        if is(&text, &all) || Instant::now() > end {
+            return (text, all);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn runs(all: &Value) -> bool {
+    all["testFilesByPhase"]["running"].as_i64() == Some(1)
+}
+
+/// 032-1333. Somebody else writes an ignored file that the test read, again and
+/// again. The run of a manual group goes on, and is shown. An edit ends it.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_manual_run_is_shown_to_its_end_when_an_ignored_file_moves() {
+    let r = imports("fs.readFileSync('out/old');", MANUAL, 5000);
+    let source = |n: u32| r.put("src.mjs", &format!("export const ok=false;//{n}"));
+    r.cli(&["run", "browser", D, "--wait", "30000"], 1);
+    for (turn, edit) in [(0, false), (1, true)] {
+        source(turn);
+        r.cli(&["run", "browser", D], 0);
+        let (text, all) = look_with(&r, |_, all| runs(all));
+        assert!(runs(&all), "{turn}: {text}");
+        let before = ends(&r);
+        let mut checked = 0;
+        for write in 0..3 {
+            if edit {
+                source(9);
+                break;
+            }
+            r.put("out/old", &write.to_string());
+            std::thread::sleep(Duration::from_millis(900));
+            let (text, all) = looks(&r);
+            if ends(&r) > before {
+                break;
+            }
+            let file = &all["selection"]["testFiles"][0];
+            let what = format!("{write}: {text}\n{file:?}");
+            assert!(text.contains("1 running: d.test.mjs"), "{what}");
+            assert!(runs(&all), "{what}");
+            assert_eq!(file["reason"], "running", "{what}");
+            checked += 1;
+        }
+        assert!(edit || checked > 0);
+        let (text, all) = look_with(&r, |_, all| !runs(all));
+        assert!(!runs(&all), "{turn}: {text}");
+        assert_eq!(ends(&r) > before, !edit, "{turn}: {text}");
+    }
+}
+
+/// 032-1333. The failure stays the verdict, and the text says that a run goes on.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_told_failure_says_that_its_file_runs_again() {
+    let r = imports(CLEAN, r#"{"coverage":{"enabled":false}}"#, 3000);
+    r.cli(&["run", "tests", D, "--wait", "30000"], 1);
+    let text = status_with(&r, "Known failures: 1 ");
+    assert!(text.contains("Known failures: 1 "), "{text}");
+    r.cli(&["retry", D], 0);
+    let again = "; it runs again now";
+    let (text, _) = look_with(&r, |text, _| text.contains(again));
+    assert!(text.contains(again) && text.contains("ouch"), "{text}");
+    let (text, all) = look_with(&r, |text, all| !runs(all) && !text.contains(again));
+    assert!(
+        !text.contains(again) && text.contains("ouch"),
+        "{text} {all:?}"
+    );
+}

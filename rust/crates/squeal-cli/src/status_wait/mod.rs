@@ -252,7 +252,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             && !yes(&obs["quiet"])
             && !yes(&obs["conflict"])
             && let (Ok(sel), Some(l)) = (&mut selection, &live)
-            && (window.is_some() || sel.needs_phases())
+            && (window.is_some() || sel.needs_phases() || sel.files.iter().any(|f| f.told))
         {
             match l.phases(obs, confirmed, by) {
                 Ok(p) => {
@@ -264,7 +264,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         sel.overlay(&p, named_wait);
                     }
                 }
-                Err(_) => phase_gap = named_wait || window.is_some(),
+                Err(_) => phase_gap = named_wait && sel.needs_phases() || window.is_some(),
             }
         }
         let before = live

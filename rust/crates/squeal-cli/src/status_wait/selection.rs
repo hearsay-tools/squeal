@@ -130,10 +130,13 @@ impl Selection {
     /// verdict. Only a wait names files it leaves for their group's moment.
     pub fn overlay(&mut self, phases: &phases::Phases, wait: bool) {
         for f in &mut self.files {
+            let live = phases.of(&f.row);
             if f.state == Validity::Current {
+                // A told failure stays the verdict while the file runs again.
+                f.live = live.filter(|p| f.told && *p == phases::Phase::Running);
                 continue;
             }
-            f.live = phases.of(&f.row);
+            f.live = live;
             if !wait && f.left() {
                 f.live = None;
             }

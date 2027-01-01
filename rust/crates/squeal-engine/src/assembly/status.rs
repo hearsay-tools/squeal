@@ -256,12 +256,12 @@ impl WorktreeEngine {
     /// The peer each queued file waits for, only for a status request.
     pub fn queue_status(&self) -> impl Iterator<Item = (&str, Phase, Option<&str>)> {
         self.scheduler
-            .unfinished()
+            .shown_unfinished()
             .filter(|(w, _)| !self.scheduler.looks_again(w.id))
             .map(|(w, phase)| {
                 (
                     w.key.as_str(),
-                    self.scheduler.shown(w.id, phase),
+                    phase,
                     self.scheduler.waiting_for(w.id, self.now),
                 )
             })
@@ -542,7 +542,8 @@ impl<'a> StatusView<'a> {
                     current,
                     known,
                     phase,
-                    awaits_moment: e.scheduler.awaits_moment(id),
+                    awaits_moment: !matches!(phase, Some(Phase::Running(_)))
+                        && e.scheduler.awaits_moment(id),
                     moment_pending: false,
                     rests: e.scheduler.rests(id),
                     looks_again,

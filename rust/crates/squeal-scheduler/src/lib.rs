@@ -435,22 +435,29 @@ impl Scheduler {
         self.pending().map(|e| &e.work)
     }
 
-    /// The phase to show. A file whose open run moved its key by its own writes is
-    /// queued at the new one, yet that run goes on (032-1333).
+    /// The phase to show. A file whose key moved without an edit while it ran is
+    /// queued at the new one, or rests, yet that run goes on (032-1333). An edit cuts
+    /// it, and where it does not, a named wait must find the file queued.
     pub fn shown(&self, id: FileId, phase: Phase) -> Phase {
-        let own = || {
-            let entry = self.files.get(&id).filter(|e| e.by_run)?;
+        let goes_on = || {
+            self.files.get(&id).filter(|e| e.by_run || !e.by_edit)?;
             let open = |f: &&Flight| {
-                f.selected.contains_key(&entry.work.id)
-                    && f.cancelled.is_none()
-                    && !f.ended.contains(&entry.work.id)
+                f.selected.contains_key(&id) && f.cancelled.is_none() && !f.ended.contains(&id)
             };
             self.flights.values().find(open).map(|f| f.tier.id)
         };
         match phase {
-            Phase::Queued => own().map_or(phase, Phase::Running),
+            Phase::Queued | Phase::Unknown => goes_on().map_or(phase, Phase::Running),
             _ => phase,
         }
+    }
+
+    /// What is queued or runs, as `shown`.
+    pub fn shown_unfinished(&self) -> impl Iterator<Item = (&Work, Phase)> {
+        self.files
+            .values()
+            .map(|e| (&e.work, self.shown(e.work.id, e.phase)))
+            .filter(|(_, p)| matches!(p, Phase::Queued | Phase::Running(_)))
     }
 
     /// Queued and running work, with its phase.

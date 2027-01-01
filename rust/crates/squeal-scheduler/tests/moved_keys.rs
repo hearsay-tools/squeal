@@ -180,3 +180,29 @@ fn an_edit_ends_it_whatever_its_own_writes_moved_before_or_after() {
         }
     }
 }
+
+/// 032-1333. Somebody else writes an ignored file that the test read, and it
+/// does so again and again. The run goes on, and is shown to the end.
+#[test]
+fn a_run_is_shown_to_its_end_also_when_its_file_rests() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    let id = work(0, 1).id;
+    let shown = |s: &Scheduler| s.shown(id, s.state(id).unwrap().1);
+    s.enqueue(0, work(0, 1), Origin::Backlog);
+    let mut rested = false;
+    for version in 2..6 {
+        // Past each rest, which begins with a step.
+        let now = version * 200_000;
+        cut(&mut s, now - 100_000);
+        let t = start(&mut s, now);
+        s.enqueue(now + 1, work(0, version), Origin::Backlog);
+        assert_eq!(cut(&mut s, now + 1), None);
+        rested |= s.resting().count() == 1;
+        assert_eq!(shown(&s), Phase::Running(t.id), "{version}");
+        let all: Vec<_> = s.shown_unfinished().map(|(w, p)| (w.id, p)).collect();
+        assert_eq!(all, [(id, Phase::Running(t.id))]);
+        assert!(s.finish(t.id, End::Completed, [(id, Report::Unknown)]));
+        assert_eq!(shown(&s), s.state(id).unwrap().1);
+    }
+    assert!(rested);
+}
