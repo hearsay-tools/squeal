@@ -1,0 +1,84 @@
+name: Probe own writes tests
+on: { push: { branches: ["probe/named-tests-1396"] } }
+permissions: { contents: read }
+env: { RED: "077e6ef14b74ece0cb9ccc61d47c4b327487e9a1", GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { part: [cli] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1324-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+            r1284-a-
+            r1284-short-
+            r1282-short-
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: tests
+        run: |
+          set +e; cd rust
+          t(){ echo "## $*"; timeout 900 cargo test --locked -q -p squeal-cli --test cli -- --include-ignored "$@" > ../t.txt 2>&1; r=$?; grep -aE "^test result|FAILED|panicked|^error" -A4 ../t.txt | grep -v "^--\|0 passed; 0 failed" | cut -c1-400 | head -${N:-60}; cp ../t.txt ../t-$((++i)).txt; }
+          m(){ echo "## RED: $1"; python3 - "$2" "$3" "$4" <<'E'
+          import sys
+          f='crates/squeal-cli/src/status_wait/'+sys.argv[1]; f={'selected.rs':'crates/squeal-daemon/src/registration/analysis/selected.rs','refresh.rs':'crates/squeal-daemon/src/registration/drive/refresh.rs'}.get(sys.argv[1],f); s=open(f).read(); print('found',s.count(sys.argv[2])); open(f,'w').write(s.replace(sys.argv[2],sys.argv[3]))
+          E
+          N=40 t --test-threads 4 named_proof; git checkout -q .; }
+          if [ "${{ matrix.part }}" = daemon ]; then
+            d(){ echo "## daemon $*"; timeout 900 cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --lib -- --include-ignored --test-threads 3 "$@" > ../t.txt 2>&1; grep -aE "^test result|FAILED|panicked|^error" -A4 ../t.txt | grep -v "^--\|0 passed; 0 failed" | cut -c1-400 | head -60; cp ../t.txt ../t-$((++i)).txt; }
+            cargo clippy --locked -q --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -30; echo "clippy ${PIPESTATUS[0]}"
+            d first_part:: settling_ socket:: slow::live:: drive:: analysis::; d registration::; cargo test --locked -q -p squeal-daemon --features dev-harness --test daemon_service -- socket 2>&1 | tail -5
+            echo "## RED: too many files"; sed -i 's/files.len() > MOST/files.len() > 2 * MOST/' crates/squeal-daemon/src/registration/analysis/selected.rs; d first_part::by_name; git checkout -q .
+            echo "## RED: only the names"; sed -i 's/if let (Command::Last, Response/if let (Command::Checkpoint(_), Response/' crates/squeal-daemon/src/registration/drive/refresh.rs; git diff --stat; d first_part::by_name; git checkout -q .
+            exit 0
+          fi
+          if [ "${{ matrix.part }}" = cli ]; then for k in 1 2 3 4 5 6; do t --test-threads 4 unlisted::vitest_own; done; for k in 1 2 3 4; do t --test-threads 4 a_global_setup a_hold_that a_status_read; done
+          for k in 1 2 3 4 5; do echo "## left $k"; timeout 900 cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --lib -- --include-ignored --test-threads 3 registration::faults::moves::left 2>&1 | grep -aE "^test result|FAILED|panicked|^error"; done
+          t --test-threads 4 status_wait::; t --test-threads 2 named_proof; exit 0; fi
+          if [ "${{ matrix.part }}" = red1 ]; then
+          m "no other setups at the last read" selection.rs '|| self.wide(db, &cut.files)? != cut.wide' ''
+          m "a source without tests" own_proof.rs 'sel.hits.iter().all(|hit| !hit.is_empty())' 'true'
+          m "another key" own_proof.rs '&& n["key"].as_str() == f.row.key.as_deref()' ''
+          m "no comparison with the disk" refresh.rs 'refresh.try_confirm) && !as_published' 'refresh.try_confirm) && !as_published && !matches!(call.command, Command::Last)'
+          m "what the daemon says is not looked at" own_proof.rs 'let told = look.told(&now);' 'let _ = look.told(&now); let told = true;'
+          m "only beside a whole list" own_proof.rs '(self.listed() || !sel.failed)' 'self.listed()'
+          m "no word for the selected files alone" mod.rs 'alone = !look.listed();' 'alone = false;'
+          m "a refusal is the end" own_proof.rs 'e.kind() == io::ErrorKind::WouldBlock' 'e.kind() == io::ErrorKind::NotFound'
+          m "the first answer about readers only once proved" mod.rs 'if !selected.readers_pending {
+            unanswered = None;' 'if !selected.readers_pending && synced {
+            unanswered = None;'
+          exit 0; fi
+          m "another set" own_proof.rs 'still(now) && named.len() == files.len()' 'still(now)'
+          m "no revision read after the answer" selection.rs 'now != n(&status["revision"])' '(now < 0)'
+          m "rows not read after it" own_proof.rs '|moved| !moved) && rows()' '|moved| !moved) && (rows() || true)'
+          m "holds not read after it" selection.rs 'self.held(db)? != cut.holds' 'false'
+          m "the revision compared" own_proof.rs 'still(now) && named.len()' 'still(now) && now["revision"] == self.status["revision"] && named.len()'
+          m "a folder left out" selected.rs 'below(f.path) ||' ''
+          m "stopped at the start" mod.rs '&& !own_proof::stopped(obs)' ''
+          true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "logs-${{ matrix.part }}", path: "t-*.txt", retention-days: 1 }
