@@ -125,7 +125,7 @@ fn an_agent_that_goes_on_after_its_stop_is_told_the_same_once() {
     }
 }
 
-/// It may cost the agent the decoded results, never a message.
+/// What the agent was not told yet is still its news.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_stop_of_a_subagent_takes_no_message_from_its_agent() {
@@ -145,6 +145,120 @@ fn the_stop_of_a_subagent_takes_no_message_from_its_agent() {
     assert_eq!(regressions(at(&p, MAIN, STOP)), 1);
     for event in [STOP, PROMPT, TOOL, STOP] {
         assert_eq!(at(&p, MAIN, event), None);
+    }
+}
+
+/// An agent of the other worktree of the clone.
+fn opens(p: &Pair, agent: &str) -> Generation {
+    let source = Some(squeal_json::JsString::from("startup"));
+    let origin = Origin::Start { source };
+    let action = Lifecycle::Open {
+        origin,
+        process: None,
+    };
+    let LifecycleReply::Opened(g) = ends(p, &p.peer, agent, action) else {
+        panic!("expected open")
+    };
+    g
+}
+
+fn ends(p: &Pair, root: &std::path::Path, agent: &str, action: Lifecycle) -> LifecycleReply {
+    let hook = squeal_hooks::Hook {
+        harness: Harness::ClaudeCode,
+        session: if root == p.peer { "far" } else { MAIN }.into(),
+        agent: agent.into(),
+        action,
+    };
+    let root = root.into();
+    let reply = (p.f.service).dispatch(Request::HookLifecycle { root, hook }, end());
+    LifecycleReply::decode(&reply.unwrap()).unwrap()
+}
+
+/// A subagent's stop, and what follows a message that it carries.
+fn child_stops(p: &Pair, g: Generation) {
+    let stop = Event::SubagentStop {
+        active: false,
+        fork: false,
+    };
+    let mut hook = event(Harness::ClaudeCode, "kid", Some(g), stop);
+    hook.session = "far".into();
+    let send = |hook: &Hook| {
+        let request = Request::Hook {
+            registration: p.peer_id.clone(),
+            root: p.peer.clone(),
+            hook: hook.clone(),
+        };
+        Reply::decode(&p.f.service.dispatch(request, end()).unwrap()).unwrap()
+    };
+    if let Reply::Answer {
+        report: Some(report),
+        ..
+    } = send(&hook)
+    {
+        hook.action = Action::Verdict {
+            report,
+            accepted: true,
+        };
+        send(&hook);
+    }
+}
+
+fn agents(p: &Pair, session: &str) -> i64 {
+    writer::snapshot(&p.f.service.scratch, StoreKind::Main, |tx| {
+        let sql = "SELECT count(*) FROM consumers WHERE session_id=?";
+        tx.query_row(sql, [session], |r| r.get(0))
+    })
+    .unwrap()
+}
+
+/// Each of them wrote that it might have changed any result of the clone.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn who_leaves_one_worktree_takes_no_results_from_another() {
+    for whole in [false, true] {
+        let p = decoded();
+        opens(&p, "main");
+        let kid = opens(&p, "kid");
+        assert_eq!(agents(&p, "far"), 2);
+        assert_eq!(at(&p, MAIN, PROMPT), None);
+        assert_eq!(at(&p, MAIN, TOOL), None);
+        wait(|| held(&p));
+        if whole {
+            let action = Lifecycle::EndSession { generation: None };
+            ends(&p, &p.peer, "main", action);
+        } else {
+            child_stops(&p, kid);
+        }
+        assert_eq!(agents(&p, "far"), i64::from(!whole), "whole: {whole}");
+        FETCHED.take();
+        assert_eq!(at(&p, MAIN, STOP), None);
+        assert_eq!(FETCHED.take(), 0, "whole: {whole}");
+    }
+}
+
+/// The end of a session is the end of its turn too.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_session_that_ends_lets_go_of_what_it_alone_used() {
+    for alone in [true, false] {
+        let p = decoded();
+        starts(&p, "t");
+        for event in [|| PROMPT, || TOOL] {
+            assert_eq!(at(&p, MAIN, event()), None);
+            if !alone {
+                assert_eq!(at(&p, "t", event()), None);
+            }
+        }
+        wait(|| held(&p));
+        // A hook that has nothing to tell is a use of them as well.
+        assert_eq!(at(&p, MAIN, TOOL), None);
+        if !alone {
+            assert_eq!(at(&p, "t", TOOL), None);
+        }
+        let action = Lifecycle::EndSession { generation: None };
+        ends(&p, &p.f.settings.root, "main", action);
+        assert_eq!(agents(&p, MAIN), 0);
+        assert_eq!(held(&p), !alone);
     }
 }
 

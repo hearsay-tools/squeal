@@ -231,7 +231,8 @@ each then held 350 MB more than without images. The commit that ends a
 turn lets go of its image, unless another session that used it is still in its
 turn (`Images::turn_ended`, 032-706): with twelve worktrees whose agents wait
 these were 68 MB, with three large ones 131. An agent that goes on after its
-Stop decodes again. An image that no hook used for 60 s goes with the next commit
+Stop decodes again. The end of a session does the same in its worktree. The stop of
+a subagent leaves every image. An image that no hook used for 60 s goes with the next commit
 of any job, also of one that changed nothing. That is for a turn whose end nobody
 tells.
 With the last image goes all else that was read. The trust in the rows stays.

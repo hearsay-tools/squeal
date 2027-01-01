@@ -67,8 +67,8 @@ pub(crate) enum Effect {
     },
     Unchanged,
     Settlement,
-    /// The end of a turn of this session: of no result, and nothing that was
-    /// decoded for it is of use any longer.
+    /// The end of a turn of this session, or its own: of no result, and nothing
+    /// that was decoded for it is of use any longer.
     TurnEnded(String),
     /// Any row of the job's own worktree, and none of another's.
     Worktree,
