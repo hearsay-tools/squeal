@@ -250,6 +250,8 @@ impl WorktreeEngine {
                 self.first.after_cut = Some(pick);
                 return;
             }
+        } else if self.inventory.partial && !self.ended_yield_again(&pick) {
+            return;
         }
         if due && self.first.left_out {
             // These lists hold only what the earlier edits named.

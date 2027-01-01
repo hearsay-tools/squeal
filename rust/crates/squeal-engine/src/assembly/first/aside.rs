@@ -63,6 +63,36 @@ impl WorktreeEngine {
         true
     }
 
+    /// The first part of an earlier edit is published. Whether the runs that ended
+    /// well and wait aside let this edit go first too, and then how long from now if
+    /// an edit ended the list whose turn it was. Not if somebody waits for one of
+    /// them: only a list of everything brings that answer.
+    pub(super) fn ended_yield_again(&mut self, pick: &Pick) -> bool {
+        let waits = |f: &Flight| self.awaited().any(|file| f.files.contains(file));
+        let ended = |f: &&Flight| f.aside && f.ended_well();
+        let mut aside = self.flights.iter().filter(ended).peekable();
+        if aside.peek().is_none() {
+            return true;
+        }
+        if !self.remote.owed.is_empty() || aside.any(waits) {
+            return false;
+        }
+        let files = |i: &Inventory| i.files(&self.ledger).map(|(_, f)| f).collect::<Vec<_>>();
+        let files = self.last_whole().map(files).unwrap_or_default();
+        if self.outlasts_ended(&pick.of(&files)) {
+            return false;
+        }
+        let until = self.now.saturating_add(YIELDS_MS);
+        for f in self
+            .flights
+            .iter_mut()
+            .filter(|f| f.aside && f.ended_well())
+        {
+            f.yields_until.get_or_insert(until);
+        }
+        true
+    }
+
     /// Before a listing begins. A run has let edits go first for long enough, so
     /// this one is of everything. An edit that ends it goes first again.
     pub(in crate::assembly) fn end_yield(&mut self) {
@@ -87,7 +117,7 @@ impl WorktreeEngine {
         let long = |file: &TestFileRef| {
             let known = self.outcomes.known(&self.ledger, file);
             let ms = known.and_then(plan::duration);
-            let id = || self.inventory.id(&self.ledger, file);
+            let id = || self.last_whole()?.id(&self.ledger, file);
             let ms = ms.or_else(|| self.times.get(id()?));
             ms.is_some_and(|ms| ms > YIELDS_MS)
         };
