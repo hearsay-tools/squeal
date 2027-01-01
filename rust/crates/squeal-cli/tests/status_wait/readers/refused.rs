@@ -31,3 +31,44 @@ fn a_source_wait_outlasts_refused_questions_while_its_tests_run() {
     assert_eq!(code, Some(0), "{why}\n{v}");
     assert_all_current(&v, 2);
 }
+
+// The wait has its answer and stays open only for the linter, which lags. No
+// test runs. One refusal at its begin and one later are not one long refusal.
+#[test]
+#[ignore = "requires pnpm install"]
+fn an_answer_between_two_refusals_begins_the_count_anew() {
+    let r = Repo::new();
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules");
+    std::os::unix::fs::symlink(modules.join("eslint"), r.root.join("node_modules/eslint")).unwrap();
+    let rules = "export default [{rules:{'no-debugger':'error'}}];";
+    fs::write(r.root.join("eslint.config.mjs"), rules).unwrap();
+    let config = r#"{"coverage":{"enabled":false},"lint":{"enabled":true,"tools":["eslint"],"include":["lib.mjs"]}}"#;
+    readers_with(&r, 1, 0, config);
+    r.status(&["--wait=30000", "lib.mjs"], 0);
+    let db = rusqlite::Connection::open(r.root.join(".git/squeal/lint.sqlite")).unwrap();
+    let lag =
+        "UPDATE meta SET value=json_set(value,'$.revision',-1) WHERE key LIKE 'lint-cursor:%'";
+    assert!(db.execute(lag, []).unwrap() > 0);
+    drop(db);
+    let refused = Arc::new(AtomicUsize::new(0));
+    let (count, began) = (refused.clone(), Instant::now());
+    let relay = Relay::replying(&r, move |c, _| {
+        let readers = c.tag == CHECKPOINT && !c.plain_checkpoint();
+        let due = match count.load(Ordering::Relaxed) {
+            0 => true,
+            1 => began.elapsed() > Duration::from_secs(6),
+            _ => false,
+        };
+        (readers && due).then(|| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Instead::Refuse(Refusal::Busy)
+        })
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=9000", "lib.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}", relay.timeline());
+    assert_eq!(refused.load(Ordering::Relaxed), 2, "{why}");
+    assert_eq!(code, Some(0), "{why}\n{v}");
+    assert_all_current(&v, 2);
+}
