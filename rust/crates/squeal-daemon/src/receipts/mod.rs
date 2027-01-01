@@ -347,7 +347,8 @@ impl<E, P> Authority<E, P> {
 
     /// A record of the consumer that no turn owns: calls of one agent that run
     /// at once all store theirs, whichever of them takes up the turn (032-900).
-    /// `apply` checks the generation. A drain waits for it as for the others.
+    /// `apply` checks the generation, and writes rows of that consumer alone. A
+    /// drain waits for it as for the others.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn beside<T: Send + 'static>(
         &self,
@@ -355,7 +356,9 @@ impl<E, P> Authority<E, P> {
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T, Error> {
         timely(by)?;
-        let job = Job::new(self.worktree.clone(), Priority::Edit, apply).no_observations();
+        // At each call of a subagent that only reads. No result of any worktree.
+        let job = Job::new(self.worktree.clone(), Priority::Edit, apply)
+            .declared(crate::writer::Effect::no_result);
         match self.enqueue(StoreKind::Main, job)?.settle(by) {
             Some(crate::writer::Completion::Committed(value)) => Ok(value),
             None => Err(Error::Busy),

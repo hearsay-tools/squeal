@@ -2,7 +2,7 @@ use super::{Fence, Owner, Scope, check_root, identity, sides, timely};
 use crate::{
     consumers::{self, Cleanup, Key, LeaveStamp, Pin},
     socket::Refusal,
-    writer::{self, Job, Priority},
+    writer::{self, Effect, Job, Priority},
 };
 use squeal_hooks::{Generation, Harness, Hook, Lifecycle};
 use squeal_store::StoreKind;
@@ -170,6 +170,7 @@ impl Owner {
             fence.revoke_and_drain(scope, end)?;
             self.worktree(root)?;
             let forget = self.forget;
+            let ends = key.identity().clone();
             let job = Job::new(wt, Priority::Edit, move |tx| {
                 let removed = if session {
                     consumers::end_session(tx, &key, expected.as_ref(), at)?
@@ -192,7 +193,12 @@ impl Owner {
                 }
                 Ok(Some(removed))
             })
-            .no_observations();
+            // Consumer rows alone. The results that hooks have read stay, in this
+            // worktree for the sessions still at work, in all others (032-706).
+            .declared(move || match &*ends.agent_id {
+                "main" => Effect::TurnEnded(ends.session_id.clone()),
+                _ => Effect::no_result(),
+            });
             let removed = self
                 .submit(&self.main, job, end)?
                 .ok_or(Refusal::Conflict)?;

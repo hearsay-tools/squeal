@@ -67,6 +67,9 @@ pub(crate) enum Effect {
     },
     Unchanged,
     Settlement,
+    /// The end of a turn of this session, or its own: of no result, and nothing
+    /// that was decoded for it is of use any longer.
+    TurnEnded(String),
     /// Any row of the job's own worktree, and none of another's.
     Worktree,
     /// The same, and it checked them all.
@@ -154,7 +157,7 @@ impl Effect {
     /// Whether every result and key of `wt` is as it was.
     pub fn spares(&self, root: &str, wt: &str) -> bool {
         match self {
-            Self::Unchanged | Self::Settlement => true,
+            Self::Unchanged | Self::Settlement | Self::TurnEnded(_) => true,
             Self::Unknown | Self::NoObservations | Self::Import { .. } => false,
             Self::Shared { own, taken, .. } => {
                 own.spares(root, wt) && taken.iter().all(|(id, _)| **id != *wt)
@@ -245,7 +248,7 @@ impl<T> Job<T> {
     }
 
     /// The caller proves what `apply` can touch.
-    pub(crate) fn declared(mut self, touches: fn() -> Effect) -> Self
+    pub(crate) fn declared(mut self, touches: impl Fn() -> Effect + Send + 'static) -> Self
     where
         T: 'static,
     {
