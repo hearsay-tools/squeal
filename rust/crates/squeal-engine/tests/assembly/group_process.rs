@@ -1,6 +1,6 @@
 //! 032-1407. The batches of a named check share one runner process, as in the
 //! stable. It ends with the check's last batch, with any change of the files,
-//! and after a minute without a batch.
+//! and after ten seconds without a batch.
 use super::*;
 use std::{io::Write, sync::Arc};
 
@@ -17,6 +17,8 @@ struct Suite {
     clock: Instant,
     /// Added to the clock.
     later: u64,
+    /// The engine sees no later time than this.
+    latest: u64,
 }
 
 fn spec(n: usize, version: &str) -> String {
@@ -68,14 +70,23 @@ impl Suite {
             writeln!(log, "{line}").unwrap();
         });
         let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
-        let (clock, later) = (Instant::now(), 0);
-        Self { t, e, clock, later }
+        let (clock, later, latest) = (Instant::now(), 0, u64::MAX);
+        Self {
+            t,
+            e,
+            clock,
+            later,
+            latest,
+        }
     }
     fn step(&mut self) {
-        let now = self.clock.elapsed().as_millis() as u64 + self.later;
+        let now = self.now().min(self.latest);
         pump(&mut self.e, now);
         let s = self.e.status();
         assert!(s.problem.is_none(), "{s:?}");
+    }
+    fn now(&self) -> u64 {
+        self.clock.elapsed().as_millis() as u64 + self.later
     }
     fn open(&self, n: usize) {
         fs::remove_file(self.t.0.join(format!("gate-{n}"))).unwrap();
@@ -100,12 +111,16 @@ impl Suite {
             self.current() == tests && !self.e.status().running
         });
     }
+    /// For the engine three seconds pass at most, so its limit of ten seconds
+    /// for a process that waits is not what ends it.
     #[track_caller]
     fn until_gone(&mut self, process: u32) {
+        self.latest = self.now() + 3_000;
         until(|| {
             self.step();
             !alive(process)
         });
+        self.latest = u64::MAX;
     }
 }
 /// It exists, and has not only its exit code left.
