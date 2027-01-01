@@ -292,9 +292,8 @@ describe("vitest adapter: the walks of a turn share what they find (032-1379)", 
   });
 
   /*
-   * One walk asks for a path once, and two of its modules import it. What it finds
-   * first stays its answer, as it did before. The path is in that answer, so the
-   * engine hears of the file that came or went.
+   * One walk asks for a path once, and two of its modules import it. A file that comes
+   * between is named as missing. One that goes has the walk made again.
    */
   it.each([
     { what: "comes", had: {}, now: 'import "./deep.cjs";\n', kind: "add" as const },
@@ -310,17 +309,35 @@ describe("vitest adapter: the walks of a turn share what they find (032-1379)", 
     });
     if (scene.now === null) fx.remove("src/made.js");
     else fx.write("src/made.js", scene.now);
-    const walk = await later();
-    const { paths } = walk;
+    const { paths } = await later();
     expect(paths).toContain("src/made.js");
     expect(paths).not.toContain("src/deep.cjs");
-    // Where Vite looks for a file that is not there.
-    expect(paths.includes("src/made.js.ts")).toBe(scene.kind === "add");
 
     await fx.adapter.invalidate([{ path: "src/made.js", kind: scene.kind }]);
     const after = await fx.adapter.closure(second);
     expect(after.paths.includes("src/deep.cjs")).toBe(scene.kind === "add");
+    // A name that is looked for only while the file is not there.
     expect(after.paths.includes("src/made.js.ts")).toBe(scene.kind === "delete");
+  });
+
+  /*
+   * The hub asks for `a.txt` and finds it. It goes, and then `held.ts` reads the file of
+   * that name in the public folder. Nothing but this walk can name that one.
+   */
+  it("names the public file that is read when the found one has gone meanwhile", async () => {
+    const { fx, later } = await heldTurn({
+      "a.txt": "old",
+      "public/a.txt": "old",
+      "src/hub.ts": value(
+        'import { createRequire } from "node:module";',
+        "const require = createRequire(import.meta.url);",
+        'export const found = () => require.resolve("../a.txt");',
+      ),
+      "test/second.test.ts": testOf('import "../src/hub.ts";', 'import "../src/held.ts";'),
+      "src/held.ts": 'export { default } from "/a.txt?raw";\n',
+    });
+    fx.remove("a.txt");
+    expect((await later()).paths).toContain("public/a.txt");
   });
 
   it("reads a module once for all walks of a turn, and again when Vite serves another", async () => {
