@@ -167,8 +167,9 @@ fn a_turn_that_ends_before_the_report_tells_what_the_commit_broke() {
         thread::sleep(Duration::from_millis(32));
         told[0] += &batch(&f, &t, SESSIONS[0]);
         assert_eq!(told, ["", ""], "{delay}: too early for this test");
+        let (f, t) = (&f, &t);
         let ends: [_; 2] = thread::scope(|scope| {
-            let one = |session| scope.spawn(|| turn(&f, &t, session, STOP));
+            let one = |session| scope.spawn(move || turn(f, t, session, STOP));
             SESSIONS.map(one).map(|turn| turn.join().unwrap())
         });
         for (told, (text, took)) in told.iter_mut().zip(ends) {
@@ -185,12 +186,12 @@ fn a_turn_that_ends_before_the_report_tells_what_the_commit_broke() {
         }
         wait(|| {
             for (told, session) in told.iter_mut().zip(SESSIONS) {
-                *told += &batch(&f, &t, session);
+                *told += &batch(f, t, session);
             }
             told.iter().all(|t| t.contains(FAILED))
         });
         for (told, session) in told.iter_mut().zip(SESSIONS) {
-            *told += &batch(&f, &t, session);
+            *told += &batch(f, t, session);
             assert_eq!(told.matches(FAILED).count(), 1, "{delay}: {told}");
         }
     }
