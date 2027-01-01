@@ -1,32 +1,53 @@
-//! A run that no edit cut ends while the edit's listing goes on, and the next
-//! edit ends that listing. The run still waits for a whole listing. Under edits
+//! 032-1384. A run that no edit cut ends while the edit's listing goes on, and the
+//! next edit ends that listing. The run still waits for a whole listing. Under edits
 //! that come faster than one, no edit's own test ran until they stopped.
 use super::busy::{now, ready};
 use super::cut_aside::{Seen, did, start_files};
 use super::*;
 use squeal_scheduler::Kind;
 
-/// `slow` runs alone, and nothing cuts it. It ends after an edit has begun a
-/// listing, and that listing has not ended when this returns.
-fn ended(name: &str) -> (Scratch, WorktreeEngine, Seen) {
+/// An edit of `y.mjs` reaches more tests than a first part has room for.
+/// `end`: what `slow` does at last.
+fn start(name: &str, end: &str) -> (Scratch, WorktreeEngine) {
     let (t, mut e) = start_files(name);
     t.write("slow-input.mjs", "export default 1;");
     let slow = fs::read_to_string(t.0.join("repo/slow.test.mjs")).unwrap();
     let slow = slow.replace("async()=>{", "async()=>{appendFileSync('../did-slow','x');");
-    let head = "import './slow-input.mjs';import {appendFileSync} from 'node:fs';\n";
+    let slow = slow.replace("10));}", &format!("10));{end}}}"));
+    let head =
+        "import './slow-input.mjs';import './y.mjs';import {appendFileSync} from 'node:fs';\n";
     t.write("slow.test.mjs", &format!("{head}{slow}"));
     ready(&mut e);
-    let files = e.status().files.into_iter().map(|f| f.file);
-    let slow: Vec<_> = files.filter(|f| f.path == "slow.test.mjs").collect();
-    e.request(&slow, now() + 60_000).unwrap();
+    (t, e)
+}
+
+/// `slow` runs, nobody waits for its answer, and no edit cuts it.
+fn running(t: &Scratch, e: &mut WorktreeEngine, edit: u32) -> Seen {
     let mut seen = Seen::new();
-    seen.until(&mut e, |_, _| t.0.join("entered").exists());
-    assert_eq!(e.active_tier().unwrap().kind, Kind::Batch);
-    seen.change(&t, &mut e, "leaf.mjs", "export default 2;");
+    seen.change(t, e, "y.mjs", &format!("export default {edit};"));
+    // Four of the tests go first. The whole list and the others follow.
+    seen.until(e, |seen, _| {
+        t.0.join("entered").exists() && seen.parts.last() == Some(&false)
+    });
+    assert_eq!(e.active_tier().unwrap().kind, Kind::Edit);
+    seen.forget();
+    seen
+}
+
+/// It ends after an edit has begun a listing, and that listing has not ended
+/// when this returns.
+fn ends(t: &Scratch, e: &mut WorktreeEngine, seen: &mut Seen, leaf: u32) {
+    seen.change(t, e, "leaf.mjs", &format!("export default {leaf};"));
     assert!(seen.parts.is_empty(), "{:?}", seen.parts);
     fs::remove_file(t.0.join("gate")).unwrap();
     // Nobody steps the engine, so it hears of the end and the edit together.
     std::thread::sleep(Duration::from_millis(1_500));
+}
+
+fn ended(name: &str) -> (Scratch, WorktreeEngine, Seen) {
+    let (t, mut e) = start(name, "");
+    let mut seen = running(&t, &mut e, 2);
+    ends(&t, &mut e, &mut seen, 2);
     (t, e, seen)
 }
 
@@ -64,5 +85,130 @@ fn an_edit_that_reaches_the_ended_run_bars_its_result() {
     seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
     assert_eq!(did(&t, "slow"), 2, "the saved result is of a second run");
     assert_eq!(seen.runs("slow"), 1);
+    e.shutdown().unwrap();
+}
+
+/// Without another edit: the one that came during the run has its part as soon
+/// as the run ends, and not after a second whole listing.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_during_the_run_has_its_own_part_when_the_run_ends() {
+    let (t, mut e, mut seen) = ended("ended-during");
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert_eq!(seen.parts, [true, false]);
+    let wholes = |name: &str| seen.of(name).map(|(wholes, _)| wholes).collect::<Vec<_>>();
+    assert_eq!((wholes("leaf")[0], wholes("slow")), (0, vec![1]));
+    assert_eq!(did(&t, "slow"), 1);
+    e.shutdown().unwrap();
+}
+
+/// A cut run is given up after about three edits. One that has ended has all its
+/// results, and the whole list after the last edit saves them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ended_run_outlasts_many_edits_and_does_not_run_again() {
+    let (t, mut e, mut seen) = ended("ended-many");
+    for edit in 3..8 {
+        let lists = seen.parts.len();
+        seen.change(&t, &mut e, "leaf.mjs", &format!("export default {edit};"));
+        seen.until(&mut e, |seen, _| seen.parts.len() > lists);
+    }
+    assert!(seen.parts.iter().all(|part| *part), "{:?}", seen.parts);
+    assert_eq!(seen.runs("slow"), 0);
+    seen.until(&mut e, |seen, e| {
+        seen.runs("slow") > 0 && e.control().ready && !e.control().running
+    });
+    assert_eq!((seen.runs("slow"), did(&t, "slow")), (1, 1));
+    e.shutdown().unwrap();
+}
+
+/// It lets edits go first for so long. Then an edit has to wait for one whole
+/// list, and the run is judged.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ended_run_gets_its_turn_after_a_while() {
+    let (t, mut e, mut seen) = ended("ended-turn");
+    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+    seen.until(&mut e, |seen, e| {
+        seen.parts == [true] && seen.runs("leaf") > 0 && !e.control().executing
+    });
+    seen.later = 31_000;
+    seen.change(&t, &mut e, "leaf.mjs", "export default 1;");
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert_eq!(seen.parts, [true, false]);
+    assert_eq!((seen.runs("slow"), did(&t, "slow")), (1, 1));
+    seen.until(&mut e, |seen, _| seen.runs("leaf") > 1);
+    let (_, leaf) = seen.of("leaf").last().unwrap();
+    assert_eq!(leaf.states[0].outcome, Outcome::Pass);
+    e.shutdown().unwrap();
+}
+
+/// Somebody waits for the answer of the run, so no edit goes before it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ended_run_that_somebody_waits_for_does_not_let_the_edit_go_first() {
+    for asked in [true, false] {
+        let (t, mut e) = start(&format!("ended-asked-{asked}"), "");
+        let mut seen = running(&t, &mut e, 2);
+        let slow = super::busy::file(&e, "slow.test.mjs");
+        if asked {
+            e.request(&[slow.file], now() + 60_000).unwrap();
+        } else {
+            e.await_files(&[(slow.file, slow.key)]);
+        }
+        ends(&t, &mut e, &mut seen, 2);
+        seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        assert_eq!(seen.parts, [false], "{asked}");
+        assert_eq!(did(&t, "slow"), 1, "{asked}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// The failure is news once. A later run that fails the same way is none, also
+/// when an edit has gone before its result.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_failure_that_was_told_is_not_told_again_by_the_run_aside() {
+    let (t, mut e) = start("ended-failed", "throw new Error('bad');");
+    let news = |seen: &Seen| {
+        let of = seen.of("slow").map(|(_, f)| f.transitions.len());
+        of.collect::<Vec<_>>()
+    };
+    let mut seen = running(&t, &mut e, 2);
+    ends(&t, &mut e, &mut seen, 2);
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert_eq!((news(&seen), did(&t, "slow")), (vec![1], 1));
+    seen.until(&mut e, |_, e| e.control().ready && !e.control().running);
+    fs::write(t.0.join("gate"), "").unwrap();
+    fs::remove_file(t.0.join("entered")).unwrap();
+    let mut seen = running(&t, &mut e, 3);
+    ends(&t, &mut e, &mut seen, 4);
+    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert_eq!(seen.parts, [true, false]);
+    assert_eq!((news(&seen), did(&t, "slow")), (vec![0], 2));
+    let (_, file) = seen.of("slow").next().unwrap();
+    assert_eq!(file.states[0].outcome, Outcome::Fail);
+    e.shutdown().unwrap();
+}
+
+/// A first part whose own run has not ended, and the next edit: both have their
+/// part, and the run that waits aside is judged once.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_during_the_first_parts_own_run_keeps_the_ended_run() {
+    let (t, mut e, mut seen) = ended("ended-second");
+    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+    seen.until(&mut e, |seen, e| {
+        seen.parts == [true] && e.active_tier().is_some()
+    });
+    seen.change(&t, &mut e, "leaf.mjs", "export default 1;");
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert!(seen.parts.len() > 2, "{:?}", seen.parts);
+    assert_eq!(seen.parts.iter().filter(|part| !**part).count(), 1);
+    assert_eq!((seen.runs("slow"), did(&t, "slow")), (1, 1));
+    let (_, leaf) = seen.of("leaf").last().unwrap();
+    assert_eq!(leaf.states[0].outcome, Outcome::Pass);
     e.shutdown().unwrap();
 }

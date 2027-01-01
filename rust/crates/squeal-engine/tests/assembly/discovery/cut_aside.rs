@@ -16,6 +16,8 @@ pub(super) struct Seen {
     pub parts: Vec<bool>,
     /// With the number of whole lists before it.
     saved: Vec<(usize, ResultBatch)>,
+    /// How far the clock has jumped.
+    pub later: u64,
 }
 impl Seen {
     pub fn new() -> Self {
@@ -24,14 +26,20 @@ impl Seen {
             seat: pool.register().unwrap(),
             parts: vec![],
             saved: vec![],
+            later: 0,
         }
+    }
+    /// What was seen so far does not count.
+    pub fn forget(&mut self) {
+        self.parts.clear();
+        self.saved.clear();
     }
     fn wholes(&self) -> usize {
         self.parts.iter().filter(|part| !**part).count()
     }
     /// True: a list was published, and nothing else has happened since.
     fn step(&mut self, e: &mut WorktreeEngine) -> bool {
-        let at = now();
+        let at = now() + self.later;
         let mut turn = self.seat.turn(at);
         let step = e.step_with(at, 1_000 + at as i64, |ask| turn.offer(ask), |_| {});
         turn.finish(e.charged_tiers());
@@ -48,7 +56,7 @@ impl Seen {
             self.saved.push((self.wholes(), batch.clone()));
         }
         e.ack(token).unwrap();
-        self.seat.turn(now()).interrupted(e.charged_tiers());
+        self.seat.turn(at).interrupted(e.charged_tiers());
         listed
     }
     #[track_caller]

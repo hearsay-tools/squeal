@@ -45,6 +45,8 @@ pub(in crate::assembly) struct Flight {
     pub(in crate::assembly) aside: bool,
     /// Listings that began while it did.
     pub(in crate::assembly) waited: u8,
+    /// It ended well, and lets edits go first until then (`first/aside.rs`).
+    pub(in crate::assembly) yields_until: Option<u64>,
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
