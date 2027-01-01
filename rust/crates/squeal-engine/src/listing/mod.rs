@@ -10,6 +10,7 @@ mod recorded;
 pub(crate) use leads::{Inside, Leads, Loaded, Place, within};
 pub use recorded::Folders;
 mod scratch;
+mod settled;
 mod split;
 mod still;
 mod subscription;
@@ -33,14 +34,20 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     io,
-    os::unix::ffi::OsStrExt,
-    path::Path,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
 fn path(bytes: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(bytes))
+}
+
+/// Is this the name of `dir`, or of something in it?
+fn is_in(name: &[u8], dir: &[u8]) -> bool {
+    let rest = name.strip_prefix(dir);
+    dir.is_empty() || rest.is_some_and(|rest| matches!(rest, [] | [b'/', ..]))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -670,12 +677,25 @@ impl Listing {
         status: &Status,
         mut unchanged: impl FnMut(PathId, &Path) -> io::Result<bool>,
     ) -> io::Result<Vec<(PathId, Scope)>> {
+        // Nearly each look has a few hints, and asks this of each file.
+        let plain = |p: &PathBuf| {
+            p.components()
+                .collect::<PathBuf>()
+                .into_os_string()
+                .into_vec()
+        };
+        let few =
+            (hints.paths.len() <= 16).then(|| hints.paths.iter().map(plain).collect::<Vec<_>>());
         let roots: HashSet<_> = hints.paths.iter().map(|p| p.as_path()).collect();
         let selected = |id| -> io::Result<bool> {
-            Ok(full
-                || path(ledger.paths().require(id)?)
-                    .ancestors()
-                    .any(|p| roots.contains(p)))
+            if full {
+                return Ok(true);
+            }
+            let name = ledger.paths().require(id)?;
+            Ok(match &few {
+                Some(few) => few.iter().any(|hint| is_in(name, hint)),
+                None => path(name).ancestors().any(|p| roots.contains(p)),
+            })
         };
         let mut ids = Vec::with_capacity(members.len());
         for &id in members {

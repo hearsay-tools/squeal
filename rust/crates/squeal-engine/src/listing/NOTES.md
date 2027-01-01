@@ -145,15 +145,19 @@
   stat for files and links only. Hash and re-stat unsettled, changed and
   unverified inputs; never publish an unstable read.
 - Every named directory is checked on every pass, including ignored entries
-  on disk. A non-recursive read may reuse the last acknowledged digests only
-  for a worktree-device parent already inspected and verified by this walk
-  (Linux ext, XFS or tmpfs). Device, inode, mtime and ctime must match and
+  on disk. A read may reuse what the last acknowledged pass read only for a
+  worktree-device folder (Linux ext, XFS or tmpfs) that this pass visited:
+  as the parent of a file, or, if no file led there, on its own (`settled.rs`,
+  032-1385). The look for one file comes to few parents, and read all the
+  others again. Device, inode, mtime and ctime must match and
   both times must have settled before *both* looks. No shortcut on watch
   loss, rearm, moving reads, a link, a nested boundary or an unknown view.
+  Where there was no folder, the visit must find the same. If a way moves
+  during the visits, the folders on it are read and the others are not.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
-  limit: 2,000,000 entries. The view keeps only identity and digests, not
-  names or serialized trees. Ordinary local filesystem calls do not have a
+  limit: 2,000,000 entries. The view keeps only identity, digests and the names
+  of the folders and links in it, where a recursive read goes on. Ordinary local filesystem calls do not have a
   wall-clock guarantee. There is no atomic git/filesystem snapshot: observe
   again on new hints, at completion and periodically. Directory links are
   not expanded. No durable listing reuse: Wave 6 must restore registrations
