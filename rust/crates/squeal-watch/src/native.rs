@@ -146,6 +146,20 @@ impl Watch {
             && self.native.as_ref().is_some_and(Native::tells_all)
     }
 
+    /// Since the last call something came that can change what git lists, such
+    /// as a repository in a folder, and no batch names it (032-1357).
+    pub fn take_unnamed(&mut self) -> bool {
+        std::mem::take(&mut self.feed.unnamed)
+    }
+
+    /// Nothing came since the last batch, up to now: what git listed for the
+    /// look at that batch is what it would list again (032-1357). Without a
+    /// watch that tells each change this is never so.
+    pub fn is_quiet(&mut self) -> bool {
+        let more = self.pump();
+        !more && !self.feed.unnamed && self.told_all()
+    }
+
     /// Somebody may have changed a file that no watch tells about. Then the
     /// next full pass comes now, but at least a second after the last one.
     pub fn look_soon(&mut self) {

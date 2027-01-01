@@ -144,6 +144,11 @@ impl Tree<'_> {
         self.observe(&["check-ignore", "-z", "--stdin"], input)
     }
 
+    /// The settings that say what git lists, from each file that can hold them.
+    pub fn core_settings(&self) -> io::Result<Vec<u8>> {
+        self.observe(&["config", "-z", "--get-regexp", "^core\\."], &[])
+    }
+
     /// The resolved commit, without enumerating changes or refreshing the index.
     /// Pin both HEAD queries here: a broken HEAD can otherwise make git
     /// silently answer for the enclosing checkout.
