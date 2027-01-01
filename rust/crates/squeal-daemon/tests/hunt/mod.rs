@@ -32,6 +32,7 @@ use std::{
 };
 use steps::{STEPS, Step};
 
+mod busy;
 mod extra;
 mod known;
 mod life;
@@ -62,6 +63,7 @@ pub struct Hunt {
     /// Commits that a checkout can go to.
     heads: Vec<String>,
     agents: Vec<Pin>,
+    busy: Option<busy::Busy>,
     names: usize,
     /// The step that runs, or was the last one.
     now: &'static str,
@@ -82,6 +84,7 @@ impl Hunt {
             trees: vec![],
             heads: vec![],
             agents: vec![],
+            busy: None,
             names: 0,
             now: "",
             log: vec![],
@@ -106,6 +109,8 @@ impl Hunt {
             assert_eq!(world::plain(&h.root(at)), world::truth(&h.root(at)));
             h.check(at, "at the start", true);
         }
+        let roots = (0..h.trees.len()).map(|at| h.root(at));
+        h.busy = busy::asked().then(|| busy::Busy::start(roots.collect()));
         h
     }
 
@@ -209,7 +214,10 @@ impl Hunt {
     }
 
     fn make(&mut self, root: &Path, observed: &Observed) -> Keys {
-        let copy = Repo::init(|to| copy(root, to));
+        let copy = Repo::init(|to| match &self.busy {
+            Some(busy) => busy.without(|| copy(root, to)),
+            None => copy(root, to),
+        });
         for row in observed {
             let sql = "INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)";
             copy.fault_db().execute(sql, (&row.0, &row.1)).unwrap();
@@ -284,6 +292,11 @@ impl Hunt {
                 excused += 1;
                 continue;
             }
+            if old && file == busy::READER {
+                // A look met the folder in the instant in which it was there.
+                self.count("the busy folder was met");
+                continue;
+            }
             if old {
                 let what = format!("OLD KEY {file}: says pass={pass}, the files give {right:?}");
                 self.found(&what, when);
@@ -321,6 +334,9 @@ impl Hunt {
             self.trees[at].turn();
         }
         self.now = step.name;
+        if self.busy.is_some() {
+            self.run_something(at, r);
+        }
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
         self.count(if nothing {
@@ -338,6 +354,9 @@ impl Hunt {
         eprintln!("seed {} {}", self.seed, self.log.last().unwrap());
         for _ in 0..r.below(4) {
             self.trees[at].turn();
+        }
+        if self.busy.is_some() {
+            self.compare_told(at, step.name);
         }
         let narrow = self.trees[at].look();
         self.count(format!(
@@ -438,6 +457,9 @@ fn random_steps() {
         let root = h.root(at);
         assert_eq!(world::plain(&root), world::truth(&root), "HUNT's own idea");
     }
+    let hinted: u64 = h.trees.iter().map(Life::hinted).sum();
+    h.counts
+        .insert("runs that ended beside news".into(), hinted as usize);
     let settled = |what: &str| h.counts.get(what).copied().unwrap_or(0);
     eprintln!("HUNT CLEAN seed {seed}, {count} steps: {:#?}", h.counts);
     assert!(

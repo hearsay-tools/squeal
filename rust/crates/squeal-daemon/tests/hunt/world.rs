@@ -1,6 +1,6 @@
 //! The project of the hunt, and what each of its tests does with the files that
 //! are on the disk now. That is worked out here, without Squeal.
-use super::machine;
+use super::{busy, machine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -87,6 +87,9 @@ pub fn create(root: &Path) {
     put(root, "src/near.js", "export default 2;\n");
     let import = "import v from './src/near';\ntest('t',()=>even(v));\n";
     put(root, "near.test.mjs", &test(import));
+    if busy::asked() {
+        busy::create(root);
+    }
     ignored(root);
 }
 
@@ -160,6 +163,7 @@ pub fn truth(root: &Path) -> BTreeMap<String, bool> {
                 let n = text("src/pick.txt").unwrap();
                 even(text(&format!(".build/d{}.txt", n.trim())))
             }
+            "busy" => true,
             "conf" => {
                 let config = text("vitest.config.mjs").unwrap();
                 let value = config.split('\'').nth(1).unwrap();

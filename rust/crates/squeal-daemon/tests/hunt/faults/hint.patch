@@ -1,0 +1,26 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/complete.rs b/rust/crates/squeal-engine/src/assembly/complete.rs
+index 620a74a19a..a480e68cd2 100644
+--- a/rust/crates/squeal-engine/src/assembly/complete.rs
++++ b/rust/crates/squeal-engine/src/assembly/complete.rs
+@@ -385,7 +385,7 @@ impl WorktreeEngine {
+         // Every other condition is the one of a run that nothing waits for.
+         let hints = self.deferred.take();
+         let can = self.can_verify_tier();
+-        self.deferred = hints;
++        self.deferred = hints.filter(|_| !can);
+         can
+     }
+ 
+diff --git a/rust/crates/squeal-engine/src/assembly/writer.rs b/rust/crates/squeal-engine/src/assembly/writer.rs
+index 6cfd98e0d4..4fdf474214 100644
+--- a/rust/crates/squeal-engine/src/assembly/writer.rs
++++ b/rust/crates/squeal-engine/src/assembly/writer.rs
+@@ -435,7 +435,7 @@ impl WorktreeEngine {
+         let batch = Batch {
+             paths: vec![],
+             lost: None,
+-            reconcile: true,
++            reconcile: false,
+         };
+         let pass = self.observe_change(&batch, at)?;
+         if !pass.withdraws(&self.ledger) {

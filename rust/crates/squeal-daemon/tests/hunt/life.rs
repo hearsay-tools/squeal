@@ -31,6 +31,8 @@ pub struct Life {
     start: Instant,
     /// What rests waits for minutes. The hunt moves the clock instead.
     skew: u64,
+    /// Of the engines before this one.
+    hinted: u64,
 }
 
 impl Life {
@@ -42,6 +44,7 @@ impl Life {
             machine,
             start: Instant::now(),
             skew: 0,
+            hinted: 0,
         };
         life.begin(repo, name);
         life
@@ -67,6 +70,7 @@ impl Life {
 
     /// `killed`: the daemon ends without saying so.
     pub fn restart(&mut self, repo: &Repo, name: &str, killed: bool) {
+        self.hinted = self.hinted();
         let old = self.j.take().unwrap();
         if killed {
             drop(old);
@@ -87,6 +91,11 @@ impl Life {
 
     pub fn engine(&self) -> &WorktreeEngine {
         self.j.as_ref().unwrap().engine()
+    }
+
+    /// Runs that were judged though news were waiting when they ended.
+    pub fn hinted(&self) -> u64 {
+        self.hinted + self.engine().hinted_ends()
     }
 
     /// No run starts any more: only the keys are made.

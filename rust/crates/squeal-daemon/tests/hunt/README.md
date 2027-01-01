@@ -30,7 +30,11 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
 - `machine`: `true` runs the tests on "another machine", as in the load check: a stand-in for `ssh` with a
   home folder of its own. Use it for a change to what an edit does when a machine runs the tests. A
   machine gets git's list of files, so here the files under `.build/` are not ignored.
-- `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
+- `busy`: `true` makes and removes a folder that a test asks for all the time, and begins a run before each
+  step (032-1401). So runs end while the watch has news: `runs that ended beside news` counts those that
+  were judged without a new listing. After a step that the watch tells of, the hunt also compares before
+  it asks for a look at everything.
+- `faults`: `true` also builds seven known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
 A failure prints `HUNT FOUND`, the seed and the last eight steps. A clean run prints `HUNT CLEAN` with
@@ -60,7 +64,7 @@ comparisons follow by themselves. If the step needs a new kind of test file, add
 
 A hunt that finds nothing proves nothing until it has found a fault like the one you fear. Make the
 fault in the product code, save it with `git diff > faults/<name>.patch`, undo it, and add the name to
-the list in `.github/workflows/random-hunt.yml`. There are six:
+the list in `.github/workflows/random-hunt.yml`. There are seven:
 
 | Patch | The fault | Found as |
 | --- | --- | --- |
@@ -70,6 +74,7 @@ the list in `.github/workflows/random-hunt.yml`. There are six:
 | `name` | taking all keys away leaves out the one test that row 032-1208 can excuse, with `shadow` off | `OLD KEY` |
 | `withdrawn` | a reader does not see that the store calls nothing of a worktree proven (032-1256) | `OLD KEY` |
 | `machine` | as `readers`, but only where a machine runs the tests; it hunts with `machine` on | `OLD KEY` |
+| `hint` | news that wait when a run ends are dropped, and the look that judges the run is no whole one; it hunts with `busy` on | `OLD KEY` |
 
 If a patch no longer applies, make it again from the code of today.
 
