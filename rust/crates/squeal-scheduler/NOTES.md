@@ -234,6 +234,11 @@ and `finish`, in any order of ending.
   slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
   Remote work and work here are not in each other's way, except on a host that
   takes one run at a time.
+- **An edit cuts the run of a named check** (`Group::cuts`, 032-1353) as it cuts
+  an edit's tier: at once if every file that still runs has a new key, and for
+  another file of the check if more than 30 s are left. Not one of low priority,
+  the slow tests, or a runner that cannot cancel. A check that waits for a pause
+  has nothing to start, so only the first rule holds there.
 - **Back from the remote machine.** A tier that the planner counts as remote
   (`Allocation::Remote`) never runs here in the same dispatch, whatever its
   kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
@@ -276,8 +281,8 @@ This is engine scheduling, not CLI or daemon parity. The engine resolves
 policies, key stability, claim/load observations, checkpoint membership,
 remote availability, clock conversion and host cancellation grace. The crate
 models whole-file named waits, not focused checks, ordered/leading `--at`
-requests or persisted wait handover. Slow groups here use low-priority lanes; configured normal-priority group
-special cases, token ranking and cross-worktree slot arbitration are not
+requests or persisted wait handover. `Group::low` (the pool's slow lane) has no
+caller yet. Token ranking and cross-worktree slot arbitration are not
 modeled. Width inputs are min/max clamps. Policy intervals and stored duration
 inputs are integral milliseconds. A new scheduler starts with no elapsed
 waits. There is no live launcher to benchmark in Wave 5.
