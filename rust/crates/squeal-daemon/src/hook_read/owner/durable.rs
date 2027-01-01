@@ -1,7 +1,8 @@
 //! Additional SQL facts not covered by the test-news guard.
 use super::{Evidence, Moved, Walks};
+use crate::registration::evidence::File;
 use crate::sql_budget::{BYTES, HOOKS_READ, WALK_HASH_BYTES, hash_text};
-use rusqlite::{Error, Result, Transaction};
+use rusqlite::{Error, Result, Row, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
 use squeal_store::repos::KEY_REVISION;
@@ -9,7 +10,9 @@ use squeal_store::repos::KEY_REVISION;
 /// This worktree's own facts, and the walk of each file as last published.
 pub(super) struct Mark {
     own: [u8; 32],
-    walks: Vec<Walk>,
+    /// None: the projection used no walk, so no list of a peer can change what
+    /// it says. In a used store they are 74 MB (032-706).
+    walks: Option<Vec<Walk>>,
 }
 
 enum Walk {
@@ -40,10 +43,24 @@ impl Mark {
     }
 
     fn matches(&self, now: &Self, passes: impl Fn(&Walk, &Walk) -> bool) -> bool {
-        self.own == now.own
-            && self.walks.len() == now.walks.len()
-            && (self.walks.iter().zip(&now.walks))
-                .all(|(a, b)| a.trusted() == b.trusted() || passes(a, b))
+        let walks = match (&self.walks, &now.walks) {
+            (None, None) => true,
+            (Some(read), Some(now)) => {
+                read.len() == now.len()
+                    && (read.iter().zip(now))
+                        .all(|(a, b)| a.trusted() == b.trusted() || passes(a, b))
+            }
+            _ => false,
+        };
+        self.own == now.own && walks
+    }
+
+    /// The same facts as they are now.
+    pub(super) fn again(&self, tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Self> {
+        match &self.walks {
+            Some(_) => scan(tx, wt, e, None),
+            None => keys(tx, wt, e),
+        }
     }
 }
 
@@ -65,10 +82,10 @@ pub(super) fn load(
     walks: Walks,
 ) -> Result<(Mark, Closures)> {
     match walks {
-        Walks::MarkOnly => return Ok((mark(tx, wt, e)?, vec![])),
+        Walks::MarkOnly => return Ok((keys(tx, wt, e)?, vec![])),
         // Delivery requires positional correspondence even without paths.
-        Walks::Slots => return Ok((mark(tx, wt, e)?, vec![None; e.files.len()])),
-        Walks::Decode => {}
+        Walks::Decode if fits(tx, wt, e)? => {}
+        Walks::Slots | Walks::Decode => return Ok((keys(tx, wt, e)?, vec![None; e.files.len()])),
     }
     let mut closures = Vec::with_capacity(e.files.len());
     let mark = scan(tx, wt, e, Some(&mut closures))?;
@@ -84,17 +101,73 @@ pub(in crate::hook_read) fn closures(
     load(tx, wt, e, Walks::Decode).map(|(_, closures)| closures)
 }
 
+/// What `load` with `Walks::Decode` will have to find again.
 pub(super) fn mark(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
-    scan(tx, wt, e, None)
+    match fits(tx, wt, e)? {
+        true => scan(tx, wt, e, None),
+        false => keys(tx, wt, e),
+    }
 }
 
-fn scan(
-    tx: &Transaction<'_>,
-    wt: &str,
-    e: &Evidence,
-    mut closures: Option<&mut Closures>,
-) -> Result<Mark> {
-    let changed = || Moved::sql("inventory changed");
+/// Whether the walks that count here are few enough to be decoded, by their
+/// sizes alone. `updated_by` lies behind the text in its row, so this ends with
+/// the first list that is too much.
+fn fits(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<bool> {
+    let mut q = tx.prepare(
+        "SELECT octet_length(t.closure_paths),t.updated_by,p.key
+        FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
+        LEFT JOIN main.test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
+        WHERE k.worktree_id=?1 ORDER BY k.project,k.path",
+    )?;
+    let (mut rows, mut left) = (q.query([wt])?, HOOKS_READ.0);
+    for f in &e.files {
+        let row = rows.next()?.ok_or_else(changed)?;
+        let owner = row.get_ref(1)?.as_str_or_null()?;
+        let peer = row.get_ref(2)?.as_str_or_null()?;
+        if f.keyed && (owner == Some(wt) || peer == Some(&f.key)) {
+            match left.checked_sub(row.get(0)?) {
+                Some(rest) => left = rest,
+                None => return Ok(false),
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn changed() -> Error {
+    Moved::sql("inventory changed")
+}
+
+/// Without the walks: that the keys are those of the publication.
+fn keys(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
+    let own = own(tx, wt)?;
+    let mut q = tx.prepare(&format!(
+        "SELECT k.project,k.path,k.key,{KEY_REVISION} FROM test_file_keys k
+        WHERE k.worktree_id=?1 ORDER BY k.project,k.path"
+    ))?;
+    let mut rows = q.query([wt])?;
+    for f in &e.files {
+        listed(rows.next()?.ok_or_else(changed)?, 3, f, e)?;
+    }
+    match rows.next()? {
+        Some(_) => Err(changed()),
+        None => Ok(Mark { own, walks: None }),
+    }
+}
+
+/// The row of this file, as the engine published it.
+fn listed(row: &Row<'_>, revision: usize, f: &File, e: &Evidence) -> Result<()> {
+    if row.get_ref(0)?.as_str()? != f.project
+        || row.get_ref(1)?.as_str()? != f.path
+        || row.get_ref(2)?.as_str_or_null()? != f.verified_key()
+        || row.get::<_, i64>(revision)? != e.revision
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+fn own(tx: &Transaction<'_>, wt: &str) -> Result<[u8; 32]> {
     let mut digest = Sha256::new();
     let mut left = BYTES;
     let mut charge = |text: &str| hash_text(&mut digest, &mut left, Some(text));
@@ -113,7 +186,16 @@ fn scan(
         charge(row.get_ref(0)?.as_str()?)?;
         charge(row.get_ref(1)?.as_str()?)?;
     }
-    let own = digest.finalize().into();
+    Ok(digest.finalize().into())
+}
+
+fn scan(
+    tx: &Transaction<'_>,
+    wt: &str,
+    e: &Evidence,
+    mut closures: Option<&mut Closures>,
+) -> Result<Mark> {
+    let own = own(tx, wt)?;
     let mut walks = Vec::with_capacity(e.files.len());
     // The ordered walk is released at inventory ack. Trust the captured list
     // only for our publication or a peer still holding the same non-null key.
@@ -133,13 +215,7 @@ fn scan(
     let (mut decode_bytes, mut paths) = HOOKS_READ;
     for f in &e.files {
         let row = rows.next()?.ok_or_else(changed)?;
-        if row.get_ref(0)?.as_str()? != f.project
-            || row.get_ref(1)?.as_str()? != f.path
-            || row.get_ref(2)?.as_str_or_null()? != f.verified_key()
-            || row.get::<_, i64>(6)? != e.revision
-        {
-            return Err(changed());
-        }
+        listed(row, 6, f, e)?;
         let owner = row.get_ref(4)?.as_str_or_null()?;
         let peer = row.get_ref(5)?.as_str_or_null()?;
         if !f.keyed || (owner != Some(wt) && peer != Some(&f.key)) {
@@ -193,5 +269,6 @@ fn scan(
     if rows.next()?.is_some() {
         return Err(changed());
     }
+    let walks = Some(walks);
     Ok(Mark { own, walks })
 }

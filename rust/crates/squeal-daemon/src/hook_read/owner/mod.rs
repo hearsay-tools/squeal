@@ -523,7 +523,7 @@ impl Guard {
             && (self.tests.unchanged(tx)
                 || same(
                     &self.mark,
-                    &durable::mark(tx, &self.worktree, &self.evidence)?,
+                    &self.mark.again(tx, &self.worktree, &self.evidence)?,
                 ))
             && Instant::now() < self.end)
     }
