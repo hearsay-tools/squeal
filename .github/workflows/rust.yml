@@ -1,9 +1,10 @@
 name: Rust
-on: {workflow_dispatch: {}}
+on: {workflow_dispatch: {inputs: {job: {default: tests}}}}
 permissions: {contents: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", BASE: 25d320d5b0}
 jobs:
   tests:
+    if: inputs.job == 'tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
@@ -37,6 +38,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: cd rust && cargo clippy -q --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings && echo CLIPPY CLEAN
   shards:
+    if: inputs.job == 'shards'
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     steps:
