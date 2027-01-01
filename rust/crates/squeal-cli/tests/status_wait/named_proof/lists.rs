@@ -1,7 +1,6 @@
 //! A wait for a source through many new lists, each of which refuses its questions for
 //! a moment (032-1396). That ends no wait early (032-1405).
 use super::*;
-use std::sync::atomic::AtomicUsize;
 
 const SOURCE: &str = "m.mjs";
 /// Longer than a question about a source may stay without an answer.

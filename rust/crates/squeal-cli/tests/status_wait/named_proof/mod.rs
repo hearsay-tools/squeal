@@ -8,6 +8,7 @@ mod lists;
 mod runs;
 mod sets;
 mod time;
+mod wide;
 use super::{
     Repo,
     boundary::spawn_via,
@@ -21,7 +22,7 @@ use std::{
     fs,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::sleep,
     time::{Duration, Instant, SystemTime},
@@ -130,11 +131,17 @@ fn wait_and(
 ) -> Told {
     let (here, due) = (r.clone(), AtomicBool::new(true));
     let calm = AtomicBool::new(false);
+    let first = Arc::new(AtomicUsize::new(0));
+    let (looks, at_look) = (AtomicUsize::new(0), first.clone());
     let relay = Relay::crowded(r, move |step| {
+        if step == Step::Before {
+            looks.fetch_add(1, Ordering::AcqRel);
+        }
         if step == Step::Before && !on && !due.load(Ordering::Acquire) {
             calm.store(true, Ordering::Release);
         }
         if step == at && due.swap(false, Ordering::AcqRel) {
+            at_look.store(looks.load(Ordering::Acquire), Ordering::Release);
             event(&here);
         }
         !calm.load(Ordering::Acquire)
@@ -143,6 +150,10 @@ fn wait_and(
     let (child, _) = spawn_via(r, &relay, &[&[&wait[..]], paths].concat());
     let mut told = ended(child, &relay);
     told.why = format!("{at:?} {}", told.why);
+    let first = first.load(Ordering::Acquire);
+    // Without a last question, nothing comes before or after it.
+    let none = first == 0 && at != Step::Proof && told.own().is_empty();
+    assert!(first == 1 || none, "event in look {first}: {}", told.why);
     told
 }
 

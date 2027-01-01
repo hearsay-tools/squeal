@@ -3,7 +3,7 @@ use super::*;
 use squeal_store::repos::TestFileRef;
 
 /// All that one look read and was told, and the answer about its files.
-pub(super) struct Seen {
+pub(in super::super) struct Seen {
     pub selected: Selection,
     pub status: Value,
     pub now: Value,
@@ -15,7 +15,7 @@ pub(super) fn row(project: &str, key: &str, fail: bool) -> Value {
 }
 
 /// One named file with this verdict among 40. Another result landed meanwhile.
-pub(super) fn seen(fail: bool) -> Seen {
+pub(in super::super) fn seen(fail: bool) -> Seen {
     let a = current(fail);
     let mut selected = Selection::of(a.selected.files);
     selected.rows = vec!["row".into()];

@@ -69,6 +69,8 @@ pub(super) struct Selection {
     /// What the verdicts of these files rest on, one row for each, if a wait names
     /// each file itself (`own_proof.rs`).
     pub rows: Vec<String>,
+    /// What counts for more than these files.
+    pub wide: wide::Wide,
     /// The named paths on disk when the look began.
     pub disk: Vec<disk::Stamp>,
     pub(super) listed: i64,
@@ -91,6 +93,7 @@ impl Selection {
             ready: None,
             not_run: vec![],
             marker: None,
+            wide: Default::default(),
             holds: [None, None],
             rows: vec![],
             disk: vec![],
@@ -230,13 +233,15 @@ impl Store {
             .collect()
     }
     /// What the disk and the store tell against a cut since it was read, with
-    /// no question to the daemon: an edit, another revision than `status` has, or another hold.
+    /// no question to the daemon: an edit, another revision than `status` has, another hold, or
+    /// another failure that counts for the whole project.
     /// `None`: nothing, but a named path is one that they cannot compare.
     pub fn moved_on(&self, cut: &Selection, status: &Value) -> Option<bool> {
         let told = self.now(|db| {
             let now = latest_revision(db, &self.id)?.map_or(0, |r| r.number);
             Ok(now != n(&status["revision"])
                 || self.held(db)? != cut.holds
+                || self.wide(db, &cut.files)? != cut.wide
                 || !self.unseen(db, cut)?.is_empty())
         });
         if told.unwrap_or(true) {
@@ -474,6 +479,7 @@ impl Store {
         }
         Ok(Selection {
             focus: focus::project(db, &self.id, &files, &self.checks)?,
+            wide: self.wide(db, &files)?,
             files,
             paths,
             hits,

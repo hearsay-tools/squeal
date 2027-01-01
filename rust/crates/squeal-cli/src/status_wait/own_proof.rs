@@ -111,6 +111,7 @@ impl Look<'_> {
         (self.listed() || !sel.failed)
             && list(&status["holds"]).is_empty()
             && sel.holds == [None, None]
+            && sel.told_by(status)
             && sel.unseen.is_empty()
             && sel.unmatched.is_empty()
             && sel.hits.iter().all(|hit| !hit.is_empty())
@@ -143,7 +144,14 @@ fn still(obs: &Value) -> bool {
 
 /// No list that proves something comes by itself.
 pub(super) fn stopped(obs: &Value) -> bool {
-    let not = ["quiet", "conflict", "held", "problem", "unsatisfiable"];
+    let not = [
+        "quiet",
+        "conflict",
+        "held",
+        "problem",
+        "unsatisfiable",
+        "awaitingInstall",
+    ];
     not.iter().any(|k| yes(&obs[*k]))
 }
 
@@ -237,7 +245,7 @@ const CLASSES: &str = "SELECT s.check_id,s.validity,s.pending_phase
 
 #[cfg(test)]
 #[path = "own_proof_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "own_proof_ask_tests.rs"]

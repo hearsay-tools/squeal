@@ -1,6 +1,5 @@
 //! Edits during a look.
 use super::*;
-use std::sync::atomic::AtomicUsize;
 
 pub(super) fn edit(
     path: &'static str,
@@ -80,7 +79,7 @@ test('t',()=>{if(readdirSync('dir').length!==1)throw Error('another file')});\n"
 }
 
 const OTHER: &str = "other.mjs";
-const READER: &str = "y.test.mjs";
+pub(super) const READER: &str = "y.test.mjs";
 
 /// Beside another test, which alone reads `OTHER`.
 fn with_other(test: &str) -> Arc<Repo> {

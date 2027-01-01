@@ -55,6 +55,7 @@ mod still;
 mod unseen;
 mod wake;
 mod walks;
+mod wide;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
@@ -366,6 +367,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut synced = checked && store.unchanged(&selected);
         let proven = by_name::proves(obs, &selected);
         alone = proven
+            && selected.told_by(&status)
             && live
                 .as_ref()
                 .is_some_and(|l| by_name::stands((l, by), (obs, &status), (&store, &selected)));
@@ -382,6 +384,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if named_wait
             && (!synced || selected.readers_pending)
             && refreshed
+            && !own_proof::stopped(obs)
             && !asked_last.is_empty()
             && let Some(l) = &live
         {
