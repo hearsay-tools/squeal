@@ -41,16 +41,31 @@ jobs:
           cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib 2>&1 | grep -v "^ *Compiling\|\.\.\. ok$" | tail -120 || rc=1
           cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --tests -- ${{ inputs.filter }} 2>&1 | grep -v "^ *Compiling\|\.\.\. ok$\|^$\|running 0\|0 passed; 0 failed" | tail -80 || rc=1
           exit $rc
-      - name: The guards fail without the stamp and without a field
+      - uses: pnpm/action-setup@v6.1.0
+        if: ${{ !cancelled() }}
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with: {node-version: "22.19.0"}
+      - if: ${{ !cancelled() }}
+        run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"; pnpm install --frozen-lockfile --silent
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with: {node-version-file: .node-version}
+      - name: The hooks on the paired Nodes, and with two mutations
         if: ${{ !cancelled() }}
         working-directory: rust
         run: |
-          C=crates/squeal-daemon/src/test_news/changes.rs; W=crates/squeal-engine/src/assembly/shared_walks/mod.rs
-          sed -i 's/filter(|(at, _)| at == stamp)/filter(|(at, _)| at.len() == stamp.len())/' $C
-          sed -i 's/ && alike(builtins, &b.builtins)/ \&\& builtins.len() == b.builtins.len()/' $W
-          git diff --stat -- $C $W
-          cargo test --locked -p squeal-daemon --features dev-harness --lib installs 2>&1 | grep "^test \|panicked\|other paths\|test result"
-          cargo test --locked -p squeal-engine --lib a_walk_is_the_same 2>&1 | grep "^test \|panicked\|a builtin\|test result"
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          cargo build -q --locked -p squeal-cli && export SQUEAL_BIN=$PWD/target/debug/squeal
+          t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness --lib "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result|FAILED|^  *--> crates" -A2 "$RUNNER_TEMP/out" | cut -c1-400 | head -70; return $r; }
+          t "a turn" -- --ignored --test-threads=1 quiet::turn || rc=1
+          for p in registration boundary; do echo "=== $p"; node ../scripts/check-rust-shards.mjs clone-daemon --run $p > "$RUNNER_TEMP/$p" 2>&1 || rc=1; grep -E "panicked|test result|FAILED|failed" "$RUNNER_TEMP/$p" | tail -30; done
+          I=crates/squeal-daemon/src/test_news/images.rs
+          sed -i 's/Effect::TurnEnded(session) => self.images.turn_ended(root, &session),/Effect::TurnEnded(_) => {}/' crates/squeal-daemon/src/test_news/cache.rs; git diff --stat -- crates
+          t "KEPT, tests" -- ended && { echo "NOT RED"; rc=1; }; t "KEPT, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
+          git checkout -q -- crates; sed -i 's/if image.sessions.is_empty() {/if true {/' $I; git diff --stat -- crates
+          t "DROPPED BESIDE ANOTHER, tests" -- ended && { echo "NOT RED"; rc=1; }; t "DROPPED BESIDE ANOTHER, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
+          exit $rc
   pair:
     if: ${{ inputs.pair != '' }}
     name: Prompt, Stop and a start with three worktrees, in pairs
