@@ -24,6 +24,7 @@ mod flight;
 mod kept;
 mod launch;
 mod poll;
+mod setups;
 mod unresolved;
 mod warmup;
 mod workers;
@@ -287,6 +288,10 @@ impl WorktreeEngine {
             .map(|(_, &id)| id)
             .collect();
         let end = f.end(batch);
+        let (failed, started) = f.setups(batch);
+        if !failed.is_empty() {
+            self.setup_failed_at = setups::now();
+        }
         let outdated = self.outdated(&f, batch);
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
@@ -315,6 +320,7 @@ impl WorktreeEngine {
         if let Some(ms) = ran.filter_map(|f| plan::took(&f.states)).max() {
             self.scheduler.took(f.tier.id, ms);
         }
+        (self.scheduler).note_setups(f.tier.id, failed, started, f.fresh);
         self.scheduler.finish(f.tier.id, end, reports);
         for id in still {
             self.scheduler.wait_for_edit(id);

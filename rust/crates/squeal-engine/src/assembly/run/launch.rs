@@ -115,6 +115,7 @@ impl WorktreeEngine {
         // one costs a connection and a start for every edit (032-1032).
         let kept = self.take_kept(&tier, part);
         let news = kept.as_ref().map_or(self.news, |(_, since)| *since);
+        let mut fresh = false;
         let owned = if let Some((host, _)) = kept {
             Some(host)
         } else if let Some(lane) = &lane
@@ -132,7 +133,10 @@ impl WorktreeEngine {
                 {
                     self.parked_beside.take().unwrap().1
                 }
-                Host::Js(fast) => self.config.vitest_instance(&self.reg, part, fast)?,
+                Host::Js(fast) => {
+                    fresh = true;
+                    self.config.vitest_instance(&self.reg, part, fast)?
+                }
                 _ => unreachable!(),
             })
         } else {
@@ -216,6 +220,7 @@ impl WorktreeEngine {
             group_slots,
             owned,
             news,
+            fresh,
             detached: false,
             covered: false,
             proven: None,

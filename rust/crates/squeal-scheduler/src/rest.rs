@@ -30,6 +30,8 @@ pub(super) enum Rest {
     Until(u64),
     /// Its group has no moment of its own, so only somebody who asks ends it.
     Asked,
+    /// Its project's global setup failed (`setup.rs`).
+    Setup,
 }
 
 /// What a refused run of a resting file must tell.
@@ -315,7 +317,7 @@ impl Scheduler {
                     _ => wait_ms(entry.refused),
                 }),
                 Rest::Until(at) => at,
-                Rest::Asked => continue,
+                Rest::Asked | Rest::Setup => continue,
             };
             // Two tests that both leave names there for a while would run each
             // other for ever. While others run, nothing says who made them.

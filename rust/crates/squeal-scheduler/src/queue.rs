@@ -240,6 +240,8 @@ impl Scheduler {
         let news = entry.by_edit;
         let mut was_catch_up = false;
         if let Some(old) = old {
+            // The engine queues it anew, for another key or at the same one.
+            old.rest.take_if(|r| *r == rest::Rest::Setup);
             let same = old.work.key == entry.work.key;
             let only = matches!(old.phase, Phase::Running(_)) || old.by_run;
             entry.by_run = open && only && (entry.work.by_run || same && old.by_run);

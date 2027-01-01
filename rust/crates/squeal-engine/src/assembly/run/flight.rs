@@ -13,6 +13,8 @@ pub(in crate::assembly) struct Flight {
     pub owned: Option<Host>,
     /// `WorktreeEngine::news` as its own session started.
     pub news: u64,
+    /// It started `owned` itself, so its global setup ran for it.
+    pub fresh: bool,
     /// The listing replaced this pass's session mid-run (drive). Its own
     /// session must still prove its environment before any completion counts.
     pub detached: bool,
