@@ -76,10 +76,14 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: f8fe853f10d334264855b3402df5737025e9608b
+      - run: git rev-parse HEAD
       - name: Put the known fault in
         if: matrix.build != 'clean'
         env:
@@ -115,6 +119,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -122,6 +127,9 @@ jobs:
       SEED: ${{ matrix.seed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: f8fe853f10d334264855b3402df5737025e9608b
+      - run: git rev-parse HEAD
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
