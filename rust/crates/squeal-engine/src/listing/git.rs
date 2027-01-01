@@ -29,6 +29,11 @@ pub(super) struct Repository {
 }
 
 impl Repository {
+    /// Who asked has no more time. That says nothing about git.
+    pub fn overdue(&self) -> bool {
+        (self.deadline).is_some_and(|d| d <= std::time::Instant::now())
+    }
+
     pub fn new(env: &WorktreeEnv, timeout: Duration) -> io::Result<Self> {
         let vars: Vec<_> = env.vars().clone().into_iter().collect();
         let format = Tree {
@@ -52,7 +57,9 @@ impl Repository {
 
     pub fn tree(&self) -> io::Result<Tree<'_>> {
         // Never let git silently move up to an enclosing checkout.
-        self.root.join(".git").symlink_metadata()?;
+        let own = self.root.join(".git");
+        own.symlink_metadata()
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", own.display())))?;
         Ok(Tree {
             root: &self.root,
             git: &self.git,
@@ -121,6 +128,7 @@ pub(super) struct Membership {
     index: Option<Index>,
     lists: Option<IgnoreLists>,
     status: Vec<u8>,
+    closed: Vec<Vec<u8>>,
     registration: Arc<()>,
     owner: Arc<()>,
     pub ids: Vec<PathId>,
@@ -167,7 +175,8 @@ impl super::Listing {
         {
             return Ok(None);
         }
-        let status = Status::parse(&old.status)?;
+        let mut status = Status::parse(&old.status)?;
+        status.closed.clone_from(&old.closed);
         let head = status.head.as_deref();
         if !head.map_or(Ok(false), |head| self.head_is(head))? {
             return Ok(None);
@@ -185,8 +194,10 @@ impl super::Listing {
         self.git_looks.set(self.git_looks.get() + 1);
         let before = index(&self.repo.root);
         let lists = self.ignore_lists();
-        let raw = self.repo.tree()?.raw_status()?;
-        let status = Status::parse(&raw)?;
+        let answer = self.repo.tree()?.raw_status(self.moving)?;
+        let (raw, closed) = (answer.out, answer.closed);
+        let mut status = Status::parse(&raw)?;
+        status.closed.clone_from(&closed);
         if let Some(old) = &self.membership
             && Arc::ptr_eq(&old.owner, ledger.owner())
             && Arc::ptr_eq(&old.registration, &self.registration)
@@ -194,11 +205,12 @@ impl super::Listing {
             && old.index == before
             && old.lists == lists
             && old.status == raw
+            && old.closed == closed
             && index(&self.repo.root) == before
         {
             return Ok((status, old.clone()));
         }
-        let paths = self.repo.tree()?.raw_paths()?;
+        let paths = self.repo.tree()?.raw_paths(self.moving)?.out;
         // Do not remember a torn pair: an untracked path may have gone
         // away between status and ls-files and be back at the next poll.
         let stable = before.filter(|b| Some(b) == index(&self.repo.root).as_ref());
@@ -234,6 +246,7 @@ impl super::Listing {
                 index,
                 lists,
                 status: raw,
+                closed,
                 registration: self.registration.clone(),
                 owner: ledger.owner().clone(),
                 ids,
@@ -261,6 +274,8 @@ pub(super) struct Status {
     pub nested: BTreeSet<PathBuf>,
     /// Entries of the worktree itself that git ignores.
     pub ignored: BTreeSet<Vec<u8>>,
+    /// Folders that nobody here may open (`Answer::closed`).
+    pub closed: Vec<Vec<u8>>,
     dirty: bool,
     unmerged: Vec<Vec<u8>>,
 }
@@ -323,7 +338,7 @@ impl super::Listing {
     }
 
     pub(crate) fn dirty_matches(&self, code: impl Fn(&[u8]) -> bool) -> io::Result<bool> {
-        let raw = self.repo.tree()?.raw_status()?;
+        let raw = self.repo.tree()?.raw_status(false)?.out;
         Ok(records(&raw)?.any(|entry| match entry {
             [b'?', b' ', name @ ..] => code(name),
             [b'1', b' ', ..] => entry.splitn(9, |&b| b == b' ').nth(8).is_some_and(&code),
@@ -341,7 +356,7 @@ fn branch(raw: &[u8]) -> io::Result<&[u8]> {
 
 impl Status {
     pub fn read(tree: &Tree<'_>) -> io::Result<Self> {
-        Self::parse(&tree.raw_status()?)
+        Self::parse(&tree.raw_status(true)?.out)
     }
     fn parse(raw: &[u8]) -> io::Result<Self> {
         let mut oid = None;
@@ -396,6 +411,7 @@ impl Status {
             excluded,
             nested,
             ignored,
+            closed: vec![],
             dirty,
             unmerged,
         })

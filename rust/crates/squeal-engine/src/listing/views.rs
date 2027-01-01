@@ -189,6 +189,13 @@ impl Listing {
         }
         self.searches.set(self.searches.get() + 1);
         let mut dirs = BTreeSet::from([dir]);
+        // What is in a closed one is in no ledger (032-1321).
+        let shut = self.rules.shut.iter();
+        for shut in shut.filter_map(|name| str::from_utf8(name).ok()) {
+            let ancestors = Path::new(shut.trim_end_matches('/')).ancestors();
+            let inside = ancestors.take_while(|p| dir.is_empty() || p.starts_with(dir));
+            dirs.extend(inside.filter_map(Path::to_str));
+        }
         for id in ledger.present() {
             // Restored ignored rows may still be awaiting exact membership.
             if ledger.hash(id) == Content::Unknown {
@@ -249,7 +256,9 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
     }
     let dir = match entry {
         Entry::Directory(fd) => fd,
-        Entry::Link(_) | Entry::Outside => return Ok((Read::unlisted(), vec![])),
+        Entry::Link(_) | Entry::Outside | Entry::Closed => {
+            return Ok((Read::unlisted(), vec![]));
+        }
         entry => {
             let kind = match entry {
                 Entry::Missing => "-",

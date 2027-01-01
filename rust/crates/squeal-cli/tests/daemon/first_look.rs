@@ -466,23 +466,20 @@ fn a_folder_that_cannot_be_read_leaves_no_pass_current_and_no_command_hanging() 
     stop(&repo);
     let mode = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
     mode(0o000);
-    // The daemon ends with the error of git, before or after its start speaks.
-    for (args, exit) in [
-        (&["start"][..], None),
-        (&["status"], Some(3)),
-        (&["failures"], Some(3)),
-    ] {
+    // The daemon goes on without the folder (032-1321).
+    let wait = ["status", "--wait", "20000", "a.test.mjs"];
+    for (args, exit) in [(&["start"][..], 0), (&["status"], 0), (&wait, 3)] {
         let began = Instant::now();
         let (code, text) = say(&mut repo.cli(), args);
-        assert!(
-            exit.is_none_or(|_| code == exit),
-            "{args:?} {code:?}: {text}"
-        );
+        assert_eq!(code, Some(exit), "{args:?}: {text}");
         assert!(!text.contains("file current"), "{args:?}: {text}");
         assert!(began.elapsed() < BOUND, "{args:?}: {text}");
+        let why = "it reads lib/b.mjs, and Squeal may not open a folder on the way";
+        assert!(exit == 0 || text.contains(why), "{text}");
     }
     mode(0o755);
-    assert_eq!(say(&mut repo.cli(), &["start"]).0, Some(0));
+    let (code, text) = say(&mut repo.cli(), &wait);
+    assert_eq!(code, Some(0), "{text}");
     settle(&repo, 0);
 }
 

@@ -35,6 +35,8 @@ pub struct Observation {
     /// The engine is in one step for a second and longer: git hangs, say.
     pub stuck: bool,
     pub retrying: bool,
+    /// The first take of CI's results since the start is still open.
+    pub taking: bool,
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
@@ -49,6 +51,7 @@ pub(in crate::registration) struct Counters {
     pub coverage: crate::registration::CoverageStats,
     pub notifications: u64,
     pub latest: Option<(i64, i64)>,
+    pub taking: bool,
 }
 impl Counters {
     pub fn observe(&self, c: Control<'_>, at_ms: u64) -> Observation {
@@ -79,6 +82,7 @@ impl Counters {
             look_failed: c.look_failed,
             stuck: false,
             retrying: c.retrying,
+            taking: self.taking,
             unsatisfiable: self.unsatisfiable,
             analysis: self.analysis,
             coverage: self.coverage,

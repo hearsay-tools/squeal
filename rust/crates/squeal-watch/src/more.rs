@@ -92,6 +92,44 @@ fn one_more_input_costs_its_own_folders_and_a_full_pass() {
     assert_eq!(news(&mut watch, &mut now), told.into());
 }
 
+/// 032-1321. Nobody may open the folder that the new name is in. That is no
+/// reason for a second watch, and the folder above tells when it opens.
+#[test]
+fn one_more_input_in_a_closed_folder_costs_no_second_watch_and_is_told_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |dir: &Path, mode| {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for dir in ["out/a", "d3"] {
+        let tmp = tree();
+        let root = tmp.path();
+        let name = format!("{dir}/in");
+        mode(&root.join(dir), 0);
+        let mut watch = start(root, spec(&["out"], &["d1/in"]));
+        left(0, 2);
+        watch
+            .update(spec(&["out"], &["d1/in", name.as_str()]))
+            .unwrap();
+        assert_eq!(watch.limit(), None, "{dir}");
+        assert!(watch.drain(0).unwrap().reconcile);
+        left(0, 9);
+        let mut now = 0;
+        mode(&root.join(dir), 0o755);
+        // In a folder that git ignores a full pass is the news.
+        let told = (0..8).any(|_| {
+            now += 200;
+            watch.drain(now).is_some_and(|batch| {
+                assert!(batch.lost.is_none(), "{batch:?}");
+                batch.reconcile || batch.paths.iter().any(|p| p == Path::new(dir))
+            })
+        });
+        assert!(told, "{dir}");
+        fs::write(root.join(&name), "").unwrap();
+        let told = news(&mut watch, &mut now);
+        assert!(told.contains(Path::new(&name)), "{dir} {told:?}");
+    }
+}
+
 /// Fewer names, other exclusions and hard links need another subscription.
 #[test]
 fn other_rules_replace_the_watch() {

@@ -59,6 +59,7 @@ impl Listing {
             && !rules.standing.contains(&id)
             && !rules.nested.contains(&id)
             && !rules.outside.contains(&id)
+            && !rules.closed.contains(&id)
             && !rules.leading.contains(&id)
             && !rules.unlisted_links.contains(&id)
             && !rules.links.contains_key(&id)

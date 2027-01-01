@@ -2,7 +2,11 @@
 //! file observed it must not become a declared input of a different file.
 mod unmatched;
 use super::{Observation, invalid, names::Name};
-use crate::{listing::Listing, paths::PathId, revision::Ledger};
+use crate::{
+    listing::{Listing, RawPaths},
+    paths::PathId,
+    revision::Ledger,
+};
 use squeal_json::{JsString, Value};
 use squeal_policy::{InputMatcher, InputReach};
 use squeal_store::repos::TestFileRef;
@@ -25,7 +29,7 @@ pub(super) struct Selection {
     /// by the literal test name from this Keying's append-only name table.
     tests: HashMap<Name, Box<[usize]>>,
     /// The git names of the last key step, if a rule selects from them.
-    listed: Option<(Vec<u8>, usize)>,
+    listed: Option<RawPaths>,
     #[cfg(test)]
     pub(super) matched: usize,
 }
@@ -47,9 +51,13 @@ pub(super) struct Rule {
     reach: InputReach,
 }
 impl Rule {
-    /// Whether it looks into this ignored folder for its files.
-    pub fn reaches(&self, ignored: &str) -> bool {
-        self.reach.names(ignored)
+    /// Whether it looks into this folder for its files: one that git ignores, or
+    /// with a slash one that nobody here may open, where git would list them.
+    pub fn reaches(&self, folder: &str) -> bool {
+        match folder.strip_suffix('/') {
+            Some(shut) => self.reach.opens(shut),
+            None => self.reach.names(folder),
+        }
     }
     pub fn applies(&self, test: &str) -> bool {
         #[cfg(test)]
@@ -140,7 +148,8 @@ impl<'a> Policy<'a> {
             *known = Selection::default();
         }
         if !rules.is_empty() {
-            let (raw, listed) = listing.raw_paths()?;
+            let listed = listing.raw_paths()?;
+            let raw = &listed.raw;
             if !raw.is_empty() && !raw.ends_with(&[0]) {
                 return Err(invalid("truncated git names"));
             }
@@ -161,6 +170,17 @@ impl<'a> Policy<'a> {
                     }
                 }
             }
+            for shut in &listed.shut {
+                let shut = String::from_utf8_lossy(shut);
+                for (rule, short) in rules.iter().zip(&mut short) {
+                    if rule.reaches(&shut) {
+                        *short = Some(format!(
+                            "`inputs` name files in {shut}, and Squeal may not open that folder \
+                             (permission denied)"
+                        ));
+                    }
+                }
+            }
             let mut extra = vec![0; rules.len()];
             let mut at = 0;
             #[cfg(test)]
@@ -168,7 +188,7 @@ impl<'a> Policy<'a> {
                 known.matched = old.matched;
             }
             for name in raw.split(|&b| b == 0) {
-                let ignored = at >= listed;
+                let ignored = at >= listed.listed;
                 at += name.len() + 1;
                 if name.is_empty() || name.ends_with(b"/") {
                     continue;
@@ -206,7 +226,7 @@ impl<'a> Policy<'a> {
                     names.truncate(names.len() - extra[rule]);
                 }
             }
-            known.listed = Some((raw, listed));
+            known.listed = Some(listed);
         }
         let mut runtime = vec![];
         for r in list(field("runtimeFiles")?)? {

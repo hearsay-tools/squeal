@@ -63,6 +63,8 @@ pub(in crate::keying) fn build(
                 ledger.hash(id) != Content::Absent
                     || lockfile(p)
                     || !checked.insert(id)
+                    // The plan refused its readers already.
+                    || listing.closed(ledger, [p].into_iter()).is_some()
                     || !holds(p)?
             };
             if !known {

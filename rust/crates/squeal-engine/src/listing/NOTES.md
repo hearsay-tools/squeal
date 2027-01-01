@@ -83,6 +83,25 @@
   outside that list, including deleted ignored inputs. Each `Tree` invocation
   has the supplied deadline including pipe collection, 128 MiB stdout limit,
   and fails on diagnostics: git can skip unreadable folders and exit zero.
+  Such a failure is a `NoAnswer` (032-1321). The look comes again after a pause
+  (`assembly/look.rs`: 8 in a row, about 30 s), the runs stay, and none is judged
+  before a look that succeeds. If only a folder moved under git (it was gone when
+  git opened it, or a link came above a path of `check-ignore`) the failure counts
+  as one of ours (032-573), and after three in a row git's list without the folder
+  that is gone is taken: whatever comes back is news for the next look.
+- A folder that this user may not open (`Entry::Closed`, 032-1321), as one that a
+  container made as root, stops nothing. Git warns of it and names the tracked
+  files in it, so it names only what it did not see (`tree::Answer::closed`). Those
+  members, and what a test reads there, count as absent and stand in
+  `Rules::closed`: the key plan refuses the results of their readers, as no key can
+  tell "may not read" from "is not there". The same holds for names that no run has
+  read: git's list is short of what is in `Rules::shut`, so a rule of `inputs` that
+  opens such a folder has not all of its files (`RawPaths::shut`), a recursive glob
+  gets the folder as a listing (`below`), and a file of the whole project in there
+  refuses every test of it. An empty one that closes or opens moves no file, so
+  `reopened` tells of it. The folder above has a watch, so a
+  `chmod` is a hint. Status gets one note for each such folder. A folder that may be
+  listed but not searched, or a file alone that may not be read, still fails the look.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
 - One look does not ask git for the files, only what HEAD is (`known`, 032-1220): the one that closes a listing
   after a run. It takes the list of files from the last accepted look if no event

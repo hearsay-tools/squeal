@@ -190,6 +190,107 @@ fn a_swap_while_git_answers_is_found_with_and_without_the_watch() -> io::Result<
     Ok(())
 }
 
+/// 032-1326 with 032-1321. Another mode of a folder is no move, so the watch does
+/// not refuse the look. But nobody reads in a closed folder: what the look finds
+/// is right before or after that moment, and the next one has what is there.
+#[test]
+fn a_folder_that_closes_or_opens_while_git_answers_is_known_with_the_next_look() -> io::Result<()> {
+    let mode = |repo: &Repo, mode| {
+        fs::set_permissions(repo.0.join("src/sub"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for (label, shut, swap) in [
+        ("closes", false, "chmod 0 src/sub"),
+        ("opens", true, "chmod 755 src/sub"),
+        ("shortly", false, "chmod 0 src/sub; chmod 755 src/sub"),
+        ("stays", true, ":"),
+        ("edited", true, "chmod 755 src/sub; echo more > src/sub/one"),
+    ] {
+        for watched in [true, false] {
+            let repo = Repo::new_named(&format!("mode-{label}-{watched}"));
+            repo.write("src/sub/one", "one");
+            repo.git(&["add", "."]);
+            let action = format!("if [ -f .git/now ]; then rm .git/now; {swap}; fi");
+            let mut e = with_ignore(&repo, &action)?;
+            e.start()?;
+            if shut {
+                mode(&repo, 0);
+                let pass = e.stage(&full(), 1)?;
+                e.apply(pass)?;
+                assert_eq!(e.hash("src/sub/one"), Content::Absent, "{label}");
+            }
+            if !watched {
+                e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
+            }
+            repo.write(".git/now", "");
+            match e.stage(&full(), 1) {
+                Ok(pass) => e.apply(pass)?,
+                Err(why) => assert_eq!(why.kind(), io::ErrorKind::WouldBlock, "{label}: {why}"),
+            }
+            assert!(!repo.0.join(".git/now").exists(), "{label}");
+            let batch = e.watch.drain(1_000);
+            if watched && label != "stays" {
+                let told = batch.as_ref().map(|b| b.paths.clone()).unwrap_or_default();
+                let sub = Path::new("src/sub");
+                assert!(told.iter().any(|p| sub.starts_with(p)), "{label} {told:?}");
+            }
+            let pass = e.stage(&full(), 1_000)?;
+            e.apply(pass)?;
+            let seen = e.hash("src/sub/one");
+            match fs::read(repo.0.join("src/sub/one")) {
+                Ok(there) => assert_eq!(
+                    seen,
+                    Content::Present(&blob_hash(&there, ObjectFormat::Sha1)),
+                    "{label} {watched}"
+                ),
+                Err(_) => assert_eq!(seen, Content::Absent, "{label} {watched}"),
+            }
+            mode(&repo, 0o755);
+        }
+    }
+    Ok(())
+}
+
+/// A look that git ends, for a path behind a link that came meanwhile, asks the
+/// watch no more whether the folders stood. Their news stays for the next one.
+#[test]
+fn a_swap_in_a_look_that_git_refuses_is_told_to_the_next_look() -> io::Result<()> {
+    for watched in [true, false] {
+        let repo = Repo::new_named(&format!("refused-{watched}"));
+        repo.write("src/sub/one", "one");
+        repo.write("made/dir/x", "x");
+        repo.write(".gitignore", "made\n");
+        repo.git(&["add", "."]);
+        let swap = "mv src old; mkdir -p src/sub; echo other > src/sub/one; rm -rf old; \
+                    mkdir -p made/real; ln -s real made/dir";
+        let mut e = with_ignore(
+            &repo,
+            &format!("if [ -f .git/now ]; then rm .git/now; {swap}; fi"),
+        )?;
+        let extra = e.ledger.intern(b"made/dir/x")?;
+        e.listing.set_extras(&[extra]);
+        e.start()?;
+        // As a build that makes it anew. Git status does not see it now.
+        fs::remove_dir_all(repo.0.join("made"))?;
+        if !watched {
+            e.watch = Watch::commit(&repo.0, e.listing.watch_spec(&e.ledger)?, 0)?;
+        }
+        repo.write(".git/now", "");
+        let why = e.stage(&full(), 1).err().expect("git refuses it");
+        assert!(!repo.0.join(".git/now").exists());
+        assert_eq!(why.kind(), io::ErrorKind::WouldBlock, "{why}");
+        assert!(why.to_string().contains("symbolic link"), "{why}");
+        if watched {
+            let told = e.watch.drain(1_000).unwrap().paths;
+            assert!(told.iter().any(|p| p == Path::new("src")), "{told:?}");
+        }
+        let pass = e.stage(&full(), 1_000)?;
+        e.apply(pass)?;
+        let other = blob_hash(b"other\n", ObjectFormat::Sha1);
+        assert_eq!(e.hash("src/sub/one"), Content::Present(&other));
+    }
+    Ok(())
+}
+
 #[test]
 fn inspected_files_match_disk_and_a_linked_folder_stays_opaque() -> io::Result<()> {
     let repo = Repo::new();

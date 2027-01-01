@@ -265,6 +265,10 @@ impl Journal {
     pub fn engine(&self) -> &WorktreeEngine {
         &self.engine
     }
+    /// The clone's count of imports when the engine last took them over.
+    pub(crate) fn imports_seen(&self) -> u64 {
+        self.taken
+    }
     /// Drive and control only. Never swap engines or acknowledge outside the journal.
     pub fn engine_mut(&mut self) -> &mut WorktreeEngine {
         &mut self.engine

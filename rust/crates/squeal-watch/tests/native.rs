@@ -66,6 +66,29 @@ fn native_create_edit_rename_replace_delete_and_new_subtree() {
     live.until(&["sub/deep/later"]);
 }
 
+/// As one that a container made as root (032-1321).
+#[test]
+fn a_folder_that_nobody_may_open_stops_nothing_and_tells_when_it_opens() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let db = root.join("db");
+    fs::create_dir(&db).unwrap();
+    fs::write(db.join("x"), "1").unwrap();
+    let mode = |mode| fs::set_permissions(&db, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0);
+    let mut live = Live::start(root, WatchSpec::default());
+    fs::write(root.join("file"), "1").unwrap();
+    live.until(&["file"]);
+    mode(0o755);
+    live.until(&["db"]);
+    fs::write(db.join("x"), "2").unwrap();
+    live.until(&["db/x"]);
+    mode(0);
+    live.until(&["db"]);
+    mode(0o755);
+}
+
 #[test]
 fn exclusions_can_change_and_never_grant_a_symlink_or_nested_checkout() {
     let tmp = tempfile::tempdir().unwrap();

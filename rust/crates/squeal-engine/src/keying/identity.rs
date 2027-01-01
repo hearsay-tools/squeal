@@ -1,6 +1,6 @@
 use super::{Observation, invalid};
 use squeal_hosts::pytest::environment::Linked;
-use squeal_keys::environment::CoreEnvironment;
+use squeal_keys::environment::{CoreEnvironment, EnvironmentDescriptor};
 use squeal_wire::{BUNDLE_VERSION, HostStarted, RUNNER_HOST_PROTOCOL};
 use squeal_worktree::WorktreeEnv;
 use std::{
@@ -182,6 +182,11 @@ impl Identity {
             installed_dependencies: installed.into(),
             env,
         }
+    }
+
+    /// Whether this is the Node, or the machine, of that key.
+    pub(crate) fn is_of(&self, key: &EnvironmentDescriptor) -> bool {
+        (&self.version, &self.platform, &self.arch) == (&key.node_version, &key.platform, &key.arch)
     }
 
     pub(super) fn check(&self, runner: &str) -> io::Result<()> {
