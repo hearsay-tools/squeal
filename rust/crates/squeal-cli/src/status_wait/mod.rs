@@ -399,7 +399,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             synced = now.is_some_and(|now| store.stands(&selected, &now));
             alone = synced && !look.listed();
         }
-        if synced && !selected.readers_pending {
+        // An answer, also in a look that does not count as an edit came meanwhile.
+        if !selected.readers_pending {
             unanswered = None;
         }
         let looked = Instant::now();

@@ -306,7 +306,7 @@ impl Relay {
         Self::with(r, |_| false, |_| {}, asked)
     }
 
-    fn with(
+    pub fn with(
         r: &Repo,
         rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
         told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
