@@ -110,6 +110,19 @@ describe("a folder that Node removes for the test", { timeout: 60_000 }, () => {
     expect(seen.unlisted).not.toContain("cache/old");
   });
 
+  // Node reads an option of the first by a call of the test, and does not see the second one.
+  it.each(removals)("is looked into with options that are not plain: %s", (remove) => {
+    const own = remove.replace(all, "o");
+    const list = "{recursive:true,force:true,get maxRetries(){fs.readdirSync(d);return 0}}";
+    const listed = inOld(`const o=${list};${own}`);
+    expect(listed.rewritten).toContain("cache/old");
+    expect(listed.unlisted).not.toContain("cache/old");
+    if (remove.startsWith("fs.rmSync")) return; // the native one tells nothing of it
+    const hidden = "Object.defineProperty({force:true},'recursive',{value:true})";
+    const file = own.replace("(d,", "(d+'/f',");
+    expect(inOld(`const o=${hidden};${file}`, "").rewritten).toContain("cache/old/f");
+  });
+
   it.each(removals)("leaves a listing of the folder above it: %s", (remove) => {
     expect(inOld(`fs.readdirSync("cache");${remove}`).read).toContain("cache");
   });

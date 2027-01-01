@@ -44,6 +44,9 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         '  await ask(make("made/call"), all);',
         '  await ask("none/below", all);',
         '  await fs.promises.rm(make("made/promise"), all);',
+        // As in Jest, where a test has its own `Object.prototype`.
+        '  const other = require("node:vm").runInNewContext("({ recursive: true, force: true })");',
+        '  await fs.promises.rm(make("made/other"), other);',
         // The recorder cannot tell who calls.
         "  const { captureStackTrace } = Error;",
         '  Error.captureStackTrace = () => { throw Error("test spy"); };',

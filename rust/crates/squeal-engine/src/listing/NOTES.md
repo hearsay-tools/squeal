@@ -468,8 +468,10 @@ recorders, loads-only reports, routed runs and guests get no exception.
   - Blind is a removal with its own `recursive: true` and `force: true`, of a folder that the
     test did not ask for: not for it, for a name in it or for the names beside it, by itself
     or in a process or thread that it started. Without `recursive` the removal fails on a
-    folder, so the kind of the path is an input. Options that the recorder cannot read for
-    sure, a path through a link and a failed removal are not blind.
+    folder, so the kind of the path is an input. The options must be a
+    plain object of enumerable values (`isBare`): Node copies only those, and a getter or a
+    proxy is a call of the test. What such a call does is recorded as the test's. A path
+    through a link and a failed removal are not blind either.
   - Blind is also the removal of what the test itself made. Without `force` Node first asks
     whether the name is there, and this look stays.
   - Each other removal is recorded with all of Node's looks. If the test had listed

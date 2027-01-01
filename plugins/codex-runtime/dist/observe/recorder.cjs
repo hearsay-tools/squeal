@@ -567,6 +567,21 @@ function install(settings) {
     if (options === null || typeof options !== "object" || isProxy(options)) return false;
     return Object.getOwnPropertyDescriptor(options, name)?.value === true;
   };
+  /**
+   * Are these options all that they seem to be? Node copies the enumerable ones, and calls the
+   * test for a getter and for a proxy. Jest's tests have another `Object.prototype`.
+   */
+  const isBare = (options) => {
+    if (options === null || typeof options !== "object") return true;
+    if (isProxy(options)) return false;
+    const proto = Object.getPrototypeOf(options);
+    if (proto !== null && proto !== Object.prototype) {
+      if (isProxy(proto) || Object.getPrototypeOf(proto) !== null) return false;
+      if (!Object.hasOwn(proto, "isPrototypeOf")) return false;
+    }
+    const own = Object.getOwnPropertyDescriptors(options);
+    return Reflect.ownKeys(own).every((name) => "value" in own[name] && own[name].enumerable);
+  };
   /** Does the call with `p` go to `abs` itself, and not through a link? */
   const isPlain = (p, abs) => {
     const real = path.dirname(realRoot + abs.slice(root.length));
@@ -625,13 +640,17 @@ function install(settings) {
     }
     const encoding = kind === "read" ? encodingOf(args[1]) : undefined;
     const quiet = kind === "remove" && isForced(args[1]);
+    const bare = kind !== "remove" || isBare(args[1]);
+    // What the test does while Node reads its options is its own.
+    if (!bare) proving = null;
     /**
      * 032-1380. Whatever stood there is removed, and before and beside that the test asked
      * nothing of it: not of the folder, of a name in it or of the names beside it, here or in a
      * process that it started. Or the test made all of it itself.
      */
     const isBlind = () => {
-      if (kind !== "remove" || branched.has(file) || !isSet(args[1], "recursive")) return false;
+      if (kind !== "remove" || branched.has(file) || !bare) return false;
+      if (!isSet(args[1], "recursive")) return false;
       if (isAnew(known, abs)) return true;
       const above = [...folders(path.dirname(abs))];
       const isShown = known.shown.has(above[0]) || above.some((up) => known.r.has(up));

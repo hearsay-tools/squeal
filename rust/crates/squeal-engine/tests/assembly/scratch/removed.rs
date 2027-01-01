@@ -103,7 +103,7 @@ fn start_jest(t: &Scratch, kit: std::path::PathBuf, old: &str, body: &str) -> Wo
 
 /// What the test asks of the folder before it removes it, and what somebody else changes
 /// there after the run. Then a fresh run fails, so no result may stand.
-const ASKED: [(&str, Change); 15] = [
+const ASKED: [(&str, Change); 18] = [
     (
         "if(fs.readdirSync(d).includes('bad'))throw 1;RM",
         Change::Name,
@@ -152,6 +152,19 @@ const ASKED: [(&str, Change); 15] = [
         "await new Promise((r,x)=>fs.rm(d+'/f',{force:true},e=>e?x(e):r()));",
         Change::File,
     ),
+    // Node reads the first option by a call of the test, and does not see the second.
+    (
+        "let bad;const o={recursive:true,force:true,get maxRetries(){bad??=fs.readdirSync(d).includes('bad');return 0}};RMOif(bad)throw 1;",
+        Change::Name,
+    ),
+    (
+        "const o=Object.defineProperty({force:true},'recursive',{value:true});await fs.promises.rm(d+'/f',o);",
+        Change::File,
+    ),
+    (
+        "const o=Object.defineProperty({force:true},'recursive',{value:true});await new Promise((r,x)=>fs.rm(d+'/f',o,e=>e?x(e):r()));",
+        Change::File,
+    ),
     // It says whether the folder was there.
     ("await fs.promises.rm(d,{recursive:true});", Change::Gone),
 ];
@@ -198,7 +211,9 @@ fn asked() -> Vec<(String, Change)> {
     for (body, change) in ASKED {
         let count = if body.contains("RM") { 3 } else { 1 };
         for form in &forms[..count] {
-            let body = body.replace("RM", form).replace("ALL", ALL);
+            let own = form.replace("ALL", "o");
+            let body = body.replace("RMO", &own).replace("RM", form);
+            let body = body.replace("ALL", ALL);
             let make = "fs.mkdirSync(d,{recursive:true});";
             all.push((format!("const d='out/a';{body}{make}"), change));
         }
