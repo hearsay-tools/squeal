@@ -44,6 +44,13 @@ pub struct Reads<'a> {
     pub revision: i64,
 }
 
+impl Reads<'_> {
+    /// Whether a native daemon lives: it gives no start here, as stable's does.
+    pub fn native(&self) -> bool {
+        self.started_at.is_none() && self.pool_since.is_some()
+    }
+}
+
 /// One worktree's standings, from one read (`standingsOf(...)`).
 pub struct Standings<'a, 's, 'c> {
     pub(crate) s: &'s Snapshot<'c>,
