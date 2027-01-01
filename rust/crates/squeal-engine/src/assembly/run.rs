@@ -113,6 +113,7 @@ impl WorktreeEngine {
                 },
                 listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
                 names: rest.names,
+                itself: rest.itself,
                 outside: (f.moved.folders.iter())
                     .filter(|_| f.moved.users.contains(&id))
                     .map(|(folder, file)| format!("{folder}/{file}"))

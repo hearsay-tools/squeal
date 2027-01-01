@@ -142,11 +142,18 @@ fn what_a_run_may_have_written_itself_does_not_end_it() {
             for now in [1, 30_000, 200_000] {
                 assert_eq!(cut(&mut s, now), None, "{origin:?} {version}");
             }
+            // It is queued at the new key, and its run goes on (032-1333).
+            let id = work(0, 1).id;
+            let (_, phase) = s.state(id).unwrap();
+            let shown = s.shown(id, phase);
+            assert_eq!((phase, shown), (Phase::Queued, Phase::Running(t.id)));
         }
         // It runs again at the key that it has now.
         assert!(s.finish(t.id, End::Completed, [(work(0, 1).id, Report::Unknown)]));
+        let id = work(0, 1).id;
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Queued);
         let next = start(&mut s, 200_001);
-        assert_eq!(next.files, [work(0, 1).id]);
+        assert_eq!(next.files, [id]);
         // What was so for one run says nothing of the next one.
         s.enqueue(200_002, work(0, 4), Origin::Edit);
         assert!(cut(&mut s, 200_002).is_some(), "{origin:?}");
@@ -169,6 +176,7 @@ fn an_edit_ends_it_whatever_its_own_writes_moved_before_or_after() {
                 s.enqueue(2, by_run(0, 4), Origin::Backlog);
             }
             assert!(cut(&mut s, 2).is_some(), "{origin:?} {before} {after}");
+            assert_eq!(s.shown(work(0, 1).id, Phase::Queued), Phase::Queued);
         }
     }
 }

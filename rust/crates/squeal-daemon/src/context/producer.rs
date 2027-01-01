@@ -4,6 +4,7 @@ use crate::test_news::Read;
 use squeal_states::{
     FingerprintRules, ScratchFailures, Witness,
     model::{KnownState, Origin},
+    unsaved_run,
 };
 use squeal_text::check::CheckId;
 
@@ -67,6 +68,12 @@ pub(super) fn annotate<'a>(
             }
             if seen.evidence.unsaved.is_some() {
                 failure.insert("unsaved", true);
+                // As in `squeal_states::known_failures`.
+                let file = state.check.test_file();
+                if let Some(run) = unsaved_run(&s, wt, &file).map_err(store)? {
+                    let validity = run.validity(&s, wt, &file, state.validity);
+                    failure.insert("validity", validity.map_err(store)?.as_str());
+                }
             } else {
                 rows.attribute(id, state, witness, &mut failure)
                     .map_err(store)?;

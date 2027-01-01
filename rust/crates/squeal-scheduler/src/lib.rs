@@ -90,6 +90,9 @@ pub struct Work {
     /// All that moved the key is what the open run of the file can have written
     /// itself (032-1318). It cuts nothing: the next run would write it again.
     pub by_run: bool,
+    /// Or it is that, and that the run, which has ended, read more than the key
+    /// had (032-1324). Nobody else moved anything.
+    pub itself: bool,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -130,6 +133,7 @@ impl Work {
             bare: None,
             outside: false,
             by_run: false,
+            itself: false,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,
@@ -320,6 +324,8 @@ struct Entry {
     by_names: bool,
     /// `Work::by_run`, of each move of the key since the open run began.
     by_run: bool,
+    /// The same of `Work::itself`.
+    itself: bool,
     /// Those names at the start of each.
     tried: Vec<std::sync::Arc<str>>,
     rest: Option<rest::Rest>,
@@ -433,6 +439,24 @@ impl Scheduler {
 
     pub fn queued(&self) -> impl Iterator<Item = &Work> {
         self.pending().map(|e| &e.work)
+    }
+
+    /// The phase to show. A file whose open run moved its key by its own writes is
+    /// queued at the new one, yet that run goes on (032-1333).
+    pub fn shown(&self, id: FileId, phase: Phase) -> Phase {
+        let own = || {
+            let entry = self.files.get(&id).filter(|e| e.by_run)?;
+            let open = |f: &&Flight| {
+                f.selected.contains_key(&entry.work.id)
+                    && f.cancelled.is_none()
+                    && !f.ended.contains(&entry.work.id)
+            };
+            self.flights.values().find(open).map(|f| f.tier.id)
+        };
+        match phase {
+            Phase::Queued => own().map_or(phase, Phase::Running),
+            _ => phase,
+        }
     }
 
     /// Queued and running work, with its phase.

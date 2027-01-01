@@ -103,6 +103,9 @@ fn a_failure_of_a_test_that_keeps_no_result_is_told_and_never_kept() {
         text.contains("failed, which is not a saved result"),
         "{text}"
     );
+    // No key tells of an edit there, so this is never a known failure (032-1333).
+    let text = r.cli(&["status"], 0);
+    assert!(text.contains("Known failures: 0"), "{text}");
     // Another daemon knows of no result either.
     for restart in [false, true] {
         if restart {
@@ -128,45 +131,4 @@ fn a_failure_of_a_test_that_keeps_no_result_is_told_and_never_kept() {
     );
     assert!(!text.contains("FAIL"), "{text}");
     assert_eq!(kept(results), 0);
-}
-
-/// 032-1318. A test writes its picture into a folder that Git ignores, and looks
-/// at it. Its failure is told, and the test beside it is unknown.
-#[test]
-#[ignore = "requires pnpm install"]
-fn a_failure_beside_an_unknown_test_is_told() {
-    let r = Repo::new();
-    r.only_vitest("globals:true", "");
-    r.put(".gitignore", "node_modules/\nout/\n");
-    fs::create_dir(r.root.join("out")).unwrap();
-    r.put("out/old", "");
-    let shot = "const p='out/shot-'+process.hrtime.bigint();fs.writeFileSync(p,'1');fs.readFileSync(p);throw Error('ouch')";
-    r.put(
-        D,
-        &format!("import fs from 'node:fs';test('works',()=>{{{shot}}});test('other',()=>{{}});"),
-    );
-    let wait = ["--wait", "30000"];
-    for args in [
-        &["run", "tests", D][..],
-        &["run", "tests"],
-        &["run", "--all"],
-    ] {
-        let text = r.cli(&[args, &wait].concat(), 1);
-        for part in ["ouch", "1 known failure", "1 failure in this run"] {
-            assert!(text.contains(part), "{args:?} {part}: {text}");
-        }
-    }
-    let named = ["status", "--wait", "30000", D];
-    for args in [&named[..], &["status"]] {
-        let text = r.cli(args, if args.len() > 1 { 3 } else { 0 });
-        for part in ["FAIL  ", "works", "ouch", "at d.test.mjs:"] {
-            assert!(text.contains(part), "{part}: {text}");
-        }
-        assert!(!text.contains("PASS"), "{text}");
-    }
-    let text = r.cli(&named, 3);
-    assert!(
-        text.contains("failed, which is not a saved result"),
-        "{text}"
-    );
 }

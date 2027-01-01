@@ -165,6 +165,9 @@ pub(super) fn named(
         }
         failed.push(check);
     }
+    if !opts.json {
+        details::told(&sel.files, &a.status, &mut lines);
+    }
     let (code, result, reason) = match verdict {
         Verdict::None(why) => (3i64, "none", Some(why)),
         Verdict::Fail => (1, "fail", None),

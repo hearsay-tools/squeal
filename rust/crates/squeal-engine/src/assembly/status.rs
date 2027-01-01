@@ -261,7 +261,7 @@ impl WorktreeEngine {
             .map(|(w, phase)| {
                 (
                     w.key.as_str(),
-                    phase,
+                    self.scheduler.shown(w.id, phase),
                     self.scheduler.waiting_for(w.id, self.now),
                 )
             })
@@ -520,7 +520,7 @@ impl<'a> StatusView<'a> {
             let looks_again = looking || e.owes_second_look(&name.0, path, &key.key);
             let phase = e.scheduler.state(id).map(|(_, phase)| match looking {
                 true => Phase::Settled,
-                false => phase,
+                false => e.scheduler.shown(id, phase),
             });
             let keyed = control.ready
                 && !control.quiet

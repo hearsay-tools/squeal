@@ -304,6 +304,11 @@ impl Scheduler {
                 entry.work.priority = entry.work.priority.min(before);
             }
             if !runs {
+                let cause = match results.get(&id) {
+                    Some(&Report::Refused(cause)) => Some(cause),
+                    _ => None,
+                };
+                entry.refused_since(run, cause);
                 continue;
             }
             if end != End::NotStarted {

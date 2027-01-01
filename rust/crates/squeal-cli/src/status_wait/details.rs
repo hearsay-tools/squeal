@@ -27,6 +27,29 @@ pub(super) fn asked(a: &Answer, cmd: &str, cwd: &Path, lines: &mut Vec<String>) 
 const NOT_RUN: &str = r#"not run here (whenLost "not-run")"#;
 const STALE: &str = "its saved result is of other inputs, and what changed since then was not kept";
 
+fn unknown<'a>(f: &selection::File, status: &'a Value) -> Option<&'a Value> {
+    let all = list(&status["unknownTestFiles"]["files"]);
+    all.iter().find(|v| v["testFile"] == f.row.test_file.json())
+}
+
+/// Of a known failure that no result proves (032-1333).
+fn not_saved(f: &selection::File, status: &Value) -> String {
+    const LEAD: &str = "no result of it is saved";
+    match unknown(f, status).and_then(|v| v["reason"].as_str()) {
+        Some(why) if why.starts_with(LEAD) => why.into(),
+        Some(why) => format!("{LEAD}: {why}"),
+        None => LEAD.into(),
+    }
+}
+
+/// One line for each file whose failure `named` lists and that keeps no result.
+pub(super) fn told(files: &[selection::File], status: &Value, lines: &mut Vec<String>) {
+    for f in files.iter().filter(|f| f.told) {
+        let why = not_saved(f, status);
+        lines.push(format!("  {}: {why}", label(&f.row.test_file.json())));
+    }
+}
+
 pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) -> Value {
     let mut entry = f.row.test_file.json();
     insert(&mut entry, "state", f.state.as_str());
@@ -34,7 +57,13 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         insert(&mut entry, "verdict", word);
     }
     let path = &f.row.test_file.path;
-    if f.state == Validity::Pending
+    if f.told
+        && let Some((_, at)) = f.seen
+    {
+        let last = object! {"result"=>"failed","revision"=>at,"saved"=>false};
+        insert(&mut entry, "lastRun", last);
+        insert(&mut entry, "reason", not_saved(f, status));
+    } else if f.state == Validity::Pending
         && let Some(hold) = report::merge(status)
     {
         let reason = squeal_text::work::holds::on_hold_text(&hold);
@@ -45,9 +74,7 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str, cwd: &Path) 
         );
         insert(&mut entry, "next", "none of Squeal's commands advances it");
     } else if matches!(f.state, Validity::Unknown | Validity::Stale) {
-        let unknown = list(&status["unknownTestFiles"]["files"])
-            .iter()
-            .find(|v| v["testFile"] == f.row.test_file.json());
+        let unknown = unknown(f, status);
         let reason = unknown
             .and_then(|v| v["reason"].as_str())
             .or(f.why.as_deref())

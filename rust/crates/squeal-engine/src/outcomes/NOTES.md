@@ -286,7 +286,33 @@ the file (`Flight::by_run`) instead of barring it, and the scheduler does not cu
 the run (`Work::by_run`). Any other move bars it as before.
 
 The key moves with each run that leaves a new name, so such a file runs three
-times and then rests, as one that is refused does.
+times and then rests, as one that is refused does. A pass goes on to hours
+(032-1324, the scheduler's notes), a failure never does.
+
+**When such a failure is a known one (032-1333).** `seen_at` is the key that the file
+had when the run ended, and the failure is known while the file has it. But that key
+has what came during the run too. So it is given only if all that the run read was the
+same at both ends: the same test as above, with the names left out that the test's own
+process wrote (`rewritten`, `made`, `unlisted`) and nothing else. A folder that the
+test listed, and a file that it read and nobody saw it write, stay in.
+
+A file that the key already had, and that the test both wrote and asked for, stays in
+too unless the recorder saw the write come first (`verifiedScratch`, 032-1324): the test
+can have read what somebody else wrote there. In the very first run of a test file no
+key has it yet, so there its failure is known all the same.
+
+A program that the test starts writes such a file in each run. Nothing tells it from
+somebody else who repairs the file meanwhile. So that run gives no `seen_at`, and the
+next ones decide: if the same names moved during two runs in a row and both failed
+alike, the runs move them (`doubt::Moving`, only in memory). A name that is new to the
+key has no first state, so it counts from the run after.
+
+Limits: two changes by somebody else, in two runs in a row, to the same file that the
+test reads, look like a program of the test. And a program that writes under a new name
+each time never gives a known failure: `squeal run` answers with it after its three
+runs, and `squeal status` has it under "Earlier failures".
+
+A file behind `outside` gets no `seen_at`: no key tells of an edit there.
 
 ## The run's own scratch and rests (032-526)
 
