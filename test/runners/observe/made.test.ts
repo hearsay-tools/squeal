@@ -164,6 +164,16 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
       }
     });
 
+    it("not by bytes that are no text", () => {
+      const p = "Buffer.from([0x62, 0xff])";
+      expect(made([call(p), 'fs.existsSync("b\\ufffd/f");'])).toBeUndefined();
+    });
+
+    it("by bytes with a `toString` of the test, which never runs", () => {
+      const p = 'Object.assign(Buffer.from("new"), { toString: () => "old" })';
+      expect(made([call(p), 'fs.existsSync("new/f");'])).toEqual(["new"]);
+    });
+
     it.each(['"old/../new"', "`${process.cwd()}/old/../new`", '"old/./..//new"'])(
       "without a link it is as good as the short one: %s",
       (p) => {

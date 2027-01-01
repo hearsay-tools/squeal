@@ -62,6 +62,8 @@
 "use strict";
 const { parse, stringify } = JSON;
 const { now } = Date;
+const { toString: bufferText } = Buffer.prototype;
+const { isUtf8 } = require("node:buffer");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -199,12 +201,17 @@ function install(settings) {
   const ownFile = () => globalThis.__vitest_worker__?.filepath ?? settings.file ?? threadFile();
   const current = () => globalThis[CURRENT_FILE] ?? ownFile();
 
+  /** Never by a `toString` that the test put there. */
+  const bytesText = (p) => bufferText.call(p);
+
   /**
    * Does `p` name the folder that `path.resolve` makes of it? That takes `link/..` away, and the
    * system goes up from where the link leads (032-1329). Nothing that Node refuses either.
    */
   const isStraight = (p) => {
-    const text = typeof p === "string" ? p : Buffer.isBuffer(p) ? p.toString() : fileURLToPath(p);
+    // Other bytes name another folder than their text does.
+    if (Buffer.isBuffer(p) && !isUtf8(p)) return false;
+    const text = typeof p === "string" ? p : Buffer.isBuffer(p) ? bytesText(p) : fileURLToPath(p);
     if (text.includes("\0")) return false;
     const parts = text.split(path.sep);
     const up = parts.lastIndexOf("..");
@@ -216,7 +223,7 @@ function install(settings) {
   const toPath = (p) => {
     if (typeof p === "string") return path.resolve(p);
     if (p instanceof URL) return p.protocol === "file:" ? fileURLToPath(p) : null;
-    if (Buffer.isBuffer(p)) return path.resolve(p.toString());
+    if (Buffer.isBuffer(p)) return path.resolve(bytesText(p));
     return null;
   };
 
