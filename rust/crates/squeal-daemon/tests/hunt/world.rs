@@ -55,7 +55,7 @@ pub fn create(root: &Path) {
     put(
         root,
         "squeal.config.json",
-        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"lint":{"enabled":false},"coverage":{"enabled":false}}"#,
+        r#"{"runner":{"tierSize":3},"baseline":{"onStart":"lookup-then-run-missing"},"lint":{"enabled":false},"coverage":{"enabled":false}}"#,
     );
     put(root, "vitest.config.mjs", &config(2));
     put(root, "src/pick.txt", "0");
