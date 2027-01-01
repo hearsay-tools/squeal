@@ -375,6 +375,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             names.clear();
             refreshed = false;
         }
+        if synced && !selected.readers_pending {
+            unanswered = None;
+        }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
         if synced
@@ -471,8 +474,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             } else if selected.readers_pending {
                 // Just after a listing the daemon may not know the readers of
                 // an env file yet (032-1096). A timeout never proves zero hits.
+                // Keys move as long as tests run, and each move refuses the
+                // question for a moment: then only the deadline ends the wait.
                 let since = *unanswered.get_or_insert_with(Instant::now);
-                if opts.wait.is_none() || since.elapsed() >= UNANSWERED {
+                let over = since.elapsed() >= UNANSWERED && !yes(&obs["running"]);
+                if opts.wait.is_none() || over {
                     outcome = Some("timeout");
                 }
             } else if !yes(&status["runnerPartPending"]) && selected.listed(&status) {
