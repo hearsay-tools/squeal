@@ -1,0 +1,66 @@
+name: Review 1357 processor time
+on:
+  push:
+    branches: [probe/review-1357-cost]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arm: head, ref: e755c30cbe985332a8cb6636acaf0abedb1891f2}
+          - {arm: base, ref: f48c51ffd5ab3da34d508c1b289d7fa540d9f985}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.ref }}', persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: 1357-registry
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          git rev-parse HEAD; node -v
+          pnpm install --frozen-lockfile
+      - run: |
+          cd rust; rustup toolchain install; cargo build --release --locked -p squeal-cli
+          cp target/release/squeal "$TMPDIR/${{ matrix.arm }}"
+      - uses: actions/upload-artifact@v4
+        with: {name: '${{ matrix.arm }}', path: '${{ runner.temp }}/${{ matrix.arm }}', retention-days: 2}
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ['base head stable','stable base head','head stable base']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}', merge-multiple: true}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          git rev-parse 'squeal--v0.1.812^{}'
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          gcc -Wall -O2 timed.c -o "$TMPDIR/timed"
+          pnpm install --frozen-lockfile
+          python3 -u cost.py ${{ matrix.order }}
