@@ -1,0 +1,63 @@
+name: Review walk 1379b engine
+on:
+  push:
+    branches: ['probe/review-1379b-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  BASE: 733580826cf7bc644125cff54cca6d7889f54a34
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: head
+            ref: 1c1e5a2614297e131d48f99052360752664d56a3
+          - side: line
+            ref: d59fddaccc95ee232cc9df60d08513b04ae4ba6f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: probe
+          sparse-checkout: .github
+      - run: cp probe/.github/review1379b.rs "$RUNNER_TEMP/aba.rs"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 15
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - run: |
+          git rev-parse HEAD
+          export TMPDIR="$RUNNER_TEMP/engine1379"
+          mkdir "$TMPDIR"
+          echo "TMPDIR=$TMPDIR" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - name: Engine
+        env:
+          WHICH: ${{ matrix.side }}
+        run: |
+          export SQUEAL_NODE=$(command -v node) CARGO_TARGET_DIR="$TMPDIR/target"
+          export CARGO_PROFILE_TEST_DEBUG=0
+          if [[ $WHICH == head ]]; then
+            git diff --exit-code "$BASE" HEAD -- rust
+            mkdir "$TMPDIR/base"
+            git archive "$BASE" plugins/claude-code/dist/cli | tar -xf - -C "$TMPDIR/base"
+            ln -s "$PWD/node_modules" "$TMPDIR/base/node_modules"
+          fi
+          cat "$RUNNER_TEMP/aba.rs" >> rust/crates/squeal-engine/tests/assembly/discovery/came_meanwhile.rs
+          cd rust
+          rustup toolchain install
+          run() { cargo test --locked -p squeal-engine --test assembly review1379b_back -- --ignored --nocapture; }
+          if [[ $WHICH == head ]]; then
+            WHICH=base COMPARE_BUNDLE="$TMPDIR/base/plugins/claude-code/dist/cli/squeal.mjs" run
+          fi
+          run
