@@ -122,6 +122,7 @@ export async function importClosure(
   const entrySet = new Set(entries);
   const virtual = new Set<string>();
   let untold = false;
+  const there = existsOnce();
 
   const through = async (id: string): Promise<void> => {
     if (virtual.has(id)) return;
@@ -136,13 +137,13 @@ export async function importClosure(
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
-    if (!existsSync(file)) {
+    if (!there(file)) {
       missing.add(file);
       return;
     }
     files.add(file);
     if (file.includes("node_modules")) return;
-    const hop = targetsNow(await importsOf(project, file));
+    const hop = targetsNow(await importsOf(project, file), there);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
     untold ||= hop.untold;
@@ -167,7 +168,7 @@ export async function directImports(
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
-  const hop = targetsNow(await moduleImports(project, file));
+  const hop = targetsNow(await moduleImports(project, file), existsSync);
   for (const target of hop.targets) {
     (existsSync(target) ? files : missing).add(target);
   }
@@ -257,6 +258,24 @@ export async function moduleImports(
   return { file, transform, hop, served, requires: asksDisk ? loads.requires : [] };
 }
 
+/**
+ * Whether a file is there, asked once in a walk: many modules import the same one,
+ * and the disk took more than half of a walk's time. One walk only. It reports each
+ * path that it asks for, found or missing, so a file that comes or goes later in the
+ * walk is a change of a path that its answer names (row 032-1379).
+ */
+function existsOnce(): (file: AbsolutePath) => boolean {
+  const known = new Map<AbsolutePath, boolean>();
+  return (file) => {
+    let there = known.get(file);
+    if (there === undefined) {
+      there = existsSync(file);
+      known.set(file, there);
+    }
+    return there;
+  };
+}
+
 /** Whether a list has the name of `specifier` now. */
 function addName(specifier: string, bare: string[], builtins: string[]): boolean {
   const builtin = builtinOf(specifier);
@@ -274,8 +293,11 @@ function addName(specifier: string, bare: string[], builtins: string[]): boolean
  * file can come, go or stand before another while the walks go on, and the key
  * would not name what it brings (row 032-1379).
  */
-function targetsNow({ file, hop, served, requires }: ModuleImports): ImportTargets {
-  const gone = new Set([...served.keys()].filter((path) => !existsSync(path)));
+function targetsNow(
+  { file, hop, served, requires }: ModuleImports,
+  there: (file: AbsolutePath) => boolean,
+): ImportTargets {
+  const gone = new Set([...served.keys()].filter((path) => !there(path)));
   if (gone.size === 0 && requires.length === 0) return hop;
   const withPublic = (files: readonly AbsolutePath[]) =>
     files.flatMap((path) => {
