@@ -1,0 +1,34 @@
+name: Probe two sources written directly after each other
+on: { push: { branches: ["probe/two-edits-1396"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          cd rust; rustup toolchain install; mkdir -p ../o
+          for v in 4789000643 f29f12efb2; do git checkout -qf $v; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; n=head; [ $v = f29f12efb2 ] && n=base; cp target/debug/squeal ../o/squeal-$n; done; sha256sum ../o/*
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal-two, path: o, retention-days: 3 }
+  two:
+    needs: build
+    strategy: { fail-fast: false, max-parallel: 12, matrix: { v: [head, base, stable], s: [1, 2, 3, 4] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-two }
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"
+          i=0; [ ${{ matrix.s }} -gt 2 ] && i=1000
+          timeout 1500 python3 two1398.py ${{ matrix.v }} $PWD/out/squeal-${{ matrix.v }} ${{ matrix.s }} 720 $i; true
