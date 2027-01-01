@@ -2,6 +2,7 @@
 //! part is listed and run first. That part does not hold the files of the run
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
+//! The same for a run that ended well just before the edit (032-1377).
 //!
 //! It stays in `flights`, behind all others, so whatever bars the open runs
 //! bars it too. No early place asks for it: without a key nothing is accepted.
@@ -16,7 +17,8 @@ impl Flight {
     pub(in crate::assembly) fn waits_again(&mut self) {
         if self.aside {
             self.waited += 1;
-            self.given_up |= self.waited > LISTINGS;
+            // One that ended well has all its results, and runs no file again.
+            self.given_up |= self.waited > LISTINGS && !self.clean();
         }
     }
 }
