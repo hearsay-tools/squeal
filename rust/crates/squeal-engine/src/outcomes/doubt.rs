@@ -1,7 +1,10 @@
 //! 032-1318. A test that fails writes a picture, a trace or a log into a folder
 //! that Git ignores. That is an input in doubt, so such a run gives no result.
-//! Its failure is told all the same, at no key. A PASS is not.
+//! Its failures are told all the same, at no key. What else it says is not: a
+//! pass can rest on a file that somebody else has changed since.
 use super::*;
+
+const REASON: &str = "this run looked at files below a folder that it wrote and that git ignores: only its failures count";
 
 /// What of a run's reads the run can have written itself.
 #[derive(Default)]
@@ -45,6 +48,7 @@ impl Doubt {
         s: &Selection,
         ledger: &Ledger,
         ignores: impl Fn(&str) -> bool,
+        loads: impl Fn(&str) -> bool,
     ) -> HashSet<String> {
         let name = |id: PathId| str::from_utf8(ledger.paths().resolve(id)?).ok();
         let fields = ["directories", "recursive", "unlisted"];
@@ -59,9 +63,14 @@ impl Doubt {
             let mut above = Path::new(p).ancestors().skip(1);
             !written.is_empty() && above.any(|dir| written.contains(dir))
         };
-        let fields = ["paths", "rewritten", "modules", "direct"];
-        let files = fields.into_iter().flat_map(|field| strings(row, field));
+        let fields = ["paths", "rewritten"].into_iter();
+        let files = fields.flat_map(|field| strings(row, field));
         let files = files.chain(s.inputs.iter().filter_map(|&id| name(id)));
+        // Code is never in doubt, also if no key had it before. Some runners
+        // report it only as a path.
+        let code = ["modules", "direct"].into_iter();
+        let code: HashSet<_> = code.flat_map(|field| strings(row, field)).collect();
+        let files = files.filter(|p| !code.contains(p) && !loads(p));
         let keyed = s.listings.folders().filter_map(|dir| name(dir?));
         let all = files.filter(below).chain(folders).chain(keyed);
         all.filter(|p| ignores(p)).map(str::to_owned).collect()
@@ -70,13 +79,15 @@ impl Doubt {
 
 impl Outcomes {
     /// Call before `finish`, after the pass that closed the run. `ignores`: what
-    /// Git ignored in that pass.
+    /// Git ignored in that pass. `loads`: whether a path that this runner only
+    /// reports as read is code.
     pub(crate) fn doubt(
         &mut self,
         seq: u64,
         ledger: &Ledger,
         report: Option<&Value>,
         ignores: impl Fn(&str) -> bool,
+        loads: impl Fn(&str) -> bool,
     ) {
         let (Some(flight), Some(report)) = (self.active.get_mut(&seq), report) else {
             return;
@@ -90,9 +101,32 @@ impl Outcomes {
             if failed.contains(&file)
                 && let Some(s) = flight.files.iter_mut().find(|s| s.file == file)
             {
-                s.doubt.names = Doubt::of(row, s, ledger, &ignores);
+                s.doubt.names = Doubt::of(row, s, ledger, &ignores, &loads);
             }
         }
+    }
+}
+
+impl FileOutcome {
+    /// Keep the failures alone. No pass, skip or missing test of this run says
+    /// that an earlier failure is gone.
+    pub(super) fn only_failures(&mut self, previous: &[State]) {
+        let unknown = |s: &State| State {
+            check: s.check.clone(),
+            outcome: Outcome::Unknown,
+            duration_ms: None,
+            location: s.location.clone(),
+            summary: Some(REASON.into()),
+            fingerprint: None,
+        };
+        for s in &mut self.states {
+            if s.outcome != Outcome::Fail {
+                *s = unknown(s);
+            }
+        }
+        let here: HashSet<_> = self.states.iter().map(|s| s.check.clone()).collect();
+        let gone = previous.iter().filter(|s| !here.contains(&s.check));
+        self.states.extend(gone.map(unknown));
     }
 }
 

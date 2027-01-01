@@ -485,6 +485,7 @@ impl Outcomes {
                     let fails = told.states.iter().any(|s| s.outcome == Outcome::Fail);
                     if decision == Decision::Accepted && fails {
                         told.decision = Decision::Seen;
+                        told.only_failures(previous);
                         told.compare(previous, None, &self.roots);
                         out = told;
                     }

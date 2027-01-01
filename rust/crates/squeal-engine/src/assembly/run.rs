@@ -133,8 +133,10 @@ impl WorktreeEngine {
         };
         self.outcomes.words(f.sequence, words);
         let ignores = |name: &str| self.listing.git_ignores(name);
+        let runner = self.config.hosts[f.part].runner();
+        let loads = |name: &str| crate::keying::loads(runner, Some(name.as_bytes()));
         self.outcomes
-            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores);
+            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores, loads);
         let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
