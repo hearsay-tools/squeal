@@ -32,26 +32,64 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: |
-          node "$TMPDIR/probe/a.cjs" targeted | tee -a "$TMPDIR/target.txt"
-          "$floor" "$TMPDIR/probe/a.cjs" targeted | tee -a "$TMPDIR/target.txt"
+      - name: Further path cases
+        run: |
+          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/path.cjs" targeted; done | tee "$TMPDIR/paths.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: target
-          path: ${{ env.TMPDIR }}/target.txt
+          name: paths
+          path: ${{ env.TMPDIR }}/paths.txt
+      - run: pnpm install --frozen-lockfile
       - run: |
-          node "$TMPDIR/probe/a.cjs" random
-          "$floor" "$TMPDIR/probe/a.cjs" random
+          sudo apt-get update -q
+          sudo apt-get install -yq musl-tools
+          git diff --stat "$base" "$head" -- rust
+          echo "PNPM=$(node -p 'require("./package.json").packageManager')" >> "$GITHUB_ENV"
+      - name: Build native CLI and both runner hosts
+        env:
+          T: x86_64-unknown-linux-musl
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_INCREMENTAL: '0'
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
+          for tag in base head; do
+            git checkout --detach "${!tag}"
+            git rev-parse HEAD
+            git diff --exit-code --stat
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$TMPDIR/$tag-out" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            mkdir "$TMPDIR/$tag-pkg"
+            tar xzf "$TMPDIR/$tag-out/squeal-linux-x64.tar.gz" -C "$TMPDIR/$tag-pkg"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair
+          retention-days: 1
+          path: ${{ env.TMPDIR }}/*-out/*.tar.gz
+      - name: C
+        run: python3 -u "$TMPDIR/probe/c.py" | tee "$TMPDIR/scene.txt"
       - if: always()
-        run: pnpm install --frozen-lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: scene
+          path: ${{ env.TMPDIR }}/scene.txt
+      - name: Additional B cases
+        if: always()
+        run: python3 -u "$TMPDIR/probe/extras.py" 2>&1 | tee "$TMPDIR/extras.txt"
       - if: always()
-        run: pnpm run lint
+        uses: actions/upload-artifact@v4
+        with:
+          name: extras
+          path: ${{ env.TMPDIR }}/extras.txt
+      - name: B
+        if: always()
+        run: python3 -u "$TMPDIR/probe/b.py" 2>&1 | tee "$TMPDIR/b.txt"
       - if: always()
-        run: pnpm run typecheck
-      - if: always()
-        run: pnpm run build && git status --short && git diff --exit-code --stat
-      - if: always()
-        run: pnpm exec vitest run test/runners/observe/{forgotten-await,made,promises}.test.ts test/runners/vitest/observe.test.ts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lanes
+          path: ${{ env.TMPDIR }}/b.txt
       - if: always()
         run: |
           python3 -c 'import shutil,os,pathlib; p=pathlib.Path(os.environ["TMPDIR"]); assert p.parent==pathlib.Path(os.environ["RUNNER_TEMP"]) and p.name.startswith("r1329."); shutil.rmtree(p)'
