@@ -1,0 +1,42 @@
+name: Review 1357 seed extra
+on:
+  push:
+    branches: [probe/review-1357-extra]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}', run-id: '53120019251', github-token: '${{ github.token }}', merge-multiple: true}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          pnpm install --frozen-lockfile
+          cat /proc/sys/fs/inotify/max_queued_events
+          time python3 -u extra.py
+  optional:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env: {CARGO_PROFILE_DEV_DEBUG: '0', CARGO_INCREMENTAL: '0'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          cd rust
+          cat ../warn.rs >> crates/squeal-engine/src/listing/git/tests/names.rs
+          rustup toolchain install
+          cargo test --locked -p squeal-engine --lib review1357_name_during_optional_warning -- --nocapture
