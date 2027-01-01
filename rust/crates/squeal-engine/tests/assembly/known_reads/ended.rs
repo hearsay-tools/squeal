@@ -5,15 +5,15 @@
 use super::*;
 
 /// The edits that take the result of the run of `<name>`.
-const EDITS: [fn(&str) -> (String, &'static str); 2] = [
-    |name| (format!("{name}.mjs"), "export default 1;// edited"),
-    |name| (format!("{name}.test.mjs"), "// edited"),
+const EDITS: [(&str, &str); 2] = [
+    ("mjs", "export default 1;// edited"),
+    ("test.mjs", "// edited"),
 ];
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_test_that_lost_an_import_is_no_reader_after_an_edit_at_the_end_of_its_run() {
-    for (n, edit) in EDITS.iter().enumerate() {
+    for (n, (end, text)) in EDITS.into_iter().enumerate() {
         let t = project(&format!("known-ended-{n}"), |_| String::new());
         FILES.iter().for_each(|name| hold(&t, name));
         let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
@@ -24,7 +24,7 @@ fn a_test_that_lost_an_import_is_no_reader_after_an_edit_at_the_end_of_its_run()
         release(&t, &name);
         // Its process is gone, and the engine has not read its report.
         until(|| children(&hosts) == 1);
-        let (path, text) = edit(&name);
+        let path = format!("{name}.{end}");
         let old = fs::read_to_string(t.0.join("repo").join(&path)).unwrap();
         let text = if path == file {
             old + text
