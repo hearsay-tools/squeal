@@ -1,0 +1,68 @@
+name: Review 1362
+on: { push: { branches: ['probe/review-1362-*'] } }
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: be3dde3c03a5c64a7d1fe4c803f7772f90430798
+  LAST: d3e45e9a4c30933dd9a8f7551c670de7814693d0
+jobs:
+  timed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: astral-sh/setup-uv@v6
+      - name: Build
+        run: |
+          cp trace.py timed.py names.py "$TMPDIR"
+          git checkout -q -f --detach "$LAST"; git rev-parse HEAD; python "$TMPDIR/trace.py"
+          (cd rust; cargo build --locked -q --release -p squeal-cli) && cp rust/target/release/squeal "$TMPDIR/next"
+      - name: Slow call, normal call and a large worktree
+        run: |
+          go() { timeout "$1" python "$TMPDIR/timed.py" next "$TMPDIR/next" first || echo FAILED; }
+          export WORK=3
+          OFFSETS=-10,30,100,200,300 RANDOM_N=25 PROBE_PAUSE2=400 go 600
+          OFFSETS=-10 RANDOM_N=40 go 300
+          WIDE=5000 OFFSETS=-10,30 RANDOM_N=12 WORK=1 go 500
+      - name: Names and changes again
+        run: timeout 900 python "$TMPDIR/names.py" "$TMPDIR/next" || echo FAILED
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: astral-sh/setup-uv@v6
+      - name: Twenty rounds of the three tests, then all of status_wait and the daemon part
+        run: |
+          git checkout -q -f --detach "$LAST"; git rev-parse HEAD
+          cd rust
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' crates/squeal-cli/tests/status_wait/mod.rs
+          bad=0
+          cargo test --locked -q -p squeal-cli --test cli --no-run
+          for i in $(seq 20); do echo "ROUND $i"; cargo test --locked -q -p squeal-cli --test cli -- --include-ignored --test-threads 3 status_wait::first_part || { bad=1; echo "ROUND $i RED"; }; done
+          echo WHOLE MODULE
+          cargo test --locked -p squeal-cli --test cli -- --include-ignored --test-threads 3 status_wait:: || bad=1
+          cargo test --locked -q -p squeal-cli --lib --bins status_wait || bad=1
+          cargo test --locked -q -p squeal-daemon --features dev-harness --test daemon_service -- --include-ignored --test-threads 2 first_part::by_name || bad=1
+          exit $bad
