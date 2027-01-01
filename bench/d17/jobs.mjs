@@ -8,6 +8,10 @@ export const JOBS = [
   { lane: "jest", files: 100 },
   { lane: "node-test", files: 100 },
   { lane: "pytest", files: 100 },
+  { lane: "lint", files: 100 },
+  { lane: "beside", files: 220 },
+  { lane: "writer", files: 1600 },
+  { lane: "writes", files: 200 },
 ];
 
 /** `lanes` is `all` or names with commas; `files` and `pairs` of the run replace the ones of each job. */

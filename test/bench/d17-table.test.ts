@@ -92,6 +92,10 @@ test("the run file chooses lanes, files and pairs, and never more pairs than a j
     ["jest", 3],
     ["node-test", 3],
     ["pytest", 3],
+    ["lint", 3],
+    ["beside", 3],
+    ["writer", 3],
+    ["writes", 3],
   ]);
   expect(jobsOf({ lanes: "vitest-3,jest", files: 60, pairs: 1 })).toEqual([
     { lane: "vitest-3", files: 60, pairs: 1 },
