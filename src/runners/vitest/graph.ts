@@ -56,9 +56,7 @@ export interface ImportEdges {
 }
 
 /** One hop of the transform graph out of a project file. */
-export interface ImportTargets {
-  /** What Vite made of the file, which the rest was read from; `null` when it has none. */
-  readonly transform: Transformed | null;
+interface ImportTargets {
   readonly targets: readonly AbsolutePath[];
   readonly bare: readonly string[];
   readonly builtins: readonly string[];
@@ -71,12 +69,24 @@ export interface ImportTargets {
   readonly edges: ImportEdges | null;
 }
 
-/** What a walk asks of each file it comes to. */
-export interface Hops {
-  exists(file: AbsolutePath): boolean;
-  /** One hop out of an existing project file. */
-  of(project: TestProject, file: AbsolutePath): Promise<ImportTargets>;
+/**
+ * What a module's transform says of its imports, and nothing of what the disk
+ * says: that is `targetsNow`'s part, for each walk anew (row 032-1379).
+ */
+export interface ModuleImports {
+  readonly file: AbsolutePath;
+  /** What Vite made of the file, which the rest was read from; `null` when it has none. */
+  readonly transform: Transformed | null;
+  /** The hop, if each file that an import names is there. */
+  readonly hop: ImportTargets;
+  /** The files it names whose URL names one in the public folder when they are not there. */
+  readonly served: ReadonlyMap<AbsolutePath, AbsolutePath>;
+  /** The `require` calls, when one of them names a file. Else the hop has them. */
+  readonly requires: readonly string[];
 }
+
+/** One hop out of a project file. A walk takes its own, or what a walk beside it read. */
+export type ImportsOf = (project: TestProject, file: AbsolutePath) => Promise<ModuleImports>;
 
 const BUILTINS: ReadonlySet<string> = new Set(
   builtinModules.map((name) => name.split("/")[0] ?? name),
@@ -96,12 +106,12 @@ const BUILTINS: ReadonlySet<string> = new Set(
  * read. Its dynamic imports are left to `virtualReads`: a module of generated
  * routes would bring the whole project into each test that reaches it.
  *
- * Row 032-1379: `hops` shares what walks beside this one found (`TurnHops`).
+ * Row 032-1379: `importsOf` shares what walks beside this one read (`TurnImports`).
  */
 export async function importClosure(
   project: TestProject,
   entries: readonly AbsolutePath[],
-  hops: Hops = { exists: existsSync, of: importTargets },
+  importsOf: ImportsOf = moduleImports,
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
@@ -126,13 +136,13 @@ export async function importClosure(
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
-    if (!hops.exists(file)) {
+    if (!existsSync(file)) {
       missing.add(file);
       return;
     }
     files.add(file);
     if (file.includes("node_modules")) return;
-    const hop = await hops.of(project, file);
+    const hop = targetsNow(await importsOf(project, file));
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
     untold ||= hop.untold;
@@ -157,7 +167,7 @@ export async function directImports(
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
-  const hop = await importTargets(project, file);
+  const hop = targetsNow(await moduleImports(project, file));
   for (const target of hop.targets) {
     (existsSync(target) ? files : missing).add(target);
   }
@@ -200,72 +210,122 @@ export function servedTransform(project: TestProject, file: AbsolutePath): Trans
   return graph?.getModuleById(file)?.transformResult ?? null;
 }
 
-/** One hop of the transform graph: the import targets of an existing project file. */
-export async function importTargets(
+/** What an existing project file imports, by its transform alone. */
+export async function moduleImports(
   project: TestProject,
   file: AbsolutePath,
-): Promise<ImportTargets> {
-  const transformed = await transformOf(project, file);
-  if (transformed === null) return NO_TARGETS;
+): Promise<ModuleImports> {
+  const transform = await transformOf(project, file);
+  if (transform === null) {
+    return { file, transform, hop: NO_TARGETS, served: new Map(), requires: [] };
+  }
   const targets: AbsolutePath[] = [];
   const edges = { static: [] as AbsolutePath[], dynamic: [] as AbsolutePath[] };
   const bare: string[] = [];
   const builtins: string[] = [];
-  // Whether a list has its name now.
-  const add = (specifier: string): boolean => {
-    const builtin = builtinOf(specifier);
-    if (builtin !== null) builtins.push(builtin);
-    else {
-      const name = packageName(specifier);
-      if (name === null) return false;
-      bare.push(isManifest(specifier, name) ? specifier : name);
-    }
-    return true;
-  };
+  const served = new Map<AbsolutePath, AbsolutePath>();
   // Kept apart before they are joined: Vite lists a literal `import()` only in `dynamicDeps`.
   const deps = [
-    ...(transformed.deps ?? []).map((dep) => [dep, edges.static] as const),
-    ...(transformed.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic] as const),
+    ...(transform.deps ?? []).map((dep) => [dep, edges.static] as const),
+    ...(transform.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic] as const),
   ];
   let untold = false;
   for (const [dep, kind] of deps) {
-    const paths = depPaths(dep, file, project);
-    const told = paths.length > 0 || add(dep);
+    const path = depToPath(dep, file, project.config.root);
+    const told = path !== null || addName(dep, bare, builtins);
     untold ||= isUntold(dep, told, aliasesOf(project));
-    targets.push(...paths);
-    kind.push(...paths);
+    if (path === null) continue;
+    targets.push(path);
+    kind.push(path);
+    const inPublic = publicTwin(dep, path, project);
+    if (inPublic !== null) served.set(path, inPublic);
   }
-  const fromDeps = targets.length;
-  // Review wave-11b B2: a `require` Vite does not see. One no specifier
-  // names can reach any package, as `module` can. Review wave-11d S3: a
-  // relative one reaches a file, walked like an import's.
-  const loads = moduleLoads(file, transformed);
-  for (const specifier of loads.requires) {
-    if (isRelative(specifier)) {
-      const target = requireTarget(file, specifier);
-      if (target === null) builtins.push("module");
-      else targets.push(target);
-      const manifest = folderManifest(file, specifier, target);
-      if (manifest !== null) targets.push(manifest);
-    } else if (builtinOf(specifier) !== null || packageName(specifier) !== null) add(specifier);
-    // An absolute path or a `#` import, not resolved here: it can load anything.
-    else builtins.push("module");
-  }
-  if (loads.unnamed) builtins.push("module");
-  // A relative `require` resolved here loads its target as an import does.
-  edges.static.push(...targets.slice(fromDeps));
+  const loads = moduleLoads(file, transform);
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
-  const virtual = virtualDeps(transformed);
-  return {
-    transform: transformed,
+  const hop = {
     targets,
     bare,
     builtins,
     untold,
     environment: named,
-    virtual,
+    virtual: virtualDeps(transform),
     edges,
   };
+  const asksDisk = loads.requires.some(isRelative);
+  if (!asksDisk) addRequires(file, loads.requires, hop);
+  if (loads.unnamed) builtins.push("module");
+  return { file, transform, hop, served, requires: asksDisk ? loads.requires : [] };
+}
+
+/** Whether a list has the name of `specifier` now. */
+function addName(specifier: string, bare: string[], builtins: string[]): boolean {
+  const builtin = builtinOf(specifier);
+  if (builtin !== null) builtins.push(builtin);
+  else {
+    const name = packageName(specifier);
+    if (name === null) return false;
+    bare.push(isManifest(specifier, name) ? specifier : name);
+  }
+  return true;
+}
+
+/**
+ * The hop as the disk is now. A walk never takes this answer from another one: a
+ * file can come, go or stand before another while the walks go on, and the key
+ * would not name what it brings (row 032-1379).
+ */
+function targetsNow({ file, hop, served, requires }: ModuleImports): ImportTargets {
+  const gone = new Set([...served.keys()].filter((path) => !existsSync(path)));
+  if (gone.size === 0 && requires.length === 0) return hop;
+  const withPublic = (files: readonly AbsolutePath[]) =>
+    files.flatMap((path) => {
+      const inPublic = gone.has(path) ? served.get(path) : undefined;
+      return inPublic === undefined ? [path] : [path, inPublic];
+    });
+  const now = {
+    ...hop,
+    targets: withPublic(hop.targets),
+    bare: [...hop.bare],
+    builtins: [...hop.builtins],
+    edges: {
+      static: withPublic(hop.edges?.static ?? []),
+      dynamic: withPublic(hop.edges?.dynamic ?? []),
+    },
+  };
+  addRequires(file, requires, now);
+  return now;
+}
+
+/**
+ * Review wave-11b B2: a `require` Vite does not see. One no specifier
+ * names can reach any package, as `module` can. Review wave-11d S3: a
+ * relative one reaches a file, walked like an import's.
+ */
+function addRequires(
+  file: AbsolutePath,
+  requires: readonly string[],
+  hop: {
+    targets: AbsolutePath[];
+    bare: string[];
+    builtins: string[];
+    edges: { static: AbsolutePath[] };
+  },
+): void {
+  const fromDeps = hop.targets.length;
+  for (const specifier of requires) {
+    if (isRelative(specifier)) {
+      const target = requireTarget(file, specifier);
+      if (target === null) hop.builtins.push("module");
+      else hop.targets.push(target);
+      const manifest = folderManifest(file, specifier, target);
+      if (manifest !== null) hop.targets.push(manifest);
+    } else if (!addName(specifier, hop.bare, hop.builtins)) {
+      // An absolute path or a `#` import, not resolved here: it can load anything.
+      hop.builtins.push("module");
+    }
+  }
+  // A relative `require` resolved here loads its target as an import does.
+  hop.edges.static.push(...hop.targets.slice(fromDeps));
 }
 
 /**
@@ -285,7 +345,6 @@ async function urlOf(environment: DevEnvironment, file: string): Promise<string>
 }
 
 const NO_TARGETS: ImportTargets = {
-  transform: null,
   targets: [],
   bare: [],
   builtins: [],
@@ -477,9 +536,15 @@ function depPaths(dep: string, importer: string, project: TestProject): Absolute
   const { root } = project.config;
   const path = depToPath(dep, importer, root);
   if (path === null) return [];
+  const inPublic = publicTwin(dep, path, project);
+  return inPublic === null || existsSync(path) ? [path] : [path, inPublic];
+}
+
+/** The file in the public folder that `dep` names if there is none at `path`. */
+function publicTwin(dep: string, path: AbsolutePath, project: TestProject): AbsolutePath | null {
   const { publicDir } = project.vite.config;
-  const served = publicDir && /^\/(?!@)/.test(dep) && !existsSync(path);
-  return served ? [path, join(publicDir, relative(root, path))] : [path];
+  if (!publicDir || !/^\/(?!@)/.test(dep)) return null;
+  return join(publicDir, relative(project.config.root, path));
 }
 
 /** The IDs of the virtual modules that `code` imports statically, as Vite's `unwrapId` reads them. */

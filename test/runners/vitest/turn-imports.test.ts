@@ -6,7 +6,7 @@ import type { TestProject } from "vitest/node";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import type { InvalidatedPath, RunnerClosure } from "../../../src/core/types/runner.js";
 import { importClosure } from "../../../src/runners/vitest/graph.js";
-import { TurnHops } from "../../../src/runners/vitest/turn-hops.js";
+import { TurnImports } from "../../../src/runners/vitest/turn-imports.js";
 import { type FixtureProject, openFixture, outcomes, ref, SLOW } from "./helpers.js";
 
 /*
@@ -105,6 +105,48 @@ const named = (walks: readonly RunnerClosure[], path: string) =>
     .filter((walk) => walk.paths.includes(path))
     .map(({ testFile }) => `${testFile.project} ${testFile.path.slice("test/".length)}`);
 
+/**
+ * Two walks in one turn that both come to `src/hub.ts`. The first has ended, and the
+ * second waits for the transform of a module before it, until `later` is called.
+ */
+async function heldTurn(files: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), "squeal-032-1379-"));
+  dirs.push(dir);
+  const [hold, under] = [join(dir, "hold"), join(dir, "under")];
+  writeFileSync(hold, "");
+  const fx = await openFixture("basic", {
+    "vitest.config.ts": [
+      'import { existsSync, writeFileSync } from "node:fs";',
+      'import { setTimeout as delay } from "node:timers/promises";',
+      `const [hold, under] = ${JSON.stringify([hold, under])};`,
+      "export default {",
+      '  test: { include: ["test/**/*.test.ts"] },',
+      '  plugins: [{ name: "holds", async transform(_: string, id: string) {',
+      '    if (!id.endsWith("/src/held.ts") || !existsSync(hold)) return;',
+      "    writeFileSync(under, '');",
+      "    while (existsSync(hold)) await delay(5);",
+      "  } }],",
+      "};",
+      "",
+    ].join("\n"),
+    "src/held.ts": value('import "./hub.ts";'),
+    "test/first.test.ts": testOf('import "../src/hub.ts";'),
+    "test/second.test.ts": testOf('import "../src/held.ts";'),
+    ...files,
+  });
+  const second = ref("test/second.test.ts");
+  const [first, walk] = [ref("test/first.test.ts"), second].map((test) => fx.adapter.closure(test));
+  if (first === undefined || walk === undefined) throw new Error("no walks");
+  await expect.poll(() => existsSync(under), { timeout: 20_000 }).toBe(true);
+  // The answers of a turn come together, so only time says that the first has ended.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const later = () => {
+    rmSync(hold);
+    return walk;
+  };
+  return { fx, first, second, later };
+}
+
 describe("vitest adapter: the walks of a turn share what they find (032-1379)", SLOW, () => {
   it("answers as each walk alone, before and after every kind of edit", async () => {
     const fx = await openFixture("basic", FILES);
@@ -164,49 +206,89 @@ describe("vitest adapter: the walks of a turn share what they find (032-1379)", 
   });
 
   it("takes the imports of the bytes that it names, when a run drops a transform meanwhile", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "squeal-032-1379-"));
-    dirs.push(dir);
-    const [hold, under] = [join(dir, "hold"), join(dir, "under")];
-    writeFileSync(hold, "");
-    const fx = await openFixture("basic", {
-      // The transform of `src/held.ts` waits while `hold` exists.
-      "vitest.config.ts": [
-        'import { existsSync, writeFileSync } from "node:fs";',
-        'import { setTimeout as delay } from "node:timers/promises";',
-        `const [hold, under] = ${JSON.stringify([hold, under])};`,
-        "export default {",
-        '  test: { include: ["test/**/*.test.ts"] },',
-        '  plugins: [{ name: "holds", async transform(_: string, id: string) {',
-        '    if (!id.endsWith("/src/held.ts") || !existsSync(hold)) return;',
-        "    writeFileSync(under, '');",
-        "    while (existsSync(hold)) await delay(5);",
-        "  } }],",
-        "};",
-        "",
-      ].join("\n"),
-      "src/shared.ts": value('import "./before.ts";'),
+    const { fx, first, second, later } = await heldTurn({
+      "src/hub.ts": value('import "./before.ts";'),
       "src/before.ts": value(),
       "src/after.ts": value(),
-      "src/held.ts": value('import "./shared.ts";'),
-      "test/first.test.ts": testOf('import "../src/shared.ts";'),
-      "test/second.test.ts": testOf('import "../src/held.ts";'),
       "test/beside.test.ts": testOf(),
     });
-    const [first, second] = [ref("test/first.test.ts"), ref("test/second.test.ts")];
-    const asked = together(fx, [first, second]);
-    await expect.poll(() => existsSync(under), { timeout: 20_000 }).toBe(true);
-    // The first walk has read `shared.ts`. Now it has other bytes, which a run finds.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    fx.write("src/shared.ts", value('import "./after.ts";'));
+    // The first walk has read the hub. Now it has other bytes, which a run finds.
+    fx.write("src/hub.ts", value('import "./after.ts";'));
     expect(outcomes(await fx.adapter.run([ref("test/beside.test.ts")], fx.runOptions()))).toEqual([
       "pass",
     ]);
-    rmSync(hold);
-    const walk = (await asked)[1];
-    const told = walk?.imports?.find((file) => file.path === "src/shared.ts");
+    const walk = await later();
+    expect((await first).paths).toContain("src/before.ts");
+    const told = walk.imports?.find((file) => file.path === "src/hub.ts");
     expect(told?.static).toEqual(["src/after.ts"]);
-    expect(walk?.paths).toContain("src/after.ts");
+    expect(walk.paths).toContain("src/after.ts");
     expect(walk).toEqual(await fx.adapter.closure(second));
+  });
+
+  /*
+   * A file can come, go or stand before another while the walks go on. Git can
+   * ignore it, so nothing else tells the engine what a key lacks. The first walk
+   * has asked the disk. The other one must not take its answer.
+   */
+  const deep = 'module.exports = require("./deep.cjs");\n';
+  const needs = (name: string) =>
+    value(
+      'import { createRequire } from "node:module";',
+      "const require = createRequire(import.meta.url);",
+      `export const needed = () => require("${name}");`,
+    );
+  it.each([
+    { what: "a required file comes", hub: needs("./made.cjs"), now: { "src/made.cjs": deep } },
+    {
+      what: "a required folder comes",
+      hub: needs("./made"),
+      now: { "src/made/index.js": deep.replace("./", "../") },
+    },
+    {
+      what: "a file stands before the one that was found",
+      hub: needs("./made"),
+      had: { "src/made.json": "{}" },
+      now: { "src/made.js": deep },
+    },
+    {
+      what: "a file stands before the folder that was found",
+      hub: needs("./made"),
+      had: { "src/made/index.js": "" },
+      now: { "src/made.js": deep },
+    },
+    {
+      what: "the file before the one that is found goes",
+      hub: needs("./made"),
+      had: { "src/made.js": "", "src/made.json": "{}" },
+      now: { "src/made.js": null },
+      names: ["src/made.json"],
+    },
+    {
+      what: "an imported file comes",
+      hub: value('import "./made.js";'),
+      now: { "src/made.js": 'import "./deep.cjs";\n' },
+    },
+    {
+      what: "an imported file goes",
+      hub: value('import "./made.js";'),
+      had: { "src/made.js": "" },
+      now: { "src/made.js": null },
+      names: ["public/src/made.js", "src/made.js.ts"],
+    },
+  ])("asks the disk itself when $what meanwhile", async ({ hub, had = {}, now, names }) => {
+    const files = { "src/hub.ts": hub, "src/deep.cjs": "module.exports = 1;\n", ...had };
+    const { fx, first, second, later } = await heldTurn(files);
+    for (const [path, text] of Object.entries(now)) {
+      if (text === null) fx.remove(path);
+      else fx.write(path, text);
+    }
+    const walk = await later();
+    const [early, alone] = [await first, await fx.adapter.closure(second)];
+    for (const name of names ?? ["src/deep.cjs"]) {
+      expect(early.paths, "the first walk ended before").not.toContain(name);
+      expect(walk.paths).toContain(name);
+    }
+    expect(walk).toEqual(alone);
   });
 
   it("reads a module once for all walks of a turn, and again when Vite serves another", async () => {
@@ -237,21 +319,21 @@ describe("vitest adapter: the walks of a turn share what they find (032-1379)", 
         environments: { ssr: { moduleGraph: { getModuleById: (id: string) => served.get(id) } } },
       },
     } as unknown as TestProject;
-    const walk = async (name: string, hops?: TurnHops) => {
+    const walk = async (name: string, turn?: TurnImports) => {
       reads = 0;
-      const { files } = await importClosure(project, [at(name)], hops);
+      const { files } = await importClosure(project, [at(name)], turn?.of);
       return { files: [...files].map((file) => file.slice(root.length + 1)), reads };
     };
 
     const each = (await walk("leaf.ts")).reads;
-    const hops = new TurnHops();
-    expect(await walk("a.ts", hops)).toEqual({
+    const turn = new TurnImports();
+    expect(await walk("a.ts", turn)).toEqual({
       files: ["a.ts", "hub.ts", "leaf.ts"],
       reads: 3 * each,
     });
-    expect(await walk("b.ts", hops)).toEqual({ files: ["b.ts", "hub.ts", "leaf.ts"], reads: each });
+    expect(await walk("b.ts", turn)).toEqual({ files: ["b.ts", "hub.ts", "leaf.ts"], reads: each });
     serve("hub.ts");
-    expect(await walk("b.ts", hops)).toEqual({ files: ["b.ts", "hub.ts"], reads: each });
+    expect(await walk("b.ts", turn)).toEqual({ files: ["b.ts", "hub.ts"], reads: each });
     expect((await walk("b.ts")).reads).toBe(2 * each);
   });
 });
