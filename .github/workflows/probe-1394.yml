@@ -1,7 +1,7 @@
 name: Probe 1394
 on: {push: {branches: ['probe/1394-*']}}
 permissions: {contents: read}
-env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, HEAD94: 677aa9ee0d9c67eb1eff78a653c2fad5b1182ce7}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, HEAD94: 947a9b5fd27a1b291df87e519c774bdfc802039e}
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -21,29 +21,26 @@ jobs:
   hunt:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    strategy: {fail-fast: false, matrix: {side: [now, head]}}
+    strategy:
+      fail-fast: false
+      matrix: {include: [{busy: 1, seeds: '2 10 17 18 2 10 17 18'}, {busy: 1, seeds: '1 3 4 5 6 7 8 9'}, {busy: 0, seeds: '1 2 3 4 5 6'}]}
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false, path: probe}
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false, path: tree, ref: "${{ matrix.side == 'head' && env.HEAD94 || env.BASE }}"}
+        with: {persist-credentials: false, ref: '${{ env.HEAD94 }}'}
       - uses: pnpm/action-setup@v6.1.0
-        with: {package_json_file: tree/package.json}
       - uses: actions/setup-node@v4
-        with: {node-version-file: tree/.node-version}
-      - working-directory: tree
-        run: |
-          git rev-parse HEAD; git apply ../probe/.github/probe1394/hunt.patch
-          pnpm install --frozen-lockfile; cd rust; rustup toolchain install
+        with: {node-version-file: .node-version}
+      - run: |
+          git rev-parse HEAD; pnpm install --frozen-lockfile; cd rust; rustup toolchain install
           cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
           program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
-          mkdir "$RUNNER_TEMP/work"; export TMPDIR="$RUNNER_TEMP/work" SQUEAL_NODE=$(command -v node) HUNT_STEPS=18 HUNT_DISTURB=1
+          mkdir "$RUNNER_TEMP/work"; export TMPDIR="$RUNNER_TEMP/work" SQUEAL_NODE=$(command -v node) HUNT_STEPS=18 HUNT_DISTURB=${{ matrix.busy }}
           cd crates/squeal-daemon; red=0
-          for seed in 2 10 17 18 2 10 17 18; do
+          for seed in ${{ matrix.seeds }}; do
             HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture > "$RUNNER_TEMP/said" 2>&1 || red=$((red+1))
-            echo "SEED $seed"; grep -E '^HUNT (CLEAN|FOUND)|^PROBE|HUNT FOUND|"(results compared|cold engines|settled|not settled|disturbed)"' "$RUNNER_TEMP/said" | cut -c1-1800 || tail -40 "$RUNNER_TEMP/said"
+            echo "SEED $seed"; grep -E '^HUNT CLEAN|HUNT FOUND|"(results compared|cold engines|settled|not settled|disturbed)"' "$RUNNER_TEMP/said" | cut -c1-1800 || tail -40 "$RUNNER_TEMP/said"
           done
-          echo "RED $red of 8"
+          echo "RED $red"
   scene:
     needs: build
     runs-on: ubuntu-24.04
