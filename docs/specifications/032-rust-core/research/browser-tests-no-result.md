@@ -6,6 +6,9 @@ runtime, config and cache folders. The test environment of the project builds
 the application and starts a server; the build, the state and the screenshots
 of failed tests are in one Git-ignored folder of the project.
 
+The repair of row 1318 was tried on 2027-01-01: see the last section. The sections
+before it describe beta.264.
+
 ## Result
 
 A browser test that fails writes screenshots into that folder. The beta takes
@@ -68,3 +71,48 @@ state files also got "inputs changed during 4 runs in a row".
 `remote.alwaysLocal` for the browser tests does not help: tests A and B had the
 same outcome in both places. For a missing command in `requires.commands`,
 `status --full` says that the remote lacks it and that the files run here.
+
+## With the repair (row 1318, commit 0a51c202af), 2027-01-01
+
+Own build of that commit, a new clone, an empty store, dependencies installed
+before the daemon started (no reinstall followed). Screenshots at their usual
+place in the project. Test A, environment warm. "Told" is the message to a
+simulated agent session that asks every 2 s. Times are UTC.
+
+**Each failure was told, 6 of 6**, none with a saved result.
+
+| Break | Edit | First run | Told after the edit | After that run's end | Runs in all |
+|---|---|---|---|---|---|
+| 1, here | 23:56:54.8 | 23:57:16.7 to 23:57:56.2 | 62.2 s | 0.8 s | 3 |
+| 2, here | 00:02:54.3 | 00:03:17.7 to 00:03:57.2 | 63.9 s | 1.0 s | 2, then the next edit |
+| 3, here | 00:04:46.2 | 00:05:01.9 to 00:05:42.3 | 59.0 s | 2.9 s | 3 |
+| 4, here, after a repair | 00:10:45.9 | 00:11:03.7 to 00:11:47.9 | 64.1 s | 2.1 s | 3 |
+| 5, on a remote | 00:19:56.3 | 00:20:37.8 to 00:21:50.8 | 117.9 s | 3.4 s | 1 |
+| 6, here, longer wait | 00:22:57 | 00:23:56.3 to 00:24:50.2 | 115.6 s | 2 s | 2 |
+
+| Repair | Edit | Runs | Told |
+|---|---|---|---|
+| back to the exact old text | 00:09:08.0 | 0: the saved pass was used | once, after 16.3 s |
+| new text | 00:13:40.5 | 2, both passed: the first (71.7 s) not saved, the second (65.2 s) saved | once, after 163.0 s |
+
+| At rest | Watched | Runs started |
+|---|---|---|
+| broken | 3 min 35 s after the third run | 0 |
+| passing | 3 min 13 s after the saved run | 0 |
+
+- **A pass of test A is saved**, so row 1324 does not show here: both times (first
+  warm-up and repair) the first pass was refused and the second saved. During both
+  refused runs the test environment rewrote its own state file, which made new
+  revisions. That this is the cause is concluded from the times.
+- **`squeal run browser <file> --wait` answers only after the repeats.** With a
+  wait of 105 s it ended without a verdict (exit 3) in breaks 1 to 4, although the
+  agent had been told after about 60 s. With 280 s (break 6) it named the 2
+  failures, exit 1, after 172 s. Break 5 was cut at 92 s, before the failure.
+- `squeal status <file>` shows the failure as "Stale" with "not a saved result",
+  changes to "Pending" for each repeat, and exits 3. In the look taken at rest
+  after break 1 the summary said "Known failures: 0", with the two failures under
+  "Earlier failures".
+
+Limits: one test, one remote run. The one-minute load at the edits was 0.8 to
+9.95, mostly from other work; repair 1, break 4 and break 6 began above 9. Load
+went above 10 during some trials.
