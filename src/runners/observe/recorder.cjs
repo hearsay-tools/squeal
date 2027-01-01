@@ -65,7 +65,7 @@ const { now } = Date;
 const { compare, from: bytesFrom } = Buffer;
 const { toString: bufferText } = Buffer.prototype;
 const { isUtf8 } = require("node:buffer");
-const { isUint8Array } = require("node:util").types;
+const { isProxy, isUint8Array } = require("node:util").types;
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -106,6 +106,8 @@ const KINDS = [
   "v",
   "x",
 ];
+/** The encodings of a read whose text `proof` compares with what the test wrote. */
+const READ_AS = ["utf8", "utf-8", "hex", "base64", "base64url", "latin1", "utf16le"];
 /** The length of one file that a test wrote, and of all, up to which `proof` keeps them. */
 const OWN_ONE = 65_536;
 const OWN_ALL = 1 << 20;
@@ -198,6 +200,7 @@ function install(settings) {
    * them `changed` and `looked` hold each path written or read, with the folders above it. A
    * `mkdir` only looks. `own` holds what the test wrote itself (`proof`), `cleared` what
    * only Node looked at, as it removed it for the test: the test learns nothing of that.
+   * `touched`, `told` and `anew`: see `tells`.
    */
   const seen = new Map();
   const pending = new Map();
@@ -241,6 +244,10 @@ function install(settings) {
       !abs.startsWith(gitDir) &&
       !abs.includes(nodeModules) &&
       !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix));
+  const plain = (p) => {
+    const abs = toPath(p);
+    return abs !== null && kept(abs) ? abs : null;
+  };
   const scoped = (p) => {
     const abs = toPath(p);
     if (abs?.startsWith(gitDir)) usesGit(abs);
@@ -267,9 +274,8 @@ function install(settings) {
     }
   };
 
-  /** Adds `abs` under `file`; false when it was already there. */
-  const add = (file, kind, abs) => {
-    if (abs === top && kind !== "l" && kind !== "r") return false;
+  /** What is known of `file`, from its first call on. */
+  const knownOf = (file) => {
     let known = seen.get(file);
     if (known === undefined) {
       known = {
@@ -295,9 +301,63 @@ function install(settings) {
         looked: new Set(),
         own: new Map(),
         cleared: new Set(),
+        touched: new Set(),
+        told: new Set(),
+        anew: new Set(),
       };
       seen.set(file, known);
     }
+    return known;
+  };
+  const folders = function* (abs) {
+    for (let up = abs; up.length >= top.length; up = path.dirname(up)) yield up;
+  };
+  const isAnew = (known, abs) => [...folders(abs)].some((up) => known.anew.has(up));
+  /** Something was asked or done here, so the test can know what was there before. */
+  const touch = (known, abs) => {
+    if (isAnew(known, abs)) return;
+    for (const up of folders(abs)) {
+      if (known.touched.has(up)) return;
+      known.touched.add(up);
+    }
+  };
+
+  /**
+   * 032-1324. Whether a call succeeds can say what was there before, as does a removal or a
+   * `wx`. So `proof` starts only with the first call of all on a file (`touched` has each other
+   * one with the folders above it), and not below a folder that such a call was about (`told`):
+   * it can have moved all that is in it. What the test removed or made itself is `anew`: later
+   * calls on it, and below it, say nothing of what was there before.
+   */
+  const tells = (abs = top) => {
+    const file = current();
+    if (typeof file !== "string" || (proving !== null && isWithin(proving.abs, abs))) return;
+    const known = knownOf(file);
+    const names = new Set([abs]);
+    // By its real name too: the call can go through a link, or spell it another way.
+    for (const real of [
+      () => realpath(abs),
+      () => path.join(realpath(path.dirname(abs)), path.basename(abs)),
+    ]) {
+      try {
+        const name = real();
+        names.add(name.startsWith(realRoot) ? root + name.slice(realRoot.length) : name);
+      } catch {
+        // not there
+      }
+    }
+    for (const name of names) {
+      touch(known, name);
+      if (!isAnew(known, name)) known.told.add(name);
+    }
+  };
+  const isTold = (known, abs) =>
+    known.touched.has(abs) || [...folders(abs)].some((up) => known.told.has(up));
+
+  /** Adds `abs` under `file`; false when it was already there. */
+  const add = (file, kind, abs) => {
+    if (abs === top && kind !== "l" && kind !== "r") return false;
+    const known = knownOf(file);
     if (kind !== "v" && kind !== "x") {
       const nested = proving !== null && isWithin(proving.abs, abs);
       if (kind !== "w") {
@@ -305,6 +365,7 @@ function install(settings) {
         else if (!asked(known, abs)) known.cleared.add(abs);
       }
       if (!nested) {
+        touch(known, abs);
         disown(file, known, abs);
         // A listing can have shown what was there before.
         for (const name of kind === "l" ? [...known.own.keys(), ...known.v] : [])
@@ -474,22 +535,43 @@ function install(settings) {
     if (text) return bytesFrom(data);
     if (isUint8Array(data) && data.length <= OWN_ONE) return bytesFrom(data);
   };
-  /** Does what a read gave say exactly `bytes`? */
-  const isSame = (value, bytes) =>
-    (typeof value === "string" && value === bytesText(bytes)) ||
-    (isUint8Array(value) && compare(value, bytes) === 0);
+  /**
+   * The encoding in which a read with these options gives a file, null for its bytes. Undefined if
+   * it can be another one, or if the read can also write (`flag`).
+   */
+  const encodingOf = (options) => {
+    let encoding = options ?? null;
+    if (encoding !== null && typeof encoding === "object") {
+      if (isProxy(options) || Object.getPrototypeOf(options) !== Object.prototype) return;
+      const own = Object.getOwnPropertyDescriptors(options);
+      if (own.flag && own.flag.value !== "r") return;
+      if (own.encoding && !("value" in own.encoding)) return;
+      encoding = own.encoding?.value ?? null;
+    }
+    return encoding === null || READ_AS.includes(encoding) ? encoding : undefined;
+  };
+  /** Does what a read gave in `encoding` say exactly `bytes`? */
+  const isSame = (value, bytes, encoding) =>
+    encoding === null
+      ? isUint8Array(value) && compare(value, bytes) === 0
+      : encoding !== undefined && value === bufferText.call(bytes, encoding);
+  /** Does `rmSync` with these options say the same whether anything was there or not? */
+  const isForced = (options) => {
+    if (options === null || typeof options !== "object" || isProxy(options)) return false;
+    return Object.getOwnPropertyDescriptor(options, "force")?.value === true;
+  };
   const isWithin = (abs, name) => name === abs || name.startsWith(withSep(abs));
   const asked = (known, abs) =>
     !known.cleared.has(abs) && LOOK_KINDS.some((kind) => known[kind].has(abs));
   const isListed = (known, dir) => known.l.has(dir) && !known.cleared.has(dir);
   const disown = (file, known, abs) => {
-    known.own.delete(abs);
+    if (known.own.delete(abs)) known.told.add(abs);
     if (known.v.has(abs)) add(file, "x", abs);
   };
 
   /**
-   * 032-1136, 032-1324. The test's own process wrote this file whole before it asked for it, so
-   * what was there before says nothing to the test. Each later read or look is compared with what
+   * 032-1136, 032-1324. The test's own process wrote this file whole before any other call on it
+   * (`tells`), so what was there before says nothing to the test. Each later read or look is compared with what
    * it wrote: a change by anybody else takes the proof away for good (`x`), and so does a call
    * that is not followed here. `v` tells of the proof, without any bytes.
    *
@@ -504,30 +586,34 @@ function install(settings) {
     if (kind === "remove") {
       for (const name of own?.keys() ?? []) if (isWithin(abs, name)) names.push(name);
     } else if (own?.has(abs)) names.push(abs);
-    const first = kind === "write" && !(before && asked(before, abs));
+    const first = kind === "write" && !(before && (asked(before, abs) || isTold(before, abs)));
     const ends = kind === "remove" && before?.fresh === abs;
     const clean =
       ends && !before.f.has(abs) && ![abs, path.dirname(abs)].some((dir) => isListed(before, dir));
     const free = typeof file === "string" && !settings.started && !branched.has(file);
     const follows = free && proving === null && (names.length > 0 || first || kind === "remove");
-    const isNew = follows && first && !isThere(abs);
     // Node's own functions call others of `fs` that are wrapped too.
     if (follows) proving = { abs, kind };
     recordKinds([kind === "read" || kind === "look" ? "f" : "w"], abs, false, kind === "look");
     const known = seen.get(file);
-    if (kind === "created" && free && known) known.fresh = abs;
+    if (kind === "created" && known) {
+      known.anew.add(abs);
+      if (free) known.fresh = abs;
+    }
     if (!follows || known === undefined) {
       if (follows) proving = null;
+      else if (kind === "write" || kind === "remove") tells(abs);
       return;
     }
+    const encoding = kind === "read" ? encodingOf(args[1]) : undefined;
+    const quiet = kind === "remove" && isForced(args[1]);
     if (kind === "write" && names.length === 0) names.push(abs);
     // Until it ended nobody knows what the file holds.
     const data = kind === "write" ? wholeOf(args) : undefined;
     const open = new Map();
     if (kind === "write" || kind === "remove") {
       for (const name of names) {
-        const was = own?.get(name);
-        open.set(name, { isNew: was === undefined ? isNew : was.isNew || was.gone === true });
+        open.set(name, {});
         known.own.set(name, open.get(name));
       }
     }
@@ -540,14 +626,18 @@ function install(settings) {
         let all = data?.length;
         for (const { bytes } of known.own.values()) all += bytes?.length ?? 0;
         if (now !== open.get(abs) || !(all <= OWN_ALL) || !isFile(abs)) return;
+        // Else the write changed another name as well.
+        if (lstatSync(abs).nlink !== 1) return;
         now.bytes = data;
         return true;
       }
       if (kind === "look" && now?.gone) return !isThere(abs);
       if (now?.bytes === undefined || !isFile(abs)) return;
-      // A file that was there before keeps its mode, for one.
-      if (kind === "look" && !now.isNew) return;
-      if (!isSame(kind === "read" ? result : readFileSync(abs), now.bytes)) return;
+      const same =
+        kind === "read"
+          ? isSame(result, now.bytes, encoding)
+          : compare(readFileSync(abs), now.bytes) === 0;
+      if (!same) return;
       add(file, "v", abs);
       return true;
     };
@@ -564,6 +654,8 @@ function install(settings) {
                 if (known.own.get(name) === open.get(name)) known.own.get(name).gone = true;
               if (clean && names.some((name) => known.v.has(name))) add(file, "v", abs);
               if (ends) known.fresh = null;
+              if (!quiet) touch(known, abs);
+              known.anew.add(abs);
               return;
             }
             if (holds(result)) return;
@@ -574,6 +666,7 @@ function install(settings) {
           proving = null;
         }
         for (const name of names) disown(file, known, name);
+        if (kind === "write" || kind === "remove") tells(abs);
       },
     };
   };
@@ -607,6 +700,7 @@ function install(settings) {
       for (const at of clean) {
         if (at === first || at.startsWith(withSep(first))) add(file, "b", `${now()} ${at}`);
       }
+      if (clean.includes(first)) knownOf(file).anew.add(first);
     };
   };
 
@@ -630,7 +724,7 @@ function install(settings) {
   };
 
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
-  wrapFs({ scoped, record, proof, making, calls });
+  wrapFs({ scoped, record, proof, making, tells, plain, calls });
   // A worker may stop without an output line. Do not rely on the absence of one.
   const starting = () => {
     const file = current();
