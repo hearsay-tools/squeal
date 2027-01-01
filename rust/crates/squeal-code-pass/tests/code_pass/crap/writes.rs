@@ -186,11 +186,14 @@ fn after_a_cut(dirs: &[tempfile::TempDir; 2], parts: usize, next: &Step, hit: i6
         let batch = stages(db, next, usize::MAX);
         publish(db, &batch);
         assert_eq!(batch.report().transitions, 0);
-        // What waited before keeps the revision of the step that was cut. The
-        // parts under the reserved name go with the next that are written.
+        // What waited before keeps the revision of the step that was cut, and
+        // `m0` is unknown until its test ran. The parts under the reserved name
+        // go with the next that are written.
         db.connection()
             .execute_batch(
-                "UPDATE states SET counted_at=2, changed_at=2
+                "UPDATE states SET outcome='pending' WHERE measure!='complexity'
+                    AND check_id IN (SELECT id FROM checks WHERE qualified_name='m0');
+                 UPDATE states SET counted_at=2, changed_at=2
                     WHERE measure!='complexity' AND outcome='pending';
                  DELETE FROM states WHERE worktree_id='w recount';",
             )
@@ -227,6 +230,24 @@ fn a_first_judgement_that_was_cut_leaves_what_a_new_worktree_has() {
             assert!(found[0] == found[1], "{name}, {parts} parts");
         }
     }
+}
+
+/// A pending row is work that a checkpoint waits for.
+#[test]
+fn an_unknown_that_a_cut_left_is_not_pending_when_its_test_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Store::create_scratch(dir.path()).unwrap();
+    counted(&db);
+    stages(&db, &step(1), 1);
+    let mut next = step(2);
+    next.tests[0].condition = Condition::Pending(Pending::Run);
+    publish(&db, &stages(&db, &next, usize::MAX));
+    let states = db.states("w", "many.ts").unwrap();
+    let m0 = (states.iter())
+        .filter(|s| s.check.qualified_name == "m0" && s.measure != Measure::Complexity)
+        .map(|s| s.outcome)
+        .collect::<Vec<_>>();
+    assert_eq!(m0, [Outcome::Unknown; 2]);
 }
 
 /// No row is left of the earlier content. The mark of the edit is written with

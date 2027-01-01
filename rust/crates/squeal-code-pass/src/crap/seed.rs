@@ -214,9 +214,9 @@ impl Checks {
 pub(super) struct Seeds {
     /// In the place of a stored state.
     pub over: Vec<CodeState>,
-    /// The store has no state yet, or an "unknown" of a first judgement that was
-    /// cut. The judgement of the same step takes its place there, and a step
-    /// that is cut before leaves the store as it is: the next one seeds again.
+    /// The store has no state yet. The judgement of the same step takes its
+    /// place there, and a step that is cut before leaves nothing: the next
+    /// one seeds again.
     pub new: Vec<CodeState>,
 }
 impl Seeds {
@@ -253,13 +253,17 @@ pub(super) fn seed(
         };
         for m in MEASURES {
             let old = existing.get(&(check.clone(), m));
-            let stays = |&i: &usize| !(first && prior.states[i].outcome == Outcome::Unknown);
-            if !step.enabled(m) || (!reset && old.is_some_and(stays)) {
+            // A first judgement that was cut left it. This one decides again,
+            // and the row stays until then: "pending" would be work to wait for.
+            if let Some(&i) = old
+                && first
+                && prior.states[i].outcome == Outcome::Unknown
+            {
+                prior.states[i].outcome = Outcome::Pending;
+            }
+            if !step.enabled(m) || (!reset && old.is_some()) {
                 continue;
             }
-            // An edit since the cut still counts as one.
-            let left = old.filter(|_| first).map(|&i| &prior.states[i]);
-            let at = left.map_or(step.revision, |s| s.counted_at);
             let state = CodeState {
                 check: check.clone(),
                 measure: m,
@@ -267,17 +271,15 @@ pub(super) fn seed(
                 value: None,
                 threshold: None,
                 blob: file.blob.clone(),
-                counted_at: at,
-                changed_at: at,
+                counted_at: step.revision,
+                changed_at: step.revision,
             };
-            let seeds = match reset && old.is_some() {
-                true => &mut seeds.over,
-                false => &mut seeds.new,
-            };
-            seeds.push(state.clone());
-            match old {
-                Some(&i) => prior.states[i] = state,
-                None => prior.states.push(state),
+            if let Some(&i) = old {
+                seeds.over.push(state.clone());
+                prior.states[i] = state;
+            } else {
+                seeds.new.push(state.clone());
+                prior.states.push(state);
             }
         }
     }
