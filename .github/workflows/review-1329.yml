@@ -5,7 +5,7 @@ on:
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  head: 2cab3acec66b62823ee46c6b117e2c0b4bbe3ea0
+  head: d0725aadf8f832ec34e48cb6b46e5a1311a703ca
   base: 667e55a55ef6d1d3407a5fc7a428326ea3e7d79a
 jobs:
   probe:
@@ -53,52 +53,13 @@ jobs:
           pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$TMPDIR/head-pkg/bin/squeal" --out "$TMPDIR/fix-out" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
           mkdir "$TMPDIR/fix-pkg"
           tar xzf "$TMPDIR/fix-out/squeal-linux-x64.tar.gz" -C "$TMPDIR/fix-pkg"
-      - name: Buffer and path controls
-        run: |
-          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/bytes.cjs" targeted; done | tee "$TMPDIR/bytes.txt"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bytes
-          path: ${{ env.TMPDIR }}/bytes.txt
       - name: Setup input matrix
-        run: python3 -u "$TMPDIR/probe/matrix.py" 2>&1 | tee "$TMPDIR/matrix.txt"
+        run: python3 -u "$TMPDIR/probe/plain.py" 2>&1 | tee "$TMPDIR/matrix.txt"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: matrix
           path: ${{ env.TMPDIR }}/matrix.txt
-      - name: Link control
-        run: python3 -u "$TMPDIR/probe/links2.py" 2>&1 | tee "$TMPDIR/links.txt"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: links
-          path: ${{ env.TMPDIR }}/links.txt
-      - name: B repair
-        if: always()
-        run: python3 -u "$TMPDIR/probe/bfix.py" 2>&1 | tee "$TMPDIR/bfix.txt"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bfix
-          path: ${{ env.TMPDIR }}/bfix.txt
-      - name: Random programs
-        if: always()
-        run: |
-          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/short.cjs" random; done | tee "$TMPDIR/random.txt"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: random
-          path: ${{ env.TMPDIR }}/random.txt
-      - name: C
-        if: always()
-        run: python3 -u "$TMPDIR/probe/cfix.py" | tee "$TMPDIR/scene.txt"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scene
-          path: ${{ env.TMPDIR }}/scene.txt
       - name: Verification
         if: always()
         run: |
@@ -107,8 +68,6 @@ jobs:
           pnpm run build
           git status --short
           test -z "$(git status --short)"
-          pnpm exec vitest run test/runners/observe/{forgotten-await,made,promises}.test.ts test/runners/vitest/observe.test.ts
-          PATH="$(dirname "$floor"):$PATH" pnpm exec vitest run test/runners/observe/made.test.ts test/runners/vitest/observe.test.ts
       - if: always()
         run: |
           python3 -c 'import shutil,os,pathlib; p=pathlib.Path(os.environ["TMPDIR"]); assert p.parent==pathlib.Path(os.environ["RUNNER_TEMP"]) and p.name.startswith("r1329."); shutil.rmtree(p)'

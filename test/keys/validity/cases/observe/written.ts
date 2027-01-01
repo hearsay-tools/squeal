@@ -312,6 +312,9 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         // `..` after a link, and after a folder.
         '  fs.mkdirSync("link/../m", { recursive: true });',
         '  fs.mkdirSync("old/../n");',
+        // A path in bytes, and bytes that are no text.
+        '  fs.mkdirSync(Buffer.from("o"));',
+        "  fs.mkdirSync(Buffer.from([0x70, 0xff]));",
         '  fill("j");',
         // Another test file of the run looks into one of them.
         '  globalThis[Symbol.for("squeal.currentTestFile")] = path.resolve("test/other.test.js");',

@@ -35,10 +35,17 @@ test('bytes',()=>{const wd=inject('wd');const v=fs.readFileSync(wd+"""+repr('/'+
    print('STATUS',tag,what,f.run(f.cli,'status','--full').stdout[:1300].replace(str(f.root),'ROOT'),flush=True)
   wait('init',0,30,4)
   if len(f.runs())<4: f.debug();return
-  d=Path(f.runs()[0].split(' ',2)[2]); assert d.parent==f.root/'.stage',d
-  for name in ['below','link','plain','hash']:
-   pos=len(f.runs());dest={'below':f.root/'data/one','link':f.root/'data/target'}.get(name,d/paths[name]);dest.write_text('bad')
-   wait(name,pos,6,1)
+  # Vitest may have replaced its initial instance on workspace discovery. Select
+  # the live one and explicitly establish which directory each test read.
+  for name in ['plain','hash']:
+   test=f.root/('test/'+name+'.test.mjs');pos=len(f.runs());test.write_text(test.read_text()+'\n// verify live folder\n');wait('pre-'+name,pos,9,1)
+   current=[l for l in f.runs()[pos:] if l.startswith(name+' good ')]
+   if not current:raise ValueError(('no current marker',name,f.runs()[pos:]))
+   d=Path(current[-1].split(' ',2)[2]); assert d.parent==f.root/'.stage',d
+   dest=d/paths[name]; assert dest.is_file() and dest.read_text()=='good'
+   pos=len(f.runs());dest.write_text('bad')
+   wait(name,pos,9,1)
+   print('CURRENT BYTES',tag,name,d.name,dest.read_text() if dest.exists() else 'gone',flush=True)
   pos=len(f.runs());test=f.root/'test/hash.test.mjs';test.write_text(test.read_text()+'\n// force re-read\n');wait('test',pos,7,1)
  finally:f.stop()
 with cf.ThreadPoolExecutor(2) as pool:
