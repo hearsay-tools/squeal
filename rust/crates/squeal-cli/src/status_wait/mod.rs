@@ -389,9 +389,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 status: &status,
                 proof,
             };
-            synced = own.proves(&look, |end| {
-                l.named(&selected.paths_of_files(), by.min(end))
-            }) && store.stands(&selected, &status);
+            synced = own.proves(&look, by, |end| l.named(&selected.paths_of_files(), end))
+                && store.stands(&selected, &status);
         }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];

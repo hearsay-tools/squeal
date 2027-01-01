@@ -219,11 +219,13 @@ impl Log {
             calls.len() - 1
         };
         self.around(index, false);
+        // The rule can use this relay too, so no lock is held.
+        let own = self.calls.lock().unwrap()[index].own();
         let flip = rule(&Seen {
             tag,
             pass: call,
             checkpoint,
-            own: self.calls.lock().unwrap()[index].own(),
+            own,
         });
         (index, flip)
     }

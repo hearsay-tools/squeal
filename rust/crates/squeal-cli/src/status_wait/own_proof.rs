@@ -32,17 +32,20 @@ impl Ask {
         }
     }
     /// Whether the daemon confirms the named files of this look. `ask` has to answer
-    /// by the time that it gets.
+    /// by the time that it gets. Before the end `by` of the wait that is half of what
+    /// is left: one more look, by the rule from before, has to fit after it.
     pub fn proves(
         &mut self,
         look: &Look<'_>,
+        by: Instant,
         ask: impl FnOnce(Instant) -> io::Result<Value>,
     ) -> bool {
         if self.left.is_zero() || !look.agrees() || look.selected.rows == self.denied {
             return false;
         }
         let began = Instant::now();
-        let now = ask(began + self.left);
+        let rest = by.saturating_duration_since(began);
+        let now = ask(began + self.left.min(rest / 2));
         self.left = self.left.saturating_sub(began.elapsed());
         // Another reader's comparison can go on, and then it refuses.
         let Ok(now) = now else {

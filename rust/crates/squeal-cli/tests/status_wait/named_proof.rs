@@ -9,7 +9,7 @@ use super::{
     pace::{armed, finish, ready, release},
     relay::{Call, REFRESH, Relay, STATUS, Step},
 };
-use squeal_json::{Value, object, to_string};
+use squeal_json::{Value, object, parse, to_string};
 use std::{
     fs,
     sync::{
@@ -24,14 +24,26 @@ const FILE: &str = "x.test.mjs";
 const PASS: &str = "import test from 'node:test';import {n} from './m.mjs';
 test('t',()=>{if(n!==1)throw Error('n is '+n)});\n";
 const FAIL: &str = "import test from 'node:test';import {n} from './m.mjs';
-test('t',()=>{throw Error('red with '+n)});\n";
+import {appendFileSync} from 'node:fs';
+test('t',()=>{appendFileSync('../ran','x');throw Error('red with '+n)});\n";
 
-/// The file has run with this content.
+/// The file has run with this content, a new failure twice.
 fn with(test: &str) -> Arc<Repo> {
     let r = ready();
     fs::write(r.root.join("m.mjs"), "export const n=1;\n").unwrap();
     fs::write(r.root.join(FILE), test).unwrap();
     r.status(&["--wait=20000", FILE], (test != PASS).into());
+    if test != PASS {
+        until("no second run", || {
+            fs::read(r.home.join("ran")).unwrap().len() == 2
+        });
+        until("it does not end", || {
+            let mut status = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+            let out = status.args(["status", "--json"]).output().unwrap();
+            let v = parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
+            v["runsOpen"].as_i64() == Some(0)
+        });
+    }
     Arc::new(r)
 }
 
@@ -148,10 +160,8 @@ fn a_named_result_counts_while_others_land() {
     for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
         let told = wait(&with(test), (20_000, &[FILE]), Step::Asked, |_| ());
         told.ends(code, result);
-        // The second run of a new failure can end during the first look.
-        let most = 1 + code as usize;
-        assert!(told.looks() <= most, "{}", told.why);
-        assert_eq!(told.own().len(), told.looks(), "{}", told.why);
+        assert_eq!(told.looks(), 1, "{}", told.why);
+        assert_eq!(told.own().len(), 1, "{}", told.why);
     }
 }
 
@@ -286,8 +296,8 @@ const RETRY: [&str; 4] = ["retry", FILE, "--reason", "environment"];
 
 /// A test that fails until `../fixed` is there, and then waits for `../release`.
 const FLAKY: &str = "import test from 'node:test';import {n} from './m.mjs';
-import {existsSync} from 'node:fs';
-test('t',async()=>{if(!existsSync('../fixed'))throw Error('red with '+n);
+import {appendFileSync,existsSync} from 'node:fs';
+test('t',async()=>{appendFileSync('../ran','x');if(!existsSync('../fixed'))throw Error('red with '+n);
 while(!existsSync('../release'))await new Promise(r=>setTimeout(r,20));});\n";
 
 #[test]

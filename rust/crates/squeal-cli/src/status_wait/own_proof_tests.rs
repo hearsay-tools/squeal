@@ -229,6 +229,10 @@ fn a_file_of_two_projects_needs_both() {
     assert!(!says(false, more).1);
 }
 
+fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
 /// The same rows, of which the daemon said no, are not worth a second comparison.
 #[test]
 fn a_wait_asks_once_for_the_same_rows() {
@@ -237,7 +241,7 @@ fn a_wait_asks_once_for_the_same_rows() {
     let yes = s.now.clone();
     insert(&mut s.now, "named", vec![row("", "old", false)]);
     let mut look = |s: &Seen, answer: &io::Result<Value>| {
-        ask.proves(&s.look(), |_| {
+        ask.proves(&s.look(), later(), |_| {
             asked += 1;
             match answer {
                 Ok(v) => Ok(v.clone()),
@@ -268,7 +272,7 @@ fn a_slow_comparison_is_given_up_for_the_whole_wait() {
     let mut left = vec![];
     for n in 0..4 {
         s.selected.rows = vec![format!("run {n}")];
-        assert!(!ask.proves(&s.look(), |end| {
+        assert!(!ask.proves(&s.look(), later(), |end| {
             let time = end.saturating_duration_since(Instant::now());
             left.push(time);
             std::thread::sleep(time.min(Duration::from_millis(300)));
@@ -280,4 +284,15 @@ fn a_slow_comparison_is_given_up_for_the_whole_wait() {
         left[0] <= MOST_TIME && left[1] <= Duration::from_millis(200),
         "{left:?}"
     );
+}
+
+#[test]
+fn a_question_near_the_deadline_leaves_time_for_one_more_look() {
+    let by = Instant::now() + Duration::from_millis(200);
+    let mut at = by;
+    Ask::new().proves(&seen(false).look(), by, |end| {
+        at = end;
+        Err(io::ErrorKind::TimedOut.into())
+    });
+    assert!(by - at >= Duration::from_millis(95), "{:?}", by - at);
 }
