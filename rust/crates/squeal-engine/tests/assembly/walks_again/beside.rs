@@ -13,7 +13,9 @@ for(let i=0;i<1500&&!fs.existsSync(p+'/done');++i)await new Promise(r=>setTimeou
 fn open(name: &str) -> (Scratch, WorktreeEngine, Log) {
     let before = |t: &Scratch| {
         t.write("shared.mjs", "export default 1;");
-        READERS.map(|n| t.write(&test(n), READER));
+        for n in READERS {
+            t.write(&test(n), READER);
+        }
     };
     let (t, mut e, mut log) = listed_as(name, (3, 3), before);
     edit(&t, &mut e, "shared.mjs");

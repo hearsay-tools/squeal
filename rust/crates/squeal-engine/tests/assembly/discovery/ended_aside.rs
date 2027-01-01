@@ -165,6 +165,119 @@ fn an_ended_run_gets_its_turn_after_a_while() {
     e.shutdown().unwrap();
 }
 
+/// An edit ends the whole list whose turn it was, and goes first again. After
+/// another while the run has its turn once more.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ended_run_gets_another_turn_after_the_first_was_ended() {
+    let (t, mut e, mut seen) = ended("ended-turns");
+    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+    let own = |seen: &Seen, e: &WorktreeEngine, parts: &[bool]| {
+        seen.parts == parts && seen.runs("leaf") >= parts.len() && !e.control().executing
+    };
+    seen.until(&mut e, |seen, e| own(seen, e, &[true]));
+    seen.later = 31_000;
+    seen.change(&t, &mut e, "leaf.mjs", "export default 1;");
+    // The list of everything has begun, and this ends it.
+    seen.change(&t, &mut e, "leaf.mjs", "export default 4;");
+    seen.until(&mut e, |seen, e| own(seen, e, &[true, true]));
+    // Of the same while: an edit does not begin it anew.
+    seen.later = 50_000;
+    seen.change(&t, &mut e, "leaf.mjs", "export default 5;");
+    seen.until(&mut e, |seen, e| own(seen, e, &[true; 3]));
+    seen.later = 62_000;
+    seen.change(&t, &mut e, "leaf.mjs", "export default 6;");
+    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+    assert_eq!(seen.parts, [true, true, true, false]);
+    assert_eq!((seen.runs("slow"), did(&t, "slow")), (1, 1));
+    e.shutdown().unwrap();
+}
+
+/// The run waits aside already when somebody waits for its answer. The next edit
+/// does not go before that. (A new run cannot be asked for beside a first part.)
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn no_further_edit_goes_first_once_somebody_waits_for_the_run_aside() {
+    for (asked, by_name) in [
+        (None, false),
+        (Some("leaf.test.mjs"), false),
+        (Some("slow.test.mjs"), false),
+        (Some("leaf.test.mjs"), true),
+        (Some("slow.test.mjs"), true),
+    ] {
+        let (t, mut e) = start(&format!("ended-later-{asked:?}-{by_name}"), "");
+        let mut seen = running(&t, &mut e, 2);
+        let waits = asked.map(|name| super::busy::file(&e, name));
+        ends(&t, &mut e, &mut seen, 2);
+        seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        first_part_ran(&mut seen, &mut e, "leaf");
+        match waits {
+            Some(known) if by_name => {
+                e.set_asked(true);
+                e.raise(&[known.file.path]);
+            }
+            Some(known) => e.await_files(&[(known.file, known.key)]),
+            None => (),
+        }
+        seen.change(&t, &mut e, "leaf.mjs", "export default 1;");
+        seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        let parts: &[bool] = match asked {
+            Some("slow.test.mjs") => &[true, false],
+            _ => &[true, true, false],
+        };
+        assert_eq!(seen.parts, parts, "{asked:?}");
+        assert_eq!(did(&t, "slow"), 1, "{asked:?}");
+        e.shutdown().unwrap();
+    }
+}
+fn first_part_ran(seen: &mut Seen, e: &mut WorktreeEngine, name: &str) {
+    seen.until(e, |seen, e| {
+        seen.parts == [true] && seen.runs(name) > 0 && !e.control().executing
+    });
+}
+
+/// 032-1377 beside 032-1384. Somebody waits by name for a test far back in the
+/// queue, and edits go on. The list whose turn it is judges the ended run and has
+/// that test next, before the others that the same edit reached.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_named_test_deep_in_the_list_is_next_after_the_turn_of_an_ended_run() {
+    for named in [true, false] {
+        // Four of them go first, and the others wait for a list of everything.
+        let deep = |t: &Scratch| {
+            t.write("deep.mjs", "export default 1;");
+            for n in 10..22 {
+                let text = "import {it} from 'vitest';import './deep.mjs';it('x',()=>{});";
+                t.write(&format!("d{n}.test.mjs"), text);
+            }
+            Seed::default()
+        };
+        let (t, mut e) = start_from(&format!("ended-named-{named}"), "", deep);
+        let mut seen = running(&t, &mut e, 2);
+        ends(&t, &mut e, &mut seen, 2);
+        seen.change(&t, &mut e, "deep.mjs", "export default 2;");
+        seen.until(&mut e, |seen, e| {
+            seen.parts == [true] && !seen.batches().is_empty() && !e.control().executing
+        });
+        e.set_asked(true);
+        if named {
+            e.raise(&["d21.test.mjs".into()]);
+        }
+        seen.later = 31_000;
+        seen.change(&t, &mut e, "leaf.mjs", "export default 1;");
+        seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        assert_eq!(seen.parts, [true, false], "{named}");
+        assert_eq!(did(&t, "slow"), 1, "{named}");
+        seen.forget();
+        seen.until(&mut e, |seen, _| seen.runs("d21") > 0);
+        let ran = seen.batches();
+        let next = ran[0].contains(&"d21.test.mjs");
+        assert_eq!(next, named, "{ran:?}");
+        assert!(seen.parts.is_empty(), "{named}: {:?}", seen.parts);
+        e.shutdown().unwrap();
+    }
+}
+
 /// Somebody waits for the answer of the run, so no edit goes before it.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
@@ -191,8 +304,14 @@ fn an_ended_run_that_somebody_waits_for_does_not_let_the_edit_go_first() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_with_a_long_test_of_its_own_does_not_go_before_an_ended_run() {
-    for (ms, parts) in [(30_001., [false].as_slice()), (29_000., &[true, false])] {
-        let name = format!("ended-long-{ms}");
+    // Also if another edit has gone first already.
+    for (ms, second, parts) in [
+        (30_001., false, [false].as_slice()),
+        (29_000., false, &[true, false]),
+        (30_001., true, &[true, false]),
+        (29_000., true, &[true, true, false]),
+    ] {
+        let name = format!("ended-long-{ms}-{second}");
         let mut known = Known {
             key: None,
             run: Provenance {
@@ -225,10 +344,18 @@ fn an_edit_with_a_long_test_of_its_own_does_not_go_before_an_ended_run() {
         };
         let (t, mut e) = start_from(&name, "", seed);
         let mut seen = running(&t, &mut e, 2);
-        ends(&t, &mut e, &mut seen, 2);
+        if second {
+            let other = fs::read_to_string(t.0.join("repo/other.test.mjs")).unwrap();
+            seen.change(&t, &mut e, "other.test.mjs", &format!("{other}\n//"));
+            fs::remove_file(t.0.join("gate")).unwrap();
+            std::thread::sleep(Duration::from_millis(1_500));
+            first_part_ran(&mut seen, &mut e, "other");
+        } else {
+            ends(&t, &mut e, &mut seen, 2);
+        }
         seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
         seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
-        assert_eq!(seen.parts, parts, "{ms}");
+        assert_eq!(seen.parts, parts, "{ms} {second}");
         assert_eq!(did(&t, "slow"), 1, "{ms}");
         e.shutdown().unwrap();
     }

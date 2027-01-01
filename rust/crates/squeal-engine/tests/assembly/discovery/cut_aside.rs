@@ -90,6 +90,13 @@ impl Seen {
         t.write(name, text);
         self.until(e, |_, e| e.control().revision > before);
     }
+    /// The files of each result.
+    pub fn batches(&self) -> Vec<Vec<&str>> {
+        let batches = self.saved.iter().map(|(_, b)| b.files.iter());
+        batches
+            .map(|files| files.map(|f| f.file.path.as_str()).collect())
+            .collect()
+    }
     /// The end of the run that was cut.
     fn cut(&self) -> Option<&(usize, ResultBatch)> {
         self.saved.iter().find(|(_, b)| b.end == End::Cancelled)

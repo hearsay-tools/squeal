@@ -8,9 +8,8 @@ impl WorktreeEngine {
     /// first kind, somebody who waits for an answer comes before the edit (032-1384).
     pub(super) fn may_go_first(&self) -> bool {
         let mut others = self.flights.iter().filter(|f| !f.gave_way()).peekable();
-        let named = |f: &Flight| f.files.iter().any(|file| self.raised.contains(&file.path));
         let asked = || self.scheduler.has_request() || !self.remote.owed.is_empty();
-        (others.peek().is_none() || others.all(|f| f.can_wait() && !named(f)) && !asked())
+        (others.peek().is_none() || others.all(|f| f.can_wait() && !self.is_awaited(f)) && !asked())
             && !self.tentative_inventory()
             && (self.leaves_many(0) || self.walks_again())
     }
