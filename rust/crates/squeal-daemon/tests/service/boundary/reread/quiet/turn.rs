@@ -81,7 +81,9 @@ fn a_turn_decodes_the_results_once_and_lets_go_of_them_at_its_end() {
     for turn in 0..3 {
         assert!(!held(&p), "turn {turn}");
         assert_eq!(at(&p, MAIN, PROMPT), None);
-        assert!(held(&p), "turn {turn}");
+        // Its first tool hook answers, and has them decoded beside.
+        assert_eq!(at(&p, MAIN, TOOL), None);
+        wait(|| held(&p));
         FETCHED.take();
         assert_eq!(at(&p, MAIN, TOOL), None);
         assert_eq!(at(&p, MAIN, STOP), None);
@@ -139,11 +141,7 @@ fn the_stop_of_a_subagent_takes_no_message_from_its_agent() {
         active: false,
         fork: false,
     };
-    says(
-        &p,
-        MAIN,
-        event(Harness::ClaudeCode, "kid", Some(g), stop),
-    );
+    says(&p, MAIN, event(Harness::ClaudeCode, "kid", Some(g), stop));
     assert_eq!(regressions(at(&p, MAIN, STOP)), 1);
     for event in [STOP, PROMPT, TOOL, STOP] {
         assert_eq!(at(&p, MAIN, event), None);
