@@ -1,0 +1,80 @@
+name: Probe 1394 watch
+on: {push: {branches: ['probe/1394-watch']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_PROFILE_DEV_DEBUG: '0', GH_TOKEN: '${{ github.token }}', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, STAMP: 42c5c4bf2f27b14638229819ff1e3c0a6238b37d, HEAD94: 444776937159338ea439dc39c24819dfb61cdd65}
+jobs:
+  tests:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: line on 26, node: dev, part: engine-rest, at: bc6f11afbded2e3a87c22a11cc11f62fdef90a10}
+          - {what: line on 22, node: floor, part: engine-rest, at: bc6f11afbded2e3a87c22a11cc11f62fdef90a10}
+          - {what: with on 26, node: dev, part: engine-rest, at: e865f48d8d972ded483f4bf673d68235e5a877f3}
+          - {what: with on 22, node: floor, part: engine-rest, at: e865f48d8d972ded483f4bf673d68235e5a877f3}
+          - {what: checks, node: dev, part: checks, at: e865f48d8d972ded483f4bf673d68235e5a877f3}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.at }}', fetch-depth: 2}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0', cache: pnpm}
+      - run: pnpm install --frozen-lockfile && echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: "0.12.2", enable-cache: true}
+      - run: uv python install 3.10 3.13
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD; rustup toolchain install
+          dev=$(command -v node)
+          if [ ${{ matrix.node }} = dev ]; then p=$dev q=$FLOOR_NODE; else p=$FLOOR_NODE q=$dev; fi
+          echo "SQUEAL_NODE=$p" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$q" >> "$GITHUB_ENV"; "$p" --version
+          cargo build --locked -p squeal-cli
+      - name: The new tests many times
+        if: matrix.part == 'engine-rest'
+        working-directory: rust
+        run: |
+          set -uo pipefail
+          cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          cd crates/squeal-engine; all=0
+          for t in moving_folder::; do red=0
+            for n in $(seq 20); do "$program" $t --include-ignored --test-threads=2 > "$RUNNER_TEMP/said" 2>&1 || { red=$((red+1)); grep -E "^test .*FAILED|panicked|left|right" -A2 "$RUNNER_TEMP/said" | cut -c1-3000 | head -30; }; done
+            tail -3 "$RUNNER_TEMP/said"; echo "TWENTY $t red $red"; all=$((all+red))
+          done
+          [ $all = 0 ]
+      - name: Tests
+        if: matrix.part == 'engine-rest' && !cancelled()
+        working-directory: rust
+        run: |
+          set -o pipefail
+          part=${{ matrix.part }}
+          case $part in
+            engine-*) node ../scripts/check-rust-shards.mjs engine --run "${part#engine-}" ;;
+            cli) PATH="${SQUEAL_NODE%/*}:$PATH" cargo test --locked --no-fail-fast -p squeal-cli -- --ignored --test-threads=1 --skip daemon::remote::asleep:: ;;
+            plain) cargo test --locked --no-fail-fast -p squeal-engine -p squeal-cli ;;
+          esac 2>&1 | grep -vE "^test .* (ok|ignored.*)$" | cut -c1-3000
+      - name: The red test and the checks
+        if: matrix.part == 'checks'
+        working-directory: rust
+        run: |
+          set -o pipefail
+          cargo fmt --all --check; cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tail -5
+          cargo test --locked -p squeal-watch 2>&1 | grep -E "test result|FAILED|panicked"
+          cargo test --locked --no-fail-fast -p squeal-engine 2>&1 | grep -E "test result|FAILED|panicked" | sort | uniq -c
+          sed -i '/self.feed.hurry();/d' crates/squeal-watch/src/native.rs; git diff --stat
+          if cargo test --locked -p squeal-watch --lib 2>&1 | tee "$RUNNER_TEMP/red" | grep -E "test result|FAILED|panicked" -A2; then echo "RED TEST STAYED GREEN"; exit 1; fi
+          grep -q "names_that_one_batch_cannot_hold_go_out_in_several ... FAILED" "$RUNNER_TEMP/red" && echo "RED WITHOUT THE REPAIR"
