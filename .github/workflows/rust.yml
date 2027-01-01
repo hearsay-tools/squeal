@@ -9,7 +9,7 @@ on:
       perf: {default: ""}
       extra: {default: ""}
 permissions: {contents: read, actions: read}
-env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be898, FILES: "${{ inputs.files }}"}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be8878074695c64b251ac18cdcd730684, FILES: "${{ inputs.files }}"}
 jobs:
   reports:
     runs-on: ubuntu-24.04
@@ -63,12 +63,13 @@ jobs:
           set -euo pipefail
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           for s in ${{ inputs.perf }}; do for n in named extra; do [ -d $RUNNER_TEMP/p/$n ] || continue
-            PERF=1 EDITS=2 python3 -u probe1226/rig.py $RUNNER_TEMP/out $s 1 "$n=$RUNNER_TEMP/p/$n/bin/squeal"
-            r() { sudo perf report -i /home/runner/perf-$s-$n.data --stdio "$@" 2>/dev/null | sed 's/  */ /g; s/ *- - *$//' | grep -v '^ *$'; }
-            r --no-children --sort comm -g none > $RUNNER_TEMP/out/$s-$n-comm.txt
-            r --no-children --sort comm,symbol -g none --percent-limit 0.3 > $RUNNER_TEMP/out/$s-$n-self.txt
-            r --children --sort comm,symbol -g none --percent-limit 0.4 > $RUNNER_TEMP/out/$s-$n-total.txt
-            head -30 $RUNNER_TEMP/out/$s-$n-comm.txt
+            PERF=1 EDITS=5 python3 -u probe1226/rig.py $RUNNER_TEMP/out $s 1 "$n=$RUNNER_TEMP/p/$n/bin/squeal"
+            for d in /home/runner/perf-$s-$n-*.data; do o=$RUNNER_TEMP/out/$(basename $d .data)
+              r() { sudo perf report -i $d --stdio "$@" 2>/dev/null | sed 's/  */ /g; s/ *- - *$//' | grep -v '^ *$'; }
+              r --no-children --sort comm -g none > $o-comm.txt
+              r --no-children --sort comm,symbol -g none --percent-limit 0.3 > $o-self.txt
+              r --children --sort comm,symbol -g none --percent-limit 0.4 > $o-total.txt
+            done
           done; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

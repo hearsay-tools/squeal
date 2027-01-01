@@ -106,10 +106,16 @@ def host(after, until):
 class Phase:
     def __init__(s, name, build, label, rnd, per=1): s.name, s.build, s.label, s.rnd, s.per = name, build, label, rnd, per
     def __enter__(s):
+        s.rec = None
+        if PERF and s.name != 'start':
+            pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
+            s.rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f"/home/runner/perf-{shape}-{s.label}-{s.name.replace(' ', '_')}.data", '-p', ','.join(pids)]); time.sleep(1)
         s.ms, s.at, s.zero, s.th = time.time() * 1000, time.monotonic(), cpu(), threads(); return s
     def __exit__(s, *e):
+        ok = e[0] is None and calm()
+        if s.rec: sp.run(['sudo', 'pkill', '-INT', 'perf']); s.rec.wait()
         if e[0]: return
-        ok = calm(); now, th, end = cpu(), threads(), time.time() * 1000
+        now, th, end = cpu(), threads(), time.time() * 1000
         split = collections.Counter()
         for k, (n, v) in th.items(): split[re.sub(r'[-_]?[0-9a-f]{8,}|-\d+$', '', n)] += v - s.th.get(k, (n, 0))[1]
         d = [now[i] - s.zero[i] for i in range(3)]
@@ -130,13 +136,7 @@ def whole(label, program, rnd):
         while time.monotonic() < end and sql('select count(key) from test_file_keys') != [(FILES,)]: time.sleep(.3)
     say('processes', [(p, v[0], v[1], Path(f'/proc/{p}/cmdline').read_bytes().replace(b'\0', b' ').decode()[:150]) for p, v in procs().items()])
     if not any(v[0] == 'daemon' for v in procs().values()): raise SystemExit('no daemon seen')
-    rec = None
-    if PERF:
-        pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
-        rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f'/home/runner/perf-{shape}-{label}.data', '-p', ','.join(pids)])
-        time.sleep(1)
     with Phase('run of all', program, label, rnd): say(run(*sq, 'run', '--all', '--wait', '800000', ok=False)[-160:].replace('\n', ' | '))
-    if rec: sp.run(['sudo', 'pkill', '-INT', 'perf']); rec.wait()
     few, many = EDITS, min(5, GROUPS)
     with Phase('edit of a module of 50', program, label, rnd, many):
         for g in range(many):
