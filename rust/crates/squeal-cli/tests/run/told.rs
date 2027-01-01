@@ -551,7 +551,7 @@ fn one_run_more(config: &str, ms: u32, asks: [&[&str]; 2]) {
         std::thread::sleep(Duration::from_millis(1500));
         let (text, _) = looks(&r);
         // What an edit made due waits for its next run as soon as its key has moved.
-        let due = text.contains("1 queued: d.test.mjs") && !manual;
+        let due = text.contains("1 queued behind 1 running: d.test.mjs") && !manual;
         let shown = due || text.contains("1 running: d.test.mjs");
         assert!(shown && !text.contains("Stale"), "{ask:?}: {text}");
         assert_eq!(ends(&r), before + 1, "{ask:?}");

@@ -298,6 +298,16 @@ impl Live {
         confirmed: Option<i64>,
         end: Instant,
     ) -> io::Result<super::phases::Phases> {
+        self.pages(obs, confirmed, true, end)
+    }
+    /// `ready`: each page has to be of a confirmed list.
+    fn pages(
+        &self,
+        obs: &Value,
+        confirmed: Option<i64>,
+        ready: bool,
+        end: Instant,
+    ) -> io::Result<super::phases::Phases> {
         let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
         let total = obs["fileCount"]
             .as_i64()
@@ -321,7 +331,9 @@ impl Live {
             }
             // HEAD can change without a revision. A page from before the
             // confirmed look cannot say that the commit selected nothing.
-            if page["withdrawals"].as_i64() < confirmed.max(obs["withdrawals"].as_i64()) {
+            if page["withdrawals"].as_i64() < confirmed.max(obs["withdrawals"].as_i64())
+                || ready && page["observation"]["ready"].as_bool() != Some(true)
+            {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
             Ok(page)
@@ -329,22 +341,8 @@ impl Live {
     }
     /// The queue beside a run whose list the daemon could not confirm in time. It
     /// only shows that a file runs or waits, and proves no result (032-1333).
-    pub(super) fn beside_a_run(&self, end: Instant) -> Option<super::phases::Phases> {
-        const PAUSE: Duration = Duration::from_millis(20);
-        loop {
-            let obs = self.status(false, end).ok()?;
-            let on = |name: &str| obs[name].as_bool() == Some(true);
-            if on("ready") && !on("quiet") && !on("conflict") {
-                // The list can move between the two calls.
-                if let Ok(phases) = self.phases(&obs, None, end) {
-                    return Some(phases);
-                }
-            }
-            if !on("running") || end <= Instant::now() + PAUSE {
-                return None;
-            }
-            std::thread::sleep(PAUSE);
-        }
+    pub(super) fn beside_a_run(&self, end: Instant) -> io::Result<super::phases::Phases> {
+        self.pages(&self.status(false, end)?, None, false, end)
     }
     pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end

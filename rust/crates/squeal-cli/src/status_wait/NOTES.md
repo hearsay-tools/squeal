@@ -326,7 +326,8 @@ daemon that listens.
 - 032-1333: a named status without `--wait` whose refresh got no answer reads the
   live queue once more (`Live::beside_a_run`), at most 250 ms and only while a run
   goes on. The list beside that run is not confirmed, so this only makes a file
-  pending, as `Selection::overlay` does; it never certifies a result.
+  pending, as `Selection::overlay` does; it never certifies a result. `squeal run`
+  and the other readers of the pages still wait for a confirmed list.
 - 032-1207: the reads after the deadline together wait at most 250 ms for a
   locked store (`squeal_store::until`). They give a whole answer or none
   (`reread`). Without one the wait answers `unsynced` with the cut that it had

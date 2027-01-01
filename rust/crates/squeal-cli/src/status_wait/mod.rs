@@ -561,7 +561,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 && !refreshed
                 && (selected.needs_phases() || selected.files.iter().any(|f| f.told))
                 && let Some(l) = &live
-                && let Some(queue) = l.beside_a_run(Instant::now() + REREAD)
+                && let Ok(queue) = l.beside_a_run(Instant::now() + REREAD)
             {
                 selected.overlay(&queue, false);
             }

@@ -309,6 +309,12 @@ impl Live {
                 page => page?,
             };
             let current = &page["observation"];
+            // Beside a run the daemon gives a list that it has not confirmed, for the display
+            // only (032-1333). A request selects from a confirmed one.
+            if current["ready"].as_bool() != Some(true) {
+                self.pause().map_err(|_| serving::busy())?;
+                continue;
+            }
             let withdrawals = page["withdrawals"]
                 .as_i64()
                 .ok_or(io::ErrorKind::InvalidData)?;
