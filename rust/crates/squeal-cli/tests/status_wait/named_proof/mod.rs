@@ -21,8 +21,8 @@ use squeal_json::{Value, object, to_string};
 use std::{
     fs,
     sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::sleep,
     time::{Duration, Instant, SystemTime},
@@ -121,7 +121,9 @@ fn wait(
     wait_and(r, what, at, event, true)
 }
 
-/// `on`: others land also in the looks after that one.
+/// `on`: others land also in the looks after that one. Not for ever once the question
+/// has had all its time: on a slow machine the daemon once answered nothing for 560 ms,
+/// and from then on only a look at the whole ends the wait.
 fn wait_and(
     r: &Arc<Repo>,
     (ms, paths): (u64, &[&str]),
@@ -131,9 +133,21 @@ fn wait_and(
 ) -> Told {
     let (here, due) = (r.clone(), AtomicBool::new(true));
     let calm = AtomicBool::new(false);
+    let (began, spent) = (Mutex::new(None::<Instant>), AtomicU64::new(0));
     let first = Arc::new(AtomicUsize::new(0));
     let (looks, at_look) = (AtomicUsize::new(0), first.clone());
     let relay = Relay::crowded(r, move |step| {
+        let mut question = began.lock().unwrap();
+        if let Some(began) = question.take() {
+            let ms = began.elapsed().as_millis() as u64;
+            if spent.fetch_add(ms, Ordering::AcqRel) + ms >= 400 {
+                calm.store(true, Ordering::Release);
+            }
+        }
+        if step == Step::Asked {
+            *question = Some(Instant::now());
+        }
+        drop(question);
         if step == Step::Before {
             looks.fetch_add(1, Ordering::AcqRel);
         }
