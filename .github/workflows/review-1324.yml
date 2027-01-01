@@ -1,0 +1,50 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-third-snapshot-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: b4dae587503f32bca595ab200cd75313330b4f89}
+          - {which: old, rev: 5efdbd92dd3247eeda683cf50a96e5c841f63bdc}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 28, persist-credentials: false}
+      - run: |
+          cp after.py ordinary.py "$RUNNER_TEMP/"
+          git checkout --detach ${{ matrix.rev }}
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli
+        working-directory: rust
+      - run: |
+          cp -r test/fixtures/jest/jest-30 "$TMPDIR/jest"
+          pnpm --dir "$TMPDIR/jest" install --frozen-lockfile --ignore-scripts
+      - run: python3 -u "$TMPDIR/after.py" ${{ matrix.which }} vitest
+      - run: python3 -u "$TMPDIR/ordinary.py" ${{ matrix.which }} vitest
+      - run: python3 -u "$TMPDIR/ordinary.py" ${{ matrix.which }} jest
+      - if: matrix.which == 'old'
+        run: |
+          git fetch -q --depth=1 origin 'refs/tags/squeal--v0.1.812'
+          git rev-parse FETCH_HEAD^{commit}
+          mkdir "$TMPDIR/stable"
+          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$TMPDIR/stable"
+          git checkout --detach e4b3caab45ab856573c99c6a72a55af189ca29bf
+          (cd rust && cargo build --locked -q -p squeal-cli)
+          python3 -u "$TMPDIR/after.py" control vitest
+          python3 -u "$TMPDIR/after.py" stable vitest
