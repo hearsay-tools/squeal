@@ -29,7 +29,7 @@ export default {
 - **The agent** (`agent.mjs`): `prompt`, `edit`, `look`, `tool`, `squeal`, `work` (goes on, one look a second), `stop`, `rest` (idle, and wakes when Squeal wakes it), `commit`. Every text it reads is in the output with its time. `s.another("name")` is a second agent in its own worktree.
 - **The project**: `runner` (`vitest`, `jest`, `node-test`), `files`, `tools` (npm packages), `config(s)` for `squeal.config.json`, `write(s)` to change files before the first commit.
 - **The numbers**: `s.row(name, number, yes or no, or null)`. `null` says that it never came. `s.until(look, ms)` gives seconds or `null`, `s.results(since)` the time of each stored result.
-- **Output**: one line for each name with all raw values, and `rows.json` with `scene, arm, pair, name, value, at, steal, machine`.
+- **Output**: one line for each name with all raw values, and `rows.json` with `scene, arm, pair, name, value, at, steal, machine`. Compare hook ratios only between runs on the same processor.
 
 **SAYS NOTHING** (exit 3) stands above the numbers when:
 
