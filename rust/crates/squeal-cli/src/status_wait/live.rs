@@ -327,6 +327,25 @@ impl Live {
             Ok(page)
         })
     }
+    /// The queue beside a run whose list the daemon could not confirm in time. It
+    /// only shows that a file runs or waits, and proves no result (032-1333).
+    pub(super) fn beside_a_run(&self, end: Instant) -> Option<super::phases::Phases> {
+        const PAUSE: Duration = Duration::from_millis(20);
+        loop {
+            let obs = self.status(false, end).ok()?;
+            let on = |name: &str| obs[name].as_bool() == Some(true);
+            if on("ready") && !on("quiet") && !on("conflict") {
+                // The list can move between the two calls.
+                if let Ok(phases) = self.phases(&obs, None, end) {
+                    return Some(phases);
+                }
+            }
+            if !on("running") || end <= Instant::now() + PAUSE {
+                return None;
+            }
+            std::thread::sleep(PAUSE);
+        }
+    }
     pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end
             .saturating_duration_since(Instant::now())
