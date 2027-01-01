@@ -232,3 +232,27 @@ fn a_run_asked_beside_an_open_one_is_shown_as_queued() {
         assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id));
     }
 }
+
+/// Its file has ended, and another file of the same run has not. The result comes
+/// with the end of the run, so until then nobody is told to run it (032-1333).
+#[test]
+fn a_file_that_ended_is_shown_as_running_until_its_run_has_ended() {
+    for moved_first in [false, true] {
+        let (mut s, t) = running(Origin::Backlog);
+        let id = work(0, 1).id;
+        let shown = |s: &Scheduler| s.shown(id, s.state(id).unwrap().1);
+        if moved_first {
+            s.enqueue(1, by_run(0, 2), Origin::Backlog);
+        }
+        assert!(s.file_ended(2, t.id, id));
+        if !moved_first {
+            // Without a move this is so anyway.
+            assert_eq!(shown(&s), Phase::Running(t.id));
+            s.enqueue(3, by_run(0, 2), Origin::Backlog);
+        }
+        assert_eq!(shown(&s), Phase::Running(t.id), "{moved_first}");
+        let all = t.files.iter().map(|&id| (id, Report::Unknown));
+        assert!(s.finish(t.id, End::Completed, all));
+        assert_eq!(shown(&s), Phase::Queued);
+    }
+}

@@ -437,9 +437,40 @@ fn a_told_failure_says_that_its_file_runs_again() {
     let again = "; it runs again now";
     let (text, _) = look_with(&r, |text, _| text.contains(again));
     assert!(text.contains(again) && text.contains("ouch"), "{text}");
-    let (text, all) = look_with(&r, |text, all| !runs(all) && !text.contains(again));
-    assert!(
-        !text.contains(again) && text.contains("ouch"),
-        "{text} {all:?}"
+    // Two calls made each look, so the text alone says when the run has ended.
+    let (text, _) = look_with(&r, |text, _| {
+        let told = text.contains("ouch");
+        assert!(told || text.contains("1 running: d.test.mjs"), "{text}");
+        told && !text.contains(again)
+    });
+    assert!(!text.contains(again) && text.contains("ouch"), "{text}");
+}
+
+/// 032-1333. The failing file has ended, and another one of the same run goes on. Its
+/// failure comes with the end of the run: a wait holds until then.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_wait_holds_while_another_file_of_the_run_goes_on() {
+    let r = imports(CLEAN, MANUAL, 0);
+    r.put(
+        "e.test.mjs",
+        "test('slow',async()=>{await new Promise((r)=>setTimeout(r,6000))});",
     );
+    let run = ["run", "browser", "--wait", "40000"];
+    r.cli(&run, 1);
+    let before = ends(&r);
+    r.cli(&run[..2], 0);
+    let end = Instant::now() + Duration::from_secs(20);
+    while ends(&r) == before && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The other file still takes some seconds.
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        let (text, all) = looks(&r);
+        let running = all["testFilesByPhase"]["running"].as_i64();
+        assert!(text.contains("1 running: d.test.mjs"), "{running:?} {text}");
+    }
+    let text = r.cli(&["status", "--wait", "40000", D], 1);
+    assert!(text.contains("ouch"), "{text}");
 }
