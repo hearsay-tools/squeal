@@ -18,16 +18,22 @@ impl Repo {
         };
         self.f.service.dispatch(request, Instant::now() + within)
     }
+    /// For a moment a question whose time ran out still holds the place of the
+    /// next one. That refusal says nothing of these names, so this asks again.
+    fn past_busy(&self, names: &[&str]) -> Result<Value, Refusal> {
+        let end = Instant::now() + SHORT;
+        loop {
+            match self.look(names, end.saturating_duration_since(Instant::now())) {
+                Err(Refusal::Busy) if Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                reply => return reply,
+            }
+        }
+    }
     /// The answer for `x` alone, which no other reader takes for a whole list.
     fn answers(&self, text: &str) {
-        // For a moment a question whose time ran out still holds the place of the next one.
-        let end = Instant::now() + SHORT;
-        let reply = loop {
-            match self.look(&["x.test.mjs"], end - Instant::now()) {
-                Err(Refusal::Busy) => std::thread::sleep(Duration::from_millis(5)),
-                reply => break reply.unwrap(),
-            }
-        };
+        let reply = self.past_busy(&["x.test.mjs"]).unwrap();
         let files = reply["files"].as_array().unwrap();
         let [x] = &files[..] else { panic!("{reply:?}") };
         assert!(x["path"] == "x.test.mjs" && x["project"] == "app", "{x:?}");
@@ -96,7 +102,8 @@ fn a_look_with_any_other_name_waits_for_the_whole_list() {
     ];
     let r = ran(PASS, FAIL);
     for names in names {
-        assert!(r.look(names, SHORT).is_err(), "{names:?}");
+        let refused = r.past_busy(names).unwrap_err();
+        assert_eq!(refused, Refusal::Unavailable, "{names:?}");
     }
     r.answers(FAIL);
     r.answers_whole(names[4]);
@@ -139,8 +146,7 @@ fn a_look_after_a_change_is_not_answered_by_the_first_part_before_it() {
         r.answers(FAIL);
         change(&r);
         // The stopped host lists no other first part either.
-        if let Ok(reply) = r.look(&["x.test.mjs"], SHORT) {
-            panic!("{what}: {reply:?}");
-        }
+        let refused = r.past_busy(&["x.test.mjs"]).unwrap_err();
+        assert_eq!(refused, Refusal::Unavailable, "{what}");
     }
 }
