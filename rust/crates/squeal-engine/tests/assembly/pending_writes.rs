@@ -130,8 +130,12 @@ fn only_a_pass_of_plain_writes_names_its_files() {
         let away = t.0.join("away");
         fs::rename(&root, &away).unwrap();
         fs::write(away.join("note.txt"), "7").unwrap();
+        fs::write(away.join("sub/in.txt"), "7").unwrap();
         fs::rename(&away, &root).unwrap();
     };
-    assert_eq!(after(&lose, false), None);
+    // macOS can keep them all. Then both names are told, never one of them.
+    let lost = after(&lose, false);
+    let kept = cfg!(target_os = "macos") && lost.as_ref() == Some(&two);
+    assert!(kept || lost.is_none(), "{lost:?}");
     e.shutdown().unwrap();
 }
