@@ -1,0 +1,68 @@
+name: Review stale module variants
+on:
+  push:
+    branches: ['probe/review-1196-v1']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  H: fa3147c2d2c232d447b512cb65d7ffe52dea9106
+  B: 06456832820845e7f10ff74fa9833ef6e436dc34
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cost,seed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 5}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py warm.py s1374.py cost.mjs "$RUNNER_TEMP/p/"
+          git switch --detach "$H"
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - name: Cost
+        if: matrix.part == 'cost'
+        run: |
+          for side in B H H B B H; do
+            git switch --detach "${!side}"
+            git rev-parse HEAD
+            pnpm exec tsrs --fast -p tsconfig.build.json
+            /usr/bin/time -f "TIME $side %e %U %S" node "$TMPDIR/cost.mjs" "$side"
+          done
+      - name: Build
+        if: matrix.part == 'seed'
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Seed
+        if: matrix.part == 'seed'
+        run: |
+          git rev-parse HEAD
+          python3 -c 'import sys,os;sys.path.insert(0,os.environ["TMPDIR"]);from warm import warm;[warm((False,True,i)) for i in [3,4,5]]' head
+          python3 "$TMPDIR/s1374.py" head 0 88
+      - name: Negative
+        if: matrix.part == 'seed'
+        run: |
+          sed -i '/await this.#refresh(url, root, importer, environment);/d' src/runners/vitest/runtime-imports.ts
+          git diff --stat
+          pnpm run build
+          python3 "$TMPDIR/s1374.py" disabled 0 3
+          python3 "$TMPDIR/s1374.py" disabled 22 25
+      - name: Base
+        if: matrix.part == 'cost'
+        run: |
+          git switch --detach "$B"
+          (cd rust && rustup toolchain install && cargo build -q --locked -p squeal-cli)
+          python3 "$TMPDIR/s1374.py" base 0 44
+          python3 -c 'import sys,os;sys.path.insert(0,os.environ["TMPDIR"]);from warm import warm;[warm((False,True,i)) for i in [3,4,5]]' base
