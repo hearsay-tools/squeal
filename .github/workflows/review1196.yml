@@ -1,0 +1,60 @@
+name: Review own module pass
+on:
+  push:
+    branches: ['probe/review-1196-c4']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  H: daba6bfb5a357165c7c3e74895b107e4f684a802
+  B: 49641c1e74f8d2e86b3211cbe77b792937525cad
+  L: 1f9c71889fb4ff6848585ee0f137e722c7e441c3
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py scenes.py more.py faults.py solo.py "$RUNNER_TEMP/p/"
+          git switch --detach "$H"
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Solo
+        run: python3 "$TMPDIR/solo.py" H
+      - name: Controls
+        run: python3 "$TMPDIR/more.py" H 2 74 20 21 22 23 35 107
+      - name: First call
+        run: |
+          python3 "$TMPDIR/faults.py" 1
+          pnpm run build
+          python3 "$TMPDIR/more.py" M1 2 74
+          git restore --source="$H" -- src/runners/observe/recorder.cjs plugins/claude-code/dist
+      - name: Bytes
+        run: |
+          python3 "$TMPDIR/faults.py" 2
+          pnpm run build
+          python3 "$TMPDIR/more.py" M2 20 21 22 23
+          git restore --source="$H" -- src/runners/vitest/own-modules.ts plugins/claude-code/dist
+      - name: Ignored
+        run: |
+          python3 "$TMPDIR/faults.py" 5
+          (cd rust && cargo build -q --locked -p squeal-cli)
+          python3 "$TMPDIR/more.py" M5 35 107
