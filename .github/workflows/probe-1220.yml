@@ -1,0 +1,56 @@
+name: Probe own writes tests
+on: { push: { branches: ["probe/named3-1362"] } }
+permissions: { contents: read }
+env: { RED: "077e6ef14b74ece0cb9ccc61d47c4b327487e9a1", GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { part: [daemon] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1324-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+            r1284-a-
+            r1284-short-
+            r1282-short-
+      - run: rustup toolchain install
+        working-directory: rust
+      - name: busy
+        run: |
+          cat > probe.py <<'P'
+          import sys
+          p='rust/crates/squeal-daemon/tests/service/boundary/first_part/by_name.rs';s=open(p).read()
+          old=s[s.index("        // For a moment a question"):s.index("        let files = reply")]
+          s=s.replace(old,"""        let t = Instant::now();
+                  let reply = self.look(&["x.test.mjs"], SHORT).unwrap_or_else(|e| panic!("REFUSED {e:?} after {:?}", t.elapsed()));
+          """)
+          open(p,'w').write(s)
+          P
+          F="--locked -p squeal-daemon --features dev-harness,daemon-allocator --lib"; T=a_look_with_any_other_name_waits
+          round(){ B=rust/$(cd rust; cargo test $F --no-run 2>&1 | grep -o 'target/debug[^)]*' | tail -1); cp $B $RUNNER_TEMP/$1
+            for w in 1 2 3 4 5 6; do (cd rust/crates/squeal-daemon; for k in 1 2 3 4 5; do TMPDIR=$RUNNER_TEMP timeout 100 $RUNNER_TEMP/$1 $T --include-ignored 2>&1 | grep -aE "REFUSED|panicked|^test result" | cut -c1-120; done > $RUNNER_TEMP/$1-$w.txt) & done; wait; echo "## $1"; cat $RUNNER_TEMP/$1-*.txt | sed 's/finished in.*//; s/([0-9]*)//' | sort | uniq -c; }
+          python3 probe.py; round before; git checkout -q HEAD -- rust; touch rust/crates/squeal-daemon/tests/service/boundary/first_part/by_name.rs rust/crates/squeal-daemon/src/lib.rs; round after
+          cd rust; c=0; for f in first_part::by_name settling registration::order order::; do cargo test --locked -q -p squeal-daemon --features dev-harness,daemon-allocator --tests -- --include-ignored --test-threads 3 $f > ../o.txt 2>&1 || c=1; echo "## $f"; grep -aE "test result: .* [1-9][0-9]* passed|FAILED|panicked at" -A4 ../o.txt | cut -c1-900 | head -40; done; exit $c
