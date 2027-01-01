@@ -1,0 +1,36 @@
+name: Review 1321
+on:
+  push:
+    branches: ['probe/review-1321-outage']
+permissions: { contents: read, actions: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head,base]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}/${{ matrix.side }}
+          run-id: 53086508308
+          github-token: ${{ github.token }}
+      - name: Probe
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/${{ matrix.side }}/squeal"
+          sha256sum "$TMPDIR/${{ matrix.side }}/squeal"
+          python3 -u review1321/outage.py ${{ matrix.side }}  2>&1 | tee "$TMPDIR/rows"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: '${{ matrix.side }}', path: '${{ runner.temp }}/rows', retention-days: 3}
