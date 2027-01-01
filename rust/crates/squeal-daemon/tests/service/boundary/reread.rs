@@ -17,7 +17,7 @@ mod lost;
 #[path = "reread/once.rs"]
 mod once;
 #[path = "reread/quiet.rs"]
-mod quiet;
+pub(super) mod quiet;
 #[path = "reread/started.rs"]
 mod started;
 #[path = "reread/stop.rs"]
@@ -26,6 +26,8 @@ mod stop;
 mod taken;
 #[path = "reread/tool.rs"]
 mod tool;
+#[path = "reread/words.rs"]
+mod words;
 
 pub(super) const GIT: &str = r#"#!/bin/sh
 umask 077
@@ -54,7 +56,11 @@ struct Pair {
 
 impl Pair {
     fn new() -> Self {
-        let (f, id) = live_with(|s| {
+        Self::with(true)
+    }
+
+    fn with(code: bool) -> Self {
+        let (f, id) = live_as(code, |s| {
             s.git = s.root.parent().unwrap().join("git");
             fs::write(&s.git, GIT).unwrap();
             fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
@@ -316,6 +322,8 @@ const BUDGET: Duration = Duration::from_millis(1800);
 /// does the first read of a start (032-1018).
 const READ: usize = 4;
 const FIRST: usize = READ / 2;
+/// More than fit into `BUDGET`.
+const READS: usize = 64;
 const CONFIRMED: &str = "all 1 test file is current (run on the files as they are now).";
 const RECORDED: &str = "Recorded at revision 0; workspace not confirmed.";
 
@@ -374,7 +382,9 @@ fn a_peer_publishing_during_the_read_costs_a_second_read_not_the_message() {
 fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() {
     let p = Pair::new();
     let hook = p.start();
-    let held = [1, 5, 9, 13, 17, 21, 25, 29];
+    // More reads than the time allows on any computer: a hook that gets past
+    // the last one answers, and rightly (032-1399).
+    let held: Vec<usize> = (0..READS).map(|n| 1 + READ * n).collect();
     let mut published = 0;
     // Its key leaves the target's and returns, so every recheck sees a move.
     let (reply, took) = p.run(&hook, &held, |n| {
@@ -383,8 +393,8 @@ fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() 
     });
     assert!(reply.is_err(), "{published} publications in {took:?}");
     assert!(took < BUDGET + Duration::from_millis(50), "{took:?}");
-    assert!((2..=8).contains(&published), "{published} in {took:?}");
-    assert!(p.calls() <= FIRST + 7 * READ, "{}", p.calls());
+    assert!((2..READS).contains(&published), "{published} in {took:?}");
+    assert!(p.calls() <= FIRST + published * READ, "{}", p.calls());
     assert_eq!(owed(&p.f, "main"), Some(true));
     told(p.batch());
     p.silent();

@@ -775,6 +775,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   (`look.rs`, 032-573): `ready` is false, runs and hosts stay, no run starts,
   and the look is repeated with its hints after 50 ms to 1 s. The ninth in a
   row takes the way of every other error, as a path can be unreadable for ever.
+  A look for a few files is repeated for those and for what the watch told
+  meanwhile (`listing::repeats`, 032-1385): it changed neither the ledger nor the
+  rules of the watch. One that was whole, or that lost an event, is repeated whole,
+  and so is a look that failed for any other reason.
   The look that judges a run has the same rule and a count of its own (032-579).
   A folder that moves while it is read ends that count earlier (032-762): the
   fourth look does without the proof that no folder moved. One that nobody can

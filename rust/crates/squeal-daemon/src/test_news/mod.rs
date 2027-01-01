@@ -239,6 +239,17 @@ impl Read {
             })
     }
 
+    /// The files whose lists it read, to say what changed among their imports.
+    pub(crate) fn listed(&self) -> HashSet<TestFileRef> {
+        let states = self.rows.states.iter();
+        let read = states.filter(|s| s.evidence.closure.is_some());
+        read.map(|s| {
+            let (_, project, path, _) = identity(&s.check);
+            TestFileRef::new(project.to_string_lossy(), path.to_string_lossy())
+        })
+        .collect()
+    }
+
     /// Compare a registration to the paired live read of the same Main rows.
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.

@@ -116,6 +116,7 @@ impl Registration {
         let Some(saved) = self.recorded().filter(|s| s.witnessed()) else {
             return Ok(None);
         };
+        i.lists.set(true); // by `witness`
         let tests = i
             .read
             .registration_digest(pin, true)
