@@ -113,6 +113,17 @@ export async function importClosure(
   entries: readonly AbsolutePath[],
   importsOf: ImportsOf = moduleImports,
 ): Promise<ImportClosure> {
+  const disk = new AskedOnce();
+  const closure = await walkImports(project, entries, importsOf, disk.there);
+  return disk.lost() ? walkImports(project, entries, importsOf, existsSync) : closure;
+}
+
+async function walkImports(
+  project: TestProject,
+  entries: readonly AbsolutePath[],
+  importsOf: ImportsOf,
+  there: (file: AbsolutePath) => boolean,
+): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
   const bare = new Map<AbsolutePath, ReadonlySet<string>>();
@@ -136,13 +147,13 @@ export async function importClosure(
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
-    if (!existsSync(file)) {
+    if (!there(file)) {
       missing.add(file);
       return;
     }
     files.add(file);
     if (file.includes("node_modules")) return;
-    const hop = targetsNow(await importsOf(project, file));
+    const hop = targetsNow(await importsOf(project, file), there);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
     untold ||= hop.untold;
@@ -167,7 +178,7 @@ export async function directImports(
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
-  const hop = targetsNow(await moduleImports(project, file));
+  const hop = targetsNow(await moduleImports(project, file), existsSync);
   for (const target of hop.targets) {
     (existsSync(target) ? files : missing).add(target);
   }
@@ -257,6 +268,33 @@ export async function moduleImports(
   return { file, transform, hop, served, requires: asksDisk ? loads.requires : [] };
 }
 
+/**
+ * Whether a file is there, asked once in a walk: many modules import the same one,
+ * and the disk took more than half of a walk's time (row 032-1379). One walk only.
+ */
+class AskedOnce {
+  readonly #known = new Map<AbsolutePath, boolean>();
+
+  readonly there = (file: AbsolutePath): boolean => {
+    let there = this.#known.get(file);
+    if (there === undefined) {
+      there = existsSync(file);
+      this.#known.set(file, there);
+    }
+    return there;
+  };
+
+  /**
+   * Whether a file that was found has gone. A later import of its path may have read
+   * the file of that name in the public folder, which this walk does not name. So the
+   * walk is made again. One that came instead is named already, as missing.
+   */
+  lost(): boolean {
+    for (const [file, there] of this.#known) if (there && !existsSync(file)) return true;
+    return false;
+  }
+}
+
 /** Whether a list has the name of `specifier` now. */
 function addName(specifier: string, bare: string[], builtins: string[]): boolean {
   const builtin = builtinOf(specifier);
@@ -274,8 +312,11 @@ function addName(specifier: string, bare: string[], builtins: string[]): boolean
  * file can come, go or stand before another while the walks go on, and the key
  * would not name what it brings (row 032-1379).
  */
-function targetsNow({ file, hop, served, requires }: ModuleImports): ImportTargets {
-  const gone = new Set([...served.keys()].filter((path) => !existsSync(path)));
+function targetsNow(
+  { file, hop, served, requires }: ModuleImports,
+  there: (file: AbsolutePath) => boolean,
+): ImportTargets {
+  const gone = new Set([...served.keys()].filter((path) => !there(path)));
   if (gone.size === 0 && requires.length === 0) return hop;
   const withPublic = (files: readonly AbsolutePath[]) =>
     files.flatMap((path) => {
