@@ -78,6 +78,8 @@ pub struct Feed {
     temp_overflow: bool,
     entries: Entries,
     came: came::Came,
+    /// While somebody asks which folders stand.
+    moved: Option<standing::Moved>,
 }
 
 impl Feed {
@@ -99,6 +101,7 @@ impl Feed {
             entries: Entries::default(),
             came: came::Came::default(),
             lost: None,
+            moved: None,
         })
     }
 
@@ -154,6 +157,7 @@ impl Feed {
     pub fn report_loss(&mut self, reason: Loss) {
         self.entries.lost = true;
         self.came.lose();
+        self.moved_unseen(&reason);
         self.lost.get_or_insert(reason);
         self.request_reconcile();
     }
@@ -274,5 +278,7 @@ mod limits;
 mod mounts;
 mod native;
 pub use native::{Limit, Watch};
+mod standing;
+pub use standing::Standing;
 #[cfg(all(test, target_os = "linux"))]
 mod more;
