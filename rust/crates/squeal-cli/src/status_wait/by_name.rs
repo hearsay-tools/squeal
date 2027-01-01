@@ -3,7 +3,7 @@
 use super::*;
 
 /// More names than this wait for the whole list, as a tier holds no more tests.
-const MOST: usize = 50;
+pub(super) const MOST: usize = 50;
 
 /// The names that such an answer can be asked for: files of this worktree.
 pub(super) fn names(store: &Store) -> Vec<String> {
@@ -20,20 +20,7 @@ pub(super) fn names(store: &Store) -> Vec<String> {
 pub(super) fn proves(obs: &Value, selected: &Selection) -> bool {
     let named = list(&obs["named"]);
     let same = |f: &selection::File| {
-        let file = &f.row.test_file;
-        let own = named
-            .iter()
-            .find(|n| n["project"] == file.project.as_str() && n["path"] == file.path.as_str());
-        own.is_some_and(|n| {
-            let failed = self::n(&n["known"]["fail"]) > 0;
-            yes(&n["current"])
-                && f.named
-                && !f.told
-                && f.state == Validity::Current
-                && f.row.key.is_some()
-                && n["key"].as_str() == f.row.key.as_deref()
-                && failed == (f.verdict == Some("fail"))
-        })
+        f.named && !f.told && f.state == Validity::Current && own_proof::says(named, f)
     };
     !named.is_empty()
         && !yes(&obs["ready"])

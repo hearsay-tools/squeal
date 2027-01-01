@@ -41,6 +41,7 @@ mod moments;
 mod move_up;
 mod named;
 mod one_run;
+mod own_proof;
 mod pace;
 mod phases;
 mod promote;
@@ -375,6 +376,23 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             names.clear();
             refreshed = false;
         }
+        if named_wait
+            && !synced
+            && let (Some(l), Some(before), Some(proof)) = (&live, &before, &proof)
+        {
+            // The results of other files landed meanwhile, or something else moved.
+            let look = own_proof::Look {
+                observation: obs,
+                selected: &selected,
+                before,
+                status: &status,
+                proof,
+            };
+            synced = look.agrees()
+                && l.named(&selected.paths_of_files(), by)
+                    .is_ok_and(|now| look.told(&now))
+                && store.stands(&selected, &status);
+        }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];
         if synced
@@ -386,7 +404,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             kept = None;
         }
         // Moved under the pass: no proof either way, so worth one recheck.
-        let moved = still == Some(false) || (checked && !synced);
+        let moved = !synced && (still == Some(false) || checked);
         // Results that land leave a pass without proof. The readers need none
         // to move up, and the engine may have nothing else to start.
         if named_wait
