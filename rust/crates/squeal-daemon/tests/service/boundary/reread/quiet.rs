@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "quiet/beside.rs"]
 mod beside;
+#[path = "quiet/turn.rs"]
+mod turn;
 
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
