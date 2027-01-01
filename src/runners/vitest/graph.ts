@@ -56,7 +56,9 @@ export interface ImportEdges {
 }
 
 /** One hop of the transform graph out of a project file. */
-interface ImportTargets {
+export interface ImportTargets {
+  /** What Vite made of the file, which the rest was read from; `null` when it has none. */
+  readonly transform: Transformed | null;
   readonly targets: readonly AbsolutePath[];
   readonly bare: readonly string[];
   readonly builtins: readonly string[];
@@ -67,6 +69,13 @@ interface ImportTargets {
   readonly virtual: readonly string[];
   /** `targets` by kind; `null` when the file has no transform, so its imports are unknown. */
   readonly edges: ImportEdges | null;
+}
+
+/** What a walk asks of each file it comes to. */
+export interface Hops {
+  exists(file: AbsolutePath): boolean;
+  /** One hop out of an existing project file. */
+  of(project: TestProject, file: AbsolutePath): Promise<ImportTargets>;
 }
 
 const BUILTINS: ReadonlySet<string> = new Set(
@@ -86,10 +95,13 @@ const BUILTINS: ReadonlySet<string> = new Set(
  * module, which name no file of their own: what takes one over is in no recorded
  * read. Its dynamic imports are left to `virtualReads`: a module of generated
  * routes would bring the whole project into each test that reaches it.
+ *
+ * Row 032-1379: `hops` shares what walks beside this one found (`TurnHops`).
  */
 export async function importClosure(
   project: TestProject,
   entries: readonly AbsolutePath[],
+  hops: Hops = { exists: existsSync, of: importTargets },
 ): Promise<ImportClosure> {
   const files = new Set<AbsolutePath>();
   const missing = new Set<AbsolutePath>();
@@ -114,13 +126,13 @@ export async function importClosure(
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
-    if (!existsSync(file)) {
+    if (!hops.exists(file)) {
       missing.add(file);
       return;
     }
     files.add(file);
     if (file.includes("node_modules")) return;
-    const hop = await importTargets(project, file);
+    const hop = await hops.of(project, file);
     if (hop.bare.length > 0) bare.set(file, new Set(hop.bare));
     for (const name of hop.builtins) builtins.add(name);
     untold ||= hop.untold;
@@ -182,8 +194,17 @@ async function transformOf(project: TestProject, id: string): Promise<Transforme
   }
 }
 
+/** The transform of `file` that Vite would give again as it is. */
+export function servedTransform(project: TestProject, file: AbsolutePath): Transformed | null {
+  const graph = project.vite.environments.ssr?.moduleGraph;
+  return graph?.getModuleById(file)?.transformResult ?? null;
+}
+
 /** One hop of the transform graph: the import targets of an existing project file. */
-async function importTargets(project: TestProject, file: AbsolutePath): Promise<ImportTargets> {
+export async function importTargets(
+  project: TestProject,
+  file: AbsolutePath,
+): Promise<ImportTargets> {
   const transformed = await transformOf(project, file);
   if (transformed === null) return NO_TARGETS;
   const targets: AbsolutePath[] = [];
@@ -235,7 +256,16 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   edges.static.push(...targets.slice(fromDeps));
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
   const virtual = virtualDeps(transformed);
-  return { targets, bare, builtins, untold, environment: named, virtual, edges };
+  return {
+    transform: transformed,
+    targets,
+    bare,
+    builtins,
+    untold,
+    environment: named,
+    virtual,
+    edges,
+  };
 }
 
 /**
@@ -255,6 +285,7 @@ async function urlOf(environment: DevEnvironment, file: string): Promise<string>
 }
 
 const NO_TARGETS: ImportTargets = {
+  transform: null,
   targets: [],
   bare: [],
   builtins: [],

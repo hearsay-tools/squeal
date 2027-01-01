@@ -60,7 +60,7 @@ import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
 import { Gate, type Hold } from "./gate.js";
 import { moduleGlobs } from "./glob-listing.js";
-import { fileImports, importClosure, missingCandidates } from "./graph.js";
+import { fileImports, type Hops, importClosure, missingCandidates } from "./graph.js";
 import { loadVitest, type VitestNode } from "./load.js";
 import { mayHaveReadTouched, mayHaveRun, withoutFiles, withoutTouched } from "./moved.js";
 import { namePattern } from "./name-pattern.js";
@@ -92,6 +92,7 @@ import { closeRejected, startupFailure, withStartup } from "./startup.js";
 import { hearTeardowns } from "./teardown.js";
 import { Together } from "./together.js";
 import { type Sorted, sortTouched, Touches } from "./touched.js";
+import { TurnHops } from "./turn-hops.js";
 import { relistFor } from "./unlisted.js";
 import { VITEST_ADAPTER_VERSION } from "./version.js";
 import { virtualReads, withLooked } from "./virtual-reads.js";
@@ -632,21 +633,23 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     return this.#closures.ask(testFile, (begin) =>
       this.#part(async (vitest, hold) => {
         const turn = begin();
-        const walk = (on: Vitest) =>
-          turn.answer(
-            (ref) => this.#closureOn(on, ref),
+        const walk = (on: Vitest) => {
+          const hops = new TurnHops();
+          return turn.answer(
+            (ref) => this.#closureOn(on, ref, hops),
             () => this.#stale(on),
           );
+        };
         await walk(vitest);
         while (turn.left > 0) await walk(await this.#instance(hold));
       }),
     );
   }
 
-  async #closureOn(vitest: Vitest, testFile: TestFileRef): Promise<RunnerClosure> {
+  async #closureOn(vitest: Vitest, testFile: TestFileRef, hops: Hops): Promise<RunnerClosure> {
     const project = findProject(vitest, testFile);
     const abs = this.paths.toAbsolute(testFile.path);
-    const graph = await importClosure(project, [abs]);
+    const graph = await importClosure(project, [abs], hops);
     // Spec 001 D3: the snapshot path whether or not the file exists, and
     // every resolution candidate of an unresolved import, so the key
     // changes when one appears, incrementally and at bootstrap (review B1).
