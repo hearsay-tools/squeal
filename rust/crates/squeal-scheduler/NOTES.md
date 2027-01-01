@@ -165,6 +165,24 @@ cannot be told apart is run after that rest at the latest.
 - Not covered: a test that writes its own code with every run, and two tests
   that each write what the other reads. Each looks like an edit.
 
+## 032-1415: a global setup that failed
+
+`setup.rs`. `note_setups` says what a run heard of the setups of its projects,
+before `finish`. After a failed one the run's own files and all queued ones of
+the project are `Unknown` with `Rest::Setup`. No time ends that.
+
+- As in the stable (`failStartup`), a broken setup starts once for each
+  revision, whatever the revision holds. Two checks run beside each other, so
+  each of them can start it once. A new key and a request end the rest too.
+- Revisions during such a run get one start together, after it. Those during
+  that second start get none before the next one: the setup can write files,
+  and two broken ones would start each other.
+- `note_late_revision` is for a revision that the engine hears of after the
+  run, all of it written before its end (`squeal-engine`, `run/setups.rs`).
+- A setup that works brings the project's other files back. Only a process that
+  this run started proves that for another check.
+- The failed setup of a check does not hold up the tests outside the checks.
+
 ## 032-910: names that come and go in the worktree itself
 
 A test that lists the worktree itself has the names there in its key. If other

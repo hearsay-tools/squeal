@@ -150,3 +150,66 @@ fn stop_tells_the_setup_once_and_a_sibling_project_still_runs() {
     );
     assert!(!hook(&r, "stop", "Stop").contains("setup.mjs"));
 }
+
+/// 032-1415. It fails for two files and is told once, also over more edits and
+/// a restart. Then it works, and an edit that reaches no test brings both back.
+#[test]
+#[ignore = "requires pnpm install"]
+fn any_edit_brings_back_what_a_broken_setup_held_up() {
+    let r = fixture("export default {test:{globalSetup:['./setup.mjs']}};");
+    r.put(
+        "squeal.config.json",
+        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+    );
+    r.put(
+        "setup.mjs",
+        "import fs from 'node:fs';export default function(){\
+        fs.appendFileSync('../starts','x');\
+        if(!fs.existsSync('../ready'))throw Error('missing service')}",
+    );
+    let starts = || std::fs::read_to_string(r.root.join("../starts")).map_or(0, |s| s.len());
+    let failures = || {
+        let status = r.json(&["status", "--full", "--json"], 0);
+        status["knownFailures"].as_array().unwrap().len()
+    };
+    r.cli(&["start"], 0);
+    hook(&r, "session-start", "SessionStart");
+    hook(&r, "user-prompt-submit", "UserPromptSubmit");
+    let post = || hook(&r, "post-tool-batch", "PostToolBatch");
+    super::until(|| starts() == 1 && failures() == 1);
+    let mut told = post();
+    for n in 0..3 {
+        r.put("other.mjs", &format!("export default {n};"));
+        super::until(|| {
+            told += &post();
+            starts() == n + 2
+        });
+        let text = r.cli(&["status"], 0);
+        assert!(text.contains("FAIL  setup.mjs"), "{text}");
+        assert!(text.contains("not current: 2 of 2 test files"), "{text}");
+        told += &post();
+    }
+    assert_eq!(told.matches("FAIL  setup.mjs").count(), 1, "{told}");
+    assert!(!told.contains("PASS") && !told.contains("passed"), "{told}");
+    r.cli(&["stop"], 0);
+    r.cli(&["start"], 0);
+    super::until(|| starts() == 5);
+    assert_eq!(failures(), 1);
+    assert!(!post().contains("setup.mjs"));
+    r.put("../ready", "yes");
+    r.put("other.mjs", "export default 'last';");
+    let mut told = String::new();
+    super::until(|| {
+        told += &post();
+        r.db()
+            .query_row("SELECT count(*) FROM results", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            >= 2
+    });
+    assert_eq!(failures(), 0);
+    told += &post();
+    assert_eq!(told.matches("PASS  setup.mjs").count(), 1, "{told}");
+    assert_eq!(starts(), 6);
+}
