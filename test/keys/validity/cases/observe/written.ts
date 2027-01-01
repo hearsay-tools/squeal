@@ -305,6 +305,13 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         '  await fs.promises.mkdir("j", { recursive: 1 }).catch(() => {});',
         '  await fs.promises.mkdir("j\\0").catch(() => {});',
         '  await fs.promises.mkdir("j", "0700");',
+        // What only Node, or the test's own code, can judge.
+        '  await fs.promises.mkdir("j", { mode: {} }).catch(() => {});',
+        '  await fs.promises.mkdir("j/k", Object.create({ recursive: true }));',
+        '  await fs.promises.mkdir("j/l", Object.create(new Proxy({}, {})));',
+        // `..` after a link, and after a folder.
+        '  fs.mkdirSync("link/../m", { recursive: true });',
+        '  fs.mkdirSync("old/../n");',
         '  fill("j");',
         // Another test file of the run looks into one of them.
         '  globalThis[Symbol.for("squeal.currentTestFile")] = path.resolve("test/other.test.js");',

@@ -139,6 +139,39 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
     expect(made([...body, 'fs.existsSync("link/new/f");'])).toBeUndefined();
   });
 
+  // `..` goes up from where the link leads, so the name of the folder says another one.
+  const calls = {
+    sync: (p: string, o = "") => `fs.mkdirSync(${p}${o});`,
+    callback: (p: string, o = "") => `await new Promise((r) => fs.mkdir(${p}${o}, r));`,
+    promise: (p: string, o = "") => `await fs.promises.mkdir(${p}${o});`,
+  };
+  describe.each(Object.entries(calls))("a path with `..`, %s", (_, call) => {
+    it.each([
+      '"link/../old"',
+      'Buffer.from("link/../old")',
+      '"old/../link/../old"',
+      '"./link/.././old"',
+      "`${process.cwd()}/link/../old`",
+    ])("not behind a link: %s", (p) => {
+      for (const options of ["", ", { recursive: true }"]) {
+        const body = [
+          'fs.symlinkSync("tree/in", "link");',
+          call(p, options),
+          'if (!fs.statSync("tree/old").isDirectory()) throw new Error("not there");',
+          'fs.existsSync("old/g");',
+        ];
+        expect(made(body, { "tree/in/f": "x" })).toBeUndefined();
+      }
+    });
+
+    it.each(['"old/../new"', "`${process.cwd()}/old/../new`", '"old/./..//new"'])(
+      "without a link it is as good as the short one: %s",
+      (p) => {
+        expect(made([call(p), 'fs.existsSync("new/f");'])).toEqual(["new"]);
+      },
+    );
+  });
+
   it("not one that another test file of the run used too", () => {
     const run = (other: string) =>
       observe(
@@ -183,6 +216,24 @@ describe("observedInputs: folders that the test's own `mkdir` made", { timeout: 
 
   // Each `log` ends as without the recorder: the order, the errors nobody handles, the reads.
   it.each([
+    ...[
+      ["a path that is none, by its text", '"bad\\0/../new"'],
+      ["a path that is none, in bytes", 'Buffer.from("bad\\0/../new")'],
+      ["a mode with code of its own", '"new", { mode: { valueOf: () => log.push("valueOf") } }'],
+      ["a mode that is no number", '"new", { mode: 1n }'],
+      [
+        "options that inherit from others",
+        '"new", Object.create({ get recursive() { log.push("getter"); return 1; } })',
+      ],
+      ["options that inherit from a proxy", '"new", Object.create(new Proxy({}, traps))'],
+      [
+        "options that inherit from a proxy further up",
+        '"new", Object.create(Object.create(new Proxy({}, traps)))',
+      ],
+    ].map(([what, args]) => [
+      what as string,
+      `const traps = new Proxy({}, { get: (_, trap) => { log.push(trap); } }); fs.promises.mkdir(${args}).catch((e) => log.push(e.code)); tick();`,
+    ]),
     [
       "a mode that is none",
       'fs.promises.mkdir("new", { mode: -1 }).catch((e) => log.push(e.code)); tick();',
