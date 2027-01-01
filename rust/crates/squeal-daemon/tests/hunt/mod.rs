@@ -32,6 +32,7 @@ use std::{
 };
 use steps::{STEPS, Step};
 
+mod beside;
 mod extra;
 mod groups;
 mod known;
@@ -322,6 +323,8 @@ impl Hunt {
             self.trees[at].turn();
         }
         self.now = step.name;
+        let told = beside::asked() && beside::TOLD.contains(&step.name);
+        let writer = told.then(|| self.write_beside(at, r));
         let did = (step.run)(self, at, r);
         let nothing = did.starts_with(steps::NOTHING);
         self.count(if nothing {
@@ -337,6 +340,9 @@ impl Hunt {
         self.log
             .push(format!("{} in worktree {at}: {did}", step.name));
         eprintln!("seed {} {}", self.seed, self.log.last().unwrap());
+        if let Some(writer) = writer {
+            self.compare_told(at, writer, r);
+        }
         for _ in 0..r.below(4) {
             self.trees[at].turn();
         }

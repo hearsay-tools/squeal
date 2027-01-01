@@ -9,6 +9,7 @@ pub(super) struct Synced {
     excluded: BTreeSet<PathBuf>,
     links: BTreeMap<PathId, u64>,
     folders: BTreeSet<PathId>,
+    listed: BTreeSet<PathId>,
 }
 
 /// What a look leaves behind, also one that failed.
@@ -39,6 +40,7 @@ impl Synced {
         ledger: &Ledger,
         excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
+        listed: BTreeSet<PathId>,
     ) -> Self {
         Self {
             registration: listing.registration.clone(),
@@ -46,6 +48,7 @@ impl Synced {
             excluded: excluded.clone(),
             links: rules.links.clone(),
             folders: rules.folders.clone(),
+            listed,
         }
     }
     pub(super) fn matches(
@@ -54,6 +57,7 @@ impl Synced {
         ledger: &Ledger,
         excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
+        listed: &BTreeSet<PathId>,
     ) -> bool {
         // Changing extras always replaces registration, even on a revert.
         Arc::ptr_eq(&self.registration, &listing.registration)
@@ -61,6 +65,7 @@ impl Synced {
             && self.excluded == *excluded
             && self.links == rules.links
             && self.folders == rules.folders
+            && self.listed == *listed
     }
 }
 
@@ -84,11 +89,13 @@ impl Listing {
         {
             return Ok(());
         }
-        let spec = self.spec(ledger, &old.excluded, &self.rules)?;
+        let listed = self.listed(&self.views);
+        let spec = self.spec(ledger, &old.excluded, &self.rules, &listed)?;
         let mut synced = self.synced.take().unwrap();
         let done = watch.update_for_run(spec);
         done.inspect_err(|_| failed(watch))?;
         synced.registration = self.registration.clone();
+        synced.listed = listed;
         self.synced = Some(synced);
         Ok(())
     }
@@ -152,7 +159,16 @@ impl Listing {
     /// Initial registration. The first drain closes the gap after reading exclusions.
     pub fn watch_spec(&self, ledger: &Ledger) -> io::Result<WatchSpec> {
         let status = Status::read(&self.repo.tree()?)?;
-        self.spec(ledger, &status.excluded, &self.rules)
+        let listed = self.listed(&self.views);
+        self.spec(ledger, &status.excluded, &self.rules, &listed)
+    }
+
+    /// The exact inputs that are a listed folder in `views`, by their name or in a
+    /// followed tree. Of the others only that they are there is an input: a test that
+    /// saw a folder before it was made (032-1385).
+    pub(super) fn listed(&self, views: &views::Views) -> BTreeSet<PathId> {
+        let extras = self.extras.iter().flatten().copied();
+        extras.filter(|id| views.contains_key(&Some(*id))).collect()
     }
 
     pub(super) fn spec(
@@ -160,6 +176,7 @@ impl Listing {
         ledger: &Ledger,
         excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
+        listed: &BTreeSet<PathId>,
     ) -> io::Result<WatchSpec> {
         let mut spec = WatchSpec {
             excluded: excluded.clone(),
@@ -167,6 +184,10 @@ impl Listing {
         };
         for &id in self.extras.iter().flatten().chain(&rules.folders) {
             spec.extra_files
+                .insert(path(ledger.paths().require(id)?).to_owned());
+        }
+        for &id in listed.iter().chain(&rules.folders) {
+            spec.listed
                 .insert(path(ledger.paths().require(id)?).to_owned());
         }
         for (&id, &inode) in &rules.links {
