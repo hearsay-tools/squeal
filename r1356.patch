@@ -1,0 +1,129 @@
+diff --git a/rust/crates/squeal-engine/src/assembly/NOTES.md b/rust/crates/squeal-engine/src/assembly/NOTES.md
+index 70aa2f1e55..acfbbe0378 100644
+--- a/rust/crates/squeal-engine/src/assembly/NOTES.md
++++ b/rust/crates/squeal-engine/src/assembly/NOTES.md
+@@ -495,6 +495,18 @@ does not know that wait.
+   part without end (032-775).
+ - It ends when its tests have run or cannot, at a lost runner and at a new
+   configuration. An edit meanwhile gets a first part of its own.
++- So with edits closer together than their tests take, it never ended, and the
++  rest was not listed until the edits stopped (032-1356). Two limits, both
++  counted from the first edit that left tests out (`First::since`), until a
++  whole listing is published (`first/turn.rs`):
++  - After 5 s the rest waits only until a run of the open first part has begun,
++    and is then listed beside that run. The run is not cut for it. An edit still
++    gets its first part before the rest: the rest goes on after it with the
++    walks it has.
++  - After 10 s it does not wait for that start either. A run that no edit cuts
++    can hold the place for as long as it takes.
++  An edit drops the walks that it reaches. So a file that most tests load,
++  edited again before they are walked, still keeps the rest from ending.
+ - When the engine starts the runners anew meanwhile, the edit gets a new first
+   part (032-952). The first edit after an install meets this: Vite makes
+   `node_modules/.vite-temp`, so that folder is newer than the runners, and
+diff --git a/rust/crates/squeal-engine/src/assembly/drive.rs b/rust/crates/squeal-engine/src/assembly/drive.rs
+index 2226983a17..b1cc63e195 100644
+--- a/rust/crates/squeal-engine/src/assembly/drive.rs
++++ b/rust/crates/squeal-engine/src/assembly/drive.rs
+@@ -629,11 +629,11 @@ impl WorktreeEngine {
+             State::Ready | State::Quiet => {
+                 let wake = self.schedule(wake, grant, at, sample)?;
+                 self.listed.offer();
+-                if self.inventory.partial && self.flights.iter().all(|f| f.aside) {
++                if self.first_is_over() {
+                     self.close_first();
+                     return Ok(now);
+                 }
+-                return Ok(wake);
++                return Ok(wake.min(self.first_ends_at()));
+             }
+         }
+         Ok(now)
+diff --git a/rust/crates/squeal-engine/src/assembly/first.rs b/rust/crates/squeal-engine/src/assembly/first.rs
+index 25c0b3f2f0..111c281237 100644
+--- a/rust/crates/squeal-engine/src/assembly/first.rs
++++ b/rust/crates/squeal-engine/src/assembly/first.rs
+@@ -13,6 +13,7 @@
+ mod aside;
+ mod lanes;
+ mod needed;
++mod turn;
+ pub(super) use lanes::Lanes;
+ 
+ use super::*;
+@@ -40,6 +41,10 @@ pub(super) struct First {
+     aside: scan::Cache,
+     /// No inventory at all came before the first part.
+     cold: bool,
++    /// When the first of the parts began that no whole listing came after yet.
++    since: Option<u64>,
++    /// How many runs had begun when the first part was published.
++    runs: u64,
+     /// The whole inventory before the first part, until the next one.
+     pub(super) before: Option<Inventory>,
+     /// The scheduled work of the files that are in `before` only.
+@@ -133,6 +138,7 @@ impl First {
+     /// The whole inventory is published.
+     pub fn listed(&mut self) {
+         self.told.clear();
++        self.since = None;
+     }
+     /// A scan ends here, complete or not.
+     pub fn keep(&mut self, scan: &mut Scan) {
+@@ -253,6 +259,7 @@ impl WorktreeEngine {
+             self.scan.cache.clear();
+         }
+         self.first.open = true;
++        self.first.since.get_or_insert(self.now);
+         self.scan.left_out = self.first.left_out;
+         self.scan.pick = Some(pick);
+     }
+@@ -347,6 +354,7 @@ impl WorktreeEngine {
+         if !self.inventory.partial {
+             self.first.cold = self.inventory.index.is_none();
+         }
++        self.first.runs = self.sequence;
+         self.first.told.extend(&self.changed);
+         self.first.changed.extend(self.changed.drain());
+         let affected = std::mem::take(&mut self.affected).into_iter();
+diff --git a/rust/crates/squeal-engine/src/assembly/first/turn.rs b/rust/crates/squeal-engine/src/assembly/first/turn.rs
+new file mode 100644
+index 0000000000..05f91272a2
+--- /dev/null
++++ b/rust/crates/squeal-engine/src/assembly/first/turn.rs
+@@ -0,0 +1,35 @@
++//! 032-1356. How long the rest waits for first parts. Each edit meanwhile gets
++//! a first part of its own, so with edits closer together than their tests take
++//! nothing else was ever listed: of 2,966 tests 4 had a key, for as long as the
++//! edits went on.
++use super::*;
++
++/// The rest waits this long for the tests of first parts, counted from the
++/// first edit that left tests out. From then on it waits only for the start of
++/// the edit's own tests, and is listed beside their run.
++const ENDS_MS: u64 = 5_000;
++/// And for so long it waits for that start: a run that no edit cut can hold the
++/// place of those tests, or each edit can take it from the one before.
++const STARTS_MS: u64 = 10_000;
++
++impl WorktreeEngine {
++    /// The tests of the published first part have run, or cannot, or the rest
++    /// has waited long enough for them.
++    pub(in crate::assembly) fn first_is_over(&self) -> bool {
++        if !self.inventory.partial {
++            return false;
++        }
++        let held = self.first.since.filter(|_| self.first.open);
++        let held = held.map_or(0, |since| self.now.saturating_sub(since));
++        let started = self.sequence > self.first.runs;
++        self.flights.iter().all(|f| f.aside) || held >= STARTS_MS || held >= ENDS_MS && started
++    }
++    /// When to ask that again, if nothing else happens.
++    pub(in crate::assembly) fn first_ends_at(&self) -> u64 {
++        let since = self.first.since.filter(|_| self.first.open);
++        let ends = since
++            .into_iter()
++            .flat_map(|s| [ENDS_MS, STARTS_MS].map(|ms| s + ms));
++        ends.filter(|&at| at > self.now).min().unwrap_or(u64::MAX)
++    }
++}
