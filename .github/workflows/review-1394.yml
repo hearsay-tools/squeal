@@ -1,0 +1,73 @@
+name: Review 1394
+on:
+  push:
+    branches: ['probe/review-1394-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [listing, moves, scale]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 24}
+      - run: cp -r review1394 "$RUNNER_TEMP/" && git checkout --detach 38bfae1ebaf13c0c242b35dabac633ba1de52c25
+        # Fetch the reviewed parent too.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Engine
+        working-directory: rust
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/tmp" SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          mkdir -p "$TMPDIR"
+          rustup toolchain install
+          git rev-parse HEAD
+          git status --short
+          p="$RUNNER_TEMP/review1394"
+          cd crates/squeal-engine
+          case '${{ matrix.part }}' in
+            listing)
+              mapfile -t remaining < "$p/remaining.txt"
+              cargo test --locked --test assembly -- "${remaining[@]}" --exact --include-ignored --test-threads=1 ;;
+            moves)
+              sed -i '/self.hidden = true;/a\        eprintln!("HIDE1394 {now} {}", self.pause);' src/listing/restless.rs
+              sed -i '/fn free(\&mut self, now: u64) {/a\        eprintln!("FREE1394 {now}");' src/listing/restless.rs
+              sed -i '/bed.until("its rest"/a\    eprintln!("REST1394 {}",bed.clock.elapsed().as_millis());' tests/assembly/busy_folder.rs
+              sed -i '/drop(writer);/a\    eprintln!("STOP1394 {}",bed.clock.elapsed().as_millis());' tests/assembly/busy_folder.rs
+              cargo test --locked --test assembly --no-run --message-format=json > "$TMPDIR/built"
+              exe=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$TMPDIR/built" | tail -1)
+              bad=0
+              for n in {1..5}; do
+                echo "PROBE $n"
+                "$exe" busy_folder::a_test_rests_no_longer_than_the_folder_moves --exact --include-ignored --nocapture || bad=1
+              done
+              exit "$bad" ;;
+            scale)
+              echo 'impl Listing {pub(crate) fn count1394(&self)->usize { self.restless.0.values().filter(|x|x.hidden).count() }}' >>src/listing/restless.rs
+              echo 'impl WorktreeEngine {pub fn count1394(&self)->usize { self.listing.count1394() }}' >>src/assembly/mod.rs
+              echo '#[path="assembly/review1394.rs"] mod review1394;' >> tests/assembly.rs
+              cp "$p/scale.rs" tests/assembly/review1394.rs
+              cargo test --locked --test assembly -- review1394:: --nocapture --test-threads=1 ;;
+          esac
