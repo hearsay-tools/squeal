@@ -797,6 +797,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
   the run was cut before. A run that takes longer costs its host and a
   listing of every test file (032-776).
+  A lane's run here has the same, less 2 s, so that it gives up before the
+  engine does, and hears the same reason (`Routed::limit`, 032-1322). If the
+  host answers that the run goes on, as a global setup does that nothing
+  interrupts, the results count and the host is ended (`end_outlived`, in a
+  lane `Opened::outlived`). No run starts until it is gone: two runs of a file
+  are never at work at once.
 - **Times.** A file that has no time of its own in this worktree gets that of
   its newest result in any worktree of the clone (`times.rs`, 032-777), looked
   up once. It orders files that wait for the same reason and limits a batch by
