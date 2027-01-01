@@ -1,0 +1,50 @@
+name: Review 267b pair
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read, actions: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  line:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 1db33e0bf9bdbeb05e4b5b338fd2106f88088cad, fetch-depth: 1, persist-credentials: false}
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$RUNNER_TEMP/out"; cp target/release/squeal "$RUNNER_TEMP/out/line"
+      - uses: actions/upload-artifact@v4
+        with: {name: line, path: '${{ runner.temp }}/out', retention-days: 2}
+  pair:
+    needs: line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {order: ['stable line head', 'line head stable', 'head stable line', 'head line stable', 'stable head line', 'line stable head']}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          pnpm install --frozen-lockfile
+          git fetch -q --depth 1 origin tag squeal--v0.1.812
+          mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
+      - uses: actions/download-artifact@v4
+        with: {github-token: '${{ github.token }}', run-id: 53147042531, name: program, path: '${{ runner.temp }}/now'}
+      - uses: actions/download-artifact@v4
+        with: {name: line, path: '${{ runner.temp }}/before'}
+      - env: {PACKAGES: '${{ runner.temp }}/bins'}
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc
+          mkdir "$TMPDIR/bins"; cp "$TMPDIR/now/head" "$TMPDIR/bins/head"; cp "$TMPDIR/before/line" "$TMPDIR/bins/line"
+          printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
+          chmod +x "$TMPDIR"/bins/*; sha256sum "$TMPDIR"/bins/*
+          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; python3 -u .github/pair.py $b || echo "PAIR $b ended red"; done
