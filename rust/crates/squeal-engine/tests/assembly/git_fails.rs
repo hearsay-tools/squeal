@@ -350,8 +350,18 @@ fn git_that_stays_broken_ends_the_wait_with_its_reason() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn folders_that_come_and_go_hold_nothing_up() {
-    for call in ["status", "ls-files"] {
-        let mut bed = Bed::new(&format!("git-churn-{call}"), false);
+    // Or git warns of a folder that it may not open as well, in the same call.
+    for (call, shut) in [("status", false), ("ls-files", false), ("status", true)] {
+        let mut bed = Bed::new(&format!("git-churn-{call}-{shut}"), false);
+        let mode = |bed: &Bed, mode| {
+            let dir = bed.t.0.join("repo/shut");
+            fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        if shut {
+            fs::create_dir(bed.t.0.join("repo/shut")).unwrap();
+            bed.t.write("shut/in.txt", "");
+            mode(&bed, 0);
+        }
         let hosts = bed.e.status().hosts;
         bed.arm("");
         fs::write(bed.t.0.join("always"), format!("{call} gone\n")).unwrap();
@@ -385,6 +395,18 @@ fn folders_that_come_and_go_hold_nothing_up() {
         let more = bed.calls("status") - before;
         println!("{call}: {more} calls of git status in 3 s at rest");
         assert!(more <= 4, "{more}");
+        let said = bed.e.take_remarks();
+        let said = said.iter().filter(|s| s.contains("folder shut/")).count();
+        assert_eq!(said, usize::from(shut));
+        if shut {
+            mode(&bed, 0o755);
+            until(|| {
+                bed.pump();
+                let e = &bed.e;
+                let id = e.ledger().paths().lookup(b"shut/in.txt");
+                id.is_some_and(|id| e.ledger().record(id).is_some())
+            });
+        }
         bed.e.shutdown().unwrap();
     }
 }

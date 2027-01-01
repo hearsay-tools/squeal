@@ -341,9 +341,27 @@ fn commit(t: &Scratch) {
     crate::scratch::git(t, &[&who[..], &commit[..]].concat());
 }
 
+/// Each line of `../arm` is how the next `git status` goes wrong.
+const GIT: &str = r#"#!/bin/sh
+case " $* " in *' status '*)
+  if [ -s 'DIR/arm' ]; then
+    read -r how < 'DIR/arm'; /bin/sed 1d 'DIR/arm' > 'DIR/rest'; /bin/mv 'DIR/rest' 'DIR/arm'
+    case $how in
+    fail) echo 'fatal: unable to read the index' >&2; exit 128;;
+    gone) echo "warning: could not open directory 'gone/': No such file or directory" >&2;;
+    esac
+  fi;;
+esac
+exec /usr/bin/git "$@"
+"#;
+
 impl Rest {
     fn new(name: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
         let t = Scratch::new(name);
+        let own = t.0.join("git");
+        fs::write(&own, GIT.replace("DIR", t.0.to_str().unwrap())).unwrap();
+        fs::set_permissions(&own, fs::Permissions::from_mode(0o755)).unwrap();
         // Vitest: a run of its files takes no slot, so its end lists at once.
         t.write(
             "squeal.config.json",
@@ -570,4 +588,80 @@ fn what_comes_at_a_missed_name_in_an_ignored_folder_ends_the_pause() {
         let wanted: &[usize] = if what == "nothing" { &[] } else { &[1, 3, 7] };
         assert_eq!(after, wanted, "{what}");
     }
+}
+
+/// 032-1321. Git fails, or warns, in the look for a run that ended. That look is
+/// made again, and what moved before it or meanwhile is found.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_moves_while_git_fails_in_the_look_for_a_run_is_still_looked_for() {
+    let mut seen = vec![];
+    for how in ["fail", "gone"] {
+        for what in ["nothing", "edit", "HEAD", "meanwhile"] {
+            let mut rest = Rest::new("rest-git");
+            let gate = rest.open("none/0");
+            fs::write(rest.t.0.join("arm"), format!("{how}\n").repeat(2)).unwrap();
+            let edit = "import test from 'node:test';test('works',()=>{});//";
+            match what {
+                "nothing" => (),
+                "edit" => rest.t.write("w5.test.mjs", edit),
+                "HEAD" => commit(&rest.t),
+                _ => {
+                    fs::remove_file(&gate).unwrap();
+                    let armed = rest.t.0.join("arm");
+                    until(|| {
+                        rest.now += 5;
+                        rest.step();
+                        fs::read_to_string(&armed).unwrap().lines().count() < 2
+                    });
+                    rest.t.write("w5.test.mjs", edit);
+                }
+            }
+            if gate.exists() {
+                rest.end(gate);
+            }
+            // The time goes on, for the pause before git is asked again.
+            until(|| {
+                rest.now += 5;
+                let wrote = rest.step();
+                let c = rest.e.control();
+                !wrote && c.ready && !c.running && !c.look_failed
+            });
+            assert_eq!(fs::read_to_string(rest.t.0.join("arm")).unwrap(), "");
+            let after = rest.ticks(8);
+            let s = rest.e.status();
+            assert_eq!((&s.last_loss, &s.problem), (&None, &None));
+            assert!(s.files.iter().all(|f| f.current), "{how} {what}");
+            rest.e.shutdown().unwrap();
+            seen.push((how, what, after));
+        }
+    }
+    println!("looks after git failed: {seen:?}");
+    for (how, what, after) in seen {
+        assert_eq!(after, [1, 3, 7], "{how} {what}");
+    }
+}
+
+/// 032-1321. Nobody may open the folder that the missed name is in. That it
+/// closes or opens ends the long pause. That it stays closed does not.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_folder_that_closes_or_opens_ends_the_pause_and_a_closed_one_keeps_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut rest = Rest::new("rest-closed");
+    let hidden = rest.t.0.join("repo/hidden");
+    let mode = |mode| fs::set_permissions(&hidden, fs::Permissions::from_mode(mode)).unwrap();
+    let gate = rest.open("hidden/needle");
+    mode(0);
+    rest.end(gate);
+    let closed = (rest.ticks(8), rest.ticks(8));
+    mode(0o755);
+    std::thread::sleep(Duration::from_millis(50));
+    let open = rest.ticks(8);
+    println!("closed {closed:?} open {open:?}");
+    rest.e.shutdown().unwrap();
+    assert_eq!(closed.0, [1, 3, 7]);
+    assert!(closed.1.len() <= 1, "{closed:?}");
+    // The first of these is for the event.
+    assert_eq!(open, [1, 2, 4, 8]);
 }
