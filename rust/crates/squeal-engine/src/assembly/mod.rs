@@ -395,6 +395,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("two sources of seed observations"));
         }
         let env = &reg.env;
+        trace_beside(env.root());
         if env.root().canonicalize()? != env.root()
             || reg.incarnation.is_empty()
             || !reg.cli.is_absolute()
@@ -583,22 +584,21 @@ impl WorktreeEngine {
     }
 }
 
-/// Only for the probe of 032-1394.
+/// Only for the probe of 032-1394: to `trace` beside the worktree, if it is there.
+static TRACE: std::sync::OnceLock<(std::time::Instant, std::fs::File)> = std::sync::OnceLock::new();
+fn trace_beside(root: &Path) {
+    let at = std::env::var_os("TRACE_1394").map(PathBuf::from);
+    let at = at.or_else(|| Some(root.parent()?.join("trace")));
+    let file = at.and_then(|at| std::fs::OpenOptions::new().append(true).open(at).ok());
+    if let Some(file) = file {
+        let _ = TRACE.set((std::time::Instant::now(), file));
+    }
+}
 pub(crate) fn trace(line: impl FnOnce() -> String) {
     use std::io::Write as _;
-    static FILE: std::sync::OnceLock<Option<(std::time::Instant, std::fs::File)>> =
-        std::sync::OnceLock::new();
-    let file = FILE.get_or_init(|| {
-        let at = std::env::var_os("TRACE_1394")?;
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(at)
-            .ok()?;
-        Some((std::time::Instant::now(), file))
-    });
-    if let Some((since, file)) = file {
-        let _ = writeln!(&*file, "{:8.3} {}", since.elapsed().as_secs_f64(), line());
+    if let Some((since, file)) = TRACE.get() {
+        let line = format!("{:8.3} {}\n", since.elapsed().as_secs_f64(), line());
+        let _ = (&*file).write_all(line.as_bytes());
     }
 }
 impl WorktreeEngine {

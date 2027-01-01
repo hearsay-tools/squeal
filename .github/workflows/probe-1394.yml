@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: {include: [{n: 1, order: 'now stable'}, {n: 2, order: 'stable now'}, {n: 3, order: 'now stable'}]}
+      matrix: {include: [{n: 1, order: 'now stable', what: file}, {n: 2, order: 'stable now', what: file}, {n: 3, order: 'now', what: ''}]}
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 2, persist-credentials: true}
@@ -46,7 +46,7 @@ jobs:
           mkdir "$TMPDIR/bins"; cp "$TMPDIR/now/now" "$TMPDIR/bins/now"
           printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
           chmod +x "$TMPDIR"/bins/*
-          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; python3 -u .github/probe1394/scene.py $b file || echo "SCENE $b ended red"; done
+          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; python3 -u .github/probe1394/scene.py $b ${{ matrix.what }} || echo "SCENE $b ended red"; done
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: 'trace-${{ matrix.n }}', path: '${{ runner.temp }}/trace-*', retention-days: 5, if-no-files-found: ignore}
