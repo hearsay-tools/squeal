@@ -534,7 +534,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         && list(&status["holds"]).is_empty()
                 });
                 if let Some(s) = &mut still {
-                    s.asked = asks.done(s.revision);
+                    // Without the answer about a source the wait does not know all
+                    // its tests: each look asks again, none is left out (032-1405).
+                    s.asked = asks.done(s.revision) && !selected.readers_pending;
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());

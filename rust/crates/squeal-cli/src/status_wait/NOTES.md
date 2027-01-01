@@ -219,7 +219,10 @@ daemon that listens.
   daemon each 200 ms whether one of up to 32 of the held files is still
   queued or running at its key (`Explicit::Holding`), and reads the two
   stored hold rows. While that is so, no verdict is possible and there is no
-  full look, once the wait has asked all it will ask at this revision. After
+  full look, once the wait has asked all it will ask at this revision and
+  knows the tests of each source it names. While tests run the daemon saves
+  now and then, and refuses such a question for some milliseconds. The next
+  look asks it again, a second later (032-1405). After
   a run the daemon looks at the tree and is not ready to prove a verdict: the
   wait asks again each 50 ms, for one ordinary pause at most. Any other
   answer leads to a full look: this question decides nothing. When such an
