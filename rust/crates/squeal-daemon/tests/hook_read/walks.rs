@@ -1,6 +1,7 @@
 //! 032-571: what a peer's publication takes from a hook that has read. A tool
 //! hook's news goes on when a peer listed the file under another key. All that
 //! can move a key or a claim of this worktree still refuses it.
+//! 032-706: a hook that read no list goes on beside any other list.
 use super::*;
 use rusqlite::{Result, Transaction};
 
@@ -55,14 +56,26 @@ fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
     Ok(())
 }
 
+/// What can need the counts of coverage reads the lists (`Prepared::walks`).
 #[test]
 #[ignore = "requires paired Node executables"]
 fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
+    beside_a_peer(true);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_that_read_no_walk_passes_any_other_walk_and_no_other_key() {
+    beside_a_peer(false);
+}
+
+fn beside_a_peer(reads: bool) {
     let repo = Repo::live("import test from 'node:test';test('pass',()=>{});", true);
-    configure(
-        &repo,
-        r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
-    );
+    let code = match reads {
+        true => r#""complexity":{"enabled":true},"lint":{"enabled":false}"#,
+        false => r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    };
+    configure(&repo, code);
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
@@ -75,9 +88,11 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
     wait(|| {
         h.hook_status(end()).is_ok_and(|e| {
             let settled = Some(squeal_scheduler::Phase::Settled);
-            e.files.first().is_some_and(|f| f.phase == settled)
+            !e.refining && e.files.first().is_some_and(|f| f.phase == settled)
         })
     });
+    // Facts and a peek never do.
+    let rest = |read: bool| vec![true, true, read, read];
     let command = "squeal".into();
     let req = request(&pin, &command);
     let guard = |name: &str, plan| {
@@ -120,14 +135,14 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
             Ok((told, rest))
         };
         assert_eq!(after(&|| Ok(()))?, (true, vec![true; 4]));
-        assert_eq!(
-            after(&|| publish(tx, id, Some("another")))?,
-            (true, vec![false; 4])
-        );
+        let foreign = after(&|| publish(tx, id, Some("another")))?;
+        assert_eq!(foreign, (true, rest(!reads)));
+        let same = after(&|| publish(tx, id, None))?;
+        assert_eq!(same, (!reads, rest(!reads)), "the same key");
+        assert_eq!(after(&|| unkeyed(tx, id, true))?, (true, rest(!reads)));
+        let other = after(&|| unkeyed(tx, id, false))?;
+        assert_eq!(other, (!reads, rest(!reads)), "other text");
         let refused = (false, vec![false; 4]);
-        assert_eq!(after(&|| publish(tx, id, None))?, refused, "the same key");
-        assert_eq!(after(&|| unkeyed(tx, id, true))?, (true, vec![false; 4]));
-        assert_eq!(after(&|| unkeyed(tx, id, false))?, refused, "other text");
         for sql in [
             "DELETE FROM test_files WHERE updated_by=?",
             "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id=?",
@@ -151,19 +166,19 @@ fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
     // A read while the peer had no key, and the peer gets the same key back.
     write(&repo, |tx, id| unkeyed(tx, id, true));
     let tool = guard("tool", Plan::News(news(Event::Tool)));
-    let facts = guard("facts", Plan::Facts);
+    let stop = guard("stop", Plan::Both(news(Event::Stop)));
     write(&repo, move |tx, id| {
-        assert!(tool.revalidate(tx)? && facts.revalidate(tx)?);
+        assert!(tool.revalidate(tx)? && stop.revalidate(tx)?);
         tx.execute(
             "UPDATE main.test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id=?)
              WHERE worktree_id='peer'",
             [id],
         )?;
-        assert_eq!((tool.revalidate(tx)?, facts.revalidate(tx)?), (true, false));
+        assert_eq!((tool.revalidate(tx)?, stop.revalidate(tx)?), (true, !reads));
         tx.execute("UPDATE test_files SET closure_paths='[\"new.mjs\"]'", [])?;
         assert_eq!(
-            (tool.revalidate(tx)?, facts.revalidate(tx)?),
-            (false, false)
+            (tool.revalidate(tx)?, stop.revalidate(tx)?),
+            (!reads, !reads)
         );
         Ok(())
     });
