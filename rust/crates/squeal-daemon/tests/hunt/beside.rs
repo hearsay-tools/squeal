@@ -23,6 +23,8 @@ pub const TOLD: &[&str] = &["edit", "build", "new-source", "new-file", "deleted-
 const UNLISTED: &str = ".build/scratch";
 /// News wait for 500 ms at most, and a look follows.
 const DUE: Duration = Duration::from_millis(900);
+/// A look at everything comes each 30 s.
+const SOON: Duration = Duration::from_secs(8);
 
 pub struct Writer {
     stop: Arc<AtomicBool>,
@@ -48,7 +50,8 @@ impl Hunt {
         let root = self.root(at);
         let stop = Arc::new(AtomicBool::new(false));
         let ends = stop.clone();
-        let pause = r.of(&[5, 40, 130]);
+        // With 5 something is always on its way, so that each look asks git.
+        let pause = r.of(&[5, 180, 260]);
         let asked = self.trees[at].engine().git_looks();
         let thread = thread::spawn(move || {
             let mut count = 0;
@@ -82,6 +85,14 @@ impl Hunt {
         assert!(writer.thread.join().unwrap() > 1, "nobody wrote");
         self.turns_for(at, DUE);
         let files = world::truth(&self.root(at)).len();
+        // `settle` lets hours pass if it waits, and then there is a look at everything.
+        let begun = Instant::now();
+        while self.trees[at].engine().status().files.len() != files {
+            if begun.elapsed() > SOON {
+                self.found("MISSED FILE", "after the news alone");
+            }
+            self.turns_for(at, Duration::from_millis(20));
+        }
         let whole = self.trees[at].settle(files);
         let asked = self.trees[at].engine().git_looks() - writer.asked;
         *(self.counts)
