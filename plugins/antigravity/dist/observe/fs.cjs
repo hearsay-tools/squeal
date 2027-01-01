@@ -65,9 +65,16 @@ const after = (result, see, fail) =>
       )
     : result;
 
+/** The functions that `wrapFs` has, or that ask nothing of a path. */
+const handled = new Map();
+const SILENT =
+  /^([A-Z_]|f(chmod|chown|datasync|stat|sync|utimes)(Sync)?$|readv?(Sync)?$|unwatchFile$)/;
+
 const replace = (target, name, make) => {
   const original = target?.[name];
   if (typeof original !== "function") return;
+  if (!handled.has(target)) handled.set(target, new Set());
+  handled.get(target).add(name);
   const wrapped = make(original);
   Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
   target[name] = wrapped;
@@ -83,6 +90,8 @@ const replace = (target, name, make) => {
  * `making`, when present, gets the folder that a `mkdir` is about to make and whether it is
  * surely without `recursive` and the path as the test wrote it, and may return an observer of
  * its result.
+ * `tells`, when present, gets each path of a call that can say what was there before, or none for
+ * all paths. `plain` is `scoped` without any record of the look.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -102,6 +111,10 @@ function wrapFs(api) {
       const abs = pathOf(p);
       if (abs === null) return;
       if (proof && api.proof) return api.proof(proof, abs, args);
+      // A copy reads a folder with all that is in it.
+      if (kind === "w" ? !calls.name?.startsWith("mk") : /^c(opy|p)/.test(calls.name)) {
+        api.tells?.(abs);
+      }
       api.record(kind, abs);
     } catch {
       // never the test's failure
@@ -115,7 +128,9 @@ function wrapFs(api) {
       (original) =>
         function (...args) {
           Object.assign(calls, { name, kind });
-          const seen = record(kind, args[index], proof, args);
+          // More than whether it is there: its mode can be somebody else's (032-1324).
+          const asksMore = proof === "look" && args[1] != null && args[1] !== 0;
+          const seen = record(kind, args[index], !asksMore && proof, args);
           if (!seen) return original.apply(this, args);
           let result;
           try {
@@ -220,7 +235,10 @@ function wrapFs(api) {
           Object.assign(calls, { name, kind: reads ? "f" : "w" });
           try {
             abs = api.scoped(p);
-            if (abs !== null) opening(abs, rest[0]);
+            if (abs !== null) {
+              api.tells?.(abs);
+              opening(abs, rest[0]);
+            }
           } catch {
             abs = null;
           }
@@ -385,7 +403,10 @@ function wrapFs(api) {
     for (const name of ["readFile", "readFileSync", "createReadStream"])
       wrap(target, name, "f", 0, name !== "createReadStream" && proves(name, "read"));
     for (const name of ["stat", "lstat", "exists", "access"]) {
-      for (const each of [name, `${name}Sync`]) wrap(target, each, "s", 0, proves(each, "look"));
+      const looks = !name.endsWith("stat");
+      for (const each of [name, `${name}Sync`]) {
+        wrap(target, each, "s", 0, looks && proves(each, "look"));
+      }
     }
     for (const name of ["realpath", "realpathSync"]) wrap(target, name, "f");
     for (const name of ["readdir", "readdirSync", "opendir", "opendirSync"]) list(target, name);
@@ -413,6 +434,39 @@ function wrapFs(api) {
     wrap(fs, name, "w");
   }
   for (const name of ["close", "closeSync"]) forget(fs, name);
+  if (api.tells) wrapOthers(api);
+}
+
+/** What is not known here can say anything of the paths that it gets, also in a later Node. */
+function wrapOthers(api) {
+  const tell = (name, args) => {
+    try {
+      // A pattern names no folder.
+      if (name.startsWith("glob")) return api.tells();
+      for (const each of args) {
+        const isPath = typeof each === "string" || each instanceof URL || Buffer.isBuffer(each);
+        const abs = isPath ? api.plain(each) : null;
+        if (abs !== null) api.tells(abs);
+      }
+    } catch {
+      // never the test's failure
+    }
+  };
+  for (const target of [fs, fs.promises]) {
+    for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(target))) {
+      if (typeof value !== "function" || SILENT.test(name) || handled.get(target)?.has(name))
+        continue;
+      replace(
+        target,
+        name,
+        (original) =>
+          function (...args) {
+            tell(name, args);
+            return original.apply(this, args);
+          },
+      );
+    }
+  }
 }
 
 /** Beyond it a new value is not known as random, so its paths are inputs. */
