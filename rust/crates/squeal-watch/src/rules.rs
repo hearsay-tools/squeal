@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 pub struct WatchSpec {
     pub excluded: BTreeSet<PathBuf>,
     pub extra_files: BTreeSet<PathBuf>,
+    /// The folders of `extra_files` whose names are an input too. Of the others
+    /// only that they are there.
+    pub listed: BTreeSet<PathBuf>,
     /// Per-file watches for aliases of hard-linked files, with observed inode.
     pub hard_links: BTreeMap<PathBuf, u64>,
 }
@@ -34,6 +37,7 @@ impl PartialEq for Rules {
 struct Flags {
     excluded: bool,
     extra: bool,
+    listed: bool,
     has_extra: bool,
     inode: Option<u64>,
 }
@@ -46,6 +50,9 @@ impl Rules {
         }
         for path in spec.extra_files {
             rules.expect(&path)?;
+        }
+        for path in spec.listed {
+            rules.entry(path)?.listed = true;
         }
         for (path, inode) in spec.hard_links {
             rules.entry(path)?.inode = Some(inode);
@@ -137,6 +144,11 @@ impl Rules {
                 modules && self.flags[**id as usize].extra && path.starts_with(dir)
             })
             .map(|(path, _)| path.as_path())
+    }
+
+    /// What comes and goes in this folder is news by its name alone.
+    pub fn listed(&self, path: &Path) -> bool {
+        self.get(path).is_some_and(|f| f.listed)
     }
 
     pub fn extra(&self, path: &Path) -> bool {
