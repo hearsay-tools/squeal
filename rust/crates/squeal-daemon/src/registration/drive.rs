@@ -602,7 +602,9 @@ impl Driver {
                 let c = view.control();
                 if c.revision != *revision || *offset as usize > c.files {
                     Err(io::ErrorKind::InvalidInput.into())
-                } else if !c.ready || c.quiet || c.conflict {
+                } else if !(c.ready || c.running) || c.quiet || c.conflict {
+                    // Beside a run the list can stay open to its end. Its observation
+                    // says so, and then this only shows what runs (032-1333).
                     Err(io::ErrorKind::WouldBlock.into())
                 } else {
                     // Consult the turn only for a queued pause/stop file,

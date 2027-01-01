@@ -453,10 +453,15 @@ fn a_told_failure_says_that_its_file_runs_again() {
     let again = "; it runs again now";
     let (text, _) = look_with(&r, |text, _| text.contains(again));
     assert!(text.contains(again) && text.contains("ouch"), "{text}");
-    // Two calls made each look, so the text alone says when the run has ended.
+    // Two calls made each look, so the text alone says when the run has ended. Between one
+    // run and the next the list is open and nothing runs: a look that ends just then
+    // shows neither, but not two in a row.
+    let blind = std::cell::Cell::new(false);
     let (text, _) = look_with(&r, |text, _| {
         let told = text.contains("ouch");
-        assert!(told || text.contains("1 running: d.test.mjs"), "{text}");
+        let shown = told || text.contains("1 running: d.test.mjs");
+        let before = blind.replace(!shown);
+        assert!(shown || !before, "{text}");
         told && !text.contains(again)
     });
     assert!(!text.contains(again) && text.contains("ouch"), "{text}");
@@ -550,7 +555,10 @@ fn one_run_more(config: &str, ms: u32, asks: [&[&str]; 2]) {
         }
         std::thread::sleep(Duration::from_millis(1500));
         let (text, _) = looks(&r);
-        assert!(text.contains("1 running: d.test.mjs"), "{ask:?}: {text}");
+        // What an edit made due waits for its next run as soon as its key has moved.
+        let due = text.contains("1 queued behind 1 running: d.test.mjs") && !manual;
+        let shown = due || text.contains("1 running: d.test.mjs");
+        assert!(shown && !text.contains("Stale"), "{ask:?}: {text}");
         assert_eq!(ends(&r), before + 1, "{ask:?}");
         r.cli(ask, 0);
         // The other file ends, and then what follows.
