@@ -137,6 +137,7 @@ def whole(label, program, rnd):
     say('processes', [(p, v[0], v[1], Path(f'/proc/{p}/cmdline').read_bytes().replace(b'\0', b' ').decode()[:150]) for p, v in procs().items()])
     if not any(v[0] == 'daemon' for v in procs().values()): raise SystemExit('no daemon seen')
     with Phase('run of all', program, label, rnd): say(run(*sq, 'run', '--all', '--wait', '800000', ok=False)[-160:].replace('\n', ' | '))
+    if shape[:6] != 'remote' and sql('select count(*) from results') == [(0,)]: raise SystemExit('no test ran')
     few, many = EDITS, min(5, GROUPS)
     with Phase('edit of a module of 50', program, label, rnd, many):
         for g in range(many):

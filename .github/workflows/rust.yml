@@ -43,7 +43,7 @@ jobs:
           rustup toolchain install && rustup target add "$T"
           for sha in $LINE ${{ inputs.extra }}; do
             n=named; [ $sha = $LINE ] || n=extra
-            git checkout -q $sha; git log --oneline -1; cargo build -q --locked --release --target "$T" -p squeal-cli
+            git checkout -qf $sha; git log --oneline -1; sed -i '0,/"version": "[^"]*"/s//"version": "0.2.0-beta.266"/' ../package.json; grep '"version"' ../package.json; cargo build -q --locked --release --target "$T" -p squeal-cli
             cp -a $P/beta $P/$n; cp target/$T/release/squeal $P/$n/bin/squeal; cp -a $P/$n $P/$n-count; cp $P/beta-count/dist/cli/runner-host.mjs $P/$n-count/dist/cli/
           done
       - name: Measure
