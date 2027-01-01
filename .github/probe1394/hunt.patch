@@ -1,0 +1,228 @@
+diff --git a/rust/crates/squeal-daemon/tests/hunt/disturb.rs b/rust/crates/squeal-daemon/tests/hunt/disturb.rs
+new file mode 100644
+index 0000000000..ed1440ad1d
+--- /dev/null
++++ b/rust/crates/squeal-daemon/tests/hunt/disturb.rs
+@@ -0,0 +1,63 @@
++//! Somebody writes all the time where a test lists, as the engine takes its
++//! turns (`HUNT_DISTURB=1`, 032-1385, 032-1394). The names and what they say
++//! stay as they are, so no verdict depends on who was first.
++use super::{
++    Hunt,
++    world::{LISTED, put},
++};
++use std::{
++    fs,
++    path::Path,
++    thread,
++    time::{Duration, Instant},
++};
++
++/// After these it writes.
++pub const STEPS: &[&str] = &[
++    "edit",
++    "build",
++    "folder",
++    "checkout",
++    "new-source",
++    "walk-tree",
++    "new-file",
++    "deleted-file",
++];
++const WRITES: Duration = Duration::from_millis(570);
++
++pub fn asked() -> bool {
++    std::env::var("HUNT_DISTURB").is_ok_and(|v| v == "1")
++}
++
++/// Two, so that the count of the names stays even.
++pub fn files(root: &Path) {
++    put(root, &format!("{LISTED}/busy-a"), "2");
++    put(root, &format!("{LISTED}/busy-b"), "2");
++}
++
++impl Hunt {
++    /// It ends before anybody copies the disk.
++    pub fn disturb(&mut self, at: usize) {
++        let root = self.root(at);
++        // A source file with the same bytes again, so that there is a look.
++        let source = root.join("src/m0.mjs");
++        fs::write(&source, fs::read(&source).unwrap()).unwrap();
++        let begun = Instant::now();
++        let writer = thread::spawn(move || {
++            let new = root.join(".hunt-busy");
++            let mut count = 0;
++            while begun.elapsed() < WRITES {
++                fs::write(&new, "2").unwrap();
++                fs::rename(&new, root.join(LISTED).join("busy-a")).unwrap();
++                count += 1;
++                thread::sleep(Duration::from_micros(1_100));
++            }
++            count
++        });
++        while begun.elapsed() < WRITES + Duration::from_millis(250) {
++            self.trees[at].turn();
++        }
++        assert!(writer.join().unwrap() > 10, "nobody disturbed");
++        self.count("disturbed");
++    }
++}
+diff --git a/rust/crates/squeal-daemon/tests/hunt/life.rs b/rust/crates/squeal-daemon/tests/hunt/life.rs
+index 36c274a3fd..e42f56c545 100644
+--- a/rust/crates/squeal-daemon/tests/hunt/life.rs
++++ b/rust/crates/squeal-daemon/tests/hunt/life.rs
+@@ -113,6 +113,10 @@ impl Life {
+         }
+     }
+ 
++    pub fn later(&mut self, ms: u64) {
++        self.skew += ms;
++    }
++
+     pub fn turn(&mut self) {
+         self.step();
+         self.save();
+diff --git a/rust/crates/squeal-daemon/tests/hunt/mod.rs b/rust/crates/squeal-daemon/tests/hunt/mod.rs
+index 074303c143..ba719b62de 100644
+--- a/rust/crates/squeal-daemon/tests/hunt/mod.rs
++++ b/rust/crates/squeal-daemon/tests/hunt/mod.rs
+@@ -32,6 +32,7 @@ use std::{
+ };
+ use steps::{STEPS, Step};
+ 
++mod disturb;
+ mod extra;
+ mod known;
+ mod life;
+@@ -309,6 +310,20 @@ impl Hunt {
+     fn settle(&mut self, at: usize) -> bool {
+         let files = world::truth(&self.root(at)).len();
+         let whole = self.trees[at].settle(files);
++        if !whole {
++            eprintln!(
++                "PROBE unsettled tree={at} {}",
++                self.trees[at].engine().probe()
++            );
++            for _ in 0..3 {
++                self.trees[at].later(4 * 3_600_000);
++                let now = self.trees[at].settle(files);
++                eprintln!(
++                    "PROBE four hours later settled={now} {}",
++                    self.trees[at].engine().probe()
++                );
++            }
++        }
+         self.count(if whole { "settled" } else { "not settled" });
+         self.check(at, "after settling", whole);
+         whole
+@@ -339,6 +354,9 @@ impl Hunt {
+         for _ in 0..r.below(4) {
+             self.trees[at].turn();
+         }
++        if disturb::asked() && disturb::STEPS.contains(&step.name) {
++            self.disturb(at);
++        }
+         let narrow = self.trees[at].look();
+         self.count(format!(
+             "{} {}",
+@@ -417,6 +435,10 @@ fn random_steps() {
+     let seed = number("HUNT_SEED", 1) as u64;
+     let mut r = Random::seeded(seed);
+     let mut h = Hunt::new(seed);
++    if disturb::asked() {
++        h.disturb(0);
++        h.check(0, "after the first writer", false);
++    }
+     let mut first = steps.clone();
+     let bag: Vec<&Step> = steps
+         .iter()
+diff --git a/rust/crates/squeal-daemon/tests/hunt/world.rs b/rust/crates/squeal-daemon/tests/hunt/world.rs
+index 2bbd234dec..9faf7c547e 100644
+--- a/rust/crates/squeal-daemon/tests/hunt/world.rs
++++ b/rust/crates/squeal-daemon/tests/hunt/world.rs
+@@ -1,6 +1,6 @@
+ //! The project of the hunt, and what each of its tests does with the files that
+ //! are on the disk now. That is worked out here, without Squeal.
+-use super::machine;
++use super::{disturb, machine};
+ use std::{
+     collections::BTreeMap,
+     fs,
+@@ -51,7 +51,12 @@ pub fn create(root: &Path) {
+         ".build/\nwalk/cache/\n"
+     };
+     put(root, "walk/a/file", "x");
+-    put(root, ".gitignore", &format!("node_modules\n{built}"));
++    let busy = if disturb::asked() {
++        "/.hunt-busy\n"
++    } else {
++        ""
++    };
++    put(root, ".gitignore", &format!("node_modules\n{busy}{built}"));
+     put(
+         root,
+         "squeal.config.json",
+@@ -94,6 +99,9 @@ pub fn create(root: &Path) {
+ pub fn ignored(root: &Path) {
+     put(root, &format!("{LISTED}/vx.js"), "export default 2;\n");
+     put(root, &format!("{LISTED}/e0"), "2");
++    if disturb::asked() {
++        disturb::files(root);
++    }
+     put(root, ".build/out.txt", "2");
+     put(root, ".build/d0.txt", "2");
+     fs::create_dir_all(root.join("node_modules")).unwrap();
+diff --git a/rust/crates/squeal-engine/src/assembly/status.rs b/rust/crates/squeal-engine/src/assembly/status.rs
+index 4928086376..0490513e17 100644
+--- a/rust/crates/squeal-engine/src/assembly/status.rs
++++ b/rust/crates/squeal-engine/src/assembly/status.rs
+@@ -274,6 +274,33 @@ impl WorktreeEngine {
+     pub fn status_view(&self) -> StatusView<'_> {
+         StatusView::new(self, false)
+     }
++    pub fn probe(&self) -> String {
++        let s = self.status();
++        let missed: Vec<_> = s
++            .files
++            .iter()
++            .filter(|f| !f.current)
++            .map(|f| {
++                (
++                    &f.file.path,
++                    f.phase,
++                    f.looks_again,
++                    f.known
++                        .iter()
++                        .flat_map(|k| &k.states)
++                        .map(|s| format!("{:?} {:?}", s.outcome, s.summary))
++                        .collect::<Vec<_>>(),
++                )
++            })
++            .collect();
++        format!(
++            "now {} missed {missed:?} problem {:?} loss {:?} entries {}",
++            self.now,
++            s.problem,
++            s.last_loss,
++            self.scheduler.probe()
++        )
++    }
+     pub fn status(&self) -> Status {
+         let view = self.status_view();
+         let control = view.control();
+diff --git a/rust/crates/squeal-scheduler/src/repeated.rs b/rust/crates/squeal-scheduler/src/repeated.rs
+index 08a233f13b..2e3db3976f 100644
+--- a/rust/crates/squeal-scheduler/src/repeated.rs
++++ b/rust/crates/squeal-scheduler/src/repeated.rs
+@@ -22,6 +22,11 @@ pub enum Retry {
+     Hours(RestCause, u8),
+ }
+ 
++impl crate::Scheduler {
++    pub fn probe(&self) -> String {
++        self.files.values().filter(|e| !matches!(e.phase, crate::Phase::Settled)).map(|e| format!("[{:?} {:?} rest {:?} retry {:?} refused {} by_names {} by_run {} itself {} spared {}]", e.work.id, e.phase, e.rest, e.retry, e.refused, e.by_names, e.by_run, e.itself, e.spared)).collect()
++    }
++}
+ impl Retry {
+     pub fn after(self, cause: Option<RestCause>) -> Self {
+         match (self, cause) {

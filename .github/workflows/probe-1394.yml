@@ -1,15 +1,57 @@
 name: Probe 1394
 on: {push: {branches: ['probe/1394-*']}}
-permissions: {contents: read, actions: read}
-env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0', CARGO_PROFILE_TEST_DEBUG: '0', BASE: 8e530fd8385270c4a2a0f78a3236a0935d1b761c, HEAD94: 677aa9ee0d9c67eb1eff78a653c2fad5b1182ce7}
 jobs:
-  scene:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy: {matrix: {side: [now, head]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: "${{ matrix.side == 'head' && env.HEAD94 || env.BASE }}"}
+      - working-directory: rust
+        run: |
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$RUNNER_TEMP/out"; cp target/release/squeal "$RUNNER_TEMP/out/${{ matrix.side }}"
+      - uses: actions/upload-artifact@v4
+        with: {name: 'bin-${{ matrix.side }}', path: '${{ runner.temp }}/out', retention-days: 2}
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: {fail-fast: false, matrix: {side: [now, head]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, path: probe}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, path: tree, ref: "${{ matrix.side == 'head' && env.HEAD94 || env.BASE }}"}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: tree/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: tree/.node-version}
+      - working-directory: tree
+        run: |
+          git rev-parse HEAD; git apply ../probe/.github/probe1394/hunt.patch
+          pnpm install --frozen-lockfile; cd rust; rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/work"; export TMPDIR="$RUNNER_TEMP/work" SQUEAL_NODE=$(command -v node) HUNT_STEPS=18 HUNT_DISTURB=1
+          cd crates/squeal-daemon; red=0
+          for seed in 2 10 17 18 2 10 17 18; do
+            HUNT_SEED=$seed "$program" hunt::random_steps --exact --ignored --nocapture > "$RUNNER_TEMP/said" 2>&1 || red=$((red+1))
+            echo "SEED $seed"; grep -E '^HUNT (CLEAN|FOUND)|^PROBE|HUNT FOUND|"(results compared|cold engines|settled|not settled|disturbed)"' "$RUNNER_TEMP/said" | cut -c1-1800 || tail -40 "$RUNNER_TEMP/said"
+          done
+          echo "RED $red of 8"
+  scene:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: {include: [{n: 1, order: 'now stable', what: file}, {n: 2, order: 'stable now', what: file}, {n: 3, order: 'now', what: ''}]}
+      matrix: {include: [{n: 1, order: 'now head stable'}, {n: 2, order: 'stable now head'}, {n: 3, order: 'head stable now'}]}
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 2, persist-credentials: true}
@@ -25,14 +67,11 @@ jobs:
           git fetch -q --depth 1 origin tag squeal--v0.1.812
           mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
       - uses: actions/download-artifact@v4
-        with: {github-token: '${{ github.token }}', run-id: 53157998420, name: now, path: '${{ runner.temp }}/now'}
+        with: {pattern: 'bin-*', merge-multiple: true, path: '${{ runner.temp }}/got'}
       - env: {PACKAGES: '${{ runner.temp }}/bins'}
         run: |
           grep -m1 'model name' /proc/cpuinfo; nproc
-          mkdir "$TMPDIR/bins"; cp "$TMPDIR/now/now" "$TMPDIR/bins/now"
+          mkdir "$TMPDIR/bins"; cp "$TMPDIR/got/now" "$TMPDIR/got/head" "$TMPDIR/bins/"
           printf '#!/bin/sh\nexec node %s/plugins/claude-code/dist/cli/squeal.mjs "$@"\n' "$TMPDIR/stable" > "$TMPDIR/bins/stable"
           chmod +x "$TMPDIR"/bins/*
-          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; python3 -u .github/probe1394/scene.py $b ${{ matrix.what }} || echo "SCENE $b ended red"; done
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: {name: 'trace-${{ matrix.n }}', path: '${{ runner.temp }}/w-*/trace', retention-days: 5, if-no-files-found: ignore}
+          for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; timeout 1000 python3 -u .github/probe1394/scene.py $b || echo "SCENE $b ended red"; done

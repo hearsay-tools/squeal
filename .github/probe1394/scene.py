@@ -52,8 +52,8 @@ try:
   if trace.exists():
    with trace.open('a') as f:f.write(f'PHASE {name}\n')
   for _ in range(5 if moves else 3):x+=1;got.append(edit(x));time.sleep(1)
-  log('SCENE',label,'FILE' if FILE else 'FOLDER',name,'cpu',round(cpu()-was,1),'of',round(time.monotonic()-began),'stored',[g['stored'] for g in got],'waits',[(g['took'],g['code']) for g in got],'open',[(g['reason'],g['waits']) for g in got if g['code']==3][:2])
- x+=1;want='fail' if x%2 else 'pass';put(A,target(x));time.sleep(6);churn.clear();log('SCENE',label,'after the writing ends, stored',s.until({A:want},40))
+  log('SCENE',label,'FILE' if FILE else 'FOLDER',name,'cpu',round(cpu()-was,1),'of',round(time.monotonic()-began),'stored',[g['stored'] for g in got],'reader',s.store().get(E),'waits',[(g['took'],g['code']) for g in got],'open',[(g['reason'],g['waits']) for g in got if g['code']==3][:2])
+ x+=1;want='fail' if x%2 else 'pass';put(A,target(x));time.sleep(6);churn.clear();a=s.until({A:want},40);log('SCENE',label,'after the writing ends, stored',a,'the reader',s.until({E:'pass'},60))
 except Exception:traceback.print_exc();bad.append('exception');s.dump()
 finally:stop.set();log('STOP',s.sq('stop')[:2])
 if trace.exists():shutil.copy(trace,Path(os.environ['RUNNER_TEMP'])/f'trace-{label}-{"file" if FILE else "folder"}')
