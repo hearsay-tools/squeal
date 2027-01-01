@@ -35,4 +35,4 @@ jobs:
       - name: Named peer
         run: |
           printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" local peer > "$TMPDIR/$1-peer.log" 2>&1; echo "$1 local peer exited $?"' _
-          for i in head base stable; do cat "$TMPDIR/$i-temp.log"; done
+          for i in head base stable; do cat "$TMPDIR/$i-peer.log"; done
