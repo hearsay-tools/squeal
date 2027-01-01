@@ -57,7 +57,7 @@ def end(who, t, stack):
         node.own += 1
 
 
-WATCH = {'clone-writer', 'clone-call', 'clone-owner', 'squeal', 'runner-host', 'decode'}
+WATCH = {'main', 'shared-walks', 'writer-code.sql', 'writer-store.sq', 'cleaner', 'clone-writer', 'clone-call', 'clone-owner', 'squeal', 'runner-host', 'decode'}
 who, t, stack = None, 0.0, []
 for line in sys.stdin:
     if not line.strip():
@@ -92,7 +92,7 @@ for key, node in sorted(roots.items(), key=lambda x: -x[1].n):
     if key[1] != 'all' or key[0] != 'engines':
         show(node, 0, max(0.15, sec(node.n) / (150 if key[0] == 'engines' else 60)))
     print('  with all it called')
-    for f, k in inside[key].most_common(60 if key[0] == 'engines' else 15):
+    for f, k in inside[key].most_common(110 if key[0] == 'engines' else 40):
         print(f'{sec(k):8.2f}  {f[:170]}')
     print('  own')
     for f, k in own[key].most_common(30 if key[0] == 'engines' else 12):

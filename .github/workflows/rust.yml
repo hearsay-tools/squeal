@@ -183,16 +183,16 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
-          for a in now stable; do
-            echo "== $a $(date -u +%T)"; export PERF=; [ $a = stable ] || PERF=1
-            timeout 3600 node probe706/start.mjs $a $P/$a $O/$a.json > $O/$a.txt 2>&1 || { rc=1; tail -8 $O/$a.txt | cut -c1-600; }
+          r=0
+          for order in "now stable" "stable now"; do r=$((r+1)); for a in $order; do
+            echo "== $a round $r $(date -u +%T)"; export PERF=; [ $r = 2 ] || PERF=4
+            timeout 1800 node probe706/start.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
             sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a; df -h / | tail -1
-          done
+          done; done
           echo "=== READ"; python3 probe706/read.py $O; python3 probe706/marks.py $O/*.marks
-          for n in 1 2 3 4 5; do
-            echo "=== DAEMON LOG $n"; grep -v "slow hook" $O/now.json.$n.daemon.log | cut -c1-330 | tail -60
-            echo "=== PROFILE $n"; sudo perf script -i $O/now.json.$n.perf -F comm,tid,time,ip,sym 2> /dev/null | python3 probe706/tree.py $O/now.json.marks $n || rc=1
-            sudo rm -f $O/now.json.$n.perf
+          for a in now stable; do
+            echo "=== PROFILE 4 $a $(date -u +%T)"; sudo timeout 900 perf script --no-inline -i $O/$a-1.json.4.perf -F comm,tid,time,ip,sym 2> /dev/null | python3 probe706/tree.py $O/$a-1.json.marks 4 || rc=1
+            sudo rm -f $O/$a-1.json.4.perf
           done
           exit $rc
       - uses: actions/upload-artifact@v4

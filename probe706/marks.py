@@ -10,7 +10,7 @@ for f in sys.argv[1:]:
         scenes.setdefault(m['scene'], []).append(m)
     for scene, ms in scenes.items():
         a = ms[0]
-        zero = {'whole': 0, 'children': 0, 'threads': {}, 'pid': None}
+        zero = {'whole': 0, 'children': 0, 'threads': {}, 'pid': None, 'io': {}}
         for m in ms[1:]:
             s, z = m['spent'] or zero, a['spent'] or zero
             if s['pid'] != z['pid'] and z['pid']:
@@ -19,5 +19,7 @@ for f in sys.argv[1:]:
             engines = sum(v for k, v in d.items() if k.startswith('engine-'))
             top = ', '.join(f'{k} {v:.1f}' for k, v in sorted(d.items(), key=lambda x: -x[1])[:8])
             whole = s['whole'] - z['whole']
+            io = {k: (s['io'].get(k, 0) - z['io'].get(k, 0)) / 1e6 for k in ('syscr', 'rchar', 'syscw', 'wchar')}
+            print(f"  reads {io['syscr']:.3f} M of {io['rchar']:.0f} MB, writes {io['syscw']:.3f} M of {io['wchar']:.0f} MB")
             print(f"{scene} {m['what']:10} {m['at'] - a['at']:6.1f} s | daemon {whole:6.1f}, children {s['children'] - z['children']:6.1f}"
                   f" | engines alive {engines:5.1f}, all threads alive {sum(d.values()):6.1f} | {top}")

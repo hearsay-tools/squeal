@@ -136,7 +136,16 @@ function spent() {
       // it ended
     }
   }
-  return { pid, whole: daemon.own, children, threads };
+  const io = {};
+  try {
+    for (const line of readFileSync(`/proc/${pid}/io`, "utf8").split("\n")) {
+      const [name, n] = line.split(": ");
+      if (name) io[name] = Number(n);
+    }
+  } catch {
+    // it ended
+  }
+  return { pid, whole: daemon.own, children, threads, io };
 }
 
 const mark = (scene, what) =>
@@ -147,7 +156,7 @@ async function scene(name, began, withHooks) {
   const n = name[0];
   const logs = join(state, "logs");
   let perf = null;
-  if (process.env.PERF) {
+  if (process.env.PERF?.includes(n)) {
     const args = ["perf", "record", "-q", "-a", "-k", "CLOCK_MONOTONIC", "-F", "299", "-g", "-o", `${out}.${n}.perf`];
     perf = spawn("sudo", args, { stdio: "ignore" });
     await sleep(2000);
