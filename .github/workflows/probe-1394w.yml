@@ -12,6 +12,7 @@ jobs:
         with: {node-version-file: .node-version}
       - run: |
           set -euo pipefail
+          mkdir "$RUNNER_TEMP/p"
           bench/beta-check/load/package.sh "$STAMP" "$RUNNER_TEMP/p/beta"
           cp -a "$RUNNER_TEMP/p/beta" "$RUNNER_TEMP/p/head"
           git fetch -q --depth 1 origin "$BASE" "$STAMP" "$HEAD94"
