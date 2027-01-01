@@ -31,7 +31,6 @@ jobs:
           cargo build --release --locked -p squeal-cli
           cp target/release/squeal "$TMPDIR/bins/head"
           cargo fmt --check
-          cargo test --release --locked -p squeal-daemon --lib registration::shared::reuse -- --nocapture
           git diff --exit-code
           sed -i -e 's/from_secs(30), Duration::from_secs(600)/from_secs(4), Duration::from_secs(4)/' -e 's/Duration::from_secs(60);/Duration::from_secs(1);/' crates/squeal-daemon/src/registration/shared/reuse.rs
           git diff
@@ -49,7 +48,23 @@ jobs:
           name: bins
           path: ${{ runner.temp }}/bins/
           retention-days: 1
+      - uses: actions/checkout@v4
+        with:
+          path: rust/target/probe-data
+          persist-credentials: false
+          sparse-checkout: rev1331
+      - name: Fixture smoke
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -u rust/target/probe-data/rev1331/run.py
+      - name: Unit checks
+        if: always()
+        working-directory: rust
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: cargo test --release --locked -p squeal-daemon --features dev-harness --lib registration::shared::reuse -- --nocapture
       - name: TS checks on clean head
+        if: always()
         run: |
           pnpm install --frozen-lockfile
           pnpm run lint
