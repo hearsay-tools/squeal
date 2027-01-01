@@ -195,6 +195,20 @@ describe("a file that the test wrote before it asked for it (032-1324)", {
     ),
     "fs.writeFileSync(n,'a');fs.rmSync(n);try{fs.accessSync(n,1)}catch{}fs.writeFileSync(n,'a');fs.readFileSync(n);",
     `fs.writeFileSync(f,'a');${revoked}try{fs.watchFile(f,r.proxy,()=>{})}catch{}fs.readFileSync(f);`,
+    // A call that is not followed can also say what is there after the write.
+    ...[
+      "await fs.openAsBlob(f)",
+      "fs.globSync('cache/**')",
+      "fs.utimesSync(f,1,1)",
+      "fs.chmodSync(f,0o644)",
+      "fs.readlinkSync(f)",
+      "fs.statfsSync('cache/nested')",
+      "fs.renameSync('cache/nested','cache/was');fs.renameSync('cache/was','cache/nested')",
+      "fs.cpSync('cache/nested','cache/copy',{recursive:true})",
+    ].map(
+      (call) => `fs.writeFileSync(f,'a');fs.readFileSync(f);try{${call}}catch{}fs.readFileSync(f);`,
+    ),
+    "fs.writeFileSync(f,'a');const b=await fs.openAsBlob(f);await b.text();fs.readFileSync(f);",
     // A read that says it in another way, or that can write.
     "fs.writeFileSync(f,'a');fs.readFileSync(f,'ascii');",
     "fs.writeFileSync(f,'a');fs.readFileSync(f,'HEX');",

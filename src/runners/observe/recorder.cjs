@@ -323,7 +323,8 @@ function install(settings) {
   };
 
   /**
-   * 032-1324. Whether a call succeeds can say what was there before, as does a removal or a
+   * 032-1324. A call on `abs` that `proof` does not follow ends it for that name and all below.
+   * And whether a call succeeds can say what was there before, as does a removal or a
    * `wx`. So `proof` starts only with the first call of all on a file (`touched` has each other
    * one with the folders above it), and not below a folder that such a call was about (`told`):
    * it can have moved all that is in it. What the test removed or made itself is `anew`: later
@@ -347,6 +348,8 @@ function install(settings) {
       }
     }
     for (const name of names) {
+      // After the write it can say what is there by now.
+      for (const own of [...known.own.keys()]) if (isWithin(name, own)) disown(file, known, own);
       touch(known, name);
       if (!isAnew(known, name)) known.told.add(name);
     }
