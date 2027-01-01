@@ -45,6 +45,6 @@ In billions. In brackets: user + kernel.
 
 ## Limits
 
-- Seconds cannot be compared with the page of beta.265. For the same work this computer needed about half the seconds for beta.265 and about 20 % less for stable. So the distance to stable also depends on the computer: beta.265 was 9 % and 19 % below stable there and is 45 % below it here.
+- Seconds cannot be compared with the page of beta.265. For the same work this computer needed 43 to 46 % fewer seconds for beta.265 than in rounds 12 and 14, and 6 to 20 % fewer for stable than in rounds 12 to 14. So the distance to stable also depends on the computer: beta.265 was 9 % and 19 % below stable there and is 45 % below it here.
 - All changes of beta.266 were measured together, so the share of one row is not known.
 - 16 edits in each worktree, one project, one kind of edit, one night. A catch-up after a restart is another load and was not measured here. macOS was not measured.
