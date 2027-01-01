@@ -1,0 +1,285 @@
+"""Review probe of row 032-1340: what a worktree calls current beside a stand-in machine, and whether that is true where its tests run.
+probe.py <matrix|rounds> <label> <squeal program> <node26 dir> <node22 dir> <work> [filter]"""
+import concurrent.futures as cf, contextlib, itertools, json, os, random, re, shutil, signal, sqlite3, subprocess as sp, sys, threading, time
+from pathlib import Path
+KIND, LABEL, SQ, N26, N22, WORK = sys.argv[1:7]
+FILTER = sys.argv[7] if len(sys.argv) > 7 else ''
+NODES = {26: N26, 22: N22}
+SLOTS = 4
+FILES = [f'test/{k}_{i}.test.mjs' for k in ('plain', 'n26', 'n22', 'v1', 'v2') for i in (1, 2)]
+say_lock = threading.Lock()
+def say(*a):
+    with say_lock: print(*a, flush=True)
+SSH = '''#!/bin/sh
+B="${0%/*}"
+mode=$(cat "$B/mode" 2>/dev/null)
+for cmd; do :; done
+echo "$mode $(date +%s.%N | cut -c1-14) $(printf %s "$cmd" | cut -c1-60)" >> "$B/ssh.log"
+case "$mode" in denied) echo "Permission denied (publickey)." >&2; exit 255;; hang) exec sleep 900;; esac
+case "$mode $cmd" in slow*runner-host*) sleep 5;; esac
+HOME="$B/there"; PATH="$HOME/bin:$(cat "$B/nodedir"):/usr/bin:/bin"; export HOME PATH
+cd "$HOME" && exec sh -c "$cmd"
+'''
+NPM = '''#!/bin/sh
+echo "npm $* in $PWD" >> "$HOME/npm.log"
+rm -rf node_modules && cp -r "$HOME/pkgs/node_modules" .
+'''
+def body(name):
+    k = name.split('_')[0]
+    head = "import test from 'node:test';\nimport assert from 'node:assert';\nimport { m } from '../src/m.mjs';\n"
+    major = "Number(process.versions.node.split('.')[0])"
+    return head + {
+        'plain': "test('t', () => assert.ok(m));\n",
+        'n26': f"test('t', () => assert.equal({major}, 26));\n",
+        'n22': f"test('t', () => assert.equal({major}, 22));\n",
+        'v1': "import { value } from 'demo';\ntest('t', () => assert.equal(value, 1));\n",
+        'v2': "import { value } from 'demo';\ntest('t', () => assert.equal(value, 2));\n"}[k]
+def truth(path, place):
+    k = Path(path).name.split('_')[0]
+    return dict(plain=True, n26=place['node'] == 26, n22=place['node'] == 22, v1=place['value'] == 1, v2=place['value'] == 2)[k]
+def install(at, version, value):
+    d = at / 'node_modules'
+    shutil.rmtree(d, ignore_errors=True)
+    (d / 'demo').mkdir(parents=True)
+    (d / 'demo/package.json').write_text(json.dumps(dict(name='demo', version=f'{version}.0.0', type='module', main='index.js')))
+    (d / 'demo/index.js').write_text(f'export const value = {value};\n')
+    entry = dict(version=f'{version}.0.0', resolved=f'https://registry.example/demo-{version}.0.0.tgz', integrity='sha512-' + str(version) * 20)
+    (d / '.package-lock.json').write_text(json.dumps(dict(name='p', lockfileVersion=3, requires=True, packages={'node_modules/demo': entry})))
+
+class Slot:
+    def __init__(self, n):
+        self.base = Path(WORK) / str(n)
+        self.snap = Path(WORK) / f'snap{n}'
+        self.snap.mkdir(parents=True, exist_ok=True)
+    def env(self, node=26):
+        who = {f'GIT_{a}_{b}': v for a in ('AUTHOR', 'COMMITTER') for b, v in (('NAME', 'p'), ('EMAIL', 'p@example.org'))}
+        b = self.base
+        return dict(who, HOME=str(b / 'home'), PATH=f'{b}:{NODES[node]}:/usr/bin:/bin', TMPDIR=str(b / 'tmp'), XDG_RUNTIME_DIR=str(b / 'run'),
+                    LANG='C.UTF-8', GIT_CONFIG_NOSYSTEM='1')
+    def run(self, cwd, *args, node=26, ok=True, wait=120):
+        p = sp.run([str(a) for a in args], cwd=cwd, env=self.env(node), capture_output=True, text=True, timeout=wait)
+        if ok and p.returncode: raise RuntimeError(f'{args[:5]} rc {p.returncode}: {p.stdout[-800:]} {p.stderr[-800:]}')
+        return p
+    def sq(self, cwd, *args, **k): return self.run(cwd, SQ, *args, **{'ok': False, **k})
+    def git(self, cwd, *args): return self.run(cwd, 'git', *args)
+    def machine(self, mode='answers', node=26, version=1, value=1):
+        b = self.base
+        (b / 'mode').write_text(mode)
+        (b / 'nodedir').write_text(NODES[node])
+        (b / 'there/bin').mkdir(parents=True, exist_ok=True)
+        (b / 'there/bin/npm').write_text(NPM); (b / 'there/bin/npm').chmod(0o755)
+        install(b / 'there/pkgs', version, value)
+        self.there = dict(mode=mode, node=node, version=version, value=value)
+    def pools(self, repo, planning, env, start, lost):
+        p = self.base / 'home/.config/squeal/pools.json'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        lane = dict(target='fake', runners='all', lanes='all', start=start, planning=planning, environmentMode=env, whenLost=lost, diskCheck=dict(enabled=False))
+        p.write_text(json.dumps(dict(repositories={str(repo): lane})))
+    def fresh(self):
+        self.end()
+        shutil.rmtree(self.base, ignore_errors=True)
+        b = self.base
+        for d in ('home/.config/squeal', 'there', 'tmp', 'run'): (b / d).mkdir(parents=True)
+        (b / 'run').chmod(0o700)
+        (b / 'ssh').write_text(SSH); (b / 'ssh').chmod(0o755)
+        self.machine()
+    def make(self):
+        self.fresh()
+        r = self.base / 'w1'
+        for d in ('src', 'test'): (r / d).mkdir(parents=True)
+        lock = dict(name='p', lockfileVersion=3, requires=True, packages={'': dict(name='p', dependencies=dict(demo='1.0.0')),
+            'node_modules/demo': dict(version='1.0.0', resolved='https://registry.example/demo-1.0.0.tgz', integrity='sha512-' + '1' * 20)})
+        for path, text in {'.gitignore': 'node_modules/\n', 'src/m.mjs': 'export const m = 1;\n', 'package-lock.json': json.dumps(lock),
+            'package.json': json.dumps(dict(name='p', private=True, type='module', engines=dict(node='>=22'), dependencies=dict(demo='1.0.0'))),
+            'squeal.config.json': json.dumps(dict(nodeTest=[dict(name='app', include=['test/*.test.mjs'])], coverage=dict(enabled=False))),
+            **{f: body(Path(f).name) for f in FILES}}.items():
+            (r / path).write_text(text)
+        g = self.git
+        g(r, 'init', '-q', '-b', 'main'); g(r, 'add', '.'); g(r, 'commit', '-qm', 'one')
+        install(r, 1, 1)
+        return r
+    def files(self, tree, node=26):
+        p = self.sq(tree, 'status', '--json', *FILES, node=node)
+        try: v = json.loads(p.stdout)
+        except ValueError: return None, p.stdout[-300:] + p.stderr[-300:]
+        got = (v.get('selection') or {}).get('testFiles') or v.get('testFiles') or []
+        return {f['path']: f for f in got}, v
+    def current(self, tree, node=26):
+        got, raw = self.files(tree, node)
+        if got is None: return None
+        return {p: 'pass' in json.dumps(f.get('verdict')).lower() and 'fail' not in json.dumps(f.get('verdict')).lower() for p, f in got.items() if f.get('state') == 'current'}
+    def all_run(self, tree, node=26, want=10, most=60):
+        end = time.time() + most
+        said = ''
+        while time.time() < end:
+            time.sleep(1)
+            p = self.sq(tree, 'run', '--all', '--force', '--wait', '40000', node=node)
+            said = p.stdout[-700:] + p.stderr[-300:]
+            cur = self.current(tree, node)
+            if cur is not None and len(cur) >= want: return cur
+        raise RuntimeError(f'source incomplete: {cur} {said}')
+    def end(self):
+        mark = str(self.base) + '/'
+        for d in os.scandir('/proc'):
+            if not d.name.isdigit() or int(d.name) == os.getpid(): continue
+            with contextlib.suppress(OSError):
+                e = Path(d.path, 'environ').read_bytes().decode(errors='replace')
+                if f'HOME={mark}' in e: os.kill(int(d.name), signal.SIGKILL)
+        time.sleep(.2)
+    def cut_ssh(self):
+        """The machine goes away: all that runs there ends."""
+        for d in os.scandir('/proc'):
+            if not d.name.isdigit(): continue
+            with contextlib.suppress(OSError):
+                e = Path(d.path, 'environ').read_bytes().decode(errors='replace')
+                if f'HOME={self.base}/there' in e: os.kill(int(d.name), signal.SIGKILL)
+    def source(self, kind):
+        """w1 (or a CI clone) has results; w2 is a worktree that never had a daemon. Saved, to be put back before each cell."""
+        r = self.make(); b = self.base
+        here = dict(node=26, value=1)
+        if kind == 'ci':
+            donor = b / 'donor'
+            self.git(b, 'clone', '-q', r, donor); install(donor, 1, 1); time.sleep(2.2)
+            self.sq(donor, 'start', ok=True); cur = self.all_run(donor)
+            self.sq(donor, 'export', '--out', b / 'x.json.gz', ok=True); self.sq(donor, 'stop')
+            said = self.sq(r, 'import', b / 'x.json.gz', ok=True).stdout.strip()[:300]
+        else:
+            node = 26
+            if kind == 'otherlock': install(r, 2, 2); here['value'] = 2
+            if kind == 'othernode': node = here['node'] = 22
+            if kind == 'machine': self.pools(r, 'local', 'match-local', 'eager', 'not-run')
+            if kind == 'machine22': self.pools(r, 'remote', 'remote-key', 'eager', 'not-run'); self.machine(node=22); here['node'] = 22
+            time.sleep(2.2)
+            self.sq(r, 'start', ok=True, node=node); cur = self.all_run(r, node)
+            said = [x.strip() for x in self.sq(r, 'status', '--full', node=node).stdout.splitlines() if 'emote' in x][:2]
+            self.sq(r, 'stop', node=node)
+        wrong = [f for f, p in cur.items() if p != truth(f, here)]
+        say(f'SOURCE {kind} slot {b.name}: {len(cur)} current, wrong {wrong}, {said}')
+        self.git(r, 'worktree', 'add', '-q', '-b', 'w2', b / 'w2'); install(b / 'w2', 1, 1)
+        with contextlib.suppress(FileNotFoundError): (b / 'home/.config/squeal/pools.json').unlink()
+        self.end()
+        time.sleep(2.2)
+        sp.run(['cp', '-a', b, self.snap / kind], check=True)
+    def restore(self, kind):
+        if not (self.snap / kind).exists(): self.source(kind)
+        self.end()
+        shutil.rmtree(self.base, ignore_errors=True)
+        sp.run(['cp', '-a', self.snap / kind, self.base], check=True)
+        # Not the trees of the sources: the machine keeps them, as a real one does.
+        return self.base / 'w1', self.base / 'w2'
+    def remote_line(self, tree):
+        out = self.sq(tree, 'status', '--full').stdout
+        return ' | '.join(x.strip()[:150] for x in out.splitlines() if 'emote' in x)[:330]
+    def admitted(self, env):
+        t = self.there
+        return t['mode'] in ('answers', 'slow') and t['version'] == 1 and (env == 'remote-key' or t['node'] == 26)
+    def place(self, env, lost):
+        if self.admitted(env): return 'there', self.there
+        return ('here' if lost == 'local' else 'nowhere'), dict(node=26, value=1)
+    def log(self): 
+        with contextlib.suppress(OSError): return (self.base / 'ssh.log').read_text()[-600:]
+short = lambda fs: ','.join(Path(f).name.split('.')[0] for f in sorted(fs))
+
+MACHINES = dict(answers={}, slow=dict(mode='slow'), denied=dict(mode='denied'), hang=dict(mode='hang'), node22=dict(node=22),
+                bytes=dict(value=2), lock=dict(version=2, value=2))
+def cells():
+    plans = list(itertools.product(('local', 'remote'), ('match-local', 'remote-key')))
+    for src in ('ci', 'second', 'machine', 'machine22', 'otherlock', 'othernode'):
+        for (planning, env) in plans:
+            if src == 'machine22' and env == 'match-local': continue
+            for m in MACHINES:
+                trap = src.startswith('other')
+                if trap and m in ('slow', 'hang'): continue
+                losts = ('not-run', 'local') if m in ('denied', 'node22', 'lock') else ('not-run',)
+                for lost in losts:
+                    yield src, planning, env, 'eager', m, lost
+                if m in ('answers', 'denied', 'node22', 'bytes') and not trap: yield src, planning, env, 'on-demand', m, 'not-run'
+def cell(slot, c):
+    src, planning, env, start, m, lost = c
+    w1, w2 = slot.restore(src)
+    slot.machine(**MACHINES[m]); slot.pools(w1, planning, env, start, lost)
+    if m in ('lock', 'bytes'):
+        pass
+    t0 = time.time()
+    slot.sq(w2, 'start')
+    seen, last = [], None
+    while time.time() - t0 < (11 if m in ('slow', 'hang') else 7):
+        cur = slot.current(w2)
+        n = None if cur is None else len(cur)
+        if n != last: seen.append(f'{time.time() - t0:.1f}s:{n}'); last = n
+        ever = cur
+        time.sleep(.4)
+    cur = slot.current(w2) or {}
+    where, place = slot.place(env, lost)
+    wrong = [f for f, p in cur.items() if p != truth(f, place)]
+    line = slot.remote_line(w2)
+    # A fresh run, on the place that Squeal itself takes.
+    slot.sq(w2, 'run', '--all', '--force', '--wait', '15000')
+    after = slot.current(w2) or {}
+    flips = [f for f in cur if f in after and after[f] != cur[f]]
+    gone = [f for f in cur if f not in after]
+    after_wrong = [f for f, p in after.items() if p != truth(f, place)]
+    row = dict(cell='/'.join(c), current=len(cur), wrong=short(wrong), place=where, seen=' '.join(seen), fresh=len(after), flips=short(flips), gone=len(gone), fresh_wrong=short(after_wrong), remote=line)
+    slot.sq(w2, 'stop')
+    return row
+def rounds(slot, seed, count=36):
+    rnd = random.Random(seed)
+    planning, env = [('local', 'match-local'), ('local', 'remote-key'), ('local', 'remote-key'), ('remote', 'remote-key')][seed % 4]
+    lost = ['not-run', 'local'][(seed // 4) % 2]
+    w1, w2 = slot.restore(['second', 'ci', 'machine'][seed % 3])
+    slot.machine(mode=rnd.choice(['answers', 'denied'])); slot.pools(w1, planning, env, 'eager', lost)
+    slot.sq(w2, 'start'); time.sleep(4)
+    rows = []
+    for n in range(count):
+        was = dict(slot.there)
+        kind = rnd.choice(['away', 'back', 'node', 'lock', 'bytes', 'back', 'node'])
+        now = {k: was[k] for k in ('mode', 'node', 'version', 'value')}
+        if kind == 'away': now['mode'] = 'denied'
+        elif kind == 'back': now.update(mode='answers')
+        elif kind == 'node': now.update(mode='answers', node=48 - was['node'])
+        elif kind == 'lock': now.update(mode='answers', **(dict(version=1, value=1) if was['version'] == 2 else dict(version=2, value=2)))
+        elif kind == 'bytes': now.update(mode='answers', version=1, value=3 - was['value'])
+        slot.machine(**now)
+        for t in slot.base.glob('there/.squeal-remote/squeal/trees/*/root'):
+            if (t / 'node_modules').exists(): install(t, now['version'], now['value'])
+        cut = kind in ('away', 'node', 'lock') or rnd.random() < .5
+        if cut: slot.cut_ssh()
+        edit = n % 2 == 0
+        if edit: (w2 / 'src/m.mjs').write_text(f'export const m = {rnd.choice([1, 1, n + 2])};\n')
+        time.sleep(2.5)
+        # Somebody asks, which is what makes a lost machine be tried again early.
+        slot.sq(w2, 'status', '--wait', '5000', 'test/plain_1.test.mjs')
+        time.sleep(2.5)
+        cur = slot.current(w2) or {}
+        where, place = slot.place(env, lost)
+        wrong = [f for f, p in cur.items() if p != truth(f, place)]
+        false_pass = [f for f in wrong if cur[f]]
+        rows.append((len(cur), len(false_pass)))
+        say(f'ROUND {LABEL} seed {seed} {planning}/{env}/{lost} #{n} {kind}{"+cut" if cut else ""}{"+edit" if edit else ""} machine {now} place {where}: current {len(cur)} false-pass [{short(false_pass)}] false-fail [{short(set(wrong) - set(false_pass))}]' + (f' :: {slot.remote_line(w2)}' if wrong else ''))
+    slot.sq(w2, 'run', '--all', '--force', '--wait', '20000')
+    cur = slot.current(w2) or {}
+    where, place = slot.place(env, lost)
+    return dict(cell=f'rounds seed {seed} {planning}/{env}/{lost}', current=len(cur), place=where, wrong_after_force=short([f for f, p in cur.items() if p != truth(f, place)]), rounds=len(rows), rounds_with_false_pass=sum(1 for a, b in rows if b), currents=sum(a for a, b in rows))
+def main():
+    slots = [Slot(n) for n in range(SLOTS)]
+    free = list(slots); lock = threading.Lock()
+    todo = [(cell, c) for c in cells() if re.search(FILTER, '/'.join(c))] if KIND == 'matrix' else [(rounds, s) for s in range(int(FILTER or 8))]
+    todo.sort(key=lambda x: str(x[1]) if KIND != 'matrix' else 0)
+    say(len(todo), 'to do'); out = []
+    first = slots[0]
+    def one(item):
+        with lock: s = free.pop()
+        try:
+            try: row = item[0](s, item[1])
+            except Exception as e: row = dict(cell=str(item[1]), error=f'{type(e).__name__}: {e}'[:900], ssh=s.log())
+            say('ROW', LABEL, json.dumps(row)); out.append(row)
+        finally:
+            s.end()
+            with lock: free.append(s)
+    if KIND == 'matrix':
+        first.restore('second'); first.pools(first.base / 'w1', 'local', 'match-local', 'eager', 'not-run')
+        first.sq(first.base / 'w2', 'start'); time.sleep(5)
+        got, raw = first.files(first.base / 'w2'); say('SAMPLE', json.dumps(raw)[:2500]); say(first.sq(first.base / 'w2', 'status', '--full').stdout[:2500]); say(first.log()); first.end()
+    with cf.ThreadPoolExecutor(SLOTS) as ex: list(ex.map(one, todo))
+    Path(WORK, 'rows.json').write_text(json.dumps(out))
+main()
