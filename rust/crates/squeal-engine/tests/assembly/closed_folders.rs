@@ -4,6 +4,9 @@ use super::scratch::{git, project, spec};
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
+#[path = "closed_folders/not_read.rs"]
+mod not_read;
+
 /// Opened again at the end, or nobody can delete it.
 struct Shut(PathBuf);
 impl Shut {
@@ -33,6 +36,7 @@ struct Bed {
     e: WorktreeEngine,
     clock: Instant,
     shut: Shut,
+    node: bool,
     t: Scratch,
 }
 impl Bed {
@@ -45,15 +49,18 @@ impl Bed {
         spec(&t, "b.test.mjs", &body.replace("READ", read));
         git(&t, &["add", "a.test.mjs", "b.test.mjs"]);
         let shut = Shut::new(&t, "db");
-        let e = if there {
-            missed_there::there(&t)
-        } else {
-            WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+        Self::start(t, shut, there.then_some("vitest"))
+    }
+    fn start(t: Scratch, shut: Shut, there: Option<&str>) -> Self {
+        let e = match there {
+            Some(runner) => remote::loopback(&t, runner, "remote"),
+            None => WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap(),
         };
         Self {
             e,
             clock: Instant::now(),
             shut,
+            node: there == Some("node-test"),
             t,
         }
     }
@@ -66,7 +73,12 @@ impl Bed {
         until_in(30, || {
             self.pump();
             let s = self.e.status();
-            assert_eq!((&s.last_loss, &s.problem), (&None, &None));
+            // A node:test run on the loopback machine can lose its log folder
+            // and is made again. That happens without a closed folder too.
+            let lost = s
+                .last_loss
+                .filter(|why| !(self.node && why.contains("ENOENT")));
+            assert_eq!((&lost, &s.problem), (&None, &None));
             let c = self.e.control();
             let busy = !c.ready || c.running || c.pending || s.files.len() < 2;
             if busy || s.files.iter().any(|f| f.phase == Some(Phase::Queued)) {

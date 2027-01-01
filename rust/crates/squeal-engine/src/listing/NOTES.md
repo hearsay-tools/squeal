@@ -94,7 +94,12 @@
   files in it, so it names only what it did not see (`tree::Answer::closed`). Those
   members, and what a test reads there, count as absent and stand in
   `Rules::closed`: the key plan refuses the results of their readers, as no key can
-  tell "may not read" from "is not there". The folder above has a watch, so a
+  tell "may not read" from "is not there". The same holds for names that no run has
+  read: git's list is short of what is in `Rules::shut`, so a rule of `inputs` that
+  opens such a folder has not all of its files (`RawPaths::shut`), a recursive glob
+  gets the folder as a listing (`below`), and a file of the whole project in there
+  refuses every test of it. An empty one that closes or opens moves no file, so
+  `reopened` tells of it. The folder above has a watch, so a
   `chmod` is a hint. Status gets one note for each such folder. A folder that may be
   listed but not searched, or a file alone that may not be read, still fails the look.
   Avoid a `GIT_TRACE` destination of stderr. No CLI process collector.
