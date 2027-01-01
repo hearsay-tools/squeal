@@ -1,0 +1,20 @@
+name: Probe the seed with the wrong answer again
+on: { push: { branches: ["probe/two-edits2-1396"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  hunt:
+    strategy: { fail-fast: false, matrix: { k: [1, 2, 3, 4] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-sets, run-id: 53192482011, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs KEEP=$PWD/keep; mkdir keep; sha256sum out/*; lscpu | grep "Model name"
+          timeout 420 python3 hunt1398.py sets $PWD/out/squeal-sets 4 300 0 0; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "keep-${{ matrix.k }}", path: keep, retention-days: 3, if-no-files-found: ignore, include-hidden-files: true }
