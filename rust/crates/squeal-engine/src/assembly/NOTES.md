@@ -217,7 +217,7 @@ There is no store connection, socket, shared capacity manager or runtime here.
   when the listing has begun in the step in which the run ended (`relist_ended`,
   032-1325), as for a run on a lane that takes no slot. The look that
   judges a run is always made. With no commit yet, during a merge,
-  without a complete inventory, and where `Watch::may_wait` is false, each pass
+  without a complete inventory, and where `Watch::may_wait` is false (always on macOS), each pass
   is made. A mount over a folder of the tree is a loss at the next tick. An hour
   that the computer slept counts by the wall clock. Three
   changes no watch tells and no tick asks for, so they are found at the next full
