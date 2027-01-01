@@ -25,10 +25,12 @@ jobs:
           t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result|FAILED|^  *--> crates" "$RUNNER_TEMP/out" | sort -u | head -60; return $r; }
           words() { echo "=== WORDS $1"; SQUEAL_TEST_SEEDS=$SEEDS timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 the_words_of_seeded_sessions > "$RUNNER_TEMP/$1.out" 2>&1 || { rc=1; grep -E "^error|panicked|^  *--> crates" -A6 "$RUNNER_TEMP/$1.out" | head -60; }; grep -oE "WORDS [0-9]+/.*" "$RUNNER_TEMP/$1.out" | sed -E 's/load [0-9.]+ per CPU/load N per CPU/g; s/recorded (just now|[0-9]+ s(econds)? ago)/recorded N ago/g' > "$RUNNER_TEMP/$1.words"; wc -l < "$RUNNER_TEMP/$1.words"; }
           if [ "$JOB" = words ]; then
-            SEEDS=12
+            SEEDS=24; OWN="a_failure_is_not_told_with_a_list a_large_list_replaced"
             t "NEW, lists" --test store_and_engine -- --ignored --test-threads=1 hook_read:: || rc=1
-            git checkout -q $BASE -- $S; words base1; words base2; git checkout -q HEAD -- $S; words trial1; words trial2
-            sed -i 's/Walks::Decode if fits(tx, wt, e)? => {}/Walks::Decode if fits(tx, wt, e)? \&\& false => {}/' $S/hook_read/owner/durable.rs; git diff --stat; words planted; git checkout -q HEAD -- $S
+            t "NEW, own lists" --lib -- --ignored --test-threads=1 $OWN || rc=1
+            words trial1; words trial2
+            git checkout -q $BASE -- $S; rm -f $S/hook_read/owner/lists.rs; t "BASE, own lists" --lib -- --ignored --test-threads=1 $OWN || rc=1; words base1; words base2
+            git checkout -q e17092c2c9 -- $S; t "WITHOUT THE REPAIR, own lists" --lib -- --ignored --test-threads=1 $OWN && { echo "NOT RED"; rc=1; }; words planted; git checkout -q HEAD -- $S
             for o in base2 trial1 trial2 planted; do echo "=== base1 against $o"; diff "$RUNNER_TEMP/base1.words" "$RUNNER_TEMP/$o.words" | cut -c1-900 > "$RUNNER_TEMP/d" || true; grep -c "^[<>]" "$RUNNER_TEMP/d" || true; head -40 "$RUNNER_TEMP/d"; done
             echo "=== the cases, base1"; grep -oE "(CASE|SESSION) [0-9].*" "$RUNNER_TEMP/base1.out"; echo "=== refused, trial1"; grep -oE "CASE [0-9].*" "$RUNNER_TEMP/trial1.out" | sed 's/.*| //' | sort | uniq -c; echo "=== the words, base1"; cut -c1-700 "$RUNNER_TEMP/base1.words"
             exit $rc
