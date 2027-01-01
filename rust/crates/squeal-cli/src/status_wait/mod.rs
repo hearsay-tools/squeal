@@ -47,6 +47,7 @@ mod phases;
 mod promote;
 mod readers;
 mod records;
+mod refused;
 mod report;
 mod selection;
 mod snapshot;
@@ -171,6 +172,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         _ => pace::Pace::new(opts.wait.is_some()),
     };
     let mut pauses = still::Rest::default();
+    let mut full = refused::Refused::default();
     let mut names = by_name::names(&store);
     let mut alone = false;
     if named_wait && let Some(l) = &live {
@@ -216,7 +218,12 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let refreshing = !refreshed;
         // Why this pass has no report of a daemon that served this worktree.
         let mut lost = None;
-        let mut heard = |reply: std::io::Result<Value>| reply.map_err(|e| lost = Some(e)).ok();
+        // It was busy and did not take the question of this pass.
+        let busy = std::cell::Cell::new(false);
+        let mut heard = |reply: std::io::Result<Value>| {
+            busy.set(refused::busy(&reply));
+            reply.map_err(|e| lost = Some(e)).ok()
+        };
         // Do not consume the one Refresh before the edit start read.
         let observation = live
             .as_ref()
@@ -228,6 +235,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 })
             });
         let call = pass.elapsed();
+        let refused = opts.wait.is_some() && busy.get();
+        if refused && full.again(Instant::now(), end) {
+            refused::Refused::pause();
+            continue;
+        }
         refreshed |= observation.is_some();
         if probing && refreshed {
             // The refresh answered: this pass still needs time for its proof.
@@ -547,7 +559,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if let Some(s) = &mut still {
                     s.asked = asks.done(s.revision);
                 }
-                pauses.take(pause, still, live.as_ref(), &store, end);
+                let pause = full.looked(Instant::now(), refused, pause, end);
+                let own = spent.pass.saturating_sub(spent.call);
+                pauses.take((pause, own), still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
                 (!pace.may_start(left)).then_some(left)
             }

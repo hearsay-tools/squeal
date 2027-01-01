@@ -13,7 +13,13 @@ const LOOK: Duration = Duration::from_millis(200);
 /// After a run the daemon looks at the tree again: some 10 to 100 ms.
 const SOON: Duration = Duration::from_millis(50);
 /// The last full looks belong to `pace`, which plans them by the deadline.
-const NEAR: Duration = Duration::from_secs(2);
+pub(super) const NEAR: Duration = Duration::from_secs(2);
+/// So many times as long as a look took passes before the next one that can only
+/// find the daemon not ready again. On a busy computer a look takes longer, and
+/// many waits would else take the processor from the daemon (032-1392).
+const SHARE: u32 = 4;
+/// But no longer than this.
+const LONGEST: Duration = Duration::from_secs(10);
 /// How many files one question names. With a broad edit it takes long until
 /// the last of so many, spread over the queue, has run.
 const FILES: usize = 32;
@@ -115,7 +121,7 @@ pub(super) struct Rest {
 impl Rest {
     pub fn take(
         &mut self,
-        pause: Duration,
+        paced: (Duration, Duration),
         still: Option<Still>,
         live: Option<&Live>,
         store: &Store,
@@ -125,17 +131,22 @@ impl Rest {
         let ask = still
             .zip(live)
             .map(|(still, live)| move |by| still.hear(live, store, by));
-        self.until(pause, skip, ask, end);
+        self.until(paced, skip, ask, end);
     }
 
+    /// `looked`: how long the last look took, without the daemon's first answer.
     fn until(
         &mut self,
-        pause: Duration,
+        (pause, looked): (Duration, Duration),
         skip: bool,
         ask: Option<impl Fn(Instant) -> Option<Heard>>,
         end: Instant,
     ) {
         let mut due = Instant::now() + pause;
+        // While the daemon says that it is not ready, no look proves anything.
+        // It is asked as often as before, so its first other answer is heard as
+        // soon.
+        let unready = due.max(Instant::now() + (looked * SHARE).min(LONGEST));
         let mut early = self.due.take();
         if let Some(ask) = ask {
             // The first question comes no later than the full look would have.
@@ -154,7 +165,7 @@ impl Rest {
                         early = early.filter(|t| now < *t);
                         step = LOOK;
                     }
-                    Some(Heard::NotReady) if before => {
+                    Some(Heard::NotReady) if before || (early.is_none() && now < unready) => {
                         step = SOON;
                     }
                     Some(Heard::Look) if early.is_none() => {
@@ -187,10 +198,20 @@ mod tests {
 
     /// How long `rest` sleeps when `heard(ms)` is the answer at that time.
     fn slept(rest: &mut Rest, pause: u64, heard: impl Fn(u128) -> Option<Heard>) -> u128 {
+        slept_after(rest, pause, Duration::ZERO, heard)
+    }
+
+    /// The same after a look that took so long.
+    fn slept_after(
+        rest: &mut Rest,
+        pause: u64,
+        looked: Duration,
+        heard: impl Fn(u128) -> Option<Heard>,
+    ) -> u128 {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let ask = |_| heard(from.elapsed().as_millis());
-        rest.until(Duration::from_millis(pause), true, Some(ask), end);
+        rest.until((Duration::from_millis(pause), looked), true, Some(ask), end);
         from.elapsed().as_millis()
     }
 
@@ -214,7 +235,12 @@ mod tests {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let held = |_| Some(Heard::Held);
-        Rest::default().until(Duration::from_millis(500), false, Some(held), end);
+        Rest::default().until(
+            (Duration::from_millis(500), Duration::ZERO),
+            false,
+            Some(held),
+            end,
+        );
         let took = from.elapsed().as_millis();
         assert!((500..950).contains(&took), "{took}");
     }
@@ -223,6 +249,34 @@ mod tests {
     fn a_daemon_that_stays_unready_gets_its_full_look_as_before() {
         let took = slept(&mut Rest::default(), 500, |_| Some(Heard::NotReady));
         assert!((500..950).contains(&took), "{took}");
+    }
+
+    /// 032-1392: each such look costs the daemon processor time and proves nothing.
+    #[test]
+    fn a_costly_look_comes_less_often_while_the_daemon_is_not_ready() {
+        let looked = Duration::from_millis(500);
+        let after = |heard: fn(u128) -> Option<Heard>| {
+            slept_after(&mut Rest::default(), 1000, looked, heard)
+        };
+        let took = after(|_| Some(Heard::NotReady));
+        assert!((2000..2500).contains(&took), "{took}");
+        // Its first other answer, and none, end the longer pause at once.
+        let looks = after(|at| {
+            Some(if at < 1400 {
+                Heard::NotReady
+            } else {
+                Heard::Look
+            })
+        });
+        let silent = after(|at| (at < 1400).then_some(Heard::NotReady));
+        for took in [looks, silent] {
+            assert!((1400..1900).contains(&took), "{took}");
+        }
+        // A cheap look keeps its second.
+        let took = slept_after(&mut Rest::default(), 1000, looked / 4, |_| {
+            Some(Heard::NotReady)
+        });
+        assert!((1000..1450).contains(&took), "{took}");
     }
 
     #[test]
