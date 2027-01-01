@@ -1,5 +1,6 @@
 //! The same live projection in a reader snapshot or the opening Main job.
 use super::*;
+use std::cell::Cell;
 
 pub(super) struct Projection {
     handle: Handle,
@@ -89,7 +90,7 @@ impl Projection {
         {
             return Err(Error::InvalidQuery);
         }
-        let (mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
+        let (mut mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
         // Outcomes and keys that contradict the publication: a run or a peer
         // committed after it. A lasting contradiction still refuses.
         let marked = self.allow_foreign_walks;
@@ -105,7 +106,23 @@ impl Projection {
         if !read.withheld().is_empty() && !self.told {
             return Err(Moved::sql("results changed"));
         }
+        if marked {
+            // No digest has the lists of the failing files (`Budget::walk`).
+            mark.read(tx, wt, read.listed().iter())?;
+        }
         let status = external.status(tx, pin, Some(&self.evidence))?;
+        let (tests, lists) = (read.guard().clone(), Cell::new(false));
+        let value = project(Inputs {
+            evidence: &self.evidence,
+            external,
+            closures: &closures,
+            read,
+            status,
+            lists: &lists,
+        })?;
+        if lists.get() {
+            mark.read_all(tx, wt, &self.evidence)?;
+        }
         let guard = Guard {
             handle: self.handle.clone(),
             evidence: self.evidence.clone(),
@@ -113,16 +130,9 @@ impl Projection {
             worktree: wt.into(),
             allow_edit_launch: false,
             allow_foreign_walks: self.allow_foreign_walks,
-            tests: read.guard().clone(),
+            tests,
             mark,
         };
-        let value = project(Inputs {
-            evidence: &self.evidence,
-            external,
-            closures: &closures,
-            read,
-            status,
-        })?;
         Ok((value, guard))
     }
 }
@@ -141,7 +151,8 @@ impl Cut<'_> {
         }
         let projection = self.projection();
         let mark = writer::snapshot(self.owner.scratch, StoreKind::Main, |tx| {
-            durable::mark(tx, external.worktree(), &self.evidence)
+            // What confirms the registration reads all lists.
+            durable::whole(tx, external.worktree(), &self.evidence)
         })?;
         Ok(Opening { projection, mark })
     }

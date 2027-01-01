@@ -130,6 +130,37 @@ fn a_failure_is_told_with_the_list_that_the_hook_read() {
     p.silent();
 }
 
+/// 032-706: a hook that needs no other list still says what the list of the
+/// failing file says, so it reads again when that one is replaced.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_is_not_told_with_a_list_that_was_replaced() {
+    let p = Pair::with(false);
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    p.edit("new.mjs", "export default 1;");
+    run(&p.f, &p.id, FAIL);
+    let names = |reply: &Reply| {
+        let text = news(reply.clone()).unwrap();
+        assert!(text.contains("PASS -> FAIL"), "{text}");
+        let line = text.lines().find(|l| l.contains(CHANGED)).unwrap();
+        line.contains("new.mjs")
+    };
+    let (reply, calls) = p.tool(&[], |_| ());
+    p.vote_for(&reply, false);
+    assert!(!names(&reply));
+    assert_eq!(calls, READ / 2, "one read");
+    let (reply, _) = p.tool(&[1], |_| {
+        p.sql(|tx| {
+            let list = r#"["new.mjs","x.test.mjs"]"#;
+            tx.execute("UPDATE test_files SET closure_paths=?", [list])
+        })
+    });
+    p.vote_for(&reply, true);
+    assert!(names(&reply), "the list as it is now");
+    p.silent();
+}
+
 /// Its own key says that the failure is of other content.
 #[test]
 #[ignore = "requires paired Node executables"]

@@ -140,8 +140,9 @@ fn session(seed: u64, code: bool) {
         }
         p.settled(&root, &p.id);
         let [before, during, after] = [r.below(8), r.below(8), r.below(8)].map(|k| k as usize);
-        let (name, hook) = hook(&p, if step == 0 { 11 } else { r.below(12) });
+        // Before the open of a start: that saves what the start confirms.
         lists.replace(before);
+        let (name, hook) = hook(&p, if step == 0 { 11 } else { r.below(12) });
         let (reached, l) = (Arc::new(AtomicBool::new(false)), lists.clone());
         let at = reached.clone();
         BEFORE_CONFIRM.set(Some(Box::new(move || {
