@@ -1,0 +1,124 @@
+name: Review 1385
+on:
+  push:
+    branches: ['probe/review-1385-idle*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  T: x86_64-unknown-linux-musl
+jobs:
+  idle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          fetch-depth: 0
+          ref: 1c4034343015b754f5892789f8f02141aeeb48ca
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: project/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: project/.node-version}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53146760318
+          pattern: idle-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          (cd project && pnpm install --frozen-lockfile)
+          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project show FETCH_HEAD:squeal-results.json.gz > "$TMPDIR/results.json.gz"
+          cat > "$TMPDIR/idle.py" <<'PY'
+          import os,sys,subprocess as sp,contextlib,pathlib,time,json,sqlite3,shutil,re
+          from pathlib import Path
+          part=sys.argv[1]
+          parent=Path(os.environ['TMPDIR']); B=parent/part; H=B/'home'; T=B/'w1'; pkg=B/'pkg'
+          for d in [H,B/'tmp',B/'run',pkg]:d.mkdir(parents=True,mode=0o700)
+          node=Path(shutil.which('node')).parent; pnpm=Path(shutil.which('pnpm')).parent
+          ENV=dict(PATH=f'{node}:/usr/bin:/bin:{pnpm}',HOME=str(H),TMPDIR=str(B/'tmp'),XDG_RUNTIME_DIR=str(B/'run'),LANG='C.UTF-8',GIT_CONFIG_NOSYSTEM='1',GIT_NO_REPLACE_OBJECTS='1',**{f'GIT_{a}_{b}':'x@example.org' for a in ('AUTHOR','COMMITTER') for b in ('NAME','EMAIL')})
+          def run(*args,at=T,ok=True,extra={},body=None):
+           c=sp.run(args,cwd=at,env=ENV|extra,input=body,capture_output=True,text=True,timeout=420)
+           if c.returncode and ok: raise RuntimeError([c.returncode,c.stdout[-550:],c.stderr[-550:]])
+           return c
+          src=Path(os.environ['GITHUB_WORKSPACE'])/'project'
+          run('tar','xzf',str(parent/'packages'/f'{part}.tar.gz'),'-C',pkg,at=B)
+          run('git','clone','-q',src,T,at=B)
+          run('git','checkout','-q','-B','w1','1c4034343015b754f5892789f8f02141aeeb48ca')
+          run('pnpm','install','--frozen-lockfile'); time.sleep(3); run('git','status','--porcelain');time.sleep(3)
+          sq=pkg/'bin/squeal'; count=B/'looks'; count.touch(); state=T/'.git/squeal/store.sqlite'
+          def hook(name,event,**d):
+           body=json.dumps(dict(d,cwd=str(T),session_id='11111111-1111-4111-8111-111111111111',hook_event_name=event))
+           return run(sq,'hook','claude-code',name,extra=dict(CLAUDE_PLUGIN_ROOT=str(pkg),CLAUDE_PROJECT_DIR=str(T)),body=body)
+          def q(query):
+           with contextlib.closing(sqlite3.connect(f'file:{state}?mode=ro',uri=True,timeout=6)) as db:return db.execute(query).fetchone()
+          def daemon():
+           ids=[]
+           for d in Path('/proc').iterdir():
+            if not d.name.isdigit():continue
+            with contextlib.suppress(OSError):
+             args=(d/'cmdline').read_bytes().replace(b'\0',b' ').decode(errors='replace')
+             if str(pkg) in args and re.search(r' (?:daemon|store|--serve-live(?:-inherited)?)(?: |$)',args):ids.append(int(d.name))
+           return ids
+          def cpu():
+           f=Path(f'/proc/{pids[0]}/stat').read_text().rsplit(')',1)[1].split()
+           return [sum(map(int,f[i:i+2]))/os.sysconf('SC_CLK_TCK') for i in [11,13]]
+          def key_rows():
+           with contextlib.closing(sqlite3.connect(f'file:{state}?mode=ro',uri=True,timeout=6)) as db:return db.execute('select worktree_id,path,key,pending from test_file_keys order by 1,2').fetchall()
+          def window(label):
+           r=runs(); k=key_rows(); b=count.stat().st_size; t=time.monotonic(); a=cpu(); time.sleep(60); c=cpu(); dt=time.monotonic()-t; looks=count.read_bytes()[b:]; assert pids==daemon()
+           end=runs(); valid=end==r and k==key_rows() and not r[2]
+           print('REVIEW',label,part,'wall',round(dt,3),'cpu',round(c[0]-a[0],3),'reaped',round(c[1]-a[1],3),'looks',len(looks),'reconcile',looks.count(b'W'),'additional runs',end[0]-r[0],'same runs and keys',valid)
+           return valid
+          def runs():return q('select count(*),max(ended_at),sum(ended_at is null) from runs')
+          def keys():return q('select count(*),count(key),sum(pending is not null) from test_file_keys')
+          def calm(allowance,quiet):
+           t0=time.monotonic(); before=runs(); streak=0
+           while time.monotonic()-t0<allowance:
+            time.sleep(5); now=runs()
+            streak=streak+5 if now==before and not now[2] else 0; before=now
+            if streak>=quiet:
+             print('REVIEW settled',part,round(time.monotonic()-t0),now,keys()); return
+           raise RuntimeError(('did not settle',part,before,keys()))
+          print('REVIEW',part, json.load(open(pkg/'bundle.json'))['commit']); print(run(sq,'import',parent/'results.json.gz',ok=False).stdout[-260:]); print(run(sq,'start',ok=False).stdout[-220:]); hook('session-start','SessionStart',source='startup')
+          try:
+           for _ in range(60):
+            time.sleep(8)
+            try:
+             n,k,p=keys()
+             if n>2000 and k>0.98*n:break
+            except sqlite3.Error:pass
+           else:raise RuntimeError('no listing')
+           pids=daemon(); print('REVIEW listed',part,keys(),len(pids),count.stat().st_size); assert len(pids)==1 and count.stat().st_size>0
+           calm(480,35)
+           def edits(n):
+            t=time.monotonic(); r=runs(); n0=count.stat().st_size
+            for i in range(n):
+             time.sleep(max(0,t+5+i*10-time.monotonic()))
+             p=T/('src/runners/vitest/index.ts' if i%2==0 else 'test/runners/vitest/load.test.ts')
+             p.write_text(p.read_text()+f'// edit {i}\n'); hook('post-tool-batch','PostToolBatch',tool_calls=[dict(tool_name='Edit',tool_use_id=f'{i}-0',tool_input=dict(file_path=str(p),old_string='',new_string='// edit'))])
+            time.sleep(max(0,t+(60 if n==1 else 160)-time.monotonic())); print('REVIEW edits',part,n,r,runs(),count.stat().st_size-n0)
+           edits(1); calm(1200,40); seen=runs(); edits(15); window('after'); window('later'); assert runs()[0]>seen[0]
+           begin=time.monotonic(); t0=begin; last=(runs(),keys())
+           while time.monotonic()-begin<2100:
+            time.sleep(10); now=(runs(),keys()); t=time.monotonic()
+            if now!=last or now[0][2]:
+             t0=t; last=now; print('REVIEW drain',part,round(t-begin),now)
+            if t-t0>=180 or t-t0>=90 and now[1][2]==0:break
+           print('REVIEW candidate',part,last,'calm for',round(time.monotonic()-t0))
+           for trial in range(3):
+            if window('idle'):break
+            calm(420,120)
+           else:raise RuntimeError('not idle')
+           print(run(sq,'status','--full',ok=False).stdout[:1000])
+          finally:run(sq,'stop',ok=False)
+          PY
+          failed=0
+          python3 -u "$TMPDIR/idle.py" base || failed=1
+          python3 -u "$TMPDIR/idle.py" head || failed=1
+          exit "$failed"
