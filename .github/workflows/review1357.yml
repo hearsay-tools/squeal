@@ -1,0 +1,28 @@
+name: Review 1357 seed smoke
+on:
+  push:
+    branches: [probe/review-1357-smoke]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: {path: '${{ runner.temp }}', run-id: '53120019251', github-token: '${{ github.token }}', merge-multiple: true}
+      - run: |
+          export TMPDIR="$RUNNER_TEMP"
+          chmod +x "$TMPDIR/base" "$TMPDIR/head"
+          pnpm install --frozen-lockfile
+          time python3 -u review.py ${{ matrix.part }} 6 1 2
