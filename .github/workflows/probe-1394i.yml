@@ -1,0 +1,34 @@
+name: Probe 1394 Intel
+on: {push: {branches: ['probe/1394-intel']}}
+permissions: {contents: read, actions: read}
+jobs:
+  writer:
+    name: machine ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: {fail-fast: false, max-parallel: 2, matrix: {n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}}
+    steps:
+      - id: cpu
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          if grep -q Intel /proc/cpuinfo; then echo intel=yes >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.cpu.outputs.intel
+      - uses: actions/setup-node@v4
+        if: steps.cpu.outputs.intel
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
+        if: steps.cpu.outputs.intel
+        with: {name: packages, path: '${{ runner.temp }}/got', run-id: 53189277349, github-token: '${{ github.token }}'}
+      - if: steps.cpu.outputs.intel
+        run: |
+          set -uo pipefail
+          mkdir "$RUNNER_TEMP/p"; tar -C "$RUNNER_TEMP/p" -xzf "$RUNNER_TEMP/got/p.tgz"
+          mkdir -p "$HOME/deps/writer" "$RUNNER_TEMP/out"; echo '{"name":"p","private":true}' > "$HOME/deps/writer/package.json"
+          (cd "$HOME/deps/writer" && npm install --silent --no-audit --no-fund vitest@5.0.3)
+          export D17_CGROUP=/sys/fs/cgroup/d17
+          sudo mkdir -p "$D17_CGROUP/harness"; sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"; echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+          for round in 1 2 3 4 5; do export ASK=yes; [ $round -gt 3 ] && export ASK=no
+            echo "== round $round follow"
+            timeout 600 node bench/d17/scenes.mjs beta "$RUNNER_TEMP/p/follow" writer 1600 "$RUNNER_TEMP/out/$round.json" || echo "ended with $?"
+          done
