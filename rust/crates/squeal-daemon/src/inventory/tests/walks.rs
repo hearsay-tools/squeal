@@ -276,6 +276,7 @@ fn a_result_ends_a_queue_that_a_later_listing_found_unchanged() {
             dirty: false,
         },
         recorded_at: 2,
+        seen_at: None,
         remote: None,
         states: vec![State {
             check: Check::File,

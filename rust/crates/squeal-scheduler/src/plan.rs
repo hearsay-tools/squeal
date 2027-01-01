@@ -534,7 +534,7 @@ impl Scheduler {
             let entry = self.files.get_mut(file).unwrap();
             selected.insert(*file, entry.work.clone());
             entry.phase = Phase::Running(id);
-            entry.by_run = false;
+            (entry.by_run, entry.itself) = (false, false);
             if matches!(next.kind, Kind::Backlog | Kind::Turn) {
                 entry.takes_its_turn();
             }

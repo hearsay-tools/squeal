@@ -57,6 +57,7 @@ mod second_worktree;
 mod selectors;
 mod shared_walks;
 mod stopped;
+mod told;
 mod unmatched;
 mod unresolved;
 mod until_start;

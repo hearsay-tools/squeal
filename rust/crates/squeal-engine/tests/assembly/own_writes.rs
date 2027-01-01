@@ -6,12 +6,14 @@ use super::*;
 
 #[path = "own_writes/mixed.rs"]
 mod mixed;
+#[path = "own_writes/pace.rs"]
+mod pace;
 
 const SHOT: &str = "const p='out/d/shot-'+process.hrtime.bigint();";
-const BACK: &str = "fs.writeFileSync(p,'1');fs.readFileSync(p);";
+const BACK: &str = "if(!fs.existsSync(p))fs.writeFileSync(p,'1');fs.readFileSync(p);";
 /// The runner sees no write of a child, as of a server that the setup started.
-const LOOK: &str = "fs.mkdirSync('out/d',{recursive:true});fs.existsSync('out/d');\
-execFileSync('/bin/sh',['-c','printf 1 >\"$0\"',p]);";
+const CHILD: &str = "fs.mkdirSync('out/d',{recursive:true});\
+execFileSync('/bin/sh',['-c','printf 1 >\"$0\"',p]);fs.readFileSync(p);";
 const LIST: &str = "fs.readdirSync('out/d');execFileSync('/bin/sh',['-c','printf 1 >\"$0\"',p]);";
 
 fn begin(name: &str, body: &str) -> (Scratch, WorktreeEngine) {
@@ -76,7 +78,7 @@ fn look(e: &mut WorktreeEngine) {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_failure_is_told_though_the_test_looks_at_what_it_wrote() {
-    for write in [BACK, LOOK, LIST] {
+    for write in [BACK, CHILD, LIST] {
         let body = format!("{SHOT}{write}await pause();throw Error('broken');");
         let (t, mut e) = begin("told", &body);
         rests(&mut e);
@@ -97,9 +99,14 @@ fn a_failure_is_told_though_the_test_looks_at_what_it_wrote() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_with_the_same_writes_is_still_refused() {
-    for write in [BACK, LOOK, LIST] {
+    for write in [BACK, CHILD, LIST] {
         let (_t, mut e) = begin("passes", &format!("{SHOT}{write}"));
-        gives_up(&mut e, "inputs changed during 3 runs in a row");
+        // Nobody saw who wrote the file of `CHILD`, so it is a new input each time.
+        let reason = match write {
+            CHILD => "3 runs in a row read paths no earlier run had read",
+            _ => "inputs changed during 3 runs in a row",
+        };
+        gives_up(&mut e, reason);
         e.shutdown().unwrap();
     }
 }

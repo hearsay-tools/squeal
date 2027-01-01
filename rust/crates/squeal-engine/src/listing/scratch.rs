@@ -3,7 +3,7 @@
 use super::{Listing, git, inspect::Entry, inspect::Root, path};
 use crate::{
     paths::{PathId, validate},
-    revision::Ledger,
+    revision::{Content, Ledger},
 };
 use rustix::fs;
 use squeal_json::Value;
@@ -37,7 +37,9 @@ pub(crate) struct Own {
     /// What is an input for this name, if the next run can ask for it again and
     /// nothing says that this run made it (032-784): the folder that it would
     /// be in, which nothing has now either, or else the name itself. For a
-    /// `missed` name it is `top`, since the names below can be new each time.
+    /// `missed` name it is `top`, since the names below can be new each time. For
+    /// a verified file it is the folder that it lies in: the write says that this
+    /// one is there, and nothing else of it (032-1324).
     pub input: Option<String>,
     /// A load looked for it and it was not there (032-886), so it says nothing
     /// about who writes here.
@@ -52,7 +54,11 @@ pub(crate) struct Own {
 enum Kind {
     /// (B) It is in `rewritten`. A folder there whose names the run did not ask
     /// for is `unlisted`.
-    Rewritten { unlisted: bool, verified: bool },
+    /// `verified`: the folder that stays an input for it.
+    Rewritten {
+        unlisted: bool,
+        verified: Option<PathBuf>,
+    },
     /// (A) It lies below a folder in `written`, or no later run asks for it.
     /// `again`: the part of it that a later run can ask for, for all that the
     /// report says.
@@ -160,11 +166,19 @@ impl Listing {
             let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
             // Nothing had these where the run took place. Another run can find such a
             // name there, so what the lane reports of it stays an input (032-1308).
-            let made = strings(row, "made").map(Path::new);
+            let anew: HashSet<_> = strings(row, "made").map(Path::new).collect();
+            let made = anew.iter().copied();
             let made: HashSet<_> = made.filter(|dir| !launch.used_there(dir)).collect();
             let its = |p: &str, fixed: Option<&Path>| {
                 let name = Path::new(p);
                 fixed != Some(name) || name.ancestors().any(|dir| made.contains(dir))
+            };
+            // The run made no such folder itself: it can have a new name each time.
+            let lies_in = |p: &str| {
+                let its = |dir: &Path| random.contains(dir) || anew.contains(dir);
+                let mut dirs = Path::new(p).ancestors().skip(1);
+                let dir = dirs.find(|dir| !dir.ancestors().any(its));
+                dir.unwrap_or(Path::new("")).to_owned()
             };
             for p in strings(row, "rewritten") {
                 if seen.insert(p) {
@@ -177,7 +191,7 @@ impl Listing {
                         },
                         _ => Kind::Rewritten {
                             unlisted: unlisted.contains(p),
-                            verified: local && !loads && verified.contains(p),
+                            verified: (local && !loads && verified.contains(p)).then(|| lies_in(p)),
                         },
                     };
                     claims.push((file.clone(), p, kind));
@@ -275,8 +289,13 @@ impl Listing {
             };
             // The verification covers only this name. A new parent must
             // still disappear. Neither a link nor a tracked file qualifies.
-            let verified = matches!(kind, Kind::Rewritten { verified: true, .. })
-                && top.as_deref().is_none_or(|part| part == rel)
+            let verified = matches!(
+                kind,
+                Kind::Rewritten {
+                    verified: Some(_),
+                    ..
+                }
+            ) && top.as_deref().is_none_or(|part| part == rel)
                 && matches!(entry, Entry::Missing | Entry::File(_, false, _))
                 && !stood.claimed(&fold(rel));
             if top.is_none() && !verified {
@@ -311,8 +330,12 @@ impl Listing {
         let mut files = HashMap::<_, HashMap<_, _>>::new();
         for ((file, p, kind), top, verified, may_stay) in own {
             let missed = matches!(kind, Kind::Missed { .. });
+            let mut lies_in = None;
             let (ask, again) = match kind {
-                Kind::Rewritten { .. } => (false, None),
+                Kind::Rewritten { verified, .. } => {
+                    lies_in = verified.filter(|dir| !dir.as_os_str().is_empty());
+                    (false, None)
+                }
                 Kind::Below { again } | Kind::Made { again } => (true, again),
                 Kind::Missed { again } => (false, again),
             };
@@ -327,6 +350,7 @@ impl Listing {
                     Some(folder) if part == Path::new(p) && part != top => folder.to_owned(),
                     _ => part,
                 });
+                let input = input.or(lies_in.filter(|_| verified));
                 let input = input.map(|part| part.to_string_lossy().into_owned());
                 let asked = missed && other[&file].contains(&fold(&top));
                 let own = Own {

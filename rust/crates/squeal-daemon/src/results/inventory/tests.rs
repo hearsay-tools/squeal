@@ -326,6 +326,7 @@ fn late(path: &str) -> Captured {
         changes: vec![Change {
             file,
             key: Some(K.into()),
+            seen_at: None,
             other: None,
             remote: None,
             states: vec![state(Check::File), state(Check::Test("t".into()))],

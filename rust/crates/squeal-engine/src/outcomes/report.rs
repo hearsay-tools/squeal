@@ -263,6 +263,12 @@ impl<'a> Report<'a> {
         Some(matches)
     }
 
+    pub fn fails(&self, file: &TestFileRef) -> bool {
+        let fail = |r: &&Value| r["outcome"].as_str() == Some("fail");
+        let row = self.files.get(file);
+        row.is_some_and(|e| !e.errors.is_empty() || e.results.iter().any(fail))
+    }
+
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
             || self.setup_report.is_some_and(|v| {
@@ -336,6 +342,12 @@ impl<'a> Report<'a> {
                 "",
                 changed.into_iter().chain(listed).collect(),
             )
+        };
+        let cause = match cause {
+            RestCause::ChangedInputs if rest.itself => {
+                RestCause::OwnWrites(s.written(ledger, moved, epoch, rest))
+            }
+            cause => cause,
         };
         let reason = match (rest.runs, reason) {
             (runs, _) if rest.names => format!(

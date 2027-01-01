@@ -88,6 +88,7 @@ fn checks_and_all_projected_run_fields_share_the_admission_budget() {
         key: Some("key".into()),
         remote: Some("peer".into()),
         recorded_at: 4,
+        seen_at: None,
         states: vec![State {
             check: Check::Test(JsString::from_utf16(vec![0xd800])),
             outcome: Outcome::Pass,

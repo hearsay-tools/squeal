@@ -64,9 +64,11 @@ pub struct Counts {
     pub unknown: i64,
     /// Seen in a run, and current at no key: no result of it is saved (032-875).
     pub unsaved: bool,
+    /// And it failed, and nothing has changed since (032-1333).
+    pub stands: bool,
 }
 
-fn counts(k: &Known) -> Counts {
+fn counts(k: &Known, key: &str) -> Counts {
     let mut c = Counts {
         run_id: k.run.run_id.clone(),
         revision: k.run.revision,
@@ -76,6 +78,7 @@ fn counts(k: &Known) -> Counts {
         skip: 0,
         unknown: 0,
         unsaved: false,
+        stands: k.stands(key),
     };
     for state in &k.states {
         match state.outcome {
@@ -170,7 +173,7 @@ where
             rests: f.rests,
             looks_again: f.looks_again,
             unconfirmed: f.unconfirmed,
-            known: f.known.map(counts),
+            known: f.known.map(|k| counts(k, f.key)),
         })
         .collect();
     Ok(Detail {
@@ -230,6 +233,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
             dirty: false,
         },
         recorded_at: 4,
+        seen_at: None,
         remote: None,
         states: vec![State {
             check: Check::File,

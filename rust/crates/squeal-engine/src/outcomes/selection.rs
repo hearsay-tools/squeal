@@ -65,6 +65,10 @@ impl Listings {
         moved.map(|(dir, _)| *dir)
     }
 
+    pub(super) fn moved_to<'a>(&'a self, now: &'a Self) -> impl Iterator<Item = Option<PathId>> {
+        self.moved(&now.reads)
+    }
+
     /// The directories that only `now` holds, if it holds all of these as they
     /// were. None if it does not.
     fn added<'a>(&'a self, now: &'a Self) -> Option<Vec<&'a ListingRead>> {

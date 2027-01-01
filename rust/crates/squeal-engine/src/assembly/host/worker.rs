@@ -102,6 +102,8 @@ pub(in crate::assembly) struct Worker {
     thread: Option<JoinHandle<()>>,
     done: Receiver<io::Result<()>>,
     reap_group: bool,
+    /// A run is still at work in the process that this one ends.
+    pub(in crate::assembly) runs: bool,
     writers: Vec<PathBuf>,
     logs: Vec<logs::RunLogs>,
     /// Of every run that has not ended.
@@ -131,6 +133,7 @@ impl Worker {
             thread: Some(thread),
             done,
             reap_group: false,
+            runs: false,
             writers: vec![],
             logs: vec![],
             cancels: vec![],
