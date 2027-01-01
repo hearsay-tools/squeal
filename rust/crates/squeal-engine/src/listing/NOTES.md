@@ -406,6 +406,10 @@ do not refuse the run that read them:
   a folder that the run also wrote, so a run that looked at one and listed it is
   refused. Known limit, as in the stable: a run that only wrote and listed such
   a folder is accepted, and a new name in it does not move the key.
+- A folder below an ignored one that the run asked for only by its being there
+  (032-1324). The names at launch end at the ignored folder, so the launch looks at
+  the folders that the key has as missing there, at most 1,024 (`Launch::stand`).
+  One that came during the run refuses it. One that goes later ends the result.
 - A name that nothing had at launch, that no pass has looked at yet and that
   git does not ignore, for example `--dir=/tmp/x` taken for a path. The folder
   that lacks its topmost part must have the same times and inode at both ends.
@@ -418,25 +422,28 @@ do not refuse the run that read them:
 not a stored field. The recorded paths and key format are unchanged. Older
 recorders, loads-only reports, routed runs and guests get no exception.
 
-- The JS recorder saw a successful `mkdirSync` or `mkdtemp` and a successful
-  default `writeFileSync` of a string directly inside it. The only observed
-  read of the name was `readFileSync(path, "utf8")` after the write. It got
-  exactly that string. A lookup before writing, a second read, a user listing
-  of the parent, a module load or a child process bars the proof. A successful
-  `mkdtemp` alone says nothing about who wrote the bytes. A file only read
-  under `mkdir -p` stays an input, unlike on stable.
-- For `mkdtemp` the recorder takes the evidence before `rmSync` (Node can
-  stat and list during cleanup), and reports it only after successful removal.
-  The folder itself may be a rewrite, so it too needs a written parent. A
-  random-looking name alone proves nothing. An incomplete recording or two
-  streams for the same test file loses the proof.
+- The test's own process wrote the file whole before it asked for it (032-1324), so what
+  was there before said nothing to the test. The folder need not be new, and more than
+  one file can have the proof. Followed are `readFileSync`, `writeFileSync`, `stat`,
+  `lstat`, `exists`, `access`, `rmSync` and `unlinkSync`, and the promise forms but `rm`.
+- Each read and each look is compared with what the test wrote, so a change by somebody
+  else ends the proof for good. A look alone counts only for a file that the test made:
+  an old one keeps its mode, for one. After its own removal the name must be gone.
+- No proof: a look or a read before the write, a listing of the folder by the test at any
+  time, any other call on the file, a callback form, a stream, a worker or a child
+  process, another spelling through a link.
+- What Node looks at while it removes something for the test is recorded as before, so
+  stored rows and their keys are the same. It is no look of the test (`cleared`).
+- For `mkdtemp` the recorder reports only after a successful removal. The folder itself
+  may be a rewrite, so it too needs a written parent. A random-looking name alone proves
+  nothing. An incomplete recording or two streams for the same test file loses the proof.
 - The engine requires git to ignore the name. The tracked, shared, nested
   checkout and link exclusions still apply. A verified regular file with one
   link can stay. A removed name must still be gone at settlement. A new
   ancestor the launch proved missing must still be gone too.
-- Cost: the last eligible string per test file in memory, at most 65,536 JS
-  code units, never logged. A realpath check after a candidate write and
-  read. Paths in `v` and later revocations in `x` are deduplicated like
+- Cost: the bytes in memory, at most 64 KiB for a file and 1 MiB for a test file,
+  never logged. A realpath check after a candidate write and read, and for a look one
+  read of the file. Paths in `v` and later revocations in `x` are deduplicated like
   other observations. The ignored check uses the existing git batch.
 - Limits: this does not prove that no unobserved native call ran, or that a
   future write will succeed under different filesystem permissions. No
@@ -457,8 +464,8 @@ at no key, see `outcomes/NOTES.md`, 032-1318)**:**
   saves this case. The refusal of a reverted listing wins here. It is saved
   in the worktree itself under a name that git ignores (next section).
 - A scratch file that already stood at launch, for example a fixed name that
-  every run rewrites, or a new file in an existing subdirectory of an ignored
-  directory. The stable saves these. Whether the run read the old bytes first
+  every run rewrites, unless the test's own process is seen to write it before it
+  asks for it. The stable saves these. Whether the run read the old bytes first
   is unknown.
 - A routed guest's scratch: nothing here says what stood there. Only names with
   a random part of the run, names in a folder that the run made new and names

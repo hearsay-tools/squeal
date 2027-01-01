@@ -119,6 +119,15 @@ cannot be told apart is run after that rest at the latest.
   each time, as with `mkdtemp`. Status keeps the unknown result and says what
   starts it again. A new key, changed settings or a request starts a new row.
   A loss, memory pressure or a linked folder settling is not such a cause.
+- A key that only the run itself moves keeps that row (032-1324). `Work::itself` says
+  so: all that moved is what the open run can have written below an ignored folder, or
+  what it read there for the first time. Then the same cause twice is an hour too. For
+  changed inputs the cause has the names that moved (`RestCause::OwnWrites`), so a build
+  or an install beside the run has the short row. `refused_since` counts it once the run
+  has ended, since the key moved before. Everything else starts the short row: an
+  edit, a commit or an install that moves the key, a linked folder, a lost run, and
+  any move with no run of the file open. The engine gives no cause for a test
+  whose last word was a failure (`outcomes/pace.rs`): somebody waits for its repair.
 - Like stable's refusal count, this lives in memory, per worktree and file.
   A restart hands over the owed run, not the count. One-second refusals start
   at 0, 1, 2, 33 and 3,634 seconds in each active worktree. A peer can share
