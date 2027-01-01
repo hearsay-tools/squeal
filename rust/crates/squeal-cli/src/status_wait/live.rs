@@ -77,14 +77,14 @@ const PASSING: Duration = Duration::from_secs(10);
 /// (`e`). Each holds its lock from before its program begins until it has ended,
 /// and listens only in between. One that serves no worktree here listens too, so
 /// it is not meant (032-1388).
-fn passing(root: &Path, e: &io::Error) -> bool {
+fn passing(root: &Path, e: &io::Error, listening: bool) -> bool {
     use io::ErrorKind::*;
     let Ok(layout) = Scratch::open_live(root) else {
         return false;
     };
     let absent = match e.kind() {
         NotConnected => true,
-        NotFound | ConnectionRefused => !socket::listens(&layout),
+        NotFound | ConnectionRefused => !listening,
         _ => false,
     };
     absent && matches!(unlocked(layout.lifetime_lock()), Ok(false))
@@ -93,28 +93,45 @@ fn passing(root: &Path, e: &io::Error) -> bool {
 /// A daemon that can prove that it does not serve this worktree does so at once.
 const LOOK: Duration = Duration::from_millis(100);
 
+/// So long a wait looks for a daemon that nothing tells of, as the stable
+/// release does: the next one can begin only now (032-1388).
+const NONE: Duration = Duration::from_millis(1200);
+
 impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> io::Result<Self> {
-        let mut by = end.min(Instant::now() + super::SETTLE);
-        let passed = Instant::now() + PASSING;
+        let began = Instant::now();
+        let mut by = end.min(began + NONE);
+        let mut listened = true;
         loop {
-            let unanswered = match Self::observe(root, by) {
+            // Nothing is given up on what was seen before a pause: the look
+            // after the last one has time of its own, and decides.
+            let last = Instant::now() + serving::AGAIN >= by;
+            let look = end.min(by.max(Instant::now() + LOOK));
+            let unanswered = match Self::observe(root, look) {
                 Ok((live, _)) => return Ok(live),
                 Err(e) if serving::is_full(&e) => return Err(e),
                 Err(e) => e,
             };
+            // One that has just begun to listen registers this worktree next.
+            let listening = listens(root);
+            let came = listening && !std::mem::replace(&mut listened, listening);
             // The socket answers before the writers and initial root
             // are ready. Keep waiting while a daemon is there, without
             // waiting out a long --wait on a missing or stopped daemon.
-            if !gone(&unanswered) || (Instant::now() < passed && passing(root, &unanswered)) {
-                by = end.min(Instant::now() + super::SETTLE);
+            if !gone(&unanswered)
+                || came
+                || (began.elapsed() < PASSING && passing(root, &unanswered, listening))
+            {
+                by = by.max(end.min(Instant::now() + super::SETTLE));
+            } else if last {
+                return Err(unanswered);
             }
             std::thread::sleep(
                 Duration::from_millis(40).min(by.saturating_duration_since(Instant::now())),
             );
             // Another look would only be cut short, and say less than this one:
             // the time that ran out is then no sign that a daemon is there.
-            if Instant::now() + serving::AGAIN >= by {
+            if Instant::now() + serving::AGAIN >= end {
                 return Err(unanswered);
             }
         }
