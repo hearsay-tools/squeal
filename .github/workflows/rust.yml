@@ -48,8 +48,8 @@ jobs:
             cp -a $P/beta $P/$n; cp target/$T/release/squeal $P/$n/bin/squeal; cp -a $P/$n $P/$n-count; cp $P/beta-count/dist/cli/runner-host.mjs $P/$n-count/dist/cli/
           done
           if [ -n "${{ inputs.trace }}" ]; then
-            python3 $GITHUB_WORKSPACE/probe1226/trace.py $PWD/crates; cargo build -q --locked --release --target "$T" -p squeal-cli
-            cp -a $P/beta $P/trace; cp target/$T/release/squeal $P/trace/bin/squeal
+            k="${{ inputs.trace }}"; python3 $GITHUB_WORKSPACE/probe1226/$k.py $PWD/crates; cargo build -q --locked --release --target "$T" -p squeal-cli
+            cp -a $P/beta $P/$k; cp target/$T/release/squeal $P/$k/bin/squeal
           fi
       - name: Measure
         if: ${{ inputs.plan != '' }}

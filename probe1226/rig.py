@@ -95,6 +95,14 @@ def moved():
                     n = re.sub(r'[-_]?[0-9a-f]{8,}|-\d+$', '', (t / 'comm').read_text().strip()); f = (t / 'io').read_text().split()
                     r[pid, t.name] = (n, int(f[1]), int(f[3]))
     return r
+def searched():
+    r = {}
+    for pid, v in procs().items():
+        f = Path(f'/home/runner/work/_temp/lookups-{pid}')
+        if v[0] == 'daemon' and f.exists():
+            for l in f.read_text().splitlines():
+                at, what, *n = l.rsplit(' ', 4); r[pid, at, what] = [int(x) for x in n]
+    return r
 def everything(): return int(GROUP.read_text().split()[1]) / 1e6 if GROUP.exists() else 0     # also of processes that have ended or are no children
 def calm(seconds=3, limit=900):
     end, last, since = time.monotonic() + limit, None, time.monotonic()
@@ -128,7 +136,7 @@ class Phase:
         if PERF and s.name != 'start':
             pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
             s.rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f"/home/runner/perf-{label_shape}-{s.label}-{s.name.replace(' ', '_')}.data", '-p', ','.join(pids)]); time.sleep(1)
-        s.ms, s.at, s.zero, s.th, s.io, s.all, s.answers = time.time() * 1000, time.monotonic(), cpu(), threads(), moved(), everything(), []; return s
+        s.ms, s.at, s.zero, s.th, s.io, s.all, s.answers = time.time() * 1000, time.monotonic(), cpu(), threads(), moved(), everything(), []; s.searched = searched(); return s
     def __exit__(s, *e):
         ok = e[0] is None and calm()
         if s.rec: sp.run(['sudo', 'pkill', '-INT', 'perf']); s.rec.wait()
@@ -150,6 +158,9 @@ class Phase:
             for n, us in p['steps']: step[n] += us / 1e3 / s.per
             for w, q, *v in p['sql']:
                 for i in range(3): sqls[w, q][i] += v[i] / s.per
+        found = [(at, what, [a - b for a, b in zip(n, s.searched.get((pid, at, what), [0, 0, 0]))][:2], n[2]) for (pid, at, what), n in searched().items()]
+        for at, what, (calls, steps), longest in sorted(found, key=lambda x: -x[2][1])[:14]:
+            if steps > 1000 * s.per: say('      search', at, what, 'calls', round(calls / s.per), 'comparisons', round(steps / s.per), 'longest', longest)
         if passes:
             say('      passes per edit', len(passes) / s.per, 'superseded', sum(p['stale'] for p in passes) / s.per, 'ms of each step:', {n: round(v, 1) for n, v in sorted(step.items())})
             for (w, q), v in sorted(sqls.items(), key=lambda x: -x[1][1])[:16]: say('      sql', w, 'n', round(v[0], 1), 'ms', round(v[1] / 1e3, 1), 'rows', round(v[2], 1), q)
