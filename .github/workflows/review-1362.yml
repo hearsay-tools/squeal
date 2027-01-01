@@ -1,0 +1,36 @@
+name: Review 1362
+on: { push: { branches: ['probe/review-1362-*'] } }
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  BASE: be3dde3c03a5c64a7d1fe4c803f7772f90430798
+  LAST: d3e45e9a4c30933dd9a8f7551c670de7814693d0
+jobs:
+  gain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+        working-directory: rust
+      - uses: astral-sh/setup-uv@v6
+      - name: Gain and price
+        run: |
+          cp idle.py "$TMPDIR"
+          git worktree add -q "$TMPDIR/stable" squeal--v0.1.812
+          git checkout -q -f --detach "$LAST"; git rev-parse HEAD
+          (cd rust; cargo build --locked -q --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/head"
+          git checkout -q -f --detach "$BASE"; git rev-parse HEAD
+          (cd rust; cargo build --locked -q --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/base"
+          timeout 1500 python "$TMPDIR/idle.py" head="$TMPDIR/head" base="$TMPDIR/base" stable="$TMPDIR/stable/plugins/claude-code/dist/cli/squeal.mjs" || echo FAILED
