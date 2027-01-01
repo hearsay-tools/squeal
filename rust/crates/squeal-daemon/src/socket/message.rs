@@ -328,7 +328,11 @@ impl Request {
         };
         let body = array![1, VERSION, clone, token, expires, params];
         // One schema on both sides. Reject bad local inputs before connecting.
-        Self::decode_on(tag, &body, clone, token, private)?;
+        // The clock went on meanwhile: a request whose time is over by now is a good one (032-1336).
+        Self::decode_on(tag, &body, clone, token, private).map_err(|e| match now_ms() {
+            Ok(now) if now >= expires => io::ErrorKind::TimedOut.into(),
+            _ => e,
+        })?;
         Ok((tag, body))
     }
 
