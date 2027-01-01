@@ -22,6 +22,7 @@ impl Driver {
         let e = j.engine();
         let quiet = e.control().quiet;
         let still = self.refresh.is_none()
+            && self.head.is_none()
             && self.remote.still()
             && self.notes.still()
             && self.git.still()

@@ -50,6 +50,8 @@ pub(super) enum Command {
     Nudge,
     /// A tool may have changed a file, and the watch does not see all of them.
     Look,
+    /// A hook saw this commit, and the owner has not looked at it (032-1376).
+    Head(String),
     Evidence,
     /// Without `compare` the caller takes the publication as it is and ends
     /// with a full `Confirm` (032-549).
@@ -106,6 +108,9 @@ pub(super) struct Published {
     // Uninitialized, unborn, or a published SHA.
     head: Mutex<Option<Option<String>>>,
     changed: std::sync::Condvar,
+    /// The last commit whose report a hook waited for in vain.
+    #[cfg(feature = "daemon-allocator")]
+    late: Mutex<Option<String>>,
 }
 impl Published {
     pub(super) fn publish(&self, head: &Option<String>) {
@@ -365,8 +370,8 @@ impl Handle {
         }
     }
     /// The writer acknowledgement wakes the tool. Only a tool observing
-    /// a different HEAD waits, and the same absolute bound covers admission
-    /// and reply. A lost reply never cancels the owner's report.
+    /// a different HEAD waits. The owner's look goes on without it, and no
+    /// other tool waits for the same commit again (032-1376).
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn sync_on_head_move(&self, deadline: Instant) {
         const HEAD_MOVE_WAIT_MS: u64 = 500;
@@ -393,18 +398,16 @@ impl Handle {
         // 032-742: a switch changes files, so its report comes after a new
         // listing and with a later hook. Only a commit is worth the wait.
         let root = &self.0.settings.root;
-        if let Some(Some(known)) = &known
-            && squeal_presence::only_switched(root, known, &head)
-        {
-            let _ = self.ask(Command::Refresh(false), deadline, false);
+        let switched = matches!(&known, Some(Some(known))
+            if squeal_presence::only_switched(root, known, &head));
+        // The owner can be in a long step.
+        let by = Instant::now() + Duration::from_secs(30);
+        let asked = self.ask(Command::Head(head.clone()), by, false);
+        if asked.is_err() || switched || published.late.lock().unwrap().as_ref() == Some(&head) {
             return;
         }
-        if self.refresh(false, end).is_err() {
-            return;
-        }
-        // Refresh owns the inventory fence only. Wait on publication outside
-        // the mailbox, sharing the original deadline, never delaying peers.
-        let _ack = published
+        // Wait on publication outside the mailbox, never delaying peers.
+        let (seen, _) = published
             .changed
             .wait_timeout_while(
                 published.head.lock().unwrap(),
@@ -412,6 +415,11 @@ impl Handle {
                 |seen| moved(seen),
             )
             .unwrap();
+        let late = moved(&seen);
+        drop(seen);
+        if late {
+            *published.late.lock().unwrap() = Some(head);
+        }
     }
     /// Even a hook answered from the store alone is a use of this worktree.
     /// Never wait for a mailbox slot or a reply. Stop can follow this look.
