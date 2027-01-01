@@ -1,0 +1,71 @@
+name: Review 1384 pairs
+on:
+  push:
+    branches: [probe/review-1384-pairs2]
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: review-1384-${{ hashFiles('rust/Cargo.lock') }}
+      - run: |
+          git fetch origin 9afbe17387cb28dc8514c830004f20eaafbf81ea
+          cp mark.py "$RUNNER_TEMP/"
+          for pair in base:9afbe17387cb28dc8514c830004f20eaafbf81ea head:512a29783f4e4c051393ebed9a77d989ec3c167d; do
+            git restore --source="${pair#*:}" -- rust
+            git diff --exit-code "${pair#*:}" -- rust
+            python "$RUNNER_TEMP/mark.py"
+            (cd rust && rustup toolchain install && cargo build --locked --release -p squeal-cli)
+            cp rust/target/release/squeal "$RUNNER_TEMP/${pair%:*}"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: |
+            ${{ runner.temp }}/head
+            ${{ runner.temp }}/base
+          retention-days: 2
+  pair:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix: {n: [1,2,3]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/download-artifact@v4
+        with: { name: programs, path: '${{ runner.temp }}' }
+      - run: |
+          chmod +x "$RUNNER_TEMP/base" "$RUNNER_TEMP/head"
+          mkdir "$RUNNER_TEMP/out"
+          order='base head'; if [[ ${{ matrix.n }} = 2 ]]; then order='head base'; fi
+          for side in $order; do
+            export TMPDIR="$RUNNER_TEMP/$side-t"
+            mkdir "$TMPDIR"
+            git clone -q --no-local . "$TMPDIR/project"
+            (cd "$TMPDIR/project" && pnpm install --frozen-lockfile > "$TMPDIR/install.log")
+            python -u measure.py "$side" || echo "measurement failed: $side"
+          done
+          test -f "$RUNNER_TEMP/out/base.json" && test -f "$RUNNER_TEMP/out/head.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-${{ matrix.n }}
+          path: ${{ runner.temp }}/out
+          retention-days: 3
