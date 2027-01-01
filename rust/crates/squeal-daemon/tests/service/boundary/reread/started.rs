@@ -180,3 +180,26 @@ fn a_start_after_a_result_of_another_worktree_is_as_before() {
     assert_eq!(kept, before);
     assert_eq!(kept, p.starts_cold());
 }
+
+/// 032-706: lists too large to decode still confirm a registration, by their
+/// text. One that is replaced before the answer leaves it unconfirmed.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_large_list_replaced_beside_a_start_confirms_nothing() {
+    let p = Pair::new();
+    let large = |last: &'static str| {
+        p.sql(move |tx| {
+            let list = format!("[{}\"{last}\"]", "\"src/deep/module.mjs\",".repeat(250_000));
+            tx.execute("UPDATE test_files SET closure_paths=?", [list])
+        });
+    };
+    large("x.test.mjs");
+    let text = p.starts();
+    assert!(text.contains(CONFIRMED), "{text}");
+    let (hook, held) = (p.start(), p.calls() + 1);
+    let (reply, _) = p.run_in(Duration::from_secs(8), &hook, &[held], |_| {
+        large("y.test.mjs");
+    });
+    let text = news(reply.unwrap()).unwrap();
+    assert!(text.contains(RECORDED), "{text}");
+}

@@ -1,6 +1,7 @@
 //! One registered worktree, never a lookup by the client's current directory.
 mod command;
 mod durable;
+mod lists;
 mod projection;
 pub use command::Command;
 #[cfg(all(test, feature = "daemon-allocator"))]
@@ -107,6 +108,8 @@ pub struct Inputs<'a> {
     pub closures: &'a [Option<Vec<squeal_json::JsString>>],
     pub read: test_news::Read,
     pub status: context::Status,
+    /// Set by what reads the text of all lists itself.
+    pub(crate) lists: &'a std::cell::Cell<bool>,
 }
 
 /// How a hook with news compares the publication with the disk. The comparison

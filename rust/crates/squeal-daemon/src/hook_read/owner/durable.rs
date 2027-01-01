@@ -1,36 +1,19 @@
 //! Additional SQL facts not covered by the test-news guard.
-use super::{Evidence, Moved, Walks};
+use super::{
+    Evidence, Moved, Walks,
+    lists::{Lists, Walk},
+};
 use crate::registration::evidence::File;
 use crate::sql_budget::{BYTES, HOOKS_READ, WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Row, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
-use squeal_store::repos::KEY_REVISION;
+use squeal_store::repos::{KEY_REVISION, TestFileRef};
 
 /// This worktree's own facts, and the walk of each file as last published.
 pub(super) struct Mark {
     own: [u8; 32],
     lists: Lists,
-}
-
-/// Decided by what reads the lists, `scan` or `keys`, never by what the message
-/// says in the end.
-enum Lists {
-    /// The text of each was read, also where nothing was found in it.
-    Read(Vec<Walk>),
-    /// None was, so no other text can change a word of the message. Only which
-    /// files have one: in a used store the texts are 74 MB (032-706).
-    Unread(Vec<bool>),
-}
-
-enum Walk {
-    /// Published under this worktree's key: its exact text.
-    Trusted([u8; 32]),
-    /// Published under another key, so it says nothing of this worktree.
-    Foreign,
-    /// Its publisher has no key now: an edit of the peer is not listed yet.
-    Unkeyed([u8; 32]),
-    Absent,
 }
 
 impl Mark {
@@ -51,33 +34,37 @@ impl Mark {
     }
 
     fn matches(&self, now: &Self, passes: impl Fn(&Walk, &Walk) -> bool) -> bool {
-        let lists = match (&self.lists, &now.lists) {
-            (Lists::Unread(had), Lists::Unread(have)) => had == have,
-            (Lists::Read(read), Lists::Read(now)) => {
-                read.len() == now.len()
-                    && (read.iter().zip(now))
-                        .all(|(a, b)| a.trusted() == b.trusted() || passes(a, b))
-            }
-            _ => false,
-        };
-        self.own == now.own && lists
+        self.own == now.own && self.lists.same(&now.lists, passes)
     }
 
     /// The same facts as they are now.
     pub(super) fn again(&self, tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Self> {
         match &self.lists {
             Lists::Read(_) => scan(tx, wt, e, None),
-            Lists::Unread(_) => keys(tx, wt, e),
+            Lists::Few { of, .. } => {
+                let mut now = keys(tx, wt, e)?;
+                now.read(tx, wt, of.iter().map(|(file, _)| file))?;
+                Ok(now)
+            }
         }
     }
-}
 
-impl Walk {
-    fn trusted(&self) -> Option<&[u8; 32]> {
-        match self {
-            Self::Trusted(text) => Some(text),
-            _ => None,
+    /// The message has words of the lists of these files too.
+    pub(super) fn read<'a>(
+        &mut self,
+        tx: &Transaction<'_>,
+        wt: &str,
+        files: impl Iterator<Item = &'a TestFileRef>,
+    ) -> Result<()> {
+        self.lists.add(tx, wt, files)
+    }
+
+    /// It has words of all lists.
+    pub(super) fn read_all(&mut self, tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<()> {
+        if matches!(self.lists, Lists::Few { .. }) {
+            *self = scan(tx, wt, e, None)?;
         }
+        Ok(())
     }
 }
 
@@ -107,14 +94,6 @@ pub(in crate::hook_read) fn closures(
     e: &Evidence,
 ) -> Result<Closures> {
     load(tx, wt, e, Walks::Decode).map(|(_, closures)| closures)
-}
-
-/// What `load` with `Walks::Decode` will have to find again.
-pub(super) fn mark(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
-    match fits(tx, wt, e)? {
-        true => scan(tx, wt, e, None),
-        false => keys(tx, wt, e),
-    }
 }
 
 /// Whether the walks that count here are few enough to be decoded, by their
@@ -165,7 +144,10 @@ fn keys(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
     if rows.next()?.is_some() {
         return Err(changed());
     }
-    let lists = Lists::Unread(have);
+    let lists = Lists::Few {
+        had: have,
+        of: vec![],
+    };
     Ok(Mark { own, lists })
 }
 
@@ -203,6 +185,11 @@ fn own(tx: &Transaction<'_>, wt: &str) -> Result<[u8; 32]> {
     Ok(digest.finalize().into())
 }
 
+/// As if all of them were read.
+pub(super) fn whole(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
+    scan(tx, wt, e, None)
+}
+
 fn scan(
     tx: &Transaction<'_>,
     wt: &str,
@@ -221,31 +208,20 @@ fn scan(
     ))?;
     let mut rows = q.query([wt])?;
     let mut walk_bytes = WALK_HASH_BYTES;
-    let mut hash = |text: &str| -> Result<[u8; 32]> {
-        let mut digest = Sha256::new();
-        hash_text(&mut digest, &mut walk_bytes, Some(text))?;
-        Ok(digest.finalize().into())
-    };
     let (mut decode_bytes, mut paths) = HOOKS_READ;
     for f in &e.files {
         let row = rows.next()?.ok_or_else(changed)?;
         listed(row, 6, f, e)?;
-        let owner = row.get_ref(4)?.as_str_or_null()?;
-        let peer = row.get_ref(5)?.as_str_or_null()?;
-        if !f.keyed || (owner != Some(wt) && peer != Some(&f.key)) {
-            walks.push(match (owner, peer) {
-                _ if !f.keyed => Walk::Absent,
-                (_, Some(_)) => Walk::Foreign,
-                (Some(_), None) => Walk::Unkeyed(hash(row.get_ref(3)?.as_str()?)?),
-                _ => Walk::Absent,
-            });
+        let walk = Walk::of(row, 3, wt, f.verified_key(), &mut walk_bytes)?;
+        let trusted = walk.trusted().is_some();
+        walks.push(walk);
+        if !trusted {
             if let Some(out) = &mut closures {
                 out.push(None);
             }
             continue;
         }
         let raw = row.get_ref(3)?.as_str()?;
-        walks.push(Walk::Trusted(hash(raw)?));
         // The guard compares exact bytes. Only the initial projection needs
         // to materialize the captured walk.
         let Some(out) = &mut closures else { continue };
