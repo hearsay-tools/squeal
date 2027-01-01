@@ -1,0 +1,18 @@
+name: Probe what a waiting command costs
+on: { push: { branches: ["probe/named-cost-1377"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  pairs:
+    strategy: { fail-fast: false, matrix: { machine: [1] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - run: |
+          set +e; cp out/squeal-head out/squeal-leave; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; lscpu | grep "Model name"
+          for p in 1 2 3 4 5 6 7 8; do case $((p % 3)) in 0) o="base head leave";; 1) o="leave base head";; 2) o="head leave base";; esac; for v in $o; do timeout 120 python3 named1377.py $v 5000 $p $PWD/out/squeal-$v; done; done; true
