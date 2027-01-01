@@ -35,10 +35,15 @@ jobs:
             echo "=== the cases, base1"; grep -oE "(CASE|SESSION) [0-9].*" "$RUNNER_TEMP/base1.out"; echo "=== refused, trial1"; grep -oE "CASE [0-9].*" "$RUNNER_TEMP/trial1.out" | sed 's/.*| //' | sort | uniq -c; echo "=== the words, base1"; cut -c1-700 "$RUNNER_TEMP/base1.words"
             exit $rc
           fi
-          git checkout -q $BASE -- $S; t "OLD CODE" --lib -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }; t "OLD CODE, lists" --test store_and_engine -- --ignored --test-threads=1 walks && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
-          t "NEW, turn" --lib -- --ignored --test-threads=1 quiet::turn || rc=1
-          t "NEW, store and engine" --test store_and_engine -- --ignored --test-threads=1 hook_read:: || rc=1
+          SE="--test store_and_engine"; A=the_list_of_a_failing_file; B=a_large_list_replaced
+          git checkout -q $BASE -- $S; rm -f $S/hook_read/owner/lists.rs
+          t "OLD CODE, later turns: red" --lib -- --ignored --test-threads=1 the_stop_of_a_later_turn && { echo "NOT RED"; rc=1; }; t "OLD CODE, unread lists: red" $SE -- --ignored --test-threads=1 a_list_that_was_read large_walks && { echo "NOT RED"; rc=1; }
+          t "OLD CODE, failing file: green" $SE -- --ignored --test-threads=1 $A || rc=1; t "OLD CODE, start: green" --lib -- --ignored --test-threads=1 $B || rc=1
+          git checkout -q e17092c2c9 -- $S; t "WITHOUT THE REPAIR, failing file: red" $SE -- --ignored --test-threads=1 $A && { echo "NOT RED"; rc=1; }; t "WITHOUT THE REPAIR, start: red" --lib -- --ignored --test-threads=1 $B && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
           t "NEW, all that is not ignored" || rc=1
+          t "NEW, store and engine" $SE -- --ignored --test-threads=1 --skip kit:: || rc=1
+          t "NEW, hook reads, news, settlement, reread" --lib -- --ignored --test-threads=1 --skip the_words hook_read:: test_news:: settlement:: reread:: || rc=1
+          t "NEW, hooks and settlement" --test hooks_and_settlement --test hook_protocol -- --ignored --test-threads=1 || rc=1
           exit $rc
       - name: Clippy
         if: ${{ !cancelled() && inputs.job == 'tests' }}
