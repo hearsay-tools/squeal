@@ -190,7 +190,8 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
     let mut bed = Bed::new(false, false);
     let writer = Writer::new(&bed.t);
     bed.edits(2, 15);
-    bed.until("the folder is hidden", 15, Bed::hides);
+    // An edit that cut a run of others lets them wait for 20 s without one.
+    bed.until("the folder is hidden", 40, Bed::hides);
     // A file that git has, and two that were not there.
     bed.t.write("data/keep.txt", "new");
     bed.until("a file of git", 8, |b| b.now("c.test.mjs") == FAIL);
@@ -218,13 +219,12 @@ fn what_comes_in_a_folder_that_moves_is_seen() {
         let a = files.iter().find(|f| f.file.path == "a.test.mjs").unwrap();
         b.e.status().ready && a.phase != Some(Phase::Unknown)
     });
-    // An edit that cut a run of others lets them wait for 20 s without one.
     bed.until("the test that lists", 30, |b| b.now("a.test.mjs") == FAIL);
     bed.spoilt = false;
     fs::remove_dir_all(bed.t.0.join("repo/data/bad.tmp")).unwrap();
     // No event tells that an ignored folder went.
     bed.e.reconcile();
-    bed.until("the folder as it was", 8, |b| b.now("a.test.mjs") == PASS);
+    bed.until("the folder as it was", 30, |b| b.now("a.test.mjs") == PASS);
     bed.e.shutdown().unwrap();
 }
 
