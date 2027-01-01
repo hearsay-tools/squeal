@@ -15,7 +15,7 @@ These edits include `observe.test.ts`, whose old version caused two of the beta'
 - beta.263 is the published package, stable is the content of its tag. beta.264 is a build of the merged commit 2c255d6a72 with the release settings, not the published package.
 - Before each arm `git status` ran once in every worktree. Without it Git reads a random share of the files again at every look: up to 40 seconds in one arm, by chance.
 - Processor instructions are counted for the daemon's threads, each Git call and each hook. No arm was profiled.
-- Simulated: the remote machine that runs the tests is the same computer. Its processor time is given separately and is in no total.
+- Simulated: the remote machine that runs the tests is the same computer. Its processor time is given separately and is in no total. When a beta closes a connection to it, the kernel books that machine's work to the daemon's children in one step of 240 to 590 s. These steps are left out of Children. Stable had no such step. Its steps of 3 to 16 s at the end of the large runs are its own `git check-ignore` calls, each timed by itself.
 
 ## Instructions, all rounds
 
