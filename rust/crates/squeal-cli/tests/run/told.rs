@@ -453,10 +453,15 @@ fn a_told_failure_says_that_its_file_runs_again() {
     let again = "; it runs again now";
     let (text, _) = look_with(&r, |text, _| text.contains(again));
     assert!(text.contains(again) && text.contains("ouch"), "{text}");
-    // Two calls made each look, so the text alone says when the run has ended.
+    // Two calls made each look, so the text alone says when the run has ended. Between one
+    // run and the next the list is open and nothing runs: a look that ends just then
+    // shows neither, but not two in a row.
+    let blind = std::cell::Cell::new(false);
     let (text, _) = look_with(&r, |text, _| {
         let told = text.contains("ouch");
-        assert!(told || text.contains("1 running: d.test.mjs"), "{text}");
+        let shown = told || text.contains("1 running: d.test.mjs");
+        let before = blind.replace(!shown);
+        assert!(shown || !before, "{text}");
         told && !text.contains(again)
     });
     assert!(!text.contains(again) && text.contains("ouch"), "{text}");
