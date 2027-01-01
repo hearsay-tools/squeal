@@ -1,5 +1,6 @@
 // A global setup that fails until 5 s after its first failure, as a port that another program still holds.
-// What gets its result by itself, and which edit brings the rest? No test has an earlier result. (032-1407, 032-1415)
+// What gets its result by itself, and does an edit that reaches no test bring the rest? No test has an earlier result.
+// Seen: beta.267 runs four of the eight files two minutes after the edit, stable none before the next edit. (032-1415)
 import { join } from "node:path";
 
 export default {
@@ -27,12 +28,6 @@ export default {
     s.row(
       "edit of a file that no test reads, until all 8 pass",
       await s.until(async () => (await passing()) === 8, 25_000),
-    );
-    const since = Date.now();
-    await agent.edit("src/core.js", "export const core = (x) => x + 1; // again\n");
-    s.row(
-      "edit of a file that all tests read, until all 8 ran",
-      await s.until(() => s.results(since).size === 8, 60_000),
     );
   },
 };
