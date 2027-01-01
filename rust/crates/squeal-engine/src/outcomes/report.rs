@@ -409,6 +409,11 @@ impl<'a> Report<'a> {
         (format!("{reason}{named}; {next}"), cause)
     }
 
+    pub fn observed_of(&self, file: &TestFileRef) -> String {
+        let row = self.files.get(file).and_then(|row| row.observed);
+        row.map(squeal_json::to_string).unwrap_or_default()
+    }
+
     /// The guest proves its files, not its listings. In both cases the run
     /// must itself have named the addition, not only another run of this file.
     pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &Grown) -> bool {

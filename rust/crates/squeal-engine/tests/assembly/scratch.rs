@@ -85,7 +85,14 @@ pub(super) fn saves(e: &mut WorktreeEngine) {
     if seen[0] != Decision::Accepted {
         seen.push(result(e, 0).files[0].decision);
     }
-    assert_eq!(seen.last(), Some(&Decision::Accepted), "{seen:?}");
+    if seen.last() != Some(&Decision::Accepted) {
+        for _ in 0..3 {
+            if seen.last() == Some(&Decision::Accepted) { break; }
+            eprintln!("PROBE after {seen:?}: {:?}", e.status().files[0]);
+            seen.push(result(e, 0).files[0].decision);
+        }
+        panic!("PROBE all runs: {seen:?}");
+    }
     let file = &e.status().files[0];
     assert!(file.current);
     assert_eq!(

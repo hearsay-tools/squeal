@@ -525,6 +525,23 @@ impl Outcomes {
                         out = told;
                     }
                 }
+                if matches!(out.decision, Decision::Unstable | Decision::Stale)
+                    && let Some(now) = &now
+                {
+                    let name = |p: &PathId| {
+                        String::from_utf8_lossy(ledger.paths().resolve(*p).unwrap_or(b"?")).into_owned()
+                    };
+                    let absent = s.absent(ledger);
+                    let all: std::collections::BTreeSet<_> = s.inputs.iter().chain(now.inputs.iter()).map(|p| (name(p), *p)).collect();
+                    let rows: Vec<_> = all.iter().filter_map(|(n, p)| {
+                        let at = ledger.moved_at(*p);
+                        let bad = moved.contains(p) || at.is_none_or(|at| at > flight.epoch);
+                        bad.then(|| format!("{n} moved_now={} moved_at={at:?} own={} absent={} hash={:?} in_run={} in_now={}", moved.contains(p), own.contains(p), absent.contains(p), ledger.hash(*p), s.inputs.contains(p), now.inputs.contains(p)))
+                    }).collect();
+                    eprintln!("PROBE {:?} same_key={} by_run={} epoch run={} now={} rev={} loaded={:?} row={} rows={rows:#?}", out.decision, now.key == s.key, now.by_run, flight.epoch, ledger.epoch(), ledger.number(),
+                        now.loaded.iter().map(name).collect::<Vec<_>>(),
+                        reply.observed_of(&s.file));
+                }
                 let mut words = flight.words.clone();
                 words.starved &= s.remote.is_none();
                 let killed = reply.killed(&s.file);
