@@ -16,7 +16,7 @@ pub fn asked() -> bool {
 }
 
 pub struct Machine {
-    home: tempfile::TempDir,
+    pub home: tempfile::TempDir,
 }
 
 impl Machine {
@@ -55,7 +55,7 @@ impl Machine {
         }
         let there = self.home.path().display();
         let text = format!(
-            "#!/bin/sh\nset -eu\nHOME='{there}' PATH=\"$PATH:/usr/bin:/bin\"\nexport HOME PATH\ncd \"$HOME\"\nfor cmd; do :; done\nexec sh -c \"$cmd\"\n"
+            "#!/bin/sh\nset -eu\nHOME='{there}' PATH=\"$PATH:/usr/bin:/bin\"\nexport HOME PATH\ncd \"$HOME\"\nif test -f cut; then cat cut >> got; cat cut >&2; exit 255; fi\nfor cmd; do :; done\nexec sh -c \"$cmd\"\n"
         );
         fs::write(&ssh, text).unwrap();
         fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();

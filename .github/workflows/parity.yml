@@ -1,0 +1,59 @@
+name: Review 267b parity
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  one:
+    runs-on: ${{ matrix.os || 'macos-26' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: beta266, os: ubuntu-24.04, rev: 5b3da3f6b427d0b28f6779820acf7e30aec53bc6}
+          - {name: head, os: ubuntu-24.04, rev: 8e530fd8385270c4a2a0f78a3236a0935d1b761c}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', fetch-depth: 1, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: .probe, fetch-depth: 1, persist-credentials: false}
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.rev }}; cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        shell: bash
+        run: |
+          set +e
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --test store_and_engine --test hooks_and_settlement --test daemon_service --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          cargo test --locked -p squeal-cli --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built2"
+          R=$RUNNER_TEMP/r; mkdir $R; DEV=$SQUEAL_NODE
+          T=remote::no_install_blocks_remote_only_discovery_and_runs_until_install; U=daemon::another_ran::a_file_that_rests_here_costs_only_itself
+          find_in() { for b in $(jq -r 'select(.executable != null and .profile.test) | .executable' "$1"); do (cd $2; "$b" --list --ignored 2>/dev/null) > $R/list; grep -qE "^(.*::)?$3: test" $R/list && { echo "$b $(grep -oE "^(.*::)?$3: test" $R/list | head -1 | sed 's/: test//')"; return; }; done; }
+          read B N <<< "$(find_in "$RUNNER_TEMP/built" crates/squeal-daemon $T)"; read C M <<< "$(find_in "$RUNNER_TEMP/built2" crates/squeal-cli $U)"
+          echo "FOUND $N / $M"; test -x "$B" && test -x "$C" || exit 3
+          pair() { if [ $1 = floor ]; then export SQUEAL_NODE=$FLOOR_NODE SQUEAL_PEER_NODE=$DEV; else export SQUEAL_NODE=$DEV SQUEAL_PEER_NODE=$FLOOR_NODE; fi; }
+          one() { pair $3; local s=$SECONDS; (cd crates/squeal-daemon; "$B" $N --exact --ignored --nocapture > $R/$1 2>&1); echo "RUN $2 $3 $1 exit $? $((SECONDS-s))s refused=$(grep -c 'no installed dependencies here; not planned' $R/$1) $(grep -oh 'remote.rs:[0-9]*' $R/$1 | head -1)"; }
+          two() { pair $2; local s=$SECONDS; (cd crates/squeal-cli; PATH="${SQUEAL_NODE%/*}:$PATH" "$C" $M --exact --ignored --nocapture > $R/$1 2>&1); echo "RUN rests $2 $1 exit $? $((SECONDS-s))s $(grep -oh 'another_ran.rs:[0-9]*' $R/$1 | head -1) $(grep -h 'left == right' $R/$1 | head -1 | cut -c1-420)"; }
+          for k in $(seq 1 10); do (one a$k alone floor); (one b$k alone dev); done
+          for k in $(seq 1 15); do for j in floor dev floor2 dev2; do (one c$k$j four ${j%2}) & done; wait; done
+          f=$(ls $R/a* $R/b* $R/c* | xargs grep -l panicked | head -1); [ -z "$f" ] || { echo "== $f"; tail -40 $f; }
+          for k in $(seq 1 6); do (two d$k floor) & (two e$k dev) & wait; done
+          exit 0
