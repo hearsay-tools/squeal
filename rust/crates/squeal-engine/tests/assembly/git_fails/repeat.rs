@@ -207,10 +207,15 @@ fn a_repeat_takes_the_newer_hints_in() {
         &["touch data/other.txt; rm data/other.txt", "", ""],
     );
     let asks = fs::read_to_string(bed.t.0.join("asks")).unwrap();
-    let both = |line: &str| {
-        ["maybe", "other"].map(|name| line.contains(&format!("./data/{name}.txt"))) == [true; 2]
-    };
-    assert!(asks.lines().take(4).any(both), "{asks}");
+    let about = |line: &str, name: &str| line.contains(&format!("./data/{name}.txt"));
+    let first = asks.lines().position(|line| about(line, "other"));
+    let first = first.unwrap_or_else(|| panic!("lost: {asks}"));
+    let line = asks.lines().nth(first).unwrap();
+    assert!(!about(line, "never"), "found only by a whole look: {asks}");
+    // macOS tells of a change later, maybe after the last repeat. Then the look
+    // after that is for it.
+    let in_repeat = first < 4 && about(line, "maybe");
+    assert!(in_repeat || cfg!(target_os = "macos"), "{asks}");
     assert_eq!(whole(&bed)[..4], [false; 4], "{asks}");
     compares(bed, Outcome::Pass, "joined");
 }

@@ -1,4 +1,4 @@
-use squeal_watch::{Entries, Watch, WatchSpec};
+use squeal_watch::{Watch, WatchSpec};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::{Path, PathBuf};
@@ -440,7 +440,8 @@ fn entries_of_the_root_are_told_with_their_kind_also_where_nothing_is_watched() 
     live.watch.lose_entries();
     let lost = live.watch.entries();
     assert!(lost.lost && !lost.more);
-    live.watch.return_entries(Entries { more: true, ..lost });
+    let more = squeal_watch::Entries { more: true, ..lost };
+    live.watch.return_entries(more);
     let lost = live.watch.entries();
     assert!(lost.lost && lost.more);
 }
