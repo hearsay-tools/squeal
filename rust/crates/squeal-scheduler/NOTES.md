@@ -210,6 +210,11 @@ and `finish`, in any order of ending.
   here, and no other group starts here beside it; the stable starts it beside
   the backlog. A fast tier still starts beside a group that runs already,
   unless more files of that request wait for this machine.
+- **A group and the host's pool** (032-1361). `Group::low` asks the pool's slow
+  lane. `Group::ungated` (TS `ungated`) needs no place for the files of an edit:
+  the tier is `Unleased`, and takes only those files. The group's other files
+  ask, unlike in the stable. `Unleased` alone does not mean asked for:
+  `t.pool.explicit` does. The engine sets both in `assembly/config.rs`.
 - **Room for an asked group** (`asked.rs`, 032-574). Because it needs this
   machine for itself, background work must make room, or the group waits for
   the whole queue. While its files wait only for runs in flight, no background
@@ -272,8 +277,7 @@ This is engine scheduling, not CLI or daemon parity. The engine resolves
 policies, key stability, claim/load observations, checkpoint membership,
 remote availability, clock conversion and host cancellation grace. The crate
 models whole-file named waits, not focused checks, ordered/leading `--at`
-requests or persisted wait handover. `Group::low` (the pool's slow lane) has no
-caller yet. Token ranking and cross-worktree slot arbitration are not
+requests or persisted wait handover. Token ranking and cross-worktree slot arbitration are not
 modeled. Width inputs are min/max clamps. Policy intervals and stored duration
 inputs are integral milliseconds. A new scheduler starts with no elapsed
 waits. There is no live launcher to benchmark in Wave 5.
