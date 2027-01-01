@@ -77,6 +77,15 @@ impl WorktreeEngine {
             self.reconcile();
         }
         self.note_names();
+        super::trace(|| {
+            let f = self.flights.first().unwrap();
+            format!(
+                "run ends and is judged, unmoved {unmoved}, files {:?} barred {} bar_all {}",
+                f.files.iter().take(3).map(|f| &f.path).collect::<Vec<_>>(),
+                f.barred.len(),
+                f.bar_all
+            )
+        });
         let again = self.judge_folders();
         let f = self.flights.first().unwrap();
         // Even a cancelled tier can carry whole files. Discovery can

@@ -584,6 +584,13 @@ impl WorktreeEngine {
                             }
                             self.invalidations.clear();
                             self.state = State::Fence;
+                            super::trace(|| {
+                                format!(
+                                    "listing walked, {} walks, first part {}",
+                                    self.scan.closures.len(),
+                                    self.scan.left_out
+                                )
+                            });
                         }
                     }
                 }
@@ -742,6 +749,13 @@ impl WorktreeEngine {
             self.note_began();
         }
         self.begin_scan();
+        super::trace(|| {
+            format!(
+                "listing begins, ended {} active {}",
+                self.ended().count(),
+                self.flights.iter().filter(|f| f.active()).count()
+            )
+        });
         self.begin_first();
         self.state = State::Discover;
         Ok(())

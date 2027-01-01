@@ -32,6 +32,9 @@ impl PendingPass {
         ledger.head().map(|h| &h.head) != Some(&self.pass.revision().head().head)
     }
 
+    pub(super) fn names(&self) -> &[String] {
+        self.pass.moved()
+    }
     fn changed(&self) -> bool {
         let rev = self.pass.revision();
         rev.number().is_some()
@@ -654,6 +657,19 @@ impl WorktreeEngine {
         // the published index. Keep the existing epoch and any intervening
         // withdrawal or reconcile request instead.
         self.gate.changed = false;
+        super::trace(|| {
+            format!(
+                "accept state {} changed {} first {} moved {:?} edits {} keep {} force {} ended {}",
+                self.state_name(),
+                batch.changed(),
+                batch.first,
+                batch.pass.moved(),
+                batch.pass.revision().changes().len(),
+                batch.preserve_index,
+                batch.force_withdrawal,
+                self.ended().count()
+            )
+        });
         if batch.preserve_index {
             return Ok(());
         }

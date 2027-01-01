@@ -65,6 +65,9 @@ impl WorktreeEngine {
         if look.is_ok() {
             (self.looks.unanswered, self.looks.began) = (0, true);
         }
+        if let Err(e) = &look {
+            super::trace(|| format!("look fails, {} before it: {e}", self.looks.disturbed));
+        }
         match &look {
             // The next look is a strict one again, and if that one is disturbed
             // too it does not take three to do without.

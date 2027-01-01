@@ -247,6 +247,7 @@ impl WorktreeEngine {
                 }
             }
             self.state = State::Publish;
+            super::trace(|| "keys made, published".into());
             self.submit()?;
         } else {
             self.listing.watch_extras(&self.ledger, &mut self.watch)?;
@@ -458,6 +459,7 @@ impl WorktreeEngine {
             check => check?,
         };
         let edited = self.pass_moved(&check);
+        super::trace(|| format!("verify: the last look, moved {edited} {:?}", check.names()));
         if !edited && !stands? {
             self.withdraw_producers();
             return Ok(true);
@@ -481,6 +483,12 @@ impl WorktreeEngine {
     pub(super) fn complete(&mut self, at: i64) -> io::Result<()> {
         self.gather.looks += 1;
         if self.completion_moved(at)? {
+            super::trace(|| {
+                format!(
+                    "complete: the last look moved {:?}",
+                    self.pass.as_ref().map(|p| p.names())
+                )
+            });
             return Ok(());
         }
         let config = self.config.reload(&self.reg)?;

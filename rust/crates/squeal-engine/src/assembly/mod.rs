@@ -582,3 +582,35 @@ impl WorktreeEngine {
             .is_some_and(Vec::is_empty)
     }
 }
+
+/// Only for the probe of 032-1394.
+pub(crate) fn trace(line: impl FnOnce() -> String) {
+    use std::io::Write as _;
+    static FILE: std::sync::OnceLock<Option<(std::time::Instant, std::fs::File)>> =
+        std::sync::OnceLock::new();
+    let file = FILE.get_or_init(|| {
+        let at = std::env::var_os("TRACE_1394")?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(at)
+            .ok()?;
+        Some((std::time::Instant::now(), file))
+    });
+    if let Some((since, file)) = file {
+        let _ = writeln!(&*file, "{:8.3} {}", since.elapsed().as_secs_f64(), line());
+    }
+}
+impl WorktreeEngine {
+    fn state_name(&self) -> &'static str {
+        match self.state {
+            State::Dirty => "dirty",
+            State::Discover => "discover",
+            State::Fence => "fence",
+            State::Key => "key",
+            State::Publish => "publish",
+            State::Ready => "ready",
+            State::Quiet => "quiet",
+        }
+    }
+}

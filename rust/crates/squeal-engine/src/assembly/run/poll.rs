@@ -121,6 +121,12 @@ impl WorktreeEngine {
                 self.planner_wake = None;
             }
             f.keeps = f.weight();
+            crate::assembly::trace(|| {
+                format!(
+                    "runner answers, files {:?}",
+                    f.files.iter().take(3).map(|f| &f.path).collect::<Vec<_>>()
+                )
+            });
             ended = true;
         }
         if let Some((part, e)) = lost

@@ -58,6 +58,15 @@ impl WorktreeEngine {
     /// bytes in a file.
     pub(in crate::assembly) fn interrupt_scan(&mut self) {
         let mut scan = std::mem::take(&mut self.scan);
+        if !scan.parts.is_empty() {
+            crate::assembly::trace(|| {
+                format!(
+                    "scan thrown away in {}, {} walks",
+                    self.state_name(),
+                    scan.closures.len()
+                )
+            });
+        }
         self.first.keep(&mut scan);
         self.cache.extend(std::mem::take(&mut scan.cache));
         let mut asked = std::mem::take(&mut scan.ahead);
