@@ -1,0 +1,38 @@
+name: Review 267b pieces
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  piece:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: line, rev: d59fddaccc95ee232cc9df60d08513b04ae4ba6f}
+          - {name: first-runs, rev: 24f39ebea94dae837a03d397a184bee0bc69cbc6}
+          - {name: looks, rev: 532c9f917eb6570c1666c309a7d36b5052610fe0}
+          - {name: walk, rev: 3f8bc4e53c9c638226c69138499868c69dd9c981}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1, persist-credentials: true}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/probe"; cp .github/w.py .github/asks.py "$RUNNER_TEMP/probe/"
+          git fetch -q --depth 1 origin ${{ matrix.rev }}; git checkout -q --detach ${{ matrix.rev }}
+          test "$(git rev-parse HEAD)" = ${{ matrix.rev }}; git status --short | head
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"; cp target/release/squeal "$TMPDIR/bins/head"; cp target/release/squeal "$TMPDIR/bins/head-rows"
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+      - run: mkdir -p "$PWD/.github"; cp "$TMPDIR"/probe/*.py .github/; python3 -u .github/asks.py local
