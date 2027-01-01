@@ -4,7 +4,7 @@ import w
 w.GIT=w.GIT.replace('esac','lag) sleep 0.15;; esac',1)
 from w import *
 import threading
-A='test/target.test.mjs';E='test/scratch.test.mjs';N=1600
+A='test/target.test.mjs';E='test/scratch.test.mjs';N=int(os.environ.get('N','1600'));FILE=len(sys.argv)>2
 conf=dict(baseline=dict(onStart='lookup-then-run-missing'),complexity=dict(enabled=False),lint=dict(enabled=False))
 files={f'test/wide/t{i}.test.mjs':f"import {{it}} from 'vitest'; it('t{i}',()=>{{}});\n" for i in range(N)}
 def target(x):return T+f"it('target',()=>{{if({str(x%2==1).lower()})throw Error('wrong {x}')}});\n"
@@ -18,12 +18,12 @@ def cpu():
  for d in Path('/proc').glob('[0-9]*'):
   try:
    c=(d/'cmdline').read_bytes().split(b'\0');v=(d/'stat').read_text().rsplit(')',1)[1].split()
-   if any(x in(b'daemon',b'__daemon') for x in c):out+=(int(v[11])+int(v[12]))/100
+   if any(x in(b'daemon',b'--serve-live-inherited') or b' daemon ' in x for x in c):out+=(int(v[11])+int(v[12]))/100
   except OSError:pass
  return out
 def put(p,t):
  f=s.trees[0]/p;n=s.b/'new';n.write_text(t);n.rename(f)
-FILE=len(sys.argv)>2;stop=threading.Event();churn=threading.Event()
+stop=threading.Event();churn=threading.Event()
 def churner():
  k=0
  while not stop.is_set():

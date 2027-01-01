@@ -3,21 +3,7 @@ on: {push: {branches: ['probe/1394-*']}}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - working-directory: rust
-        run: |
-          rustup toolchain install
-          cargo build --release --locked -p squeal-cli
-          mkdir "$RUNNER_TEMP/out"; cp target/release/squeal "$RUNNER_TEMP/out/now"
-      - uses: actions/upload-artifact@v4
-        with: {name: now, path: '${{ runner.temp }}/out', retention-days: 2}
   scene:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -39,7 +25,7 @@ jobs:
           git fetch -q --depth 1 origin tag squeal--v0.1.812
           mkdir "$TMPDIR/stable"; git archive squeal--v0.1.812 | tar -x -C "$TMPDIR/stable"
       - uses: actions/download-artifact@v4
-        with: {name: now, path: '${{ runner.temp }}/now'}
+        with: {github-token: '${{ github.token }}', run-id: 53157998420, name: now, path: '${{ runner.temp }}/now'}
       - env: {PACKAGES: '${{ runner.temp }}/bins'}
         run: |
           grep -m1 'model name' /proc/cpuinfo; nproc
@@ -49,4 +35,4 @@ jobs:
           for b in ${{ matrix.order }}; do echo "$b $("$TMPDIR/bins/$b" --version)"; python3 -u .github/probe1394/scene.py $b ${{ matrix.what }} || echo "SCENE $b ended red"; done
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: 'trace-${{ matrix.n }}', path: '${{ runner.temp }}/trace-*', retention-days: 5, if-no-files-found: ignore}
+        with: {name: 'trace-${{ matrix.n }}', path: '${{ runner.temp }}/w-*/trace', retention-days: 5, if-no-files-found: ignore}
