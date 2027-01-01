@@ -1,0 +1,51 @@
+name: Probe a source's result while others land
+on: { push: { branches: ["probe/named-list-1396"] } }
+permissions: { contents: read, actions: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          cd rust; rustup toolchain install; b(){ cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; mkdir -p ../o; cp target/debug/squeal ../o/squeal-$1; }
+          b w0; f=crates/squeal-cli/src/status_wait
+          python3 - $f/mod.rs <<'E'
+          import sys;f=sys.argv[1];t=open(f).read()
+          a="        let pass = Instant::now();\n        // The next look after such an answer"; assert t.count(a)==1
+          open(f,'w').write(t.replace(a,"""        if named_wait
+                      && refreshed
+                      && let Some(l) = &live
+                      && let Some(by) = end.checked_sub(pace::PERIOD * 2)
+                      && Instant::now() < by
+                  {
+                      l.lists(by.min(Instant::now() + own_proof::MOST_LISTING));
+                  }
+          """+a))
+          E
+          b w1; git checkout -q 88114678b1 -- $f; b v0
+      - uses: actions/upload-artifact@v4
+        with: { name: squeal-w, path: o, retention-days: 1 }
+  pairs:
+    needs: build
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { include: [ { s: asks30, k: 20, n: "e.mjs", r: 2 }, { s: askslow, k: 4, n: "e.mjs", r: 3 } ] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true, run-id: 53151369642, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-proof, run-id: 53156011275, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: out, name: squeal-w }
+      - run: |
+          set +e; mkdir $RUNNER_TEMP/s; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C $RUNNER_TEMP/s
+          printf '#!/bin/sh\nexec node "%s" "$@"\n' $RUNNER_TEMP/s/plugins/claude-code/dist/cli/squeal.mjs > out/squeal-stable
+          chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"
+          o="stable v0 w0 w1"; for p in $(seq ${{ matrix.r }}); do for v in $o; do head -1 /proc/stat | cut -c1-90; timeout 300 python3 ${{ matrix.s }}.py $PWD/out/squeal-$v 5000 ${{ matrix.k }} .8 ${{ matrix.n }} > l.txt 2>&1; echo "${{ matrix.s }} $v $p: $(grep code= l.txt | sed 's/ code=/:/' | tr '\n' ' ')"; grep runs l.txt; done; set -- $o; f=$1; shift; o="$* $f"; done; true
