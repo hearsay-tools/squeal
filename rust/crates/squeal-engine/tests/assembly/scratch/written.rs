@@ -36,6 +36,10 @@ fn what_it_did_not_write_first_does_not() {
         // What was there before is a part of what it reads, or can be.
         "fs.appendFileSync('out/a/old','1');fs.readFileSync('out/a/old');",
         "fs.writeFileSync(f,'1');fs.renameSync(f,'out/a/old');fs.readFileSync('out/a/old');",
+        // Whether the call succeeds says what was there.
+        "try{fs.writeFileSync('out/a/old','x',{flag:'wx'})}catch{}fs.writeFileSync('out/a/old','1');read('out/a/old','1');",
+        "fs.unlinkSync('out/a/old');fs.writeFileSync('out/a/old','1');read('out/a/old','1');",
+        "fs.renameSync('out/a/old','out/a/was');fs.writeFileSync('out/a/old','1');read('out/a/old','1');",
         // A helper writes the same file beside it.
         "const {spawn}=await import('node:child_process');const c=spawn('/bin/sh',['-c','echo 2 > '+f]);\
          fs.writeFileSync(f,'1');await new Promise(r=>c.on('close',r));fs.readFileSync(f);",
@@ -139,4 +143,72 @@ fn a_file_that_another_test_reads_runs_that_one() {
         assert_eq!(outcome(&batch), says);
     }
     e.shutdown().unwrap();
+}
+
+#[track_caller]
+fn stays(e: &mut WorktreeEngine) {
+    e.reconcile();
+    for _ in 0..100 {
+        assert!(pump(e, 0).is_none());
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert!(e.status().files[0].current);
+}
+
+/// The write says that its folder is there. Who takes that away runs the test,
+/// and who puts something else in it does not.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_folder_of_such_a_file_is_an_input_and_not_what_else_is_in_it() {
+    for (body, says) in [
+        ("fs.writeFileSync(f,'1');read(f,'1');", Outcome::Fail),
+        (
+            "fs.writeFileSync(f,''+Date.now());fs.readFileSync(f);",
+            Outcome::Fail,
+        ),
+        (
+            "const s=f+Date.now();fs.writeFileSync(s,'1');read(s,'1');",
+            Outcome::Fail,
+        ),
+        (
+            "fs.mkdirSync('out/a',{recursive:true});fs.writeFileSync(f,'1');read(f,'1');",
+            Outcome::Pass,
+        ),
+        // The test makes the folder itself, by one name or by a new one each time.
+        (
+            "fs.rmSync('out/a',{recursive:true,force:true});fs.mkdirSync('out/a');fs.writeFileSync(f,''+Date.now());fs.readFileSync(f);",
+            Outcome::Pass,
+        ),
+        (
+            "const d='out/a/'+Date.now();fs.mkdirSync(d);fs.writeFileSync(d+'/s','1');read(d+'/s','1');",
+            Outcome::Fail,
+        ),
+    ] {
+        println!("{body}");
+        let t = Scratch::new("lies-in");
+        let mut e = engine(&t, &["const f='out/a/s';", body].concat());
+        saves(&mut e);
+        stays(&mut e);
+        t.write("out/a/of-another", "1");
+        stays(&mut e);
+        fs::remove_dir_all(t.0.join("repo/out/a")).unwrap();
+        e.reconcile();
+        match says {
+            Outcome::Fail => {
+                let batch = result(&mut e, 0);
+                assert_eq!(outcome(&batch), Outcome::Fail, "{batch:?}");
+            }
+            // The run makes the folder again, and with it the earlier result counts.
+            _ => {
+                result(&mut e, 0);
+                let mut now = 0;
+                until(|| {
+                    now += 50;
+                    pump(&mut e, now);
+                    e.status().files[0].current
+                });
+            }
+        }
+        e.shutdown().unwrap();
+    }
 }
