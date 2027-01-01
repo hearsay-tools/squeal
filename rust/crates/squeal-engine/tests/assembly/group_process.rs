@@ -2,6 +2,10 @@
 //! stable. It ends with the check's last batch, with any change of the files,
 //! and after a minute without a batch.
 use super::*;
+use std::{io::Write, sync::Arc};
+
+#[path = "group_process/fence.rs"]
+mod fence;
 
 const TESTS: usize = 9;
 
@@ -33,6 +37,9 @@ fn config(version: &str) -> String {
 impl Suite {
     /// `held` are the tests that wait until `open` lets them end.
     fn new(name: &str, check: &str, held: &[usize]) -> Self {
+        Self::with(name, check, held, |_| ())
+    }
+    fn with(name: &str, check: &str, held: &[usize], more: impl Fn(&Scratch)) -> Self {
         let t = Scratch::new(name);
         super::discovery::install(&t);
         t.write("vitest.config.mjs", &config("one"));
@@ -47,10 +54,20 @@ impl Suite {
         for n in 0..TESTS {
             t.write(&format!("t{n}.test.mjs"), &spec(n, "one"));
         }
+        more(&t);
         for n in held {
             fs::write(t.0.join(format!("gate-{n}")), "").unwrap();
         }
-        let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        let (mut reg, log) = (t.reg(), t.0.join("log"));
+        reg.log_host = Arc::new(move |line| {
+            let mut log = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log)
+                .unwrap();
+            writeln!(log, "{line}").unwrap();
+        });
+        let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
         let (clock, later) = (Instant::now(), 0);
         Self { t, e, clock, later }
     }
@@ -215,10 +232,10 @@ fn a_kept_process_sees_an_edited_config() {
 }
 
 /// A check at Stop: one pause starts one batch. The process waits for the next
-/// one, for a minute at most.
+/// one, for ten seconds at most, and not when the agent works on.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_kept_process_ends_after_a_minute_without_a_batch() {
+fn a_kept_process_ends_after_ten_seconds_without_a_batch() {
     let mut s = Suite::new("group-rest", r#""at":"stop""#, &[]);
     let pause = |s: &mut Suite, tests: usize| {
         s.e.set_paused(Some(true));
@@ -230,18 +247,33 @@ fn a_kept_process_ends_after_a_minute_without_a_batch() {
         s.e.status().ready
     });
     pause(&mut s, 4);
-    s.e.set_paused(Some(false));
+    // Not known yet: does the agent still rest?
+    s.e.set_paused(None);
     let first = s.said()[0].1;
-    s.later += 50_000;
+    s.later += 8_000;
     (0..20).for_each(|_| s.step());
     assert!(alive(first));
     pause(&mut s, 8);
-    s.e.set_paused(Some(false));
+    s.e.set_paused(None);
     assert_eq!(processes(&s.said()), [first]);
-    s.later += 61_000;
+    s.later += 11_000;
     s.until_gone(first);
     pause(&mut s, TESTS);
     assert_eq!(processes(&s.said()).len(), 2);
+    s.e.shutdown().unwrap();
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_kept_process_ends_when_the_agent_works_on() {
+    let mut s = Suite::new("group-works-on", r#""at":"stop""#, &[]);
+    s.e.set_paused(Some(true));
+    s.until_current(4);
+    s.e.set_paused(None);
+    let first = s.said()[0].1;
+    (0..20).for_each(|_| s.step());
+    assert!(alive(first));
+    s.e.set_paused(Some(false));
+    s.until_gone(first);
     s.e.shutdown().unwrap();
 }
 
@@ -252,7 +284,7 @@ fn a_waiting_process_ends_with_a_change() {
     let mut s = Suite::new("group-waits", r#""at":"stop""#, &[]);
     s.e.set_paused(Some(true));
     s.until_current(4);
-    s.e.set_paused(Some(false));
+    s.e.set_paused(None);
     let first = s.said()[0].1;
     (0..20).for_each(|_| s.step());
     assert!(alive(first));

@@ -222,9 +222,11 @@ impl Scheduler {
         if self.follows(id) {
             return vec![];
         }
+        let free = |e: &&Entry| !self.groups_held || e.work.remote();
         let mut queue: Vec<_> = self
             .pending()
             .filter(|e| e.work.group == Some(id) && e.ready_at <= now)
+            .filter(free)
             .collect();
         if self.groups[&id].policy.after_fast && !queue.is_empty() {
             let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
@@ -259,9 +261,25 @@ impl Scheduler {
         self.groups[&group].policy.cuts.then_some(group)
     }
 
-    /// Does a file of this group wait for a run?
-    pub fn waits_in_group(&self, id: u32) -> bool {
-        self.pending().any(|e| e.work.group == Some(id))
+    /// May another batch of this group follow now? Not for files that only an
+    /// ask, a commit or the next pause starts.
+    pub fn goes_on(&self, id: u32) -> bool {
+        let group = &self.groups[&id];
+        let open = match group.policy.moment {
+            Moment::Edit { .. } => !group.overloaded,
+            // None: the caller is asked for it, and answers soon.
+            Moment::Pause | Moment::Stop => !group.overloaded && self.idle != Some(false),
+            Moment::Commit | Moment::Manual => false,
+        };
+        let mut files = self.pending().filter(|e| e.work.group == Some(id));
+        files.any(|e| open || e.requested || e.commit_asked)
+    }
+
+    /// While the last runner process of a group still ends, no group starts one
+    /// here: a global setup can hold what the next one needs. Nothing else
+    /// waits for that, and no room is made for such a group. True: it changed.
+    pub fn hold_groups(&mut self, held: bool) -> bool {
+        std::mem::replace(&mut self.groups_held, held) != held
     }
 
     /// One retry clock for a whole group, not one for every file.

@@ -157,6 +157,7 @@ impl WorktreeEngine {
         if self.stopping {
             return Ok(wake);
         }
+        let wake = wake.min(self.fence_groups());
         if self.state == State::Quiet {
             if self.runnable() {
                 self.reconcile();
@@ -200,6 +201,7 @@ impl WorktreeEngine {
         if self.stopping || !in_slot || self.is_full() || self.saves_first() {
             return Ok(false);
         }
+        self.fence_groups();
         match self.plan_beside(grant) {
             None | Some(Step::Idle(_)) => Ok(false),
             Some(next) => self.follow(next, self.now, at, sample).map(|_| true),

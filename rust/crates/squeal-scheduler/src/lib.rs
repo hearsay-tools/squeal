@@ -395,6 +395,8 @@ pub struct Scheduler {
     /// Background runs cut in a row without a result of any file (`early.rs`).
     fruitless: BTreeMap<Lane, u8>,
     groups: BTreeMap<u32, groups::GroupState>,
+    /// See `hold_groups`.
+    groups_held: bool,
     hold: Option<u64>,
     idle: Option<bool>,
     asks_idle: std::cell::Cell<bool>,
@@ -421,6 +423,7 @@ impl Scheduler {
             quiet: queue::Quiet::default(),
             fruitless: BTreeMap::new(),
             groups: BTreeMap::new(),
+            groups_held: false,
             hold: None,
             idle: None,
             asks_idle: Default::default(),
