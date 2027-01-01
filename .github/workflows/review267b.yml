@@ -1,0 +1,105 @@
+name: Review 267b
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  REV: '76c80a9c05d1278ecb025f8f3b01a13856e537f2'
+jobs:
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = "$REV"
+          git diff --exit-code HEAD^ -- . ':!.github' ':!rust/crates/squeal-daemon/tests/hunt'
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p squeal-cli
+          mkdir "$TMPDIR/bins"; cp target/release/squeal "$TMPDIR/bins/head"
+          gcc -c -O3 -DOUTPUT_DIR=\"$TMPDIR\" ../.github/rows.c -o "$TMPDIR/rows.o"
+          cargo rustc --release --locked -p squeal-cli --bin squeal -- -C link-arg="$TMPDIR/rows.o" -C link-arg=-Wl,--wrap=sqlite3_step
+          cp target/release/squeal "$TMPDIR/bins/head-rows"; sha256sum "$TMPDIR"/bins/*
+      - uses: actions/upload-artifact@v4
+        with: {name: program, path: '${{ runner.temp }}/bins', retention-days: 2}
+  hunter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - working-directory: rust
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - uses: actions/upload-artifact@v4
+        with: {name: hunt, path: '${{ runner.temp }}/hunt', retention-days: 2}
+  hunt:
+    needs: hunter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: {fail-fast: false, max-parallel: 3, matrix: {seed: [117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128]}}
+    env:
+      SEED: ${{ matrix.seed }}
+      HUNT_STEPS: '24'
+      HUNT_ONLY: edit,build,folder,walk,walk-tree,commit,checkout,new-file,new-source,deleted-file,restart,withdrawal,import,foreign-writer
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --stat -- plugins && echo BUNDLES $(git diff --name-only -- plugins | wc -l)
+      - uses: actions/download-artifact@v4
+        with: {name: hunt, path: '${{ runner.temp }}/hunt'}
+      - working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          export SQUEAL_NODE=$(command -v node) UNSETTLED=1
+          chmod +x "$RUNNER_TEMP/hunt/hunt"
+          if ((SEED > 118)); then export HUNT_ONLY="$HUNT_ONLY,catchup" UNSETTLED=2; fi
+          if ((SEED % 2 == 0)); then export HUNT_MACHINE=1; fi
+          echo "ARM only=$HUNT_ONLY unsettled=$UNSETTLED machine=${HUNT_MACHINE:-0}"
+          set +e; HUNT_SEED=$SEED "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"; code=${PIPESTATUS[0]}
+          grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || exit 1
+          exit "$code"
+  story:
+    needs: program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: {fail-fast: false, matrix: {what: [local, away, cost]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: true}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "N22=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with: {name: program, path: '${{ runner.temp }}/bins'}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53129896224
+          name: pair-head
+          path: ${{ runner.temp }}/before
+      - run: |
+          cp "$TMPDIR/before/head-rows" "$TMPDIR/bins/old-rows"; chmod +x "$TMPDIR"/bins/*; sha256sum "$TMPDIR"/bins/*
+          echo "PACKAGES=$TMPDIR/bins" >> "$GITHUB_ENV"
+      - if: matrix.what != 'cost'
+        run: python3 -u .github/asks.py ${{ matrix.what }}
+      - if: matrix.what == 'cost'
+        run: python3 -u .github/cost.py
