@@ -33,43 +33,14 @@ jobs:
           "$TMPDIR/bin/head" --version
           "$TMPDIR/bin/base" --version
           git diff --exit-code HEAD -- rust plugins/claude-code/dist
-      - name: first
+      - name: orderly worktree retirement and donor snapshot
         shell: bash
-        run: python3 -u review1319.py cuts 0 6 |& tee "$TMPDIR/first.log"
+        run: |
+          python3 -u review1319.py overlap |& tee "$TMPDIR/retire.log"
+          python3 -u review1319.py cuts 90 102 |& tee -a "$TMPDIR/retire.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: r2-first
-          path: ${{ runner.temp }}/r/first.log
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: middle
-        shell: bash
-        run: python3 -u review1319.py cuts 6 36 |& tee "$TMPDIR/middle.log"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: r2-middle
-          path: ${{ runner.temp }}/r/middle.log
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: last
-        shell: bash
-        run: python3 -u review1319.py cuts 36 78 |& tee "$TMPDIR/last.log"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: r2-last
-          path: ${{ runner.temp }}/r/last.log
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: readers
-        shell: bash
-        run: python3 -u review1319.py readers |& tee "$TMPDIR/readers.log"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: r2-readers
-          path: ${{ runner.temp }}/r/readers.log
-          if-no-files-found: ignore
+          name: r2-retire
+          path: ${{ runner.temp }}/r/retire.log
           retention-days: 1

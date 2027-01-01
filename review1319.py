@@ -118,7 +118,7 @@ def compare(real,fresh):
         diff[row]+=1;egs.setdefault(row,(k,a,b))
     return dict(diff),egs
 def cuts(v,seed,mutant=False):
-    rng=random.Random(13190000+seed); i=1; kind=['kill','stop','cancel'][seed%3]; late=bool((seed//3)%2)
+    rng=random.Random(13190000+seed); i=1; kind='cancel' if seed%3==2 else 'retire'; late=bool((seed//3)%2)
     per=rng.randint(12,21); n=rng.randrange(1050,1751); lag=rng.randrange(0,6000 if late else 18000)
     with rig(v,per,2) as r:
         fixture(r,n); t=r.ts[i]; w=r.ids[i];test=t/'zz.test.mjs'
@@ -139,7 +139,7 @@ def cuts(v,seed,mutant=False):
             # Let the replacement pass settle in this generation, then restart cold as well.
             r.wait(lambda:expected(r,i),18,.05); sleep(.12); live=r.snap(i);r.stop()
         else:
-            rc=r.stop(kind=='kill');cut=sample(r,i);test.write_text(swap);print('signal',seed,v,rc)
+            notice=r.cmd(i,'stop'); print('RETIRED',seed,v,notice.splitlines()[0][:50]);cut=sample(r,i);r.stop();test.write_text(swap)
         if kind!='cancel' and seed%4==0:
             p=t/'m001.mjs';p.write_text(p.read_text().replace('return 1;',f'return {seed+300};'))
         if seed%7==0:config(t,9)
@@ -147,6 +147,7 @@ def cuts(v,seed,mutant=False):
         history=r.hist(i);r.stop()
         if mutant:plant(r,i)
         real=r.snap(i);neighbour=(donor==r.snap(0))
+        print('NEIGHBOUR',v,seed,compare(r.snap(0),donor),r.hist(0),r.count(0),r.meta(r.key(0)).get('files',{}).get('bb.mjs',{}).get('state'))
         r.store.rename(r.home/'before');r.start(i);r.wait(lambda:expected(r,i),20,.04);sleep(.18);r.stop();fresh=r.snap(i)
         assert len(fresh)>3*(n+per*320)
         diff,egs=compare(real,fresh)
@@ -255,3 +256,23 @@ if __name__=='__main__' and sys.argv[1]=='readers':
                 try:print('BEGIN',mode,v);f(v,mode)
                 except Exception:print('ERROR',v,mode);traceback.print_exc();errs+=1
     sys.exit(errs)
+
+def takeover(v):
+    with rig(v,48,3) as r:
+        fixture(r,3200);r.start();r.wait(lambda:r.ready(0),25,.06); donor=r.snap(0)
+        assert donor['aa.mjs','miss',0,'uncovered'][0]=='fail' and donor['bb.mjs','bulk0',0,'uncovered'][0]=='pass'
+        r.cmd(1,'daemon','.');gate(r,1,False);before=sample(r,1)
+        r.cmd(2,'daemon','.');after=sample(r,1);print('OVERLAP',v,before,after)
+        seen=set();prev=0
+        def check():
+            nonlocal prev
+            w=r.ids[2];row=r.sql("select exists(select 1 from meta where key=?),count(*) from states where worktree_id=? and measure!='complexity' and outcome in ('pass','fail')",r.key(2),w)
+            if not row:return False
+            summary,visible=row[0];seen.add((summary,visible)); assert summary or not visible,seen
+            if not summary:prev+=1
+            return summary
+        r.wait(check,30,.003);r.wait(lambda:r.ready(1) and r.ready(2),30,.04);sleep(.18);r.stop()
+        print('TAKEOVER',v,prev,sorted(seen),compare(r.snap(1),donor),compare(r.snap(2),donor),r.hist(1),r.hist(2))
+        assert r.snap(1)==r.snap(2)==donor and not r.hist(1) and not r.hist(2)
+if __name__=='__main__' and sys.argv[1]=='overlap':
+    for v in ['base','head']:takeover(v)
