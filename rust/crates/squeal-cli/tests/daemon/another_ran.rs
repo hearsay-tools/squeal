@@ -225,13 +225,17 @@ fn counts_the_others(on_start: &str, lacks: Lacks) {
                 let text = String::from_utf8(out.stdout).unwrap();
                 let error = String::from_utf8(out.stderr).unwrap();
                 assert!(out.status.success() && error.is_empty(), "{what}: {error}");
-                let counts = if live && lacks != Lacks::Runner {
-                    "2 of 3 test files are current"
-                } else {
-                    "2 of 3 test files matched recorded inputs"
+                let current = "2 of 3 test files are current";
+                let matched = "2 of 3 test files matched recorded inputs";
+                // Beside a listing that begins just then, the same counts are
+                // told as not confirmed, which is right too (032-1399).
+                let moving = text.contains("workspace not confirmed") && text.contains(matched);
+                let told = match live && lacks != Lacks::Runner {
+                    true => text.contains(current) || moving,
+                    false => text.contains(matched),
                 };
                 let tells = name == "session-start" || first && name != "stop";
-                assert_eq!(text.contains(counts), tells, "{what}: {text}");
+                assert_eq!(told, tells, "{what}: {text}");
                 assert!(!text.contains("0 of 3"), "{what}: {text}");
             }
         }

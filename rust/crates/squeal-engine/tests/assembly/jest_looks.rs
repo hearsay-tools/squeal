@@ -147,7 +147,8 @@ fn a_second_look_that_goes_on_is_cut_by_an_edit() {
         bed.w
             .until("a cut", |w| w.batches.last().unwrap().end == End::Cancelled);
         let after = edited.elapsed();
-        assert_eq!(takes == 0, after > Duration::from_millis(700), "{after:?}");
+        // One that hangs gets a second to end. A slow Mac needed 0.89 for the other.
+        assert_eq!(takes == 0, after > Duration::from_secs(1), "{after:?}");
         bed.release();
         bed.w.settled();
         assert_eq!(bed.w.said("a.test.js").last(), Some(&PASS));
