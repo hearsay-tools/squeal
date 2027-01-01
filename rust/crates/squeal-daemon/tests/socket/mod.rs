@@ -39,6 +39,14 @@ impl Handler for Service {
             Request::Look {
                 root, names, waits, ..
             } => Ok(object! {"root"=>root.to_str().unwrap(),"names"=>names,"waits"=>waits}),
+            Request::Last {
+                root,
+                registration,
+                names,
+            } => {
+                assert_eq!(registration, "cd".repeat(16));
+                Ok(object! {"last"=>root.to_str().unwrap(),"names"=>names})
+            }
             Request::Run {
                 root,
                 files,
@@ -178,6 +186,13 @@ fn a_blocked_registration_does_not_hold_other_calls_or_ping() {
             let told = object! {"root"=>"/peer","names"=>names.clone(),"waits"=>waits};
             assert_eq!(ask(look).unwrap(), told);
         }
+        let last = Request::Last {
+            registration: "cd".repeat(16),
+            root: "/peer".into(),
+            names: names.clone(),
+        };
+        let told = object! {"last"=>"/peer","names"=>names};
+        assert_eq!(ask(last).unwrap(), told);
         assert_eq!(
             ask(Request::Explicit {
                 registration: "cd".repeat(16),
