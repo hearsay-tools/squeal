@@ -1,0 +1,64 @@
+name: Review stale module through daemon
+on:
+  push:
+    branches: ['probe/review-1196-warm1']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  HEAD_COMMIT: fa3147c2d2c232d447b512cb65d7ffe52dea9106
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: head
+            sha: fa3147c2d2c232d447b512cb65d7ffe52dea9106
+            node: '26.13.0'
+          - label: base
+            sha: 06456832820845e7f10ff74fa9833ef6e436dc34
+            node: '22.19.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py warm.py "$RUNNER_TEMP/p/"
+          git switch --detach ${{ matrix.sha }}
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --exit-code && git status --short
+      - name: Build
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Program
+        run: python3 "$TMPDIR/warm.py" ${{ matrix.label }}
+      - name: Negative
+        if: matrix.label == 'base'
+        run: |
+          git restore --source="$HEAD_COMMIT" --staged --worktree -- test/runners/vitest/module-text.test.ts
+          pnpm exec vitest run test/runners/vitest/module-text.test.ts || true
+          git switch --detach "$HEAD_COMMIT"
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2', enable-cache: false}
+      - run: uv python install 3.10 3.13
+      - name: Focus
+        run: |
+          git rev-parse HEAD
+          git describe --tags --match 'squeal--v*' --abbrev=0 HEAD
+          node --version
+          pnpm exec vitest run test/keys/ test/runners/vitest/ --maxWorkers=3
+      - name: Static
+        if: always() && matrix.label == 'head'
+        run: pnpm run lint && pnpm run typecheck && git status --short
