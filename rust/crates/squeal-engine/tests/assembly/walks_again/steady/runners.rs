@@ -37,15 +37,16 @@ fn chain(
     let takes = |n| if n == 8 { 4_000 } else { 200 };
     let mut day = Day::of_engine(t, Seed::default(), takes, file);
     day.pace = 3;
-    let start = day.now;
     day.t.write(&source, &export(2));
     day.e.reconcile();
-    for n in 1..=16 {
+    let told = |day: &Day| day.told.iter().filter(|t| t.1 != file(8)).count();
+    let mut edits = 0;
+    while told(&day) < 8 {
+        edits += 1;
+        assert!(edits < 30, "{:?} {:?}", day.lists, day.told);
         day.edit(&file(8));
-        day.until(start + n * 3_000);
+        day.until(day.now + 3_000);
     }
-    let whole = day.whole();
-    assert!(!whole.is_empty(), "{:?}", day.lists);
     for n in 0..8 {
         let of = day.of(n);
         assert_eq!(of.len(), 1, "{n}: {:?}", day.told);

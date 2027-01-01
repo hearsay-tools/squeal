@@ -21,23 +21,26 @@ fn every_importer_has_its_turn_while_edits_go_on() {
     let takes = |n| if n == 13 { 3_000 } else { 300 };
     let mut day = Day::begin("turn", takes);
     let start = day.now;
-    day.source(2);
-    for n in 1..=24 {
-        if n == 12 {
-            day.source(3);
-        } else {
+    for (value, wrong) in [(2, Some(12)), (3, None)] {
+        day.source(value);
+        // So many edits go on, however slow the machine is.
+        let (from, mut edits) = (day.told.len(), 0);
+        let told = |day: &Day| day.told[from..].iter().filter(|t| t.1 != test(13)).count();
+        while told(&day) < 13 {
+            edits += 1;
+            assert!(edits < 40, "{value}: {:?} {:?}", day.lists, day.told);
+            day.until(day.now + 2_000);
             day.edit("t13.test.mjs");
         }
-        day.until(start + n * 2_000);
+        for n in 0..13 {
+            let of = day.of(n);
+            assert_eq!(of.len(), value - 1, "{n}: {:?}", day.told);
+            // The failure and the recovery, each once.
+            assert_eq!(of[value - 2].1, wrong != Some(n), "{n}");
+        }
     }
     let whole = day.whole();
     assert!(whole[0] < start + WAIT + 3_000, "{start} {:?}", day.lists);
-    for n in 0..13 {
-        let of = day.of(n);
-        assert_eq!(of.len(), 2, "{n}: {of:?}, {:?}", day.told);
-        // The failure and the recovery, each once.
-        assert_eq!((of[0].1, of[1].1), (n != 12, true), "{n}");
-    }
     day.end();
 }
 
