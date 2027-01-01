@@ -1,0 +1,45 @@
+name: Review 1321
+on:
+  push:
+    branches: ['probe/review-1321-cold']
+permissions: { contents: read, actions: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - run: |
+          cp -r review1321 "$RUNNER_TEMP/"
+          git checkout --detach 38d684d5eef2f240bfcfbea1502ae9441bc2b643
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: head
+          path: ${{ runner.temp }}/old
+          run-id: 53086508308
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}
+          run-id: 53091031798
+          github-token: ${{ github.token }}
+      - name: Matrix
+        run: python3 -u "$TMPDIR/review1321/cold.py" 2>&1 | tee "$TMPDIR/rows"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rows
+          path: |
+            ${{ runner.temp }}/rows
+            ${{ runner.temp }}/replay
+          retention-days: 3
