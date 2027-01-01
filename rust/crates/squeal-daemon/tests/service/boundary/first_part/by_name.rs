@@ -5,6 +5,8 @@ use super::*;
 use squeal_json::Value;
 
 const SHORT: Duration = Duration::from_millis(1500);
+/// So many of the others can run before the one that somebody waits for.
+const FEW: usize = 16;
 
 impl Repo {
     fn file(&self, name: &str) -> PathBuf {
@@ -179,10 +181,10 @@ fn a_wait_has_its_named_test_run_before_the_others_of_the_edit() {
         let mut before = vec![];
         wait_for(|| {
             before = ran();
-            before.contains(&last)
+            before.contains(&last) || before.len() > FEW
         });
         // The first part, and what ran beside it or ended since.
-        let first = before.len() <= 16;
+        let first = before.len() <= FEW;
         assert_eq!(first, waits, "{} ran: {before:?}", before.len());
     }
 }
