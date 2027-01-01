@@ -272,7 +272,7 @@ fn a_file_asked_for_after_it_ended_runs_once_more() {
             }
             for moves in steps {
                 match moves {
-                    true => _ = s.enqueue(1, by_run(0, 2), Origin::Backlog),
+                    true => s.enqueue(1, by_run(0, 2), Origin::Backlog),
                     false => assert!(s.file_ended(1, t.id, id)),
                 }
             }
