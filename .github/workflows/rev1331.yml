@@ -30,9 +30,14 @@ jobs:
           sha256sum "$TMPDIR/bins/"*
           node --version
           git rev-parse HEAD
-          python3 -u rev1331/c.py
-      - name: A
+          python3 -u rev1331/contention.py
+      - name: Waiting
         if: always()
         env:
           TMPDIR: ${{ runner.temp }}
-        run: python3 -u rev1331/a.py
+        run: python3 -u rev1331/b.py
+      - name: Malformed
+        if: always()
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -u rev1331/bad.py

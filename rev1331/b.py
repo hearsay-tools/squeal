@@ -41,6 +41,8 @@ def main():
         for mode in ('rest','peer','peerMode','damage','missing','failed','env'):
             for v in (['base','head','short'] if mode=='peerMode' else ['base','short']):
                 try: case(v,mode)
-                except Exception:errors+=1;traceback.print_exc()
+                except Exception:
+                    errors+=1;traceback.print_exc()
+                    if errors==2 and mode=="rest": raise
         print('FIN B',errors)
 if __name__=='__main__':main()

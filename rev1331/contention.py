@@ -7,7 +7,7 @@ def race(v,seq):
 case "$1" in
    rev-list|fetch|ls-tree|ls-remote) echo "$(date +%s%3N) $1" >> {log};;
 esac
-if [ "$1" = ls-tree ] && [ -d .git/squeal/exports ] && [ ! -f {mark} ]; then
+if [ "$1" = ls-tree ] && [ -d {r.store.parent}/exports ] && [ ! -f {mark} ]; then
     touch {mark}
     sleep 0.12
 fi
@@ -36,4 +36,10 @@ exec /usr/bin/git "$@"
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(dir=TMP,prefix='rv') as d:
         make(Path(d),True)
-        for v in ('base','head'):race(v,1)
+        for n in range(2):
+            for v in ('base','head'):
+                try:race(v,n)
+                except Exception: traceback.print_exc()
+        try:
+            with Clone('base','smoke') as r: print('BASESMOKE',len(r.states(r.x)),len(r.states(r.y)))
+        except Exception: traceback.print_exc()

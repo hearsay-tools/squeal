@@ -10,7 +10,7 @@ N=42
 def run(w,*args,ok=(0,),more={}):
     p=sp.run(args,cwd=w,env={**env,**more},capture_output=True,text=True,timeout=60)
     if p.returncode not in ok: raise Exception((w.name,args,p.returncode,p.stdout[-750:],p.stderr[-1350:]))
-    return p.stdout+p.stderr
+    return p.stdout if '--json' in args else p.stdout+p.stderr
 
 def git(w,*args): return run(w,'git',*args).strip()
 def name(i):return f't{i}.test.mjs'
@@ -95,7 +95,7 @@ class Clone:
     def diagnostic(self):
         for w in self.live:
             try:
-                s=self.status(w); print('diag',w.name,{k:s.get(k) for k in ['revision','refinedRevision','testFileCounts','imports','knownFailures','notes']})
+                s=self.status(w); print('diag',self.v,w.name,{k:s.get(k) for k in ['revision','refinedRevision','testFileCounts','imports','knownFailures','notes']})
             except Exception as e: print(e)
         if self.db:
             for q in ['select count(*) from runs','select count(*) from known_states','select refused,count(*) from import_rekeys group by refused',"select substr(value,1,700) from meta where key like 'notes.%'"]:
@@ -117,7 +117,10 @@ class Clone:
     def local(self):return self.Q('select distinct w,run,f,k from probe_r order by rowid')
     def ready(self,w,i,prev):return self.key(w,i)!=prev and self.states(w).get(name(i))
     def edit(self,w,i,content):
-        old=self.key(w,i); t=now(); (w/name(i)).write_text(content);wait(lambda:self.ready(w,i,old));return round((now()-t)*1000)
+        old=self.key(w,i); t=now(); (w/name(i)).write_text(content)
+        status=json.loads(self.s(w,'status','--wait','12000',name(i),'--json',ok=(0,1,3)))
+        if not self.ready(w,i,old): print('EDITWAIT',self.v,i,status.get('wait'),status.get('selection'),status.get('notes'))
+        wait(lambda:self.ready(w,i,old),3);return round((now()-t)*1000)
     def matches(self,w,i):return self.one('select count(*) from import_rekeys join test_file_keys using(worktree_id,project,path,key) where path=? and worktree_id=?',name(i),uid(w))
     def idle(self):return self.one('select count(*) from runs where ended_at is null')==0 and all(len(self.states(w))==N for w in self.live)
     def cpu(self):
