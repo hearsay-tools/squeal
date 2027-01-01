@@ -557,6 +557,10 @@ time made each small edit a wide one, with a second listing. Differences to the 
     barred there: an older result must not follow a newer one.
   - After six more listings, about three edits, a cut run is given up and all its
     files are queued again. One that ended well has all its results and is kept.
+  - One that ended well does not wait aside if somebody waits for its answer, also by
+    name, or if the edit's own test is known to take over 30 s. After 30 s the next
+    list is of everything, though an edit is due; an edit that ends that list goes
+    first again, for 30 s more (032-1384).
 - A test that a command waits for by name starts first after each list, and is the next
   one if it is queued already (`raised.rs`, 032-1377). That lasts as long as the
   wait, and changes the order only: no file runs for it that would not run.
