@@ -1,0 +1,82 @@
+name: Review 1344
+on:
+  push:
+    branches: ['probe/review-1344-*']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      C: 4e10d7f84a2726a12bb25a6005f3f737d0817df5
+      B: 32cb98b7735608a69832a7caf0647dcb5b18d03a
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: probe, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: stable, ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: src, ref: '${{ env.C }}', fetch-depth: 3, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+        with: {package_json_file: src/package.json}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22.19.0}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: src/.node-version}
+      - name: Pinned versions and dependencies
+        working-directory: src
+        run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          git rev-parse HEAD HEAD^; node -v; "$SQUEAL_PEER_NODE" -v
+          pnpm install --frozen-lockfile
+          ln -s "$PWD/node_modules" ../stable/node_modules
+          ln -s "$PWD/plugins" "$RUNNER_TEMP/plugins"
+          cd rust; rustup toolchain install; rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('src/rust/rust-toolchain.toml', 'src/rust/Cargo.lock') }}
+      - name: Base, head, never-clear mutant
+        working-directory: src/rust
+        run: |
+          build() { git rev-parse HEAD; git status --short; cargo build -q --locked -p squeal-cli; mkdir "$TMPDIR/$1"; cp target/debug/squeal "$TMPDIR/$1/"; }
+          git switch --detach "$B"; build B
+          git switch --detach "$C"; build H
+      - name: Other content
+        working-directory: src
+        run: python3 -u ../probe/.github/rev1344.py old
+      - name: Hooks during hung fetch
+        if: always()
+        working-directory: src
+        run: python3 -u ../probe/.github/rev1344.py hooks
+      - name: Refusal before retry
+        if: always()
+        working-directory: src/rust
+        run: |
+          git rev-parse HEAD; git diff --exit-code --stat
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' crates/squeal-cli/tests/{daemon/mod,status_wait/{mod,pruned,relay}}.rs
+          f=crates/squeal-cli/tests/status_wait/imported/shared/refused.rs
+          sed -i '/let (_from, r, child) = first_refused(1);/a\    let v = r.status(\&["--wait", "1400"], 0); println!("REFUSED {} {}",v["wait"],v["testFileCounts"]); assert_eq!(v["wait"]["outcome"],"quiet");' "$f"
+          cargo test --locked -p squeal-cli --test cli -- --nocapture --test-threads=1 status_wait::imported::shared::refused::a_first_take_that_is_refused_once_comes
+      - name: Red on pre-repair
+        if: always()
+        working-directory: src/rust
+        run: |
+          git restore crates/squeal-cli/tests
+          git switch --detach "$C^"; git rev-parse HEAD
+          git restore --source="$C" crates/squeal-cli/tests/status_wait/imported
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' crates/squeal-cli/tests/{daemon/mod,status_wait/{mod,pruned,relay}}.rs
+          cargo test --locked -p squeal-cli --test cli -- --test-threads=1 status_wait::imported::shared::first_wait:: > "$TMPDIR/red-original" 2>&1 || echo "exit $?"
+          grep -E '^test |^running |^error|^failures:|panicked|^assertion' "$TMPDIR/red-original" | cut -c1-240
+          git restore crates/squeal-cli/tests
+          git switch --detach "$C"; git status --short; git diff --exit-code --stat
