@@ -390,6 +390,36 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
   },
   {
     kind: "observe",
+    name: "a written file read with options, and a call whose path cannot be looked at",
+    why: "032-1324: the recorder asks in which encoding a read gives the file, and looks at the paths of calls that it does not follow; both are evidence for that run, and the test gets Node's own answers and errors",
+    input: {
+      files: { "old/f": "1\n", "old/g": "1\n", "test/written.test.js": "" },
+      testFile: "test/written.test.js",
+      script: [
+        'const assert = require("node:assert");',
+        'const fs = require("node:fs");',
+        'fs.mkdirSync("new");',
+        'for (const file of ["new/a", "old/f"]) {',
+        '  fs.writeFileSync(file, "hi");',
+        '  assert.strictEqual(fs.readFileSync(file, { encoding: "utf8", flag: "r" }), "hi");',
+        '  assert.strictEqual(fs.readFileSync(file, { encoding: "hex" }), "6869");',
+        '  assert.deepStrictEqual(fs.readFileSync(file, { flag: "r" }), Buffer.from("hi"));',
+        "}",
+        // Options of another kind, and a read that also writes.
+        'assert.strictEqual(fs.readFileSync("new/a", Object.create({ encoding: "utf8" })), "hi");',
+        'assert.strictEqual(fs.readFileSync("new/a", { get encoding() { return "utf8"; } }), "hi");',
+        'assert.strictEqual(fs.readFileSync("new/a", { encoding: "utf8", flag: "w+" }), "");',
+        // Node refuses both, and nothing is watched.
+        "const { proxy, revoke } = Proxy.revocable({}, {});",
+        "revoke();",
+        "assert.throws(() => fs.watchFile(proxy, () => {}), TypeError);",
+        'assert.throws(() => fs.watchFile("old/g", proxy, () => {}), TypeError);',
+        'assert.strictEqual(fs.readFileSync("old/f", "utf8"), "hi");',
+      ].join("\n"),
+    },
+  },
+  {
+    kind: "observe",
     name: "a mkdir where the recorder's own look fails, and a stream that holds no line",
     why: "032-1308: a look that throws leaves the test's call as it was, and a broken stream can only take evidence away; what is recorded stays as before",
     input: {

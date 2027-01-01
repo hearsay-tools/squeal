@@ -45,6 +45,7 @@ function inOld(body: string) {
 }
 const anew =
   "const d='cache/nested';const anew=()=>{fs.rmSync(d,{recursive:true});fs.mkdirSync(d);};";
+const revoked = "const r=Proxy.revocable({},{});r.revoke();";
 const out = ["cache/nested/out"];
 const fresh = ["cache/nested/new"];
 
@@ -75,6 +76,11 @@ describe("a file that the test wrote before it asked for it (032-1324)", {
     ],
     [
       "const d='cache/nested';fs.rmSync(d,{recursive:true,force:true});fs.mkdirSync(d);fs.writeFileSync(n,'x',{flag:'wx'});fs.renameSync(n,f);fs.unlinkSync(f);fs.writeFileSync(f,'a');fs.readFileSync(f);",
+      out,
+    ],
+    // Node refuses a call whose path cannot be looked at, which says nothing of another file.
+    [
+      `fs.writeFileSync(f,'a');${revoked}try{fs.watchFile(r.proxy,()=>{})}catch{}fs.readFileSync(f);`,
       out,
     ],
     // What a call says of the folder alone.
@@ -188,6 +194,7 @@ describe("a file that the test wrote before it asked for it (032-1324)", {
       ]),
     ),
     "fs.writeFileSync(n,'a');fs.rmSync(n);try{fs.accessSync(n,1)}catch{}fs.writeFileSync(n,'a');fs.readFileSync(n);",
+    `fs.writeFileSync(f,'a');${revoked}try{fs.watchFile(f,r.proxy,()=>{})}catch{}fs.readFileSync(f);`,
     // A read that says it in another way, or that can write.
     "fs.writeFileSync(f,'a');fs.readFileSync(f,'ascii');",
     "fs.writeFileSync(f,'a');fs.readFileSync(f,'HEX');",
