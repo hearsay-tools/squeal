@@ -19,7 +19,7 @@ fn rested(r: &Repo, runner: &str) {
     if node {
         config = config.replacen(
             '{',
-            r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"#,
+            r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"#,
             1,
         );
     } else {
@@ -150,4 +150,22 @@ fn a_file_queued_for_a_machine_names_the_test_that_runs_there() {
     );
     assert!(text.contains(&line), "{line}{text}");
     r.0.status(&["--wait=30000", "own.test.mjs"], 0);
+}
+
+/// The path comes from the project, so nothing in it stands for a word of ours.
+#[test]
+fn a_path_that_looks_like_a_template_is_printed_as_it_is() {
+    let r = Repo::new();
+    rested(&r, "node-test");
+    let slow = "api/{command}/$&{squeal}{it}/get";
+    fs::create_dir_all(r.root.join(slow).parent().unwrap()).unwrap();
+    fs::write(r.home.join("hold"), "").unwrap();
+    edit(&r, "node-test", slow, "");
+    until(&r, |v| phases(v, 1, 0));
+    edit(&r, "node-test", "own", "1");
+    until(&r, |v| phases(v, 1, 1));
+    let text = r.run(&["status"], 0);
+    fs::remove_file(r.home.join("hold")).unwrap();
+    let line = format!("queued behind {slow}.test.mjs, which runs now in the node-test lane: ");
+    assert!(text.contains(&line), "{line}{text}");
 }

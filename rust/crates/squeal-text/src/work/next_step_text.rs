@@ -96,7 +96,16 @@ pub fn fill(text: &JsString, cmd: Option<&JsString>, command: &JsString, it: &st
     let text = replace_all(text, "{command}", &cmd);
     let text = replace_all(&text, "{squeal}", command);
     let text = replace_all(&text, "{its}", &its.into());
-    replace_all(&text, "{it}", &it.into())
+    let text = replace_all(&text, "{it}", &it.into());
+    replace_all(&text, LITERAL, &"{".into())
+}
+
+/// A brace that `fill` takes for no template. No path holds a NUL.
+const LITERAL: &str = "{\0";
+
+/// A name from the project for a text that goes through `fill`, which then prints it as it is.
+pub fn literal(name: &JsString) -> JsString {
+    replace_all(name, "{", &LITERAL.into())
 }
 
 /// `text.replaceAll(search, replacement)` for a string `search` (ECMA-262 `GetSubstitution`
