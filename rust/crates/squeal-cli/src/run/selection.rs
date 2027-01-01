@@ -196,9 +196,10 @@ impl Selection {
                 f.unsaved = known["unsaved"].as_bool() == Some(true) && f.prior != known["runId"];
                 let waits = matches!(row["phase"].as_str(), Some("queued" | "running"));
                 // Its failure is told, and that is the answer. The runs after it only
-                // look whether it can be saved, if nothing has changed (032-1333).
+                // look whether it can be saved, if nothing has changed (032-1333). Else
+                // it is one once the daemon plans no other run.
                 if f.unsaved
-                    && (!waits || known["stands"].as_bool() == Some(true))
+                    && (known["stands"].as_bool() == Some(true) || row["phase"] == "unknown")
                     && let Some(n @ 1..) = known["fail"].as_i64()
                 {
                     (f.failures, f.result) = (n as usize, "failed");

@@ -1,7 +1,7 @@
 //! Resolve names at this worktree's keys, not another checkout's last walk.
 use super::*;
 use squeal_states::{
-    model::{KeyRow, KnownState, Outcome, Validity},
+    model::{KeyRow, Kind, KnownState, Outcome, Validity},
     states::{class_of, read_worktree_states},
     unsaved_run,
 };
@@ -19,6 +19,9 @@ pub(super) struct File {
     pub verdict: Option<&'static str>,
     /// What its last run saw, and at which revision, if that is not saved.
     pub seen: Option<(Outcome, i64)>,
+    /// That run failed and nothing has changed since (032-1333). No key proves it,
+    /// yet it is the verdict: the file is as good as current.
+    pub told: bool,
     /// Why the last request at its key had no result of its machine.
     pub away: Option<records::Away>,
     /// Why its own runs gave no result. The status lists only the first files.
@@ -143,7 +146,8 @@ impl Selection {
     // While inventory is tentative a checkpoint can report every file as
     // unknown at the old revision. That is not proof of an old stored pass.
     pub fn agrees(&self, p: &Value) -> bool {
-        let current = self.files.iter().filter(|f| f.state == Validity::Current);
+        // The daemon counts a told failure to the files without a result.
+        let current = (self.files.iter()).filter(|f| f.state == Validity::Current && !f.told);
         let failed = current
             .clone()
             .filter(|f| f.verdict == Some("fail"))
@@ -261,6 +265,11 @@ impl Store {
         let whys: HashMap<_, _> = whys
             .filter_map(|st| Some((st.check.test_file().id(), st.summary.as_deref()?)))
             .collect();
+        let fails = |st: &&KnownState| st.outcome == Outcome::Fail && st.check.kind != Kind::Setup;
+        let fails = states.notable.iter().filter(fails);
+        let fails: HashMap<_, _> = fails
+            .map(|st| (st.check.test_file().id(), st.validity))
+            .collect();
         let failed = FailedRunners::read(db, &self.id)?;
         let listed = rows
             .iter()
@@ -353,6 +362,24 @@ impl Store {
                 seen.insert(i, files.len());
                 let checks = states.file(&row.id()).map(|s| &s.checks);
                 let state = class_of(Some(row), checks);
+                // As `squeal_states::known_failures` says of the same failure.
+                // `--check` asks for stored results alone.
+                let open = state != Validity::Current && self.checks.is_empty();
+                let told = match fails.get(&row.id()).filter(|_| open) {
+                    Some(&stored) => unsaved_run(db, &self.id, &row.test_file)?
+                        .map(|run| {
+                            let now = run.validity(db, &self.id, &row.test_file, stored)?;
+                            Ok::<_, StoreError>((now == Validity::Current).then_some(run.revision))
+                        })
+                        .transpose()?
+                        .flatten(),
+                    None => None,
+                };
+                let state = if told.is_some() {
+                    Validity::Current
+                } else {
+                    state
+                };
                 let verdict = checks
                     .filter(|_| matches!(state, Validity::Current | Validity::Stale))
                     .and_then(|c| {
@@ -361,6 +388,7 @@ impl Store {
                             .find(|o| c.outcome[o.index()] > 0)
                     })
                     .map(Outcome::as_str);
+                let verdict = told.map(|_| Outcome::Fail.as_str()).or(verdict);
                 let seen_outcome = checks
                     .filter(|_| {
                         row.key.is_none() || matches!(state, Validity::Stale | Validity::Unknown)
@@ -375,11 +403,12 @@ impl Store {
                             .into_iter()
                             .find(|o| c.outcome[o.index()] > 0)
                     });
-                let last = match seen_outcome {
-                    Some(o) => {
+                let last = match (told, seen_outcome) {
+                    (Some(at), _) => Some((Outcome::Fail, at)),
+                    (None, Some(o)) => {
                         unsaved_run(db, &self.id, &row.test_file)?.map(|run| (o, run.revision))
                     }
-                    None => None,
+                    (None, None) => None,
                 };
                 let open = matches!(state, Validity::Stale | Validity::Unknown);
                 let away = match row.key.as_ref().filter(|_| open) {
@@ -398,6 +427,7 @@ impl Store {
                     state,
                     verdict,
                     seen: last,
+                    told: told.is_some(),
                     away,
                     why: whys.get(&row.id()).map(|why| why.to_string()),
                     named: self.names.iter().any(|(n, d)| !*d && n == p),

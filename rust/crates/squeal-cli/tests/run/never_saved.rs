@@ -103,6 +103,9 @@ fn a_failure_of_a_test_that_keeps_no_result_is_told_and_never_kept() {
         text.contains("failed, which is not a saved result"),
         "{text}"
     );
+    // No key tells of an edit there, so this is never a known failure (032-1333).
+    let text = r.cli(&["status"], 0);
+    assert!(text.contains("Known failures: 0"), "{text}");
     // Another daemon knows of no result either.
     for restart in [false, true] {
         if restart {

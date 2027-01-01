@@ -8,20 +8,12 @@ use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::{JsString, object, parse};
 use squeal_keys::failure::SourceLocation;
+use squeal_states::{LAST_RUN_ROWS, last_run_sum};
 use squeal_store::repos::KEY_REVISION;
 
 pub(super) fn name(wt: &str, file: &TestFileRef) -> String {
     squeal_states::last_run_key(wt, file)
 }
-
-// Include every observed column, not validity or pending_phase: only those
-// two are derived again at each new inventory. Use the same projection at
-// commit and recovery, including SQLite's actual REAL and TEXT encodings.
-const ROWS: &str = "SELECT s.check_id,c.kind,c.full_name,s.outcome,s.duration_ms,s.location_path,
-    s.location_line,s.location_column,s.summary,s.fingerprint,s.observed_at,s.commit_sha,
-    s.origin_kind,s.origin_worktree,s.origin_commit
-    FROM checks c CROSS JOIN known_states s ON s.worktree_id=? AND s.check_id=c.id
-    WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file') ORDER BY c.kind,c.full_name";
 
 /// One transaction only. Digest each run's ordered selection once, not
 /// once for every selected file, even when recovering a large tier.
@@ -38,7 +30,7 @@ impl<'a> Evidence<'a> {
     pub fn new(tx: &'a Transaction<'_>) -> Result<Self> {
         Ok(Self {
             meta: tx.prepare("SELECT value FROM meta WHERE key=?")?,
-            states: tx.prepare(ROWS)?,
+            states: tx.prepare(LAST_RUN_ROWS)?,
             run: tx.prepare(
                 "SELECT id,worktree_id,revision,test_files,checkpoint_id,log_dir,started_at,
                     ended_at,end_state FROM runs WHERE id=?",
@@ -200,6 +192,9 @@ pub(super) fn save(
     };
     if let (Value::Object(body), Some(key)) = (&mut body, &c.seen_at) {
         body.insert("seenAt", key);
+        // For a reader that knows nothing of the witness.
+        let rows = (evidence.states).query(params![p.worktree, c.file.project, c.file.path])?;
+        body.insert("rows", last_run_sum(rows)?);
     }
     let body = to_string(&body);
     witness(

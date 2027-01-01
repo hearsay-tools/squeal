@@ -1,6 +1,7 @@
 //! 032-1318. A test writes its picture into a folder that Git ignores, and looks
 //! at it. Its failure is told, and no result of it is saved.
 use super::repo::Repo;
+use squeal_json::Value;
 use std::{
     fs,
     time::{Duration, Instant},
@@ -78,17 +79,57 @@ fn a_failure_beside_an_unknown_test_is_told() {
     }
     let named = ["status", "--wait", "30000", D];
     for args in [&named[..], &["status"]] {
-        let text = r.cli(args, if args.len() > 1 { 3 } else { 0 });
+        let text = r.cli(args, if args.len() > 1 { 1 } else { 0 });
         for part in ["FAIL  ", "works", "ouch", "at d.test.mjs:"] {
             assert!(text.contains(part), "{part}: {text}");
         }
         assert!(!text.contains("PASS"), "{text}");
     }
-    let text = r.cli(&named, 3);
-    assert!(
-        text.contains("failed, which is not a saved result"),
-        "{text}"
-    );
+}
+
+/// 032-1333. The known failure of a named file is an answer, told once.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_told_failure_answers_for_its_file() {
+    let r = imports(CHILD, MANUAL, 0);
+    r.cli(&["run", "browser", "--wait", "30000"], 1);
+    status_with(&r, "Known failures: 1 ");
+    let long = ["status", "--wait", "30000", D];
+    for args in [&["status", D][..], &long, &["status", "."]] {
+        let text = r.cli(args, 1);
+        for once in ["FAIL  ", "ouch", "no result of it is saved"] {
+            assert_eq!(text.matches(once).count(), 1, "{args:?} {once}: {text}");
+        }
+        for part in ["1 known failure: 1 test", ", current"] {
+            assert!(text.contains(part), "{args:?} {part}: {text}");
+        }
+        for wrong in ["no verdict", "Unknown (", "Stale ("] {
+            assert!(!text.contains(wrong), "{args:?} {wrong}: {text}");
+        }
+        let mut json = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = json.args(args).arg("--json").output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let all = squeal_json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+        let wait = &all["selection"];
+        assert_eq!(wait["result"], "fail", "{wait:?}");
+        assert_eq!(wait["code"], 1, "{wait:?}");
+        assert!(wait.get("reason").is_none(), "{wait:?}");
+        assert_eq!(wait["verdict"]["byClass"]["current"], 1, "{wait:?}");
+        assert_eq!(wait["verdict"]["failures"]["tests"], 1, "{wait:?}");
+        let file = &wait["testFiles"][0];
+        assert_eq!(file["state"], "current", "{file:?}");
+        assert_eq!(file["verdict"], "fail", "{file:?}");
+        assert_eq!(file["lastRun"]["saved"], Value::Bool(false), "{file:?}");
+    }
+    // An edit ends that, until the next run.
+    r.put("src.mjs", "export const ok = false;");
+    status_with(&r, "Earlier failures: 1 ");
+    r.cli(&["status", D], 3);
+    // And a pass in doubt is none.
+    r.put("src.mjs", "export const ok=true;");
+    r.cli(&["run", "browser", "--wait", "30000"], 3);
+    let text = r.cli(&long, 3);
+    assert!(!text.contains("FAIL  "), "{text}");
 }
 
 /// 032-1333. The first failure is the answer, as on the stable release. The runs
@@ -118,11 +159,11 @@ fn a_run_answers_with_the_first_failure() {
 fn a_told_failure_is_a_known_one() {
     let r = repo(0);
     r.cli(&["run", "tests", D, "--wait", "30000"], 1);
-    r.cli(&["status", "--wait", "30000", D], 3);
+    r.cli(&["status", "--wait", "30000", D], 1);
     let text = r.cli(&["status"], 0);
     assert!(text.contains("Known failures: 1 "), "{text}");
     assert!(!text.contains("Earlier failures"), "{text}");
-    let text = r.cli(&["status", D], 3);
+    let text = r.cli(&["status", D], 1);
     assert!(text.contains("known failures 1"), "{text}");
 }
 
@@ -183,4 +224,111 @@ fn a_told_failure_is_no_answer_after_an_edit() {
     });
     assert!(!text.contains("ouch") && !text.contains("FAIL"), "{text}");
     assert_eq!(code, Some(3), "{text}");
+}
+
+/// A test that reads an ignored file beside what it writes, and says so.
+fn reader(is: &str, op: &str) -> Repo {
+    let r = repo(0);
+    r.put("squeal.config.json", MANUAL);
+    fs::create_dir(r.root.join("out/d")).unwrap();
+    r.put("out/d/input", is);
+    r.put(
+        D,
+        &format!("import fs from 'node:fs';import{{execFileSync}}from'node:child_process';test('works',async()=>{{{op}const is=fs.readFileSync('out/d/input','utf8');fs.appendFileSync('../ends','x');await new Promise((r)=>setTimeout(r,900));if(is=='bad')throw Error('ouch')}});"),
+    );
+    r
+}
+
+/// Somebody else changes that file while the test that has read it runs. Then the
+/// run says nothing of the files as they are now (032-1333).
+fn foreign(was: &str, now: &str, op: &str, args: &[&str], code: i32) -> String {
+    let r = reader(was, op);
+    let text = std::thread::scope(|scope| {
+        let run = scope.spawn(|| r.cli(&[args, &["--wait", "30000"]].concat(), code));
+        let end = Instant::now() + Duration::from_secs(20);
+        while ends(&r) < 1 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        r.put("out/d/input", now);
+        run.join().unwrap()
+    });
+    assert!(ends(&r) > 1, "{text}");
+    let known = match now {
+        "bad" => "Known failures: 1 ",
+        _ => "Known failures: 0",
+    };
+    let status = status_with(&r, known);
+    assert!(status.contains(known), "{status}");
+    text
+}
+
+const TRACE: &str =
+    "const p='out/d/trace-'+process.hrtime.bigint();fs.writeFileSync(p,'1');fs.readFileSync(p);";
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_repair_by_somebody_else_during_the_run_ends_its_failure() {
+    for (op, args) in [
+        (CHILD, &["run", "browser"][..]),
+        (TRACE, &["run", "browser", D]),
+        (TRACE, &["run", "--all"]),
+    ] {
+        // A pass beside such writes is not saved.
+        let text = foreign("bad", "ok", op, args, 3);
+        assert!(!text.contains("ouch"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_break_by_somebody_else_during_the_run_is_told() {
+    for (op, args) in [(CHILD, &["run", "browser"][..]), (TRACE, &["run", "--all"])] {
+        let text = foreign("ok", "bad", op, args, 1);
+        assert!(text.contains("ouch"), "{args:?}: {text}");
+    }
+}
+
+/// The stable release ran the file since, and its rows take the place of ours.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_told_failure_is_not_known_by_the_rows_of_another_run() {
+    let r = repo(0);
+    r.cli(&["run", "tests", D, "--wait", "30000"], 1);
+    status_with(&r, "Known failures: 1 ");
+    for (foreign, known) in [(false, "Known failures: 1 "), (true, "Known failures: 0")] {
+        r.stop();
+        r.cli(&["status", D], 3);
+        if foreign {
+            let rows = "UPDATE known_states SET summary='theirs' WHERE outcome='fail'";
+            assert_eq!(r.db().execute(rows, []).unwrap(), 1);
+        }
+        // Before a daemon runs again and after.
+        for start in [false, true] {
+            if start {
+                r.cli(&["start"], 0);
+            }
+            let text = status_with(&r, known);
+            assert!(text.contains(known), "{foreign} {start}: {text}");
+        }
+        let code = if foreign { 3 } else { 1 };
+        r.cli(&["status", D], code);
+    }
+}
+
+/// The control of the two above: a change after the run.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_repair_by_somebody_else_after_the_run_makes_its_failure_an_earlier_one() {
+    let r = reader("bad", TRACE);
+    // The first run finds the file that no key had before. So the next one answers.
+    let run = ["run", "browser", D, "--wait", "30000"];
+    r.cli(&run, 1);
+    let text = status_with(&r, "Known failures: 1 ");
+    assert!(text.contains("Known failures: 1 "), "{text}");
+    r.put("out/d/input", "ok");
+    let text = status_with(&r, "Earlier failures: 1 ");
+    assert!(text.contains("Known failures: 0"), "{text}");
+    r.cli(&["status", D], 3);
+    let text = r.cli(&run, 3);
+    assert!(!text.contains("ouch"), "{text}");
 }

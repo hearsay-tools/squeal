@@ -75,6 +75,8 @@ pub struct Outcomes {
     /// Failed in a run that can have lost a process, each at this key. The
     /// next failure counts, so that a real one never waits for longer.
     doubted: HashMap<Id, String>,
+    /// Only of files whose last run told a failure beside a name that moved.
+    moving: HashMap<Id, doubt::Moving>,
 }
 
 impl Outcomes {
@@ -88,6 +90,7 @@ impl Outcomes {
             known: HashMap::new(),
             pending: None,
             doubted: HashMap::new(),
+            moving: HashMap::new(),
         }
     }
 
@@ -466,25 +469,45 @@ impl Outcomes {
                         });
                     }
                 }
-                if matches!(out.decision, Decision::Stale | Decision::Unstable)
-                    && let Some(now) = &now
-                    && let Some((before, now)) = s.set_aside(now, ledger)
-                {
+                // First with the test's own writes alone aside: then all that it
+                // read is as it was, and the failure is one of the files as they
+                // are now (032-1333). Else somebody else can have changed what it
+                // read, or a program that it started. The next runs tell which.
+                let last = self.moving.remove(&id);
+                for alone in [true, false] {
+                    if !matches!(out.decision, Decision::Stale | Decision::Unstable) {
+                        break;
+                    }
+                    let Some(now) = &now else { break };
+                    let Some((before, rest)) = s.set_aside(now, ledger, alone) else {
+                        continue;
+                    };
                     // All else is as sure as for a result that is saved.
-                    let sure = now.loaded.is_empty()
-                        && stood(&now.inputs, &s.absent(ledger), &own)
-                        && s.grown(&now).is_some_and(|new| {
-                            reply.names(&s, &now, ledger, &new) && kept(&new, &own, &s, &now)
+                    let sure = rest.loaded.is_empty()
+                        && stood(&rest.inputs, &s.absent(ledger), &own)
+                        && s.grown(&rest).is_some_and(|new| {
+                            reply.names(&s, &rest, ledger, &new) && kept(&new, &own, &s, &rest)
                         });
                     let (mut told, mut decision) = (FileOutcome::new(&s, id.1), out.decision);
                     if sure {
-                        s.grow(&now);
-                        decision = reply.decide(&mut told, &s, &now, ledger, previous, &self.roots);
+                        s.grow(&rest);
+                        decision =
+                            reply.decide(&mut told, &s, &rest, ledger, previous, &self.roots);
                     }
                     s.put_back(before);
                     let fails = told.states.iter().any(|s| s.outcome == Outcome::Fail);
                     if decision == Decision::Accepted && fails {
                         told.decision = Decision::Seen;
+                        let mut stands = alone;
+                        if !alone {
+                            let absent = s.absent(ledger);
+                            let stood = |p| stood(&[p], &absent, &own);
+                            if let Some(moving) = s.moving(now, ledger, &told.states, stood) {
+                                stands = last.as_ref().is_some_and(|last| moving.again(last));
+                                self.moving.insert(id.clone(), moving);
+                            }
+                        }
+                        told.seen_at = stands.then(|| now.key.clone());
                         told.only_failures(previous);
                         told.compare(previous, None, &self.roots);
                         out = told;
@@ -509,9 +532,11 @@ impl Outcomes {
             out.there_only = s.runs_there_only();
             if (outside || out.there_only) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
-            }
-            if out.decision == Decision::Seen {
                 out.seen_at = now.as_ref().map(|now| now.key.clone());
+            }
+            if outside {
+                // No key tells of an edit behind what keeps it from a result.
+                out.seen_at = None;
             }
             files.push(out);
         }

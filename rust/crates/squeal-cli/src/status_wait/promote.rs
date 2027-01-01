@@ -222,6 +222,7 @@ mod tests {
             state,
             verdict: None,
             seen: None,
+            told: false,
             away: None,
             why: None,
             named: false,

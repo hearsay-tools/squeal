@@ -435,6 +435,24 @@ impl Scheduler {
         self.pending().map(|e| &e.work)
     }
 
+    /// The phase to show. A file whose open run moved its key by its own writes is
+    /// queued at the new one, yet that run goes on (032-1333).
+    pub fn shown(&self, id: FileId, phase: Phase) -> Phase {
+        let own = || {
+            let entry = self.files.get(&id).filter(|e| e.by_run)?;
+            let open = |f: &&Flight| {
+                f.selected.contains_key(&entry.work.id)
+                    && f.cancelled.is_none()
+                    && !f.ended.contains(&entry.work.id)
+            };
+            self.flights.values().find(open).map(|f| f.tier.id)
+        };
+        match phase {
+            Phase::Queued => own().map_or(phase, Phase::Running),
+            _ => phase,
+        }
+    }
+
     /// Queued and running work, with its phase.
     pub fn unfinished(&self) -> impl Iterator<Item = (&Work, Phase)> {
         let open = |p| matches!(p, Phase::Queued | Phase::Running(_));
