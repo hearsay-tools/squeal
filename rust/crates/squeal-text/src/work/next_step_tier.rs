@@ -171,6 +171,29 @@ pub(crate) fn queued_step(q: &Queued, named: bool, zone: &dyn Zone) -> NextStep 
     let promoted = q.promoted == Some(true);
     let batch = batch_text(q.batch.as_ref(), zone);
     let Some(behind) = q.behind else {
+        if let Some(now) = &q.running_now {
+            let runs = match now.others {
+                0.0 => js![&now.path, ", which runs"],
+                1.0 => js![&now.path, " and 1 other test file, which run"],
+                n => js![&now.path, " and ", num(n), " other test files, which run"],
+            };
+            let place = if promoted {
+                js!["queued, promoted", batch, ", "]
+            } else {
+                "queued ".into()
+            };
+            return same(
+                js![
+                    place,
+                    "behind ",
+                    runs,
+                    " now in the ",
+                    lane_text(&q.lane),
+                    " lane"
+                ],
+                if named { none("") } else { retry_later() },
+            );
+        }
         if promoted {
             return same(js!["queued, promoted", batch], none(""));
         }

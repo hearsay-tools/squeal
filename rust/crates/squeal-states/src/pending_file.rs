@@ -4,6 +4,8 @@
 //! worktree's hold, a stack bound to no pool, its lane's wait for quiet or the pool, its
 //! promotion.
 
+use std::collections::{HashMap, hash_map::Entry};
+
 use squeal_json::{Object, Value};
 use squeal_store::StoreError;
 
@@ -114,6 +116,12 @@ impl<'a> Standings<'a, '_, '_> {
                 return Ok(pending);
             }
         }
+        if queued
+            && behind_none
+            && let Some(running) = self.running_now(lane)
+        {
+            pending.insert("runningNow", running);
+        }
         if queued && promoted {
             // Row 011-51: whether the tier it is queued behind yields to it, as published.
             let tier = if behind_none {
@@ -145,6 +153,31 @@ impl<'a> Standings<'a, '_, '_> {
             pending.insert("yields", tier.clone());
         }
         Ok(pending)
+    }
+
+    /// A file that the daemon marks as running in `lane`, and how many others. A native daemon
+    /// stores a run when it has ended, so no open run names what goes on now (032-1412).
+    fn running_now(&self, lane: &str) -> Option<Value> {
+        let lanes = self.running.get_or_init(|| {
+            let mut lanes = HashMap::<String, (String, i64)>::new();
+            let running = |row: &&KeyRow| row.pending == Some(Phase::Running);
+            for row in self.r.keys.iter().filter(running) {
+                let path = &row.test_file.path;
+                match lanes.entry(self.lane_of(&row.test_file)) {
+                    Entry::Vacant(e) => drop(e.insert((path.clone(), 0))),
+                    Entry::Occupied(mut e) => {
+                        let (first, others) = e.get_mut();
+                        *others += 1;
+                        if path < first {
+                            first.clone_from(path);
+                        }
+                    }
+                }
+            }
+            lanes
+        });
+        let (path, others) = lanes.get(lane)?;
+        Some(squeal_json::object! { "path" => path.as_str(), "others" => *others })
     }
 
     /// `unboundOf()`: `unboundNotRun(readRemoteSummary(store, worktreeId))`, read once.

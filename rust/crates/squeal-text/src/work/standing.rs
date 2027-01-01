@@ -54,6 +54,14 @@ pub struct Queued {
     pub pool: Option<PoolWait>,
     pub last_yield: Option<LastYield>,
     pub batch: Option<BatchPlace>,
+    pub running_now: Option<RunningNow>,
+}
+
+/// What a native daemon runs in the lane of a queued file: one test file, and how many others.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunningNow {
+    pub path: JsString,
+    pub others: f64,
 }
 
 /// A stale file's last verdict.
@@ -287,6 +295,13 @@ impl Standing {
                 pool: f.opt("pool", PoolWait::decode)?,
                 last_yield: f.opt("lastYield", LastYield::decode)?,
                 batch: f.opt("batch", BatchPlace::decode)?,
+                running_now: f.opt("runningNow", |v, w| {
+                    let r = Fields::of(v, w)?;
+                    Ok(RunningNow {
+                        path: r.req("path", text)?,
+                        others: r.req("others", number)?,
+                    })
+                })?,
             })),
             11 => Standing::Claim {
                 worktree: f.req("worktree", text)?,

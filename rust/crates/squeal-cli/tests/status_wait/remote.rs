@@ -185,7 +185,7 @@ exec sh -c "$cmd"
 
 /// A repository with a machine for its tests, before the daemon starts. `a.test.mjs`
 /// reads the Git settings, so it has its result only from there.
-struct Away(Repo);
+pub(super) struct Away(pub(super) Repo);
 impl std::ops::Deref for Away {
     type Target = Repo;
     fn deref(&self) -> &Repo {
@@ -193,7 +193,7 @@ impl std::ops::Deref for Away {
     }
 }
 impl Away {
-    fn new(when_lost: &str, planning: &str) -> Self {
+    pub(super) fn new(when_lost: &str, planning: &str) -> Self {
         println!("whenLost {when_lost}");
         let r = Self(Repo::new());
         fs::remove_file(r.root.join("x.test.mjs")).unwrap();

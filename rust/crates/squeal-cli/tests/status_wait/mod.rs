@@ -1,4 +1,5 @@
 mod alive;
+mod behind;
 mod boundary;
 mod busy;
 mod commands;
