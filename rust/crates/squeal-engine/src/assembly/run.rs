@@ -4,7 +4,7 @@ use crate::{
     outcomes::{Completion, Current, Decision, End, Next, Rest, Words},
     revision::Disk,
 };
-use host::Run;
+use host::{Run, outlived};
 use squeal_scheduler::{Allocation, End as Finish, Kind, Report, Tier};
 use squeal_wire::{ClientError, runner::CancelDelivery};
 
@@ -259,7 +259,11 @@ impl WorktreeEngine {
                 .files
                 .iter()
                 .all(|file| file.decision == Decision::Accepted);
-        if keep {
+        if f.outlived() {
+            if let Err(e) = self.end_outlived(&mut f) {
+                self.last_loss = Some(format!("ending the runner of {}: {e}", f.run));
+            }
+        } else if keep {
             self.parked_beside = f.owned.take().map(|host| (f.tier.lane, host));
         } else if let Some(host) = f.owned.take()
             && let Err(e) = self.retire_pass(host, Some(&f.logs))

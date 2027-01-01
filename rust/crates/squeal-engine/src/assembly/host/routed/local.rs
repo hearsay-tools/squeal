@@ -13,6 +13,7 @@ pub(super) struct DispatchEvidence {
     pub(super) native: Option<Reply<Value>>,
     delivered: Option<bool>,
     ran: Option<Arc<str>>,
+    limit: Option<(Instant, CancelCause)>,
 }
 impl DispatchEvidence {
     pub(super) fn start() -> Self {
@@ -20,6 +21,12 @@ impl DispatchEvidence {
             active: true,
             ..Self::default()
         }
+    }
+    /// Until when the run here may take to end, and why it is cut. Of two
+    /// limits the earlier one holds, for the reason of the first.
+    pub(super) fn limit(&mut self, until: Instant, cause: CancelCause) {
+        let (at, why) = self.limit.unwrap_or((until, cause));
+        self.limit = Some((at.min(until), why));
     }
     fn check_active(&self) -> Result<()> {
         if !self.active {
@@ -125,9 +132,11 @@ impl Dispatches {
         evidence
     }
     pub(super) fn of(&self, run: &RunRequest) -> Result<Arc<Mutex<DispatchEvidence>>> {
-        let all = self.0.lock().unwrap();
-        let own = run.options["runId"].as_str().and_then(|id| all.get(id));
-        own.cloned().ok_or_else(|| "dispatch retired".into())
+        let own = run.options["runId"].as_str().and_then(|id| self.get(id));
+        own.ok_or_else(|| "dispatch retired".into())
+    }
+    pub(super) fn get(&self, run: &str) -> Option<Arc<Mutex<DispatchEvidence>>> {
+        self.0.lock().unwrap().get(run).cloned()
     }
     pub(super) fn ran(&self, run: &str) -> Option<Arc<str>> {
         let all = self.0.lock().unwrap();
@@ -149,10 +158,15 @@ pub(super) struct Opened {
     runs: HashMap<i64, Instant>,
     /// It started on another Node than its lanes have, and starts no more.
     moved: Option<String>,
+    /// A run of it goes on that it has answered for.
+    outlived: bool,
+    /// Why a run ended which session: a call on it then fails for that too.
+    ended: Option<(u64, String)>,
 }
 impl Opened {
     fn take(&mut self) -> Option<Client> {
         self.runs.clear();
+        self.outlived = false;
         self.client.take()
     }
     fn session(&mut self, number: u64) -> Option<&mut Client> {
@@ -174,6 +188,8 @@ pub(super) struct Local {
     pub(super) pid: Arc<AtomicI64>,
     pub(super) call: Duration,
     pub(super) cancel: Duration,
+    /// The longest that a cut run may take to end.
+    pub(super) cut: Duration,
     pub(super) close: Duration,
     pub(super) events: mpsc::Sender<Event>,
     pub(super) omitted: Arc<AtomicI64>,
@@ -202,6 +218,7 @@ impl Local {
             pid: Arc::default(),
             call: self.call,
             cancel: self.cancel,
+            cut: self.cut,
             close: self.close,
             events,
             omitted: Arc::default(),
@@ -270,7 +287,7 @@ impl Local {
     ) -> Result<Value> {
         let mut report = None;
         let mut delivery: Option<CancelDelivery> = None;
-        let mut deadline = None;
+        let mut stop = None;
         let mut credit_stop = false;
 
         loop {
@@ -295,18 +312,36 @@ impl Local {
                 return Ok(report);
             }
             let requested = run.cancelled();
-            if deadline.is_none() && (requested || run.stopping()) {
+            let now = Instant::now();
+            if !requested && !run.stopping() {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            let (until, cause) = {
+                let mut evidence = evidence.lock().unwrap();
+                if evidence.limit.is_none() || run.stopping() {
+                    evidence.limit(now + self.cancel, CancelCause::Stop);
+                }
+                evidence.limit.unwrap()
+            };
+            let Some(since) = stop else {
+                stop = Some(now);
                 credit_stop = requested;
-                deadline = Some(Instant::now() + self.cancel);
                 // Without the session, the next poll says that the run is lost.
                 if let Some(c) = self.client.lock().unwrap().session(session) {
-                    let sent = c.cancel_with(id, CancelCause::Stop, self.cancel);
+                    // The limit below says more than a cancel without an answer.
+                    let left = until.saturating_duration_since(now) + Duration::from_secs(1);
+                    let sent = c.cancel_with(id, cause, left);
                     delivery = Some(sent.map_err(err)?);
                 }
-            } else if deadline.is_some_and(|end| Instant::now() >= end)
-                && !evidence.lock().unwrap().answered()
-            {
-                return Err("local run did not stop within cancellation grace".into());
+                continue;
+            };
+            if now >= until && !evidence.lock().unwrap().answered() {
+                let after = now.duration_since(since).as_secs_f32();
+                return Err(format!(
+                    "the runner did not end a run within {after:.0} s of its cut ({cause:?}), so Squeal ended the runner"
+                )
+                .into());
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -336,7 +371,11 @@ impl Adapter for Local {
             let sent = self.open(&mut state)?.request(m, args, self.call + left);
             (state.number, sent.map_err(err)?)
         };
-        let answer = call.wait().map_err(err)?;
+        let answer = call.wait().map_err(|e| {
+            let state = self.client.lock().unwrap();
+            let why = state.ended.as_ref().filter(|(n, _)| *n == session);
+            why.map_or_else(|| err(e), |(_, why)| why.as_str().into())
+        })?;
         // A session that a run just dropped can no longer say what it left out.
         let mut left = -1;
         if let Some(c) = self.client.lock().unwrap().session(session) {
@@ -356,7 +395,7 @@ impl Adapter for Local {
         std::fs::create_dir_all(&run.logs)?;
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
-                + self.cancel;
+                + self.cut;
         let files = files.into();
         let options = run.options.clone();
         let (session, id) = {
@@ -373,7 +412,9 @@ impl Adapter for Local {
         let mut state = self.client.lock().unwrap();
         if state.session(session).is_some() {
             state.runs.remove(&id);
-            if answer.is_err() {
+            state.outlived |= answer.as_ref().is_ok_and(outlived);
+            if answer.is_err() || state.outlived && state.runs.is_empty() {
+                state.ended = answer.as_ref().err().map(|e| (session, e.to_string()));
                 // Do not wait on close for a retired or failed transport.
                 state.take();
             }
