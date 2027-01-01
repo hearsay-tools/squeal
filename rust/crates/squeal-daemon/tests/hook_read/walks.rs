@@ -1,7 +1,7 @@
 //! 032-571: what a peer's publication takes from a hook that has read. A tool
 //! hook's news goes on when a peer listed the file under another key. All that
 //! can move a key or a claim of this worktree still refuses it.
-//! 032-706: a hook that read no list goes on beside any other list.
+//! 032-706: a hook that read no list goes on whatever list replaces it.
 use super::*;
 use rusqlite::{Result, Transaction};
 
@@ -56,29 +56,15 @@ fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
     Ok(())
 }
 
-/// The hook after an edit reads the lists, to name files that no test reads.
+/// `tool` and `decoded` read the list, the others did not.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
-    beside_a_peer(true);
-}
-
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_hook_that_read_no_walk_passes_any_other_walk_and_no_other_key() {
-    beside_a_peer(false);
-}
-
-fn beside_a_peer(reads: bool) {
+fn a_list_that_was_read_must_stay_and_any_other_may_change() {
     let repo = Repo::live("import test from 'node:test';test('pass',()=>{});", true);
     configure(
         &repo,
         r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
     );
-    let news = |event| News {
-        edited: reads,
-        ..news(event)
-    };
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
@@ -94,8 +80,6 @@ fn beside_a_peer(reads: bool) {
             e.files.first().is_some_and(|f| f.phase == settled)
         })
     });
-    // Facts never do.
-    let rest = |read: bool| vec![true, read, read, read];
     let command = "squeal".into();
     let req = request(&pin, &command);
     let guard = |name: &str, plan| {
@@ -105,10 +89,25 @@ fn beside_a_peer(reads: bool) {
         })
         .unwrap_or_else(|e| panic!("{name}: {e:?}"))
     };
+    let decoded = || {
+        let cut = owner.fresh(end()).unwrap();
+        cut.project(&pin, 200, None, live(), |_, i| {
+            assert!(i.closures[0].is_some());
+            Ok(())
+        })
+        .unwrap()
+        .1
+    };
+    let unedited = || News {
+        edited: false,
+        ..news(Event::Tool)
+    };
     let all = || {
         let tool = guard("tool", Plan::News(news(Event::Tool)));
         let others = [
+            decoded(),
             guard("facts", Plan::Facts),
+            guard("tool without an edit", Plan::News(unedited())),
             guard("peek", Plan::News(news(Event::Peek))),
             guard("prompt", Plan::News(news(Event::Prompt))),
             guard("stop", Plan::Both(news(Event::Stop))),
@@ -137,15 +136,17 @@ fn beside_a_peer(reads: bool) {
             tx.execute_batch("ROLLBACK TO one; RELEASE one")?;
             Ok((told, rest))
         };
-        assert_eq!(after(&|| Ok(()))?, (true, vec![true; 4]));
+        assert_eq!(after(&|| Ok(()))?, (true, vec![true; 6]));
+        let rest = vec![false, true, true, true, true, true];
         let foreign = after(&|| publish(tx, id, Some("another")))?;
-        assert_eq!(foreign, (true, rest(!reads)));
+        assert_eq!(foreign, (true, rest.clone()));
         let same = after(&|| publish(tx, id, None))?;
-        assert_eq!(same, (!reads, rest(!reads)), "the same key");
-        assert_eq!(after(&|| unkeyed(tx, id, true))?, (true, rest(!reads)));
+        assert_eq!(same, (false, rest.clone()), "the same key");
+        let gone = after(&|| unkeyed(tx, id, true))?;
+        assert_eq!(gone, (true, rest.clone()));
         let other = after(&|| unkeyed(tx, id, false))?;
-        assert_eq!(other, (!reads, rest(!reads)), "other text");
-        let refused = (false, vec![false; 4]);
+        assert_eq!(other, (false, rest), "other text");
+        let refused = (false, vec![false; 6]);
         for sql in [
             "DELETE FROM test_files WHERE updated_by=?",
             "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id=?",
@@ -169,20 +170,24 @@ fn beside_a_peer(reads: bool) {
     // A read while the peer had no key, and the peer gets the same key back.
     write(&repo, |tx, id| unkeyed(tx, id, true));
     let tool = guard("tool", Plan::News(news(Event::Tool)));
-    let stop = guard("stop", Plan::Both(news(Event::Stop)));
+    let (read, stop) = (decoded(), guard("stop", Plan::Both(news(Event::Stop))));
     write(&repo, move |tx, id| {
-        assert!(tool.revalidate(tx)? && stop.revalidate(tx)?);
+        let now = || -> Result<_> {
+            Ok((
+                tool.revalidate(tx)?,
+                read.revalidate(tx)?,
+                stop.revalidate(tx)?,
+            ))
+        };
+        assert_eq!(now()?, (true, true, true));
         tx.execute(
             "UPDATE main.test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id=?)
              WHERE worktree_id='peer'",
             [id],
         )?;
-        assert_eq!((tool.revalidate(tx)?, stop.revalidate(tx)?), (true, !reads));
+        assert_eq!(now()?, (true, false, true));
         tx.execute("UPDATE test_files SET closure_paths='[\"new.mjs\"]'", [])?;
-        assert_eq!(
-            (tool.revalidate(tx)?, stop.revalidate(tx)?),
-            (!reads, !reads)
-        );
+        assert_eq!(now()?, (false, false, true));
         Ok(())
     });
     h.retire(end()).unwrap();
