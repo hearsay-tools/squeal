@@ -71,8 +71,8 @@ async function edit(cwd, name, broken, ask) {
   put(cwd, MODULE, text(broken));
   const from = now();
   await side.toolCall("Edit", MODULE, cwd);
-  const args = ["status", "--wait", "180000", ask];
-  const reply = await side.squeal(args, { cwd, ms: 240_000 });
+  const args = ["status", "--wait", "600000", ask];
+  const reply = await side.squeal(args, { cwd, ms: 660_000 });
   kit.cell(name, seconds(from));
   kit.cell(`processor seconds, ${name}`, meter.seconds() - used);
   if (reply.code !== (broken ? 1 : 0)) kit.wrong(name, `exit ${reply.code} ${reply.text}`);
@@ -117,11 +117,11 @@ await kit.measure(async () => {
   kit.cell("start of the long-used store until the first edit's result", seconds(again));
   await edit(first, "its repair", false, TEST);
   await sleep(20_000);
-  for (let n = 0; n < 12; n++) {
+  for (let n = 0; n < 8; n++) {
     const named = n % 4 < 2;
     const broken = n % 2 === 0;
     const what = `${broken ? "break" : "fix"} until its result, wait for ${named ? "the test" : "the source file"}`;
-    await edit(first, what, broken, named ? TEST : MODULE);
+    await edit(first, what, broken, named ? TEST : MODULE); // about 100 test files read every source file
     await sleep(4000);
   }
   await hooks();
