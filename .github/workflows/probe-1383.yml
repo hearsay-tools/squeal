@@ -1,5 +1,5 @@
 name: Probe 1383
-on: { push: { branches: ["probe/1383-stress"] } }
+on: { push: { branches: ["probe/1383-round2"] } }
 permissions: { contents: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
@@ -11,10 +11,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { round: 1, order: "stable beta.260 beta.264 beta.265 beta.266", back: "beta.266 beta.265 beta.264 beta.260 stable" }
           - { round: 2, order: "beta.265 beta.266 stable beta.260 beta.264", back: "beta.264 beta.260 stable beta.266 beta.265" }
-          - { round: 3, order: "beta.260 beta.264 beta.265 beta.266 stable", back: "stable beta.266 beta.265 beta.264 beta.260" }
-          - { round: 4, order: "beta.264 beta.265 beta.266 stable beta.260", back: "beta.260 stable beta.266 beta.265 beta.264" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1, persist-credentials: false }
@@ -44,7 +41,7 @@ jobs:
           sudo apt-get install -y -qq bpftrace >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq bpftrace >/dev/null
           cd "$GITHUB_WORKSPACE"
           sudo bpftrace probe-1383/exits.bt > "$RUNNER_TEMP/exits.txt" 2> "$RUNNER_TEMP/exits.err" &
-          sleep 12; tail -c 600 "$RUNNER_TEMP/exits.txt"; head -c 2000 "$RUNNER_TEMP/exits.err"
+          sleep 8; for i in $(seq 30); do git --version >/dev/null; sleep 0.2; done; sleep 3; tail -c 600 "$RUNNER_TEMP/exits.txt"; head -c 2000 "$RUNNER_TEMP/exits.err"
           grep -q "^@us" "$RUNNER_TEMP/exits.txt"
       - name: Measure
         run: |
