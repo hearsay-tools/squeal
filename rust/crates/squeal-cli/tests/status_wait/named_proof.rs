@@ -9,7 +9,7 @@ use super::{
     pace::{armed, finish, ready, release},
     relay::{Call, REFRESH, Relay, STATUS, Step},
 };
-use squeal_json::{Value, object, parse, to_string};
+use squeal_json::{Value, object, to_string};
 use std::{
     fs,
     sync::{
@@ -17,7 +17,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::sleep,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const FILE: &str = "x.test.mjs";
@@ -27,18 +27,17 @@ const FAIL: &str = "import test from 'node:test';import {n} from './m.mjs';
 import {appendFileSync} from 'node:fs';
 test('t',()=>{appendFileSync('../ran','x');throw Error('red with '+n)});\n";
 
-/// Whether the store has two runs, and the daemon has none that goes on or waits.
-fn two_runs(r: &Repo) -> bool {
-    let sql = "SELECT count(*) FROM runs WHERE end_state IS NOT NULL";
-    let ended: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
-    let mut status = r.cmd(env!("CARGO_BIN_EXE_squeal"));
-    let out = status.args(["status", "--json"]).output().unwrap();
-    let v = parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
-    let none = |phase: &str| {
-        let files = v["pendingTestFiles"][phase]["files"].as_array();
-        files.is_some_and(Vec::is_empty)
-    };
-    ended == 2 && none("running") && none("queued")
+/// Whether the store has the result of the last run that wrote to `../ran`.
+fn saved(r: &Repo) -> bool {
+    let wrote = fs::metadata(r.home.join("ran"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let wrote = wrote.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    let sql = "SELECT max(recorded_at) FROM results r JOIN checks c ON r.check_id=c.id
+        WHERE c.full_name='t'";
+    let at: i64 = db(r).query_row(sql, [], |row| row.get(0)).unwrap();
+    at as u128 > wrote.as_millis()
 }
 
 /// The file has run with this content, a new failure twice.
@@ -51,7 +50,9 @@ fn with(test: &str) -> Arc<Repo> {
         until("no second run", || {
             fs::read(r.home.join("ran")).unwrap().len() == 2
         });
-        until("the second does not end", || two_runs(&r));
+        until("the second is not saved", || saved(&r));
+        // The daemon has taken note of that as well.
+        r.status(&["--wait=20000", FILE], 1);
     }
     Arc::new(r)
 }
@@ -316,7 +317,7 @@ fn a_failure_whose_next_run_passes_is_no_failure() {
         for name in ["fixed", "release"] {
             fs::write(r.home.join(name), "").unwrap();
         }
-        let told = wait(&r, (20_000, &[FILE]), at, |r| {
+        let event = |r: &Repo| {
             r.run(&RETRY, 0);
             let sql = "SELECT count(*) FROM results r JOIN checks c ON r.check_id=c.id
                 JOIN test_file_keys f ON r.key=f.key
@@ -325,7 +326,9 @@ fn a_failure_whose_next_run_passes_is_no_failure() {
                 let n: i64 = db(r).query_row(sql, [FILE], |row| row.get(0)).unwrap();
                 n > 0
             });
-        });
+        };
+        // That can take longer than the question may, so the rule from before ends it.
+        let told = wait_and(&r, (20_000, &[FILE]), at, event, false);
         told.again();
         told.ends(0, "pass");
     }
