@@ -99,11 +99,11 @@ def gate(r,i,late):
     r.wait(lambda:r.sql("select 1 from states where worktree_id=? and measure='uncovered' and "+predicate+" limit 1",w) or r.meta(r.key(i)),20,.001)
 def plant(r,i):
     with contextlib.closing(sqlite3.connect(r.store/'code.sqlite')) as db:
-        for verb in ['insert','update']:
-            db.execute(f"""create trigger stick_{verb} after {verb} on states
-            when NEW.worktree_id='{r.ids[i]}' and NEW.measure='uncovered' and NEW.outcome='pass' and NEW.check_id in
-              (select id from checks where path='m000.mjs' and qualified_name='fn0')
-            begin update states set outcome='unknown' where worktree_id=NEW.worktree_id and measure=NEW.measure and check_id=NEW.check_id; end""")
+        # Plant one stuck unknown after the restarted daemon stops, before reading its state.
+        changed=db.execute("""update states set outcome='unknown' where worktree_id=? and measure='uncovered' and outcome='pass'
+                   and check_id in (select id from checks where path='m000.mjs' and qualified_name='fn0')""",(r.ids[i],)).rowcount
+        print('PLANTED',changed)
+        assert changed==1
         db.commit()
 def expected(r,i):
     m=r.meta(r.key(i));f=m.get('files',{})
@@ -140,12 +140,13 @@ def cuts(v,seed,mutant=False):
             r.wait(lambda:expected(r,i),18,.05); sleep(.12); live=r.snap(i);r.stop()
         else:
             rc=r.stop(kind=='kill');cut=sample(r,i);test.write_text(swap);print('signal',seed,v,rc)
-        if mutant:plant(r,i)
         if kind!='cancel' and seed%4==0:
             p=t/'m001.mjs';p.write_text(p.read_text().replace('return 1;',f'return {seed+300};'))
         if seed%7==0:config(t,9)
         r.start(i);r.wait(lambda:expected(r,i) and r.meta(r.key(i)).get('threshold')==(9 if seed%7==0 else 7),20,.04);sleep(.18)
-        history=r.hist(i);r.stop();real=r.snap(i);neighbour=(donor==r.snap(0))
+        history=r.hist(i);r.stop()
+        if mutant:plant(r,i)
+        real=r.snap(i);neighbour=(donor==r.snap(0))
         r.store.rename(r.home/'before');r.start(i);r.wait(lambda:expected(r,i),20,.04);sleep(.18);r.stop();fresh=r.snap(i)
         assert len(fresh)>3*(n+per*320)
         diff,egs=compare(real,fresh)
