@@ -1,8 +1,9 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { AbsolutePath } from "../../../src/core/types/common.js";
 import { VitestAdapter } from "../../../src/runners/vitest/adapter.js";
-import { callerOf } from "../../../src/runners/vitest/config-reads.js";
+import { ConfigRecorder, callerOf } from "../../../src/runners/vitest/config-reads.js";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { type FixtureProject, openFixture, outcomes, ref, SLOW } from "./helpers.js";
 
@@ -60,6 +61,26 @@ describe("vitest adapter: what a configuration reads (032-1360)", SLOW, () => {
       project: true,
       from: "/p/vitest.config.ts",
     });
+  });
+
+  it("a program that was there before the configuration reads for nobody", () => {
+    const root = "/p/w" as AbsolutePath;
+    const reads = (...from: string[]) => {
+      const recorder = new ConfigRecorder();
+      recorder.start(root);
+      recorder.loads("/p/lib.mjs" as AbsolutePath, `${root}/vitest.config.ts` as AbsolutePath);
+      for (const name of from)
+        recorder.record("s", "existsSync", "/p/none" as AbsolutePath, {
+          project: true,
+          from: name,
+        });
+      return [...recorder.stop().files];
+    };
+    expect(reads("/p/preload.mjs")).toEqual([]);
+    expect(reads("/p/preload.mjs", `${root}/vitest.config.ts`)).toEqual(["/p/none"]);
+    expect(reads(`/p/preload.mjs\0${root}/vitest.config.ts`)).toEqual(["/p/none"]);
+    expect(reads("/p/lib.mjs")).toEqual(["/p/none"]);
+    expect(reads("")).toEqual(["/p/none"]);
   });
 
   it("an edit and its undo are followed, told or not", async () => {

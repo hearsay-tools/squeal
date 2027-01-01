@@ -53,9 +53,9 @@ const MODULES = `${sep}node_modules${sep}`;
 /** Vite and Vitest, and the packages that read files for them: their own reads say nothing of a configuration. */
 const CORE =
   /^(?:vite|vitest|rolldown|rollup|esbuild|tinyglobby|fdir|picomatch|postcss|lightningcss|tinyexec|std-env|@(?:vitest|rolldown|rollup|esbuild|oxc-project)\/.+)$/;
-/** Squeal's own code: `dist` of a bundle, or `src/runners` and `src/core`. */
+/** Squeal's own code: `dist` of a bundle, or these three folders of `src`, or of a build in many files. */
 const HERE = dirname(dirname(fileURLToPath(import.meta.url)));
-const OWN = [`${HERE}${sep}`, join(dirname(HERE), "core", sep)];
+const OWN = [`${HERE}${sep}`, join(dirname(HERE), "core", sep), join(dirname(HERE), "cli", sep)];
 /** The wrappers above each read, in the source; a bundle has them in one file with the rest. */
 const WRAPPERS = /(?:vitest[\\/](?:config-reads|env-loaded)\.ts|observe[\\/]fs\.cjs)$/;
 const RECORDER = /[\\/]observe[\\/](?:fs|recorder|preloads|spawn)\.cjs$/;
@@ -162,6 +162,8 @@ export class ConfigRecorder {
   readonly #loaded = new Set<AbsolutePath>();
   /** Of these, those that neither a configuration nor a package asked for. */
   readonly #foreign = new Set<AbsolutePath>();
+  /** Modules outside the worktree that Node loaded while it recorded. */
+  readonly #outside = new Set<AbsolutePath>();
   /** Who read each of them: one `Caller.from` for each call that differs. */
   readonly #from = new Map<AbsolutePath, Set<string>>();
   readonly #copies = new Map<AbsolutePath, AbsolutePath>();
@@ -175,7 +177,7 @@ export class ConfigRecorder {
   start(root: AbsolutePath): void {
     // One process has one worktree; only tests of Squeal have more.
     if (this.#last !== root)
-      for (const set of [this.#kept, this.#loaded, this.#foreign]) set.clear();
+      for (const set of [this.#kept, this.#loaded, this.#foreign, this.#outside]) set.clear();
     this.#root = this.#last = root;
     for (const set of [this.#read, this.#asked, this.#listed])
       for (const path of set.keys()) if (!this.#kept.has(path)) set.delete(path);
@@ -228,7 +230,11 @@ export class ConfigRecorder {
 
   /** A module that Node loads for the configuration, or looks for. */
   loads(file: AbsolutePath, parent: AbsolutePath | null): void {
-    if (!this.wants(file) || OWN.some((own) => file.startsWith(own)) || !this.#inside(file)) return;
+    if (!this.wants(file) || OWN.some((own) => file.startsWith(own))) return;
+    if (!this.#inside(file)) {
+      this.#outside.add(file);
+      return;
+    }
     this.#loaded.add(file);
     const caller = parent === null ? null : callerOf([parent], this.#copies);
     // Vite's own, as `postcss.config.js`. It loads some of them while nobody waits for it, so what
@@ -320,6 +326,24 @@ export class ConfigRecorder {
     return out;
   }
 
+  /**
+   * Of `files`, those that not only a program read which this process had before the configuration,
+   * as one of `NODE_OPTIONS=--import`: nothing that the configuration loaded, and not in the
+   * worktree. It can read at any time, under other names in each process.
+   */
+  #own(files: Iterable<AbsolutePath>): AbsolutePath[] {
+    const originals = new Set(this.#copies.values());
+    const strange = (name: AbsolutePath) =>
+      name !== "" &&
+      !this.#inside(name) &&
+      !this.#outside.has(name) &&
+      !originals.has(name) &&
+      !COPY.test(name);
+    return [...files].filter((file) =>
+      [...(this.#from.get(file) ?? [""])].some((from) => !from.split("\0").every(strange)),
+    );
+  }
+
   /** Who asks now, for a callback that runs later without this stack. */
   caller(): Caller | null {
     return this.#root === null ? null : callerOf(stackFiles(), this.#copies);
@@ -353,7 +377,7 @@ export class ConfigRecorder {
     const listed = new Map<AbsolutePath, string>();
     this.#busy = true;
     try {
-      for (const file of new Set([...this.#read, ...this.#asked])) {
+      for (const file of this.#own(new Set([...this.#read, ...this.#asked]))) {
         if (this.#written.has(file) || known.has(file)) continue;
         const stat = ofStat(file);
         if (stat === null) continue;
@@ -370,7 +394,8 @@ export class ConfigRecorder {
         if (!this.#from.has(real)) narrow(file, real);
         if (this.#kept.has(file)) this.#kept.add(real);
       }
-      for (const [dir, recursive] of this.#listed) {
+      for (const dir of this.#own(this.#listed.keys())) {
+        const recursive = this.#listed.get(dir) === true;
         const names = digest(dir, recursive, this.#written);
         if (names !== null) listed.set(dir, names);
       }

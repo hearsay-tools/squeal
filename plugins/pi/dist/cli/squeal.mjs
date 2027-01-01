@@ -45378,7 +45378,7 @@ var init_config_reads = __esm({
     MODULES = `${sep18}node_modules${sep18}`;
     CORE = /^(?:vite|vitest|rolldown|rollup|esbuild|tinyglobby|fdir|picomatch|postcss|lightningcss|tinyexec|std-env|@(?:vitest|rolldown|rollup|esbuild|oxc-project)\/.+)$/;
     HERE2 = dirname48(dirname48(fileURLToPath16(import.meta.url)));
-    OWN2 = [`${HERE2}${sep18}`, join95(dirname48(HERE2), "core", sep18)];
+    OWN2 = [`${HERE2}${sep18}`, join95(dirname48(HERE2), "core", sep18), join95(dirname48(HERE2), "cli", sep18)];
     WRAPPERS = /(?:vitest[\\/](?:config-reads|env-loaded)\.ts|observe[\\/]fs\.cjs)$/;
     RECORDER = /[\\/]observe[\\/](?:fs|recorder|preloads|spawn)\.cjs$/;
     SYSTEM = /^\/(?:proc|sys|dev)\//;
@@ -45416,6 +45416,8 @@ var init_config_reads = __esm({
       #loaded = /* @__PURE__ */ new Set();
       /** Of these, those that neither a configuration nor a package asked for. */
       #foreign = /* @__PURE__ */ new Set();
+      /** Modules outside the worktree that Node loaded while it recorded. */
+      #outside = /* @__PURE__ */ new Set();
       /** Who read each of them: one `Caller.from` for each call that differs. */
       #from = /* @__PURE__ */ new Map();
       #copies = /* @__PURE__ */ new Map();
@@ -45426,7 +45428,7 @@ var init_config_reads = __esm({
       /** What only a kept module read stays: it reads nothing again in this process. */
       start(root) {
         if (this.#last !== root)
-          for (const set of [this.#kept, this.#loaded, this.#foreign]) set.clear();
+          for (const set of [this.#kept, this.#loaded, this.#foreign, this.#outside]) set.clear();
         this.#root = this.#last = root;
         for (const set of [this.#read, this.#asked, this.#listed])
           for (const path of set.keys()) if (!this.#kept.has(path)) set.delete(path);
@@ -45464,7 +45466,11 @@ var init_config_reads = __esm({
       }
       /** A module that Node loads for the configuration, or looks for. */
       loads(file, parent2) {
-        if (!this.wants(file) || OWN2.some((own2) => file.startsWith(own2)) || !this.#inside(file)) return;
+        if (!this.wants(file) || OWN2.some((own2) => file.startsWith(own2))) return;
+        if (!this.#inside(file)) {
+          this.#outside.add(file);
+          return;
+        }
         this.#loaded.add(file);
         const caller = parent2 === null ? null : callerOf([parent2], this.#copies);
         if (caller === null) {
@@ -45537,6 +45543,18 @@ var init_config_reads = __esm({
         }
         return out2;
       }
+      /**
+       * Of `files`, those that not only a program read which this process had before the configuration,
+       * as one of `NODE_OPTIONS=--import`: nothing that the configuration loaded, and not in the
+       * worktree. It can read at any time, under other names in each process.
+       */
+      #own(files7) {
+        const originals = new Set(this.#copies.values());
+        const strange = (name3) => name3 !== "" && !this.#inside(name3) && !this.#outside.has(name3) && !originals.has(name3) && !COPY.test(name3);
+        return [...files7].filter(
+          (file) => [...this.#from.get(file) ?? [""]].some((from) => !from.split("\0").every(strange))
+        );
+      }
       /** Who asks now, for a callback that runs later without this stack. */
       caller() {
         return this.#root === null ? null : callerOf(stackFiles(), this.#copies);
@@ -45564,7 +45582,7 @@ var init_config_reads = __esm({
         const listed17 = /* @__PURE__ */ new Map();
         this.#busy = true;
         try {
-          for (const file of /* @__PURE__ */ new Set([...this.#read, ...this.#asked])) {
+          for (const file of this.#own(/* @__PURE__ */ new Set([...this.#read, ...this.#asked]))) {
             if (this.#written.has(file) || known4.has(file)) continue;
             const stat11 = ofStat(file);
             if (stat11 === null) continue;
@@ -45579,7 +45597,8 @@ var init_config_reads = __esm({
             if (!this.#from.has(real5)) narrow2(file, real5);
             if (this.#kept.has(file)) this.#kept.add(real5);
           }
-          for (const [dir2, recursive] of this.#listed) {
+          for (const dir2 of this.#own(this.#listed.keys())) {
+            const recursive = this.#listed.get(dir2) === true;
             const names9 = digest2(dir2, recursive, this.#written);
             if (names9 !== null) listed17.set(dir2, names9);
           }
