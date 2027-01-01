@@ -608,13 +608,18 @@ impl WorktreeEngine {
         })
     }
     /// An edit during the first listing: no key names a reader yet, but the
-    /// hosts can be told, also of a file that was written as it was: one that
-    /// the configuration writes at each load started them without end
-    /// (032-1366). A file or a name that comes or goes starts them again, but
-    /// not the first look at a directory or at a file as the store has it.
-    fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
+    /// hosts can be told. Anything else than new bytes starts them again, but
+    /// not the first look at a directory or at a file as the store has it. A
+    /// file that was written as it was does so once: the configuration can
+    /// write it at each load, and that had no end (032-1366).
+    fn first_edit(&mut self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
         let touched = if look { &[][..] } else { rev.touched() };
+        let known = self.looks.rewritten.len();
+        self.looks.rewritten.extend(touched);
+        if self.looks.rewritten.len() > known {
+            return None;
+        }
         if !look && (!pass.moved().is_empty() || rev.changes().is_empty() && touched.is_empty()) {
             return None;
         }
