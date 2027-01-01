@@ -223,13 +223,13 @@ and `finish`, in any order of ending.
   work waits for goes before every other group. Edits, named waits and
   files that were asked for too (`run --all`) keep their place before it. A
   slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
+  Remote work and work here are not in each other's way, except on a host that
+  takes one run at a time.
 - **An edit cuts the run of a named check** (`Group::cuts`, 032-1353) as it cuts
   an edit's tier: at once if every file that still runs has a new key, and for
   another file of the check if more than 30 s are left. Not one of low priority,
   the slow tests, or a runner that cannot cancel. A check that waits for a pause
   has nothing to start, so only the first rule holds there.
-  Remote work and work here are not in each other's way, except on a host that
-  takes one run at a time.
 - **Back from the remote machine.** A tier that the planner counts as remote
   (`Allocation::Remote`) never runs here in the same dispatch, whatever its
   kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
