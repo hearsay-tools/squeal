@@ -204,6 +204,15 @@ pub enum Request {
         /// is proof (032-1264). The observation then has `rest`.
         rest: bool,
     },
+    /// A `Refresh` with `rest` of a status that names test files. An edit's own
+    /// tests are listed and run before the rest: as soon as each of these is one
+    /// of them with a current result, the reply has their `files` and is not
+    /// `ready` (032-1362). Otherwise it is the reply to that `Refresh`.
+    Look {
+        root: PathBuf,
+        registration: String,
+        names: Vec<String>,
+    },
     Run {
         root: PathBuf,
         registration: String,

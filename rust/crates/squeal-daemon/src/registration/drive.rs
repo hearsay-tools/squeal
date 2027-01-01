@@ -1,3 +1,4 @@
+mod by_name;
 mod checkpoint;
 mod claim_wait;
 pub(super) mod claims;
