@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# One job of the D17 table on a GitHub runner: installs the runner, then measures stable, the beta and stable
+# again, in turn. Usage: job.sh <lane> <files> <pairs> <packages folder> <results folder>
+set -euo pipefail
+LANE=$1 FILES=$2 PAIRS=$3 PACKAGES=$4 OUT=$5
+HERE=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT" "$HOME/deps/$LANE"
+case $LANE in
+  vitest-5) TOOL=vitest@5.0.3 ;;
+  vitest-4) TOOL=vitest@4.1.10 ;;
+  vitest-3) TOOL=vitest@3.2.4 ;;
+  jest) TOOL=jest@30.2.0 ;;
+  *) TOOL="" ;;
+esac
+if [ -n "$TOOL" ]; then
+  echo '{"name":"p","private":true}' >"$HOME/deps/$LANE/package.json"
+  (cd "$HOME/deps/$LANE" && npm install --silent --no-audit --no-fund "$TOOL")
+fi
+if [ "$LANE" = pytest ]; then uv python install -q 3.13; fi
+# A cgroup that this user owns: a child stays in the group of its parent, and the kernel counts the whole group.
+export D17_CGROUP=/sys/fs/cgroup/d17
+sudo mkdir -p "$D17_CGROUP/harness"
+sudo chown -R "$(id -u):$(id -g)" "$D17_CGROUP"
+echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
+{
+  lscpu | grep -E '^(Model name|CPU\(s\)|BogoMIPS):'
+  grep MemTotal /proc/meminfo
+} | tee "$OUT/machine.txt"
+ARMS=(stable beta control)
+for pair in $(seq 1 "$PAIRS"); do
+  for k in 0 1 2; do
+    arm=${ARMS[$(((k + pair - 1) % 3))]}
+    package=$PACKAGES/$([ "$arm" = beta ] && echo beta || echo stable)
+    echo "== $LANE pair $pair $arm, $(date -u +%T)"
+    timeout 3000 node "$HERE/leg.mjs" "$arm" "$package" "$LANE" "$FILES" "$OUT/$LANE-$arm-$pair.json" ||
+      echo "$LANE $arm $pair ended with $?"
+  done
+done
