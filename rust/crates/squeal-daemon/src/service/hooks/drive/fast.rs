@@ -213,6 +213,11 @@ fn drive_step(
     leave: Option<LeaveStamp>,
     #[cfg(test)] probe: Probe,
 ) -> Result<Reply> {
+    let forked = matches!(step.prepare().event, Event::SubagentStop { fork: true, .. });
+    if step.state_mut().is_none() && ctx.pins.is_some() && !forked {
+        at_turn(ctx);
+        ctx.recheck()?;
+    }
     let mut owner = ctx.bind_owner(unavailable)?;
     let generation = ctx.pins.as_ref().map(|(c, _)| c.generation().clone());
     let mut state = match step.take_fast()? {
