@@ -1,0 +1,67 @@
+name: Lane review 1363
+on:
+  push:
+    branches: ['probe/review-1363-*']
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  main:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    strategy:
+      fail-fast: false
+      matrix: { side: [head, base] }
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: |
+          cp -r .github/r1363 "$RUNNER_TEMP/"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/rust/target" >> "$GITHUB_ENV"
+          ref=9e9a28a87560b8b49dba492f34162722bf81cd7d
+          if [ '${{ matrix.side }}' = base ]; then ref=40ae463369d13372a036d7ba70f5a7bc8cf8b172; fi
+          git checkout -q --detach "$ref"
+          git rev-parse HEAD
+          git status --short
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: |
+          cd rust
+          rustup toolchain install
+          cargo build --locked -q -p squeal-cli
+      - run: python3 -u "$TMPDIR/r1363/check.py" ${{ matrix.side }}
+      - if: always() && matrix.side == 'head'
+        run: |
+          cd rust
+          export SQUEAL_BIN=$CARGO_TARGET_DIR/debug/squeal
+          export SQUEAL_RUNNER_HOST=$GITHUB_WORKSPACE/plugins/claude-code/dist/cli/squeal.mjs
+          rc=0
+          for n in "$(command -v node)" "$FLOOR"; do
+            export SQUEAL_NODE="$n" PATH="$(dirname "$n"):$PATH"
+            node -v
+            cargo test --locked -p squeal-engine --test assembly -- --ignored remote::routing::long_steps remote::routing::discovery --test-threads=1 || rc=1
+            cargo test --locked -p squeal-remote -p squeal-ps -- --include-ignored only_the_time_without_a_message_counts posix_words_and_master_options_preserve_user_precedence darwin_multiplexed_ssh_hosts_keep_spaced_paths_and_memory --test-threads=1 || rc=1
+          done
+          exit "$rc"
+      - if: always() && matrix.side == 'head'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --porcelain)"
