@@ -76,7 +76,7 @@ impl Lists {
         };
         if kind != 5 {
             tx.execute(
-                "INSERT INTO test_files SELECT project,path,?1,1,'static',1,?2
+                "INSERT INTO test_files SELECT project,path,?1,1,'static imports plus declared inputs',1,?2
                  FROM test_file_keys WHERE worktree_id=?3",
                 params![
                     list,
