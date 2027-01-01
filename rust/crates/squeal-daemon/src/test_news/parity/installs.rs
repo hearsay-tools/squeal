@@ -3,7 +3,8 @@
 use super::*;
 use crate::{test_news::changes::SCANS, writer::Effect};
 
-const LOCK: &str = "INSERT INTO file_hashes VALUES ('w','node_modules/.package-lock.json',1,1,1,1,'h')";
+const LOCK: &str =
+    "INSERT INTO file_hashes VALUES ('w','node_modules/.package-lock.json',1,1,1,1,'h')";
 const NO_LOCK: &str = "DELETE FROM file_hashes WHERE path LIKE 'node_modules/%'";
 
 /// As `ledger::apply` does, which gives its ledger a new stamp with the rows,
@@ -80,6 +81,7 @@ fn packages_that_come_and_go_without_a_revision_are_seen() {
         assert_eq!(hook(&s, &pin).0, Some(true));
         ledger(&writers, NO_LOCK);
     }
+    assert_eq!(hook(&s, &pin), (Some(false), 1));
     // Behind a link only the keys find them, and no row of a file moves.
     write(
         &writers,

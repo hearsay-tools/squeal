@@ -326,13 +326,19 @@ fn a_walk_is_the_same_only_with_every_item() {
         ("a module less", |c| drop(c.imports.as_mut().unwrap().pop())),
         ("the path of a module", |c| module(c).path = "new".into()),
         ("the bytes of a module", |c| module(c).sha1.push('0')),
-        ("what a module imports", |c| module(c).static_paths[0] = "new".into()),
-        ("the order within a module", |c| module(c).static_paths.reverse()),
+        ("what a module imports", |c| {
+            module(c).static_paths[0] = "new".into()
+        }),
+        ("the order within a module", |c| {
+            module(c).static_paths.reverse()
+        }),
         ("what a module imports later", |c| {
             module(c).dynamic[0] = "new".into();
         }),
         ("no packages", |c| c.packages = None),
-        ("a package more", |c| packages(c).imports.push(package("new"))),
+        ("a package more", |c| {
+            packages(c).imports.push(package("new"))
+        }),
         ("the name of a package", |c| {
             packages(c).imports[0].name = "new".into();
         }),
