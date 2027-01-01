@@ -1,0 +1,61 @@
+name: Review 1394
+on:
+  push:
+    branches: ['probe/review-1394-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 24}
+      - run: cp -r review1394 "$RUNNER_TEMP/" && git checkout --detach 38bfae1ebaf13c0c242b35dabac633ba1de52c25
+        # Fetch the reviewed parent too.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Engine
+        working-directory: rust
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/tmp" SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          mkdir -p "$TMPDIR"
+          rustup toolchain install
+          git rev-parse HEAD
+          git status --short
+          p="$RUNNER_TEMP/review1394"
+          export SIDE='${{ matrix.part }}'
+          if [ "$SIDE" = base ]; then
+            git checkout --detach 8e530fd8385270c4a2a0f78a3236a0935d1b761c
+          else
+            sed -i '/let name = bare(ledger, dir)?;/a\            std::fs::write(self.repo.root.join("../hidden1394"), name).unwrap();' crates/squeal-engine/src/listing/restless.rs
+            sed -i '/folder.free(now);/a\                std::fs::write(self.repo.root.join("../free1394"), "free").unwrap();' crates/squeal-engine/src/listing/restless.rs
+          fi
+          git rev-parse HEAD
+          sed -i '/fn observe_files(.*{/a\        { use std::io::Write; let mut f=std::fs::OpenOptions::new().append(true).create(true).open(self.reg.env.root().join("../looks1394"))?; f.write_all(b"X")?; }' crates/squeal-engine/src/assembly/writer.rs
+          sed -i 's|"/tmp",|env!("TMPDIR"),|' crates/squeal-daemon/tests/service/fixture.rs
+          cat "$p/rest.rs" >>crates/squeal-daemon/tests/service/analysis.rs
+          getconf CLK_TCK
+          cargo test --locked -p squeal-daemon --features dev-harness --test daemon_service -- review1394_rest --nocapture
