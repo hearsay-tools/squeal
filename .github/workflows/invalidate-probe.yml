@@ -1,0 +1,42 @@
+name: Invalidate probe (032-1363), throwaway
+on:
+  push:
+    branches: [cez/60735288-invalidate-1363-probe]
+    paths: [.github/invalidate-probe/**, .github/workflows/invalidate-probe.yml]
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", STABLE: squeal--v0.1.812, BETA: squeal--v0.2.0-beta.266 }
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { rep: [1, 2, 3], version: [b266, stable] }
+    name: ${{ matrix.version }}-${{ matrix.rep }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - run: pnpm install --frozen-lockfile
+      - name: Both programs
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -o pipefail
+          git fetch -q --depth=1 origin "refs/tags/$STABLE"
+          mkdir "$RUNNER_TEMP/stable" "$RUNNER_TEMP/beta"
+          git archive FETCH_HEAD plugins/claude-code | tar -x -C "$RUNNER_TEMP/stable"
+          gh release download "$BETA" -R "$GITHUB_REPOSITORY" -p squeal-linux-x64.tar.gz -D "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP/squeal-linux-x64.tar.gz" -C "$RUNNER_TEMP/beta"
+          lscpu | grep 'Model name'; find "$RUNNER_TEMP/beta" -name squeal -type f
+      - run: |
+          export CLI_b266="$(find $RUNNER_TEMP/beta -path '*bin/squeal' -type f | head -1)"
+          export CLI_stable="$(which node) $RUNNER_TEMP/stable/plugins/claude-code/dist/cli/squeal.mjs"
+          cp -r .github/invalidate-probe "$RUNNER_TEMP/p"
+          LOOK=2 python3 "$RUNNER_TEMP/p/inv.py" ${{ matrix.version }} "$RUNNER_TEMP/o" "$PWD"
+      - if: always()
+        run: python3 "$RUNNER_TEMP/p/rep.py" "$RUNNER_TEMP/o" | cut -c1-400; mkdir out; cp "$RUNNER_TEMP"/o/{events,wire,long,daemon.log} out/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "out-${{ matrix.version }}-${{ matrix.rep }}", path: out, retention-days: 7 }
