@@ -3,8 +3,8 @@
 //! and cannot judge them. So the run waits aside, and the first whole listing
 //! that begins after its end judges it, as if there had been no first part.
 //!
-//! The same for a run that no edit cut and that ended well, before the edit or
-//! while the listing goes on, if nobody waits for its answer (032-1384).
+//! The same for a run that ended well, before the edit or while the listing goes
+//! on (032-1377), if nobody waits for its answer (032-1384).
 //!
 //! It stays in `flights`, behind all others, so whatever bars the open runs
 //! bars it too. No early place asks for it: without a key nothing is accepted.
@@ -71,7 +71,7 @@ impl WorktreeEngine {
         if due.map(|f| f.yields_until = None).count() == 0 {
             return;
         }
-        self.first.due = false;
+        (self.first.due, self.first.beside) = (false, false);
         self.first.after_cut = None;
         if self.first.open {
             let left_out = self.first.left_out;
