@@ -155,6 +155,11 @@
   loss, rearm, moving reads, a link, a nested boundary or an unknown view.
   Where there was no folder, the visit must find the same. If a way moves
   during the visits, the folders on it are read and the others are not.
+  A folder that somebody writes in all the time is hidden (`restless.rs`, 032-1394):
+  its view is `unlisted`, and the checks at the end of a look want the same device
+  and inode, not the same times. So its files and the folders below prove
+  themselves, and its own names prove nothing. An event of an unknown name in it is
+  kept for the next look, never dropped.
   A hint never proves anything unchanged. A module glob's expansion (`below`) uses accepted membership: it
   can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity, digests and the names

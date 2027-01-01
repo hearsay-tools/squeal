@@ -57,6 +57,7 @@ mod walks;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
+use squeal_engine::assembly::FolderWait;
 use squeal_json::{Value, object};
 use squeal_states::{
     QUEUE_UNKNOWN,
@@ -169,6 +170,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         _ => pace::Pace::new(opts.wait.is_some()),
     };
     let mut pauses = still::Rest::default();
+    let mut folders = FolderWait::default();
     let mut names = by_name::names(&store);
     let mut alone = false;
     if named_wait && let Some(l) = &live {
@@ -273,6 +275,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                         edits = Some(p);
                     } else {
                         sel.overlay(&p, named_wait);
+                        if named_wait {
+                            sel.hold_for_folders(&p, &mut folders);
+                        }
                     }
                 }
                 Err(_) => phase_gap = named_wait && sel.needs_phases() || window.is_some(),

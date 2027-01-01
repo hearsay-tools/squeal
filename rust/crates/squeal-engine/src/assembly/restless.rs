@@ -1,0 +1,170 @@
+//! 032-1394. The engine's part of `listing/restless.rs`: who wrote in a folder
+//! that moves all the time, and when it may be listed again.
+use super::*;
+use squeal_watch::Batch;
+use std::time::Instant;
+
+/// A moment that came while the folder may not be listed again yet.
+const AGAIN_MS: u64 = 250;
+/// Names in a hidden folder begin a look no sooner than this after the last one.
+const LOOKS_MS: u64 = 1_000;
+
+/// Hints of names that came or went in a hidden folder. They go into the next
+/// look. If each began one there would be time for nothing else.
+#[derive(Default)]
+pub(super) struct Rustles {
+    hints: Option<Batch>,
+    from: u64,
+    /// How long the looks took that somebody disturbed since the last good one.
+    pub lost_ms: u64,
+}
+
+/// A request waits for the folders that the tests list which still owe it a
+/// result, once nothing else does. It gives up if a program goes on there.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FolderWait(Option<Instant>);
+
+impl FolderWait {
+    /// `others`: it waits for something else too. `patience`: of each such test
+    /// (`FileView::awaits_folder`).
+    pub fn holds(&mut self, others: bool, patience: impl Iterator<Item = Duration>) -> bool {
+        let Some(shortest) = patience.min() else {
+            self.0 = None;
+            return false;
+        };
+        if others {
+            self.0 = None;
+            return true;
+        }
+        self.0.get_or_insert_with(Instant::now).elapsed() <= shortest
+    }
+}
+
+impl WorktreeEngine {
+    /// To list a folder again begins a listing, so it ends none, and it takes no
+    /// run that has ended its proof.
+    fn may_free(&self) -> bool {
+        !matches!(self.state, State::Discover | State::Fence | State::Key)
+            && self.pending().is_none()
+            && self.ended().next().is_none()
+    }
+
+    /// Hints that were just read. One of a file that a key has, or git lists,
+    /// begins its look at once.
+    pub(super) fn set_rustles_aside(&mut self) {
+        let rustles = |b: &mut Batch| {
+            let mut all = b.paths.iter();
+            !b.reconcile
+                && b.lost.is_none()
+                && !b.paths.is_empty()
+                && all.all(|path| self.listing.rustles(&self.ledger, path))
+        };
+        if let Some(hints) = self.deferred.take_if(rustles) {
+            self.listing.doubt_files();
+            self.rustles.hints = Some(match self.rustles.hints.take() {
+                Some(old) => old.and(hints),
+                None => hints,
+            });
+        }
+        let due =
+            matches!(self.state, State::Ready | State::Quiet) && self.now >= self.rustles.from;
+        if due && self.deferred.is_none() && self.rustles.hints.is_some() {
+            self.deferred = self.rustles.hints.take();
+            self.seldom.why = Why::Other;
+        }
+    }
+
+    /// A look is for these too.
+    pub(super) fn take_rustles(&mut self, batch: Batch) -> Batch {
+        match self.rustles.hints.take() {
+            Some(old) => old.and(batch),
+            None => batch,
+        }
+    }
+    pub(super) fn has_rustles(&self) -> bool {
+        self.rustles.hints.is_some()
+    }
+
+    /// Before a look.
+    pub(super) fn free_folders(&mut self) {
+        let frees = self.may_free();
+        self.listing.set_frees(frees);
+    }
+
+    /// After a look that succeeded, accepted or not.
+    pub(super) fn note_moves(&mut self, pass: &mut crate::listing::Pass) {
+        // Moves that come as seldom as the looks, or as the listings that they
+        // end, are in a row too.
+        let took = self.looks.took.as_millis() as u64;
+        self.rustles.from = self.now + took + LOOKS_MS;
+        let waits = self.listed.waits_ms();
+        let patience = waits.unwrap_or(0).max(3 * took);
+        let lost = std::mem::take(&mut self.rustles.lost_ms);
+        let cut = waits.is_some() || lost > 0;
+        // What a run wrote last is found after its end, by the look that judges it.
+        let could_write = |f: &&Flight| f.active() || self.ran.contains(&f.tier.id);
+        let runs: Vec<_> = self.flights.iter().filter(could_write).collect();
+        let (ledger, inventory, first) = (&self.ledger, &self.inventory, &self.first);
+        let own = |dir: &Path| {
+            // A test that lists a folder writes below it too.
+            let above = dir
+                .ancestors()
+                .map(|dir| dir.as_os_str().as_encoded_bytes());
+            let above: Vec<_> = above.map(|dir| ledger.paths().lookup(dir)).collect();
+            // The worktree itself has no id.
+            let below = |lists: &dyn Fn(Option<PathId>) -> bool| {
+                above.iter().any(|&dir| dir.is_some() && lists(dir)) || lists(None)
+            };
+            let mut files = runs.iter().flat_map(|f| &f.files);
+            files.any(|file| {
+                let key = first.known(inventory, ledger, file);
+                key.is_some_and(|key| below(&|dir| key.lists(dir)))
+            })
+        };
+        (self.listing).note_moves(ledger, pass, self.now, (patience, lost, cut), own);
+        let active = self.flights.iter().filter(|f| f.active());
+        self.ran = active.map(|f| f.tier.id).collect();
+    }
+
+    /// After a run. What refused it can be somebody who writes in a folder that
+    /// its test lists.
+    pub(super) fn suspect_folders(&mut self, ids: &[FileId], files: &[TestFileRef]) {
+        let Some(index) = &self.inventory.index else {
+            return;
+        };
+        let files = ids.iter().zip(files);
+        for (_, file) in files.filter(|(id, _)| self.scheduler.rests(**id)) {
+            if let Some(key) = index.get(&self.ledger, file) {
+                self.listing.suspect(key.folders().collect(), self.now);
+            }
+        }
+    }
+
+    /// No event tells that a folder stands still, or that names come there which
+    /// git ignores. So a look begins by itself.
+    pub(super) fn look_for_still_folders(&mut self) -> io::Result<()> {
+        if self.deferred.is_some() || !self.may_free() {
+            return Ok(());
+        }
+        let runs = !self.flights.is_empty();
+        let (ledger, now) = (&self.ledger, self.now);
+        if self.listing.moves_alone(ledger, now, runs)? || self.listing.stands_again(ledger, now)? {
+            self.deferred = Some(Batch {
+                reconcile: false,
+                paths: vec![],
+                lost: None,
+            });
+            self.seldom.why = Why::Other;
+        }
+        Ok(())
+    }
+
+    /// The next moment for that.
+    pub(super) fn still_wake(&self) -> u64 {
+        let rustles = (self.rustles.hints.as_ref()).map_or(u64::MAX, |_| self.rustles.from);
+        match self.listing.restless_due().min(rustles) {
+            due if due > self.now => due,
+            _ => self.now.saturating_add(AGAIN_MS),
+        }
+    }
+}

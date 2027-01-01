@@ -1,6 +1,7 @@
 mod follow;
 use super::*;
 use follow::print;
+use squeal_engine::assembly::FolderWait;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct File {
@@ -43,6 +44,8 @@ pub(super) struct Selection {
     covered: HashSet<TestFileRef>,
     /// The inventory that the files were last held against.
     seen: u64,
+    /// A checkpoint's wait is the daemon's.
+    folders: FolderWait,
 }
 fn rows(reply: &Value) -> io::Result<&[Value]> {
     let obs = &reply["observation"];
@@ -89,6 +92,7 @@ impl Selection {
             failed: None,
             covered: HashSet::new(),
             seen: if waiting { 0 } else { print(first)? },
+            folders: FolderWait::default(),
         };
         if waiting {
             return Ok(selection);
@@ -207,6 +211,9 @@ impl Selection {
                     (f.result, f.unsaved) = ("not-finished", false);
                 }
             }
+        }
+        if self.checkpoint.is_none() {
+            self.wait_for_folders(&map);
         }
         Ok(())
     }
@@ -522,6 +529,7 @@ mod tests {
             failed: None,
             covered: HashSet::new(),
             seen: 0,
+            folders: FolderWait::default(),
         };
         s.admitted(Receipt {
             id: "id".into(),

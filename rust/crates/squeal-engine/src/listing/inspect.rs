@@ -41,6 +41,9 @@ pub(super) struct Root {
     /// is still looked at without following a link, and what changed after its
     /// look is news for the next pass, as with a file that is written then.
     pub(super) moving: bool,
+    /// The same of single folders (032-1394). Another folder in the place of one
+    /// is still found.
+    pub(super) restless: Vec<(PathBuf, Stat)>,
 }
 impl Root {
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -49,6 +52,7 @@ impl Root {
             before: fs::fstat(&fd)?,
             fd,
             moving: false,
+            restless: vec![],
         })
     }
 
@@ -110,6 +114,20 @@ impl Root {
             FLAGS,
             Mode::empty(),
         )?))
+    }
+
+    /// An error if the folder is not as it was before.
+    pub fn same(&self, before: &Stat, now: rustix::io::Result<Stat>) -> io::Result<()> {
+        let is = |a: &Stat, b: &Stat| a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+        match &now {
+            Ok(now) if is(before, now) && self.restless.iter().any(|(_, s)| is(s, now)) => Ok(()),
+            _ => verify(before, now),
+        }
+    }
+
+    /// Is this such a folder, or something in one?
+    fn is_restless(&self, path: &Path) -> bool {
+        self.restless.iter().any(|(dir, _)| path.starts_with(dir))
     }
 
     pub fn verify(&self, path: &Path) -> io::Result<()> {
@@ -309,7 +327,9 @@ impl Walk {
                 // watch can tell of them too, without a visit.
                 let parent = rel.parent().unwrap();
                 if guarded != Some(parent.as_os_str()) {
-                    if !told.as_mut().is_some_and(|told| told.guards(parent)) {
+                    // The watch tells of each name there.
+                    let told = told.as_mut().filter(|_| !root.is_restless(parent));
+                    if !told.is_some_and(|told| told.guards(parent)) {
                         self.guard(root, parent)?;
                     }
                     guarded = Some(parent.as_os_str());
@@ -368,7 +388,7 @@ impl Walk {
                 match self.closed.entry(path) {
                     hash_map::Entry::Vacant(slot) => _ = slot.insert(stat),
                     hash_map::Entry::Occupied(before) if !root.moving => {
-                        verify(before.get(), Ok(stat))?;
+                        root.same(before.get(), Ok(stat))?;
                     }
                     hash_map::Entry::Occupied(_) => (),
                 }
@@ -443,7 +463,7 @@ impl Walk {
                     if let Some(before) = self.closed.remove(&prefix)
                         && !root.moving
                     {
-                        verify(&before, Ok(stat))?;
+                        root.same(&before, Ok(stat))?;
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
