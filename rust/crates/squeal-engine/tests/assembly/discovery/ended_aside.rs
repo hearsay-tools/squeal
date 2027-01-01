@@ -84,17 +84,30 @@ fn an_edit_has_its_own_part_beside_a_run_that_ended_before_it() {
     e.shutdown().unwrap();
 }
 
-/// The run read `slow-input.mjs`, and the edit changes it: its result is old.
+/// The run read `slow-input.mjs`, and the edit changes it: its result is old. Also
+/// when the next edit takes that back and the key is the same again.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_edit_that_reaches_the_ended_run_bars_its_result() {
-    let (t, mut e, mut seen) = ended("ended-barred");
-    t.write("slow-input.mjs", "export default 2;");
-    seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
-    seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
-    assert_eq!(did(&t, "slow"), 2, "the saved result is of a second run");
-    assert_eq!(seen.runs("slow"), 1);
-    e.shutdown().unwrap();
+    for back in [false, true] {
+        let (t, mut e, mut seen) = ended(&format!("ended-barred-{back}"));
+        if back {
+            // The published part knows nothing of `slow`, and `slow` is none of the
+            // four tests that go first for `y.mjs`.
+            seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+            seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+            seen.change(&t, &mut e, "y.mjs", "export default 3;");
+            seen.change(&t, &mut e, "y.mjs", "export default 2;");
+            assert!(!seen.parts.contains(&false), "{:?}", seen.parts);
+        } else {
+            t.write("slow-input.mjs", "export default 2;");
+            seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        }
+        seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        assert_eq!(did(&t, "slow"), 2, "the saved result is of a second run");
+        assert_eq!(seen.runs("slow"), 1);
+        e.shutdown().unwrap();
+    }
 }
 
 /// Without another edit: the one that came during the run has its part as soon
@@ -117,7 +130,7 @@ fn an_edit_during_the_run_has_its_own_part_when_the_run_ends() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_ended_run_outlasts_many_edits_and_does_not_run_again() {
     let (t, mut e, mut seen) = ended("ended-many");
-    for edit in 3..8 {
+    for edit in 3..12 {
         let lists = seen.parts.len();
         seen.change(&t, &mut e, "leaf.mjs", &format!("export default {edit};"));
         seen.until(&mut e, |seen, _| seen.parts.len() > lists);
@@ -280,4 +293,25 @@ fn an_edit_during_the_first_parts_own_run_keeps_the_ended_run() {
     let (_, leaf) = seen.of("leaf").last().unwrap();
     assert_eq!(leaf.states[0].outcome, Outcome::Pass);
     e.shutdown().unwrap();
+}
+
+/// The queue has no place for its files while it waits aside.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn new_settings_and_a_stop_lose_no_file_of_the_ended_run() {
+    for stop in [true, false] {
+        let (t, mut e, mut seen) = ended(&format!("ended-settings-{stop}"));
+        seen.change(&t, &mut e, "leaf.mjs", "export default 3;");
+        seen.until(&mut e, |seen, _| !seen.parts.is_empty());
+        assert_eq!(seen.parts, [true]);
+        if stop {
+            let owed = e.handover().claimed;
+            assert!(owed.iter().any(|c| c.file.path == "slow.test.mjs"));
+        } else {
+            let settings = r#"{"coverage":{"enabled":false},"runner":{"tierSize":3}}"#;
+            seen.change(&t, &mut e, "squeal.config.json", settings);
+            seen.until(&mut e, |seen, _| seen.runs("slow") > 0);
+        }
+        e.shutdown().unwrap();
+    }
 }
