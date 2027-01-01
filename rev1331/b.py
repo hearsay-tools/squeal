@@ -1,6 +1,6 @@
 import f
 from f import *
-def mark(r,w,i):return r.one('select count(*) from probe_p where w=? and f=?',uid(w),name(i))
+def mark(r,w,i):return r.one('select count(*) from import_rekeys where worktree_id=? and path=? and list!=?',uid(w),name(i),r.initial[(uid(w),name(i))])
 def evidence(r,w,i):
     return dict(name=name(i),origin=r.origin(w,i),valid=r.states(w).get(name(i)),matches=r.matches(w,i),taken=mark(r,w,i),takes=r.takes(),local=len(r.local()),runs=r.one('select count(*) from runs'))
 def case(v,mode):

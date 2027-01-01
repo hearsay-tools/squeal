@@ -11,7 +11,7 @@ def cost(v):
         print('C_CURRENT',r.states(x)==fresh(x));undo=[];sources=[]
         for i in range(30,35):
             r.edit(x,i,test(i,True,True));sleep(.91)
-            t=now(); (x/name(i)).write_text(test(i));wait(lambda:r.states(x).get(name(i))=='pass' and r.key(x,i)!=None)
+            t=now(); r.edit(x,i,test(i));assert r.states(x).get(name(i))=='pass'
             undo.append(round((now()-t)*1000));sources.append(r.origin(x,i));sleep(.8)
         print('UNDO5',v,undo,statistics.median(undo),sources,r.states(x)==fresh(x))
 if __name__=='__main__':

@@ -85,9 +85,11 @@ class Clone:
             wait(lambda:self.store.exists());self.db=sqlite3.connect(self.store,timeout=4,isolation_level=None)
             wait(lambda: self.one("select count(*) from sqlite_schema where name='import_rekeys'") and self.one('select count(*) from import_rekeys')>=N*len(self.ws))
             wait(lambda:all(len(self.states(w))==N for w in self.ws))
-            self.db.executescript('''create table probe_t (ts real); create trigger take_count after insert on meta when new.key like 'importing:%' begin insert into probe_t values((julianday('now')-2440587.5)*86400); end;
-            create table probe_r(w text, run text, f text, k text); create trigger run_count after insert on results when new.worktree_id not like 'import:%' begin insert into probe_r select new.worktree_id,new.run_id,test_path,new.key from checks where id=new.check_id and kind='test';end;
-            create table probe_p(w text,f text,k text);create trigger rekeys after insert on import_rekeys begin insert into probe_p values(new.worktree_id,new.path,new.key);end;''')
+            wait(lambda: self.one("select count(*) from meta where key like 'importing:%'")==0)
+            self.initial={(wid,k):li for wid,k,li in self.Q('select worktree_id,path,list from import_rekeys')}
+            self.results={}
+            if self.dir.name.endswith('cost'):
+                self.db.executescript("""create table probe_t (n integer); create trigger take_count after insert on meta when new.key like 'importing:%' begin insert into probe_t values(1); end;""")
             assert self.one('select count(*) from runs')==0
             return self
         except:
@@ -113,8 +115,11 @@ class Clone:
     def states(self,w):return dict(self.Q("select c.test_path,s.outcome from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.kind='test' and s.validity='current'",uid(w)))
     def key(self,w,i):return self.one('select max(key) from test_file_keys where worktree_id=? and path=?',uid(w),name(i))
     def origin(self,w,i):return self.one("select max(coalesce(s.origin_worktree,'local')) from known_states s join checks c on s.check_id=c.id where s.worktree_id=? and c.test_path=? and c.kind='test' and s.validity='current'",uid(w),name(i))
-    def takes(self):return self.one('select count(*) from probe_t')
-    def local(self):return self.Q('select distinct w,run,f,k from probe_r order by rowid')
+    def takes(self):return self.one('select count(*) from probe_t') if self.dir.name.endswith('cost') else 'n/a'
+    def local(self):
+        rows=self.Q("select distinct r.worktree_id,r.run_id,c.test_path,r.key from results r join checks c on r.check_id=c.id join runs u on u.id=r.run_id where c.kind='test' order by r.recorded_at")
+        for row in rows:self.results[row]=True
+        return list(self.results)
     def ready(self,w,i,prev):return self.key(w,i)!=prev and self.states(w).get(name(i))
     def edit(self,w,i,content):
         old=self.key(w,i); t=now(); (w/name(i)).write_text(content)

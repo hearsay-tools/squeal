@@ -54,13 +54,17 @@ def sequence(seed,v):
             elif op in ('switchAgain','switchPeerAgain'):git(w,'switch','-q','side'+w.name)
             elif op=='newCI':
                 before=git(x,'branch','--show-current');git(x,'switch','-q','main')
-                wait(lambda:r.one('select count(*) from imports where json_extract(header,\'$.commit\')=?',f.b))
+
             elif op=='fixCI':(x/name(40)).write_text(test(40))
             elif op=='restoreCI':git(x,'checkout','--',name(40))
             elif op=='returnCI':git(x,'switch','-q',before)
             else:raise Exception(op)
-            sleep(max(0,.82-(now()-t0)))
-            # Never generate demand with a named wait. Wait for the running or
+            targets=[40,41] if op in ('newCI','returnCI') else [40] if op in ('fixCI','restoreCI') else [i]
+            report=json.loads(r.s(w,'status','--wait','12000',*[name(j) for j in targets],'--json',ok=(0,1,3)))
+            if op=='newCI':wait(lambda:r.one("select count(*) from imports where json_extract(header,'$.commit')=?",f.b))
+            if seed==0:print('STEP',v,op,report.get('wait'),report.get('testFileCounts'),report.get('revision'))
+            sleep(max(0,.85-(now()-t0)))
+            # After path demand on the edited test only, wait for the running or
             # queued tests, not for a pass and not for agreement with the oracle.
             for z in r.ws:
                 out=json.loads(r.s(z,'status','--wait','5000','--json',ok=(0,1,3)))
@@ -77,7 +81,7 @@ def sequence(seed,v):
             exact.append(ex);items.append(same);total.append(len(new));tags.append(op)
             if new:trace.append((op,[(fn,k[:7],k in allowed) for _,_,fn,k in new]))
         selected=sum(len(json.loads(t)) for (t,) in r.Q('select test_files from runs'))
-        print('SEQ',json.dumps(dict(seed=seed,v=v,steps=len(tags),ops=tags,raw=exact,same=items,local=total,selected=selected,n=idx,states=known,current=full,bad=len(mismatches),takes=r.takes(),planted=faults,trace=trace),separators=(',',':')))
+        print('SEQ '+json.dumps(dict(seed=seed,v=v,steps=len(tags),ops=tags,raw=exact,same=items,local=total,selected=selected,n=idx,states=known,current=full,bad=len(mismatches),takes=r.takes(),planted=faults,trace=trace),separators=(',',':')))
         return len(mismatches)
 
 def main():
