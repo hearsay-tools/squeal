@@ -629,11 +629,11 @@ impl WorktreeEngine {
             State::Ready | State::Quiet => {
                 let wake = self.schedule(wake, grant, at, sample)?;
                 self.listed.offer();
-                if self.inventory.partial && self.flights.iter().all(|f| f.aside) {
+                if self.first_is_over() {
                     self.close_first();
                     return Ok(now);
                 }
-                return Ok(wake);
+                return Ok(wake.min(self.first_ends_at()));
             }
         }
         Ok(now)

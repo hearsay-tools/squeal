@@ -13,6 +13,7 @@
 mod aside;
 mod lanes;
 mod needed;
+mod turn;
 pub(super) use lanes::Lanes;
 
 use super::*;
@@ -40,6 +41,10 @@ pub(super) struct First {
     aside: scan::Cache,
     /// No inventory at all came before the first part.
     cold: bool,
+    /// When the first of the parts began that no whole listing came after yet.
+    since: Option<u64>,
+    /// How many runs had begun when the first part was published.
+    runs: u64,
     /// The whole inventory before the first part, until the next one.
     pub(super) before: Option<Inventory>,
     /// The scheduled work of the files that are in `before` only.
@@ -133,6 +138,7 @@ impl First {
     /// The whole inventory is published.
     pub fn listed(&mut self) {
         self.told.clear();
+        self.since = None;
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
@@ -253,6 +259,7 @@ impl WorktreeEngine {
             self.scan.cache.clear();
         }
         self.first.open = true;
+        self.first.since.get_or_insert(self.now);
         self.scan.left_out = self.first.left_out;
         self.scan.pick = Some(pick);
     }
@@ -347,6 +354,7 @@ impl WorktreeEngine {
         if !self.inventory.partial {
             self.first.cold = self.inventory.index.is_none();
         }
+        self.first.runs = self.sequence;
         self.first.told.extend(&self.changed);
         self.first.changed.extend(self.changed.drain());
         let affected = std::mem::take(&mut self.affected).into_iter();
