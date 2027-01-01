@@ -19,6 +19,11 @@ fn lock(r: &Repo) -> File {
     file
 }
 
+fn unheld(r: &Repo) -> bool {
+    let path = r.root.join(".git/squeal/daemon-lifetime.lock");
+    File::open(path).unwrap().try_lock_shared().is_ok()
+}
+
 fn none(told: &Value) {
     assert_eq!(told["selection"]["reason"], "no-daemon", "{told}");
 }
@@ -98,12 +103,45 @@ fn a_wait_that_begins_between_two_daemons_has_its_verdict() {
         });
         r.stop();
         let end = Instant::now() + SHORT;
-        let path = r.root.join(".git/squeal/daemon-lifetime.lock");
-        while File::open(&path).unwrap().try_lock().is_err() {
+        while !unheld(&r) {
             assert!(Instant::now() < end);
             sleep(Duration::from_millis(20));
         }
     }
+}
+
+/// The old daemon is gone and nobody holds its lock, when a command starts the
+/// next one, up to just before a wait with no daemon would end.
+#[test]
+fn a_wait_has_the_verdict_of_a_daemon_that_starts_after_it_began() {
+    let r = tested();
+    let mut without = Vec::new();
+    for after in [600, 700, 725, 750, 775, 800, 900, 1000, 1100] {
+        scope(|s| {
+            let began = Instant::now();
+            let wait = s.spawn(|| {
+                let args = [&["status", "--json"][..], WAIT].concat();
+                let mut command = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+                command.args(args).output().unwrap()
+            });
+            sleep(Duration::from_millis(after));
+            assert!(unheld(&r), "{after}");
+            let from = began.elapsed();
+            r.run(&["start"], 0);
+            let to = began.elapsed();
+            let done = wait.join().unwrap();
+            if done.status.code() != Some(0) {
+                without.push((after, from, to, done.status.code()));
+            }
+        });
+        r.stop();
+        let end = Instant::now() + SHORT;
+        while !unheld(&r) {
+            assert!(Instant::now() < end);
+            sleep(Duration::from_millis(20));
+        }
+    }
+    assert!(without.is_empty(), "{without:?}");
 }
 
 /// A daemon with another `XDG_RUNTIME_DIR` holds the lock too, and never listens here.
