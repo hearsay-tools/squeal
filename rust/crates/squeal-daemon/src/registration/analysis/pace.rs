@@ -72,6 +72,9 @@ impl Pace {
                 false => within(LONGEST),
             }
     }
+    pub fn why(&self, past: Past) -> String {
+        format!("haste={} soon={:?} answered={} ended={:?} took={:?}", match self.haste { Haste::None => "none", Haste::Soon => "soon", Haste::Now => "now" }, self.soon.map(|a| a.elapsed()), past.answered, past.ended.map(|a| a.elapsed()), past.took)
+    }
     pub fn passes(&mut self) {
         (self.haste, self.soon) = (Haste::None, None);
     }

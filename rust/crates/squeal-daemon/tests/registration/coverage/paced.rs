@@ -99,7 +99,9 @@ fn the_runs_that_end_during_a_pass_of_the_scores_share_the_next_pass() {
     let pass = during_a_pass("");
     // The first run gives a pass, which cannot end. The others give none.
     wait(|| pass.passes() > 0);
+    eprintln!("PASS first seen, before={}", pass.before);
     pass.ran(9);
+    eprintln!("PASS nine ran {}", pass.passes());
     assert_eq!(pass.passes(), 1);
     // Somebody asks, so what waits for that pass takes its place at once.
     pass.h.refresh(false, end()).unwrap();

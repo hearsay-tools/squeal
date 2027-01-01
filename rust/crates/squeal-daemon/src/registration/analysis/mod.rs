@@ -308,6 +308,7 @@ impl Analysis {
         // Records of earlier runs are still being made.
         self.code.busy(coverage.pending);
         self.pace.records([coverage.soon, coverage.hurried]);
+        let coverage_dbg = (coverage.soon, coverage.hurried, coverage.commits);
         let paused = self.same_files(e) && self.pace.pauses(e, self.code.past());
         self.code.quiet(view.control().quiet);
         if !self.held
@@ -317,6 +318,7 @@ impl Analysis {
             && !paused
             && (self.refresh || self.dirty || self.rejudge)
         {
+eprintln!("PASS {} {:?} same={} dirty={} rejudge={} held={} asked={} goes_on={} now={:?} {}", "publish", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), self.same_files(e), self.dirty, self.rejudge, self.held, e.asked(), e.goes_on(), coverage_dbg, self.pace.why(self.code.past()));
             self.refresh = false;
             self.pace.passes();
             let (env, format) = e.analysis_environment();
@@ -448,6 +450,7 @@ impl Analysis {
             && !paused
             && self.coverage.follow_up(code, &input.tests)
         {
+eprintln!("PASS {} {:?} same={} dirty={} rejudge={} held={} asked={} goes_on={} now={:?} {}", "follow", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), self.same_files(e), self.dirty, self.rejudge, self.held, e.asked(), e.goes_on(), coverage_dbg, self.pace.why(self.code.past()));
             self.pace.passes();
             self.passes += 1;
             self.code.replace(Some(input.clone()));
