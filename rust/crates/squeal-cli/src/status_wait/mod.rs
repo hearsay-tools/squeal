@@ -379,18 +379,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         }
         if named_wait
             && !synced
-            && let (Some(l), Some(before), Some(proof)) = (&live, &before, &proof)
+            && refreshed
+            && let Some(l) = &live
         {
-            // The results of other files landed meanwhile, or something else moved.
+            // Results or edits of other files came meanwhile, or something else moved.
             let look = own_proof::Look {
                 observation: obs,
                 selected: &selected,
-                before,
                 status: &status,
-                proof,
             };
-            synced = own.proves(&look, by, |end| l.named(&selected.paths_of_files(), end))
-                && store.stands(&selected, &status);
+            let now = own.proves(&look, by, |end| l.named(&selected.paths_of_files(), end));
+            synced = now.is_some_and(|now| store.stands(&selected, &now));
         }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];

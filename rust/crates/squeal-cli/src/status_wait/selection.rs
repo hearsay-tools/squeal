@@ -238,7 +238,7 @@ impl Store {
             .collect()
     }
     /// What the disk and the store tell against a cut since it was read, with
-    /// no question to the daemon: an edit, another revision or another hold.
+    /// no question to the daemon: an edit, another revision than `status` has, or another hold.
     /// `None`: nothing, but a named path is one that they cannot compare.
     pub fn moved_on(&self, cut: &Selection, status: &Value) -> Option<bool> {
         let told = self.now(|db| {

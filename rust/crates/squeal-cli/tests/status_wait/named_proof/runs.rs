@@ -40,7 +40,9 @@ fn a_retry_that_runs_is_not_answered_with_the_old_result() {
         fs::write(r.home.join("fixed"), "").unwrap();
         let told = wait(&r, (4000, &[FILE]), at, |r| {
             r.run(&RETRY, 0);
-            until("it does not run", || row(r).1.as_deref() == Some("running"));
+            until("it does not run", || {
+                row(r, FILE).1.as_deref() == Some("running")
+            });
         });
         fs::write(r.home.join("release"), "").unwrap();
         assert_eq!(told.code, Some(3), "{}", told.why);

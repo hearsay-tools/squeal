@@ -1,17 +1,16 @@
 //! Edits during a look.
 use super::*;
+use std::sync::atomic::AtomicUsize;
 
 fn edit(path: &'static str, text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {
     move |r| fs::write(r.root.join(path), text).unwrap()
 }
 
-/// As `edit`, back once the store has it.
-fn recorded(path: &'static str, text: &'static str) -> impl Fn(&Repo) + Send + Sync + 'static {
-    move |r| {
-        let (old, _) = row(r);
-        edit(path, text)(r);
-        until("no new revision", || row(r).0 != old);
-    }
+/// As `edit`, back once the store has the new key of this file.
+fn recorded(path: &str, text: &str, file: &str, r: &Repo) {
+    let (old, _) = row(r, file);
+    fs::write(r.root.join(path), text).unwrap();
+    until("no new revision", || row(r, file).0 != old);
 }
 
 #[test]
@@ -23,18 +22,83 @@ fn an_edit_of_the_named_file_is_no_pass() {
     }
 }
 
-/// The daemon compares the whole tree for its answer, so it sees this one before.
-/// What comes after that answer has to be in the store.
-#[test]
-fn an_edit_of_its_import_is_no_pass() {
-    const TWO: &str = "export const n=2;\n";
-    for at in [Step::Before, Step::Proof, Step::Asked] {
-        let told = wait(&with(PASS), (20_000, &[FILE]), at, edit("m.mjs", TWO));
+/// At each step of a look for a test that passes and read this, it is not that pass
+/// which is told, whether the daemon has heard of the edit by then or not.
+fn no_pass(r: impl Fn() -> Arc<Repo>, path: &'static str, text: &'static str) {
+    let fails = |at, event: Box<dyn Fn(&Repo) + Send + Sync>| {
+        let told = wait(&r(), (20_000, &[FILE]), at, event);
         told.again();
         told.ends(1, "fail");
+    };
+    // The daemon compares the whole tree for its answer, so it sees this one before.
+    // What comes after that answer has to be in the store.
+    for at in [Step::Before, Step::Proof, Step::Asked] {
+        fails(at, Box::new(edit(path, text)));
     }
-    let event = recorded("m.mjs", TWO);
-    let told = wait(&with(PASS), (20_000, &[FILE]), Step::Told, event);
-    told.again();
-    told.ends(1, "fail");
+    for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
+        fails(at, Box::new(move |r| recorded(path, text, FILE, r)));
+    }
+}
+
+#[test]
+fn an_edit_of_its_import_is_no_pass() {
+    no_pass(|| with(PASS), "m.mjs", "export const n=2;\n");
+}
+
+#[test]
+fn a_file_that_appears_for_its_import_is_no_pass() {
+    const LATE: &str = "import test from 'node:test';
+const late=await import('./late.mjs').then(()=>true,()=>false);
+test('t',()=>{if(late)throw Error('late')});\n";
+    no_pass(|| beside(&[], LATE), "late.mjs", "export {};\n");
+}
+
+#[test]
+fn a_new_file_in_its_declared_folder_is_no_pass() {
+    const CONFIG: &str = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],
+        "inputs":{"x.test.mjs":["dir/**"]},"coverage":{"enabled":false}}"#;
+    const LISTS: &str = "import test from 'node:test';import {readdirSync} from 'node:fs';
+test('t',()=>{if(readdirSync('dir').length!==1)throw Error('another file')});\n";
+    let files = [("squeal.config.json", CONFIG), ("dir/a", "a")];
+    no_pass(|| beside(&files, LISTS), "dir/b", "b");
+}
+
+const OTHER: &str = "other.mjs";
+const READER: &str = "y.test.mjs";
+
+/// Beside another test, which alone reads `OTHER`.
+fn with_other(test: &str) -> Arc<Repo> {
+    let reads = "import test from 'node:test';import './other.mjs';test('y',()=>{});\n";
+    beside(&[(OTHER, "export {};\n"), (READER, reads)], test)
+}
+
+/// Its key is the same after that, so the verdict needs no second look (032-1396).
+#[test]
+fn an_edit_that_it_does_not_read_is_no_reason_to_look_again() {
+    for at in [Step::Before, Step::Proof, Step::Asked] {
+        for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
+            let event = |r: &Repo| recorded(OTHER, "export const o=1;\n", READER, r);
+            let told = wait(&with_other(test), (20_000, &[FILE]), at, event);
+            told.ends(code, result);
+            assert_eq!(told.looks(), 1, "{}", told.why);
+        }
+    }
+}
+
+/// Each look meets a new one.
+#[test]
+fn a_named_result_counts_while_others_are_edited() {
+    for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
+        let r = with_other(test);
+        let (here, n) = (r.clone(), AtomicUsize::new(0));
+        let relay = Relay::crowded(&r, move |step| {
+            if step == Step::Proof {
+                let n = n.fetch_add(1, Ordering::AcqRel);
+                recorded(OTHER, &format!("export const o={n};\n"), READER, &here);
+            }
+            true
+        });
+        let (child, _) = spawn_via(&r, &relay, &["--wait=5000", FILE]);
+        ended(child, &relay).ends(code, result);
+    }
 }

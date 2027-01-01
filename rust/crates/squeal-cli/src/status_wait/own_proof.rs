@@ -7,6 +7,11 @@
 //! read: once it has compared what it lists with the disk, it says the key and the
 //! verdict that it has for each. If the store's rows say the same, before and after
 //! that, they are this moment's results, whatever the other files do.
+//!
+//! An edit meanwhile is no reason to start again (032-1396): with each one that the
+//! daemon takes in, all its keys are void until it has made all of them anew. So the
+//! key in its answer says what the test reads now, at whatever revision, and the same
+//! key in the store has the result for that.
 use super::*;
 use selection::File;
 use squeal_store::{Snapshot, StoreError};
@@ -20,18 +25,19 @@ const MOST_TIME: Duration = Duration::from_millis(500);
 /// no part of each look.
 pub(super) struct Ask {
     left: Duration,
-    /// The rows that the daemon did not confirm. It is not asked again about them.
-    denied: Vec<String>,
+    /// The rows that the daemon did not confirm, and the revision at which they were
+    /// read. It is not asked again about them.
+    denied: (i64, Vec<String>),
 }
 
 impl Ask {
     pub fn new() -> Self {
         Self {
             left: MOST_TIME,
-            denied: vec![],
+            denied: (0, vec![]),
         }
     }
-    /// Whether the daemon confirms the named files of this look. `ask` has to answer
+    /// The daemon's answer, if it confirms the named files of this look. `ask` has to answer
     /// by the time that it gets. Before the end `by` of the wait that is half of what
     /// is left: one more look, by the rule from before, has to fit after it.
     pub fn proves(
@@ -39,23 +45,22 @@ impl Ask {
         look: &Look<'_>,
         by: Instant,
         ask: impl FnOnce(Instant) -> io::Result<Value>,
-    ) -> bool {
-        if self.left.is_zero() || !look.agrees() || look.selected.rows == self.denied {
-            return false;
+    ) -> Option<Value> {
+        let rows = (n(&look.status["revision"]), look.selected.rows.clone());
+        if self.left.is_zero() || !look.agrees() || rows == self.denied {
+            return None;
         }
         let began = Instant::now();
         let rest = by.saturating_duration_since(began);
         let now = ask(began + self.left.min(rest / 2));
         self.left = self.left.saturating_sub(began.elapsed());
         // Another reader's comparison can go on, and then it refuses.
-        let Ok(now) = now else {
-            return false;
-        };
+        let now = now.ok()?;
         let told = look.told(&now);
         if !told && still(&now) {
-            self.denied.clone_from(&look.selected.rows);
+            self.denied = rows;
         }
-        told
+        told.then_some(now)
     }
 }
 
@@ -63,30 +68,21 @@ impl Ask {
 pub(super) struct Look<'a> {
     pub observation: &'a Value,
     pub selected: &'a Selection,
-    pub before: &'a Value,
     pub status: &'a Value,
-    pub proof: &'a Value,
 }
 
 impl Look<'_> {
-    /// Whether nothing but other files' results is in the way: then the question is
-    /// worth its comparison.
+    /// Whether the named files have their results, and nothing but other files is in
+    /// the way: then the question is worth its comparison.
     pub fn agrees(&self) -> bool {
         let Self {
             observation: obs,
             selected: sel,
-            before,
             status,
-            proof,
         } = self;
-        let revision = &obs["revision"];
-        let same = |v: &Value| &v["revision"] == revision;
         still(obs)
-            && same(before)
-            && same(status)
-            && same(proof)
-            && proof["total"] == obs["fileCount"]
-            && sel.agrees(proof)
+            && sel.listed(status)
+            && !yes(&status["runnerPartPending"])
             && list(&status["holds"]).is_empty()
             && sel.holds == [None, None]
             && sel.unseen.is_empty()
@@ -94,18 +90,16 @@ impl Look<'_> {
             && sel.unanswered.is_empty()
             && !sel.rows.is_empty()
             && sel.rows.len() == sel.files.len()
-            && (sel.files.iter())
-                .all(|f| &Value::from(f.row.revision) == revision && open(f, status))
+            && sel.files.iter().all(|f| open(f, status))
     }
 
     /// Whether `now`, the daemon's answer about the named files, says of each what
     /// the store said.
     pub fn told(&self, now: &Value) -> bool {
-        let (obs, files) = (self.observation, &self.selected.files);
+        let files = &self.selected.files;
         let named = list(&now["named"]);
-        let same = ["revision", "fileCount"].iter().all(|k| now[*k] == obs[*k]);
         // One row for each on both sides, so no project is left out on either.
-        still(now) && same && named.len() == files.len() && files.iter().all(|f| says(named, f))
+        still(now) && named.len() == files.len() && files.iter().all(|f| says(named, f))
     }
 }
 
@@ -178,13 +172,14 @@ impl Store {
     }
 
     /// Whether the store and the disk have of the named files what this look read,
-    /// though the store moved for others.
-    pub fn stands(&self, cut: &Selection, status: &Value) -> bool {
+    /// though the store moved for others. What came after `now`, the daemon's answer, is
+    /// an edit of anything.
+    pub fn stands(&self, cut: &Selection, now: &Value) -> bool {
         let rows = || {
             self.now(|db| self.rows(db, &cut.files))
                 .is_ok_and(|now| now == cut.rows)
         };
-        self.moved_on(cut, status) == Some(false) && rows()
+        self.moved_on(cut, now) == Some(false) && rows()
     }
 }
 

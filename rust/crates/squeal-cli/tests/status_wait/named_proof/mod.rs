@@ -47,11 +47,23 @@ fn saved(r: &Repo) -> bool {
 
 /// The file has run with this content, a new failure twice.
 fn with(test: &str) -> Arc<Repo> {
+    beside(&[], test)
+}
+
+/// As `with`, beside these files.
+fn beside(files: &[(&str, &str)], test: &str) -> Arc<Repo> {
+    // Those fail at first.
+    let writes = test.contains("../ran");
     let r = ready();
+    for (path, text) in files {
+        let path = r.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
     fs::write(r.root.join("m.mjs"), "export const n=1;\n").unwrap();
     fs::write(r.root.join(FILE), test).unwrap();
-    r.status(&["--wait=20000", FILE], (test != PASS).into());
-    if test != PASS {
+    r.status(&["--wait=20000", FILE], writes.into());
+    if writes {
         until("no second run", || {
             fs::read(r.home.join("ran")).unwrap().len() == 2
         });
@@ -150,11 +162,11 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// The revision of the file's row, and what it waits for.
-fn row(r: &Repo) -> (i64, Option<String>) {
+/// The revision of this file's row, and what it waits for.
+fn row(r: &Repo, file: &str) -> (i64, Option<String>) {
     let sql = "SELECT revision,pending FROM test_file_keys WHERE path=?";
     let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
-    db(r).query_row(sql, [FILE], read).unwrap()
+    db(r).query_row(sql, [file], read).unwrap()
 }
 
 #[test]

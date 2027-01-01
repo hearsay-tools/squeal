@@ -6,9 +6,7 @@ use squeal_store::repos::TestFileRef;
 struct Seen {
     observation: Value,
     selected: Selection,
-    before: Value,
     status: Value,
-    proof: Value,
     now: Value,
 }
 
@@ -30,17 +28,12 @@ fn seen(fail: bool) -> Seen {
     }
     let mut now = observation.clone();
     insert(&mut now, "named", vec![row("", "new", fail)]);
-    let count = |passed: i64| {
-        object! {"revision"=>1i64,"total"=>1i64,"passed"=>passed,"failed"=>i64::from(fail),"pending"=>true}
-    };
     let mut status = a.status;
     insert(&mut status, "holds", Vec::<Value>::new());
     Seen {
         observation,
         selected,
-        before: count(1),
         status,
-        proof: count(2),
         now,
     }
 }
@@ -50,9 +43,7 @@ impl Seen {
         Look {
             observation: &self.observation,
             selected: &self.selected,
-            before: &self.before,
             status: &self.status,
-            proof: &self.proof,
         }
     }
 }
@@ -76,25 +67,13 @@ fn a_result_that_only_others_disturb_is_proved() {
 }
 
 #[test]
-fn a_look_in_which_anything_else_moved_is_not_worth_the_question() {
-    let changes: [Change; 23] = [
-        ("revision seen", |s| {
-            insert(&mut s.observation, "revision", 2i64)
+fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
+    let changes: [Change; 17] = [
+        ("no list", |s| {
+            insert(&mut s.status, "testFilesListed", false)
         }),
-        ("revision before", |s| {
-            insert(&mut s.before, "revision", 2i64)
-        }),
-        ("revision read", |s| insert(&mut s.status, "revision", 2i64)),
-        ("revision after", |s| insert(&mut s.proof, "revision", 2i64)),
-        ("revision of the row", |s| {
-            s.selected.files[0].row.revision = 2
-        }),
-        ("a test more", |s| insert(&mut s.proof, "total", 2i64)),
-        ("a test less seen", |s| {
-            insert(&mut s.observation, "fileCount", 2i64)
-        }),
-        ("fewer results than read", |s| {
-            insert(&mut s.proof, "passed", 0i64)
+        ("a runner without its list", |s| {
+            insert(&mut s.status, "runnerPartPending", true)
         }),
         ("a hold", |s| {
             insert(&mut s.status, "holds", vec![object! {"cause"=>"merge"}]);
@@ -123,6 +102,27 @@ fn a_look_in_which_anything_else_moved_is_not_worth_the_question() {
     ];
     for (what, change) in changes {
         assert!(!says(false, change).0, "{what}");
+    }
+}
+
+/// An edit that the named file does not read, before any of the steps (032-1396). Its
+/// key is the same then.
+#[test]
+fn another_revision_or_number_of_files_is_no_other_result() {
+    for fail in [false, true] {
+        for what in ["revision", "fileCount"] {
+            assert_eq!(says(fail, |s| insert(&mut s.now, what, 2i64)), PROVED);
+            assert_eq!(
+                says(fail, |s| insert(&mut s.observation, what, 0i64)),
+                PROVED
+            );
+        }
+        assert_eq!(
+            says(fail, |s| insert(&mut s.status, "revision", 2i64)),
+            PROVED
+        );
+        // The row of a file keeps the revision of its last key.
+        assert_eq!(says(fail, |s| s.selected.files[0].row.revision = 0), PROVED);
     }
 }
 
@@ -172,7 +172,7 @@ fn a_status_with_another_verdict_is_read_again() {
 
 #[test]
 fn another_answer_of_the_daemon_proves_nothing() {
-    let changes: [Change; 8] = [
+    let changes: [Change; 6] = [
         ("another key", |s| {
             insert(&mut s.now, "named", vec![row("", "old", false)]);
         }),
@@ -191,8 +191,6 @@ fn another_answer_of_the_daemon_proves_nothing() {
         ("no such file", |s| {
             insert(&mut s.now, "named", Vec::<Value>::new());
         }),
-        ("another revision", |s| insert(&mut s.now, "revision", 2i64)),
-        ("another test", |s| insert(&mut s.now, "fileCount", 2i64)),
     ];
     for (what, change) in changes {
         assert_eq!(says(false, change), (true, false), "{what}");
@@ -209,7 +207,6 @@ fn a_file_of_two_projects_needs_both() {
         file.row.test_file = TestFileRef::new("b", "x.test.mjs");
         s.selected.files.push(file);
         s.selected.rows.push("row".into());
-        insert(&mut s.proof, "passed", 2i64);
     };
     assert!(!says(false, second).1);
     let both = |b: Value| {
@@ -248,6 +245,7 @@ fn a_wait_asks_once_for_the_same_rows() {
                 Err(e) => Err(e.kind().into()),
             }
         })
+        .is_some()
     };
     // Nothing was compared for these two: another reader has its turn, or it lists.
     assert!(!look(&s, &Err(io::ErrorKind::WouldBlock.into())));
@@ -257,11 +255,12 @@ fn a_wait_asks_once_for_the_same_rows() {
     for _ in 0..3 {
         assert!(!look(&s, &Ok(s.now.clone())));
     }
+    // The same rows once more, when an edit was taken back.
+    insert(&mut s.status, "revision", 3i64);
+    assert!(!look(&s, &Ok(s.now.clone())));
     s.selected.rows = vec!["a new run".into()];
-    assert!(look(&s, &Ok(yes.clone())));
-    insert(&mut s.proof, "revision", 2i64);
-    assert!(!look(&s, &Ok(yes)));
-    assert_eq!(asked, 4);
+    assert!(look(&s, &Ok(yes)));
+    assert_eq!(asked, 5);
 }
 
 /// All its comparisons together get half a second.
@@ -272,12 +271,15 @@ fn a_slow_comparison_is_given_up_for_the_whole_wait() {
     let mut left = vec![];
     for n in 0..4 {
         s.selected.rows = vec![format!("run {n}")];
-        assert!(!ask.proves(&s.look(), later(), |end| {
-            let time = end.saturating_duration_since(Instant::now());
-            left.push(time);
-            std::thread::sleep(time.min(Duration::from_millis(300)));
-            Err(io::ErrorKind::TimedOut.into())
-        }));
+        assert!(
+            !ask.proves(&s.look(), later(), |end| {
+                let time = end.saturating_duration_since(Instant::now());
+                left.push(time);
+                std::thread::sleep(time.min(Duration::from_millis(300)));
+                Err(io::ErrorKind::TimedOut.into())
+            })
+            .is_some()
+        );
     }
     assert_eq!(left.len(), 2, "{left:?}");
     assert!(
