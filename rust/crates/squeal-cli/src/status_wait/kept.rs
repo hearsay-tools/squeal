@@ -29,6 +29,7 @@ impl Kept {
             outcome: "timeout",
             start,
             edit: None,
+            taking: false,
             asked: vec![],
             as_of: Some(at.duration_since(start)),
         };
