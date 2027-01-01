@@ -22,6 +22,13 @@ use std::io;
 /// more, it answers as before this question was there.
 const MOST_TIME: Duration = Duration::from_millis(500);
 
+/// So long a look waits for the list that an edit began. A longer one is left to the
+/// next look.
+pub(super) const MOST_LISTING: Duration = Duration::from_secs(2);
+
+/// Between two looks at a daemon that lists the files anew.
+pub(super) const AGAIN: Duration = Duration::from_millis(10);
+
 /// The question of one wait. It compares the whole tree, so it ends a wait and is
 /// no part of each look.
 pub(super) struct Ask {
@@ -40,23 +47,44 @@ impl Ask {
     }
     /// The daemon's answer, if it confirms the named files of this look. `ask` has to answer
     /// by the time that it gets. Before the end `by` of the wait that is half of what
-    /// is left: one more look, by the rule from before, has to fit after it.
+    /// is left: one more look, by the rule from before, has to fit after it. `listed`
+    /// waits at most so long until the daemon has a whole list.
     pub fn proves(
         &mut self,
         look: &Look<'_>,
         by: Instant,
-        ask: impl FnOnce(Instant) -> io::Result<Value>,
+        mut listed: impl FnMut(Instant) -> bool,
+        mut ask: impl FnMut(Instant) -> io::Result<Value>,
     ) -> Option<Value> {
         let rows = (n(&look.status["revision"]), look.selected.rows.clone());
         if self.left.is_zero() || !look.agrees() || rows == self.denied {
             return None;
         }
-        let began = Instant::now();
-        let rest = by.saturating_duration_since(began);
-        let now = ask(began + self.left.min(rest / 2));
-        self.left = self.left.saturating_sub(began.elapsed());
-        // Another reader's comparison can go on, and then it refuses.
-        let now = now.ok()?;
+        let half = |now: Instant| now + by.saturating_duration_since(now) / 2;
+        let now = Instant::now();
+        let end = half(now).min(now + MOST_LISTING);
+        let now = loop {
+            // What was read stays good while the daemon lists the files anew after an
+            // edit, and to wait for that compares nothing.
+            if !listed(end) {
+                return None;
+            }
+            let began = Instant::now();
+            let now = ask(half(began).min(began + self.left));
+            self.left = self.left.saturating_sub(began.elapsed());
+            match now {
+                Ok(now) => break now,
+                // It saw another edit, or another reader's comparison goes on.
+                Err(e)
+                    if e.kind() == io::ErrorKind::WouldBlock
+                        && !self.left.is_zero()
+                        && Instant::now() + AGAIN < end =>
+                {
+                    std::thread::sleep(AGAIN)
+                }
+                Err(_) => return None,
+            }
+        };
         let told = look.told(&now);
         // Of a source whose tests it does not know now it says nothing.
         if !told && still(&now) && !now["named"].is_null() {
@@ -68,7 +96,6 @@ impl Ask {
 
 /// What one look read and was told, in this order.
 pub(super) struct Look<'a> {
-    pub observation: &'a Value,
     pub selected: &'a Selection,
     pub status: &'a Value,
 }
@@ -78,13 +105,10 @@ impl Look<'_> {
     /// the way: then the question is worth its comparison.
     pub fn agrees(&self) -> bool {
         let Self {
-            observation: obs,
             selected: sel,
             status,
         } = self;
-        still(obs)
-            && sel.listed(status)
-            && !yes(&status["runnerPartPending"])
+        (self.listed() || !sel.failed)
             && list(&status["holds"]).is_empty()
             && sel.holds == [None, None]
             && sel.unseen.is_empty()
@@ -94,6 +118,12 @@ impl Look<'_> {
             && !sel.rows.is_empty()
             && sel.rows.len() == sel.files.len()
             && sel.files.iter().all(|f| open(f, status))
+    }
+
+    /// Whether the status was read beside a whole list. If not, the answer is about the
+    /// selected files alone. A runner that failed can have more of them.
+    pub fn listed(&self) -> bool {
+        self.selected.listed(self.status) && !yes(&self.status["runnerPartPending"])
     }
 
     /// Whether `now`, the daemon's answer about the named files, says of each what
@@ -108,8 +138,13 @@ impl Look<'_> {
 
 /// A whole list, with nothing in its way.
 fn still(obs: &Value) -> bool {
+    yes(&obs["ready"]) && !stopped(obs)
+}
+
+/// No list that proves something comes by itself.
+pub(super) fn stopped(obs: &Value) -> bool {
     let not = ["quiet", "conflict", "held", "problem", "unsatisfiable"];
-    yes(&obs["ready"]) && !not.iter().any(|k| yes(&obs[*k]))
+    not.iter().any(|k| yes(&obs[*k]))
 }
 
 /// A selected file with a verdict at its key, which the printed status has too. One
@@ -203,3 +238,7 @@ const CLASSES: &str = "SELECT s.check_id,s.validity,s.pending_phase
 #[cfg(test)]
 #[path = "own_proof_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "own_proof_ask_tests.rs"]
+mod ask_tests;

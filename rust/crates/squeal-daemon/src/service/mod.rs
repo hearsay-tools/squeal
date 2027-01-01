@@ -343,6 +343,14 @@ impl Service {
                 let reply = h.look_at(names, waits, end).map_err(unavailable)?;
                 output::snapshot(&registration, reply.observation.ready, reply)
             }),
+            Request::Last {
+                root,
+                registration,
+                names,
+            } => self.pinned(&root, &registration, end, |h| {
+                let reply = h.last_look(names, end).map_err(unavailable)?;
+                output::snapshot(&registration, reply.observation.ready, reply)
+            }),
             Request::Explicit {
                 root,
                 registration,

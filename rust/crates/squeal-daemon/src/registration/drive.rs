@@ -102,7 +102,7 @@ impl Refresh {
         self.flight_withdrawals.is_some()
             || matches!(
                 self.call.command,
-                Command::Confirm { .. } | Command::Named(_) | Command::Rest
+                Command::Confirm { .. } | Command::Named(_) | Command::Rest | Command::Last
             )
     }
 }
@@ -463,6 +463,7 @@ impl Driver {
             | Command::Confirm { .. }
             | Command::Named(_)
             | Command::Rest
+            | Command::Last
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -473,7 +474,8 @@ impl Driver {
             | Command::Fresh { .. }
             | Command::Confirm { .. }
             | Command::Named(_)
-            | Command::Rest => {
+            | Command::Rest
+            | Command::Last => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -709,7 +711,7 @@ impl Driver {
         let view = match &call.command {
             command if command.hook() => e.hook_view(),
             // Compared before this answer (`finish_refresh`).
-            Command::Refresh(false) => e.standing_view(None),
+            Command::Refresh(false) | Command::Last => e.standing_view(None),
             _ => e.status_view(),
         };
         if matches!(

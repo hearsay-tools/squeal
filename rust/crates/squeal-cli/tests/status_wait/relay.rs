@@ -94,9 +94,8 @@ impl Call {
     }
 }
 
-/// A look with names that itself waits for nothing.
 fn own(tag: u8, body: &str) -> bool {
-    tag == REFRESH && body.ends_with("\"],false]]")
+    tag == REFRESH && body.ends_with("\"]]]")
 }
 
 /// A moment of a look, after it read the rows of the named files.

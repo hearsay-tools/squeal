@@ -129,7 +129,8 @@ struct Answer {
     taking: bool,
     synced: bool,
     asked: Vec<ask::Ask>,
-    /// The engine vouches for these files alone: it still lists the others (032-1362).
+    /// The engine vouches for these files alone: it still lists the others (032-1362),
+    /// or did so when the status was read (032-1396).
     alone: bool,
     /// How long into the wait this was proved, if that was well before its end.
     as_of: Option<Duration>,
@@ -386,12 +387,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         {
             // Results or edits of other files came meanwhile, or something else moved.
             let look = own_proof::Look {
-                observation: obs,
                 selected: &selected,
                 status: &status,
             };
-            let now = own.proves(&look, by, |end| l.named(&asked_last, end));
+            let now = own.proves(
+                &look,
+                by,
+                |end| l.lists(end),
+                |end| l.named(&asked_last, end),
+            );
             synced = now.is_some_and(|now| store.stands(&selected, &now));
+            alone = synced && !look.listed();
         }
         let looked = Instant::now();
         let cuts = [Some(obs), before.as_ref(), proof.as_ref()];

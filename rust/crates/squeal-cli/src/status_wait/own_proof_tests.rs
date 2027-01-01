@@ -3,35 +3,32 @@ use super::*;
 use squeal_store::repos::TestFileRef;
 
 /// All that one look read and was told, and the answer about its files.
-struct Seen {
-    observation: Value,
-    selected: Selection,
-    status: Value,
-    now: Value,
+pub(super) struct Seen {
+    pub selected: Selection,
+    pub status: Value,
+    pub now: Value,
 }
 
-fn row(project: &str, key: &str, fail: bool) -> Value {
+pub(super) fn row(project: &str, key: &str, fail: bool) -> Value {
     let known = object! {"fail"=>i64::from(fail)};
     object! {"project"=>project,"path"=>"x.test.mjs","key"=>key,"current"=>true,"known"=>known}
 }
 
 /// One named file with this verdict among 40. Another result landed meanwhile.
-fn seen(fail: bool) -> Seen {
+pub(super) fn seen(fail: bool) -> Seen {
     let a = current(fail);
     let mut selected = Selection::of(a.selected.files);
     selected.rows = vec!["row".into()];
     selected.listed = 1;
     let flags = ["quiet", "conflict", "held", "problem", "unsatisfiable"];
-    let mut observation = object! {"ready"=>true,"revision"=>1i64,"fileCount"=>1i64};
+    let mut now = object! {"ready"=>true,"revision"=>1i64,"fileCount"=>1i64};
     for flag in flags {
-        insert(&mut observation, flag, false);
+        insert(&mut now, flag, false);
     }
-    let mut now = observation.clone();
     insert(&mut now, "named", vec![row("", "new", fail)]);
     let mut status = a.status;
     insert(&mut status, "holds", Vec::<Value>::new());
     Seen {
-        observation,
         selected,
         status,
         now,
@@ -39,9 +36,8 @@ fn seen(fail: bool) -> Seen {
 }
 
 impl Seen {
-    fn look(&self) -> Look<'_> {
+    pub fn look(&self) -> Look<'_> {
         Look {
-            observation: &self.observation,
             selected: &self.selected,
             status: &self.status,
         }
@@ -68,13 +64,7 @@ fn a_result_that_only_others_disturb_is_proved() {
 
 #[test]
 fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
-    let changes: [Change; 15] = [
-        ("no list", |s| {
-            insert(&mut s.status, "testFilesListed", false)
-        }),
-        ("a runner without its list", |s| {
-            insert(&mut s.status, "runnerPartPending", true)
-        }),
+    let changes: [Change; 13] = [
         ("a hold", |s| {
             insert(&mut s.status, "holds", vec![object! {"cause"=>"merge"}]);
         }),
@@ -112,10 +102,6 @@ fn another_revision_or_number_of_files_is_no_other_result() {
     for fail in [false, true] {
         for what in ["revision", "fileCount"] {
             assert_eq!(says(fail, |s| insert(&mut s.now, what, 2i64)), PROVED);
-            assert_eq!(
-                says(fail, |s| insert(&mut s.observation, what, 0i64)),
-                PROVED
-            );
         }
         assert_eq!(
             says(fail, |s| insert(&mut s.status, "revision", 2i64)),
@@ -130,10 +116,8 @@ fn another_revision_or_number_of_files_is_no_other_result() {
 fn nothing_is_proved_while_the_daemon_is_not_sure_of_its_list() {
     let flags = ["quiet", "conflict", "held", "problem", "unsatisfiable"];
     for flag in flags {
-        assert!(!says(false, |s| insert(&mut s.observation, flag, true)).0);
         assert!(!says(false, |s| insert(&mut s.now, flag, true)).1, "{flag}");
     }
-    assert!(!says(false, |s| insert(&mut s.observation, "ready", false)).0);
     assert!(!says(false, |s| insert(&mut s.now, "ready", false)).1);
 }
 
@@ -245,79 +229,22 @@ fn a_file_of_a_source_or_a_folder_is_proved_as_a_named_one() {
     }
 }
 
-fn later() -> Instant {
-    Instant::now() + Duration::from_secs(60)
-}
-
-/// The same rows, of which the daemon said no, are not worth a second comparison.
+/// The daemon has a whole list again when it answers, but the printed status has not.
 #[test]
-fn a_wait_asks_once_for_the_same_rows() {
-    let mut s = seen(false);
-    let (mut ask, mut asked) = (Ask::new(), 0);
-    let yes = s.now.clone();
-    insert(&mut s.now, "named", vec![row("", "old", false)]);
-    let mut look = |s: &Seen, answer: &io::Result<Value>| {
-        ask.proves(&s.look(), later(), |_| {
-            asked += 1;
-            match answer {
-                Ok(v) => Ok(v.clone()),
-                Err(e) => Err(e.kind().into()),
-            }
-        })
-        .is_some()
-    };
-    // Nothing was compared for these two: another reader has its turn, or it lists.
-    assert!(!look(&s, &Err(io::ErrorKind::WouldBlock.into())));
-    let mut lists = s.now.clone();
-    insert(&mut lists, "ready", false);
-    assert!(!look(&s, &Ok(lists)));
-    // Nor does it know every test of a source all the time.
-    let mut unknown = s.now.clone();
-    insert(&mut unknown, "named", Value::Null);
-    assert!(!look(&s, &Ok(unknown)));
-    for _ in 0..3 {
-        assert!(!look(&s, &Ok(s.now.clone())));
+fn a_status_read_during_a_listing_counts_for_the_selected_files_alone() {
+    let no_list = |s: &mut Seen| insert(&mut s.status, "testFilesListed", false);
+    let in_part = |s: &mut Seen| insert(&mut s.status, "runnerPartPending", true);
+    assert!(seen(false).look().listed());
+    for change in [no_list as fn(&mut Seen), in_part] {
+        let mut s = seen(false);
+        change(&mut s);
+        assert!(!s.look().listed());
+        assert_eq!(says(false, change), PROVED);
+        let failed = |s: &mut Seen| {
+            change(s);
+            s.selected.failed = true;
+        };
+        assert!(!says(false, failed).0);
     }
-    // The same rows once more, when an edit was taken back.
-    insert(&mut s.status, "revision", 3i64);
-    assert!(!look(&s, &Ok(s.now.clone())));
-    s.selected.rows = vec!["a new run".into()];
-    assert!(look(&s, &Ok(yes)));
-    assert_eq!(asked, 6);
-}
-
-/// All its comparisons together get half a second.
-#[test]
-fn a_slow_comparison_is_given_up_for_the_whole_wait() {
-    let mut s = seen(false);
-    let mut ask = Ask::new();
-    let mut left = vec![];
-    for n in 0..4 {
-        s.selected.rows = vec![format!("run {n}")];
-        assert!(
-            !ask.proves(&s.look(), later(), |end| {
-                let time = end.saturating_duration_since(Instant::now());
-                left.push(time);
-                std::thread::sleep(time.min(Duration::from_millis(300)));
-                Err(io::ErrorKind::TimedOut.into())
-            })
-            .is_some()
-        );
-    }
-    assert_eq!(left.len(), 2, "{left:?}");
-    assert!(
-        left[0] <= MOST_TIME && left[1] <= Duration::from_millis(200),
-        "{left:?}"
-    );
-}
-
-#[test]
-fn a_question_near_the_deadline_leaves_time_for_one_more_look() {
-    let by = Instant::now() + Duration::from_millis(200);
-    let mut at = by;
-    Ask::new().proves(&seen(false).look(), by, |end| {
-        at = end;
-        Err(io::ErrorKind::TimedOut.into())
-    });
-    assert!(by - at >= Duration::from_millis(95), "{:?}", by - at);
+    assert_eq!(says(false, |s| s.selected.failed = true), PROVED);
 }

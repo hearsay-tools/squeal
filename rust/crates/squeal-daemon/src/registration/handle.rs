@@ -72,6 +72,9 @@ pub(super) enum Command {
     /// A status that names its files, at rest: it compares as a hook does, and
     /// what moved is refused (032-1264). `Refresh` wakes the hosts for that.
     Rest,
+    /// The last question of a status that names its files. It is refused where a
+    /// `Refresh` lists anew (032-1396).
+    Last,
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
 }
@@ -89,6 +92,7 @@ impl Command {
             self,
             Self::Status
                 | Self::Refresh(_)
+                | Self::Last
                 | Self::Run(..)
                 | Self::Explicit(_)
                 | Self::Checkpoint(_)
@@ -528,8 +532,19 @@ impl Handle {
         waits: bool,
         deadline: Instant,
     ) -> io::Result<Projected> {
+        self.look_by(Command::Refresh(false), (names, waits), deadline)
+    }
+    pub(crate) fn last_look(&self, names: Vec<String>, deadline: Instant) -> io::Result<Projected> {
+        self.look_by(Command::Last, (names, false), deadline)
+    }
+    fn look_by(
+        &self,
+        command: Command,
+        names: (Vec<String>, bool),
+        deadline: Instant,
+    ) -> io::Result<Projected> {
         let reply = crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(Command::Refresh(false), deadline, true, (names, waits))
+            self.exchange(command, deadline, true, names)
         })?;
         let Response::Projected(snapshot) = reply else {
             unreachable!()

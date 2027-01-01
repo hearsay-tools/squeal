@@ -101,6 +101,18 @@ fn an_edit_that_it_does_not_read_is_no_reason_to_look_again() {
     }
 }
 
+/// The daemon hears of it or finds it, and lists all files anew. The look waits for that.
+#[test]
+fn an_edit_elsewhere_that_is_just_heard_is_no_reason_to_look_again() {
+    for at in [Step::Before, Step::Proof, Step::Asked] {
+        let told = wait(&with_other(PASS), (20_000, &[FILE]), at, |r| {
+            edit(OTHER, "export const o=1;\n")(r)
+        });
+        told.ends(0, "pass");
+        assert_eq!(told.looks(), 1, "{}", told.why);
+    }
+}
+
 /// Each look meets a new one.
 #[test]
 fn a_named_result_counts_while_others_are_edited() {

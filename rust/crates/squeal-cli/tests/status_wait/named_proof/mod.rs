@@ -12,7 +12,7 @@ use super::{
     boundary::spawn_via,
     guard::db,
     pace::{armed, finish, ready, release},
-    relay::{Call, REFRESH, Relay, STATUS, Step},
+    relay::{Call, Relay, Step},
 };
 use squeal_json::{Value, object, to_string};
 use std::{
@@ -89,7 +89,9 @@ impl Told {
         self.calls.iter().filter(|c| c.own()).collect()
     }
     fn looks(&self) -> usize {
-        let full = |c: &&Call| c.tag == STATUS || c.tag == REFRESH && !c.own();
+        // Each asks for the counts of all files twice. A status alone is no look: it
+        // asks whether there is a list.
+        let full = |c: &&Call| c.checkpoint == 1;
         self.calls.iter().filter(full).count()
     }
     /// The look with the event did not count.

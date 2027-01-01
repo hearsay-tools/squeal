@@ -24,6 +24,16 @@ impl Repo {
         };
         self.f.service.dispatch(request, Instant::now() + within)
     }
+    fn last(&self, names: &[&str]) -> Result<Value, Refusal> {
+        let request = Request::Last {
+            root: self.f.settings.root.clone(),
+            registration: self.id.clone(),
+            names: names.iter().map(|n| n.to_string()).collect(),
+        };
+        self.f
+            .service
+            .dispatch(request, Instant::now() + Duration::from_secs(20))
+    }
     /// For a moment a question whose time ran out still holds the place of the
     /// next one. That refusal says nothing of these names, so this asks again.
     fn past_busy(&self, names: &[&str]) -> Result<Value, Refusal> {
@@ -203,11 +213,16 @@ fn a_wait_has_its_named_test_run_before_the_others_of_the_edit() {
 /// source selects, as nothing in the first part can tell it all of them.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_look_that_waits_for_nothing_is_told_every_test_that_a_source_selects() {
+fn the_last_question_is_told_every_test_that_a_source_selects() {
     let reader = "import './used.mjs';import test from 'node:test';test('x',()=>{});";
     let r = Repo::with(reader, "1");
     let told = |names: &[&str]| {
-        let reply = r.look_and(false, names, Duration::from_secs(20)).unwrap();
+        let mut reply = Err(Refusal::Busy);
+        wait_for(|| {
+            reply = r.last(names);
+            reply != Err(Refusal::Busy)
+        });
+        let reply = reply.unwrap();
         assert_eq!(reply["observation"]["ready"].as_bool(), Some(true));
         reply["files"].as_array().map(Vec::len)
     };
@@ -222,4 +237,31 @@ fn a_look_that_waits_for_nothing_is_told_every_test_that_a_source_selects() {
     assert_eq!(told(&["used.mjs"]), None);
     fs::remove_file(r.file("wide500.test.mjs")).unwrap();
     assert_eq!(told(&["used.mjs"]), Some(500));
+}
+
+/// 032-1396: it is asked again beside the next list, so it does not wait for that one.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_last_question_waits_for_no_list() {
+    let reader = "import './used.mjs';import test from 'node:test';test('x',()=>{});";
+    let r = Repo::with(reader, "1");
+    let key = |reply: &Value| reply["files"][0]["key"].as_str().unwrap().to_owned();
+    let mut refused = 0;
+    let mut old = String::new();
+    for n in 0..16 {
+        match r.last(&["wide000.test.mjs"]) {
+            // It never tells what an edit before it ended.
+            Ok(now) => {
+                assert_ne!(key(&now), old, "after edit {n}");
+                old = key(&now);
+                fs::write(r.file("used.mjs"), format!("export default 1{n};")).unwrap();
+            }
+            Err(why) => {
+                assert_eq!(why, Refusal::Busy);
+                refused += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    assert!(refused > 0);
 }

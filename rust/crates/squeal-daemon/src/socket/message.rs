@@ -250,6 +250,11 @@ impl Request {
                 REFRESH,
                 array![utf8(root)?, registration, names.as_slice(), *waits],
             ),
+            Self::Last {
+                root,
+                registration,
+                names,
+            } => (REFRESH, array![utf8(root)?, registration, names.as_slice()]),
             Self::Run {
                 root,
                 registration,
@@ -392,6 +397,11 @@ impl Request {
                     registration: registration(reg)?,
                     names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
                     waits: flag(waits)?,
+                },
+                (REFRESH, [root, reg, names]) => Self::Last {
+                    root: path(root)?,
+                    registration: registration(reg)?,
+                    names: args(names)?.iter().map(name).collect::<Result<_, _>>()?,
                 },
                 (REFRESH, [root, reg, files, rest]) => Self::Refresh {
                     root: path(root)?,
