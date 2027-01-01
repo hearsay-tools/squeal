@@ -1,0 +1,230 @@
+name: Review1376
+on:
+  push:
+    branches: ['probe/review-1376-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [25d320d5b0e4f9915bee4f6923086630600d3360, 58d20f0957c469cc247ed99a65e85ba4f2a4fbd1]
+    env:
+      GIT_NO_REPLACE_OBJECTS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = ${{ matrix.sha }}
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "SQUEAL_PEER_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: |
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          git status --short
+          cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - working-directory: rust
+        run: |
+          set -euxo pipefail
+          D=crates/squeal-daemon/tests
+          cat >> "$D/service/boundary/busy/commit.rs" <<'RS'
+          fn review_call(f:&Fixture,t:&Tree,id:&str,event:Event) -> String {
+              let mut hook=super::event(Harness::ClaudeCode,"main",None,event);
+              hook.session=id.into();
+              let mut reply=t.hook(f,&hook);
+              while let Ok(Reply::Pending {wait,retry_ms})=reply {
+                  thread::sleep(Duration::from_millis(retry_ms.into()));
+                  reply=t.hook(f,&Hook{action:Action::Poll(wait),..hook.clone()});
+              }
+              let Ok(Reply::Answer{report,answer,..})=reply else {return format!("REFUSED {:?}",reply.err())};
+              if let Some(report)=report {t.accept(f,&hook,report);}
+              match answer { Answer::Context(x)|Answer::Block(x)=>x.as_str().unwrap().into(),_=>String::new() }
+          }
+          fn review_tool(f:&Fixture,t:&Tree,id:&str) -> String {review_call(f,t,id,Event::PostToolBatch{edited:true})}
+          fn review_stored(f:&Fixture,head:&str)->bool {
+              writer::snapshot(&f.service.scratch,StoreKind::Main,|tx|tx.query_row("SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'commit-reports:%' AND json_extract(value,'$.seen')=?)",[head],|r|r.get::<_,bool>(0))).unwrap()
+          }
+          fn review_id(t:&Tree)->String {squeal_presence::read_git_head(&t.root).unwrap().unwrap()}
+          fn review_wait(f:&Fixture,h:&str,ms:u64)->bool {
+              let st=Instant::now();
+              while st.elapsed()<Duration::from_millis(ms) { if review_stored(f,h){return true;} thread::sleep(Duration::from_millis(12)); } false
+          }
+          #[test]
+          #[ignore]
+          fn review1376_only_look() {
+              let (f,t)=grouped();
+              repo::git(&t.root,&["commit","--allow-empty","-qm","later"]);
+              let h=review_id(&t);
+              t.handle(&f).sync_on_head_move(Instant::now()+Duration::from_millis(2));
+              assert!(review_wait(&f,&h,2500),"REVIEW_MISSING_LATER_LOOK");
+              let msg=review_tool(&f,&t,"s");
+              assert!(msg.contains(&format!("Commit {}",&h[..7])),"REVIEW_MISSING_LINE {msg}");
+          }
+          #[test]
+          #[ignore]
+          fn review1376_seed() {
+              let mut seed=1376u32;
+              let mut draw=|| {seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);seed>>8};
+              let mut bad=0;
+              for i in 0..84 {
+                  let kind=i%7;
+                  let flags=draw();
+                  let hold=flags&1!=0;
+                  let restart=flags&2!=0;
+                  let stop=flags&4!=0;
+                  let swap=flags&8!=0;
+                  let prompt=flags&16!=0;
+                  let delay=draw()%81;
+                  let ids=if swap {["peer","s"]} else {["s","peer"]};
+                  let (f,t)=grouped();
+                  let git=|args:&[&str]|repo::git(&t.root,args);
+                  let at=||review_id(&t);
+                  let pre=at();
+                  if matches!(kind,2|3|4|5) {
+                      git(&["checkout","-qb","side"]);git(&["commit","--allow-empty","-qm","side"]);git(&["checkout","-q","-"]);
+                  }
+                  wait(||review_tool(&f,&t,"peer").is_empty());
+                  git(&["commit","--allow-empty","-qm","first"]);
+                  let one=at();let line1=format!("Commit {}",&one[..7]);
+                  let mut first=0;
+                  for id in ids {
+                      let mut s=review_tool(&f,&t,id);
+                      if !s.contains(&line1) {review_wait(&f,&one,1500);s+=&review_call(&f,&t,id,Event::Prompt{interactive:true});}
+                      first+=s.matches(&line1).count();
+                  }
+                  if restart {
+                      let hook=Hook{harness:Harness::ClaudeCode,session:"s".into(),agent:"main".into(),action:Lifecycle::EndSession{generation:None}};
+                      f.service.dispatch(Request::HookLifecycle{root:t.root.clone(),hook},end()).unwrap();
+                      lifecycle(&f,Harness::ClaudeCode,"main",Origin::Start{source:Some("resume".into())});
+                      let _=review_tool(&f,&t,"s");
+                  }
+                  if hold {t.hold("testFiles");}
+                  match kind {
+                      0=>git(&["commit","--allow-empty","-qm","next"]),
+                      1=>git(&["commit","--amend","--allow-empty","-qm","amended"]),
+                      2=>git(&["rebase","--keep-empty","-q","side"]),
+                      3=>git(&["merge","-q","--no-ff","-m","merged","side"]),
+                      4=>git(&["checkout","-q","side"]),
+                      5=>{git(&["checkout","-q","side"]);git(&["checkout","-q","-"]);git(&["commit","--allow-empty","-qm","back"]);},
+                      _=>git(&["reset","--soft",&pre]),
+                  }
+                  let two=at();assert_ne!(one,two);let line2=format!("Commit {}",&two[..7]);
+                  let mut said=[String::new(),String::new()];
+                  said[0]=review_tool(&f,&t,ids[0]);
+                  if hold {
+                      thread::sleep(Duration::from_millis(delay.into()));
+                      said[1]=review_tool(&f,&t,ids[1]);
+                      t.release("testFiles");
+                  }
+                  let stored=review_wait(&f,&two,1900);
+                  for j in 0..2 {
+                      let event=if stop {Event::Stop{active:false,guarded:false}} else if prompt {Event::Prompt{interactive:true}} else {Event::PostToolBatch{edited:true}};
+                      said[j]+=&review_call(&f,&t,ids[j],event);
+                  }
+                  let now=said.each_ref().map(|s|s.matches(&line2).count());
+                  for j in 0..2 {said[j]+=&review_tool(&f,&t,ids[j]);}
+                  let final_counts=said.each_ref().map(|s|s.matches(&line2).count());
+                  let old=said.iter().map(|s|s.matches(&line1).count()).sum::<usize>();
+                  let mut late=review_tool(&f,&t,"late");late+=&review_tool(&f,&t,"late");
+                  let late_lines=late.matches(&line2).count();
+                  t.edit(&f,"a.test.mjs",&format!("failure {i}"),"fail");
+                  let mut failures=[0;2];
+                  for j in 0..2 {
+                      let event=if stop {Event::Stop{active:false,guarded:false}} else {Event::PostToolBatch{edited:true}};
+                      let text=review_call(&f,&t,ids[j],event);
+                      failures[j]=text.matches(FAILED).count();
+                      if failures[j]!=1 {println!("MISS {i} {j} {text:.260}");}
+                  }
+                  let ok=first==2 && stored && now==[1,1] && final_counts==[1,1] && old==0 && late_lines==0 && failures==[1,1];
+                  println!("CASE {i} k={kind} hold={hold} restart={restart} stop={stop} swap={swap} prompt={prompt} delay={delay} first={first} stored={stored} next={now:?} final={final_counts:?} old={old} late={late_lines} fail={failures:?} ok={ok}");
+                  if !ok {bad+=1;println!("SPEECH {i} {:.220} / {:.220}",said[0],said[1]);}
+              }
+              println!("REVIEW cases=84 mismatches={bad}");
+          }
+          RS
+          cat >> "$D/registration/moves.rs" <<'RS'
+          #[test]
+          #[ignore]
+          fn review1376_peer() {
+              let bed=Bed::new(); let home=bed.repo.root.parent().unwrap(); let git=home.join("git");
+              let text=fs::read_to_string(&git).unwrap().replacen('\n',"\necho \"$(/bin/date +%s%3N) $1\" >> ../clock; /bin/sleep .6\n",1);
+              fs::write(&git,text).unwrap();
+              bed.git(&["commit","--allow-empty","-qm","other"]);
+              let start=Instant::now();
+              let owner=bed.owner.clone(); let a=std::thread::spawn(move||owner.sync_on_head_move(end()));
+              let mut peak=Duration::ZERO; let mut count=0;
+              while start.elapsed()<Duration::from_secs(14) {
+                  let at=Instant::now();let ok=bed.owner.status(true,end()).is_ok(); let took=at.elapsed();peak=peak.max(took);count+=1;
+                  if took.as_millis()>50 || !ok {println!("REV status at={:?} took={took:?} ok={ok}",at.duration_since(start));}
+                  std::thread::sleep(Duration::from_millis(7));
+              }
+              a.join().unwrap();println!("REV peak={peak:?} count={count} stored={} trace={:?}",bed.reported(),fs::read_to_string(home.join("clock")));bed.ends();
+          }
+          #[test]
+          #[ignore]
+          fn review1376_rest() {
+              fn cpu()->(i64,i64) {
+                  let raw=fs::read_to_string("/proc/self/stat").unwrap();
+                  let v:Vec<_>=raw.rsplit_once(") ").unwrap().1.split_whitespace().skip(11).take(4).map(|s|s.parse::<i64>().unwrap()).collect();
+                  (v[0]+v[1],v[2]+v[3])
+              }
+              for (mode,action) in [("normal",":"),("2s","/bin/sleep 2"),("fails","exit 128")] {
+                  let bed=Bed::new();let dir=bed.repo.root.parent().unwrap();let git=dir.join("git");
+                  let script=format!("#!/bin/sh\necho \"$(/bin/date +%s%3N) $1\" >> ../hits\n{action}\nexec /usr/bin/git \"$@\"\n");
+                  fs::write(&git,script).unwrap();
+                  bed.git(&["commit","-q","--allow-empty","-m","rest"]);
+                  let start=Instant::now();let before=cpu();println!("REST begin {mode}");let waited=bed.hook();
+                  std::thread::sleep(Duration::from_secs(60).saturating_sub(start.elapsed()));
+                  let after=cpu();let hits=fs::read_to_string(dir.join("hits")).unwrap_or_default();
+                  println!("REST end {mode} elapsed={:?} self={} child={} wait={waited:?} git={} stored={} trace={hits:?}",start.elapsed(),after.0-before.0,after.1-before.1,hits.lines().count(),bed.reported());
+                  bed.ends();
+              }
+          }
+          RS
+          T=(cargo test --locked -p squeal-daemon --features dev-harness --lib)
+          P=crates/squeal-daemon/src/registration/drive/head.rs
+          if test -f "$P"; then
+            sed -i '/look.tries += 1;/a\        eprintln!("OWN attempt {} at {}",look.tries,now);' "$P"
+          fi
+          "${T[@]}" -- review1376_peer review1376_seed review1376_only_look --ignored --nocapture --test-threads=1
+          if test -f "$P"; then
+            sed -i '/wake = wake.min(driver.look_at_head/d' crates/squeal-daemon/src/registration/drive.rs
+            if "${T[@]}" -- review1376_only_look --ignored --nocapture 2>&1 | tee "$TMPDIR/planted"; then exit 9; fi
+            grep REVIEW_MISSING_LATER_LOOK "$TMPDIR/planted"
+            git restore --source=HEAD -- crates/squeal-daemon/src/registration/drive.rs
+          fi
+          getconf CLK_TCK
+          "${T[@]}" -- review1376_rest --ignored --nocapture --test-threads=1
+      - name: Focused checks on clean head
+        if: always() && startsWith(matrix.sha, '58d20')
+        run: |
+          git restore --source=HEAD -- rust/crates/squeal-daemon
+          git status --short
+          cd rust
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --test store_and_engine -- registration::commit:: registration::faults::moves:: busy::commit::told:: --include-ignored --test-threads=1
+      - name: Lint and typecheck
+        if: always() && startsWith(matrix.sha, '58d20')
+        run: pnpm run lint && pnpm run typecheck
