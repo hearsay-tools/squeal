@@ -128,8 +128,17 @@ impl Work<'_> {
     ) -> io::Result<()> {
         let began = Instant::now();
         let hash = sha256_hex(&[bytes]);
-        self.unpack(commit, bytes, &hash, keep, due)?;
-        self.paid(hash, began);
+        let blobs = self
+            .git(&["ls-tree", "-r", "-z", "--full-tree", commit], 30)
+            .and_then(|b| blobs_of(&b).ok());
+        // Without them no key is proven. Results at CI's own keys count even so.
+        if blobs.is_some() || due.is_none() {
+            self.unpack(commit, bytes, &hash, keep, due, blobs.as_ref())?;
+            self.paid(hash, began);
+        }
+        if blobs.is_none() {
+            self.unread(commit);
+        }
         Ok(())
     }
     fn unpack(
@@ -139,6 +148,7 @@ impl Work<'_> {
         hash: &str,
         keep: bool,
         due: Option<&HashSet<TestFileRef>>,
+        blobs: Option<&HashMap<String, String>>,
     ) -> io::Result<()> {
         let bundle = read_bundle_limited(bytes, UNPACKED_LIMIT).map_err(bad)?;
         let h = &bundle["header"];
@@ -175,16 +185,13 @@ impl Work<'_> {
         if keep {
             transfer::keep(&store, hash, bytes)?;
         }
-        let blobs = self
-            .git(&["ls-tree", "-r", "-z", "--full-tree", commit], 30)
-            .and_then(|b| blobs_of(&b).ok());
         let upload =
             Arc::new(Upload::new(bundle, hash.to_owned(), id.clone(), epoch()?).map_err(bad)?);
         self.begin(&upload)?;
         let mut proofs = transfer::Proofs::default();
         let signal = &self.ctx.writer.stored().imports;
         for batch in upload.batches() {
-            let mut here = Rekeying::new(root, self.input.env.root(), blobs.as_ref());
+            let mut here = Rekeying::new(root, self.input.env.root(), blobs);
             let paths = batch["testFiles"]
                 .as_array()
                 .unwrap()
@@ -220,7 +227,9 @@ impl Work<'_> {
             .declared(placement)
             .signal_commit(signal.clone()),
         )?;
-        self.served(id, HashSet::new());
+        if blobs.is_some() {
+            self.served(id, HashSet::new());
+        }
         Ok(())
     }
 }

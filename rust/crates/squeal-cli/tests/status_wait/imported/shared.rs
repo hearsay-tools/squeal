@@ -2,6 +2,7 @@
 use super::*;
 mod acceptance;
 mod again;
+mod failed_git;
 mod first_wait;
 mod refused;
 

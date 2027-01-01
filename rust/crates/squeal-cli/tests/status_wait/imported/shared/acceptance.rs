@@ -9,7 +9,13 @@ use squeal_ci::{
 use squeal_json::to_string;
 
 fn fixture(change: impl FnOnce(&Repo, &Value, String) -> String) -> (Repo, Repo) {
-    let (from, remote, file) = ready("");
+    fixture_of("", change)
+}
+pub(super) fn fixture_of(
+    look: &str,
+    change: impl FnOnce(&Repo, &Value, String) -> String,
+) -> (Repo, Repo) {
+    let (from, remote, file) = ready(look);
     let bundle = read_bundle(&fs::read(file).unwrap()).unwrap();
     let text = change(&from, &bundle, to_string(&bundle));
     let commit = bundle["header"]["commit"].as_str().unwrap();
@@ -25,6 +31,16 @@ fn fixture(change: impl FnOnce(&Repo, &Value, String) -> String) -> (Repo, Repo)
     ]);
     let receiving = clone(&remote);
     (from, receiving)
+}
+/// Made in another environment, which has another hash. Its keys must be proven.
+pub(super) fn elsewhere(from: &Repo, b: &Value, s: String) -> String {
+    let env = b["environments"][0]["hash"].as_str().unwrap();
+    let commit = b["header"]["commit"].as_str().unwrap();
+    let file = &b["testFiles"][0];
+    let blobs = committed_inputs(&from.root, commit).unwrap();
+    let other = at_keys_ci(&from.root, &blobs, file, env, "other").unwrap();
+    s.replace(file["key"].as_str().unwrap(), &other)
+        .replace(env, "other")
 }
 #[test]
 fn dirty_header_is_fine_but_changed_inputs_are_not() {
@@ -54,13 +70,7 @@ fn misses(r: &Repo) {
 fn environment_mismatch_cannot_rekey_a_proven_pass() {
     for field in ["nodeVersion", "platform"] {
         let (_from, r) = fixture(|from, b, s| {
-            let env = b["environments"][0]["hash"].as_str().unwrap();
-            let commit = b["header"]["commit"].as_str().unwrap();
-            let file = &b["testFiles"][0];
-            let blobs = committed_inputs(&from.root, commit).unwrap();
-            let other = at_keys_ci(&from.root, &blobs, file, env, "other").unwrap();
-            s.replace(file["key"].as_str().unwrap(), &other)
-                .replace(env, "other")
+            elsewhere(from, b, s)
                 .replace(&format!("\"{field}\":\""), &format!("\"{field}\":\"other-"))
         });
         misses(&r);
