@@ -163,7 +163,7 @@ fn a_bundle_that_resumes_from_idle_leaves_the_base() {
         idle: Default::default(),
         at_revision: None,
     });
-    let guards = case.check(2, None);
+    let guards = case.check(0, None);
     let bundle = Bundle::new(&case.a)
         .heard_at_stop(&case.db.transaction().unwrap(), false)
         .unwrap();

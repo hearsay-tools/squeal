@@ -56,7 +56,7 @@ fn left(tx: &Transaction<'_>, id: &str, by: i64) -> Result<()> {
     Ok(())
 }
 
-/// What can need the counts of coverage reads the lists (`Prepared::walks`).
+/// The hook after an edit reads the lists, to name files that no test reads.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn only_the_news_of_a_tool_passes_a_walk_under_another_key() {
@@ -71,11 +71,14 @@ fn a_hook_that_read_no_walk_passes_any_other_walk_and_no_other_key() {
 
 fn beside_a_peer(reads: bool) {
     let repo = Repo::live("import test from 'node:test';test('pass',()=>{});", true);
-    let code = match reads {
-        true => r#""complexity":{"enabled":true},"lint":{"enabled":false}"#,
-        false => r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    configure(
+        &repo,
+        r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let news = |event| News {
+        edited: reads,
+        ..news(event)
     };
-    configure(&repo, code);
     let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
     let (pool, _) = single_slot(&repo);
     let s = settings(&repo.root);
@@ -88,11 +91,11 @@ fn beside_a_peer(reads: bool) {
     wait(|| {
         h.hook_status(end()).is_ok_and(|e| {
             let settled = Some(squeal_scheduler::Phase::Settled);
-            !e.refining && e.files.first().is_some_and(|f| f.phase == settled)
+            e.files.first().is_some_and(|f| f.phase == settled)
         })
     });
-    // Facts and a peek never do.
-    let rest = |read: bool| vec![true, true, read, read];
+    // Facts never do.
+    let rest = |read: bool| vec![true, read, read, read];
     let command = "squeal".into();
     let req = request(&pin, &command);
     let guard = |name: &str, plan| {
