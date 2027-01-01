@@ -123,6 +123,8 @@ pub(super) struct Seen {
     pub pass: Duration,
     /// 1 for the pass's own before checkpoint, 2 for its proof, else 0.
     pub checkpoint: usize,
+    /// The question about the named files alone.
+    pub own: bool,
 }
 
 /// Runs before a request is forwarded; it may sleep. `true` marks the
@@ -167,6 +169,8 @@ struct Log {
     calls: Mutex<Vec<Call>>,
     /// The daemon behind it does not know the question for held files.
     older: AtomicBool,
+    /// No look asks for the results of the files that it names (032-1377).
+    unraised: AtomicBool,
     error: OnceLock<String>,
     around: OnceLock<Box<Around>>,
 }
@@ -219,6 +223,7 @@ impl Log {
             tag,
             pass: call,
             checkpoint,
+            own: self.calls.lock().unwrap()[index].own(),
         });
         (index, flip)
     }
@@ -269,7 +274,19 @@ impl Relay {
         Self::with(r, rule, told, |_, _| None)
     }
 
+    /// Of these questions alone. The daemon does not hear from a look that somebody
+    /// waits for the files which it names: it would run them without a question.
     pub fn answering(
+        r: &Repo,
+        asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
+        let relay = Self::sooner(r, asked);
+        relay.log.unraised.store(true, Ordering::Release);
+        relay
+    }
+
+    /// As `answering`, with the looks as they are.
+    pub fn sooner(
         r: &Repo,
         asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
     ) -> Self {

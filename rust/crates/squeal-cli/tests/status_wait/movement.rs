@@ -1,9 +1,11 @@
 //! Cuts that move under their own pass (beta.5 R6, 032-348). The relay
 //! flips `pending` in a chosen pass's proof checkpoint, so its before and
 //! proof disagree as when a result publishes mid-pass, and adds 70 ms to
-//! every plain `Status`. The file itself passed long before the wait, so a
-//! wait that settled on a moved cut, or on its stored rows alone, would
-//! print a pass. Each pass is one `Status` or `Refresh` call.
+//! every plain `Status`. It moves the daemon's answer about the file itself too:
+//! where only others move, the file's result counts (032-1395, `named_proof.rs`).
+//! The file passed long before the wait, so a wait that settled on a moved cut, or
+//! on its stored rows alone, would print a pass. Each pass is one `Status` or
+//! `Refresh` call.
 use super::{
     Repo,
     boundary::{SLOW, assert_fresh_cut, spawn_via},
@@ -39,7 +41,7 @@ fn relay(r: &Repo, refresh: Duration, moving: std::ops::Range<u64>) -> Relay {
             REFRESH => sleep(refresh),
             _ => (),
         }
-        s.checkpoint == 2 && moving.contains(&(s.pass.as_millis() as u64))
+        (s.checkpoint == 2 || s.own) && moving.contains(&(s.pass.as_millis() as u64))
     })
 }
 
@@ -47,7 +49,7 @@ fn passes(relay: &Relay) -> usize {
     let calls = relay.calls();
     calls
         .iter()
-        .filter(|c| c.tag == STATUS || c.tag == REFRESH)
+        .filter(|c| c.tag == STATUS || c.tag == REFRESH && !c.own())
         .count()
 }
 

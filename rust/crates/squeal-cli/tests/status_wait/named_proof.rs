@@ -69,16 +69,31 @@ impl Told {
 /// A wait of `ms` for these paths, with `event` once, at this step of a look.
 fn wait(
     r: &Arc<Repo>,
-    (ms, paths): (u64, &[&str]),
+    what: (u64, &[&str]),
     at: Step,
     event: impl Fn(&Repo) + Send + Sync + 'static,
 ) -> Told {
+    wait_and(r, what, at, event, true)
+}
+
+/// `on`: others land also in the looks after that one.
+fn wait_and(
+    r: &Arc<Repo>,
+    (ms, paths): (u64, &[&str]),
+    at: Step,
+    event: impl Fn(&Repo) + Send + Sync + 'static,
+    on: bool,
+) -> Told {
     let (here, due) = (r.clone(), AtomicBool::new(true));
+    let calm = AtomicBool::new(false);
     let relay = Relay::crowded(r, move |step| {
+        if step == Step::Before && !on && !due.load(Ordering::Acquire) {
+            calm.store(true, Ordering::Release);
+        }
         if step == at && due.swap(false, Ordering::AcqRel) {
             event(&here);
         }
-        true
+        !calm.load(Ordering::Acquire)
     });
     let wait = format!("--wait={ms}");
     let (child, _) = spawn_via(r, &relay, &[&[&wait[..]], paths].concat());
@@ -133,8 +148,10 @@ fn a_named_result_counts_while_others_land() {
     for (test, code, result) in [(PASS, 0, "pass"), (FAIL, 1, "fail")] {
         let told = wait(&with(test), (20_000, &[FILE]), Step::Asked, |_| ());
         told.ends(code, result);
-        assert_eq!(told.looks(), 1, "{}", told.why);
-        assert_eq!(told.own().len(), 1, "{}", told.why);
+        // The second run of a new failure can end during the first look.
+        let most = 1 + code as usize;
+        assert!(told.looks() <= most, "{}", told.why);
+        assert_eq!(told.own().len(), told.looks(), "{}", told.why);
     }
 }
 
@@ -173,10 +190,12 @@ fn held(r: &Repo) {
     db(r).execute("INSERT INTO meta VALUES (?,?)", row).unwrap();
 }
 
+/// It is told once nothing else lands, and nothing starts under a hold.
 #[test]
 fn a_hold_that_begins_is_told() {
     for at in [Step::Before, Step::Proof, Step::Asked, Step::Told] {
-        let told = wait(&with(PASS), (20_000, &[FILE]), at, held);
+        let told = wait_and(&with(PASS), (20_000, &[FILE]), at, held, false);
+        told.again();
         assert_eq!(told.code, Some(3), "{}", told.why);
         assert_eq!(told.selection()["outcome"], "on-hold", "{}", told.why);
     }
@@ -263,6 +282,8 @@ fn a_key_that_came_back_is_the_same_result() {
     }
 }
 
+const RETRY: [&str; 4] = ["retry", FILE, "--reason", "environment"];
+
 /// A test that fails until `../fixed` is there, and then waits for `../release`.
 const FLAKY: &str = "import test from 'node:test';import {n} from './m.mjs';
 import {existsSync} from 'node:fs';
@@ -277,7 +298,7 @@ fn a_failure_whose_next_run_passes_is_no_failure() {
             fs::write(r.home.join(name), "").unwrap();
         }
         let told = wait(&r, (20_000, &[FILE]), at, |r| {
-            r.run(&["retry", FILE], 0);
+            r.run(&RETRY, 0);
             let sql = "SELECT count(*) FROM results r JOIN checks c ON r.check_id=c.id
                 JOIN test_file_keys f ON r.key=f.key
                 WHERE c.test_path=? AND c.kind='file' AND r.outcome='pass'";
@@ -297,7 +318,7 @@ fn a_retry_that_runs_is_not_answered_with_the_old_result() {
         let r = with(FLAKY);
         fs::write(r.home.join("fixed"), "").unwrap();
         let told = wait(&r, (4000, &[FILE]), at, |r| {
-            r.run(&["retry", FILE], 0);
+            r.run(&RETRY, 0);
             until("it does not run", || row(r).1.as_deref() == Some("running"));
         });
         fs::write(r.home.join("release"), "").unwrap();

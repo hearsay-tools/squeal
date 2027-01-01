@@ -6,7 +6,7 @@ use squeal_json::{Value, parse};
 use std::{
     fs,
     process::{Child, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread::{self, sleep},
     time::{Duration, Instant},
 };
@@ -296,7 +296,7 @@ fn a_rekey_between_cuts_replaces_a_failure_only_on_a_fresh_cut() {
     let db = publication::store(&r);
     let old = publication::key(&db, None);
     let writer = Arc::clone(&r);
-    let flip = AtomicBool::new(true);
+    let flips = AtomicUsize::new(0);
     let rewrite = AtomicBool::new(true);
     let relay = Relay::new(&r, move |s| {
         if s.tag == STATUS && rewrite.swap(false, Ordering::Relaxed) {
@@ -308,7 +308,8 @@ fn a_rekey_between_cuts_replaces_a_failure_only_on_a_fresh_cut() {
             // Direct to the daemon, not through this relay.
             writer.status(&["--wait=10000", "x.test.mjs"], 0);
         }
-        s.checkpoint == 2 && flip.swap(false, Ordering::Relaxed)
+        // The proof of the first cut, and the answer about its file alone.
+        (s.checkpoint == 2 || s.own) && flips.fetch_add(1, Ordering::Relaxed) < 2
     });
     let (child, _) = spawn_via(&r, &relay, &["--wait=20000", "x.test.mjs"]);
     let (code, v, stderr) = finish(child);

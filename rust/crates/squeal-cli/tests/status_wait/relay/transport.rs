@@ -1,5 +1,5 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Asked, Instead, Log, Pass, Rule, STATS, Told};
+use super::{Asked, Instead, Log, Pass, REFRESH, Rule, STATS, Told};
 use squeal_json::{Value, object, parse};
 use std::{
     io::{self, Read, Write},
@@ -87,6 +87,20 @@ fn unheard(mut frame: Vec<u8>) -> Vec<u8> {
     frame
 }
 
+/// A look that names files and waits for them, as one that does not wait.
+fn unraised(frame: Vec<u8>) -> Vec<u8> {
+    let Some(body) = (frame[4] == REFRESH)
+        .then(|| frame[5..].strip_suffix(b"\"],true]]"))
+        .flatten()
+    else {
+        return frame;
+    };
+    let body = [&[REFRESH], body, b"\"],false]]"].concat();
+    let mut out = (body.len() as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(&body);
+    out
+}
+
 /// The daemon gets a read in the question's place, which does nothing: stats.
 /// It takes no parameters, so it fits in the place of any question. One that
 /// does not fit loses its answer, and the client sees a lost call and no refusal.
@@ -134,11 +148,21 @@ fn moved(reply: &[u8]) -> io::Result<Vec<u8>> {
     let [_, _, Value::Bool(true), Value::Object(cut)] = fields.as_mut_slice() else {
         return Err(invalid());
     };
-    let pending = cut
-        .get("pending")
-        .and_then(Value::as_bool)
-        .ok_or_else(invalid)?;
-    cut.insert("pending", !pending);
+    // Of the named files the key has moved, of all others the count.
+    if let Some(Value::Array(files)) = cut.get("files").cloned() {
+        let mut files = files;
+        let Some(Value::Object(file)) = files.first_mut() else {
+            return Err(io::Error::other("no named file"));
+        };
+        file.insert("key", "moved");
+        cut.insert("files", files);
+    } else {
+        let pending = cut
+            .get("pending")
+            .and_then(Value::as_bool)
+            .ok_or_else(invalid)?;
+        cut.insert("pending", !pending);
+    }
     Ok(framed(&Value::Array(fields).to_string()))
 }
 
@@ -168,6 +192,9 @@ pub(super) fn relay(
                 frame = unheard(frame);
             }
             let (index, flip) = log.request(&frame, started, rule, pass);
+            if log.unraised.load(Ordering::Acquire) {
+                frame = unraised(frame);
+            }
             let answer = instead(index, log, asked);
             let sent = match answer {
                 Some(Instead::Refuse(_) | Instead::Take) => {
