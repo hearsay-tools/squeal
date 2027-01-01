@@ -198,7 +198,7 @@ pub(super) fn publish(
             .as_ref()
             .is_none_or(|p| p.stamp == growth.before)
     {
-        return Ok((growth, taken, None));
+        return Ok((growth, taken, added.step(growth)));
     }
     let mut put = tx.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)")?;
     let mut invalidate = results::Invalidation::new(tx)?;

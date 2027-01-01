@@ -269,7 +269,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#note = note;
     this.#observer = new VitestObserver(paths, observe);
     this.#outside = new OutsideImports(paths);
-    this.#runtimeImports = new RuntimeImports(paths, this.#outside);
+    this.#runtimeImports = new RuntimeImports(paths, this.#outside, () => this.#sources);
   }
 
   /** Spec 001 D4: `createVitest('test', { config, watch: false, ... })`, then `standalone()`. */

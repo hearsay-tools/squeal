@@ -173,9 +173,7 @@ impl RemoteHost {
         if writes.len() == 1 && !lockfile {
             args.push(writes[0].json());
         } else {
-            for write in writes {
-                self.channel.call(Method::Write, vec![write.json()])?;
-            }
+            self.launch.write(&self.channel, &writes)?;
             if lockfile {
                 self.install()?;
             }

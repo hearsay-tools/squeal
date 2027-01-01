@@ -3,8 +3,10 @@
 use super::{Repo, repairs::until};
 use std::{fs, os::unix::fs::symlink, path::Path};
 
-/// It changes what it reads with every run.
-const CHANGES: &str = "fs.writeFileSync('left',s);if(fs.readFileSync('left','utf8')!==s)throw 1";
+/// It changes what it reads with every run. It asks for the file before it
+/// writes it: a file that it only writes and reads back is its own (032-1324).
+const CHANGES: &str = "fs.existsSync('left');fs.writeFileSync('left',s);\
+if(fs.readFileSync('left','utf8')!==s)throw 1";
 /// It puts its input back, so the key stays as it was asked for. `b` loads
 /// beside it, so the file is never empty.
 const RESTORES: &str = "const p='package.json',was=fs.readFileSync(p);\

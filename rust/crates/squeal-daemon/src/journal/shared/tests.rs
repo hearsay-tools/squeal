@@ -135,12 +135,49 @@ fn reads_of_a_file_take_only_its_key() {
 
 #[test]
 fn a_directory_read_counts_like_a_file_read() {
-    for field in ["directories", "direct", "modules", "rewritten"] {
+    for field in ["directories", "rewritten"] {
+        let mut db = database();
+        publish(&mut db, "peer", only(field, "d"), None);
+        assert_eq!(withheld(&db, "w"), ["app:b.js"], "{field}");
+    }
+}
+
+/// A row of `b.js` with one name in one field.
+fn only(field: &str, name: &str) -> Value {
+    let row = object! {
+        "testFile" => object! { "project" => "app", "path" => "b.js" }, field => array![name]
+    };
+    object! {"observed" => array![row]}
+}
+
+/// That a run loaded the file says what kind of input a read is. Of a file
+/// that only a walk names it is in the record, and takes no key (032-1347).
+#[test]
+fn a_mark_takes_a_key_only_where_a_run_read_the_file() {
+    for field in ["direct", "modules"] {
+        let mut db = database();
+        let grown = publish(&mut db, "peer", only(field, "d"), None);
+        assert_eq!(grown.after, grown.before + 1, "others have to hear of it");
+        assert!(withheld(&db, "w").is_empty(), "{field}");
+        assert_eq!(told(&mut db, grown.before), None);
+        // The read comes later, or both at once, or the mark comes later.
+        publish(&mut db, "peer", only("rewritten", "d"), None);
+        assert_eq!(withheld(&db, "w"), ["app:b.js"], "{field}");
+
         let mut db = database();
         let row = object! {
-            "testFile" => object! { "project" => "app", "path" => "b.js" }, field => array!["d"]
+            "testFile" => object! { "project" => "app", "path" => "b.js" },
+            "paths" => array!["d"], field => array!["d"]
         };
         publish(&mut db, "peer", object! {"observed" => array![row]}, None);
+        assert_eq!(withheld(&db, "w"), ["app:b.js"], "{field}");
+
+        let mut db = database();
+        let tx = db.transaction().unwrap();
+        let read = Delta::new(Some(&only("rewritten", "d")), vec![]).unwrap();
+        read.merge(&tx).unwrap();
+        tx.commit().unwrap();
+        publish(&mut db, "peer", only(field, "d"), None);
         assert_eq!(withheld(&db, "w"), ["app:b.js"], "{field}");
     }
 }

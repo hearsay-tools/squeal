@@ -300,8 +300,8 @@ impl<'a> Plan<'a> {
             runtime.retain(|p, _| {
                 let loaded = ledger.paths().lookup(p.as_bytes()).is_some_and(|id| {
                     held.as_ref().is_some_and(|r| {
-                        r.modules.contains(&id)
-                            || (project.source.observed_loads && r.paths.contains(&id))
+                        r.paths.contains(&id)
+                            && (r.modules.contains(&id) || project.source.observed_loads)
                     })
                 });
                 let reason = if p == &file.path {

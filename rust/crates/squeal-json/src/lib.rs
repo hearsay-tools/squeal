@@ -11,6 +11,7 @@ mod jsonc;
 mod number;
 mod object;
 mod parse;
+mod places;
 mod string;
 mod write;
 

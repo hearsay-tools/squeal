@@ -302,6 +302,8 @@ mod lanes;
 mod listing_edits;
 #[path = "routing/listings.rs"]
 mod listings;
+#[path = "routing/long_steps.rs"]
+mod long_steps;
 #[path = "routing/proof.rs"]
 mod proof;
 #[path = "routing/pytest.rs"]

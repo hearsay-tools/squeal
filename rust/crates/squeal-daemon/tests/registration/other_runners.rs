@@ -17,10 +17,12 @@ use std::{
 };
 
 mod asked;
+mod gone;
 mod paid;
 mod pruned;
 #[path = "../../../squeal-engine/tests/assembly/python.rs"]
 mod python;
+mod reads;
 mod reasons;
 mod refused;
 mod scores;

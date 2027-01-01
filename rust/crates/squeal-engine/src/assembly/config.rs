@@ -315,6 +315,11 @@ impl Config {
             }
             let priority = limits.get("priority").and_then(Value::as_str);
             policy.cuts = g.index.is_some() && priority != Some("low");
+            policy.low = !policy.cuts;
+            policy.ungated = policy.cuts
+                && moment == Moment::Edit { quiet_ms: 0 }
+                && g.after.is_empty()
+                && limits.get("maxWorkers").is_none_or(Value::is_null);
             let defer = if g.name == "slow" {
                 Some(slow)
             } else {

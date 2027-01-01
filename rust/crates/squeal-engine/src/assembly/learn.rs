@@ -1,4 +1,5 @@
 //! Validate local ownership before merging observations into the next selection.
+mod beyond;
 use super::*;
 use crate::{keying::Growth, listing::Scratch};
 use squeal_keys::files::{GIT_COMMIT_PATH, GIT_CONFIG_PATH, GIT_ENTRY_PATH, GIT_HEAD_PATH};
@@ -572,6 +573,7 @@ impl WorktreeEngine {
             launch.share(&scratch);
         }
         let mut evidence = squeal_json::Object::new();
+        let mut read = None;
         for field in ["observed", "environmentObserved"] {
             if let Some(rows) = v.get(field) {
                 let selected = &f.files;
@@ -600,11 +602,18 @@ impl WorktreeEngine {
                     }
                     kept.push(row);
                 }
-                evidence.insert(field, kept);
+                match field {
+                    "observed" => read = Some(kept),
+                    _ => evidence.insert(field, kept),
+                };
             }
         }
-        let learned = Value::Object(evidence);
         let (part, sequence) = (f.part, f.sequence);
+        if let Some(mut rows) = read {
+            self.beyond_walks(n, &mut rows);
+            evidence.insert("observed", rows);
+        }
+        let learned = Value::Object(evidence);
         let known = self.walked(part, &learned);
         // Merge with the same monotone sets as a peer update. Unlike loading
         // a seed, a repeated observation must not expire the published index.

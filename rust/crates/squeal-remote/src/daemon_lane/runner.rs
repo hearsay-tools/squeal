@@ -13,6 +13,8 @@ pub struct LaneSpec {
     pub event: connect::EventHook,
     pub listed: crate::lane::Listed,
     pub before_force: connect::BeforeForceHook,
+    /// What its connection waits for, whichever host it has at the time.
+    pub open_calls: connect::OpenCalls,
 }
 impl LaneSpec {
     pub fn new(
@@ -34,6 +36,7 @@ impl LaneSpec {
             event: Arc::new(|_| {}),
             listed: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
+            open_calls: Default::default(),
         }
     }
     /// Pass None for the fast adapter, or the per-pass lane id and its local
@@ -148,6 +151,15 @@ impl Pool {
                 }
             }
         });
+        if counted {
+            let owner = Arc::downgrade(self);
+            spec.open_calls.on_step(Arc::new(move || {
+                if let Some(pool) = owner.upgrade() {
+                    pool.summarize()
+                }
+            }));
+        }
+        l.open_calls = spec.open_calls.clone();
         let owner = Arc::downgrade(self);
         l.verified = Arc::new(move |machine| {
             if let Some(pool) = owner.upgrade() {

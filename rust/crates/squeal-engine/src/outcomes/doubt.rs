@@ -1,10 +1,12 @@
 //! 032-1318. A test that fails writes a picture, a trace or a log into a folder
-//! that Git ignores. That is an input in doubt, so such a run gives no result.
+//! that Git ignores, or a file anywhere that Git does not track and that it loads
+//! then. That is an input in doubt, so such a run gives no result.
 //! Its failures are told all the same, at no key. What else it says is not: a
 //! pass can rest on a file that somebody else has changed since.
 use super::*;
 
-const REASON: &str = "this run looked at files below a folder that it wrote and that git ignores: only its failures count";
+const REASON: &str =
+    "this run looked at files that it may have written itself: only its failures count";
 
 /// What of a run's reads the run can have written itself.
 #[derive(Default)]
@@ -78,14 +80,16 @@ impl Doubt {
         }
     }
 
-    /// Names that Git ignores: a file below a folder that the run wrote, or a
-    /// folder that it listed or made. Of a folder nobody can tell who
-    /// wrote in it: a helper process says nothing.
+    /// A file that the test's own process wrote and that Git does not track, code
+    /// too (032-1196). Else names that Git ignores: a file below a folder that the
+    /// run wrote, or a folder that it listed or made. Of a folder nobody can
+    /// tell who wrote in it: a helper process says nothing.
     fn of(
         row: &Value,
         s: &Selection,
         ledger: &Ledger,
         ignores: impl Fn(&str) -> bool,
+        tracks: impl Fn(PathId, &str) -> bool,
         loads: impl Fn(&str) -> bool,
     ) -> HashSet<String> {
         let name = |id: PathId| str::from_utf8(ledger.paths().resolve(id)?).ok();
@@ -101,6 +105,12 @@ impl Doubt {
             let mut above = Path::new(p).ancestors().skip(1);
             !written.is_empty() && above.any(|dir| written.contains(dir))
         };
+        let own = strings(row, "rewritten").filter(|p| {
+            let id = ledger.paths().lookup(p.as_bytes());
+            let own = *p != s.file.path && !folders.contains(p);
+            own && id.is_some_and(|id| !tracks(id, p))
+        });
+        let own: Vec<_> = own.collect();
         let fields = ["paths", "rewritten"].into_iter();
         let files = fields.flat_map(|field| strings(row, field));
         let files = files.chain(s.inputs.iter().filter_map(|&id| name(id)));
@@ -111,20 +121,22 @@ impl Doubt {
         let files = files.filter(|p| !code.contains(p) && !loads(p));
         let keyed = s.listings.folders().filter_map(|dir| name(dir?));
         let all = files.filter(below).chain(folders).chain(keyed);
-        all.filter(|p| ignores(p)).map(str::to_owned).collect()
+        let all = all.filter(|p| ignores(p)).chain(own);
+        all.map(str::to_owned).collect()
     }
 }
 
 impl Outcomes {
     /// Call before `finish`, after the pass that closed the run. `ignores`: what
-    /// Git ignored in that pass. `loads`: whether a path that this runner only
-    /// reports as read is code.
+    /// Git ignored in that pass. `tracks`: what it tracked. `loads`: whether a path
+    /// that this runner only reports as read is code.
     pub(crate) fn doubt(
         &mut self,
         seq: u64,
         ledger: &Ledger,
         report: Option<&Value>,
         ignores: impl Fn(&str) -> bool,
+        tracks: impl Fn(PathId, &str) -> bool,
         loads: impl Fn(&str) -> bool,
     ) {
         let (Some(flight), Some(report)) = (self.active.get_mut(&seq), report) else {
@@ -143,7 +155,7 @@ impl Outcomes {
                     let id = ledger.paths().lookup(p.as_bytes());
                     id.is_some_and(|id| s.inputs.contains(&id))
                 };
-                let names = Doubt::of(row, s, ledger, &ignores, &loads);
+                let names = Doubt::of(row, s, ledger, &ignores, &tracks, &loads);
                 s.doubt = Doubt::new(row, names, keyed);
             }
         }

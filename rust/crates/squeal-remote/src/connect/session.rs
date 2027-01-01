@@ -147,9 +147,7 @@ impl Launch {
         if let (Some(send), Some(sent)) = (receipt, sent) {
             let _ = send.send(sent.blobs);
         }
-        for w in &writes {
-            ch.call(Method::Write, vec![w.json()])?;
-        }
+        self.write(ch, &writes)?;
         let wire = writes.iter().map(|w| w.gzip.len_utf16()).sum();
         self.line(format!(
             "tree of {} files, {} sent ({}, {} on the wire)",
@@ -164,12 +162,24 @@ impl Launch {
         prepared()?;
         self.install(ch)
     }
+    /// Each part has a limit of its own.
+    pub(super) fn write(&self, ch: &Channel, writes: &[TreeWrite]) -> Result<()> {
+        if writes.is_empty() {
+            return Ok(());
+        }
+        self.open_calls.during(Step::Sending, || {
+            for w in writes {
+                ch.call(Method::Write, vec![w.json()])?;
+            }
+            Ok(())
+        })
+    }
     fn setup_tree(&self, ch: &Channel, path: &str) -> Result<()> {
-        let done = SetupAnswer::from_json(&ch.request(
-            Method::Setup,
-            vec![path.into()],
-            self.deadlines.setup_ms,
-        )?)?;
+        let args = vec![path.into()];
+        let answer = self.open_calls.during(Step::Setup, || {
+            ch.request(Method::Setup, args, self.deadlines.setup_ms)
+        });
+        let done = SetupAnswer::from_json(&answer?)?;
         if done.ran || done.failed.is_some() {
             let mut line = JsString::from(format!("remote.setup {path} ran ("));
             line.push_js(done.failed.as_ref().unwrap_or(&"exit code 0".into()));
@@ -197,11 +207,10 @@ impl Launch {
         Ok(())
     }
     fn install(&self, ch: &Channel) -> Result<InstallAnswer> {
-        let done = InstallAnswer::from_json(&ch.request(
-            Method::Install,
-            vec![],
-            self.deadlines.install_ms,
-        )?)?;
+        let answer = self.open_calls.during(Step::Install, || {
+            ch.request(Method::Install, vec![], self.deadlines.install_ms)
+        });
+        let done = InstallAnswer::from_json(&answer?)?;
         if done.ran || done.again {
             let mut line = JsString::from(if done.again {
                 "installed again with "
