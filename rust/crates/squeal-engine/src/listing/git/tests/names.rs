@@ -46,8 +46,12 @@ impl Tree {
         fs::write(root.join("out/build"), "text").unwrap();
         fs::write(root.join("db/new"), "text").unwrap();
         let program = tmp.join("git");
-        fs::write(&program, GIT).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes the program: one that a test beside this one
+        // starts meanwhile would hold the file open, and then it cannot run.
+        fs::write(tmp.join("git.sh"), GIT).unwrap();
+        let mut install = Command::new("install");
+        install.args(["-m", "755"]).arg(tmp.join("git.sh"));
+        assert!(install.arg(&program).status().unwrap().success());
         let home = tmp.clone().into_os_string();
         let vars = [
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
