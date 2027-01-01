@@ -1,0 +1,61 @@
+name: Review 1394
+on:
+  push:
+    branches: ['probe/review-1394-*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [scene, assembly]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
+      - run: cp -r review1394 "$RUNNER_TEMP/" && git checkout --detach 38bfae1ebaf13c0c242b35dabac633ba1de52c25
+        # Fetch the reviewed parent too.
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: pnpm install --frozen-lockfile && pnpm run build && git status --short
+      - name: Checks
+        if: matrix.part == 'assembly'
+        continue-on-error: true
+        run: pnpm run lint && pnpm run typecheck
+      - name: Engine
+        working-directory: rust
+        shell: bash
+        run: |
+          export TMPDIR="$RUNNER_TEMP/tmp" SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE
+          mkdir -p "$TMPDIR"
+          rustup toolchain install
+          git rev-parse HEAD
+          git status --short
+          if [ '${{ matrix.part }}' = assembly ]; then
+            cargo test --locked -p squeal-engine --lib -- listing::restless:: listing::subscription:: --test-threads=1
+            bad=0
+            for n in "$FLOOR_NODE" "$(command -v node)"; do
+              "$n" -v
+              SQUEAL_NODE="$n" cargo test --locked -p squeal-engine --test assembly -- busy_folder:: own_writes:: listing git_fails:: root_entries:: scratch:: --include-ignored --test-threads=1 || bad=1
+            done
+            exit "$bad"
+          fi
+          bash -eo pipefail "$RUNNER_TEMP/review1394/scene.sh"
