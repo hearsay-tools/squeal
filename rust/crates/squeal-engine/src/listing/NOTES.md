@@ -128,6 +128,9 @@
   worktree that git does not track, or if `ls-files` and `git status` name different
   closed folders. That is so for an ignored folder with a tracked file in it: only
   `git status` opens it.
+  A look asks for these names only to keep them if its `git status` is unchanged. If
+  that call fails, the look stands without them, and no look tries again until
+  `git status` says something else.
 - Disk work on files is scoped to the hints and their old and new descendants.
   Startup, changed extras, loss, explicit reconciliation, changed HEAD and
   ignore-file hints cause full passes. Only a fresh empty ledger at revision
