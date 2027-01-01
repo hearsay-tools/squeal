@@ -98,6 +98,8 @@ impl Captured {
 struct Change {
     file: TestFileRef,
     key: Option<String>,
+    /// As in `FileOutcome`.
+    seen_at: Option<String>,
     other: Option<(String, Vec<State>)>,
     remote: Option<String>,
     states: Vec<State>,
@@ -182,6 +184,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             changes.push(Change {
                 file: f.file.clone(),
                 key: accepted.then(|| f.key.clone()),
+                seen_at: f.seen_at.clone(),
                 other: f.other.clone(),
                 remote: f.remote.clone(),
                 states: f.states.clone(),

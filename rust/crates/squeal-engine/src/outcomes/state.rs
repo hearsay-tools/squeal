@@ -64,8 +64,20 @@ pub struct Known {
     pub key: Option<String>,
     pub run: Provenance,
     pub recorded_at: i64,
+    /// Without a key, as in `FileOutcome`.
+    pub seen_at: Option<String>,
     pub remote: Option<String>,
     pub states: Vec<State>,
+}
+
+impl Known {
+    /// A failure that no key proves (032-1318), and `now`, the key of the file,
+    /// is the one after that run: nothing has changed since.
+    pub fn stands(&self, now: &str) -> bool {
+        self.key.is_none()
+            && self.seen_at.as_deref() == Some(now)
+            && self.states.iter().any(|s| s.outcome == Outcome::Fail)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +126,9 @@ pub struct Rest {
     pub listings: Vec<(Option<PathId>, String)>,
     /// Only names in the worktree itself moved during this run.
     pub names: bool,
+    /// Only the run itself moved its key: what it can have written, or what it read
+    /// for the first time (032-1324).
+    pub itself: bool,
     /// Files that changed in the linked folders that it uses.
     pub outside: Vec<String>,
 }
@@ -181,6 +196,9 @@ pub struct FileOutcome {
     /// Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
+    /// Only for Seen: the key of the file when its run ended, with what the run
+    /// itself wrote. While the file has it, nothing has changed since (032-1333).
+    pub seen_at: Option<String>,
     /// It ran here, and only a run on the machine can give it a result (032-1263).
     pub there_only: bool,
     pub(crate) cause: Option<squeal_scheduler::RestCause>,
@@ -212,6 +230,7 @@ impl FileOutcome {
             unmade: vec![],
             key: s.key.clone(),
             decision: Decision::Stale,
+            seen_at: None,
             there_only: false,
             cause: None,
             other: None,

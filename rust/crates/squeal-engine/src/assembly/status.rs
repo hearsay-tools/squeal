@@ -256,7 +256,7 @@ impl WorktreeEngine {
     /// The peer each queued file waits for, only for a status request.
     pub fn queue_status(&self) -> impl Iterator<Item = (&str, Phase, Option<&str>)> {
         self.scheduler
-            .unfinished()
+            .shown_unfinished()
             .filter(|(w, _)| !self.scheduler.looks_again(w.id))
             .map(|(w, phase)| {
                 (
@@ -520,7 +520,7 @@ impl<'a> StatusView<'a> {
             let looks_again = looking || e.owes_second_look(&name.0, path, &key.key);
             let phase = e.scheduler.state(id).map(|(_, phase)| match looking {
                 true => Phase::Settled,
-                false => phase,
+                false => e.scheduler.shown(id, phase),
             });
             let keyed = control.ready
                 && !control.quiet
@@ -542,7 +542,8 @@ impl<'a> StatusView<'a> {
                     current,
                     known,
                     phase,
-                    awaits_moment: e.scheduler.awaits_moment(id),
+                    awaits_moment: !matches!(phase, Some(Phase::Running(_)))
+                        && e.scheduler.awaits_moment(id),
                     moment_pending: false,
                     rests: e.scheduler.rests(id),
                     looks_again,

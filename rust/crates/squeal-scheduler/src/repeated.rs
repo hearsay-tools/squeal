@@ -8,6 +8,9 @@ pub enum RestCause {
     ChangedInputs,
     NewReads,
     LeftFiles,
+    /// Nothing but what the run can have written itself moved the key, and these
+    /// names of it (032-1324). The same ones again are no build and no install.
+    OwnWrites(u64),
 }
 
 /// The scheduler and the message written before its acknowledgement must agree.

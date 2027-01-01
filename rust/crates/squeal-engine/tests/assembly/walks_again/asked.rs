@@ -21,6 +21,7 @@ fn pass(key: &str) -> Known {
             dirty: false,
         },
         recorded_at: 1,
+        seen_at: None,
         remote: None,
         states: vec![State {
             check: Check::File,

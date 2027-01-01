@@ -31,6 +31,7 @@ fn only_a_completed_run_with_a_timed_rest_can_extend_it() {
         outside: vec![],
         listings: vec![],
         names: false,
+        itself: false,
     };
     let mut words = Words::default();
     let cause = |report: &Report, rest: &Rest, words: &Words| {

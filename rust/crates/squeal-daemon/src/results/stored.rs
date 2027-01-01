@@ -143,6 +143,7 @@ impl<'a> Stored<'a> {
                 key: Some(key.into()),
                 run: run.clone(),
                 recorded_at: at,
+                seen_at: None,
                 remote: None,
                 states: vec![],
             });

@@ -249,6 +249,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
         let rest = Rest {
             previous: Default::default(),
             names: false,
+            itself: false,
             runs: seq as u32,
             next: Next::At(86_400_000 + 45_296_789),
             outside: vec![],
@@ -304,6 +305,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
         let rest = Rest {
             previous: Default::default(),
             names: false,
+            itself: false,
             runs: 3,
             next,
             outside: vec!["/work/dep/run.log".into()],

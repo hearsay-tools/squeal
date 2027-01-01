@@ -87,7 +87,7 @@ fn peer_reads_keep_the_count_and_rest_until_an_import_changes() {
     let t = Scratch::new("rest");
     let mut e = lookup(
         &t,
-        "await import('./n.mjs');fs.writeFileSync('.tmp/input',String(Math.random()));\
+        "await import('./n.mjs');fs.existsSync('.tmp/input');fs.writeFileSync('.tmp/input',String(Math.random()));\
          fs.readFileSync('.tmp/input');",
     );
     t.write("n.mjs", "export default 2;");
@@ -171,7 +171,7 @@ fn a_refusal_rest_crosses_sleep_and_growth_until_the_next_try() {
         ".tmp/\n",
         &[],
         &[".tmp/input", ".tmp/peer"],
-        "fs.writeFileSync('.tmp/input',String(Math.random()));fs.readFileSync('.tmp/input');",
+        "fs.existsSync('.tmp/input');fs.writeFileSync('.tmp/input',String(Math.random()));fs.readFileSync('.tmp/input');",
     );
     let now = rests(&mut e, 0);
     assert!(e.quiet().unwrap());

@@ -58,6 +58,7 @@ pub(super) fn stopped_with(name: &str, moved: usize, source: &str) -> (Scratch, 
             dirty: false,
         },
         recorded_at: 0,
+        seen_at: None,
         remote: None,
         states: vec![State {
             check: Check::File,

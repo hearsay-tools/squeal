@@ -186,6 +186,7 @@ fn seed_history(db: &mut Connection, inv: &Inventory) {
                         dirty: false,
                     },
                     recorded_at: 101,
+                    seen_at: None,
                     remote: None,
                     states: states.clone(),
                 },

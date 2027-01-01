@@ -17,6 +17,7 @@ pub(super) fn current(fail: bool) -> Answer {
         state: Validity::Current,
         verdict: Some(if fail { "fail" } else { "pass" }),
         seen: None,
+        told: false,
         away: None,
         why: None,
         named: true,

@@ -142,11 +142,18 @@ fn what_a_run_may_have_written_itself_does_not_end_it() {
             for now in [1, 30_000, 200_000] {
                 assert_eq!(cut(&mut s, now), None, "{origin:?} {version}");
             }
+            // It is queued at the new key, and its run goes on (032-1333).
+            let id = work(0, 1).id;
+            let (_, phase) = s.state(id).unwrap();
+            let shown = s.shown(id, phase);
+            assert_eq!((phase, shown), (Phase::Queued, Phase::Running(t.id)));
         }
         // It runs again at the key that it has now.
         assert!(s.finish(t.id, End::Completed, [(work(0, 1).id, Report::Unknown)]));
+        let id = work(0, 1).id;
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Queued);
         let next = start(&mut s, 200_001);
-        assert_eq!(next.files, [work(0, 1).id]);
+        assert_eq!(next.files, [id]);
         // What was so for one run says nothing of the next one.
         s.enqueue(200_002, work(0, 4), Origin::Edit);
         assert!(cut(&mut s, 200_002).is_some(), "{origin:?}");
@@ -169,6 +176,59 @@ fn an_edit_ends_it_whatever_its_own_writes_moved_before_or_after() {
                 s.enqueue(2, by_run(0, 4), Origin::Backlog);
             }
             assert!(cut(&mut s, 2).is_some(), "{origin:?} {before} {after}");
+            assert_eq!(s.shown(work(0, 1).id, Phase::Queued), Phase::Queued);
         }
+    }
+}
+
+/// 032-1333. Somebody else writes an ignored file that the test read, and it
+/// does so again and again. The run goes on, and is shown to the end.
+#[test]
+fn a_run_is_shown_to_its_end_also_when_its_file_rests() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    let id = work(0, 1).id;
+    let shown = |s: &Scheduler| s.shown(id, s.state(id).unwrap().1);
+    s.enqueue(0, work(0, 1), Origin::Backlog);
+    let mut rested = false;
+    for version in 2..6 {
+        // Past each rest, which begins with a step.
+        let now = version * 200_000;
+        cut(&mut s, now - 100_000);
+        let t = start(&mut s, now);
+        s.enqueue(now + 1, work(0, version), Origin::Backlog);
+        assert_eq!(cut(&mut s, now + 1), None);
+        rested |= s.resting().count() == 1;
+        assert_eq!(shown(&s), Phase::Running(t.id), "{version}");
+        let all: Vec<_> = s.shown_unfinished().map(|(w, p)| (w.id, p)).collect();
+        assert_eq!(all, [(id, Phase::Running(t.id))]);
+        assert!(s.finish(t.id, End::Completed, [(id, Report::Unknown)]));
+        assert_eq!(shown(&s), s.state(id).unwrap().1);
+    }
+    assert!(rested);
+}
+
+/// Somebody asked for a run of its own at the key that runs (032-1333): that one
+/// has not begun, and whoever asks next can join it.
+#[test]
+fn a_run_asked_beside_an_open_one_is_shown_as_queued() {
+    for second in [false, true] {
+        let mut s = Scheduler::new(Policy::new(1, 10, None));
+        let id = work(0, 1).id;
+        let open = Work {
+            second,
+            ..work(0, 1)
+        };
+        s.enqueue(0, open, Origin::Backlog);
+        let t = start(&mut s, 0);
+        let asked = Work {
+            forced: true,
+            ..work(0, 1)
+        };
+        s.enqueue(1, asked, Origin::Backlog);
+        assert_eq!(s.state(id).unwrap().1, Phase::Queued);
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Queued, "{second}");
+        // Its key moves, and the open run is an old one again.
+        s.enqueue(2, work(0, 2), Origin::Backlog);
+        assert_eq!(s.shown(id, Phase::Queued), Phase::Running(t.id));
     }
 }
