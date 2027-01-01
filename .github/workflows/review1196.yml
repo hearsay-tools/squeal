@@ -1,0 +1,66 @@
+name: Review own module pass
+on:
+  push:
+    branches: ['probe/review-1196-c1']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  H: daba6bfb5a357165c7c3e74895b107e4f684a802
+  B: 49641c1e74f8d2e86b3211cbe77b792937525cad
+  L: 1f9c71889fb4ff6848585ee0f137e722c7e441c3
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp program.py scenes.py "$RUNNER_TEMP/p/"
+          git switch --detach "$H"
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - name: Build
+        working-directory: rust
+        run: rustup toolchain install && cargo build -q --locked -p squeal-cli
+      - name: Build and verify
+        run: pnpm run build && git diff --exit-code && pnpm run lint && pnpm run typecheck
+      - name: Scenes
+        if: always()
+        run: |
+          for side in H B L S; do
+            git switch --detach "${!side}"
+            git rev-parse HEAD
+            if [ "$side" != S ]; then (cd rust && cargo build -q --locked -p squeal-cli); fi
+            python3 "$TMPDIR/scenes.py" "$side"
+          done
+      - name: Focus
+        if: always()
+        run: |
+          git switch --detach "$H"
+          rc=0
+          for SQUEAL_NODE in "$(command -v node)" "$FLOOR"; do
+            export SQUEAL_NODE
+            "$SQUEAL_NODE" --version
+            "$SQUEAL_NODE" node_modules/vitest/vitest.mjs run test/runners/vitest/own-modules.test.ts test/runners/vitest/module-text.test.ts test/keys/key-format.test.ts --maxWorkers=2 || rc=1
+            (cd rust && cargo test -q --locked -p squeal-engine --test assembly -- own_writes::saved --include-ignored --test-threads=2) || rc=1
+          done
+          git restore --source="$B" -- plugins/claude-code/dist
+          git diff --stat |tail -8
+          export SQUEAL_NODE=$(command -v node)
+          (cd rust && cargo test -q --locked -p squeal-engine --test assembly -- own_writes::saved --include-ignored --test-threads=2) && rc=1 || echo 'BASE RED'
+          exit $rc
