@@ -21,6 +21,9 @@ pub(super) enum Entry {
     File(FileStat, bool, bool),
     Link(FileStat),
     Directory(OwnedFd),
+    /// A folder on the way, or in this place, that this user may not open or
+    /// search: what is in there nobody here can tell (032-1321).
+    Closed,
     Other,
 }
 
@@ -133,6 +136,7 @@ pub(super) fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entr
     let stat = match fs::statat(dir, part, NOFOLLOW) {
         Ok(s) => s,
         Err(Errno::NOENT) => return Ok(Entry::Missing),
+        Err(Errno::ACCESS) => return Ok(Entry::Closed),
         Err(e) => return Err(e.into()),
     };
     Ok(match FileType::from_raw_mode(stat.st_mode) {
@@ -158,6 +162,7 @@ pub(super) fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<E
     let next = match down(dir, part, FLAGS) {
         Ok(fd) => fd,
         Err(Errno::NOENT) => return Ok(Entry::Missing),
+        Err(Errno::ACCESS) => return Ok(Entry::Closed),
         Err(Errno::NOTDIR | Errno::LOOP) => {
             return match fs::statat(dir, part, NOFOLLOW) {
                 Ok(s) => match FileType::from_raw_mode(s.st_mode) {
@@ -171,11 +176,16 @@ pub(super) fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<E
         }
         Err(e) => return Err(e.into()),
     };
-    Ok(if !nested && is_repository(&next)? {
-        Entry::Outside
-    } else {
-        Entry::Directory(next)
-    })
+    if nested {
+        return Ok(Entry::Directory(next));
+    }
+    match is_repository(&next) {
+        Ok(true) => Ok(Entry::Outside),
+        Ok(false) => Ok(Entry::Directory(next)),
+        // It may be listed but not searched.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(Entry::Closed),
+        Err(e) => Err(e),
+    }
 }
 
 pub(super) fn is_repository(dir: &OwnedFd) -> io::Result<bool> {
@@ -314,7 +324,7 @@ impl Walk {
                 continue;
             }
             held.remove(&id);
-            if query && matches!(entry, Some(Entry::Outside)) {
+            if query && matches!(entry, Some(Entry::Outside | Entry::Closed)) {
                 outside.insert(id);
             } else if query {
                 // Prefix ./ to prevent leading colons from becoming pathspec magic.

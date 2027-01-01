@@ -63,6 +63,12 @@ struct Rules {
     outside: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
+    /// Members and exact inputs in a folder that this user may not open, and
+    /// such a folder itself: a remote machine does not get it. They
+    /// count as absent, and `closed` says why no result may rest on that.
+    closed: BTreeSet<PathId>,
+    /// Those folders, as git names them.
+    shut: Vec<Vec<u8>>,
     /// Exact inputs in a nested repository, and the folders named there.
     nested: BTreeSet<PathId>,
     folders: BTreeSet<PathId>,
@@ -108,6 +114,17 @@ pub struct Listing {
     names: Option<Arc<scratch::Names>>,
 }
 
+/// The names of a rule of `inputs`: first what git lists, and from `listed` on
+/// what the rules name beside it.
+#[derive(PartialEq)]
+pub(crate) struct RawPaths {
+    pub raw: Vec<u8>,
+    pub listed: usize,
+    /// The folders that git could not open, each with a slash: the tracked names
+    /// in them are in `raw`, and no other (032-1321).
+    pub shut: Vec<Vec<u8>>,
+}
+
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
 pub struct Pass {
     registration: Arc<()>,
@@ -115,6 +132,7 @@ pub struct Pass {
     revision: Staged,
     observed: trees::Observed,
     declared: declared::Found,
+    /// An ignored folder by its name, a closed one with a slash.
     redeclared: Vec<String>,
     rules: Rules,
     names: Arc<scratch::Names>,
@@ -147,6 +165,9 @@ impl Pass {
 impl Listing {
     pub(crate) fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
         self.repo.deadline = deadline;
+    }
+    pub(crate) fn overdue(&self) -> bool {
+        self.repo.overdue()
     }
     /// The next looks do without a proof that no folder moved meanwhile. One
     /// that nobody can read whole is then not listed, instead of an error.
@@ -212,14 +233,40 @@ impl Listing {
     }
 
     /// Declared input membership uses the registration, not any runner's PATH.
-    /// First what git lists, then what `inputs` name beside it: from there on.
-    pub(crate) fn raw_paths(&self) -> io::Result<(Vec<u8>, usize)> {
-        let mut raw = self.repo.tree()?.raw_paths()?;
+    pub(crate) fn raw_paths(&self) -> io::Result<RawPaths> {
+        let answer = self.repo.tree()?.raw_paths(self.moving)?;
+        let mut raw = answer.out;
         let listed = raw.len();
         for name in self.ignored() {
             raw.extend(name.bytes().chain([0]));
         }
-        Ok((raw, listed))
+        Ok(RawPaths {
+            raw,
+            listed,
+            shut: answer.closed,
+        })
+    }
+
+    /// The folders that git may not open.
+    pub(crate) fn shut(&self) -> &[Vec<u8>] {
+        &self.rules.shut
+    }
+    /// The first of these names, inputs of one test file, that is in a folder
+    /// this user may not open, or is such a folder that a test lists.
+    pub(crate) fn closed<'a>(
+        &self,
+        ledger: &Ledger,
+        mut names: impl Iterator<Item = &'a str>,
+    ) -> Option<&'a str> {
+        if self.rules.closed.is_empty() && self.rules.shut.is_empty() {
+            return None;
+        }
+        names.find(|name| {
+            let id = ledger.paths().lookup(name.as_bytes());
+            let shut = |dir: &Vec<u8>| name.as_bytes().starts_with(dir);
+            id.is_some_and(|id| self.rules.closed.contains(&id))
+                || name.ends_with('/') && self.rules.shut.iter().any(shut)
+        })
     }
 
     /// A positive Git answer, never inferred from a missing ledger entry.
@@ -350,6 +397,8 @@ impl Listing {
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         rules.nested.retain(|id| self.exact(*id));
+        (rules.closed).retain(|id| self.exact(*id) || membership.ids.binary_search(id).is_ok());
+        rules.shut = std::mem::take(&mut status.closed);
         let mut candidates = Vec::with_capacity(selection.len());
         let threads = split::Threads::new(self.threads);
         let mut inner = inspect::Walk::into_nested();
@@ -381,7 +430,10 @@ impl Listing {
                 None => walk.inspect(&root, rel)?,
             };
             // Git never classified a path hidden by a boundary at preflight.
-            if preflight && outside.contains(&id) && !matches!(entry, Entry::Outside) {
+            if preflight
+                && outside.contains(&id)
+                && !matches!(entry, Entry::Outside | Entry::Closed)
+            {
                 return Err(inspect::moved());
             }
             // Git does not describe a nested repository, but a file there that
@@ -395,6 +447,8 @@ impl Listing {
             } else {
                 rules.nested.remove(&id);
             }
+            let closed = matches!(entry, Entry::Closed);
+            let beyond = closed || matches!(entry, Entry::Outside);
             let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
             let excluded = scope == Scope::Excluded || nested;
             if !preflight {
@@ -409,7 +463,7 @@ impl Listing {
             }
             // Not a held temporary, an uninspected member or a deferred
             // restart row. Remember this exception until a look reaches it.
-            if matches!(entry, Entry::Outside) && !self.exact(id) {
+            if beyond && !self.exact(id) {
                 if scope == Scope::Listed {
                     rules.outside.insert(id);
                 }
@@ -442,6 +496,12 @@ impl Listing {
             } else {
                 rules.standing.remove(&id)
             };
+            let turned = turned
+                | if closed {
+                    rules.closed.insert(id)
+                } else {
+                    rules.closed.remove(&id)
+                };
             // Git exclusion alone cannot retire a restored input before
             // discovery. Leave it unverified through the host scan fence.
             if excluded && self.extras.is_none() && exists && ledger.hash(id) == Content::Unknown {
@@ -449,16 +509,14 @@ impl Listing {
             }
             // A removal hint is not proof: let the ledger stat the path again.
             // Only a scope boundary proves absence without touching the file.
-            if matches!(entry, Entry::Outside)
-                || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
-            {
+            if beyond || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id))) {
                 // An exact input needs an answer even beyond a boundary.
                 let exact = self.extras.as_ref().is_some_and(|ids| ids.contains(&id));
                 if exact || ledger.record(id).is_some() {
                     let candidate = Candidate::absent(id).ignored(excluded);
                     candidates.push(candidate.turned(turned));
                 }
-                if exact {
+                if exact && matches!(entry, Entry::Outside) {
                     unseen.push(id);
                 }
                 continue;
@@ -517,11 +575,13 @@ impl Listing {
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
         let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
-        let redeclared = self.redeclared(&declared);
-        if !redeclared.is_empty() {
-            observed.first = false;
-            (observed.moved).extend(redeclared.iter().map(|dir| views::listing(dir)));
-        }
+        let mut redeclared = self.redeclared(&declared);
+        (observed.moved).extend(redeclared.iter().map(|dir| views::listing(dir)));
+        // An empty one tells it by no file, and the keys know it by its rules alone.
+        let reopened = self.reopened(ledger, &rules.shut)?;
+        observed.moved.extend_from_slice(&reopened);
+        redeclared.extend(reopened);
+        observed.first &= redeclared.is_empty();
         rules.folders = (observed.views.iter())
             .filter(|(dir, read)| {
                 self.named.contains(*dir) && read.as_ref().is_some_and(|r| r.nested())

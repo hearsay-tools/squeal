@@ -39,6 +39,9 @@ pub(super) struct Native {
     links: BTreeSet<PathBuf>,
     /// Those of `behind` that could not be opened, so nothing tells of them.
     closed: BTreeSet<PathBuf>,
+    /// Folders of the tree that this user may not open (032-1321). Nothing in
+    /// there is an input, and the folder above tells when that changes.
+    shut: BTreeSet<PathBuf>,
     /// Where those of `behind` really are.
     outside: BTreeSet<PathBuf>,
     /// Since before the first folder got its watch.
@@ -73,6 +76,7 @@ impl Native {
             shared: false,
             links: BTreeSet::new(),
             closed: BTreeSet::new(),
+            shut: BTreeSet::new(),
             outside: BTreeSet::new(),
             since: BTreeMap::new(),
             fresh: vec![],
@@ -376,6 +380,10 @@ impl Native {
                 Ok(dir) if dir.above && !spec.extra_below(&path) && !spec.extra(&path) => continue,
                 Ok(dir) => dir,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                    self.shut.insert(path);
+                    continue;
+                }
                 Err(e) if e.kind() == io::ErrorKind::NotADirectory => {
                     self.add_behind(&path, spec)?;
                     continue;
@@ -487,6 +495,7 @@ impl Native {
                                 changed.insert(dir.clone());
                             } else if (flags.contains(Event::ISDIR) || above)
                                 && flags.intersects(MOVED)
+                                || self.shut.contains(&path)
                             {
                                 changed.insert(path);
                             }
@@ -532,6 +541,7 @@ impl Native {
         self.behind.retain(stays);
         self.links.retain(stays);
         self.closed.retain(stays);
+        self.shut.retain(stays);
         self.noted.retain(stays);
         self.since.retain(|p, _| stays(p));
         let mut budget = 65536;

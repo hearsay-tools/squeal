@@ -10,6 +10,83 @@ use std::os::unix::{ffi::OsStrExt, process::CommandExt};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+/// Git gave an engine no answer that it may use: it took too long, refused, or
+/// warned that something is missing in what it says (032-1321). `WouldBlock` if
+/// only a folder moved under it.
+#[derive(Debug)]
+pub struct NoAnswer(String);
+impl std::fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for NoAnswer {}
+impl NoAnswer {
+    pub fn is(e: &io::Error) -> bool {
+        e.get_ref().is_some_and(|e| e.is::<Self>())
+    }
+}
+
+/// What git says, and the folders that it may not open: whoever runs git and
+/// the tests may not read in there. The names of tracked files there are in it.
+pub struct Answer {
+    pub out: Vec<u8>,
+    pub closed: Vec<Vec<u8>>,
+}
+
+/// All that git left out of an answer, if it was nothing but folders.
+#[derive(Debug, Default, PartialEq)]
+struct Skipped {
+    /// Some went away between git's look at the name and the one into the
+    /// folder. What git left out is not there.
+    gone: bool,
+    /// By name, with a slash. They stay closed until somebody opens them.
+    closed: Vec<Vec<u8>>,
+}
+impl Skipped {
+    fn read(said: &[u8]) -> Option<Self> {
+        const DENIED: &[u8] = b": Permission denied";
+        let mut skipped = Self::default();
+        let mut files = vec![];
+        for line in said.strip_suffix(b"\n")?.split(|&b| b == b'\n') {
+            let folder = line.strip_prefix(b"warning: could not open directory '");
+            if let Some(folder) = folder {
+                if folder.ends_with(b"': No such file or directory") {
+                    skipped.gone = true;
+                } else {
+                    let name = folder.strip_suffix(DENIED)?.strip_suffix(b"'")?;
+                    skipped.closed.push(name.to_vec());
+                }
+            } else {
+                // A tracked file that git may not look at.
+                files.push(line.strip_suffix(DENIED)?);
+            }
+        }
+        let below = |file: &&[u8]| skipped.closed.iter().any(|dir| file.starts_with(dir));
+        let named = |dir: &Vec<u8>| dir.len() > 1 && dir.ends_with(b"/");
+        (files.iter().all(below) && skipped.closed.iter().all(named)).then_some(skipped)
+    }
+}
+
+/// The rules in a folder that nobody may open. They say nothing about the folder
+/// itself, and `git status` does not name what is in there.
+fn only_closed_rules(verb: &str, said: &[u8]) -> bool {
+    let closed = |line: &[u8]| {
+        line.starts_with(b"warning: unable to access '")
+            && line.ends_with(b"/.gitignore': Permission denied")
+    };
+    verb == "check-ignore"
+        && (said.strip_suffix(b"\n")).is_some_and(|said| said.split(|&b| b == b'\n').all(closed))
+}
+
+/// Git refuses all the paths of a question for one behind a link. Who asks
+/// leaves such paths out, so the link came since (032-1321).
+fn beyond_link(output: &Output) -> bool {
+    output.status.code() == Some(128)
+        && output.stderr.starts_with(b"fatal: pathspec '")
+        && output.stderr.ends_with(b"' is beyond a symbolic link\n")
+}
+
 impl Tree<'_> {
     pub(super) fn run(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
         let output = self
@@ -28,26 +105,61 @@ impl Tree<'_> {
         ))
     }
 
-    // Git can exit successfully after skipping unreadable directories or
-    // ignore files. Such an answer cannot certify engine membership.
     pub(super) fn observe(&self, args: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        let answer = self.observe_moving(args, input, false)?;
+        if answer.closed.is_empty() {
+            return Ok(answer.out);
+        }
+        Err(self.no_answer(args[0], io::ErrorKind::PermissionDenied.into()))
+    }
+
+    // Git can exit successfully after skipping unreadable directories or
+    // ignore files. Such an answer cannot certify engine membership. `moving`:
+    // but for the folders that were gone when git opened them. The ones that
+    // this user may not open are named beside the answer.
+    pub(super) fn observe_moving(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        moving: bool,
+    ) -> io::Result<Answer> {
         let output = self
             .command(args, input, 128 * 1024 * 1024)
-            .map_err(|e| self.error(args[0], e))?;
+            .map_err(|e| self.no_answer(args[0], e))?;
+        // Nothing of what was asked is ignored.
         let empty = args[0] == "check-ignore"
             && output.status.code() == Some(1)
             && output.stdout.is_empty();
-        if output.stderr.is_empty() && (output.status.success() || empty) {
-            return Ok(output.stdout);
+        let answered = output.status.success() || empty;
+        if answered && (output.stderr.is_empty() || only_closed_rules(args[0], &output.stderr)) {
+            return Ok(Answer {
+                out: output.stdout,
+                closed: vec![],
+            });
         }
-        Err(self.error(
-            args[0],
-            io::Error::other(format!(
-                "{}: {:?}",
-                output.status,
-                std::ffi::OsStr::from_bytes(&output.stderr)
-            )),
-        ))
+        let skipped = (output.status.success())
+            .then(|| Skipped::read(&output.stderr))
+            .flatten();
+        let kind = match skipped {
+            Some(Skipped { gone, closed }) if moving || !gone => {
+                return Ok(Answer {
+                    out: output.stdout,
+                    closed,
+                });
+            }
+            Some(_) => ErrorKind::WouldBlock,
+            None if beyond_link(&output) => ErrorKind::WouldBlock,
+            None => ErrorKind::Other,
+        };
+        // A folder that nobody may open names each tracked file in it.
+        let said = &output.stderr[..output.stderr.len().min(4096)];
+        let said = format!("{}: {:?}", output.status, std::ffi::OsStr::from_bytes(said));
+        Err(self.no_answer(args[0], io::Error::new(kind, said)))
+    }
+
+    fn no_answer(&self, verb: &str, e: io::Error) -> io::Error {
+        let e = self.error(verb, e);
+        io::Error::new(e.kind(), NoAnswer(e.to_string()))
     }
 
     fn error(&self, verb: &str, e: io::Error) -> io::Error {
@@ -69,7 +181,10 @@ impl Tree<'_> {
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .env("TMPDIR", self.temp_dir)
-            .env("GIT_OPTIONAL_LOCKS", "0");
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            // `only_gone` reads the messages. Unlike `LC_ALL` it is nothing
+            // to a filter that git starts.
+            .env("LANGUAGE", "en");
         // A hook can carry the caller's repository into another worktree.
         for name in [
             "GIT_DIR",
@@ -195,7 +310,7 @@ fn collect(
             }
         }
         if pipes[2].revents != 0 {
-            receive(&mut stderr, &mut err, 8192)?;
+            receive(&mut stderr, &mut err, 1 << 20)?;
         }
     }
 }
@@ -204,6 +319,81 @@ fn collect(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn only_folders_that_went_away_leave_an_answer() {
+        const GONE: &str = "warning: could not open directory 'a b/': No such file or directory\n";
+        const SHUT: &str = "warning: could not open directory 'db/': Permission denied\n";
+        const FILE: &str = "db/in/x: Permission denied\n";
+        let skipped = |gone, closed: &[&str]| {
+            Some(Skipped {
+                gone,
+                closed: closed.iter().map(|d| d.as_bytes().to_vec()).collect(),
+            })
+        };
+        for (said, is) in [
+            (GONE.to_owned(), skipped(true, &[])),
+            (GONE.repeat(2), skipped(true, &[])),
+            (SHUT.to_owned(), skipped(false, &["db/"])),
+            (format!("{FILE}{SHUT}"), skipped(false, &["db/"])),
+            (format!("{SHUT}{GONE}"), skipped(true, &["db/"])),
+            (String::new(), None),
+            // Cut at the limit.
+            (GONE.trim_end().to_owned(), None),
+            // Of a folder that git could open.
+            (FILE.to_owned(), None),
+            (format!("other{FILE}{SHUT}"), None),
+            (SHUT.replace("db/", ""), None),
+            (
+                "warning: unable to access 'a/.gitignore': Permission denied\n".into(),
+                None,
+            ),
+            (
+                GONE.replace("No such file or directory", "Too many open files"),
+                None,
+            ),
+        ] {
+            assert_eq!(Skipped::read(said.as_bytes()), is, "{said}");
+        }
+    }
+
+    #[test]
+    fn git_refuses_a_path_behind_a_link_as_one_that_moved() {
+        let dir = std::env::temp_dir().join(format!("squeal-beyond-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink("real", dir.join("link")).unwrap();
+        let tree = Tree {
+            root: &dir,
+            git: Path::new("/usr/bin/git"),
+            env: &[],
+            temp_dir: &dir,
+            timeout: Duration::from_secs(20),
+        };
+        tree.observe(&["init", "-q"], &[]).unwrap();
+        let ask = |path: &[u8]| tree.raw_ignored(path);
+        assert!(ask(b"./real/x\0").unwrap().is_empty());
+        std::fs::write(dir.join(".gitignore"), "shut/\n").unwrap();
+        let mode = |name, mode| {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.join(name), mode).unwrap();
+        };
+        for name in ["shut", "db"] {
+            std::fs::create_dir(dir.join(name)).unwrap();
+            mode(name, 0);
+        }
+        assert!(ask(b"./db/\0").unwrap().is_empty());
+        assert_eq!(ask(b"./db/\0./shut/\0").unwrap(), b"./shut/\0");
+        let e = ask(b"./real/x\0./link/x\0").unwrap_err();
+        assert!(NoAnswer::is(&e), "{e}");
+        assert_eq!(e.kind(), ErrorKind::WouldBlock, "{e}");
+        let e = ask(b"/etc/passwd\0").unwrap_err();
+        assert!(NoAnswer::is(&e), "{e}");
+        assert_eq!(e.kind(), ErrorKind::Other, "{e}");
+        mode("shut", 0o700);
+        mode("db", 0o700);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn large_attribute_input_cannot_deadlock_with_output_or_a_stuck_reader() {

@@ -122,10 +122,15 @@ fn a_new_read_elsewhere_during_a_run_leaves_the_other_files_told() {
     t.hold("run");
     t.request(&f, "c.test.mjs");
     wait(|| t.held("run") > 0);
+    // Its next list waits too, or the moment without one is over in 10 ms.
+    t.hold("testFiles");
+    let before = t.held("testFiles");
     reads(&f, &first, "b.test.mjs", r#"{"paths":["tracked"]}"#);
-    wait(|| t.status(&f)["observation"]["ready"].as_bool() == Some(false));
+    wait(|| t.held("testFiles") > before);
+    assert_eq!(t.status(&f)["observation"]["ready"].as_bool(), Some(false));
     told(t.batch(&f), FAILED, "a.test.mjs");
     t.silent(&f);
+    t.release("testFiles");
     t.release("run");
     t.settled(&f, "c.test.mjs", "pass");
     t.silent(&f);

@@ -1,5 +1,6 @@
 use super::*;
 use crate::keying::FileKey;
+use std::time::Instant;
 /// Results from the store that stand here.
 type Peers = HashMap<TestFileRef, Known>;
 
@@ -12,6 +13,7 @@ impl WorktreeEngine {
         if self.hosts.iter().any(|h| h.omitted().is_none()) {
             return Err(io::Error::other("host omitted test files"));
         }
+        let moving = self.keys_move();
         let observation = Observation {
             policy: &self.config.loaded.policy,
             producers: &self.scan.producers,
@@ -20,6 +22,8 @@ impl WorktreeEngine {
         };
         let ended = self.flights.iter_mut().filter(|f| !f.active());
         let mut others: Vec<_> = ended.map(|f| &mut f.others).collect();
+        self.listing.set_moving(moving);
+        let start = Instant::now();
         let keyed = self.keying.refresh_for(
             &mut self.ledger,
             &mut self.listing,
@@ -27,6 +31,9 @@ impl WorktreeEngine {
             &mut others,
             !self.scan.left_out,
         );
+        if self.keys_again(&keyed, start) {
+            return Ok(None);
+        }
         match keyed {
             // A file was saved under these keys. The next pass takes the edit
             // and the scan goes on from its walks. Only if that pass finds no
