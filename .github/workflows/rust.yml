@@ -26,6 +26,7 @@ jobs:
           words() { echo "=== WORDS $1"; SQUEAL_TEST_SEEDS=$SEEDS timeout 2400 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 the_words_of_seeded_sessions > "$RUNNER_TEMP/$1.out" 2>&1 || { rc=1; grep -E "^error|panicked|^  *--> crates" -A6 "$RUNNER_TEMP/$1.out" | head -60; }; grep -oE "WORDS [0-9]+/.*" "$RUNNER_TEMP/$1.out" | sed -E 's/load [0-9.]+ per CPU/load N per CPU/g; s/recorded (just now|[0-9]+ s(econds)? ago)/recorded N ago/g' > "$RUNNER_TEMP/$1.words"; wc -l < "$RUNNER_TEMP/$1.words"; }
           if [ "$JOB" = words ]; then
             SEEDS=12
+            t "NEW, lists" --test store_and_engine -- --ignored --test-threads=1 hook_read:: || rc=1
             git checkout -q $BASE -- $S; words base1; words base2; git checkout -q HEAD -- $S; words trial1; words trial2
             sed -i 's/Walks::Decode if fits(tx, wt, e)? => {}/Walks::Decode if fits(tx, wt, e)? \&\& false => {}/' $S/hook_read/owner/durable.rs; git diff --stat; words planted; git checkout -q HEAD -- $S
             for o in base2 trial1 trial2 planted; do echo "=== base1 against $o"; diff "$RUNNER_TEMP/base1.words" "$RUNNER_TEMP/$o.words" | cut -c1-900 > "$RUNNER_TEMP/d" || true; grep -c "^[<>]" "$RUNNER_TEMP/d" || true; head -40 "$RUNNER_TEMP/d"; done
