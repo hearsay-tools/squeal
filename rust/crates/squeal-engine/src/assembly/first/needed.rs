@@ -2,10 +2,11 @@
 use super::*;
 
 impl WorktreeEngine {
-    /// An open run belongs to the published listing and is judged by it, but one
-    /// that gave way does not hold up the edit (`set_cut_runs_aside`).
+    /// An open run belongs to the published listing and is judged by it. One that
+    /// gave way does not hold up the edit, and neither does one that has ended:
+    /// both wait aside for the next whole list (`set_cut_runs_aside`).
     pub(super) fn may_go_first(&self) -> bool {
-        self.flights.iter().all(Flight::gave_way)
+        (self.flights.iter()).all(|f| !f.active() || f.gave_way())
             && !self.tentative_inventory()
             && (self.leaves_many(0) || self.walks_again())
     }
