@@ -5,20 +5,23 @@ use rusqlite::Connection;
 
 const QUIET: usize = 300;
 const MANY: usize = 200;
-/// What has no result, then the 402 results.
+/// What has no result, then the 400 results.
 const PARTS: usize = 3;
 
 /// `a.ts` and `many.ts` have failing functions and a record, `b.ts` waits for
-/// its test and no test loads `c.ts`.
+/// its test and no test loads `c.ts`. The record does not say whether `m0` of
+/// `many.ts` ran.
 fn counted(db: &Store) {
-    complexity(db, &mut Pass::new("w", ObjectFormat::Sha1), 1, "{}");
-    record(db, 0, 1);
+    complexity(db, &mut Pass::new("w", ObjectFormat::Sha1), 1, TEXT);
+    record(db, 0, 1, TEXT);
 }
-fn complexity(db: &Store, pass: &mut Pass, revision: i64, q0: &str) {
-    let quiet: String = (0..QUIET)
-        .map(|i| format!("function q{i}(){}\n", if i == 0 { q0 } else { "{}" }))
+/// The first function of `many.ts` and of `c.ts` is another one in an edit.
+fn complexity(db: &Store, pass: &mut Pass, revision: i64, first: &str) {
+    let quiet: String = (1..QUIET)
+        .map(|i| format!("function q{i}(){{}}\n"))
         .collect();
-    let many = many();
+    let quiet = format!("{first}\n{quiet}");
+    let many = many(first);
     let texts = [
         ("a.ts", TEXT),
         ("b.ts", TEXT),
@@ -36,20 +39,22 @@ fn complexity(db: &Store, pass: &mut Pass, revision: i64, q0: &str) {
     pass.run(db, &Policy::default(), revision, revision, read)
         .unwrap();
 }
-fn many() -> String {
+fn many(first: &str) -> String {
+    let text = |i| if i == 0 { first } else { TEXT };
     (0..MANY)
-        .map(|i| format!("{}\n", TEXT.replace("f()", &format!("m{i}()"))))
+        .map(|i| format!("{}\n", text(i).replace("f()", &format!("m{i}()"))))
         .collect()
 }
-fn record(db: &Store, hit: i64, at: i64) {
+fn record(db: &Store, hit: i64, at: i64, first: &str) {
     let lines = 3 * MANY as i64;
-    let bits = vec![255; lines as usize / 8];
+    let mut bits = vec![255; lines as usize / 8];
+    bits[0] = 0b1111_1000;
     let many = CoverageSource {
         path: "many.ts".into(),
-        blob: Source::bytes(many().as_bytes(), ObjectFormat::Sha1).blob,
-        covered: vec![if hit == 1 { 255 } else { 0 }; bits.len()],
+        blob: Source::bytes(many(first).as_bytes(), ObjectFormat::Sha1).blob,
+        covered: bits.iter().map(|b| if hit == 1 { *b } else { 0 }).collect(),
         lines: bits,
-        functions: (1..lines)
+        functions: (4..lines)
             .step_by(3)
             .map(|line| [line, 0, line + 2, 0, hit])
             .collect(),
@@ -146,8 +151,9 @@ fn a_first_judgement_writes_a_state_without_a_result_once() {
             row("a.ts", "w recount", "fail", 2),
             row("b.ts", "w", "pending", 2),
             row("c.ts", "w", "unknown", 2 * QUIET as i64),
-            row("many.ts", "w", "fail", 2 * MANY as i64),
-            row("many.ts", "w recount", "fail", 2 * MANY as i64),
+            row("many.ts", "w", "fail", 2 * MANY as i64 - 2),
+            row("many.ts", "w", "unknown", 2),
+            row("many.ts", "w recount", "fail", 2 * MANY as i64 - 2),
         ]
     );
     let outcomes = |path: &str| {
@@ -176,16 +182,16 @@ fn after_a_cut(dirs: &[tempfile::TempDir; 2], parts: usize, next: &Step, hit: i6
     let known = |db: &Store| -> i64 { db.connection().query_row(known, [], |r| r.get(0)).unwrap() };
     assert_eq!(known(&dbs[0]), 0, "a result before the publish");
     for db in &dbs {
-        record(db, hit, 2);
+        record(db, hit, 2, TEXT);
         let batch = stages(db, next, usize::MAX);
         publish(db, &batch);
         assert_eq!(batch.report().transitions, 0);
-        // What has no result keeps the revision of the step that was cut. The
+        // What waited before keeps the revision of the step that was cut. The
         // parts under the reserved name go with the next that are written.
         db.connection()
             .execute_batch(
                 "UPDATE states SET counted_at=2, changed_at=2
-                    WHERE measure!='complexity' AND outcome NOT IN ('pass','fail');
+                    WHERE measure!='complexity' AND outcome='pending';
                  DELETE FROM states WHERE worktree_id='w recount';",
             )
             .unwrap();
@@ -223,23 +229,31 @@ fn a_first_judgement_that_was_cut_leaves_what_a_new_worktree_has() {
     }
 }
 
-/// The mark is written with the results, so its state has to go with them.
+/// No row is left of the earlier content. The mark of the edit is written with
+/// the results, so a state that gets it has to go with them.
 #[test]
-fn an_edit_after_the_cut_marks_the_state_that_has_no_result() {
+fn an_edit_after_the_cut_renews_and_marks_the_states_without_a_result() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     let mut pass = Pass::new("w", ObjectFormat::Sha1);
-    complexity(&db, &mut pass, 1, "{}");
-    record(&db, 0, 1);
+    complexity(&db, &mut pass, 1, TEXT);
+    record(&db, 0, 1, TEXT);
     stages(&db, &step(1), 1);
-    complexity(&db, &mut pass, 2, "{ return 1 }");
-    let batch = stages(&db, &step(3), usize::MAX);
-    assert!(batch.stages() > 1);
-    publish(&db, &batch);
-    let sql = "SELECT count(*) FROM states JOIN checks c ON c.id=check_id WHERE qualified_name='q0'
-        AND measure!='complexity' AND outcome='unknown' AND edited_revision=2";
-    let marked: i64 = db.connection().query_row(sql, [], |r| r.get(0)).unwrap();
-    assert_eq!(marked, 2);
+    let edit = TEXT.replace("||", "&&");
+    complexity(&db, &mut pass, 2, &edit);
+    record(&db, 0, 2, &edit);
+    publish(&db, &stages(&db, &step(3), usize::MAX));
+    let count = |sql: &str| -> i64 {
+        let sql = format!(
+            "SELECT count(*) FROM states s JOIN checks c ON c.id=check_id
+             JOIN files f ON f.path=c.path WHERE measure!='complexity' AND {sql}"
+        );
+        db.connection().query_row(&sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(count("outcome='unknown'"), 2 * QUIET as i64 + 2);
+    assert_eq!(count("s.blob!=f.blob"), 0);
+    let marked = "qualified_name='m0' AND outcome='unknown' AND edited_revision=2";
+    assert_eq!(count(marked), 2);
 }
 
 /// The summary went, by an older version or by hand, and the states stayed.
@@ -252,8 +266,8 @@ fn old_states_without_a_summary_are_no_first_judgement() {
     db.set_meta("coverage:w", None).unwrap();
     // Very many change now.
     let sql = "UPDATE states SET outcome='pass' WHERE outcome='unknown'";
-    assert_eq!(db.connection().execute(sql, []).unwrap(), 2 * QUIET);
-    record(&db, 1, 2);
+    assert_eq!(db.connection().execute(sql, []).unwrap(), 2 * QUIET + 2);
+    record(&db, 1, 2, TEXT);
     let states = || ["a.ts", "b.ts", "c.ts"].map(|path| db.states("w", path).unwrap());
     let before = states();
     let batch = stages(&db, &step(2), usize::MAX);
@@ -262,5 +276,5 @@ fn old_states_without_a_summary_are_no_first_judgement() {
     publish(&db, &batch);
     let outcomes = |i: usize| (states()[i][1..].iter().map(|s| s.outcome)).collect::<Vec<_>>();
     assert_eq!(outcomes(0), [Outcome::Pass; 2]);
-    assert_eq!(batch.report().transitions, 2 + 2 * MANY);
+    assert_eq!(batch.report().transitions, 2 * MANY);
 }

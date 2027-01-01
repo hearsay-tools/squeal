@@ -157,7 +157,7 @@ impl Snapshot<'_> {
             if let Some(c) = &count
                 && (start || reseed)
             {
-                own = seed(step, &input.file, c, &mut input.prior, reset);
+                own = seed(step, &input.file, c, &mut input.prior, reset, first);
             }
             if counting.is_some() {
                 seeds.append(&mut own.left(&[]));

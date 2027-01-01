@@ -214,9 +214,9 @@ impl Checks {
 pub(super) struct Seeds {
     /// In the place of a stored state.
     pub over: Vec<CodeState>,
-    /// The store has no state yet. The judgement of the same step takes its
-    /// place there, and a step that is cut before leaves nothing: the next
-    /// one seeds again.
+    /// The store has no state yet, or an "unknown" of a first judgement that was
+    /// cut. The judgement of the same step takes its place there, and a step
+    /// that is cut before leaves the store as it is: the next one seeds again.
     pub new: Vec<CodeState>,
 }
 impl Seeds {
@@ -238,6 +238,7 @@ pub(super) fn seed(
     count: &FileCount,
     prior: &mut Prior,
     reset: bool,
+    first: bool,
 ) -> Seeds {
     let mut seeds = Seeds::default();
     let mut existing = std::collections::HashMap::new();
@@ -252,7 +253,8 @@ pub(super) fn seed(
         };
         for m in MEASURES {
             let old = existing.get(&(check.clone(), m));
-            if !step.enabled(m) || (!reset && old.is_some()) {
+            let stays = |&i: &usize| !(first && prior.states[i].outcome == Outcome::Unknown);
+            if !step.enabled(m) || (!reset && old.is_some_and(stays)) {
                 continue;
             }
             let state = CodeState {
@@ -265,12 +267,14 @@ pub(super) fn seed(
                 counted_at: step.revision,
                 changed_at: step.revision,
             };
-            if let Some(&i) = old {
-                seeds.over.push(state.clone());
-                prior.states[i] = state;
-            } else {
-                seeds.new.push(state.clone());
-                prior.states.push(state);
+            let seeds = match reset && old.is_some() {
+                true => &mut seeds.over,
+                false => &mut seeds.new,
+            };
+            seeds.push(state.clone());
+            match old {
+                Some(&i) => prior.states[i] = state,
+                None => prior.states.push(state),
             }
         }
     }
