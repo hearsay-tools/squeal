@@ -42,44 +42,22 @@ jobs:
           "$TMPDIR/beta/bin/squeal" --version
           gh api repos/{owner}/{repo}/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe | tar xz -C "$TMPDIR/stable" --strip-components=3 --wildcards '*/plugins/claude-code/dist'
           node "$TMPDIR/stable/dist/cli/squeal.mjs" --version
-      - name: Rollback
+      - name: Impact
         shell: bash
-        run: python3 -u review1319.py B |& tee "$TMPDIR/B.log"
+        run: python3 -u review1319.py impact |& tee "$TMPDIR/impact.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: answer-B
-          path: ${{ runner.temp }}/r/B.log
+          name: answer-impact
+          path: ${{ runner.temp }}/r/impact.log
           retention-days: 1
-      - name: Delivery
+      - name: Additional random seeds
         if: ${{ !cancelled() }}
         shell: bash
-        run: python3 -u review1319.py C |& tee "$TMPDIR/C.log"
+        run: python3 -u review1319.py A |& tee "$TMPDIR/more.log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: answer-C
-          path: ${{ runner.temp }}/r/C.log
+          name: answer-more
+          path: ${{ runner.temp }}/r/more.log
           retention-days: 1
-      - name: Random
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: python3 -u review1319.py A |& tee "$TMPDIR/A.log"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: answer-A
-          path: ${{ runner.temp }}/r/A.log
-          retention-days: 1
-      - name: Surface
-        if: ${{ !cancelled() }}
-        uses: actions/checkout@v4
-        with:
-          ref: 20e1b46d3b2c64a7673f47767c1aab0f42798d3a
-      - name: Check hook boundary
-        if: ${{ !cancelled() }}
-        working-directory: rust
-        run: |
-          git rev-parse HEAD
-          rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement surfaces::code::

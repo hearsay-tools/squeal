@@ -7,7 +7,7 @@ host=P.cwd()/'plugins/claude-code/dist/cli/squeal.mjs'
 def content(n,branches=0,name='target'):
     return 'export function '+name+'(x){'+''.join('if(x==='+str(i)+') return x;' for i in range(branches))+'return '+str(n)+';}\n'
 def config(t,th=7):
-    (t/'squeal.config.json').write_text(json.dumps({'coverage':{'enabled':True,'untested':True},'crap':{'enabled':True,'threshold':th},'complexity':{'enabled':True,'threshold':5}, 'nodeTest':[{'name':'app','include':['**/*.test.mjs']}], 'baseline':{'onStart':'lookup-then-run-missing'}}))
+    (t/'squeal.config.json').write_text(json.dumps({'coverage':{'enabled':True,'untested':True},'crap':{'enabled':True,'threshold':th},'complexity':{'enabled':True,'threshold':5,'blocking':sys.argv[1]=='impact'}, 'nodeTest':[{'name':'app','include':['**/*.test.mjs']}], 'baseline':{'onStart':'lookup-then-run-missing'}}))
 class Rig:
  def __init__(s,folder,v,per=20,nt=1):
     s.v=v; s.home=P(folder); s.ts=[s.home/str(j) for j in range(nt)]; t=s.ts[0]; t.mkdir(); s.store=t/'.git/squeal'; s.proc=None
@@ -70,6 +70,7 @@ class Rig:
     a=dict(cwd=str(s.ts[i]),session_id='review'+str(i),hook_event_name='SessionStart' if start else 'PostToolBatch')
     if start:a['source']='startup'
     else:a['tool_calls']=[dict(tool_name='Edit' if edit else 'Read',tool_use_id=str(time.monotonic_ns()),tool_input={'file_path':str(s.ts[i]/'target.mjs')})]
+    if s.v=='stable':return s.run(i,'node','--disable-warning=ExperimentalWarning',T/'stable/dist/post-tool-batch.mjs',data=json.dumps(a)).replace('\\n','\n')
     return s.cmd(i,'hook','claude-code','session-start' if start else 'post-tool-batch',data=json.dumps(a)).replace('\\n','\n')
 @contextlib.contextmanager
 def rig(*args):
@@ -77,76 +78,63 @@ def rig(*args):
     s=Rig(d,*args)
     try:yield s
     finally:s.stop()
-def B(v,old,swap=False):
+def impact(v,old,delay):
  with rig(v,48,2) as r:
-    r.start(); r.wait(lambda:r.ready(0),25,.05); print('donor',v,r.count(0)); ref=r.snap(0)
-    i=1;w=r.ids[i];key=r.key(i)
+    r.start(); r.wait(lambda:r.ready(0),25,.05)
+    i=1;w=r.ids[i];key=r.key(i);test=r.ts[i]/'zz.test.mjs';orig=test.read_text()
     r.cmd(i,'daemon','.')
     def seen():
         if v=='head':return r.meta(key+':') or r.meta(key).get('v')
         return r.sql("select 1 from states where worktree_id=? and measure!='complexity' limit 1",w+' recount') or r.meta(key).get('v')
+    r.wait(lambda:r.meta('pass:'+w),20,.001)
+    print('registration',r.hook(True,i))
     r.wait(seen,20,.001);sleep(.009);r.stop(True)
     print('cut',v,old,r.count(i),r.sql('select count(*) from states where worktree_id=?',w+' recount'),r.meta(key+':'),r.meta(key).get('v'),r.hist(i))
-    if r.meta(key):raise Exception('no cut in coverage')
+    assert not r.meta(key)
     if v=='head':assert r.meta(key+':')==1
-    named=r.cmd(i,'code','aa.mjs','--json',ok=False);print('named',named[:1200].replace('\n',' '))
-    if swap:
-        (r.ts[i]/'zz.test.mjs').write_text("import test from 'node:test'; import {miss} from './aa.mjs'; test('two',()=>{if(miss()!==41)throw Error()});\n")
-    for version in old+[v]:
-        prior=r.meta(key).get('threshold');th=100 if prior!=100 else 7
-        if not swap:config(r.ts[i],th)
-        else:th=7
-        r.start(i,version)
-        if swap and version!='stable':sleep(.08);print('session',r.hook(True,i)[:150])
-        r.wait(lambda:r.ready(i,th),25,.06);sleep(.4);
-        if swap:r.wait(lambda:r.sql("select 1 from states s join checks c on s.check_id=c.id where worktree_id=? and qualified_name='miss' and measure='uncovered' and outcome='pass'",w),12,.25)
-        print('after',version,r.count(i),'marker',r.meta(key+':'),'history',r.hist(i),'neighbour changed',r.snap(0)!=ref,'reserved',r.sql('select count(*) from states where worktree_id=?',w+' recount'))
-        print('aa',[(k[1],k[3],a[:3]) for k,a in r.snap(i).items() if k[0]=='aa.mjs'])
-        if swap and version!='stable':print('heard',r.hook(i=i)[:600])
-        r.stop()
-def C(v,j):
- with rig(v,53) as r:
-    r.start(); sleep(.035); a=r.hook(True); assert 'registered' in a, a[:600]
-    r.wait(lambda:r.meta('pass:'+r.ids[0]),20,.001)
-    assert not r.meta(r.key(0)), 'count already ended'
-    heard=[]; lat=[]; last=''; path=r.ts[0]/'target.mjs'
-    def listen(edit=False):
-        nonlocal last
-        msg=r.hook(edit=edit)
-        if msg:last=msg
-        for m in re.finditer(r'(FAIL|PASS) complexity: [^\n]*',msg):
-            heard.append(m[1]);lat.append(round((now()-at)*1000)); print('told',v,j,lat[-1],m[0][:110])
-    for k,b in enumerate([8,0]):
-        path.write_text(content(3,b));at=now(); listen(True)
-        while len(heard)<=k and now()-at<6:sleep(.05);listen()
-        for _ in range(4):sleep(.05);listen()
-        if len(heard)<=k:print('absent',last[:500],r.diag(0),r.hist(0))
-    r.wait(lambda:r.ready(0),20,.06)
-    for _ in range(7):sleep(.06);listen()
-    print('C',v,j,heard,lat,r.hist(0));return heard,lat
-if __name__=='__main__':
- if sys.argv[1]=='B':
-    errs=0
-    for old,swap in [(['beta','stable'],False),(['stable'],False),(['beta'],True),(['stable'],True)]:
-        for v in ['head','base']:
-            try:print('B',v,old,swap);B(v,old,swap)
-            except Exception:traceback.print_exc(); errs+=1
-    sys.exit(errs)
- if sys.argv[1]=='C':
-    bad=0
-    for j in range(5):
-        result={}
-        for v in (['base','head'] if j%2==0 else ['head','base']):
-            try:result[v]=C(v,j)
-            except Exception:traceback.print_exc();bad+=1
-        if len(result)==2:
-            delta=[a-b for a,b in zip(result['head'][1],result['base'][1])];print('deltas',j,delta)
-            bad+=any(h!=['FAIL','PASS'] for h,l in result.values()) or any(d>500 for d in delta)
-    sys.exit(bad)
+    def show(label):
+        print(label,v,old,delay,'on',r.v,'marker',r.meta(key+':'),'history',r.sql('select qualified_name,measure,kind,revision from transitions t join checks c on t.check_id=c.id where worktree_id=? order by t.id',w))
+        print('aa',r.sql("select qualified_name,measure,outcome,value,threshold from states s join checks c on s.check_id=c.id where worktree_id=? and path='aa.mjs'",w))
+    def read(label):
+        show(label)
+        for k in range(3):
+            if k:sleep(.13)
+            print('hook',label,k,r.hook(i=i))
+        for args in [(),('--wait','4000','zz.test.mjs'),('--wait','4000')]:
+            print('status',label,args,r.cmd(i,'status',*args,ok=False)[:1800])
+        event=json.dumps(dict(cwd=str(r.ts[i]),session_id='review'+str(i),hook_event_name='Stop',stop_hook_active=False))
+        if r.v=='stable':msg=r.run(i,'node','--disable-warning=ExperimentalWarning',T/'stable/dist/stop.mjs',data=event,ok=False)
+        else:msg=r.cmd(i,'hook','claude-code','stop',data=event,ok=False)
+        print('stop',label,msg)
+        print('views',r.sql('select qualified_name,measure,told from views v join checks c on v.check_id=c.id where worktree_id=?',w))
+    def judged(s):
+        return r.sql("select 1 from states t join checks c on t.check_id=c.id where worktree_id=? and qualified_name='miss' and measure='uncovered' and outcome=?",w,s)
+    swap="import test from 'node:test'; import {miss} from './aa.mjs'; test('two',()=>{if(miss()!==41)throw Error()});\n"
+    test.write_text(swap)
+    r.start(i,old or v)
+    r.wait(lambda:r.ready(i) and judged('pass'),25,.06);sleep(.4)
+    if delay:show('first')
+    else:read('first')
+    if old:
+        r.stop();r.start(i,v);sleep(.7);r.wait(lambda:r.ready(i) and judged('pass'),25,.06)
+        read('returned')
+    test.write_text(orig)
+    r.wait(lambda:r.ready(i) and judged('fail'),20,.05); sleep(.35)
+    read('real')
+    test.write_text(swap)
+    r.wait(lambda:r.ready(i) and judged('pass'),20,.05); sleep(.35)
+    read('repair')
+if __name__=='__main__' and sys.argv[1]=='impact':
+ errs=0
+ for old,delay in [(None,False),('beta',False),('stable',False),('beta',True),('stable',True)]:
+    for v in ['head','base']:
+        try:print('BEGIN',v,old,delay);impact(v,old,delay)
+        except Exception:traceback.print_exc(); errs+=1
+ sys.exit(errs)
 def A(v,seed):
  rng=random.Random(seed)
  with rig(v,rng.randint(12,21),3) as r:
-    r.start(); sleep(.065); order=rng.sample([1,2],2)
+    r.start(); sleep(.14); order=rng.sample([1,2],2)
     for i in order:r.cmd(i,'daemon','.')
     a,b,c=rng.sample(range(3),3); tb=r.ts[b];ta=r.ts[a]
     path=f'm{rng.randrange(320):03}.mjs';path2=f'm{rng.randrange(320):03}.mjs'
@@ -158,6 +146,7 @@ def A(v,seed):
     if phase>=2:
         key=r.key(b); wid=r.ids[b]+(' recount' if v=='base' else '')
         r.wait(lambda:r.sql("select 1 from states where worktree_id=? and measure!='complexity' limit 1",wid) or r.meta(key),delay=.001)
+    if seed>=29:r.wait(lambda:r.meta(r.key(a)),delay=.001)
     sleep(wait*(.035 if phase else .075));r.stop(True)
     cuts=[(bool(r.meta('pass:'+w)),bool(r.meta('coverage:'+w)),bool(r.meta('coverage:'+w+':'))) for w in r.ids]
     print('cut',v,seed,phase,cuts,r.sql("select measure,outcome,count(*) from states where worktree_id like '% recount' group by 1,2"))
@@ -167,7 +156,7 @@ def A(v,seed):
     if seed%2:r.git(b,'commit','-qam','threshold')
     thresholds=[th if i==b else 7 for i in range(3)]
     def launch(initial):
-        order=rng.sample(range(3),3); r.start(order[0]);sleep(.095)
+        order=rng.sample(range(3),3); r.start(order[0]);sleep(.14)
         for i in order[1:]:r.cmd(i,'daemon','.')
         if initial:
             r.cmd(b,'start');sleep(.03+wait*.06)
@@ -203,7 +192,7 @@ def A(v,seed):
     return diff['other']
 if __name__=='__main__' and sys.argv[1]=='A':
  errs=0
- for j in range(1,21):
+ for j in [21,22,23,24,25,29,34]:
     for v in (['head','base'] if j%2==0 else ['base','head']):
         try:errs+=bool(A(v,j))
         except Exception:traceback.print_exc();errs+=1
