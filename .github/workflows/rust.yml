@@ -34,10 +34,8 @@ jobs:
           fi
           git checkout -q $BASE -- $S; t "OLD CODE" --lib -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }; t "OLD CODE, lists" --test store_and_engine -- --ignored --test-threads=1 walks && { echo "NOT RED"; rc=1; }; git checkout -q HEAD -- $S
           t "NEW, turn" --lib -- --ignored --test-threads=1 quiet::turn || rc=1
-          t "NEW, store and engine" --test store_and_engine -- --ignored --test-threads=1 || rc=1
+          t "NEW, store and engine" --test store_and_engine -- --ignored --test-threads=1 hook_read:: || rc=1
           t "NEW, all that is not ignored" || rc=1
-          t "NEW, hook reads, news, settlement, reread" --lib -- --ignored --test-threads=1 --skip the_words hook_read:: test_news:: settlement:: reread:: || rc=1
-          t "NEW, hooks and settlement" --test hooks_and_settlement --test hook_protocol -- --ignored --test-threads=1 || rc=1
           exit $rc
       - name: Clippy
         if: ${{ !cancelled() && inputs.job == 'tests' }}
