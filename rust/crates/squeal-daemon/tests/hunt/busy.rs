@@ -2,7 +2,8 @@
 //! (`HUNT_BUSY=1`, 032-1401), as tests do that share a folder for their projects.
 //! So nearly each run ends while the watch has news. Before a step something
 //! runs, and after it the hunt compares what the news alone led to, before it
-//! asks for a look at everything.
+//! asks for a look at everything. Its engine takes its turns as slowly as in a large
+//! project: else a run hardly ends in the very turn that reads the news.
 use super::{
     Hunt,
     world::{self, put, test},
@@ -57,7 +58,7 @@ impl Busy {
                     fs::create_dir(&name).unwrap();
                     fs::remove_dir(&name).unwrap();
                 }
-                thread::sleep(Duration::from_millis(20 + pauses.below(100) as u64));
+                thread::sleep(Duration::from_millis(60 + pauses.below(160) as u64));
             }
         });
         let thread = Some(thread);
@@ -95,19 +96,25 @@ impl Hunt {
         while !self.trees[at].engine().control().executing && begun.elapsed() < 3 * DUE {
             self.trees[at].turn();
         }
-        for _ in 0..r.below(60) {
-            self.trees[at].turn();
+        for _ in 0..r.below(6) {
+            self.slow_turn(at, r);
         }
     }
 
+    fn slow_turn(&mut self, at: usize, r: &mut Random) {
+        self.trees[at].turn();
+        thread::sleep(Duration::from_millis(r.below(160) as u64));
+    }
+
     /// Nobody asks for a look at everything.
-    pub fn compare_told(&mut self, at: usize, step: &str) {
+    pub fn compare_told(&mut self, at: usize, step: &str, r: &mut Random) {
+        let begun = Instant::now();
+        let runs = |h: &Self| h.trees[at].engine().control().running;
+        while begun.elapsed() < DUE || runs(self) && begun.elapsed() < 5 * DUE {
+            self.slow_turn(at, r);
+        }
         if !TOLD.contains(&step) {
             return;
-        }
-        let begun = Instant::now();
-        while begun.elapsed() < DUE {
-            self.trees[at].turn();
         }
         let files = world::truth(&self.root(at)).len();
         let whole = self.trees[at].settle(files);

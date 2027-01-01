@@ -356,7 +356,7 @@ impl Hunt {
             self.trees[at].turn();
         }
         if self.busy.is_some() {
-            self.compare_told(at, step.name);
+            self.compare_told(at, step.name, r);
         }
         let narrow = self.trees[at].look();
         self.count(format!(
