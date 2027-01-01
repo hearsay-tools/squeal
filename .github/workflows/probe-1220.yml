@@ -1,0 +1,30 @@
+name: Probe a named test
+on: { push: { branches: ["probe/named-pairs-1377"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "3", CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false", CARGO_PROFILE_DEV_OVERFLOW_CHECKS: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  build:
+    strategy: { fail-fast: true, matrix: { x: ["base:1db33e0bf9", "head:d15ae2b3a9cbdc95d6e75ff87c1be2d343626ed8"] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          x=${{ matrix.x }}; n=${x%%:*}; git checkout -q ${x#*:}; cd rust; rustup toolchain install; cargo build --locked -p squeal-cli --bin squeal 2>&1 | tail -2; mkdir ../out; cp target/debug/squeal ../out/squeal-$n
+      - uses: actions/upload-artifact@v4
+        with: { name: "squeal-${{ strategy.job-index }}", path: out, retention-days: 1 }
+  pairs:
+    needs: build
+    strategy: { fail-fast: false, matrix: { files: [1600, 5000] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: |
+          set +e; chmod +x out/*; export TMPDIR=$RUNNER_TEMP RH=$PWD/plugins/claude-code/dist/cli/squeal.mjs; sha256sum out/*; lscpu | grep "Model name"
+          for p in 1 2 3; do o="base head"; [ $p = 2 ] && o="head base"; for v in $o; do head -1 /proc/stat | cut -c1-90; timeout 420 python3 named1377.py $v ${{ matrix.files }} $p $PWD/out/squeal-$v; done; done; true
