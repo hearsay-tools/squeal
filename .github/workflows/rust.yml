@@ -12,6 +12,7 @@ on:
       hooks: {default: ""}
       mem: {default: ""}
       first: {default: ""}
+      agents: {default: ""}
       line: {default: "042cc93be8878074695c64b251ac18cdcd730684"}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: "${{ inputs.line }}", FILES: "${{ inputs.files }}"}
@@ -36,7 +37,7 @@ jobs:
           node probe1226/patch.mjs $P/beta-count/dist/cli/runner-host.mjs $P/stable-count/dist/cli/squeal.mjs
           $P/beta/bin/squeal --version; node $P/stable/dist/cli/squeal.mjs --version
       - name: Build with names
-        if: ${{ inputs.perf != '' || inputs.extra != '' || inputs.trace != '' || inputs.hooks != '' }}
+        if: ${{ inputs.perf != '' || inputs.extra != '' && inputs.agents == '' || inputs.trace != '' || inputs.hooks != '' }}
         env:
           RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -98,6 +99,28 @@ jobs:
           P=$RUNNER_TEMP/p
           for entry in ${{ inputs.mem }}; do IFS=: read -r size rounds <<< "$entry"
             python3 -u probe1226/mem.py $RUNNER_TEMP/out $size $rounds beta=$P/beta now=$P/keep unread20=$P/keep,UNREAD=20 rest0=$P/keep,REST=0 rest10=$P/keep,REST=10
+          done
+      - name: Subagents that read beside main agents
+        if: ${{ !cancelled() && inputs.agents != '' }}
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: |
+          set -euo pipefail
+          P=$RUNNER_TEMP/p; lscpu | grep -E '^(Model name|CPU\(s\)):'
+          command -v musl-gcc > /dev/null || { sudo apt-get update -q && sudo apt-get install -yq musl-tools > /dev/null; }
+          git worktree add -q --detach $RUNNER_TEMP/counted $LINE; cd $RUNNER_TEMP/counted/rust
+          rustup toolchain install && rustup target add "$T"
+          n=before
+          for sha in $LINE ${{ inputs.extra }}; do
+            git checkout -qf $sha; git log --oneline -1; sed -i '0,/"version": "[^"]*"/s//"version": "0.2.0-beta.266"/' ../package.json
+            python3 $GITHUB_WORKSPACE/probe1226/count.py $PWD/crates; cargo build -q --locked --release --target "$T" -p squeal-cli
+            cp -a $P/beta $P/$n; cp target/$T/release/squeal $P/$n/bin/squeal; n=after
+          done
+          cd $GITHUB_WORKSPACE
+          for entry in ${{ inputs.agents }}; do IFS=: read -r size rounds <<< "$entry"
+            python3 -u probe1226/agents.py $RUNNER_TEMP/out $size $rounds before=$P/before after=$P/after
           done
       - name: The first hook after a Stop
         if: ${{ !cancelled() && inputs.first != '' }}
