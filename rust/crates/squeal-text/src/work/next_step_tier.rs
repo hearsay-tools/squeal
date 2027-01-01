@@ -7,6 +7,7 @@ use crate::js;
 use crate::js::{js_max, js_min, js_round, num};
 use crate::words::shell_word;
 use crate::work::next_step::{NextStep, Step, command, none, same};
+use crate::work::next_step_text::literal;
 use crate::work::standing::{BatchPlace, PoolWait, Queued, Running, TierYield};
 use crate::work::tier_text::{
     YIELD_REMAINDER_MS, is_group_lane, is_slow_lane, kept_yield_text, lane_group, lane_text,
@@ -171,6 +172,30 @@ pub(crate) fn queued_step(q: &Queued, named: bool, zone: &dyn Zone) -> NextStep 
     let promoted = q.promoted == Some(true);
     let batch = batch_text(q.batch.as_ref(), zone);
     let Some(behind) = q.behind else {
+        if let Some(now) = &q.running_now {
+            let path = literal(&now.path);
+            let runs = match now.others {
+                0.0 => js![path, ", which runs"],
+                1.0 => js![path, " and 1 other test file, which run"],
+                n => js![path, " and ", num(n), " other test files, which run"],
+            };
+            let place = if promoted {
+                js!["queued, promoted", batch, ", "]
+            } else {
+                "queued ".into()
+            };
+            return same(
+                js![
+                    place,
+                    "behind ",
+                    runs,
+                    " now in the ",
+                    lane_text(&q.lane),
+                    " lane"
+                ],
+                if named { none("") } else { retry_later() },
+            );
+        }
         if promoted {
             return same(js!["queued, promoted", batch], none(""));
         }
