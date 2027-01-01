@@ -1,7 +1,7 @@
 //! The standalone pass has a durable policy-switch boundary, even if the
 //! subsequent judgment fails. Daemon jobs can use the same writes separately
 //! or inside one caller-owned transaction.
-use super::{Step, StepReport, Work, judge::Changes, snapshot::begun};
+use super::{Step, StepReport, Work, judge::Changes};
 use crate::store::{CodeCheck, CodeState, Measure, Metadata, Recount, Store, StoreTx, Transition};
 use rusqlite::{Result, Transaction};
 
@@ -19,9 +19,6 @@ pub struct Batch {
     pub(super) switch: Option<Switch>,
     pub(super) seeds: Vec<Vec<CodeState>>,
     recount: Recount,
-    /// The first judgement of the worktree. Every reader leaves its rows out
-    /// until there is a summary, so its parts need no other name (032-1319).
-    pub(super) first: bool,
     states: Vec<CodeState>,
     edits: Vec<(CodeCheck, Measure, i64)>,
     transitions: Vec<Transition>,
@@ -37,7 +34,6 @@ impl Batch {
             switch: None,
             seeds: Vec::new(),
             recount,
-            first: false,
             states: Vec::new(),
             edits: Vec::new(),
             transitions: Vec::new(),
@@ -74,12 +70,8 @@ impl Batch {
     fn staged(&self) -> bool {
         self.states.len() > CHUNK
     }
-    /// Under the reserved name, which nobody reads.
-    fn reserved(&self) -> bool {
-        self.staged() && !self.first
-    }
-    /// Policy switch and quiet seeds first. Then the judgment in chunks, which
-    /// nobody sees until the atomic publish.
+    /// Policy switch and quiet seeds first. Only the reserved worktree sees
+    /// the following judgment chunks until the atomic publish.
     pub fn stages(&self) -> usize {
         if !self.staged() {
             return self.setup();
@@ -114,14 +106,8 @@ impl Batch {
             return self.recount.clear(tx);
         }
         i -= self.recount.reset;
-        let key = match self.reserved() {
-            true => &self.recount.key,
-            false => &self.worktree,
-        };
+        let key = &self.recount.key;
         if let Some(states) = self.states.chunks(CHUNK).nth(i) {
-            if self.first && i == 0 {
-                db.set_meta(&begun(key), Some("1"))?;
-            }
             return put(&db, key, states);
         }
         i -= self.states.len().div_ceil(CHUNK);
@@ -141,16 +127,13 @@ impl Batch {
     fn judgment(&self, tx: &Transaction<'_>, staged: bool) -> Result<()> {
         let db = StoreTx::new(tx);
         let w = &self.worktree;
-        if self.first {
-            db.set_meta(&begun(w), None)?;
-        }
-        if staged && self.reserved() {
+        if staged {
             self.recount.check(
                 "states",
                 db.adopt_states(w, &self.recount.key)?,
                 self.states.len(),
             )?;
-        } else if !staged {
+        } else {
             put(&db, w, &self.states)?;
             mark(&db, w, &self.edits, self.at)?;
         }
@@ -161,7 +144,7 @@ impl Batch {
     }
     /// Run after publish and before another pass or coverage step for this worktree.
     pub fn cleanups(&self) -> usize {
-        if self.reserved() {
+        if self.staged() {
             Recount::chunks(self.states.len())
         } else {
             0
