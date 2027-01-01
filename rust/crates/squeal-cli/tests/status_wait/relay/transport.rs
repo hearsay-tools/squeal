@@ -56,14 +56,16 @@ fn upstream(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     read_frame(stream)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
 }
 
-/// Pass an answer that tells the queue to `told`; any other stays as it is.
+/// Pass an answer that tells the queue or an observation to `told`; any other stays as it is.
 fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
     let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
         return reply;
     };
     match fields.get_mut(3) {
         Some(Value::Object(cut))
-            if cut.get("queue").is_some() || cut.get("withdrawals").is_some() =>
+            if ["queue", "withdrawals", "observation"]
+                .iter()
+                .any(|key| cut.get(key).is_some()) =>
         {
             told(cut)
         }

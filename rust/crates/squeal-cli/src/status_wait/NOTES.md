@@ -238,7 +238,10 @@ daemon that listens.
   look that proved nothing, as beside the save of a run or the checks of a
   container after it, is followed by the same question at once, without a
   new run. The wait leaves no look out. Early ones take at most a fifth of
-  its time, so a new failure's second run is told soon too.
+  its time, the first one apart. That is counted over the whole wait, so the
+  ordinary looks between them buy no other. A new failure's second run is
+  told soon too. A daemon that says ready while no look can prove anything,
+  as while a failed runner starts again, costs no more than that.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
