@@ -1,0 +1,72 @@
+name: Probe own writes tests
+on: { push: { branches: ["probe/tests-1324"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
+jobs:
+  test:
+    strategy: { fail-fast: false, max-parallel: 1, matrix: { part: [near, units] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.19.0 }
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"; echo "SQUEAL_PEER_NODE=$FLOOR_NODE" >> "$GITHUB_ENV"
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 && unshare --user --map-root-user --mount true
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.10 3.13
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rust/target
+          key: r1324-${{ github.sha }}
+          restore-keys: |
+            r1324-
+            r1333-
+            r1318-
+            r1308-
+            r1284-a-
+            r1284-short-
+            r1282-short-
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cd rust && cargo build --locked -p squeal-cli
+      - name: near
+        if: matrix.part == 'near'
+        timeout-minutes: 35
+        run: |
+          cd rust; cargo test --locked -p squeal-engine --test assembly --no-run
+          B=$(ls -t target/debug/build/squeal-engine/*/out/assembly-* target/debug/deps/assembly-* 2>/dev/null | grep -v '\.d$' | head -1); cd crates/squeal-engine; B=../../$B; c=0
+          $B --ignored --test-threads 4 rests:: scratch:: own_writes edit_first missed_there leftovers names reverted_inputs known_reads env_files linked_ first_folders made_there remote::routing::refused remote::routing::regrow container:: > ../../../all.txt 2>&1 || c=$?
+          $B container:: --test-threads 4 >> ../../../all.txt 2>&1 || c=$?
+          cd ../../..; grep -aE "^test .*FAILED|panicked at|^test result|left:|right:" all.txt | tail -80 || true
+          [ $c = 0 ] || grep -aA25 "panicked at" all.txt | cut -c1-600 | head -300; exit $c
+      - name: owed
+        if: "!cancelled() && matrix.part == 'near'"
+        timeout-minutes: 8
+        run: cd rust && cargo test --locked -p squeal-cli --test cli -- --include-ignored --test-threads 1 owed_failure_refused_once 2>&1 | tail -60 | cut -c1-3000
+      - name: cli
+        if: "!cancelled() && matrix.part == 'near'"
+        timeout-minutes: 15
+        run: |
+          cd rust; c=0; cargo test --locked -p squeal-cli --test cli -- --include-ignored --test-threads 4 run:: never_saved status_wait ps:: > ../cli.txt 2>&1 || c=$?
+          grep -aE "^test .*FAILED|panicked at|^test result|^error|left:|right:" ../cli.txt | tail -60 || true; exit $c
+      - if: "!cancelled() && matrix.part == 'near'"
+        run: pnpm exec vitest run test/keys/validity/compare.test.ts test/runners/observe test/runners/vitest/observe.test.ts 2>&1 | tail -40
+      - if: matrix.part == 'units'
+        run: cd rust && cargo fmt --all --check
+      - name: units
+        if: "!cancelled() && matrix.part == 'units'"
+        run: |
+          cd rust; c=0; cargo test --locked --no-fail-fast -p squeal-engine -p squeal-scheduler > ../all.txt 2>&1 || c=$?
+          grep -aE "^test .*FAILED|panicked at|^test result|^error|left:|right:" ../all.txt | tail -80 || true; exit $c
+      - if: "!cancelled() && matrix.part == 'units'"
+        run: cd rust && cargo clippy --locked -p squeal-engine -p squeal-scheduler -p squeal-cli --all-targets -- -D warnings
