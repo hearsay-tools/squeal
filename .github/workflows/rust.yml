@@ -21,20 +21,35 @@ jobs:
           export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0; cd rust; S=crates/squeal-daemon/src
           cargo build -q --locked -p squeal-cli || exit 1
           echo "SQUEAL_BIN=$PWD/target/debug/squeal" >> "$GITHUB_ENV"; export SQUEAL_BIN=$PWD/target/debug/squeal
-          left() { timeout 900 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 moves::left commit::told > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|^test |longest|panicked|^ *(left|right):|test result|^warning: unused|^  *-->" "$RUNNER_TEMP/out" | head -60; return $r; }
+          left() { timeout 900 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --nocapture --test-threads=1 moves::left commit::told > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|^test |longest|(turn|prompt) ends after|panicked|^ *(left|right):|test result|^warning: unused|^  *-->" "$RUNNER_TEMP/out" | head -60; return $r; }
           echo "=== OLD CODE"; git checkout -q $BASE -- $S; left && { echo "NOT RED"; rc=1; }; grep -E "FAILED|SEEN" "$RUNNER_TEMP/out" | sort -u | head -20; git checkout -q HEAD -- $S
           echo "=== REPAIR"; left || { tail -60 "$RUNNER_TEMP/out"; rc=1; }
           echo "=== REPAIR, all of moves and commit"; timeout 1200 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- --ignored --test-threads=1 registration::faults::moves busy::commit commit_sync 2>&1 | grep -E "panicked|test result|FAILED" | tail -30 || rc=1
           plant() { echo "=== PLANT $1"; git diff --quiet && { echo "NOT PLANTED"; rc=1; }; if left; then echo "NOT SEEN"; rc=1; else grep -qE "^error(\[|:) " "$RUNNER_TEMP/out" && grep -E "could not compile" "$RUNNER_TEMP/out" && rc=1; echo SEEN; fi; git checkout -q HEAD -- crates; }
           [ $rc = 0 ] || exit 1
-          sed -i 's/if late {/if false \&\& late {/' $S/registration/handle.rs; plant "each hook waits again"
+          sed -i 's/if !published.reported(&head, end) {/if !published.reported(\&head, end) \&\& false {/' $S/registration/handle.rs; plant "each hook waits again"
           sed -i 's/^            r.own$/            r.own \&\& command.hook() \&\& false/' $S/registration/drive/head.rs; plant "the look holds its place"
           sed -i 's/self.owe_head(head);//' $S/registration/drive.rs; plant "the question is lost"
           sed -i 's/late.lock().unwrap().as_ref() == Some(&head)/late.lock().unwrap().is_some()/' $S/registration/handle.rs; plant "one wait for all commits"
+          sed -i 's/^        at_turn(ctx);/        let _ = at_turn;/' $S/service/hooks/drive/fast.rs; plant "a turn ends at once"
           exit $rc
       - name: Clippy
         if: ${{ !cancelled() }}
         run: cd rust && cargo clippy -q --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings && echo CLIPPY CLEAN
+  shards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 50}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "22.19.0"}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"; pnpm install --frozen-lockfile --silent && cd rust && rustup toolchain install && cargo fmt --check
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Build
+        run: cd rust && cargo build -q --locked -p squeal-cli && echo "SQUEAL_BIN=$PWD/target/debug/squeal" >> "$GITHUB_ENV"
       - name: The shards of registration and boundary
         if: ${{ !cancelled() }}
         run: |
