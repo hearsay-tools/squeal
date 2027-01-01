@@ -1,0 +1,48 @@
+name: Review 1321 follow-up
+on:
+  push:
+    branches: ['probe/review-1321-global']
+permissions: { contents: read }
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [beta, stable]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 2}
+      - run: |
+          cp -r review1321 "$RUNNER_TEMP/"
+          git checkout --detach 5b3da3f6b427d0b28f6779820acf7e30aec53bc6
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - if: matrix.side == 'stable'
+        uses: actions/checkout@v4
+        with: {ref: 'ace84ed8f3eb094a23aca0bf28fb20aa36366dfe', path: stable, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.side == 'beta'
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo build --locked -q -p squeal-cli
+          mkdir "$TMPDIR/beta"
+          cp target/debug/squeal "$TMPDIR/beta/"
+          "$TMPDIR/beta/squeal" --version
+      - if: matrix.side == 'stable'
+        run: git -C stable rev-parse HEAD && stable/plugins/claude-code/bin/squeal --version
+      - name: Config
+        shell: bash
+        run: python3 -u "$TMPDIR/review1321/config.py" ${{ matrix.side }} 2>&1 | tee "$TMPDIR/rows"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: '${{ matrix.side }}', path: '${{ runner.temp }}/rows', retention-days: 3}
