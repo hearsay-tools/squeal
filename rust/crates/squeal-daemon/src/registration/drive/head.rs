@@ -83,6 +83,7 @@ impl Driver {
             asked,
             deadline: asked + LOOK,
             project: false,
+            names: Vec::new(),
             reply: std::sync::mpsc::sync_channel(1).0,
         };
         self.control(e, owner, call, analysis);
