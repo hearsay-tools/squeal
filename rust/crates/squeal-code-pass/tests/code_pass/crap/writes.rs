@@ -11,10 +11,10 @@ const PARTS: usize = 3;
 /// `a.ts` and `many.ts` have failing functions and a record, `b.ts` waits for
 /// its test and no test loads `c.ts`.
 fn counted(db: &Store) {
-    complexity(db, 1, "{}");
+    complexity(db, &mut Pass::new("w", ObjectFormat::Sha1), 1, "{}");
     record(db, 0, 1);
 }
-fn complexity(db: &Store, revision: i64, q0: &str) {
+fn complexity(db: &Store, pass: &mut Pass, revision: i64, q0: &str) {
     let quiet: String = (0..QUIET)
         .map(|i| format!("function q{i}(){}\n", if i == 0 { q0 } else { "{}" }))
         .collect();
@@ -25,7 +25,6 @@ fn complexity(db: &Store, revision: i64, q0: &str) {
         ("c.ts", quiet.as_str()),
         ("many.ts", many.as_str()),
     ];
-    let mut pass = Pass::new("w", ObjectFormat::Sha1);
     for (path, text) in texts {
         let file = Source::bytes(text.as_bytes(), ObjectFormat::Sha1);
         pass.update(path, Some(file), revision);
@@ -229,9 +228,11 @@ fn a_first_judgement_that_was_cut_leaves_what_a_new_worktree_has() {
 fn an_edit_after_the_cut_marks_the_state_that_has_no_result() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
-    counted(&db);
+    let mut pass = Pass::new("w", ObjectFormat::Sha1);
+    complexity(&db, &mut pass, 1, "{}");
+    record(&db, 0, 1);
     stages(&db, &step(1), 1);
-    complexity(&db, 2, "{ return 1 }");
+    complexity(&db, &mut pass, 2, "{ return 1 }");
     let batch = stages(&db, &step(3), usize::MAX);
     assert!(batch.stages() > 1);
     publish(&db, &batch);
