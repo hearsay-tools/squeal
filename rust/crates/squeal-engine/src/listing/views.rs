@@ -21,6 +21,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
+    sync::Arc,
     time::Duration,
 };
 
@@ -34,6 +35,8 @@ pub(super) struct Read {
     identity: Option<Stamp>,
     /// In a nested repository, or its own folder (032-880).
     nested: bool,
+    /// The folders and links in it, where a tree goes on. None: it has none.
+    inner: Option<Arc<Entries>>,
 }
 
 impl Read {
@@ -73,7 +76,31 @@ impl Read {
             view: ViewRead::Unknown,
             identity: None,
             nested: false,
+            inner: None,
         }
+    }
+    /// For a name that leads to no folder: what is there, if anything.
+    fn no_folder(entry: &Entry, nested: bool) -> Self {
+        let kind = match entry {
+            Entry::Missing => "-",
+            Entry::File(..) => "f",
+            _ => "o",
+        };
+        Self {
+            names: Some(ABSENT_LISTING.into()),
+            view: ViewRead::Hash(walk_hash(format!(r#"["{kind}"]"#).as_bytes())),
+            identity: None,
+            nested,
+            inner: None,
+        }
+    }
+    /// For a name outside each nested repository: would a read say this again?
+    pub(super) fn still_none(&self, entry: &Entry) -> bool {
+        matches!(entry, Entry::Missing | Entry::File(..) | Entry::Other)
+            && *self == Self::no_folder(entry, false)
+    }
+    pub(super) fn inner(&self) -> Option<Arc<Entries>> {
+        self.inner.clone()
     }
 }
 
@@ -260,18 +287,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
             return Ok((Read::unlisted(), vec![]));
         }
         entry => {
-            let kind = match entry {
-                Entry::Missing => "-",
-                Entry::File(..) => "f",
-                _ => "o",
-            };
-            let read = Read {
-                names: Some(ABSENT_LISTING.into()),
-                view: ViewRead::Hash(walk_hash(format!(r#"["{kind}"]"#).as_bytes())),
-                identity: None,
-                nested,
-            };
-            return Ok((read, vec![]));
+            return Ok((Read::no_folder(&entry, nested), vec![]));
         }
     };
     let before = Stamp::of(&dir)?;
@@ -321,11 +337,14 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
                 names_hash(&names)
             }
         });
+    let leads = |kind| matches!(kind, FileType::Directory | FileType::Symlink);
+    let inner: Entries = (entries.iter().filter(|(_, kind)| leads(*kind)).cloned()).collect();
     let read = Read {
         names,
         view: proof(&entries),
         identity: Some(before),
         nested,
+        inner: (!inner.is_empty()).then(|| Arc::new(inner)),
     };
     Ok((read, entries))
 }

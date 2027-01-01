@@ -6,14 +6,23 @@ use std::os::unix::fs::PermissionsExt;
 
 #[path = "git_fails/names.rs"]
 mod names;
+#[path = "git_fails/repeat.rs"]
+mod repeat;
 
 /// Each line of `../arm` disturbs one call of the git command that it names,
 /// `<command> <how>`, or `any <how>`. The name of each call goes to `../calls`.
+/// `meanwhile` runs the first file in `../meanwhile`, in the worktree. If there is
+/// that folder, the names of each `check-ignore` are a line in `../asks`.
 const GIT: &str = r#"#!/bin/sh
 d='DIR'
 [ "$1" = --git-dir=.git ] && what=$2 || what=$1
 is() { [ "$1" = "$what" ] || [ "$1" = any ]; }
 echo "$what" >> "$d/calls"
+if [ "$what" = check-ignore ] && [ -d "$d/meanwhile" ]; then
+  /bin/cat > "$d/asked"
+  (/usr/bin/tr '\0' ' ' < "$d/asked"; echo) >> "$d/asks"
+  exec < "$d/asked"
+fi
 how=
 if [ -e "$d/always" ]; then
   read -r of how < "$d/always"
@@ -26,6 +35,9 @@ case $how in
 slow) /bin/sleep 5;;
 fail) echo 'fatal: unable to read the index' >&2; exit 128;;
 gone) echo "warning: could not open directory 'gone/': No such file or directory" >&2;;
+meanwhile) next=$(/bin/ls "$d/meanwhile" | /usr/bin/head -n 1)
+  (cd "$d/repo" && PATH=/usr/bin:/bin /bin/sh -e "$d/meanwhile/$next" < /dev/null) || echo "$next" >> "$d/broken"
+  /bin/rm "$d/meanwhile/$next";;
 away) /bin/mv "$d/repo/out" "$d/out";;
 link) /bin/cat > "$d/asked"
   /bin/mkdir "$d/repo/out"; /bin/mv "$d/out/dir" "$d/repo/out/real"; /bin/ln -s real "$d/repo/out/dir"

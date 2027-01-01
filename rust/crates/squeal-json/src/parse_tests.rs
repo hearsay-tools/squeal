@@ -131,3 +131,22 @@ fn refuses_nesting_deeper_than_its_limit() {
     let fits = format!("{}{}", "[".repeat(1_000), "]".repeat(1_000));
     assert!(parse(&fits).is_ok());
 }
+
+/// A few names are compared one by one, more are found in a map (032-1385).
+#[test]
+fn a_repeated_name_keeps_its_first_place_and_its_last_value_in_any_object() {
+    for names in [1, 2, 31, 32, 33, 34, 100] {
+        for (first, again) in [(0, names), (names / 2, names), (names - 1, names), (0, 1)] {
+            let mut list: Vec<_> = (0..names).map(|n| format!(r#""n{n}":{n}"#)).collect();
+            list.insert(again, format!(r#""n{first}":"new""#));
+            let want: Vec<_> = (0..names)
+                .map(|n| match n == first && again > first {
+                    true => format!(r#""n{n}":"new""#),
+                    false => format!(r#""n{n}":{n}"#),
+                })
+                .collect();
+            let text = format!("{{{}}}", list.join(","));
+            assert_eq!(round_trip(&text), format!("{{{}}}", want.join(",")));
+        }
+    }
+}

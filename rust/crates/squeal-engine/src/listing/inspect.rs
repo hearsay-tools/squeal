@@ -67,15 +67,13 @@ impl Root {
         }
     }
 
-    /// Only local filesystems with fine-grained directory change times. A
-    /// moving pass skips final verification, so its early stats prove nothing.
+    /// Only local filesystems with fine-grained directory change times.
     pub(super) fn trusts_times(&self) -> bool {
+        // ext, XFS, tmpfs. In particular no network or overlay mounts.
         #[cfg(target_os = "linux")]
-        if !self.moving {
-            // ext, XFS, tmpfs. In particular no network or overlay mounts.
-            return fs::fstatfs(&self.fd)
-                .is_ok_and(|s| matches!(s.f_type as u32, 0xEF53 | 0x5846_5342 | 0x0102_1994));
-        }
+        return fs::fstatfs(&self.fd)
+            .is_ok_and(|s| matches!(s.f_type as u32, 0xEF53 | 0x5846_5342 | 0x0102_1994));
+        #[cfg(not(target_os = "linux"))]
         false
     }
 
