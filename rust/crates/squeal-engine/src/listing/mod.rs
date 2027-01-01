@@ -291,6 +291,12 @@ impl Listing {
         self.names.as_ref().is_some_and(|names| names.ignores(name))
     }
 
+    /// Did git track this name in the last pass, also if the file is gone?
+    pub(crate) fn git_tracks(&self, id: PathId, name: &str) -> bool {
+        let names = self.names.as_ref();
+        names.is_none_or(|names| names.members.tracks(id, name))
+    }
+
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
         self.repo.format
     }

@@ -1,12 +1,15 @@
 //! 032-1318. A test writes a file into a folder that Git ignores and that it
 //! also looks at. Its key then moves while it runs, and it would again in the
-//! next run, so nobody would ever hear what the test says.
+//! next run, so nobody would ever hear what the test says. The same holds for a
+//! file that Git knows nothing of, if the test's own process wrote it (032-1196).
 use super::*;
 
 /// What a pass found moved, of which a run can have written some itself.
 pub(super) struct Moves {
     files: HashSet<PathId>,
     folders: HashSet<PathId>,
+    /// Those of `files` that came or went and that Git does not ignore.
+    presence: HashSet<PathId>,
 }
 
 impl Moves {
@@ -24,7 +27,7 @@ impl Moves {
             name(id).is_none_or(|p| p == "squeal.config.json" || p.ends_with(".gitignore"))
         };
         let ignored = |id: &PathId| name(id).is_some_and(|p| listing.git_ignores(p));
-        if files.iter().any(settings) || !presence.iter().all(ignored) {
+        if files.iter().any(settings) {
             return None;
         }
         // The worktree itself has no id. Its names are never a run's own.
@@ -32,10 +35,12 @@ impl Moves {
         Some(Self {
             files: files.iter().copied().collect(),
             folders: folders.iter().map(folder).collect::<Option<_>>()?,
+            presence: presence.iter().copied().filter(|p| !ignored(p)).collect(),
         })
     }
 
-    /// Does Git ignore all that moved of this key, none of it code?
+    /// Is all that moved of this key a file that the test writes itself, or a name
+    /// that Git ignores and that is no code?
     pub fn by_run(
         &self,
         ledger: &Ledger,
@@ -47,10 +52,12 @@ impl Moves {
         let Some(key) = index.get(ledger, file) else {
             return false;
         };
-        let ignored = |id: PathId| {
-            let name = ledger.paths().resolve(id);
-            let name = name.and_then(|name| str::from_utf8(name).ok());
-            name.is_some_and(|name| listing.git_ignores(name))
+        let name = |id| str::from_utf8(ledger.paths().resolve(id)?).ok();
+        let ignored = |id| name(id).is_some_and(|name| listing.git_ignores(name));
+        // The report of this run has to say so too (`Doubt::of`).
+        let own = |id| {
+            keying.rewrites(ledger, file, id)
+                && name(id).is_some_and(|name| !listing.git_tracks(id, name))
         };
         let folders = key.listings.iter().filter_map(|(dir, _)| *dir);
         let folders = folders.filter(|dir| self.folders.contains(dir));
@@ -59,7 +66,8 @@ impl Moves {
         let mut folders = folders.peekable();
         (files.peek().is_some() || folders.peek().is_some())
             && folders.all(ignored)
-            && files.all(|id| ignored(id) && !keying.is_code(ledger, file, index, id))
+            && self.presence.iter().all(|&id| own(id))
+            && files.all(|id| own(id) || ignored(id) && !keying.is_code(ledger, file, index, id))
     }
 }
 
