@@ -93,7 +93,7 @@ fn readers_move_up_in_a_look_that_results_disturb() {
     let r = Repo::new();
     readers(&r, 8, 0);
     let relay = Relay::new(&r, |s| {
-        s.checkpoint == 2 && s.pass < Duration::from_millis(3000)
+        (s.checkpoint == 2 || s.own) && s.pass < Duration::from_millis(3000)
     });
     fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
     let (child, _) = spawn_via(&r, &relay, &["--wait=60000", "lib.mjs"]);
@@ -106,7 +106,7 @@ fn readers_move_up_in_a_look_that_results_disturb() {
     let looks = |until: usize| {
         let before = calls[..until].iter();
         before
-            .filter(|c| [STATUS, REFRESH].contains(&c.tag))
+            .filter(|c| [STATUS, REFRESH].contains(&c.tag) && !c.own())
             .count()
     };
     let moves: Vec<_> = (0..calls.len())

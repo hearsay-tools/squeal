@@ -97,8 +97,8 @@ fn a_daemon_that_refuses_as_busy_is_alive() {
     ] {
         alive_without_a_verdict(&r, what, || {
             Relay::replying(&r, |c, _| {
-                tags.contains(&c.tag)
-                    .then_some(Instead::Refuse(Refusal::Busy))
+                // Nor for the question that ends a look without the whole list.
+                (tags.contains(&c.tag) || c.own()).then_some(Instead::Refuse(Refusal::Busy))
             })
         });
     }
