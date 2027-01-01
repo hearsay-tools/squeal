@@ -52,6 +52,9 @@ function isResult({ code, text }, i, broken, named) {
     : !text.includes("FAIL") && /\d+ test files current/.test(text);
 }
 
+/** An answer that says itself that something still runs or waits came before the result. That is no wrong answer. */
+const isEarly = ({ text }) => /not current|not listed|pending|queued|running/.test(text);
+
 /** An edit of the source file `i`, with new bytes each time, until the agent has its result. */
 async function edit(i, broken, way) {
   const path = plan.modulePath(i);
@@ -59,8 +62,10 @@ async function edit(i, broken, way) {
   const used = meter.seconds();
   setModule(i, broken);
   const from = now();
+  const since = Date.now();
   let told = said(await side.toolCall("Edit", path, first), broken);
   let took = null;
+  let after = () => {};
   if (way === "told by a hook") {
     while (!told && seconds(from) < 60) {
       await sleep(250);
@@ -73,11 +78,23 @@ async function edit(i, broken, way) {
     const asked = { "the test": [plan.testPath(i)], "the source file": [path] }[way] ?? [];
     const ask = ["status", "--wait", "120000", ...asked];
     const reply = await side.squeal(ask, { cwd: first, ms: 180_000 });
-    if (isResult(reply, i, broken, asked.length > 0)) took = seconds(from);
-    else kit.wrong(`${what} ${i}, wait for ${way}`, `exit ${reply.code} ${reply.text}`);
+    const answered = Date.now() - since;
+    const holds = isResult(reply, i, broken, asked.length > 0);
+    if (holds) took = seconds(from);
+    else if (asked.length > 0 || !isEarly(reply))
+      kit.wrong(`${what} ${i}, wait for ${way}`, `exit ${reply.code} ${reply.text}`);
+    after = () => {
+      const recorded = kit.recorded(plan.testPath(i), since);
+      const says = reply.text.replace(/\s+/g, " ").slice(0, 300);
+      kit.record.answers.push({ what, way, answered, recorded, holds, says });
+    };
     kit.cell(`${what} until its result, wait for ${way}`, took);
     kit.cell(`processor seconds until the result of a ${what}`, meter.seconds() - used);
   }
+  // What is left to tell goes out now, not in the next edit.
+  await kit.quiet(first, 120_000);
+  await side.toolCall("Read", path, first);
+  after();
 }
 
 async function edits() {
@@ -85,9 +102,6 @@ async function edits() {
   for (let n = 0; n < turns; n++) {
     for (const broken of [true, false]) {
       await edit(5 + n, broken, WAITS[n % WAITS.length]);
-      // What is left to tell goes out now, not in the next edit.
-      await kit.quiet(first, 120_000);
-      await side.toolCall("Read", plan.modulePath(5 + n), first);
       await sleep(2000);
     }
     if (!docker && (n === 4 || n === 9)) {

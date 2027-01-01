@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { now, sleep } from "../runners/side.mjs";
 import { Meter } from "./meter.mjs";
 import { MeteredSide } from "./side.mjs";
@@ -29,6 +30,7 @@ export class Kit {
     this.out = out;
     this.label = `${arm} ${lane}`;
     this.record = { arm, lane, files: total, cells: {}, wrong: [], notes: [] };
+    this.record.answers = [];
     this.record.hooks = this.side.hooks;
   }
 
@@ -55,6 +57,22 @@ export class Kit {
   note(text) {
     this.record.notes.push(text);
     console.log("note", this.label, text);
+  }
+
+  /** When Squeal stored the first result of a test file after `since`, in ms after it. Both versions have this table. */
+  recorded(testPath, since) {
+    const db = new DatabaseSync(join(this.first, ".git/squeal/store.sqlite"), { readOnly: true });
+    try {
+      const sql =
+        "SELECT min(r.recorded_at) AS at FROM results r JOIN checks c ON c.id = r.check_id WHERE c.test_path = ? AND r.recorded_at >= ?";
+      const { at } = db.prepare(sql).get(testPath, since);
+      return at === null ? null : at - since;
+    } catch (error) {
+      this.note(`no time of a result: ${error.message}`);
+      return null;
+    } finally {
+      db.close();
+    }
   }
 
   git(cwd, ...args) {

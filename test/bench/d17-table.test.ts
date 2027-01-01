@@ -113,3 +113,33 @@ test("the meter reads a process by its whole time and its anonymous memory", () 
   expect(processSeconds("")).toBe(0);
   expect(anonymous("VmRSS:\t 9 kB\nRssAnon:\t    2048 kB\n")).toBe(2 ** 21);
 });
+
+test("an unnamed wait that answers before the result is not compared", () => {
+  const cell = "fix until its result, wait for no name";
+  const run = (took: number | null, holds: boolean) =>
+    record(1, {
+      cells: { [cell]: [took] },
+      answers: [
+        { what: "fix", way: "no name", answered: 450, recorded: 600, holds, says: "1 running" },
+      ],
+    });
+  const one = [{ lane: "jest", files: 100, pairs: 1 }];
+  const table = (stable: object) =>
+    build(
+      new Map([
+        ["jest-stable-1", stable],
+        ["jest-control-1", stable],
+        ["jest-beta-1", run(1.2, true)],
+      ]),
+      one,
+    );
+  const early = table(run(null, false));
+  expect(early.rows[0].mark).toBe(
+    "not comparable: stable and control can answer before the result",
+  );
+  expect(early.missing).toEqual([]);
+  expect(render(early, { beta: "b", stable: "s" })).toContain(
+    "| jest | fix | stable | 0 of 1 | 1 | 0.45 | 0.60 | 1 running |",
+  );
+  expect(table(run(0.45, true)).rows[0].mark).toBe("**ABOVE**");
+});

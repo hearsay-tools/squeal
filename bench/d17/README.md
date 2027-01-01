@@ -23,6 +23,7 @@ It runs on GitHub's machines, at most three jobs at a time, never on the develop
 - **Memory:** the sum of `RssAnon` of all processes in the cgroup, twice a second. A peak between two looks is missed.
 - **Hooks:** the time of the whole process, 30 calls of each kind without news and 10 with. `slowest tenth` is the 27th of 30. Stable's second process at `SessionStart` and `UserPromptSubmit`, which waits in the background, is not started.
 - **Breaks and fixes** are cells of their own, as stable answers a fix three times as fast as a break. So are the ways to wait: for the test, for the source file, without a name, and no wait, where the agent is told by a hook.
+- **A wait without a name** exits 0 for a known failure too, so its text is read. An answer that still names running tests came before the result: it has no time, its cell is not compared, and a second table says how many answers held the result and when that result was stored.
 - **An edit that reaches all tests** makes one test file fail, `probe`, so an old pass cannot look like a result.
 
 ## Jobs
