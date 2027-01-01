@@ -234,6 +234,18 @@ impl WorktreeEngine {
                 w.min_workers = w.min_workers.max(min).min(w.max_workers);
             }
         }
+        if w.promoted_placement == squeal_scheduler::Placement::Local
+            && self.config.hosts[part as usize].at().separate_pass()
+        {
+            // Vitest's own default, where the project names no number.
+            static CPUS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+            let cpus =
+                *CPUS.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+            let ceiling = table
+                .and_then(|t| host::width_limits(t, f.project.as_str()))
+                .and_then(|l| l.ceiling);
+            w.own_workers = Some(ceiling.unwrap_or(cpus - 1).max(w.min_workers).max(1));
+        }
         let known = self.outcomes.known(&self.ledger, f);
         w.duration_ms = known.and_then(duration).or_else(|| self.times.get(id));
         w.priority = if known.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail)) {

@@ -1,7 +1,7 @@
 use super::*;
 use queue::Wake;
 use std::{cell::Cell, cmp::Reverse};
-use width::{allocate, estimate_ms, one_of_many, pool_of};
+use width::{allocate, estimate_ms, one_of_many, pool_of, ungranted};
 
 impl Entry {
     pub(super) fn first(&self) -> bool {
@@ -449,6 +449,16 @@ impl Scheduler {
                         &mut grant,
                     )
                 } else {
+                    let like_it = |e: &&&Entry| {
+                        let (one, other) = (&e.work, &head.work);
+                        e.first() && (one.lane, one.part) == (other.lane, other.part)
+                    };
+                    let size = match kind {
+                        Kind::Edit => {
+                            ungranted(head, eligible.iter().filter(like_it).count(), size)
+                        }
+                        _ => size,
+                    };
                     let mut selected = pick(&eligible, kind, size);
                     allocate(&mut selected, kind, self.policy, &mut grant)
                         .map(|allocation| Candidate::new(&selected, kind, allocation))

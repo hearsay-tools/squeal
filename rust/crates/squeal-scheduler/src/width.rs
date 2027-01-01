@@ -52,6 +52,18 @@ fn width(files: &[&Entry], workers: usize) -> usize {
         .min(files.len())
 }
 
+/// How many files may share a run without a grant where `waiting` files like
+/// `head` wait. Four files on three processes take two rounds, so if one run
+/// does not hold them all, it takes as many as its processes end together. Else
+/// they stay together: a run of its own for the last file costs more than the
+/// second round (032-1383).
+pub(super) fn ungranted(head: &Entry, waiting: usize, tier_size: usize) -> usize {
+    match head.work.own_workers {
+        Some(own) if waiting > tier_size && own <= tier_size => tier_size - tier_size % own,
+        _ => tier_size,
+    }
+}
+
 /// A named batch follows edit routing. Test the first local file against
 /// both walls (tier-pick.ts): only switch to local sizing if it joins the
 /// remote prefix and the whole prefix including it fits here too.
@@ -96,7 +108,7 @@ fn batch(
     }
 
     // Refused or narrower than an edit: re-pick without the wall or a lease.
-    let edit = tier_size.min(files.len());
+    let edit = ungranted(files[0], files.len(), tier_size).min(files.len());
     if workers < least || width(&files[..keep], workers) < width(&files[..edit], edit) {
         files.truncate(edit);
         return Some(Allocation::Unleased);

@@ -102,6 +102,9 @@ pub struct Work {
     pub part: u32,
     pub min_workers: usize,
     pub max_workers: usize,
+    /// The processes its runner takes for a run that has no grant. None: one
+    /// for each file (032-1383).
+    pub own_workers: Option<usize>,
     /// Some(n) for a non-cancelling runner with up to n light files per backlog slot.
     pub slot: Option<usize>,
     /// Set by the scheduler until its key changes: it came back from the
@@ -140,6 +143,7 @@ impl Work {
             part: 0,
             min_workers: 1,
             max_workers: usize::MAX,
+            own_workers: None,
             slot: None,
             here: false,
             older: false,
