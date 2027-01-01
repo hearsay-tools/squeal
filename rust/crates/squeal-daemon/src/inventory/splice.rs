@@ -128,6 +128,50 @@ impl<'a> Map<'a> {
     }
 }
 
+/// The text of a map without the paths of which `gone` says so for a name.
+/// `None` for any text that is not as a map is written.
+pub(crate) fn without<'a>(
+    raw: &'a str,
+    mut gone: impl FnMut(&'a str) -> Option<Box<dyn Fn(&str) -> bool + 'a>>,
+) -> Option<String> {
+    let text = raw.as_bytes();
+    if raw == "{}" {
+        return Some(raw.into());
+    }
+    let mut out = String::with_capacity(raw.len() / 4);
+    let mut at = 0;
+    while matches!((text.get(at)?, at), (b'{', 0) | (b',', 1..)) {
+        let end = string(text, at + 1)?;
+        let close = array(text, end + 1)?;
+        if text[end] != b':' {
+            return None;
+        }
+        out.push_str(&raw[at..end + 2]);
+        // An escape is rare. Such a name stays.
+        let plain = |range: &str| !range.contains('\\');
+        let name = &raw[at + 2..end - 1];
+        let gone = plain(name).then(|| gone(name)).flatten();
+        let mut from = end + 2;
+        while from < close - 1 {
+            let to = string(text, from)?;
+            let path = &raw[from + 1..to - 1];
+            if !(gone.as_ref()).is_some_and(|gone| plain(path) && gone(path)) {
+                if !out.ends_with('[') {
+                    out.push(',');
+                }
+                out.push_str(&raw[from..to]);
+            }
+            from = to + 1;
+        }
+        out.push(']');
+        at = close;
+    }
+    (&raw[at..] == "}").then(|| {
+        out.push('}');
+        out
+    })
+}
+
 /// The end of the string that starts at `at`.
 fn string(text: &[u8], mut at: usize) -> Option<usize> {
     if text.get(at) != Some(&b'"') {

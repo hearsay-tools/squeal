@@ -180,6 +180,10 @@ impl Tree<'_> {
 }
 
 fn repo() -> Repo {
+    repo_with(|_| {})
+}
+
+fn repo_with(more: impl FnOnce(&Path)) -> Repo {
     Repo::init(|root| {
         let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
         let policy = format!(
@@ -197,6 +201,7 @@ fn repo() -> Repo {
         for i in 0..9 {
             fs::write(root.join(format!("m{i}.cjs")), "module.exports = 1;").unwrap();
         }
+        more(root);
     })
 }
 
@@ -375,6 +380,7 @@ fn orders(seed: u64, missing: bool) {
     }
 }
 mod absent;
+mod closure;
 mod first;
 mod kept;
 mod left;

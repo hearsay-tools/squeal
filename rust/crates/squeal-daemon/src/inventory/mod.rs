@@ -15,6 +15,7 @@ mod rows;
 mod sets;
 mod shared;
 mod splice;
+pub(crate) use splice::without;
 pub(crate) mod sweep;
 mod walks;
 pub(crate) mod withheld;
