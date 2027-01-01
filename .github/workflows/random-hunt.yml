@@ -1,5 +1,5 @@
 name: Review own writes
-run-name: '1318 independent transient and stop'
+run-name: '1318 independent named peer'
 on: workflow_dispatch
 permissions: { contents: read, actions: read }
 env:
@@ -32,7 +32,7 @@ jobs:
             jq '.commit,.version' "$RUNNER_TEMP/$kind/bundle.json"
           done
           for kind in head base stable; do "$RUNNER_TEMP/$kind/bin/squeal" --version; done
-      - name: Transient and stop
+      - name: Named peer
         run: |
-          printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" local temp > "$TMPDIR/$1-temp.log" 2>&1; echo "$1 local temp exited $?"' _
+          printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" local peer > "$TMPDIR/$1-peer.log" 2>&1; echo "$1 local peer exited $?"' _
           for i in head base stable; do cat "$TMPDIR/$i-temp.log"; done

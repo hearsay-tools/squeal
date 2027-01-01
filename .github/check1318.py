@@ -78,33 +78,14 @@ def watch(label,secs,first=0):
  hook(label); hook(label);say('CHECK',label,'calls',n+2,'events',[(r[0],r[3:]) for r in events()[first:]])
  stats(label)
 
-def transient():
- def flag(i):put('src.mjs',f'export const mode={i};\n')
- flag(0)
- for suite in ['vt','nt']:
-  put('out/'+suite+'-temp/ready','yes')
-  text(suite,'temp',"""import {mode} from '../src.mjs';
- test('artifact',async()=>{
-   mark('begin',mode);
-   if(mode===1)await delay(850);
-   const v=fs.readFileSync(dir+'/ready','utf8');mark('value',mode,v);
-   if(v==='no'||mode===2){
-    shot();mark('shot',mode);await delay(mode===2?5500:1200);mark('done',mode);throw Error('NOT READY-'+mode)
-   }
- })""")
- conf();run(SQ,'run','--all','--wait','20000',show=True);watch('baseline',5)
- n=len(events());flag(1);handled=n;seen=set();begin=time.time()
- while time.time()-begin<22 and len(seen)<4:
-  for r in events()[handled:]:
-   handled+=1
-   if r[3] not in ('begin','value') or tuple([r[0],r[3]]) in seen:continue
-   put('out/'+r[0]+'/ready','no' if r[3]=='begin' else 'yes');seen.add((r[0],r[3]));say('EDIT',r[0],r[3:],int(time.time()*1000)-r[1])
-  time.sleep(.015)
- watch('transient',15,n);time.sleep(22);watch('idle',3,n)
- n=len(events());flag(2);begin=time.time()
- while time.time()-begin<10 and not any(r[3]=='shot' for r in events()[n:]):time.sleep(.02)
- time.sleep(.55);say('CHECK','beforeStop',[(r[0],r[3:]) for r in events()[n:]]);run(SQ,'stop',show=True);stats('stopped',False)
- flag(3);run(SQ,'start',show=True);watch('resumed',14,n)
- n=len(events());flag(4);watch('next',7,n)
-try:transient()
+def peer():
+ put('src.mjs','export const broken=false;\n')
+ text('vt','snap',"""import {broken} from '../src.mjs';
+ test('capture',async()=>{mark('begin',broken);if(broken){shot();await delay(400);mark('done',broken);throw Error('BROKEN')}});""")
+ conf();run(SQ,'run','tests','vt/snap.test.mjs','--wait','15000',show=True);watch('baseline',3)
+ n=len(events());put('src.mjs','export const broken=true;\n');watch('broken',7,n)
+ run('git','worktree','add','-q','-b','branch',W);shutil.copytree(P/'node_modules',W/'node_modules',symlinks=True);shutil.copytree(P/'out',W/'out');shutil.copyfile(P/'src.mjs',W/'src.mjs')
+ n=len(events());run(SQ,'start',root=W,show=True);time.sleep(4);run(SQ,'status','vt/snap.test.mjs',root=W,show=True);run(SQ,'run','tests','vt/snap.test.mjs','--wait','15000',root=W,show=True);time.sleep(3);say('PEER','narrow',[(r[0],r[2]==str(W),r[3:]) for r in events()[n:]]);run(SQ,'status','vt/snap.test.mjs',root=W,show=True);stats('peer');run(SQ,'stop',root=W,show=True)
+ n=len(events());run(SQ,'run','tests','vt/snap.test.mjs','--wait','15000',show=True);watch('narrow',4,n)
+try:peer()
 finally:run(SQ,'stop',show=True)
