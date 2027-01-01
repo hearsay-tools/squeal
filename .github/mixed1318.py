@@ -10,7 +10,7 @@ env=dict(HOME=str(H),PATH=f'{H}:{Path(node).parent}:{Path(pnpm).parent}:/usr/bin
 def run(*args,root=P,data=None,show=False,timeout=80):
  p=sp.run(args,cwd=root,env=dict(env,CLAUDE_PROJECT_DIR=str(root)),input=data,text=True,capture_output=True,timeout=timeout)
  out=(p.stdout+' '+p.stderr).strip()
- if show or p.returncode:say('CMD',*args[1:],p.returncode,out[-470:])
+ if show or p.returncode:say('CMD',*args[1:],p.returncode,out[:1800])
  return p.stdout
 
 def hook(label,first=False):
@@ -96,6 +96,13 @@ def mixed():
   s=run(SQ,'status','vt/blend.test.mjs'); say('ONE',phase,json.dumps(s)[:2200]);
   if phase in (1,2,4,5,6):
    say('WHY',phase,json.dumps(run(SQ,'why','vt/blend.test.mjs > sibling'))[:1200])
+  if phase in (1,2):
+   say('PHASE',phase,'named verdicts')
+   run(SQ,'status','vt/blend.test.mjs',show=True)
+   run(SQ,'status','--wait','7000','vt/blend.test.mjs',show=True)
+   run(SQ,'run','tests','vt/blend.test.mjs','--wait','10000',show=True)
+   run(SQ,'status','vt/blend.test.mjs',show=True)
+   hook('asked'+str(phase));stats('asked'+str(phase))
   if phase==3:
    n=len(events());run(SQ,'stop',show=True);run(SQ,'start',show=True);watch('restart',10,n)
  with contextlib.closing(sqlite3.connect(f'file:{P}/.git/squeal/store.sqlite?mode=ro',uri=True)) as db:

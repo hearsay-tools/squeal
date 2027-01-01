@@ -1,39 +1,84 @@
 name: Review own writes
-run-name: '1318 independent second look, mixed states and restart'
+run-name: '1318 independent mixed status and sibling transitions'
 on: workflow_dispatch
 permissions: { contents: read, actions: read }
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEAD_CODE: 667e55a55ef6d1d3407a5fc7a428326ea3e7d79a
+  BASE_CODE: fefe914471854ea1f58596fd582a591548175474
 jobs:
-  live:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp .github/mixed1318.py "$RUNNER_TEMP/mixed.py"
+          git checkout --detach "$HEAD_CODE"
+          git rev-parse HEAD
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version}
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - run: cd rust && rustup toolchain install
+      - name: Package
+        env:
+          T: x86_64-unknown-linux-musl
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CARGO_PROFILE_RELEASE_STRIP: none
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools
+          (cd rust && rustup target add "$T")
+          mkdir "$TMPDIR/packages"
+          for kind in head; do
+            if [[ $kind = base ]]; then git checkout --detach "$BASE_CODE"; fi
+            git rev-parse HEAD
+            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
+            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$TMPDIR/bundles-$kind" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+            cp "$TMPDIR/bundles-$kind/squeal-linux-x64.tar.gz" "$TMPDIR/packages/$kind.tar.gz"
+          done
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: '${{ runner.temp }}/packages', retention-days: 2}
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 53057896302
           name: packages
-          path: ${{ runner.temp }}/packages
+          path: ${{ runner.temp }}/original
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 53062095589
           name: packages
           path: ${{ runner.temp }}/second
-      - run: |
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          echo "PNPM=$(node -p 'require("./package.json").packageManager')" >> "$GITHUB_ENV"
-          mkdir "$RUNNER_TEMP/head" "$RUNNER_TEMP/old"
-          tar xzf "$RUNNER_TEMP/second/head.tar.gz" -C "$RUNNER_TEMP/head"
-          tar xzf "$RUNNER_TEMP/packages/head.tar.gz" -C "$RUNNER_TEMP/old"
-          for kind in head old; do jq '.commit,.version' "$RUNNER_TEMP/$kind/bundle.json"; done
       - name: Mixed checks
         run: |
-          printf '%s\n' 'head local' 'old local' 'head loop' | xargs -P3 -n2 bash -c 'python3 -u .github/mixed1318.py "$1" "$2" mixed > "$TMPDIR/$1-$2.log" 2>&1; echo "$1 $2 mixed exited $?"' _
-          for i in head-local old-local head-loop; do cat "$TMPDIR/$i.log"; done
+          export PNPM="$(node -p 'require("./package.json").packageManager')"
+          mkdir "$TMPDIR/head" "$TMPDIR/old" "$TMPDIR/prior"
+          tar xzf "$TMPDIR/packages/head.tar.gz" -C "$TMPDIR/head"
+          tar xzf "$TMPDIR/second/head.tar.gz" -C "$TMPDIR/prior"
+          tar xzf "$TMPDIR/original/head.tar.gz" -C "$TMPDIR/old"
+          for kind in head prior old; do jq '.commit,.version' "$TMPDIR/$kind/bundle.json"; done
+          printf '%s\n' 'head local' 'prior local' 'old local' 'head loop' | xargs -P4 -n2 bash -c 'python3 -u "$TMPDIR/mixed.py" "$1" "$2" mixed > "$TMPDIR/$1-$2.log" 2>&1; echo "$1 $2 mixed exited $?"' _
+          for i in head-local prior-local old-local head-loop; do cat "$TMPDIR/$i.log"; done
+      - name: Verify
+        run: |
+          pnpm run build
+          git diff --exit-code
+          pnpm run lint
+          pnpm run typecheck
+          git status --short
