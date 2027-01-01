@@ -8,6 +8,11 @@ impl Entry {
         self.origin == Origin::Edit || (self.batch.is_some() && !self.broad)
     }
 
+    /// An edit since the start, or a named wait for one.
+    pub(super) fn edits(&self) -> bool {
+        self.first() && !self.older()
+    }
+
     /// Changed before the daemon started, and no named wait moved it up.
     fn older(&self) -> bool {
         self.work.older && self.batch.is_none()
