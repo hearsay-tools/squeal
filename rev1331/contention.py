@@ -36,10 +36,4 @@ exec /usr/bin/git "$@"
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(dir=TMP,prefix='rv') as d:
         make(Path(d),True)
-        for n in range(2):
-            for v in ('base','head'):
-                try:race(v,n)
-                except Exception: traceback.print_exc()
-        try:
-            with Clone('base','smoke') as r: print('BASESMOKE',len(r.states(r.x)),len(r.states(r.y)))
-        except Exception: traceback.print_exc()
+        for n,v in enumerate(['head','base','head','base','head','head']):race(v,n)
