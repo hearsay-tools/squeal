@@ -540,11 +540,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     // its tests: each look asks again, none is left out (032-1405).
                     s.asked = asks.done(s.revision) && !selected.readers_pending;
                 }
-                if opts.wait.is_some()
-                    && let Some((edit, newest)) = edit.as_ref().zip(newest)
-                {
+                if opts.wait.is_some() && opts.paths.is_empty() && refreshed {
                     let revision = n(&status["revision"]);
-                    still = (edit.pending > 0).then(|| {
+                    let newest = edit.as_ref().and(newest);
+                    let open = edit.as_ref().is_none_or(|e| e.pending > 0);
+                    still = open.then(|| {
                         still::Still::of_edits(revision, &selected, newest, start.elapsed())
                     });
                 }

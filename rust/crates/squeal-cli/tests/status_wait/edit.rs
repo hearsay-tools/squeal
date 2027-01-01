@@ -183,12 +183,31 @@ fn a_move_can_close_and_reopen_before_the_first_page() {
 /// the next look a second later, and it has made no more looks for that.
 #[test]
 fn a_stored_result_ends_the_wait_soon() {
+    told_soon(0);
+}
+
+/// The same when the looks that follow meet the save and prove nothing, as
+/// beside the longer checks of a container.
+#[test]
+fn a_look_that_proves_nothing_is_soon_followed_by_another() {
+    told_soon(2);
+}
+
+fn told_soon(unproven: usize) {
     use super::{boundary::spawn_via, relay::*};
     use std::sync::atomic::{AtomicUsize, Ordering};
     let r = pace::ready();
     pace::blocked(&r, "x.test.mjs", "throw Error('broken');");
     r.status(&["--wait=400", "x.test.mjs"], 3);
+    let db = r.root.join(".git/squeal/store.sqlite");
+    let newest = move || -> i64 {
+        let db = rusqlite::Connection::open(&db).unwrap();
+        let sql = "SELECT COALESCE(MAX(rowid),0) FROM runs";
+        db.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let before = newest();
     let (looks, home) = (AtomicUsize::new(0), r.home.clone());
+    let (left, run) = (AtomicUsize::new(unproven), newest.clone());
     let relay = Relay::new(&r, move |seen| {
         // One before the edit window, then a look a second.
         if seen.tag == STATUS && looks.fetch_add(1, Ordering::Relaxed) == 3 {
@@ -198,16 +217,11 @@ fn a_stored_result_ends_the_wait_soon() {
                 fs::write(gate, "").unwrap();
             });
         }
-        false
+        seen.checkpoint == 2
+            && left.load(Ordering::Relaxed) > 0
+            && run() > before
+            && left.fetch_sub(1, Ordering::Relaxed) > 0
     });
-    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
-    let newest = || -> i64 {
-        db.query_row("SELECT COALESCE(MAX(rowid),0) FROM runs", [], |row| {
-            row.get(0)
-        })
-        .unwrap()
-    };
-    let before = newest();
     let (child, started) = spawn_via(&r, &relay, &["--wait=20000"]);
     while newest() == before {
         assert!(started.elapsed() < Duration::from_secs(15), "no run stored");
@@ -221,6 +235,9 @@ fn a_stored_result_ends_the_wait_soon() {
     assert_eq!(code, Some(0), "{why}");
     assert_eq!(v["wait"]["outcome"], "news", "{why}");
     assert!(late < Duration::from_millis(400), "{why}");
-    let looks = relay.calls().iter().filter(|c| c.tag == STATUS).count();
-    assert!(looks <= 6, "{looks} looks: {why}");
+    let calls = relay.calls();
+    let looks = calls.iter().filter(|c| c.tag == STATUS).count();
+    assert!(looks <= 6 + unproven, "{looks} looks: {why}");
+    let moved = calls.iter().filter(|c| c.moved).count();
+    assert_eq!(moved, unproven, "{why}");
 }
