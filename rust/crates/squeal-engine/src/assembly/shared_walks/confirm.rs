@@ -4,6 +4,8 @@
 //! - no result of a run here is saved for the file, or others would take it
 //!   over at a key that may be wrong;
 //! - the worktree does not rest.
+//!
+//! Its next daemon takes one that was confirmed without asking (`marks.rs`).
 use super::*;
 use squeal_wire::runner::Pending;
 use std::collections::VecDeque;
@@ -19,6 +21,7 @@ const NAMED: usize = 5;
 struct Call {
     file: TestFileRef,
     part: usize,
+    asked: i128,
     reply: Pending<Closure>,
 }
 
@@ -193,11 +196,20 @@ impl WorktreeEngine {
             let Host::Js(host) = &mut self.hosts[part] else {
                 unreachable!()
             };
+            let asked = now() - STEP_NS;
             let reply = host.closure(&file, budget).map_err(io::Error::other)?;
-            let call = Call { file, part, reply };
+            let call = Call {
+                file,
+                part,
+                asked,
+                reply,
+            };
             self.walks.unconfirmed.calls.push(call);
         }
-        self.told_confirmed();
+        // A walk of a run that is being judged is marked before the rest.
+        if self.told_confirmed() && self.scan.parts.is_empty() {
+            self.keep_walks_for_others();
+        }
         self.correct_walks()
     }
 
@@ -213,6 +225,7 @@ impl WorktreeEngine {
                         let unconfirmed = &mut self.walks.unconfirmed;
                         unconfirmed.drop(&call.file);
                         unconfirmed.same += 1;
+                        self.walks.made_again(call.file, call.asked);
                     } else {
                         self.differs(call.file);
                     }
@@ -315,13 +328,14 @@ impl WorktreeEngine {
         Ok(true)
     }
 
-    fn told_confirmed(&mut self) {
+    /// True: the last one was confirmed now.
+    fn told_confirmed(&mut self) -> bool {
         let unconfirmed = &mut self.walks.unconfirmed;
         if !unconfirmed.files.is_empty() {
-            return;
+            return false;
         }
         let Some(began) = unconfirmed.began.take() else {
-            return;
+            return false;
         };
         let (same, others) = (unconfirmed.same, unconfirmed.others);
         (unconfirmed.same, unconfirmed.others) = (0, 0);
@@ -334,5 +348,6 @@ impl WorktreeEngine {
                 began.elapsed().as_secs_f64()
             ));
         }
+        true
     }
 }

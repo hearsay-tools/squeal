@@ -37,7 +37,7 @@ pub(super) struct Undecided;
 pub(super) type Decided<T> = Result<T, Undecided>;
 
 /// Not there is an answer. Any other fault is none.
-fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
+pub(super) fn there<T>(read: io::Result<T>) -> Decided<Option<T>> {
     match read {
         Ok(value) => Ok(Some(value)),
         Err(e)

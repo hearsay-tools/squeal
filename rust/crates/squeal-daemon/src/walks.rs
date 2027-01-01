@@ -4,8 +4,9 @@
 //!
 //! One file for each `WalkScope`, replaced as a whole, with a digest at its
 //! end. So nobody reads the list of one walk with the print of another.
+mod marks;
 use crate::scratch::Scratch;
-use squeal_engine::assembly::{WalkPrint, WalkScope, WalkStore};
+use squeal_engine::assembly::{WalkMark, WalkPrint, WalkScope, WalkStore};
 use squeal_keys::{
     digest::{hex, sha256},
     packages::{PackageImport, RunnerPackages},
@@ -32,6 +33,8 @@ const PER_FILE: usize = 4;
 const SCOPES: usize = 16;
 const BYTES: u64 = 64 << 20;
 
+const WALKS: &str = "walks";
+
 pub(crate) struct Walks {
     folder: PathBuf,
 }
@@ -53,7 +56,12 @@ impl Walks {
     }
 
     fn path(&self, scope: &WalkScope) -> PathBuf {
-        self.folder.join(format!("{}.walks", hex(scope)))
+        self.folder.join(format!("{}.{WALKS}", hex(scope)))
+    }
+
+    fn create(&self) -> io::Result<()> {
+        let mut new = DirBuilder::new();
+        new.recursive(true).mode(0o700).create(&self.folder)
     }
 
     /// None where nothing is, or nothing that this version can read.
@@ -80,14 +88,14 @@ impl Walks {
         written
     }
 
-    /// Only files of this module.
-    fn prune(&self) -> io::Result<()> {
+    /// Only files of this module. Those that were longest not written go.
+    fn prune(&self, kind: &str, most: usize) -> io::Result<()> {
         let mut all = vec![];
         for entry in fs::read_dir(&self.folder)? {
             let entry = entry?;
             let path = entry.path();
             let meta = entry.metadata()?;
-            if meta.is_file() && path.extension().is_some_and(|e| e == "walks") {
+            if meta.is_file() && path.extension().is_some_and(|e| e == kind) {
                 all.push((meta.modified()?, meta.len(), path));
             }
         }
@@ -95,7 +103,7 @@ impl Walks {
         let mut size = 0;
         for (n, (_, len, path)) in all.into_iter().enumerate() {
             size += len;
-            if n > 0 && (n >= SCOPES || size > BYTES) {
+            if n > 0 && (n >= most || size > BYTES) {
                 fs::remove_file(path)?;
             }
         }
@@ -108,7 +116,10 @@ impl WalkStore for Walks {
         let Ok(mut entries) = fs::read_dir(&self.folder) else {
             return true;
         };
-        entries.next().is_none()
+        let is = |e: io::Result<fs::DirEntry>| {
+            e.is_ok_and(|e| e.path().extension().is_some_and(|e| e == WALKS))
+        };
+        !entries.any(is)
     }
 
     fn read(
@@ -125,10 +136,7 @@ impl WalkStore for Walks {
         if walks.is_empty() {
             return Ok(());
         }
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.folder)?;
+        self.create()?;
         let _one = WRITES.lock().unwrap();
         let scopes: HashSet<_> = walks.iter().map(|(scope, ..)| scope).collect();
         for scope in scopes {
@@ -146,7 +154,14 @@ impl WalkStore for Walks {
             }
             self.replace(&self.path(scope), &encode(&rows))?;
         }
-        self.prune()
+        self.prune(WALKS, SCOPES)
+    }
+
+    fn marks(&self, root: &Path) -> HashSet<WalkMark> {
+        marks::read(self, root)
+    }
+    fn mark(&self, root: &Path, new: &[WalkMark]) -> io::Result<()> {
+        marks::write(self, root, new)
     }
 }
 
@@ -343,7 +358,7 @@ fn decode(bytes: &[u8]) -> Option<Vec<Row>> {
 mod tests {
     use super::*;
 
-    fn walk(file: &str, paths: &[&str]) -> Closure {
+    pub fn walk(file: &str, paths: &[&str]) -> Closure {
         let names = |list: &[&str]| list.iter().map(|&p| Arc::from(p)).collect::<Vec<_>>();
         let import = |name: &str, manifest| PackageImport {
             from: "test".into(),
@@ -368,12 +383,12 @@ mod tests {
             own_walk: false,
         }
     }
-    fn walks(folder: &Path) -> Walks {
+    pub fn walks(folder: &Path) -> Walks {
         Walks {
             folder: folder.join("walks"),
         }
     }
-    fn read(store: &Walks, scope: u8, file: &str) -> Vec<(u8, String)> {
+    pub fn read(store: &Walks, scope: u8, file: &str) -> Vec<(u8, String)> {
         let file = TestFileRef::new("app", file);
         let found = store.read(&[scope; 32], &HashSet::from([&file])).unwrap();
         let found = found.into_iter();

@@ -2,7 +2,7 @@
 //! made, with a real Vitest and an installation as pnpm makes it.
 use super::*;
 use squeal_engine::{
-    assembly::{WalkPrint, WalkScope, WalkStore},
+    assembly::{WalkMark, WalkPrint, WalkScope, WalkStore},
     outcomes::Decision,
 };
 use squeal_store::repos::TestFileRef;
@@ -10,9 +10,12 @@ use squeal_wire::runner::Closure;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io,
+    path::Path,
     sync::{Arc, Mutex},
 };
 
+#[path = "shared_walks/marks.rs"]
+mod marks;
 #[path = "pnpm.rs"]
 mod pnpm;
 
@@ -70,6 +73,7 @@ struct Store {
     rows: Mutex<Vec<Row>>,
     /// Called at each read, before it answers.
     read: Mutex<Option<Box<dyn FnMut() + Send>>>,
+    marks: Mutex<HashMap<PathBuf, HashSet<WalkMark>>>,
 }
 impl WalkStore for Store {
     fn is_empty(&self) -> bool {
@@ -95,6 +99,15 @@ impl WalkStore for Store {
     fn write(&self, walks: &[Row]) -> io::Result<()> {
         let new = walks.iter().map(|(s, p, c)| (*s, *p, same(c)));
         self.rows.lock().unwrap().extend(new);
+        Ok(())
+    }
+    fn marks(&self, root: &Path) -> HashSet<WalkMark> {
+        let all = self.marks.lock().unwrap();
+        all.get(root).cloned().unwrap_or_default()
+    }
+    fn mark(&self, root: &Path, new: &[WalkMark]) -> io::Result<()> {
+        let mut all = self.marks.lock().unwrap();
+        all.entry(root.into()).or_default().extend(new);
         Ok(())
     }
 }

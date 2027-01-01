@@ -6,19 +6,25 @@
 //! here, read from this worktree's own files (`print.rs`). Whatever cannot be
 //! compared is walked here, never trusted. A taken walk is dropped by an edit as
 //! any other (`scan/cache.rs`), and this worktree makes its own afterwards, in
-//! the background (`confirm.rs`).
+//! the background (`confirm.rs`), unless it did so before (`marks.rs`).
 //!
 //! Only Vitest from version 4 on says what leads its imports
 //! (`src/runners/vitest/shared-walk.ts`); any other runner walks.
 mod aliases;
 mod confirm;
 pub(super) use confirm::Unconfirmed;
+mod marks;
+pub use marks::WalkMark;
 mod print;
 use super::*;
 use aliases::Aliases;
+use marks::{Here, Marks};
 use print::{Digest, Tree, texts};
 use squeal_keys::packages::{Fingerprints, RunnerPackages};
-use squeal_wire::runner::{Closure, Environment, WalkSettings};
+use squeal_wire::{
+    HostStarted,
+    runner::{Closure, Environment, WalkSettings},
+};
 use std::{
     sync::{
         Arc,
@@ -46,6 +52,9 @@ pub trait WalkStore: Send + Sync {
     ) -> io::Result<Vec<(WalkPrint, Closure)>>;
     /// All of them or none.
     fn write(&self, walks: &[(WalkScope, WalkPrint, Closure)]) -> io::Result<()>;
+    /// What `mark` was told for the worktree at this path, or less.
+    fn marks(&self, root: &Path) -> HashSet<WalkMark>;
+    fn mark(&self, root: &Path, new: &[WalkMark]) -> io::Result<()>;
 }
 
 /// The clock of a file system moves in steps of some milliseconds.
@@ -100,12 +109,21 @@ impl Project {
 /// By project. None: nothing of that project can be compared.
 type Scopes = HashMap<String, WalkScope>;
 
+/// What a worktree was found to be.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seen {
+    scopes: Scopes,
+    /// None: nothing that it makes is remembered.
+    here: Option<Here>,
+}
+
 /// The worktree as it is now, and what its projects are kept under.
-fn look(root: &Path, projects: &[Project]) -> Option<(Tree, Scopes)> {
+fn look(root: &Path, node: &str, projects: &[Project]) -> Option<(Tree, Seen)> {
     let mut tree = Tree::new(root).ok()?;
     let whole = tree.whole().ok()?;
     let mut installs = Fingerprints::default();
     let mut scopes = Scopes::new();
+    let here = Here::look(root, node, projects);
     for p in projects {
         let source = crate::install::DiskInstall::new(root).ok()?;
         let install = installs.of(&source, &p.folder).ok()?;
@@ -125,27 +143,32 @@ fn look(root: &Path, projects: &[Project]) -> Option<(Tree, Scopes)> {
         // Each part but one has a fixed length.
         scopes.insert(p.name.clone(), squeal_keys::digest::sha256(&parts));
     }
-    Some((tree, scopes))
+    Some((tree, Seen { scopes, here }))
 }
 
 /// The walks that stand here.
 #[derive(Default)]
 struct Taken {
     walks: Vec<Closure>,
+    /// Of these files it is one that this worktree has made itself.
+    own: HashSet<TestFileRef>,
     /// Test files with a stored walk, but none that stands here.
     refused: usize,
 }
 
 fn take(
     store: &dyn WalkStore,
+    root: &Path,
     tree: &mut Tree,
-    scopes: &Scopes,
+    seen: &Seen,
     projects: &[Project],
     files: &[TestFileRef],
 ) -> Taken {
     let mut taken = Taken::default();
+    let known = store.marks(root);
+    let mut marks = seen.here.as_ref().map(Marks::of);
     for p in projects {
-        let Some(scope) = scopes.get(&p.name) else {
+        let Some(scope) = seen.scopes.get(&p.name) else {
             continue;
         };
         let own = files.iter().filter(|f| f.project == p.name).collect();
@@ -161,6 +184,13 @@ fn take(
             let here = printed(tree, &walk, p);
             if here.is_ok_and(|(here, _)| here == print) {
                 stands.insert(walk.test_file.clone());
+                let mark = |m: &mut Marks<'_>| m.mark(scope, &print, &walk);
+                if !known.is_empty()
+                    && let Some(mark) = marks.as_mut().and_then(mark)
+                    && known.contains(&mark)
+                {
+                    taken.own.insert(walk.test_file.clone());
+                }
                 taken.walks.push(walk);
             }
         }
@@ -173,10 +203,11 @@ fn take(
 /// `before` was read before the first of them was asked for.
 fn keepable(
     tree: &mut Tree,
-    (before, now): (&Scopes, &Scopes),
+    (before, now): (&Seen, &Seen),
     projects: &[Project],
     walks: Vec<(Closure, i128)>,
 ) -> Vec<(WalkScope, WalkPrint, Closure)> {
+    let (before, now) = (&before.scopes, &now.scopes);
     let mut out = vec![];
     for (walk, asked) in walks {
         let name = &walk.test_file.project;
@@ -199,6 +230,18 @@ fn keepable(
         }
     }
     out
+}
+
+/// That this worktree has made these. Nothing if it is not the one any more
+/// that they were asked for in.
+fn marked(before: &Seen, now: &Seen, walks: &[(WalkScope, WalkPrint, Closure)]) -> Vec<WalkMark> {
+    let Some(here) = now.here.as_ref().filter(|_| now.here == before.here) else {
+        return vec![];
+    };
+    let mut marks = Marks::of(here);
+    let all = walks.iter();
+    all.filter_map(|(scope, print, walk)| marks.mark(scope, print, walk))
+        .collect()
 }
 
 fn printed(tree: &mut Tree, walk: &Closure, p: &Project) -> print::Decided<(Digest, i128)> {
@@ -321,9 +364,13 @@ pub(super) struct Walks {
     pub on: Option<On>,
     /// Asked of the runner, and when. Not stored yet.
     asked: HashMap<TestFileRef, i128>,
+    /// The same, to confirm one that is stored. Not marked yet.
+    again: HashMap<TestFileRef, i128>,
     /// Read while the first of `asked` waited.
-    before: Option<Receiver<Scopes>>,
-    known: Scopes,
+    before: Option<Receiver<Seen>>,
+    known: Seen,
+    /// Which Node makes the walks.
+    node: String,
     /// When `before` was asked for.
     since: i128,
     pub unconfirmed: confirm::Unconfirmed,
@@ -332,6 +379,7 @@ pub(super) struct Walks {
     /// The same, until the listing is published.
     fresh: bool,
     taken: usize,
+    own: usize,
     refused: usize,
     always: usize,
     walked: usize,
@@ -347,7 +395,12 @@ pub(super) struct On {
 
 impl Walks {
     /// The store may have some of these. None: walk them.
-    pub fn ask(&mut self, envs: &[&Environment], mut files: Vec<TestFileRef>) -> Option<Stored> {
+    pub fn ask(
+        &mut self,
+        host: &HostStarted,
+        envs: &[&Environment],
+        mut files: Vec<TestFileRef>,
+    ) -> Option<Stored> {
         files.retain(|f| !self.unconfirmed.was_refuted(f));
         let on = self.on.clone()?;
         let projects: Vec<_> = envs.iter().copied().filter_map(Project::of).collect();
@@ -358,21 +411,26 @@ impl Walks {
         self.fresh = true;
         if !self.know() {
             self.asked.clear();
+            self.again.clear();
         }
+        let of = &host.host;
+        self.node = format!("{:?} {:?} {:?}", of.node_version, of.platform, of.arch);
+        let node = self.node.clone();
         self.since = now();
         let (reply, answer) = channel();
         let (tell, before) = channel();
         self.before = Some(before);
         let nothing = on.store.is_empty();
         let work = move || {
-            let Some((mut tree, scopes)) = look(&on.root, &projects) else {
+            let Some((mut tree, seen)) = look(&on.root, &node, &projects) else {
                 return;
             };
             if !nothing {
-                let _ = reply.send(take(&*on.store, &mut tree, &scopes, &projects, &files));
+                let taken = take(&*on.store, &on.root, &mut tree, &seen, &projects, &files);
+                let _ = reply.send(taken);
                 (on.ring)();
             }
-            let _ = tell.send(scopes);
+            let _ = tell.send(seen);
         };
         let started = thread::Builder::new()
             .name("shared-walks".into())
@@ -392,9 +450,11 @@ impl Walks {
             Err(_) => Taken::default(),
         };
         self.refused = taken.refused;
-        self.taken = taken.walks.len();
+        (self.taken, self.own) = (taken.walks.len(), taken.own.len());
         for walk in &taken.walks {
-            self.unconfirmed.take(&walk.test_file);
+            if !taken.own.contains(&walk.test_file) {
+                self.unconfirmed.take(&walk.test_file);
+            }
         }
         Some(taken.walks)
     }
@@ -402,8 +462,18 @@ impl Walks {
     /// Before the runner is asked for a walk.
     pub fn asks(&mut self, file: &TestFileRef) {
         self.walked += 1;
-        if self.before.is_some() || !self.known.is_empty() {
+        self.again.remove(file);
+        if self.can_keep() {
             self.asked.insert(file.clone(), now() - STEP_NS);
+        }
+    }
+    fn can_keep(&self) -> bool {
+        self.before.is_some() || !self.known.scopes.is_empty()
+    }
+    /// The walk that was asked for then is the one that was taken over.
+    fn made_again(&mut self, file: TestFileRef, at: i128) {
+        if self.can_keep() {
+            self.again.insert(file, at);
         }
     }
 
@@ -420,11 +490,13 @@ impl Walks {
         let now = match before.try_recv() {
             Ok(now) => now,
             Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Scopes::new(),
+            Err(TryRecvError::Disconnected) => Seen::default(),
         };
         if now != self.known {
             // The older ones were asked for in another worktree, so to say.
-            self.asked.retain(|_, at| *at >= self.since - STEP_NS);
+            let first = self.since - STEP_NS;
+            self.asked.retain(|_, at| *at >= first);
+            self.again.retain(|_, at| *at >= first);
             self.known = now;
         }
         self.before = None;
@@ -447,11 +519,13 @@ impl Walks {
         {
             (on.log)(&format!(
                 "walks of test files: {} taken over from other worktrees, {} refused, \
-                 {} always made here; {} made here in all",
-                self.taken, self.refused, self.always, self.walked
+                 {} always made here; {} made here in all; \
+                 {} of those taken over were made here before",
+                self.taken, self.refused, self.always, self.walked, self.own
             ));
         }
         (self.taken, self.refused, self.always, self.walked) = (0, 0, 0, 0);
+        self.own = 0;
     }
 }
 
@@ -466,8 +540,9 @@ impl WorktreeEngine {
         });
     }
 
-    /// Stores what this worktree has walked: after a whole listing, and once
-    /// before a rest, so that an edit costs nothing.
+    /// Stores what this worktree has walked, and marks it as made here: after a
+    /// whole listing, when all is confirmed, and once before a rest, so that an
+    /// edit costs nothing.
     pub(super) fn keep_walks_for_others(&mut self) {
         let walks = &mut self.walks;
         let Some(on) = walks.on.clone() else {
@@ -475,12 +550,16 @@ impl WorktreeEngine {
         };
         let known = walks.know();
         let mut asked = std::mem::take(&mut walks.asked);
+        let again = std::mem::take(&mut walks.again);
+        let stored: HashSet<_> = again.keys().cloned().collect();
+        asked.extend(again);
         if !known {
             asked.retain(|_, at| *at >= walks.since - STEP_NS);
         }
-        if asked.is_empty() || known && walks.known.is_empty() {
+        if asked.is_empty() || known && walks.known.scopes.is_empty() {
             return;
         }
+        let node = walks.node.clone();
         let (mut projects, mut own) = (vec![], vec![]);
         for part in self.cache.values() {
             projects.extend(part.environments().iter().filter_map(Project::of));
@@ -501,19 +580,30 @@ impl WorktreeEngine {
         let work = move || {
             let before = before.recv().unwrap_or_default();
             let _ = tell.send(before.clone());
-            if before.is_empty() {
+            if before.scopes.is_empty() {
                 return;
             }
             let all = own.len();
-            let Some((mut tree, now)) = look(&on.root, &projects) else {
+            let new = own.iter().filter(|(w, _)| !stored.contains(&w.test_file));
+            let new = new.count();
+            let Some((mut tree, now)) = look(&on.root, &node, &projects) else {
                 return;
             };
-            let kept = keepable(&mut tree, (&before, &now), &projects, own);
-            let said = match on.store.write(&kept) {
-                Ok(()) => format!("{} of {all} stored for other worktrees", kept.len()),
-                Err(e) => format!("not stored for other worktrees: {e}"),
-            };
-            (on.log)(&format!("walks of test files: {said}"));
+            let mut kept = keepable(&mut tree, (&before, &now), &projects, own);
+            let marks = marked(&before, &now, &kept);
+            let log = |said: String| (on.log)(&format!("walks of test files: {said}"));
+            if new > 0 {
+                kept.retain(|(_, _, walk)| !stored.contains(&walk.test_file));
+                log(match on.store.write(&kept) {
+                    Ok(()) => format!("{} of {new} stored for other worktrees", kept.len()),
+                    Err(e) => format!("not stored for other worktrees: {e}"),
+                });
+            }
+            // A mark without its walk says nothing, so a failed write is no harm.
+            log(match on.store.mark(&on.root, &marks) {
+                Ok(()) => format!("{} of {all} marked as made here", marks.len()),
+                Err(e) => format!("not marked as made here: {e}"),
+            });
         };
         // Without it the others walk themselves.
         let _ = thread::Builder::new()
