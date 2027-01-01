@@ -284,6 +284,11 @@ impl Host {
         }
     }
 }
+/// A runner answered for a run that goes on in it (`src/runners/vitest/run.ts`).
+pub(super) fn outlived(report: &Value) -> bool {
+    (report.get("failure").and_then(Value::as_str))
+        .is_some_and(|s| s.ends_with("; workers did not stop"))
+}
 pub(super) enum Run {
     Js(Pending<Value>),
     Native(Reply<Value>, Arc<AtomicBool>),

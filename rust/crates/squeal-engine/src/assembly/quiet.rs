@@ -164,6 +164,10 @@ impl WorktreeEngine {
             }
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
+        // Two runs of a file must not be at work at once (032-1322).
+        if self.retiring.iter().any(|w| w.runs) {
+            return Ok(wake.min(self.now.saturating_add(5)));
+        }
         let next = if self.flights.iter().all(|f| f.aside) {
             self.plan(false, grant)
         } else if let Some(next) = self.plan_beside(grant) {
@@ -289,7 +293,7 @@ impl WorktreeEngine {
     }
 
     /// Cut a tier for the work that waits for it (011 C4). Only a runner that
-    /// can cancel gets here. A guest's lane knows one hard stop.
+    /// can cancel gets here.
     pub(super) fn yield_tier(
         &mut self,
         id: squeal_scheduler::RunId,
@@ -307,11 +311,7 @@ impl WorktreeEngine {
         let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(());
         };
-        if f.routed {
-            f.cancel(&mut self.hosts, now, budget, false)
-        } else {
-            f.cut(&mut self.hosts, now, budget, cause)
-        }
+        f.cut(&mut self.hosts, now, budget, cause)
     }
 
     // Git and exact paths alone cannot see e.g. an ignored install patch.

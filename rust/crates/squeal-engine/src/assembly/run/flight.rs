@@ -159,7 +159,8 @@ impl WorktreeEngine {
         let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(false);
         };
-        f.request(&mut self.hosts, self.now, self.reg.grace(cause), cause)
+        let budget = self.reg.grace(cause);
+        f.request(&mut self.hosts, self.now, budget, cause, cause)
     }
 }
 
@@ -231,6 +232,7 @@ impl Flight {
         now: u64,
         budget: Duration,
         cause: CancelCause,
+        why: CancelCause,
     ) -> io::Result<bool> {
         if self.unsent.is_some() {
             self.bar_all = true;
@@ -240,12 +242,15 @@ impl Flight {
             return Ok(false);
         };
         let deadline = now.saturating_add(budget.as_millis() as u64);
+        let host = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part]);
+        if let Host::Routed(r) = &*host {
+            r.limit(&self.run, budget, why);
+        }
         if let Some(cut) = &mut self.cut {
             // A stop does not wait for as long as the cut before it may.
             cut.deadline = cut.deadline.min(deadline);
             return Ok(false);
         }
-        let host = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part]);
         let delivery = call.cancel(host, cause, budget)?;
         self.cut = Some(Cut {
             cause,
@@ -264,13 +269,14 @@ impl Flight {
         budget: Duration,
         timeout: bool,
     ) -> io::Result<()> {
-        if self.request(hosts, now, budget, CancelCause::Stop)? {
+        if self.request(hosts, now, budget, CancelCause::Stop, CancelCause::Stop)? {
             self.timed_out = timeout;
         }
         Ok(())
     }
 
-    /// A scheduler's policy cut (032-354): signal only, with its own reason.
+    /// A scheduler's policy cut (032-354): signal only, with its own reason. A
+    /// guest's lane knows one hard stop, and only its run here hears the reason.
     pub fn cut(
         &mut self,
         hosts: &mut [Host],
@@ -278,7 +284,12 @@ impl Flight {
         budget: Duration,
         cause: CancelCause,
     ) -> io::Result<()> {
-        self.request(hosts, now, budget, cause).map(drop)
+        let signal = if self.routed {
+            CancelCause::Stop
+        } else {
+            cause
+        };
+        self.request(hosts, now, budget, signal, cause).map(drop)
     }
 
     /// Terminal evidence and cancellation receipts have independent lifetimes.
@@ -366,6 +377,10 @@ impl Flight {
             row["gitLook"].get("unheld").is_some()
                 && TestFileRef::from_json(&row["testFile"]).as_ref() == Some(file)
         })
+    }
+    /// Its runner said that it goes on, and is still there.
+    pub(super) fn outlived(&self) -> bool {
+        !self.routed && self.report.as_ref().is_some_and(outlived)
     }
     /// Files that the remote machine did not run are queued again to run here.
     pub(super) fn returned(&self) -> bool {

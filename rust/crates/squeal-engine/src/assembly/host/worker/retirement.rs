@@ -53,6 +53,34 @@ impl WorktreeEngine {
         self.retiring.push(worker);
         Ok(())
     }
+    /// The runner of `f` says that the run goes on: a global setup, a plugin or
+    /// a worker that nothing ends. So its process ends, before another run
+    /// starts (`schedule`). Its listing goes on with another session.
+    pub(in crate::assembly) fn end_outlived(&mut self, f: &mut Flight) -> io::Result<()> {
+        let host = match f.owned.take() {
+            Some(host) => host,
+            None => {
+                let other = |o: &Flight| o.part == f.part && o.owned.is_none() && o.active();
+                let Host::Js(old) = &self.hosts[f.part] else {
+                    return Ok(());
+                };
+                let next = self.config.vitest_instance(&self.reg, f.part, old);
+                let (Ok(next), false) = (next, self.flights.iter().any(other)) else {
+                    self.restart_hosts(); // after the other run, if there is one
+                    return Ok(());
+                };
+                self.replace_listing(f.part);
+                self.reconcile();
+                std::mem::replace(&mut self.hosts[f.part], next)
+            }
+        };
+        let mut worker = retire(host, &self.reg, true)?;
+        worker.writers = vec![f.logs.path.clone()];
+        worker.runs = true;
+        worker.stop();
+        self.retiring.push(worker);
+        Ok(())
+    }
     /// The gap owns this worker: it delays that runner's retry, never another
     /// runner's start.
     pub(in crate::assembly) fn retire_failed(

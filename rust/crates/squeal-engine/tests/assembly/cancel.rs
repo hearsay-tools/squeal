@@ -320,6 +320,9 @@ def test_holds():
 #[path = "cancel/terminal.rs"]
 mod terminal;
 
+#[path = "cancel/outlived.rs"]
+mod outlived;
+
 #[path = "cancel/routed.rs"]
 pub(crate) mod routed;
 
