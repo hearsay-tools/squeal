@@ -48,3 +48,5 @@ jobs:
           P
           echo "=== PLANT, a turn waits although no tool has asked"; told && { echo "NOT SEEN"; rc=1; }
           exit $rc
+      - if: runner.os == 'Linux' && !cancelled()
+        run: cd rust && cargo clippy -q --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings && cargo clippy -q --locked --all-targets -- -D warnings && echo CLIPPY CLEAN
