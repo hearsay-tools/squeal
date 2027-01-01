@@ -45366,6 +45366,11 @@ import { existsSync as existsSync41, statSync as statSync31 } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename as basename16, dirname as dirname47, extname as extname2, isAbsolute as isAbsolute25, join as join96, posix as posix16, relative as relative13, resolve as resolve23 } from "node:path";
 async function importClosure(project, entries3, importsOf3 = moduleImports) {
+  const disk = new AskedOnce();
+  const closure = await walkImports(project, entries3, importsOf3, disk.there);
+  return disk.lost() ? walkImports(project, entries3, importsOf3, existsSync41) : closure;
+}
+async function walkImports(project, entries3, importsOf3, there) {
   const files7 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
   const bare3 = /* @__PURE__ */ new Map();
@@ -45387,13 +45392,13 @@ async function importClosure(project, entries3, importsOf3 = moduleImports) {
   };
   const visit3 = async (file) => {
     if (files7.has(file) || missing2.has(file)) return;
-    if (!existsSync41(file)) {
+    if (!there(file)) {
       missing2.add(file);
       return;
     }
     files7.add(file);
     if (file.includes("node_modules")) return;
-    const hop = targetsNow(await importsOf3(project, file));
+    const hop = targetsNow(await importsOf3(project, file), there);
     if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
     untold ||= hop.untold;
@@ -45407,7 +45412,7 @@ async function importClosure(project, entries3, importsOf3 = moduleImports) {
 async function directImports(project, file) {
   const files7 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
-  const hop = targetsNow(await moduleImports(project, file));
+  const hop = targetsNow(await moduleImports(project, file), existsSync41);
   for (const target of hop.targets) {
     (existsSync41(target) ? files7 : missing2).add(target);
   }
@@ -45489,8 +45494,8 @@ function addName(specifier, bare3, builtins) {
   }
   return true;
 }
-function targetsNow({ file, hop, served: served2, requires }) {
-  const gone6 = new Set([...served2.keys()].filter((path) => !existsSync41(path)));
+function targetsNow({ file, hop, served: served2, requires }, there) {
+  const gone6 = new Set([...served2.keys()].filter((path) => !there(path)));
   if (gone6.size === 0 && requires.length === 0) return hop;
   const withPublic = (files7) => files7.flatMap((path) => {
     const inPublic = gone6.has(path) ? served2.get(path) : void 0;
@@ -45670,7 +45675,7 @@ function isMissingTarget(closure, path, extensions) {
   if (ext !== "" && closure.missing.has(path.slice(0, -ext.length))) return true;
   return resolutionBases(path, extensions).some((base) => closure.missing.has(base));
 }
-var BUILTINS, NO_TARGETS, MADE_FROM, REQUIRE_EXTENSIONS, aliasesOf, virtualDeps, TYPESCRIPT_TWINS;
+var BUILTINS, AskedOnce, NO_TARGETS, MADE_FROM, REQUIRE_EXTENSIONS, aliasesOf, virtualDeps, TYPESCRIPT_TWINS;
 var init_graph = __esm({
   "src/runners/vitest/graph.ts"() {
     "use strict";
@@ -45679,6 +45684,26 @@ var init_graph = __esm({
     BUILTINS = new Set(
       builtinModules.map((name3) => name3.split("/")[0] ?? name3)
     );
+    AskedOnce = class {
+      #known = /* @__PURE__ */ new Map();
+      there = (file) => {
+        let there = this.#known.get(file);
+        if (there === void 0) {
+          there = existsSync41(file);
+          this.#known.set(file, there);
+        }
+        return there;
+      };
+      /**
+       * Whether a file that was found has gone. A later import of its path may have read
+       * the file of that name in the public folder, which this walk does not name. So the
+       * walk is made again. One that came instead is named already, as missing.
+       */
+      lost() {
+        for (const [file, there] of this.#known) if (there && !existsSync41(file)) return true;
+        return false;
+      }
+    };
     NO_TARGETS = {
       targets: [],
       bare: [],
@@ -162073,7 +162098,7 @@ function droppedPaths(model, index, cut) {
   if (edited.length === 0) return NONE9;
   const bitsOf = (path) => test.routes.get(path) ?? 0;
   const wanted = (bit) => new Set(edited.filter((p) => (bitsOf(p) & bit) !== 0));
-  const imports2 = walkImports && test.imports !== null ? reachOf2(test.imports, [test.file.ref.path], cut.edge, void 0, wanted(ROUTE.importWalk)) : test.importReach;
+  const imports2 = walkImports2 && test.imports !== null ? reachOf2(test.imports, [test.file.ref.path], cut.edge, void 0, wanted(ROUTE.importWalk)) : test.importReach;
   const env = test.environment;
   const setup2 = walkSetup && env !== null ? reachOf2(env.imports, env.roots, cut.edge, void 0, wanted(ROUTE.setupWalk)) : test.envReach;
   const gone6 = /* @__PURE__ */ new Set();
