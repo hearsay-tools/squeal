@@ -18,6 +18,7 @@ mod merge;
 mod moments;
 mod move_up;
 mod movement;
+mod named_proof;
 mod no_result;
 mod pace;
 mod partial;

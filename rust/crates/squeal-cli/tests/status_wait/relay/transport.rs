@@ -239,6 +239,7 @@ fn respond(
         call.reply = String::from_utf8_lossy(&reply[4..]).into_owned();
         call.took = Some(started.elapsed() - call.at);
     }
+    log.around(index, true);
     if let Err(e) = client_write.write_all(&reply) {
         if e.kind() == io::ErrorKind::BrokenPipe && log.calls.lock().unwrap()[index].expired() {
             return Ok(());

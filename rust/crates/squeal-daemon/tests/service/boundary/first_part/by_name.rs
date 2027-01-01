@@ -60,8 +60,12 @@ impl Repo {
     fn answers_whole(&self, names: &[&str]) {
         self.list();
         let reply = self.look(names, Duration::from_secs(20)).unwrap();
-        assert!(reply["files"].is_null(), "{reply:?}");
         assert_eq!(reply["observation"]["ready"].as_bool(), Some(true));
+        // Of the whole list it has the named files too, and no other (032-1395).
+        let files = reply["files"].as_array().unwrap().iter();
+        let mut paths: Vec<_> = files.map(|f| f["path"].as_str().unwrap()).collect();
+        paths.sort();
+        assert_eq!(paths, names);
     }
 }
 
