@@ -352,7 +352,8 @@ impl Hunt {
         self.log
             .push(format!("{} in worktree {at}: {did}", step.name));
         eprintln!("seed {} {}", self.seed, self.log.last().unwrap());
-        for _ in 0..r.below(4) {
+        let turns = if self.busy.is_some() { 0 } else { r.below(4) };
+        for _ in 0..turns {
             self.trees[at].turn();
         }
         if self.busy.is_some() {

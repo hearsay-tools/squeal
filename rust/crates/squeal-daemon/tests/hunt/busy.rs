@@ -96,14 +96,22 @@ impl Hunt {
         while !self.trees[at].engine().control().executing && begun.elapsed() < 3 * DUE {
             self.trees[at].turn();
         }
-        for _ in 0..r.below(6) {
-            self.slow_turn(at, r);
+        if r.below(2) == 0 {
+            // It ends beside news of the folder, which say nothing about it.
+            while self.trees[at].engine().control().executing && begun.elapsed() < 5 * DUE {
+                self.slow_turn(at, r);
+            }
+        } else {
+            // Most often it ends in this time, and the engine hears of it only when
+            // it also hears of the step.
+            thread::sleep(Duration::from_millis(r.below(1_200) as u64));
         }
     }
 
+    /// As long as news wait at least, so what one turn read the next one looks at.
     fn slow_turn(&mut self, at: usize, r: &mut Random) {
         self.trees[at].turn();
-        thread::sleep(Duration::from_millis(r.below(160) as u64));
+        thread::sleep(Duration::from_millis(110 + r.below(90) as u64));
     }
 
     /// Nobody asks for a look at everything.

@@ -147,6 +147,8 @@ jobs:
           if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
           if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
           if [ "$BUSY" = true ] || [ "$BUILD" = hint ]; then export HUNT_BUSY=1; fi
+          # It shows only where news of a step wait when a run ends.
+          if [ "$BUILD" = hint ]; then export HUNT_ONLY=build,edit; fi
           for seed in $SEED; do
             HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
             result=${PIPESTATUS[0]}
