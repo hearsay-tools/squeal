@@ -311,7 +311,7 @@ fn a_failure_whose_next_run_passes_is_no_failure() {
             r.run(&RETRY, 0);
             let sql = "SELECT count(*) FROM results r JOIN checks c ON r.check_id=c.id
                 JOIN test_file_keys f ON r.key=f.key
-                WHERE c.test_path=? AND c.kind='file' AND r.outcome='pass'";
+                WHERE c.test_path=? AND c.kind='test' AND r.outcome='pass'";
             until("no pass", || {
                 let n: i64 = db(r).query_row(sql, [FILE], |row| row.get(0)).unwrap();
                 n > 0
@@ -334,6 +334,22 @@ fn a_retry_that_runs_is_not_answered_with_the_old_result() {
         fs::write(r.home.join("release"), "").unwrap();
         assert_eq!(told.code, Some(3), "{}", told.why);
         assert_eq!(told.selection()["result"], "none", "{}", told.why);
+    }
+}
+
+/// The daemon has queued it, though the store may not say so yet.
+#[test]
+fn a_retry_that_was_accepted_is_not_answered_with_the_old_result() {
+    for at in [Step::Before, Step::Proof, Step::Asked] {
+        let r = with(FLAKY);
+        for name in ["fixed", "release"] {
+            fs::write(r.home.join(name), "").unwrap();
+        }
+        let told = wait(&r, (20_000, &[FILE]), at, |r| {
+            r.run(&RETRY, 0);
+        });
+        told.again();
+        told.ends(0, "pass");
     }
 }
 
