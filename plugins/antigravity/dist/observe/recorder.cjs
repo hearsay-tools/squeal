@@ -56,12 +56,16 @@
 // neither stops the sender, and tsx's esbuild posts one per module (001-147).
 //
 // `v` marks a file that the test wrote before it asked for it, and a fresh folder removed
-// around such ones (`proof`, 032-1136). `x` revokes a `v`, even in a line already flushed.
+// around such ones (`proof`, 032-1136). `y` holds the time, the hash and the name of each such
+// write, for who reads the file in another process (032-1196). `x` revokes both, even in a line
+// already flushed.
 // Not in Node's internal threads: a synchronous resolve hook in an async
 // loader's hooks thread kills the process on Node 22 (003-30).
 "use strict";
 const { parse, stringify } = JSON;
 const { now } = Date;
+/** One clock for all processes of the machine, which a test's fake timers leave alone here. */
+const nanoseconds = process.hrtime.bigint;
 const { compare, from: bytesFrom } = Buffer;
 const { toString: bufferText } = Buffer.prototype;
 const { isUtf8 } = require("node:buffer");
@@ -104,6 +108,7 @@ const KINDS = [
   "a",
   "o",
   "v",
+  "y",
   "x",
 ];
 /** The encodings of a read whose text `proof` compares with what the test wrote. */
@@ -296,10 +301,12 @@ function install(settings) {
         a: new Set(),
         o: new Set(),
         v: new Set(),
+        y: new Set(),
         x: new Set(),
         changed: new Set(),
         looked: new Set(),
         own: new Map(),
+        wrote: new Set(),
         cleared: new Set(),
         touched: new Set(),
         told: new Set(),
@@ -361,7 +368,7 @@ function install(settings) {
   const add = (file, kind, abs) => {
     if (abs === top && kind !== "l" && kind !== "r") return false;
     const known = knownOf(file);
-    if (kind !== "v" && kind !== "x") {
+    if (!"vyx".includes(kind)) {
       const nested = proving !== null && isWithin(proving.abs, abs);
       if (kind !== "w") {
         if (!nested || proving.kind !== "remove") known.cleared.delete(abs);
@@ -569,7 +576,13 @@ function install(settings) {
   const isListed = (known, dir) => known.l.has(dir) && !known.cleared.has(dir);
   const disown = (file, known, abs) => {
     if (known.own.delete(abs)) known.told.add(abs);
-    if (known.v.has(abs)) add(file, "x", abs);
+    if (known.v.has(abs) || known.wrote.has(abs)) add(file, "x", abs);
+  };
+  /** The test's own process has just written these bytes whole, or removed the file. */
+  const wrote = (file, known, abs, bytes) => {
+    known.wrote.add(abs);
+    const hash = bytes ? createHash("sha1").update(bytes).digest("hex") : "-";
+    add(file, "y", `${nanoseconds()} ${hash} ${abs}`);
   };
 
   /**
@@ -653,15 +666,20 @@ function install(settings) {
         try {
           if (worked && !branched.has(file)) {
             if (kind === "remove") {
-              for (const name of names)
+              for (const name of names) {
                 if (known.own.get(name) === open.get(name)) known.own.get(name).gone = true;
+                if (known.wrote.has(name)) wrote(file, known, name);
+              }
               if (clean && names.some((name) => known.v.has(name))) add(file, "v", abs);
               if (ends) known.fresh = null;
               if (!quiet) touch(known, abs);
               known.anew.add(abs);
               return;
             }
-            if (holds(result)) return;
+            if (holds(result)) {
+              if (kind === "write") wrote(file, known, abs, data);
+              return;
+            }
           }
         } catch {
           // no proof
@@ -734,7 +752,8 @@ function install(settings) {
     if (typeof file === "string") {
       branched.add(file);
       seen.get(file)?.own.clear();
-      for (const path of seen.get(file)?.v ?? []) add(file, "x", path);
+      const known = seen.get(file);
+      for (const path of known ? [...known.v, ...known.wrote] : []) add(file, "x", path);
     }
     return file;
   };
