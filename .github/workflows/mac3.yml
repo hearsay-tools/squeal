@@ -1,0 +1,65 @@
+name: Review 267b mac3
+on: {push: {branches: ['probe/review-267b-*']}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: '1', CARGO_INCREMENTAL: '0'}
+jobs:
+  one:
+    runs-on: ${{ matrix.os || 'macos-26' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: beta266, rev: 5b3da3f6b427d0b28f6779820acf7e30aec53bc6}
+          - {name: be3, rev: be3dde3c03a5c64a7d1fe4c803f7772f90430798}
+          - {name: n96d, rev: 96d0351285075f96a622a3659b72097962f75894}
+          - {name: line, rev: 1db33e0bf9bdbeb05e4b5b338fd2106f88088cad}
+          - {name: linux, os: ubuntu-24.04, rev: 8e530fd8385270c4a2a0f78a3236a0935d1b761c}
+          - {name: head, rev: 8e530fd8385270c4a2a0f78a3236a0935d1b761c}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.rev }}', fetch-depth: 1, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: .probe, fetch-depth: 1, persist-credentials: false}
+      - run: |
+          cat .probe/.github/away_engine.rs >> rust/crates/squeal-engine/tests/assembly/pending_writes.rs
+          cat .probe/.github/away_daemon.rs >> rust/crates/squeal-daemon/tests/registration/analysis/meanwhile.rs
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.rev }}; cd rust && rustup toolchain install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - if: runner.os == 'macOS'
+        run: sudo sysctl -w kern.timer.coalescing_enabled=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - working-directory: rust
+        shell: bash
+        run: |
+          set +e
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo build --locked -p squeal-cli
+          cargo test --locked -p squeal-engine --test assembly --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built"
+          cargo test --locked -p squeal-daemon --features dev-harness --test store_and_engine --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/built2"
+          E=$(jq -r 'select(.executable != null and .target.name == "assembly") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          D=$(jq -r 'select(.executable != null and .target.name == "store_and_engine") | .executable' "$RUNNER_TEMP/built2" | tail -1)
+          mkdir "$RUNNER_TEMP/r"; R=$RUNNER_TEMP/r
+          engine() { (cd crates/squeal-engine; "$E" pending_writes::probe_two_lost --exact --ignored --nocapture > $R/e$1 2>&1; echo "RUN engine $1 exit $? $(grep -ho 'TWO .*' $R/e$1)"); }
+          daemon() { (cd crates/squeal-daemon; PROBE_HOW=$1 PROBE_LATE=$2 "$D" registration::analysis::meanwhile::probe_away --exact --ignored --nocapture > $R/d$1$2$3 2>&1; x=$?; echo "RUN daemon $1 late=$2 $3 exit $x $(grep -ho 'AWAY .*' $R/d$1$2$3)"; [ $x = 0 ] || tail -25 $R/d$1$2$3); }
+          one() { (cd crates/squeal-engine; "$E" pending_writes::only_a_pass_of_plain_writes_names_its_files --exact --ignored --nocapture > $R/o$1 2>&1; echo "RUN old $1 exit $? $(grep -ho 'pending_writes.rs:[0-9]*' $R/o$1 | head -1) $(grep -E '^ *left:' $R/o$1 | head -1)"); }
+          test -x "$E" && test -x "$D" || exit 3
+          for k in $(seq 1 20); do one $k.1 & one $k.2 & wait; done
+          for k in $(seq 1 10); do for j in 1 2 3; do engine $k.$j & done; wait; done
+          for k in $(seq 1 6); do daemon away false $k.1 & daemon away false $k.2 & daemon away true $k.1 & wait; done
+          for k in 1 2 3; do daemon away true $k.2 & daemon still false $k & daemon still true $k & wait; done
+          exit 0
