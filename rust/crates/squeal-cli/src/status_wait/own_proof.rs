@@ -113,7 +113,7 @@ impl Look<'_> {
             && sel.holds == [None, None]
             && sel.unseen.is_empty()
             && sel.unmatched.is_empty()
-            && sel.unanswered.is_empty()
+            && sel.hits.iter().all(|hit| !hit.is_empty())
             && sel.not_run.is_empty()
             && !sel.rows.is_empty()
             && sel.rows.len() == sel.files.len()

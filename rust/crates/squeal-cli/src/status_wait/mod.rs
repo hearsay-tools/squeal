@@ -380,7 +380,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             refreshed = false;
         }
         if named_wait
-            && !synced
+            && (!synced || selected.readers_pending)
             && refreshed
             && !asked_last.is_empty()
             && let Some(l) = &live
@@ -396,8 +396,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 |end| l.lists(end),
                 |end| l.named(&asked_last, end),
             );
-            synced = now.is_some_and(|now| store.stands(&selected, &now));
-            alone = synced && !look.listed();
+            if now.is_some_and(|now| store.stands(&selected, &now)) {
+                synced = true;
+                alone = !look.listed();
+                // The daemon has named the same tests for the named sources.
+                selected.readers_pending = false;
+                selected.unanswered.clear();
+            }
         }
         // An answer, also in a look that does not count as an edit came meanwhile.
         if !selected.readers_pending {

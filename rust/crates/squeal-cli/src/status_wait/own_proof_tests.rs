@@ -75,7 +75,7 @@ fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
         ("a name without a test", |s| {
             s.selected.unmatched = vec!["y".into()]
         }),
-        ("a source", |s| s.selected.unanswered = vec!["m.mjs".into()]),
+        ("a source without a test", |s| s.selected.hits.push(vec![])),
         ("a test that no runner lists", |s| {
             s.selected.not_run = vec!["y.test.mjs".into()]
         }),
@@ -247,4 +247,21 @@ fn a_status_read_during_a_listing_counts_for_the_selected_files_alone() {
         assert!(!says(false, failed).0);
     }
     assert_eq!(says(false, |s| s.selected.failed = true), PROVED);
+}
+
+/// The daemon did not say in this look which tests read the source. The answer does, so
+/// the tests that the store knows of count if they are the same.
+#[test]
+fn a_source_without_its_answer_is_proved_by_the_last_one() {
+    let source = |s: &mut Seen| s.selected.unanswered = vec!["m.mjs".into()];
+    assert_eq!(says(false, source), PROVED);
+    let more = |s: &mut Seen| {
+        source(s);
+        insert(
+            &mut s.now,
+            "named",
+            vec![row("", "new", false), row("p", "new", false)],
+        );
+    };
+    assert_eq!(says(false, more), (true, false));
 }
