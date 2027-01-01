@@ -1,0 +1,17 @@
+name: Review 1355 model
+on:
+  push:
+    branches: ['probe/review-1355-model']
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  BASE: 434b918571465c83bfeabbea58715f0c6dc6a134
+  HEAD: a02b8c2753e6e7aa788d3695fdead864b9b61b6c
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: TMPDIR="$RUNNER_TEMP" bash r1355/model.sh
