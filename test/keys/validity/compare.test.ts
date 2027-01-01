@@ -199,6 +199,9 @@ describe("the comparison, under a change unmade", SLOW, () => {
       expect.stringMatching(
         /^observe case "a read of the run's bytes below mkdtemp and a second observation": .* raise RECORDER_VERSION/,
       ),
+      expect.stringMatching(
+        /^observe case "files that the test writes before it asks for them, in each form": .* raise RECORDER_VERSION/,
+      ),
     ]);
   });
 
