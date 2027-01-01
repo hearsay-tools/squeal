@@ -30,8 +30,8 @@ enum Heard {
 
 pub(super) struct Still {
     pub revision: i64,
-    /// The wait asked all it will at this revision. Until then each full look
-    /// has a request to make, so none is left out.
+    /// The wait asked all it will at this revision, and knows its tests. Until
+    /// then each full look has a question to ask, so none is left out.
     pub asked: bool,
     files: Vec<(TestFileRef, String)>,
     holds: selection::Holds,

@@ -72,3 +72,53 @@ fn an_answer_between_two_refusals_begins_the_count_anew() {
     assert_eq!(code, Some(0), "{why}\n{v}");
     assert_all_current(&v, 2);
 }
+
+// While tests run, the daemon saves now and then, and for that moment it refuses
+// each question. The wait that looks just then knows no readers: it asks again
+// with its next look, not when the tests it still waits for have ended.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_question_refused_during_a_run_is_asked_again_at_the_next_look() {
+    let r = Repo::new();
+    readers(&r, 1, 0);
+    let slow = "import {it} from 'vitest';import {x} from './lib.mjs';it('x',async()=>{await new Promise(r=>setTimeout(r,8000));if(x!==1)throw Error('x')},20000);\n";
+    fs::write(r.root.join("lib.test.mjs"), slow).unwrap();
+    fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
+    let saves = AtomicUsize::new(0);
+    let relay = Relay::replying(&r, move |c, before| {
+        let held = c.body.contains("[\"holding\",");
+        let readers = c.tag == CHECKPOINT && !c.plain_checkpoint();
+        let due = match saves.load(Ordering::Relaxed) {
+            0 => {
+                held && before
+                    .iter()
+                    .filter(|c| c.body.contains("[\"holding\","))
+                    .count()
+                    == 5
+            }
+            1 => readers,
+            _ => false,
+        };
+        due.then(|| {
+            saves.fetch_add(1, Ordering::Relaxed);
+            Instead::Refuse(Refusal::Busy)
+        })
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=60000", "lib.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}", relay.timeline());
+    assert_eq!(code, Some(0), "{why}\n{v}");
+    assert_all_current(&v, 2);
+    let calls = relay.calls();
+    let asked: Vec<_> = calls
+        .iter()
+        .filter(|c| c.tag == CHECKPOINT && !c.plain_checkpoint())
+        .collect();
+    let refused = asked.iter().position(|c| !c.success()).expect(&why);
+    let gap = asked[refused + 1].at - asked[refused].at;
+    assert!(gap < Duration::from_millis(2500), "{gap:?} {why}");
+    // It knows them again, and pauses as before: no look a second to the end.
+    let looks = calls.iter().filter(|c| c.tag == STATUS).count();
+    assert!(looks <= 6, "{looks} looks {why}");
+}
