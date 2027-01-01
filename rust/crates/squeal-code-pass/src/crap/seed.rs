@@ -238,6 +238,7 @@ pub(super) fn seed(
     count: &FileCount,
     prior: &mut Prior,
     reset: bool,
+    first: bool,
 ) -> Seeds {
     let mut seeds = Seeds::default();
     let mut existing = std::collections::HashMap::new();
@@ -252,6 +253,14 @@ pub(super) fn seed(
         };
         for m in MEASURES {
             let old = existing.get(&(check.clone(), m));
+            // A first judgement that was cut left it. This one decides again,
+            // and the row stays until then: "pending" would be work to wait for.
+            if let Some(&i) = old
+                && first
+                && prior.states[i].outcome == Outcome::Unknown
+            {
+                prior.states[i].outcome = Outcome::Pending;
+            }
             if !step.enabled(m) || (!reset && old.is_some()) {
                 continue;
             }

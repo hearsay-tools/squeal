@@ -3,11 +3,11 @@
 use super::{
     Batch, Loader, Memory, Names, Snapshot,
     evidence::{Evidence, Indexed, Sources},
-    judge::judge,
+    judge::{judge, known},
     seed::{Seeds, seed},
     snapshot::Input,
 };
-use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Outcome, Store};
+use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
 use rusqlite::Result;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use squeal_keys::js::sort_utf16;
@@ -122,12 +122,14 @@ impl Snapshot<'_> {
         if counting.is_none() {
             batch.work = plan.work;
         }
-        let reset = start && (!summary.is_null() || plan.cut);
+        let reset = start && !summary.is_null();
+        // No reader takes a row before there is a summary, and "unknown" in the
+        // place of nothing tells nobody anything later, in any version.
         let judged = |input: &Input| {
             let mut states = input.prior.states.iter();
-            states.any(|s| s.measure != Measure::Complexity && s.outcome != Outcome::Pending)
+            states.any(|s| s.measure != Measure::Complexity && known(s))
         };
-        batch.first = summary.is_null() && (plan.cut || !plan.files.iter().any(judged));
+        let first = summary.is_null() && !plan.files.iter().any(judged);
         let mut seeds = Vec::new();
         let odd: HashMap<_, _> = (plan.odd.into_iter())
             .map(|(test, r)| (test, CoverageRecord::decode(&r.assemble(&self.parts))))
@@ -155,7 +157,7 @@ impl Snapshot<'_> {
             if let Some(c) = &count
                 && (start || reseed)
             {
-                own = seed(step, &input.file, c, &mut input.prior, reset);
+                own = seed(step, &input.file, c, &mut input.prior, reset, first);
             }
             if counting.is_some() {
                 seeds.append(&mut own.left(&[]));
@@ -186,13 +188,16 @@ impl Snapshot<'_> {
             if !e.unchanged {
                 if let Some(count) = count {
                     let brought = git.unwrap_or(-1);
-                    let update = judge(input.prior, step, file, &count, &e, q, brought);
+                    let mut update = judge(input.prior, step, file, &count, &e, q, brought);
                     if e.early() && (update.judged || update.reused) {
                         e.summary.insert("early", e.signature);
                     }
                     batch.report.judged += usize::from(update.judged);
                     batch.report.transitions += update.transitions.len();
                     seeds.append(&mut own.left(&update.states));
+                    if first {
+                        seeds.append(&mut update.gaps());
+                    }
                     batch.add(path, update);
                 } else if !e.early() {
                     continue;

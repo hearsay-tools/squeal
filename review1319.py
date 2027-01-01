@@ -84,14 +84,14 @@ def impact(v,old,delay):
     i=1;w=r.ids[i];key=r.key(i);test=r.ts[i]/'zz.test.mjs';orig=test.read_text()
     r.cmd(i,'daemon','.')
     def seen():
-        if v=='head':return r.meta(key+':') or r.meta(key).get('v')
+        if v=='head':return r.sql("select 1 from states where worktree_id=? and measure!='complexity' and outcome='unknown' limit 1",w) or r.meta(key).get('v')
         return r.sql("select 1 from states where worktree_id=? and measure!='complexity' limit 1",w+' recount') or r.meta(key).get('v')
     r.wait(lambda:r.meta('pass:'+w),20,.001)
     print('registration',r.hook(True,i))
     r.wait(seen,20,.001);sleep(.009);r.stop(True)
     print('cut',v,old,r.count(i),r.sql('select count(*) from states where worktree_id=?',w+' recount'),r.meta(key+':'),r.meta(key).get('v'),r.hist(i))
     assert not r.meta(key)
-    if v=='head':assert r.meta(key+':')==1
+    if v=='head':assert not r.meta(key+':')
     def show(label):
         print(label,v,old,delay,'on',r.v,'marker',r.meta(key+':'),'history',r.sql('select qualified_name,measure,kind,revision from transitions t join checks c on t.check_id=c.id where worktree_id=? order by t.id',w))
         print('aa',r.sql("select qualified_name,measure,outcome,value,threshold from states s join checks c on s.check_id=c.id where worktree_id=? and path='aa.mjs'",w))
