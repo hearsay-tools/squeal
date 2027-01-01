@@ -1,0 +1,155 @@
+"""PROBE BRANCH ONLY (032-1226). rig.py <out> <shape> <rounds> <name>=<program>... : what a daemon reads from its runner, and what that costs.
+The processor time is that of the whole daemon process (utime+stime), threads only split it."""
+import collections, contextlib, json, os, re, shutil, sqlite3, subprocess as sp, sys, time
+from pathlib import Path
+out, shape, rounds, builds = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), [a.split('=', 1) for a in sys.argv[4:]]
+FILES, EDITS, PERF, COUNT = int(os.environ.get('FILES', 1000)), int(os.environ.get('EDITS', 10)), os.environ.get('PERF'), os.environ.get('COUNT')
+B, HOSTLOG = Path('/home/runner/r'), Path('/home/runner/work/_temp/host.ndjson')
+REMOTE = shape.startswith('remote')
+one, state = B / 'w1', B / 'w1/.git/squeal'
+node = os.path.dirname(shutil.which('node'))
+H = B / 'home'
+env = dict(HOME=str(H), PATH=f'{H}:{node}:/usr/bin:/bin', TMPDIR=str(B / 'tmp'), XDG_RUNTIME_DIR=str(B / 'run'), LANG='C.UTF-8', GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_NOSYSTEM='1', RIG1226='1',
+           **{f'GIT_{a}_{b}': 'x@example.org' for a in ('AUTHOR', 'COMMITTER') for b in ('NAME', 'EMAIL')})
+began = time.monotonic()
+def say(*a): print(f'[{time.monotonic() - began:6.1f}]', *a, flush=True)
+def run(*a, ok=True, wait=900):
+    p = sp.run([str(x) for x in a], cwd=one, env=env, capture_output=True, text=True, timeout=wait)
+    if ok and p.returncode: raise RuntimeError(f'{a[:4]}: {p.returncode} {p.stdout[-800:]} {p.stderr[-1500:]}')
+    return (p.stdout + p.stderr).strip()
+
+GROUPS = max(1, FILES // 50)          # fifty test files each
+WIDE = shape != 'normal'
+MODULES = 500 if WIDE else 150 * GROUPS
+def part(i): return f'packages/core/src/features/feature-number-{i // 10:03}/component-part-{i:04}.mjs'
+def up(t): return f"'{'../' * 5}{t}'"
+def write():
+    files = {'.gitignore': 'node_modules/\n', 'vitest.config.mjs': 'export default { test: { include: ["test/*.test.mjs"], maxWorkers: 4 } };\n',
+             'package.json': json.dumps(dict(name='reports-fixture', private=True, type='module', devDependencies={'vitest': '5.0.3', 'vite': '8.4.0', '@vitest/coverage-v8': '5.0.3'})),
+             'squeal.config.json': json.dumps(dict(coverage=dict(enabled=not WIDE)))}
+    for c in range(10): files[f'src/common{c}.mjs'] = f'export const common{c} = {c};\nexport function plus{c}(x) {{ return x > {c} ? x + {c} : x; }}\n'
+    for i in range(MODULES):
+        files[part(i)] = f"import {{ plus{i % 10} }} from {up(f'src/common{i % 10}.mjs')};\nexport const v{i} = {i};\nexport function f{i}(x) {{ if (x === {i}) return plus{i % 10}(x); return x ? {i} : 0; }}\n"
+    own = (lambda g, n: range(MODULES)) if WIDE else (lambda g, n: [g * 150 + (n * 30 + k) % 150 for k in range(30)])
+    for i in range(FILES):
+        g, n = i // 50 % GROUPS, i % 5
+        files[f'src/group{g:02}x{n}.mjs'] = f"import './shared{g:02}.mjs';\n" + ''.join(f"import {{ f{m} }} from '../{part(m)}';\n" if k == 0 else f"import '../{part(m)}';\n" for k, m in enumerate(own(g, n))) + f'export const index = {g};\nexport const call = (x) => f{own(g, n)[0]}(x);\n'
+        files[f'src/shared{g:02}.mjs'] = f'export const shared = {g};\n'
+        files[f'test/data/d{i:04}.json'] = json.dumps(dict(n=i)) + '\n'
+        files[f'test/f{i:04}.test.mjs'] = f"import {{ readFileSync }} from 'node:fs';\nimport {{ expect, it }} from 'vitest';\nimport {{ index, call }} from '../src/group{g:02}x{n}.mjs';\nimport {{ shared }} from '../src/shared{g:02}.mjs';\n" \
+            f"it('f{i:04} index', () => {{ call(1); expect(index + shared).toBe({2 * g}); }});\nit('f{i:04} data', () => expect(JSON.parse(readFileSync('test/data/d{i:04}.json', 'utf8')).n).toBe({i}));\n"
+    for p, t in files.items():
+        (one / p).parent.mkdir(parents=True, exist_ok=True); (one / p).write_text(t)
+def make():
+    shutil.rmtree(B, ignore_errors=True)
+    for d in (H / '.config/squeal', H / 'there', B / 'tmp', B / 'run', one): d.mkdir(parents=True)
+    (B / 'run').chmod(0o700)
+    (H / 'ssh').write_text('#!/bin/sh\nset -eu\nHOME="${0%/*}/there"\nexport HOME\ncd "$HOME"\nfor cmd; do :; done\nexec sh -c "$cmd"\n'); (H / 'ssh').chmod(0o755)
+    write(); run('npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts')
+    run('git', 'init', '-q', '-b', 'main'); run('git', 'add', '.'); run('git', 'commit', '-qm', 'first')
+    if REMOTE:
+        run('cp', '-al', one / 'node_modules', H / 'there/node_modules')
+        (H / '.config/squeal/pools.json').write_text(json.dumps(dict(repositories={str(one): dict(target='fake', runners=['vitest'], lanes='all', start='eager', planning=shape.split('-')[1], environmentMode='remote-key', whenLost='not-run', diskCheck=dict(enabled=False))})))
+
+def procs():
+    """Every process of this rig: pid -> (role, utime+stime, cutime+cstime, rchar)."""
+    r = {}
+    for d in Path('/proc').iterdir():
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            if d.name.isdigit() and b'RIG1226=1' in (d / 'environ').read_bytes():
+                c = (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
+                f = (d / 'stat').read_text().rsplit(')', 1)[1].split()
+                role = 'host' if 'runner-host' in c else 'daemon' if re.search(r' (daemon|store|--serve-live(-inherited)?)( |$)|store-(writer|relay)', c) else 'other'
+                io = int((d / 'io').read_text().split()[1]) if role == 'daemon' else 0
+                r[int(d.name)] = (role, (int(f[11]) + int(f[12])) / 100, (int(f[13]) + int(f[14])) / 100, io)
+    return r
+def cpu():
+    p = procs(); own = [v for v in p.values() if v[0] == 'daemon']
+    live = sum(v[1] + v[2] for v in p.values() if v[0] != 'daemon')
+    return sum(v[1] for v in own), sum(v[2] for v in own) + live, sum(v[3] for v in own), len(own)
+def threads():
+    r = {}
+    for pid, v in procs().items():
+        if v[0] == 'daemon':
+            for t in Path(f'/proc/{pid}/task').iterdir():
+                with contextlib.suppress(OSError, ValueError):
+                    f = (t / 'stat').read_text(); n = f[f.index('(') + 1:f.rindex(')')]; f = f.rsplit(')', 1)[1].split()
+                    r[pid, t.name] = (n, (int(f[11]) + int(f[12])) / 100)
+    return r
+def calm(seconds=3, limit=900):
+    end, last, since = time.monotonic() + limit, None, time.monotonic()
+    while time.monotonic() < end:
+        now = cpu(); total = now[0] + now[1]
+        if last is None or abs(total - last) > .05: last, since = total, time.monotonic()
+        elif time.monotonic() - since > seconds: return True
+        time.sleep(.2)
+    return False
+def sql(q, *a):
+    with contextlib.suppress(sqlite3.OperationalError), contextlib.closing(sqlite3.connect(f'file:{state}/store.sqlite?mode=ro', uri=True, timeout=10)) as db: return db.execute(q, a).fetchall()
+    return []
+def runs(ms): return sql('select count(*),sum(json_array_length(test_files)),min(json_array_length(test_files)),max(json_array_length(test_files)) from runs where ended_at>=?', ms)
+def host(after, until):
+    """What the runner's answers held, by kind and part."""
+    k = {}
+    if not HOSTLOG.exists(): return k
+    for line in HOSTLOG.read_text().splitlines():
+        m = json.loads(line)
+        if not after <= m['at'] < until: continue
+        a = k.setdefault(m['kind'], dict(n=0, bytes=0, files=0, parts={})); a['n'] += 1; a['bytes'] += m['bytes']; a['files'] += m.get('files', 0)
+        for p, v in m['parts'].items():
+            t = a['parts'].setdefault(p, [0, 0, 0, 0])
+            for i, f in enumerate(('n', 'bytes', 'again', 'ever')): t[i] += v[f]
+    return k
+
+class Phase:
+    def __init__(s, name, build, label, rnd, per=1): s.name, s.build, s.label, s.rnd, s.per = name, build, label, rnd, per
+    def __enter__(s):
+        s.ms, s.at, s.zero, s.th = time.time() * 1000, time.monotonic(), cpu(), threads(); return s
+    def __exit__(s, *e):
+        if e[0]: return
+        ok = calm(); now, th, end = cpu(), threads(), time.time() * 1000
+        split = collections.Counter()
+        for k, (n, v) in th.items(): split[re.sub(r'[-_]?[0-9a-f]{8,}|-\d+$', '', n)] += v - s.th.get(k, (n, 0))[1]
+        d = [now[i] - s.zero[i] for i in range(3)]
+        r = dict(build=s.label, shape=shape, round=s.rnd, phase=s.name, per=s.per, seconds=round(time.monotonic() - s.at - 3, 1), daemon=round(d[0], 2), children=round(d[1], 2), read_mb=round(d[2] / 1e6, 1), calm=ok,
+                 processes=now[3], runs=runs(s.ms), threads={n: round(v, 2) for n, v in split.most_common(7) if v > .01}, unseen=round(d[0] - sum(split.values()), 2), host=host(s.ms, end))
+        with open(out / 'phases.ndjson', 'a') as f: f.write(json.dumps(r) + '\n')
+        say(json.dumps({k: v for k, v in r.items() if k != 'host'}))
+        for kind, v in sorted(r['host'].items(), key=lambda x: -x[1]['bytes']):
+            if v['bytes'] > 20000 or kind in ('run', 'closure', 'event coverage'):
+                say('     ', kind, 'n', v['n'], 'KB', round(v['bytes'] / 1e3, 1), 'files', v['files'], {p: [t[0]] + [round(x / 1e3, 1) for x in t[1:]] for p, t in sorted(v['parts'].items(), key=lambda x: -x[1][1])[:12] if t[1] > 100})
+
+def whole(label, program, rnd):
+    sq = program.split(); run('git', 'checkout', '-q', '--', '.'); shutil.rmtree(state, ignore_errors=True)
+    with contextlib.suppress(OSError): HOSTLOG.unlink()
+    with Phase('start', program, label, rnd):
+        say(run(*sq, 'start', ok=False)[-200:])
+        end = time.monotonic() + 400
+        while time.monotonic() < end and sql('select count(key) from test_file_keys') != [(FILES,)]: time.sleep(.3)
+    rec = None
+    if PERF:
+        pids = [str(p) for p, v in procs().items() if v[0] == 'daemon']
+        rec = sp.Popen(['sudo', 'perf', 'record', '-q', '-F', '199', '-g', '-o', f'/home/runner/perf-{shape}.data', '-p', ','.join(pids)])
+        time.sleep(1)
+    with Phase('run of all', program, label, rnd): say(run(*sq, 'run', '--all', '--wait', '800000', ok=False)[-160:].replace('\n', ' | '))
+    if rec: sp.run(['sudo', 'pkill', '-INT', 'perf']); rec.wait()
+    few, many = EDITS, min(5, GROUPS)
+    with Phase('edit of a module of 50', program, label, rnd, many):
+        for g in range(many):
+            (one / f'src/shared{g:02}.mjs').write_text(f'export const shared = {g}; // edit {rnd}\n')
+            run(*sq, 'status', '--wait', '100000', f'src/shared{g:02}.mjs', ok=False)
+            calm(1.5)
+    with Phase('edit of a test file', program, label, rnd, few):
+        for i in range(few):
+            f = one / f'test/f{i * 7 + 3:04}.test.mjs'; f.write_text(f.read_text() + f'// edit {rnd}\n')
+            a = run(*sq, 'status', '--wait', '100000', f'test/{f.name}', ok=False)
+            calm(1.5)
+        say(a[-300:].replace('\n', ' | '))
+    say(run(*sq, 'stop', ok=False)[-120:])
+    end = time.monotonic() + 20
+    while time.monotonic() < end and any(v[0] == 'daemon' for v in procs().values()): time.sleep(.2)
+    if (state / 'logs').exists(): shutil.copytree(state / 'logs', out / f'logs-{shape}-{label}-{rnd}', dirs_exist_ok=True)
+
+out.mkdir(parents=True, exist_ok=True); make(); say('made', shape, FILES, 'files', GROUPS, 'groups')
+for r in range(rounds):
+    for label, program in (builds if r % 2 == 0 else builds[::-1]): whole(label, program, r)
