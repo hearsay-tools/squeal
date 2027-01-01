@@ -353,7 +353,15 @@ impl Watch {
             let exact = || self.feed.spec.extra(path) || self.feed.spec.extra_below(path);
             match native.root.directory(parent) {
                 Ok(dir) => !dir.above && !dir.nested || exact(),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                // Or closed to this user, which is news for its readers.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                    ) =>
+                {
+                    true
+                }
                 // An input behind a link to packages (032-603).
                 Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.feed.spec.extra(path),
                 Err(e) => {
