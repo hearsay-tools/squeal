@@ -5,6 +5,8 @@ on:
       check: {default: ""}
       pair: {default: ""}
       start: {default: ""}
+      marks: {default: ""}
+      parts: {default: "none"}
       filter: {default: "test_news ledger"}
       shards: {default: "registration boundary"}
 permissions: {contents: read, actions: read}
@@ -71,6 +73,54 @@ jobs:
           t "AS BEFORE AT EACH CALL, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }; t "AS BEFORE AT EACH CALL, tests" -- ended && { echo "NOT RED"; rc=1; }
           git checkout -q -- crates; sed -i 's/if image.sessions.is_empty() {/if true {/' $I; git diff --stat -- crates
           t "DROPPED BESIDE ANOTHER, tests" -- ended && { echo "NOT RED"; rc=1; }; t "DROPPED BESIDE ANOTHER, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
+          exit $rc
+  marks:
+    if: ${{ inputs.marks != '' }}
+    name: Walks that are known to be made here, and packs that are shared
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none", ref: "${{ inputs.marks }}"}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: "22.19.0"}
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"; pnpm install --frozen-lockfile --silent
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Format
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo fmt --all; git diff | tee $RUNNER_TEMP/fmt.diff
+      - name: Lint
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: cargo clippy --locked -p squeal-engine -p squeal-daemon -p squeal-cli --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node) SQUEAL_PEER_NODE=$FLOOR_NODE; rc=0
+          t() { n=$1; shift; echo "=== $n"; timeout 2400 cargo test -q --locked --no-fail-fast "$@" > "$RUNNER_TEMP/out" 2>&1; r=$?; grep -E "^error|panicked|^ *(left|right):|test result: [^0]*[1-9][0-9]* passed|test result: FAILED|^  *--> crates" -A3 "$RUNNER_TEMP/out" | cut -c1-600 | head -${L:-90}; return $r; }
+          E="-p squeal-engine"; D="-p squeal-daemon --features dev-harness --lib"; I="--ignored --test-threads=2"
+          t "engine, unit" $E --lib || rc=1
+          t "daemon, unit" $D || rc=1
+          t "engine, Vitest, dev" $E --test assembly -- $I shared_walks:: walks_again:: || rc=1
+          SQUEAL_NODE=$FLOOR_NODE t "engine, Vitest, floor" $E --test assembly -- $I shared_walks:: || rc=1
+          cargo build -q --locked -p squeal-cli && export SQUEAL_BIN=$PWD/target/debug/squeal
+          t "cli" -p squeal-cli -- --ignored --test-threads=1 shared_walks || rc=1
+          for p in ${{ inputs.parts }}; do [ $p != none ] || continue; echo "=== $p"; node ../scripts/check-rust-shards.mjs clone-daemon --run $p > "$RUNNER_TEMP/$p" 2>&1 || rc=1; grep -E "panicked|test result|FAILED|failed" "$RUNNER_TEMP/$p" | tail -30; done
+          export L=14; M=crates/squeal-engine/src/assembly/shared_walks
+          red() { n=$1; shift; git diff --stat -- crates | tail -1; git diff --quiet -- crates && { echo "NO MUTATION $n"; rc=1; }; t "MUTATION $n" "$@" && { echo "NOT RED $n"; rc=1; }; git checkout -q -- crates; }
+          sed -i 's/let parts: \[&\[u8\]; 6\] = \[FORMAT, &self.here.worktree, /let parts: [\&[u8]; 6] = [FORMAT, FORMAT, /' $M/marks.rs; red "ANY WORKTREE" $E --lib -- shared_walks
+          sed -i 's/, packages, scope, print, &list\];/, FORMAT, scope, print, \&list];/' $M/marks.rs; red "ANY PACKAGE" $E --lib -- shared_walks
+          sed -i 's/, packages, scope, print, &list\];/, packages, scope, print, FORMAT];/' $M/marks.rs; red "ANY LIST" $E --lib -- shared_walks
+          sed -i 's/.filter(|_| now.here == before.here)//' $M/mod.rs; red "CHANGED SINCE" $E --lib -- shared_walks
+          sed -i 's/if !taken.own.contains(&walk.test_file) {/if true {/' $M/mod.rs; red "AS BEFORE" $E --test assembly -- $I shared_walks::marks
+          sed -i 's/self.again.insert(file, at);/let _ = (file, at);/' $M/mod.rs; red "CONFIRMED IS FORGOTTEN" $E --test assembly -- $I shared_walks::marks
+          sed -i 's/let hash = walk_hash(text);/let hash = walk_hash(\&text[..10]);/' crates/squeal-daemon/src/inventory/packed.rs; red "ANY GRAPH" $D -- packed
+          sed -i 's/all.insert(new.hash.clone(), Arc::downgrade(new));/let _ = new;/' crates/squeal-daemon/src/inventory/packed.rs; red "PACKED EACH TIME" $D -- packed
           exit $rc
   pair:
     if: ${{ inputs.pair != '' }}
