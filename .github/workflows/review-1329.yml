@@ -1,0 +1,53 @@
+name: Review 1329
+on:
+  push:
+    branches: [probe/230ed18e-mkdir]
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  head: 4a7937387d57019a34c43b3ada03fb657c9da4c7
+  base: 667e55a55ef6d1d3407a5fc7a428326ea3e7d79a
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - run: |
+          echo "TMPDIR=$(mktemp -d "$RUNNER_TEMP/r1329.XXXXXXXX")" >> "$GITHUB_ENV"
+      - run: |
+          cp -r probe "$TMPDIR/"
+          git checkout --detach "$head"
+          git rev-parse HEAD
+          mkdir "$TMPDIR/base"
+          git archive "$base" src/runners/observe plugins/claude-code | tar -C "$TMPDIR/base" -xf -
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: echo "floor=$(which node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: |
+          node "$TMPDIR/probe/a.cjs" targeted
+          "$floor" "$TMPDIR/probe/a.cjs" targeted
+      - run: |
+          node "$TMPDIR/probe/a.cjs" random
+          "$floor" "$TMPDIR/probe/a.cjs" random
+      - if: always()
+        run: pnpm install --frozen-lockfile
+      - if: always()
+        run: pnpm run lint
+      - if: always()
+        run: pnpm run typecheck
+      - if: always()
+        run: pnpm run build && git status --short && git diff --exit-code --stat
+      - if: always()
+        run: pnpm exec vitest run test/runners/observe/{forgotten-await,made,promises}.test.ts test/runners/vitest/observe.test.ts
+      - if: always()
+        run: |
+          python3 -c 'import shutil,os,pathlib; p=pathlib.Path(os.environ["TMPDIR"]); assert p.parent==pathlib.Path(os.environ["RUNNER_TEMP"]) and p.name.startswith("r1329."); shutil.rmtree(p)'
