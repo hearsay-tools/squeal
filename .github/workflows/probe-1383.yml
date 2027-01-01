@@ -1,6 +1,6 @@
 name: Probe 1383
-on: { push: { branches: ["probe/1383-round2"] } }
-permissions: { contents: read }
+on: { push: { branches: ["probe/1383-deciding"] } }
+permissions: { contents: read, actions: read }
 env: { GIT_NO_REPLACE_OBJECTS: "1" }
 jobs:
   stress:
@@ -11,7 +11,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { round: 2, order: "beta.265 beta.266 stable beta.260 beta.264", back: "beta.264 beta.260 stable beta.266 beta.265" }
+          - { round: 5, order: "beta.264 no1310 beta.265 line fix", back: "fix line beta.265 no1310 beta.264" }
+          - { round: 6, order: "line fix beta.264 no1310 beta.265", back: "beta.265 no1310 beta.264 fix line" }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1, persist-credentials: false }
@@ -22,11 +23,15 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           T=$RUNNER_TEMP/v; mkdir -p "$T"
-          for b in 260 264 265 266; do
+          for b in 264 265; do
             mkdir -p "$T/dl-$b" "$T/beta.$b"
             gh release download "squeal--v0.2.0-beta.$b" -R "$GITHUB_REPOSITORY" -p squeal-linux-x64.tar.gz -D "$T/dl-$b"
             tar xzf "$T/dl-$b/squeal-linux-x64.tar.gz" -C "$T/beta.$b"
             "$T/beta.$b/bin/squeal" --version
+          done
+          for a in line:53124206989 no1310:53124206989 fix:53125643243; do
+            n=${a%:*}; mkdir -p "$T/$n"; gh run download "${a#*:}" -R "$GITHUB_REPOSITORY" -n "$n" -D "$T/dl-$n"
+            tar xzf "$T/dl-$n/squeal-linux-x64.tar.gz" -C "$T/$n"; "$T/$n/bin/squeal" --version
           done
           git fetch -q --depth 1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
           mkdir -p "$T/st"; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$T/st"
