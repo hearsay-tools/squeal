@@ -21,7 +21,7 @@ const READS: &[(&str, usize, &str)] = &[
     ("squeal-daemon/src/hook_read/own_proof.rs", 1, "list"),
     ("squeal-daemon/src/hook_read/owner/durable.rs", 1, "list"),
     ("squeal-daemon/src/inventory/handover.rs", 2, "list"),
-    ("squeal-daemon/src/inventory/lists.rs", 3, "list"),
+    ("squeal-daemon/src/inventory/lists.rs", 4, "list"),
     ("squeal-daemon/src/inventory/sweep.rs", 2, "index"),
     ("squeal-daemon/src/registration/drive/claims.rs", 1, "index"),
     ("squeal-daemon/src/results/legacy.rs", 3, "copy"),
