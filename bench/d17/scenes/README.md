@@ -45,6 +45,7 @@ It says so also when a version really misses the planted fault: then read that l
 | `writer.mjs` | a program writes into an ignored folder that a test lists; when all is current after its end |
 | `teardown.mjs` | a global setup that one process at a time can have, two batches, and an edit that cuts the first |
 | `queued.mjs` | an edited test behind a slow one of an earlier edit, and what `status` says |
+| `setup.mjs` | a global setup that fails once and works 5 s later; what runs by itself and after which edit |
 | `waiting.mjs` | twelve agents that do not wait for their `status --wait`; tips over only on a slow machine |
 
 Not covered: pytest, containers, tests on another machine, macOS, other harnesses than Claude Code. The table of D17 has its own [README](../README.md).
