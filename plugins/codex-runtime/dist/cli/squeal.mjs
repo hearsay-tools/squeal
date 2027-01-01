@@ -45342,7 +45342,7 @@ var init_loads = __esm({
 import { existsSync as existsSync41, statSync as statSync31 } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename as basename16, dirname as dirname47, extname as extname2, isAbsolute as isAbsolute25, join as join96, posix as posix16, relative as relative13, resolve as resolve23 } from "node:path";
-async function importClosure(project, entries3) {
+async function importClosure(project, entries3, importsOf3 = moduleImports) {
   const files7 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
   const bare3 = /* @__PURE__ */ new Map();
@@ -45370,7 +45370,7 @@ async function importClosure(project, entries3) {
     }
     files7.add(file);
     if (file.includes("node_modules")) return;
-    const hop = await importTargets(project, file);
+    const hop = targetsNow(await importsOf3(project, file));
     if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
     untold ||= hop.untold;
@@ -45384,7 +45384,7 @@ async function importClosure(project, entries3) {
 async function directImports(project, file) {
   const files7 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
-  const hop = await importTargets(project, file);
+  const hop = targetsNow(await moduleImports(project, file));
   for (const target of hop.targets) {
     (existsSync41(target) ? files7 : missing2).add(target);
   }
@@ -45411,52 +45411,95 @@ async function transformOf(project, id) {
     return null;
   }
 }
-async function importTargets(project, file) {
-  const transformed = await transformOf(project, file);
-  if (transformed === null) return NO_TARGETS;
+function servedTransform(project, file) {
+  const graph = project.vite.environments.ssr?.moduleGraph;
+  return graph?.getModuleById(file)?.transformResult ?? null;
+}
+async function moduleImports(project, file) {
+  const transform = await transformOf(project, file);
+  if (transform === null) {
+    return { file, transform, hop: NO_TARGETS, served: /* @__PURE__ */ new Map(), requires: [] };
+  }
   const targets3 = [];
   const edges = { static: [], dynamic: [] };
   const bare3 = [];
   const builtins = [];
-  const add4 = (specifier) => {
-    const builtin = builtinOf(specifier);
-    if (builtin !== null) builtins.push(builtin);
-    else {
-      const name3 = packageName(specifier);
-      if (name3 === null) return false;
-      bare3.push(isManifest2(specifier, name3) ? specifier : name3);
-    }
-    return true;
-  };
+  const served2 = /* @__PURE__ */ new Map();
   const deps = [
-    ...(transformed.deps ?? []).map((dep) => [dep, edges.static]),
-    ...(transformed.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic])
+    ...(transform.deps ?? []).map((dep) => [dep, edges.static]),
+    ...(transform.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic])
   ];
   let untold = false;
   for (const [dep, kind] of deps) {
-    const paths = depPaths(dep, file, project);
-    const told2 = paths.length > 0 || add4(dep);
+    const path = depToPath(dep, file, project.config.root);
+    const told2 = path !== null || addName(dep, bare3, builtins);
     untold ||= isUntold(dep, told2, aliasesOf(project));
-    targets3.push(...paths);
-    kind.push(...paths);
+    if (path === null) continue;
+    targets3.push(path);
+    kind.push(path);
+    const inPublic = publicTwin(dep, path, project);
+    if (inPublic !== null) served2.set(path, inPublic);
   }
-  const fromDeps = targets3.length;
-  const loads2 = moduleLoads(file, transformed);
-  for (const specifier of loads2.requires) {
+  const loads2 = moduleLoads(file, transform);
+  const named5 = loads2.environment === null ? null : environmentPackage(loads2.environment);
+  const hop = {
+    targets: targets3,
+    bare: bare3,
+    builtins,
+    untold,
+    environment: named5,
+    virtual: virtualDeps(transform),
+    edges
+  };
+  const asksDisk = loads2.requires.some(isRelative);
+  if (!asksDisk) addRequires(file, loads2.requires, hop);
+  if (loads2.unnamed) builtins.push("module");
+  return { file, transform, hop, served: served2, requires: asksDisk ? loads2.requires : [] };
+}
+function addName(specifier, bare3, builtins) {
+  const builtin = builtinOf(specifier);
+  if (builtin !== null) builtins.push(builtin);
+  else {
+    const name3 = packageName(specifier);
+    if (name3 === null) return false;
+    bare3.push(isManifest2(specifier, name3) ? specifier : name3);
+  }
+  return true;
+}
+function targetsNow({ file, hop, served: served2, requires }) {
+  const gone6 = new Set([...served2.keys()].filter((path) => !existsSync41(path)));
+  if (gone6.size === 0 && requires.length === 0) return hop;
+  const withPublic = (files7) => files7.flatMap((path) => {
+    const inPublic = gone6.has(path) ? served2.get(path) : void 0;
+    return inPublic === void 0 ? [path] : [path, inPublic];
+  });
+  const now = {
+    ...hop,
+    targets: withPublic(hop.targets),
+    bare: [...hop.bare],
+    builtins: [...hop.builtins],
+    edges: {
+      static: withPublic(hop.edges?.static ?? []),
+      dynamic: withPublic(hop.edges?.dynamic ?? [])
+    }
+  };
+  addRequires(file, requires, now);
+  return now;
+}
+function addRequires(file, requires, hop) {
+  const fromDeps = hop.targets.length;
+  for (const specifier of requires) {
     if (isRelative(specifier)) {
       const target = requireTarget(file, specifier);
-      if (target === null) builtins.push("module");
-      else targets3.push(target);
+      if (target === null) hop.builtins.push("module");
+      else hop.targets.push(target);
       const manifest = folderManifest(file, specifier, target);
-      if (manifest !== null) targets3.push(manifest);
-    } else if (builtinOf(specifier) !== null || packageName(specifier) !== null) add4(specifier);
-    else builtins.push("module");
+      if (manifest !== null) hop.targets.push(manifest);
+    } else if (!addName(specifier, hop.bare, hop.builtins)) {
+      hop.builtins.push("module");
+    }
   }
-  if (loads2.unnamed) builtins.push("module");
-  edges.static.push(...targets3.slice(fromDeps));
-  const named5 = loads2.environment === null ? null : environmentPackage(loads2.environment);
-  const virtual = virtualDeps(transformed);
-  return { targets: targets3, bare: bare3, builtins, untold, environment: named5, virtual, edges };
+  hop.edges.static.push(...hop.targets.slice(fromDeps));
 }
 async function urlOf(environment, file) {
   const resolved2 = await environment.pluginContainer.resolveId(file);
@@ -45559,9 +45602,13 @@ function depPaths(dep, importer, project) {
   const { root } = project.config;
   const path = depToPath(dep, importer, root);
   if (path === null) return [];
+  const inPublic = publicTwin(dep, path, project);
+  return inPublic === null || existsSync41(path) ? [path] : [path, inPublic];
+}
+function publicTwin(dep, path, project) {
   const { publicDir } = project.vite.config;
-  const served2 = publicDir && /^\/(?!@)/.test(dep) && !existsSync41(path);
-  return served2 ? [path, join96(publicDir, relative13(root, path))] : [path];
+  if (!publicDir || !/^\/(?!@)/.test(dep)) return null;
+  return join96(publicDir, relative13(project.config.root, path));
 }
 function resolutionCandidates(target, extensions) {
   const ext = extname2(target);
@@ -69508,6 +69555,35 @@ var init_touched = __esm({
   }
 });
 
+// src/runners/vitest/turn-imports.ts
+var TurnImports;
+var init_turn_imports = __esm({
+  "src/runners/vitest/turn-imports.ts"() {
+    "use strict";
+    init_graph();
+    TurnImports = class {
+      /** Per project: two can resolve the same dependency by other settings. */
+      #known = /* @__PURE__ */ new Map();
+      of = async (project, file) => {
+        let known4 = this.#known.get(project);
+        if (known4 === void 0) {
+          known4 = /* @__PURE__ */ new Map();
+          this.#known.set(project, known4);
+        }
+        const last = known4.get(file);
+        if (last !== void 0) {
+          const imports2 = await last;
+          const { transform } = imports2;
+          if (transform !== null && transform === servedTransform(project, file)) return imports2;
+        }
+        const asked = moduleImports(project, file);
+        known4.set(file, asked);
+        return asked;
+      };
+    };
+  }
+});
+
 // src/runners/vitest/virtual-reads.ts
 import { existsSync as existsSync52, statSync as statSync36 } from "node:fs";
 function virtualReads(vitest, testFiles3, paths) {
@@ -69655,6 +69731,7 @@ var init_adapter2 = __esm({
     init_teardown();
     init_together();
     init_touched();
+    init_turn_imports();
     init_unlisted();
     init_version2();
     init_virtual_reads();
@@ -70096,19 +70173,22 @@ var init_adapter2 = __esm({
           testFile,
           (begin2) => this.#part(async (vitest, hold) => {
             const turn = begin2();
-            const walk7 = (on) => turn.answer(
-              (ref3) => this.#closureOn(on, ref3),
-              () => this.#stale(on)
-            );
+            const walk7 = (on) => {
+              const imports2 = new TurnImports();
+              return turn.answer(
+                (ref3) => this.#closureOn(on, ref3, imports2.of),
+                () => this.#stale(on)
+              );
+            };
             await walk7(vitest);
             while (turn.left > 0) await walk7(await this.#instance(hold));
           })
         );
       }
-      async #closureOn(vitest, testFile) {
+      async #closureOn(vitest, testFile, importsOf3) {
         const project = findProject(vitest, testFile);
         const abs = this.paths.toAbsolute(testFile.path);
-        const graph = await importClosure(project, [abs]);
+        const graph = await importClosure(project, [abs], importsOf3);
         const parse17 = this.#node.parseAst;
         const resolution = await resolutionInputs(project, graph, this.paths, parse17);
         const files7 = /* @__PURE__ */ new Set([
