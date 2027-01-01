@@ -1,0 +1,62 @@
+name: Review own module pass
+on:
+  push:
+    branches: ['probe/review-1196-c2']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  H: daba6bfb5a357165c7c3e74895b107e4f684a802
+  B: 49641c1e74f8d2e86b3211cbe77b792937525cad
+  L: 1f9c71889fb4ff6848585ee0f137e722c7e441c3
+  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Pin
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/p"
+          echo "TMPDIR=$RUNNER_TEMP/p" >> "$GITHUB_ENV"
+          cp measure.mjs "$RUNNER_TEMP/p/"
+          git switch --detach "$H"
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.19.0'}
+      - run: echo "FLOOR=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - run: pnpm install --frozen-lockfile
+      - name: Timing
+        run: |
+          for side in B H H B B H; do
+            git switch --detach "${!side}"
+            git rev-parse HEAD
+            pnpm exec tsrs --fast -p tsconfig.build.json
+            /usr/bin/time -f "TIME $side %e %U %S" node "$TMPDIR/measure.mjs" "$side"
+          done
+      - name: Random hunt
+        if: always()
+        run: |
+          set -o pipefail
+          export SQUEAL_NODE=$(command -v node)
+          rc=0
+          for side in H B; do
+            git switch --detach "${!side}"
+            git rev-parse HEAD
+            pnpm run build
+            git diff --exit-code
+            cd rust
+            rustup toolchain install
+            HUNT_SEED=1 HUNT_STEPS=40 cargo test -q --locked -p squeal-daemon --features dev-harness --lib -- hunt::random_steps --exact --ignored --nocapture 2>&1 |tee "$TMPDIR/said-$side" || rc=1
+            grep -q 'HUNT CLEAN' "$TMPDIR/said-$side" || rc=1
+            cd ..
+          done
+          exit $rc
