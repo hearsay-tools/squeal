@@ -1,0 +1,37 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-cost-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 30, persist-credentials: false}
+      - run: |
+          cp cost.py "$RUNNER_TEMP/"
+          git checkout --detach 5efdbd92dd3247eeda683cf50a96e5c841f63bdc
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for who in base head; do
+            if [ "$who" = base ]; then revision=e4b3caab45ab856573c99c6a72a55af189ca29bf; else revision=5efdbd92dd3247eeda683cf50a96e5c841f63bdc; fi
+            git checkout --detach "$revision"
+            git rev-parse HEAD
+            (cd rust && rustup toolchain install && cargo build --locked -q -p squeal-cli)
+            mkdir -p "$TMPDIR/$who/plugins/claude-code"
+            cp rust/target/debug/squeal "$TMPDIR/$who/"
+            cp -r plugins/claude-code/dist "$TMPDIR/$who/plugins/claude-code/"
+          done
+          python3 -u "$TMPDIR/cost.py"
