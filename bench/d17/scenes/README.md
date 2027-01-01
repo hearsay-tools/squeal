@@ -6,7 +6,7 @@ A scene is one file that says what an agent does and which numbers to keep. The 
 bench/d17/run.sh <commit or beta tag> --scene my-scene.mjs --base squeal--v0.2.0-beta.267 --pairs 2
 ```
 
-The file may lie anywhere. A pushed commit that was never built is built in the run, which takes about 15 minutes the first time. Commit changes of `bench/` first. Without `--base` there are two versions: stable and yours.
+The file may lie anywhere. A pushed commit that was never built is built in the run: 6 minutes the first time, and kept for three days. Commit changes of `bench/` first. Without `--base` there are two versions: stable and yours.
 
 ```js
 export default {
