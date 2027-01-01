@@ -121,7 +121,12 @@ class Clone:
     def matches(self,w,i):return self.one('select count(*) from import_rekeys join test_file_keys using(worktree_id,project,path,key) where path=? and worktree_id=?',name(i),uid(w))
     def idle(self):return self.one('select count(*) from runs where ended_at is null')==0 and all(len(self.states(w))==N for w in self.live)
     def cpu(self):
-        pids=[p for p in Path('/proc').iterdir() if p.name.isdigit() and (p/'exe').resolve()==self.cli]
+        pids=[]
+        for p in Path('/proc').iterdir():
+            try:
+                if p.name.isdigit() and (p/'exe').readlink()==self.cli: pids.append(p)
+            except OSError:continue
+        print('PROCS',[(p.name,(p/'cmdline').read_bytes()[:120]) for p in pids]);pids.sort(key=lambda p:len(list((p/'task').iterdir())),reverse=True);pids=pids[:1]
         assert len(pids)==1,pids
         def ms(p):return round(sum(map(int,(p/'stat').read_text().rsplit(')',1)[1].split()[11:13]))*1000/os.sysconf('SC_CLK_TCK'))
         return [ms(pids[0]),sum(ms(p) for p in (pids[0]/'task').iterdir() if (p/'comm').read_text().strip()=='shared-results')]
