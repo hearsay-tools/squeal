@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "4e3371277681a3416ead50ca3a422bd73c519c076c6f0dacf843c17db61b5432",
+      "sha256": "f57c03061a2b172810a8658628ed7e056a5299bf02d4bcffd3b4bc080e02a225",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {
