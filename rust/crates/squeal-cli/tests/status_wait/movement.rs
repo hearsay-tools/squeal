@@ -11,7 +11,7 @@ use super::{
     boundary::{SLOW, assert_fresh_cut, spawn_via},
     guard::{db, lookup_only},
     pace::{finish, ready},
-    relay::{REFRESH, Relay, STATS, STATUS, Seen},
+    relay::{Call, REFRESH, Relay, STATS, STATUS, Seen},
 };
 use squeal_json::{Value, parse};
 use std::{
@@ -45,12 +45,17 @@ fn relay(r: &Repo, refresh: Duration, moving: std::ops::Range<u64>) -> Relay {
     })
 }
 
+/// Not one: whether the daemon has a whole list, which is a `Status` directly before the
+/// question about the file itself (032-1396). It reads what the daemon last told.
 fn passes(relay: &Relay) -> usize {
     let calls = relay.calls();
-    calls
-        .iter()
-        .filter(|c| c.tag == STATUS || c.tag == REFRESH && !c.own())
-        .count()
+    let next_own = |n: usize| calls.get(n + 1).is_some_and(|next| next.own());
+    let pass = |(n, c): &(usize, &Call)| match c.tag {
+        STATUS => !next_own(*n),
+        REFRESH => !c.own(),
+        _ => false,
+    };
+    calls.iter().enumerate().filter(pass).count()
 }
 
 fn wait(r: &Repo, relay: &Relay, ms: u64) -> (Option<i32>, Value, String) {
@@ -262,7 +267,9 @@ fn a_row_that_moves_after_each_look_is_polled_to_the_deadline() {
         println!("{ms} ms: {waited} ms, {looks} looks");
         assert!(looks <= most, "{looks} looks: {why}");
         let calls = relay.calls();
-        let first = calls.iter().find(|c| c.tag == STATS).unwrap().at;
+        // From its reply: on a cold machine the daemon's first answer alone took 700 ms.
+        let stats = calls.iter().find(|c| c.tag == STATS).unwrap();
+        let first = stats.at + stats.took.unwrap();
         let next = calls.iter().find(|c| c.tag == STATUS && c.at > first);
         let soon = first + Duration::from_millis(500);
         assert!(next.is_some_and(|c| c.at < soon), "{why}");
