@@ -2,53 +2,24 @@ name: Review 1337r2
 on:
   push:
     branches: ['probe/review-1337r2-*']
-permissions: {contents: read, actions: read}
+permissions: {contents: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
   H: 55c53b150d0f2505ea226c5e7a7c892ac1633040
-  O: 4df7f2fb35c803ab84f55d270c95b34e18afd7c3
-  B: b8687951e859f82c32597e84f30224c65b76cf2e
-  S: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
 jobs:
-  links:
-    strategy: {fail-fast: false, matrix: {include: [{n: links5, v: 5}, {n: overlap5, v: 5}, {n: overlap4, v: 4}]}}
+  keys:
+    strategy: {fail-fast: false, matrix: {part: [validity/compare.test.ts, validity/pytest.test.ts]}}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
+      - run: git checkout --detach "$H"; git rev-parse HEAD
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version, cache: pnpm}
-      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: binaries
-          path: ${{ runner.temp }}/bin
-          github-token: ${{ github.token }}
-          run-id: 53073633490
-      - run: |
-          git diff --stat "$O" "$H" -- rust
-          git diff --quiet "$O" "$H" -- rust ':!rust/crates/squeal-engine/src/listing/NOTES.md' ':!rust/crates/squeal-engine/tests'
-          cp "$TMPDIR/bin/H" "$TMPDIR/bin/O"
-          chmod +x "$TMPDIR/bin/"*
-          sha256sum "$TMPDIR/bin/"*
-          for side in O B H S; do
-            mkdir "$TMPDIR/$side"
-            git archive "${!side}:plugins/claude-code" | tar -xf - -C "$TMPDIR/$side"
-          done
-          sha256sum "$TMPDIR"/[OBHS]/dist/cli/squeal.mjs
-          pnpm install --frozen-lockfile
-      - if: matrix.n == 'links5'
-        run: |
-          python3 -u randomlink.py 5 H B 2>&1
-          python3 -u nb.py 5 inner:H:R inner:H:L links:H:R links:H:L inner:B:R inner:B:L links:B:L links:O:R links:B:R 2>&1
-      - if: matrix.n != 'links5'
-        run: |
-          python3 -u nb.py ${{ matrix.v }} inner:H:R inner:H:L 2>&1
-          python3 -u second.py ${{ matrix.v }} H B 2>&1
-          python3 -u third.py ${{ matrix.v }} H 2>&1
-          python3 -u rv.py ${{ matrix.v }} H 2>&1
-      - if: always()
-        run: 'true'
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: "0.12.2", enable-cache: false}
+      - run: uv python install 3.10 3.13
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run test/keys/${{ matrix.part }}
