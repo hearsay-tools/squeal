@@ -1,0 +1,73 @@
+name: Review 1349
+on: {push: {branches: ["probe/review-1349-**"]}}
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  experiment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 3, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '26.13.0'}
+      - name: Prepare
+        run: |
+          test "$(git rev-parse HEAD^)" = 895bfe0624c292695199ad7484850920c762966d
+          test "$(git rev-parse HEAD^^)" = 4e10d7f84a2726a12bb25a6005f3f737d0817df5
+          mkdir "$RUNNER_TEMP/r"
+          echo "TMPDIR=$RUNNER_TEMP/r" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          echo SIDE=${{ matrix.side }} >> "$GITHUB_ENV"
+          git config --global user.name fixture
+          git config --global user.email fixture@example.org
+          if [ '${{ matrix.side }}' = base ]; then git restore --source HEAD^^ -- rust/crates/squeal-daemon; fi
+          cd rust
+          rustup toolchain install
+          node -v
+          getconf CLK_TCK
+          d=crates/squeal-cli/tests/status_wait
+          sed -i 's|tempfile::tempdir_in("/tmp")|tempfile::tempdir()|g' "$d/mod.rs" "$d/pruned.rs"
+          echo 'mod probe;' >> "$d/imported/shared.rs"
+          cp ../probe.rs "$d/imported/shared/probe.rs"
+      - name: Permanent failures
+        working-directory: rust
+        run: cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::persistent -- --nocapture
+      - name: Recovery
+        if: always() && matrix.side == 'head'
+        working-directory: rust
+        run: cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::recovery -- --nocapture
+      - name: Red control
+        if: always() && matrix.side == 'base'
+        working-directory: rust
+        run: |
+          set +e
+          cargo test -q --locked -p squeal-cli --test cli imported::shared::failed_git -- --nocapture --test-threads=3 > "$TMPDIR/red" 2>&1
+          grep -E 'FAILED|panicked|in 5 s|test result:' "$TMPDIR/red"
+          grep -q '0 passed; 6 failed' "$TMPDIR/red"
+      - name: Switch export
+        if: matrix.side == 'head'
+        working-directory: rust
+        run: cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::switch_ -- --nocapture
+      - name: Seeded
+        if: matrix.side == 'head'
+        working-directory: rust
+        run: cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::sequences -- --nocapture
+      - name: Mutant
+        if: always() && matrix.side == 'head'
+        working-directory: rust
+        run: |
+          f=crates/squeal-daemon/src/registration/shared/choose.rs
+          sed -i 's/self.failed.take().filter(|(of, _)| of == what)/self.failed.take()/' "$f"
+          git diff -- "$f"
+          if cargo test -q --locked -p squeal-cli --test cli imported::shared::probe::switch_oid -- --nocapture > "$TMPDIR/mutant" 2>&1; then exit 1; fi
+          cat "$TMPDIR/mutant"
+          grep -q OID_RESET_FAILED "$TMPDIR/mutant"
