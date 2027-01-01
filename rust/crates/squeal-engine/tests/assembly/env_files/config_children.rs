@@ -40,6 +40,19 @@ fn while_it_saves(live: &mut Live, saves: std::thread::JoinHandle<()>) {
     });
     saves.join().unwrap();
 }
+/// Two projects, and the code in the configuration of each.
+fn two_projects(name: &str, code: &str) -> Scratch {
+    let t = fixture(name, "export default {test:{projects:['packages/*']}};");
+    fs::remove_file(t.0.join("repo/a.spec.mjs")).unwrap();
+    for project in ["one", "two"] {
+        let dir = format!("packages/{project}");
+        fs::create_dir_all(t.0.join("repo").join(&dir)).unwrap();
+        let config = config(code).replace("include:", &format!("name:'{project}',include:"));
+        t.write(&format!("{dir}/vitest.config.mjs"), &config);
+        t.write(&format!("{dir}/a.spec.mjs"), &spec("process.env.WORD_1360"));
+    }
+    t
+}
 fn loads(t: &Scratch) -> usize {
     let text = fs::read_to_string(t.0.join("loads")).unwrap_or_default();
     text.split_whitespace().count()
@@ -112,19 +125,7 @@ fn a_generator_in_another_process() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn two_projects_make_the_same_file() {
     for (name, code) in [("time", TIMED), ("same", SAME)] {
-        let t = fixture(
-            "made-projects",
-            "export default {test:{projects:['packages/*']}};",
-        );
-        fs::remove_file(t.0.join("repo/a.spec.mjs")).unwrap();
-        for project in ["one", "two"] {
-            let dir = format!("packages/{project}");
-            fs::create_dir_all(t.0.join("repo").join(&dir)).unwrap();
-            let config = config(&format!("node(\"{code}\");{READ}"));
-            let config = config.replace("include:", &format!("name:'{project}',include:"));
-            t.write(&format!("{dir}/vitest.config.mjs"), &config);
-            t.write(&format!("{dir}/a.spec.mjs"), &spec("process.env.WORD_1360"));
-        }
+        let t = two_projects("made-projects", &format!("node(\"{code}\");{READ}"));
         settles(name, &t, 2 * 4);
         settles(&format!("{name}, listed before"), &t, 2 * 4);
     }
@@ -172,19 +173,29 @@ fn a_generator_that_writes_after_the_read() {
     };
     // The first process does not wait for one beside it.
     for (name, code, most) in [
-        ("at once", format!("{first}node(\"{TIMED}\");"), 3),
+        ("at once", format!("{first}node(\"{TIMED}\");"), 4),
         ("0.4 s later", beside(400), 5),
         // The engine hears of the file long before the load ends.
         (
             "at once, and the load goes on",
             format!("{first}node(\"{TIMED}\");await new Promise(r=>setTimeout(r,1500));"),
-            3,
+            4,
         ),
     ] {
         let t = fixture("made-after", &config(&code));
         settles(name, &t, most);
         settles(&format!("{name}, listed before"), &t, most);
     }
+}
+
+/// Each of two projects reads it and makes it anew: two loads in each process.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn two_projects_that_write_after_the_read() {
+    let first = "try{fs.readFileSync('data/made.json')}catch{}";
+    let t = two_projects("made-after-two", &format!("{first}node(\"{TIMED}\");"));
+    settles("two projects", &t, 2 * 4);
+    settles("two projects, listed before", &t, 2 * 4);
 }
 
 /// The process that the configuration starts ends, and one of its own writes the

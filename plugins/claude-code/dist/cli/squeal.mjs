@@ -68188,7 +68188,10 @@ function productsOf(reads2, configs, before5, children) {
     const moved4 = looks.filter((look) => !look.holds(reads2.made));
     if (moved4.length === 0 || !children.wrote(file)) continue;
     const prior = earlier[file];
-    const follows2 = moved4.every((look) => prior?.left[look.kind] === look.read(reads2.made));
+    const first3 = new Map(looks.toReversed().map((look) => [look.kind, look]));
+    const follows2 = moved4.every(
+      ({ kind }) => prior?.left[kind] === first3.get(kind)?.read(reads2.made)
+    );
     files7[file] = {
       left: Object.fromEntries(moved4.map((look) => [look.kind, look.left(reads2.made)])),
       times: prior !== void 0 && follows2 ? Math.min(prior.times + 1, LOADS) : 1

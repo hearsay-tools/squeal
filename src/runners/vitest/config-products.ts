@@ -42,7 +42,11 @@ export function productsOf(
     const moved = looks.filter((look) => !look.holds(reads.made));
     if (moved.length === 0 || !children.wrote(file)) continue;
     const prior = earlier[file];
-    const follows = moved.every((look) => prior?.left[look.kind] === look.read(reads.made));
+    // A later call of the same load can have read what the configuration made in between.
+    const first = new Map(looks.toReversed().map((look) => [look.kind, look]));
+    const follows = moved.every(
+      ({ kind }) => prior?.left[kind] === first.get(kind)?.read(reads.made),
+    );
     files[file] = {
       left: Object.fromEntries(moved.map((look) => [look.kind, look.left(reads.made)])),
       times: prior !== undefined && follows ? Math.min(prior.times + 1, LOADS) : 1,
