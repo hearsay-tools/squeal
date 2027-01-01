@@ -134,10 +134,10 @@ impl Work<'_> {
         // Without them no key is proven. Results at CI's own keys count even so.
         if blobs.is_some() || due.is_none() {
             self.unpack(commit, bytes, &hash, keep, due, blobs.as_ref())?;
-            self.paid(hash, began);
+            self.paid(hash.clone(), began);
         }
         if blobs.is_none() {
-            self.unread(commit);
+            self.unread(commit, &hash);
         }
         Ok(())
     }

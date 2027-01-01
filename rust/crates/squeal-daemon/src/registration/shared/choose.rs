@@ -16,13 +16,12 @@ struct Look {
     // Kept on disk, but not yet in `imports` if a local run won admission.
     // It stays until a take of it completed, or nobody has it any more.
     pending: Option<(String, String)>,
-    // Git failed: the walk, or the fetch of this object (032-1349).
-    failed: Option<(String, Pause)>,
+    // Git failed: the walk (""), or the fetch of this object (032-1349).
+    failed: Option<Pause>,
 }
 impl Look {
     fn fail(&mut self, what: &str, every: Duration) {
-        let same = self.failed.take().filter(|(of, _)| of == what);
-        self.failed = Some((what.into(), Pause::after(same.map(|(_, p)| p), every)));
+        self.failed = Some(Pause::after(self.failed.take(), what, every));
     }
 }
 impl Search {
@@ -47,7 +46,7 @@ impl Search {
             return look.next;
         }
         // A new worktree does not wait for the failures of the others.
-        if let Some((_, pause)) = &mut look.failed
+        if let Some(pause) = &mut look.failed
             && input.first.ended.get().is_none()
         {
             pause.until = work.began;
@@ -65,12 +64,12 @@ impl Search {
             ));
         }
         // Nothing came of a try, whatever stopped it.
-        if let Some((what, pause)) = &look.failed
+        if let Some(pause) = &look.failed
             && pause.over(work.began)
         {
-            look.fail(&what.clone(), input.every);
+            look.fail(&pause.of.clone(), input.every);
         }
-        let failed = look.failed.as_ref().map(|(_, pause)| pause.until);
+        let failed = look.failed.as_ref().map(|pause| pause.until);
         if let Some(at) = failed {
             work.later(at);
         }
@@ -105,7 +104,7 @@ impl Work<'_> {
             }
             // The next try that is due lists as well.
             look.next = None;
-            if look.failed.as_ref().is_none_or(|(_, p)| p.over(self.began)) {
+            if look.failed.as_ref().is_none_or(|p| p.over(self.began)) {
                 look.fail("", self.input.every);
             }
             return Ok(());
@@ -140,7 +139,7 @@ impl Work<'_> {
             return Ok(());
         }
         // A try that failed is made again as a whole, but not in its pause.
-        let again = look.failed.as_ref().map(|(_, p)| p.over(self.began));
+        let again = look.failed.as_ref().map(|p| p.over(self.began));
         let retry = !first && !lost && again != Some(true);
         if (retry && look.next.is_none_or(|at| Instant::now() < at))
             || (lost && again == Some(false))
@@ -239,20 +238,14 @@ impl Work<'_> {
             break;
         }
         // All that was listed had its answer.
-        if answered
-            && !retry
-            && look
-                .failed
-                .as_ref()
-                .is_some_and(|(_, p)| p.over(self.began))
-        {
+        if answered && !retry && look.failed.as_ref().is_some_and(|p| p.over(self.began)) {
             look.failed = None;
         }
         Ok(())
     }
     fn unfetched(&self, look: &mut Look, reference: &str, remote: &str, oid: &str) {
         // One note, not one for each try.
-        if look.failed.as_ref().is_none_or(|(of, _)| of != oid) {
+        if look.failed.as_ref().is_none_or(|p| p.of != oid) {
             self.note(&format!(
                 "could not fetch {reference} on {remote}; tests run here as before"
             ));
