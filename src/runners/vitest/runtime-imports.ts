@@ -1,5 +1,5 @@
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { DevEnvironment } from "vite";
 import type { TestProject, Vitest } from "vitest/node";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -95,10 +95,11 @@ export class RuntimeImports {
       try {
         served = (await fetch(url, importer, environment, ...rest)) as typeof served;
       } catch (error) {
-        const paths = this.#targets(url, root).flatMap((target) =>
+        const paths = [...spelled(url, root), ...this.#beside(url, importer)]
           // A file that is there failed for what it holds.
-          isFile(target) ? [target] : resolutionCandidates(target, extensions),
-        );
+          .flatMap((path) => (isFile(path) ? [path] : resolutionCandidates(path, extensions)))
+          .flatMap(led)
+          .filter((path) => this.paths.isProjectFile(path));
         this.#look(paths, this.#sought(url, root), importer, environment);
         throw error;
       }
@@ -129,12 +130,18 @@ export class RuntimeImports {
     this.#looked.push({ paths, missed, sought, importer, environment });
   }
 
-  /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
   #targets(url: string, root: string): AbsolutePath[] {
-    const path = fileOfUrl(url);
-    if (path === null) return [];
-    const named = path.startsWith(`${root}/`) ? [path] : [path, join(root, path)];
-    return named.filter((target) => this.paths.isProjectFile(target));
+    return spelled(url, root).filter((target) => this.paths.isProjectFile(target));
+  }
+
+  /**
+   * An import of a module outside the worktree that Vite found nothing for stays as it is written.
+   * In a worktree file the closure names it.
+   */
+  #beside(url: string, importer: string | undefined): AbsolutePath[] {
+    const from = importer === undefined ? null : fileOfUrl(importer);
+    if (from === null || !/^\.\.?\//.test(url) || this.paths.toRelative(from) !== null) return [];
+    return [resolve(dirname(from), url.replace(/[?#].*$/s, ""))];
   }
 
   /**
@@ -230,6 +237,46 @@ function inPlace(path: AbsolutePath): AbsolutePath {
     return existsSync(path) ? join(folder, basename(path)) : path;
   } catch {
     return path; // Its folder is missing, or has just gone.
+  }
+}
+
+/** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
+function spelled(url: string, root: string): AbsolutePath[] {
+  const path = fileOfUrl(url);
+  if (path === null) return [];
+  return path.startsWith(`${root}/`) ? [path] : [path, join(root, path)];
+}
+
+/**
+ * `path`, each link on its way, and where it leads, there or not. A test can link to a file of
+ * the project from a folder of its own, and remove that folder after (032-1337).
+ */
+function led(path: AbsolutePath): AbsolutePath[] {
+  const names = [path];
+  let at: string = "/";
+  const rest = path.split("/");
+  for (let part = rest.shift(); part !== undefined; part = rest.shift()) {
+    const next = join(at, part);
+    const target = names.length <= MAX_LINKS ? linkOf(next) : null;
+    if (target === null) {
+      at = next;
+      continue;
+    }
+    names.push(next);
+    if (isAbsolute(target)) at = "/";
+    rest.unshift(...target.split("/"));
+  }
+  return [...names, at];
+}
+
+/** As the kernel: more is a circle. */
+const MAX_LINKS = 40;
+
+function linkOf(path: string): string | null {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return null; // No link, or nothing is there.
   }
 }
 

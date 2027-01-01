@@ -302,3 +302,61 @@ describe.each(INSTALLS)("%s: an import that fails outside the project", SLOW, (i
     }
   });
 });
+
+/*
+ * Row 032-1337, its review. The folder is outside, but a link in it leads to a file of the
+ * project, and that file is why the import fails. Repaired, the import finds it.
+ */
+describe.each(INSTALLS)("%s: a failed import that a link leads back", SLOW, (install) => {
+  it("is a read of the project's file, though the folder is gone after", async () => {
+    const folder = mkdtempSync(join(realpathSync(tmpdir()), "squeal-1337-"));
+    /** What the test makes in its folder `d`, with the project at `p`, and what it imports there. */
+    const forms: Record<string, readonly [make: string, name: string, reads: readonly string[]]> = {
+      file: ["ln(p + '/src/broken.mjs', d + '/i.mjs')", "i.mjs", ["src/broken.mjs"]],
+      ending: ["ln(p + '/src/broken.mjs', d + '/i.mjs')", "i", ["src/broken.mjs"]],
+      folder: ["ln(p + '/src', d + '/x')", "x/broken.mjs", ["src/broken.mjs"]],
+      twice: ["ln(p + '/way.mjs', d + '/i.mjs')", "i.mjs", ["src/broken.mjs", "way.mjs"]],
+      none: ["ln(p + '/src', d + '/x')", "x/none.mjs", ["src/none.mjs"]],
+      above: [
+        "ln(p + '/src', d + '/x'); put(d + '/i.mjs', 'import \"./x/broken.mjs\";')",
+        "i.mjs",
+        ["src/broken.mjs"],
+      ],
+      misses: [
+        "ln(p + '/src', d + '/x'); put(d + '/i.mjs', 'import \"./x/none.mjs\";')",
+        "i.mjs",
+        ["src/none.mjs"],
+      ],
+    };
+    const test = ([make, name]: readonly [string, string, unknown]) =>
+      `import { mkdtempSync, rmSync, symlinkSync as ln, writeFileSync as put } from "node:fs"; import { expect, it } from "vitest"; import { look } from "./look"; it("finds none", async () => { const p = import.meta.dirname; const d = mkdtempSync(${JSON.stringify(`${folder}/d-`)}); ${make}; const found = await look(d + "/${name}"); rmSync(d, { recursive: true }); expect(found).toBe("missing"); });`;
+    try {
+      const files = {
+        "vitest.config.ts": 'export default { test: { include: ["*.test.ts"] } };',
+        "look.ts": `export const look = (path: string) => ${fails("path")};`,
+        "src/broken.mjs": "export default (;",
+        ...Object.fromEntries(
+          Object.entries(forms).map(([name, f]) => [`${name}.test.ts`, test(f)]),
+        ),
+      };
+      const fx = await openFixture("bare", files, (root) => {
+        const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+        mkdirSync(join(root, "node_modules"), { recursive: true });
+        symlinkSync(installed, join(root, "node_modules/vitest"));
+        symlinkSync("src/broken.mjs", join(root, "way.mjs"));
+        return createVitestAdapter({ root, observe: () => true });
+      });
+      for (const [name, [, , reads]] of Object.entries(forms)) {
+        const report = await fx.adapter.run([ref(`${name}.test.ts`)], fx.runOptions());
+        expect(
+          report.results.map((r) => [r.outcome, r.errors]),
+          name,
+        ).toEqual([["pass", []]]);
+        const row = report.observed?.find((o) => o.testFile.path === `${name}.test.ts`);
+        expect.soft(row?.paths, name).toEqual(expect.arrayContaining([...reads]));
+      }
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

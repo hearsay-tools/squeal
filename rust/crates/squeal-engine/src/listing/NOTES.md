@@ -518,9 +518,16 @@ time of the launch, and reads no disk. After the run `Stood::missing_there` find
 the topmost part that nothing has here. It is learned as for a run here, so both
 make the same key.
 
-Only names that a load looked for on its way to a module outside the project
-count: the same row has that module in `outside`, at `/` and the name, or with
-another ending (`on_the_way`). In Vitest the name is relative to the project's
+Only names that a load looked for on its way to a path outside the project
+count: the same row has that path in `outside` or in `sought`, at `/` and the name,
+or with another ending (`on_the_way`). `outside` has the modules that loaded.
+`sought` has each path that an import meant, loaded or not, as the import spelled it
+(032-1337). The runner names one only if strictly more of it is there outside than
+below the project's root, asked before the test can remove its folder. So `/gen/m.mjs`,
+of which neither has a part, stays a name of the project. `sought` serves this
+comparison alone: a load that failed gets nothing else that `outside` brings (032-880).
+It takes no other read away. Where a link on the way leads back into the project, that
+file is a read in `paths`, beside the missed name and not for it. In Vitest the name is relative to the project's
 `resolvedConfig.root`, not the test directory or the worktree (032-1099).
 Only the comparison drops that prefix. The proof and the learned missing part
 keep it, so a later `app/tmp` invalidates the run in `app`.
@@ -528,7 +535,7 @@ Any other missed name of a guest, `./x.mjs` or one
 in the project's own `tmp`, is refused once, as before: somebody can have made it
 there for a moment, and only the names that a run has in its key speak for that.
 `outside` has real paths, so where the temporary folder is a link (`/tmp` on a Mac)
-nothing counts. If the run asked for the topmost part in another way too, or listed
+only `sought` fits. If the run asked for the topmost part in another way too, or listed
 the folder that it would be in (`Own::asked`), that part must be in the key first.
 What else proves it:
 

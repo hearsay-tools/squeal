@@ -203,3 +203,62 @@ fn both_taught(e: &mut WorktreeEngine) -> Vec<String> {
     });
     taught
 }
+
+/// The new folder is outside, but a link in it leads to a file of the project. That file is why
+/// the import fails, so the pass ends with its repair, though the folder is gone (the review).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_repair_of_the_file_that_a_link_led_to_ends_the_pass() {
+    let forms = [
+        ("file", "ln('lib/broken.mjs','i.mjs');", "i.mjs", "broken"),
+        ("folder", "ln('lib','x');", "x/broken.mjs", "broken"),
+        ("missing", "ln('lib','x');", "x/none.mjs", "none"),
+        (
+            "through a module",
+            "ln('lib','x');fs.writeFileSync(d+'/i.mjs','export {default} from \"./x/broken.mjs\"');",
+            "i.mjs",
+            "broken",
+        ),
+        (
+            "missing through a module",
+            "ln('lib','x');fs.writeFileSync(d+'/i.mjs','export {default} from \"./x/none.mjs\"');",
+            "i.mjs",
+            "none",
+        ),
+    ];
+    let mut kept = vec![];
+    for (form, make, name, repaired) in forms {
+        for start in [here as fn(&Scratch) -> WorktreeEngine, there] {
+            let t = Scratch::new("failed-linked");
+            let dir = outside(&t);
+            let body = format!(
+                "const d=fs.mkdtempSync('{dir}/p-');const ln=(to,n)=>fs.symlinkSync(import.meta.dirname+'/'+to,d+'/'+n);\
+{make}const v=await load(d+'/{name}');fs.rmSync(d,{{recursive:true}});if(v!==0)throw Error(v);"
+            );
+            repo(&t, "", &body);
+            put(&t, "lib/broken.mjs", "export default (;");
+            git(&t, &["add", "-A"]);
+            let mut e = start(&t);
+            both_taught(&mut e);
+            let key = keys(&e);
+            put(&t, &format!("lib/{repaired}.mjs"), "export default 2;");
+            e.reconcile();
+            until(|| {
+                pump(&mut e, 0);
+                e.status().ready
+            });
+            let place = if e.remote().is_some() {
+                "remote"
+            } else {
+                "here"
+            };
+            if keys(&e)[0] == key[0] {
+                kept.push((form, place));
+            } else {
+                fails(&mut e);
+            }
+            e.shutdown().unwrap();
+        }
+    }
+    assert!(kept.is_empty(), "{kept:?}");
+}
