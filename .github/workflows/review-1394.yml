@@ -1,0 +1,92 @@
+name: Review 1394 random hunt
+on:
+  push:
+    branches: ['probe/review-1394-hunt*']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  DISTURB: 'true'
+  HUNT_STEPS: '18'
+jobs:
+  build:
+    name: Build clean
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Count transitions
+        run: |
+          sed -i '/self.hidden = true;/a\        eprintln!("HIDE1394 {now} {}", self.pause);' rust/crates/squeal-engine/src/listing/restless.rs
+          sed -i '/fn free(\&mut self, now: u64) {/a\        eprintln!("FREE1394 {now}");' rust/crates/squeal-engine/src/listing/restless.rs
+          sed -i '/let shown = read.clone().filter/a\        if name==".build/listed" { eprintln!("SHOW1394 {free}"); }' rust/crates/squeal-engine/src/listing/restless.rs
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: Build the test program
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
+          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
+          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hunt-clean
+          path: ${{ runner.temp }}/hunt
+          retention-days: 3
+
+  hunt:
+    name: clean ${{ matrix.seed }}
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        seed: ['1 5 9 13','2 6 10 14','3 7 11 17','4 8 12 18']
+    env:
+      BUILD: clean
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: hunt-clean
+          path: ${{ runner.temp }}/hunt
+      - name: Hunt
+        working-directory: rust/crates/squeal-daemon
+        shell: bash
+        run: |
+          set +e # Its red runs are what a fault is for.
+          export SQUEAL_NODE=$(command -v node)
+          chmod +x "$RUNNER_TEMP/hunt/hunt"
+          export TMPDIR="$RUNNER_TEMP/tmp"
+          mkdir -p "$TMPDIR"
+          bad=0
+          for seed in $SEED ${SEED:0:1}; do
+            if [ "$DISTURB" = true ]; then export HUNT_DISTURB=1; else unset HUNT_DISTURB; fi
+            HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
+            result=${PIPESTATUS[0]}
+            count(){ grep -c "$1" "$RUNNER_TEMP/said"; }
+            echo "REVIEW1394 seed=$seed disturb=$DISTURB result=$result hidden=$(count HIDE1394) free=$(count FREE1394) masked=$(count 'SHOW1394 false') listed=$(count 'SHOW1394 true')"
+            grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || bad=1
+            if [ "$result" != 0 ]; then bad=1; fi
+            if [ "$seed" = "${SEED##* }" ]; then DISTURB=false; fi
+          done
+          exit "$bad"
