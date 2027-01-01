@@ -412,6 +412,9 @@ impl Driver {
             let _ = call.reply.try_send(Err(io::ErrorKind::TimedOut.into()));
             return;
         }
+        if !call.names.is_empty() {
+            e.raise(&call.names);
+        }
         let result = match &call.command {
             Command::Remote(payload) => self
                 .remote

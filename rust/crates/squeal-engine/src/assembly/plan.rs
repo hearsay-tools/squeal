@@ -522,6 +522,7 @@ impl WorktreeEngine {
         if ahead {
             self.first.before.get_or_insert(last);
         }
+        self.raise_named();
         Ok(())
     }
 }
