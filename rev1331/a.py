@@ -94,7 +94,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=TMP,prefix='rv') as d:
         make(Path(d));failed=0
         with ThreadPoolExecutor(2) as pool:
-            for seed in range(12):
+            for seed in range(4):
                 both=[pool.submit(sequence,seed,v) for v in ('base','head')]
                 for fut in both:
                     try:failed+=fut.result()

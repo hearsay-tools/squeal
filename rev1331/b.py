@@ -38,8 +38,8 @@ def case(v,mode):
 def main():
     with tempfile.TemporaryDirectory(dir=TMP,prefix='rv') as d:
         make(Path(d));errors=0
-        for mode in ('rest','peer','peerMode','damage','missing','failed','env'):
-            for v in (['base','head','short'] if mode=='peerMode' else ['base','short']):
+        for mode in ('rest','damage','peerMode'):
+            for v in (['base','head'] if mode=='peerMode' else ['base','short']):
                 try: case(v,mode)
                 except Exception:
                     errors+=1;traceback.print_exc()

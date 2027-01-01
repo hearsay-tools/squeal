@@ -30,4 +30,10 @@ jobs:
           sha256sum "$TMPDIR/bins/"*
           node --version
           git rev-parse HEAD
-          python3 -u rev1331/matrix.py
+          python3 -u rev1331/c.py
+          python3 -u rev1331/b.py
+      - name: A
+        if: always()
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -u rev1331/a.py
