@@ -700,6 +700,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **A refused plan** stands for 25 ms while the open runs are polled more
   often. `kept_ask` tells the caller of such a step that the request holds,
   so that the pool's answer finds it (032-602).
+- **A waiting worktree plans once** (`squeal_scheduler::Planner`, 032-1401). The
+  pool tells nobody that it has room, so a refused engine asks at each step. It
+  puts the same question with no new plan until an answer, the scheduler or the
+  time that the plan named changes. The pool hears the same asks as before.
 - **A checkout or a pull is no edit** (`earlier::Moves`, 032-734; 011-22 in the
   stable). One revision that changes ten or more paths of keys queues its files
   as catch-up, so they use the background slots. A path that a smaller revision

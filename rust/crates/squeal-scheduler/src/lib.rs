@@ -14,6 +14,8 @@ mod beside;
 mod broad;
 mod early;
 mod plan;
+mod planner;
+pub use planner::Planner;
 mod queue;
 mod remote;
 pub use remote::{RemoteUnbound, heals_on_recovery};
@@ -216,7 +218,7 @@ impl PoolAsk {
 }
 
 /// A pure offer, not an acquired lease. Reserve only the returned tier's allocation.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub lane: Lane,
     pub kind: Kind,
@@ -225,7 +227,7 @@ pub struct Ask {
     pub pool: PoolAsk,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grant {
     pub workers: usize,
     /// The width a backlog budget scales against (C4 step 5): under the

@@ -38,17 +38,24 @@ impl Scheduler {
     }
 
     /// Sample the current binding just before admission, never rewrite a flight's grant.
-    pub fn refresh_routes(&mut self, mut route: impl FnMut(&Work) -> (Placement, Placement)) {
+    /// Says whether a file moved.
+    pub fn refresh_routes(
+        &mut self,
+        mut route: impl FnMut(&Work) -> (Placement, Placement),
+    ) -> bool {
+        let mut moved = false;
         for entry in self
             .files
             .values_mut()
             .filter(|e| e.phase == super::Phase::Queued)
         {
-            (entry.work.placement, entry.work.promoted_placement) = route(&entry.work);
+            let mut to = route(&entry.work);
             if entry.work.here {
-                entry.work.placement = Placement::Local;
-                entry.work.promoted_placement = Placement::Local;
+                to = (Placement::Local, Placement::Local);
             }
+            moved |= to != (entry.work.placement, entry.work.promoted_placement);
+            (entry.work.placement, entry.work.promoted_placement) = to;
         }
+        moved
     }
 }

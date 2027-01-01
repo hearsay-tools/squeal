@@ -83,7 +83,7 @@ fn two_fast_runs_of_a_part() {
         let e = &mut bed.e;
         // Only Vitest's lane would get the second one from the scheduler that
         // knows of the first.
-        e.scheduler = e.config.scheduler().unwrap();
+        *e.scheduler = e.config.scheduler().unwrap();
         let (id, file) = e.inventory.files(&e.ledger).next().unwrap();
         let work = e.work(&e.inventory, id, &file);
         let origin = squeal_scheduler::Origin::Backlog;

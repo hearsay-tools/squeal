@@ -397,6 +397,65 @@ fn a_step_that_keeps_a_refused_plan_says_so() {
     e.shutdown().unwrap();
 }
 
+/// 032-1401. A worktree that waits for the pool asks at each step, as before,
+/// but plans its queue once for the same question. An edit still starts at
+/// once, and room starts a run at the step that finds it.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_waiting_worktree_asks_each_time_and_plans_once() {
+    let t = both("lanes-refused", r#","runner":{"tierSize":2}"#);
+    for path in ["a.test.mjs", "b.test.mjs", "c.test.mjs"] {
+        file(&t, path);
+    }
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let step = |e: &mut WorktreeEngine, at: u64, room: bool| {
+        let mut asked = 0;
+        let grant = |ask: Ask| {
+            asked += 1;
+            room.then(|| Grant::local(ask.want))
+        };
+        e.step_with(at, 1_000 + at as i64, grant, |_| {}).unwrap();
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+        asked
+    };
+    until(|| step(&mut e, now(), false) > 0);
+    let wait = |e: &mut WorktreeEngine, from: u64| {
+        let before = e.plans();
+        for n in 1..=40 {
+            assert!(step(e, from + n * 25, false) > 0, "the pool still hears it");
+        }
+        (from + 1_000, e.plans() - before)
+    };
+    let (at, plans) = wait(&mut e, now());
+    assert!(plans <= 1, "{plans} plans in a second");
+    // Nothing new to plan, and still no moment to close the hosts.
+    assert!(!e.quiet().unwrap());
+    assert_eq!(wait(&mut e, at).1, 1, "after two seconds it looks itself");
+    fs::write(
+        t.0.join("repo/a.test.mjs"),
+        fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap() + "// edited\n",
+    )
+    .unwrap();
+    // An edit's run needs no grant, so it starts although there is no room.
+    let mut at = at + 1_000;
+    until(|| {
+        at += 25;
+        step(&mut e, at, false);
+        open(&e) == 1
+    });
+    until(|| {
+        at += 25;
+        step(&mut e, at, false);
+        open(&e) == 0
+    });
+    assert!(step(&mut e, at + 25, false) > 0);
+    assert!(step(&mut e, at + 50, true) > 0);
+    assert_eq!(open(&e), 1, "the first step with room starts the next run");
+    e.shutdown().unwrap();
+}
+
 /// 032-602. Several runs can have ended by the time that an edit is listed.
 /// Each result is saved on its own, so the edit starts before the first.
 #[test]

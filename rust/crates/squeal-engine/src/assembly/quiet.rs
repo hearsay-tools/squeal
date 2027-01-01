@@ -129,6 +129,11 @@ impl WorktreeEngine {
         self.asking && !self.planned
     }
 
+    /// How often the whole queue was planned. Diagnostic only.
+    pub fn plans(&self) -> u64 {
+        self.scheduler.plans()
+    }
+
     /// The pool has an answer to the refused request: plan at the next step.
     pub fn pool_answered(&mut self) {
         if self.asking {
@@ -137,6 +142,10 @@ impl WorktreeEngine {
     }
 
     fn runnable(&mut self) -> bool {
+        // What the pool refuses would start with room of its own.
+        if self.scheduler.is_refused(self.now) {
+            return true;
+        }
         match self.plan(true, |ask| Some(Grant::local(ask.want))) {
             Step::Start(tier) => {
                 self.scheduler.finish(tier.id, End::NotStarted, []);

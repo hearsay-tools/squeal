@@ -67,31 +67,30 @@ impl WorktreeEngine {
     pub(super) fn plan_with_slots(&mut self, grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         let slots = &mut self.slots;
         let Some(take) = &mut slots.take else {
-            return self.scheduler.step(self.now, grant);
+            return self.scheduler.plan(self.now, grant, |_, _, f| f.len());
         };
-        self.scheduler
-            .step_with_slots(self.now, grant, |id, cap, files| {
-                let index = id as usize;
-                if self.config.limits(index).get("maxParallel").is_none() {
-                    return files.len();
+        self.scheduler.plan(self.now, grant, |id, cap, files| {
+            let index = id as usize;
+            if self.config.limits(index).get("maxParallel").is_none() {
+                return files.len();
+            }
+            let group = &self.config.facts.groups()[index];
+            let names: Vec<_> = files
+                .iter()
+                .map(|&f| self.inventory.file(&self.ledger, f))
+                .collect();
+            match take(&group.name.to_string(), cap, &names) {
+                GroupSlot::Taken(held) => {
+                    slots.waits.remove(&id);
+                    slots.held = held;
+                    slots.held.len()
                 }
-                let group = &self.config.facts.groups()[index];
-                let names: Vec<_> = files
-                    .iter()
-                    .map(|&f| self.inventory.file(&self.ledger, f))
-                    .collect();
-                match take(&group.name.to_string(), cap, &names) {
-                    GroupSlot::Taken(held) => {
-                        slots.waits.remove(&id);
-                        slots.held = held;
-                        slots.held.len()
-                    }
-                    GroupSlot::Waiting { activity, problem } => {
-                        slots.refusals += 1;
-                        slots.waits.insert(id, (activity, problem));
-                        0
-                    }
+                GroupSlot::Waiting { activity, problem } => {
+                    slots.refusals += 1;
+                    slots.waits.insert(id, (activity, problem));
+                    0
                 }
-            })
+            }
+        })
     }
 }

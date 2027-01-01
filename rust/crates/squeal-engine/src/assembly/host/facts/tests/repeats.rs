@@ -32,7 +32,7 @@ fn repeat(beside: bool) -> Bed {
     bed.publish();
     bed.hand_over();
     let e = &mut bed.e;
-    e.scheduler = e.config.scheduler().unwrap();
+    *e.scheduler = e.config.scheduler().unwrap();
     let file = TestFileRef::new("p", "a.test.js");
     let id = e.inventory.id(&e.ledger, &file).unwrap();
     let mut work = e.work(&e.inventory, id, &file);

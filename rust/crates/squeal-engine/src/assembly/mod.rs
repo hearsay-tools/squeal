@@ -80,7 +80,7 @@ use scan::Scan;
 use seldom::{Seldom, Why};
 use squeal_json::{Value, object};
 use squeal_keys::volatile::TempRoots;
-use squeal_scheduler::{FileId, Origin, Phase, Placement, Scheduler};
+use squeal_scheduler::{FileId, Origin, Phase, Placement, Planner, Scheduler};
 use squeal_store::repos::TestFileRef;
 pub use squeal_watch::Limit as WatchLimit;
 use squeal_watch::Watch;
@@ -280,7 +280,7 @@ pub struct WorktreeEngine {
     import_at: Option<i64>,
     /// The same, for what other worktrees stored meanwhile (`later.rs`).
     later: later::Later,
-    scheduler: Scheduler,
+    scheduler: Planner,
     /// Background runs that an edit cuts at the next step (`early.rs`).
     yields: Vec<squeal_scheduler::RunId>,
     planner_wake: Option<u64>,
@@ -441,7 +441,7 @@ impl WorktreeEngine {
         };
         let watch = subscribe(env.root(), listing.watch_spec(&ledger)?, now)?;
         let config = Config::read(&reg).map_err(NoRunner::wrap)?;
-        let scheduler = config.scheduler().map_err(NoRunner::wrap)?;
+        let scheduler = Planner::new(config.scheduler().map_err(NoRunner::wrap)?);
         let root = env.root().to_owned();
         let remains = std::thread::Builder::new()
             .name("test leftovers".into())
