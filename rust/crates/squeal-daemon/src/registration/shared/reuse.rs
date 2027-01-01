@@ -14,7 +14,7 @@ pub(super) struct Last {
     pace: Option<Pace>,
     /// Since when, or from when on, files are due that no take has served.
     due: Option<Instant>,
-    /// Git did not say what the export's commit has (032-1349).
+    /// Git did not say what the commit of this export has (032-1349).
     unread: Option<Pause>,
     /// The remote, its branch and the merge base, as Git last said.
     pub(super) start: Option<(String, String, String)>,
@@ -65,13 +65,17 @@ fn again(due: Instant, began: Instant, now: Instant, every: Duration) -> Instant
 
 /// Git failed. It is asked again at `until`, each time after twice the pause.
 pub(super) struct Pause {
+    /// What it did not tell. The pause is for that alone.
+    pub of: String,
     pub until: Instant,
     length: Duration,
 }
 impl Pause {
-    pub fn after(last: Option<Self>, every: Duration) -> Self {
+    pub fn after(last: Option<Self>, of: &str, every: Duration) -> Self {
+        let last = last.filter(|p| p.of == of);
         let length = last.map_or(every, |p| p.length * 2).min(IDLE.1);
         Self {
+            of: of.to_owned(),
             until: Instant::now() + length,
             length,
         }
@@ -103,12 +107,12 @@ impl Work<'_> {
         last.served = Some(Served { id, lists, waiting });
         last.due = None;
     }
-    /// The files of `commit` are due until Git lists them.
-    pub(super) fn unread(&self, commit: &str) {
+    /// The files of `commit` are due until Git lists them. `hash`: its export.
+    pub(super) fn unread(&self, commit: &str, hash: &str) {
         let mut last = self.input.last.lock().unwrap();
         let before = last.unread.take();
-        let first = before.is_none();
-        let pause = Pause::after(before, self.input.every);
+        let first = before.as_ref().is_none_or(|p| p.of != hash);
+        let pause = Pause::after(before, hash, self.input.every);
         last.due = Some(pause.until);
         last.unread = Some(pause);
         drop(last);
@@ -215,6 +219,7 @@ impl Work<'_> {
         }
         if !first
             && let Some(pause) = &self.input.last.lock().unwrap().unread
+            && pause.of == hash
             && !pause.over(self.began)
         {
             return Ok(true);

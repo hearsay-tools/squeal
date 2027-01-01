@@ -4,6 +4,8 @@ use super::{
     acceptance::{elsewhere, fixture_of},
     *,
 };
+use squeal_ci::codec::{gzip, read_bundle};
+use squeal_json::to_string;
 
 const LOOK: &str = r#","lookAgain":{"everySeconds":1,"forSeconds":60}"#;
 
@@ -16,6 +18,7 @@ fn fails(r: &Repo, name: &str) -> PathBuf {
 case "$1" in
  rev-list|ls-tree|fetch|merge-base)
     echo "$1" >> "$HOME/calls"
+    echo "$*" >> "$HOME/args"
     test ! -e "$HOME/fail-$1" || exit 128;;
 esac
 exec /usr/bin/git "$@"
@@ -110,6 +113,56 @@ fn the_results_come_after_a_list_of_files_that_failed() {
     current(&r);
     assert_eq!(r.count(refused), 0);
     at_rest(&r);
+    ends(&r, child);
+}
+
+/// The export of a parent had its pauses. CI then publishes the one of the
+/// commit itself, which fails only once.
+#[test]
+fn another_export_does_not_take_over_the_pause() {
+    let look = r#","lookAgain":{"everySeconds":2,"forSeconds":60}"#;
+    let (from, remote, file) = ready(look);
+    let bundle = read_bundle(&fs::read(file).unwrap()).unwrap();
+    let text = elsewhere(&from, &bundle, to_string(&bundle));
+    let parent = bundle["header"]["commit"].as_str().unwrap();
+    from.git(&["commit", "--allow-empty", "-qm", "later"]);
+    from.git(&["push", "-q", "origin", "HEAD"]);
+    let made = from
+        .cmd("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let commit = String::from_utf8(made.stdout).unwrap();
+    let commit = commit.trim();
+    let publish = |of: &str| {
+        let name = "squeal-results.json.gz";
+        fs::write(
+            from.root.join(name),
+            gzip(text.replace(parent, of).as_bytes()),
+        )
+        .unwrap();
+        from.git(&["add", "-f", name]);
+        from.git(&["commit", "-qm", of]);
+        from.git(&["push", "-q", "origin", &format!("HEAD:refs/squeal/{of}")]);
+    };
+    publish(parent);
+    let r = clone(&remote);
+    let fail = fails(&r, "ls-tree");
+    let child = r.start();
+    let listed = |of: &str| {
+        let args = fs::read_to_string(r.home.join("args")).unwrap_or_default();
+        let of = |l: &&str| l.starts_with("ls-tree") && l.contains(of);
+        args.lines().filter(of).count()
+    };
+    // After 2 and 4 s. The next pause is one of 8 s.
+    until(|| listed(parent) == 3);
+    publish(commit);
+    until(|| listed(commit) == 1);
+    fs::remove_file(fail).unwrap();
+    let began = Instant::now();
+    until(|| r.status(&[], 0)["testFileCounts"]["current"] == 1);
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(6), "{took:?}");
     ends(&r, child);
 }
 
