@@ -35,6 +35,11 @@ It runs on GitHub, not on the shared machine. From a branch that has the change:
   processes ran such tests and how many of them ran more than one batch. Use it for a change to what runs
   the files of a named check.
 - `parallel`: how many seeds run at the same time.
+- `beside`: `true` has a program write in ignored folders before, during and after an `edit`, `build`,
+  `new-source`, `new-file` or `deleted-file`: the file that one test reads there, always with the same bytes,
+  and folders that come and go where no test lists. Then the hunt compares what the watch's news alone led
+  to, before it asks for a look at everything (032-1401). The count `git status beside a writer` says how
+  often git was asked for its files there.
 - `faults`: `true` also builds six known faults, and each has to be found. Do this once when you
   changed the hunt itself.
 
