@@ -36,7 +36,9 @@ export class Kit {
     writeFileSync(this.out, `${JSON.stringify(this.record)}\n`);
   }
 
+  /** Docker runs a container outside of our cgroup, so a container job has times only. */
   cell(name, value) {
+    if (this.record.lane.startsWith("docker-") && /^(processor|memory)/.test(name)) return;
     this.record.cells[name] ??= [];
     this.record.cells[name].push(value === null ? null : round(value));
     this.save();

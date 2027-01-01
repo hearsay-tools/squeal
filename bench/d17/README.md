@@ -1,6 +1,6 @@
 # The D17 table
 
-A published beta beside stable 0.1.812 on one machine, for D17 of spec 032: every runner takes at most 1.1 times stable's time.
+A published beta beside stable 0.1.812 on one machine, for D17 of spec 032: every runner takes at most 1.1 times stable's time, and at most 1.5 times in a container.
 
 ```sh
 bench/d17/run.sh squeal--v0.2.0-beta.267                                        # every job; prints the table
@@ -30,9 +30,19 @@ It runs on GitHub's machines, at most three jobs at a time, never on the develop
 | --- | ---: | ---: |
 | Vitest 5 | 2,000 | 2, for the time it takes |
 | Vitest 4.1, Jest, node:test, pytest | 100 | 3 |
+| `lint`: a lint check and two named check groups beside Vitest | 100 | 3 |
+| `beside`: a wait for one test while 200 others run | 220 | 3 |
+| `writer`: a program writes 8 times a second in an ignored folder that a test lists | 1,600 | 3 |
+| `writes`: tests that write files into the repository | 200 | 3 |
+| `used`: a long-used store of Squeal's own repository | 2,950 | 1, so each of its cells says "one run" |
+| `docker-jest`, `docker-node-test`, `docker-pytest`: the tests in a container | 100 | 3 |
 
 Squeal is written for Vitest 4.1 and 5, in stable and in the betas. `--lanes vitest-3` tries 3.2.
 
+**The long-used store** takes the CI results of one commit, and `plant.py` then adds the names that test files have read and loaded, as many as were counted in a used store: 395,000 and 199,000 read, 127,000 and 677,000 loaded, 123,000 and 95,000 loaded directly. Stable and the beta get the same names in the same form. The numbers are real. Which test holds which name is made up, and every name exists in the tree, while a used store also has names that are gone.
+
+**Containers** have times only: Docker starts their processes outside of the run's cgroup, so processor time and memory would leave out the tests.
+
 ## Not covered
 
-macOS, real projects, a remote test machine, an agent in other harnesses than Claude Code.
+macOS, other real projects, type checks, which process used the processor time (a note names the daemon's share at rest), a remote test machine, an agent in other harnesses than Claude Code.

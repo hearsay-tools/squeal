@@ -12,6 +12,10 @@ export const JOBS = [
   { lane: "beside", files: 220 },
   { lane: "writer", files: 1600 },
   { lane: "writes", files: 200 },
+  { lane: "used", files: 2950, pairs: 1 },
+  { lane: "docker-jest", files: 100 },
+  { lane: "docker-node-test", files: 100 },
+  { lane: "docker-pytest", files: 100 },
 ];
 
 /** `lanes` is `all` or names with commas; `files` and `pairs` of the run replace the ones of each job. */

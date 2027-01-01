@@ -7,7 +7,8 @@ import { Kit, said, seconds } from "./kit.mjs";
 import { probe } from "./probe.mjs";
 
 const [arm, install, lane, count, out] = process.argv.slice(2);
-const runner = lane.startsWith("vitest") ? "vitest" : lane;
+const docker = lane.startsWith("docker-");
+const runner = lane.startsWith("vitest") ? "vitest" : lane.replace("docker-", "");
 const files = Number(count);
 const QUIET_CALLS = 30;
 const NEWS_CALLS = 10;
@@ -17,14 +18,21 @@ const WAITS = { test: "the test", source: "the source file", none: "no name" };
 
 const kit = new Kit({ arm, install, lane, out, total: files + 1 }); // and the probe
 const { side, meter, first, second } = kit;
-const plan = project(runner, files, false);
+const plan = project(runner, files, docker);
 const extra = probe(runner);
 
 function setUp() {
   plan.write(first);
   put(first, extra.path, extra.text);
   kit.commit(plan.origin, runner === "vitest" || runner === "jest" ? lane : undefined);
-  if (runner === "pytest")
+  // Permission for the whole repository, so the second worktree has it too.
+  if (docker)
+    put(
+      join(side.env.HOME, ".config/squeal"),
+      "containers.json",
+      JSON.stringify({ allow: { [plan.origin]: { enabled: true, targets: ["api"] } } }),
+    );
+  if (runner === "pytest" && !docker)
     for (const cwd of [first, second]) {
       execFileSync("uv", ["venv", "-q", "--python", "3.13", join(cwd, "py/.venv")]);
       const python = join(cwd, "py/.venv/bin/python");
@@ -68,7 +76,7 @@ async function edit(i, broken, wait) {
 async function edits() {
   for (let n = 0; n < 15; n++) {
     await edit(5 + Math.floor(n / 2), n % 2 === 0, Object.keys(WAITS)[n % 3]);
-    if (n === 6 || n === 11) {
+    if (!docker && (n === 6 || n === 11)) {
       const used = meter.seconds();
       await sleep(REST_MS);
       kit.cell("processor seconds in the minute after an edit", meter.seconds() - used);
@@ -139,11 +147,13 @@ async function session() {
   await sleep(3000);
   await edits();
   await broad();
-  await hooks();
-  await kit.all(first, 0, "before the rest");
-  await kit.quiet(first, 120_000);
-  await sleep(10_000);
-  await kit.rest(REST_MS);
+  if (!docker) {
+    await hooks();
+    await kit.all(first, 0, "before the rest");
+    await kit.quiet(first, 120_000);
+    await sleep(10_000);
+    await kit.rest(REST_MS);
+  }
   await kit.begin(second, "new worktree");
 }
 

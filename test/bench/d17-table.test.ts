@@ -96,6 +96,10 @@ test("the run file chooses lanes, files and pairs, and never more pairs than a j
     ["beside", 3],
     ["writer", 3],
     ["writes", 3],
+    ["used", 1],
+    ["docker-jest", 3],
+    ["docker-node-test", 3],
+    ["docker-pytest", 3],
   ]);
   expect(jobsOf({ lanes: "vitest-3,jest", files: 60, pairs: 1 })).toEqual([
     { lane: "vitest-3", files: 60, pairs: 1 },

@@ -67,6 +67,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: packages
+      # Squeal's own repository at one commit, its packages and the CI results of that commit.
+      - uses: actions/checkout@v4
+        if: matrix.job.lane == 'used'
+        with:
+          path: project
+          fetch-depth: 0
+          ref: 1c4034343015b754f5892789f8f02141aeeb48ca
+      - uses: pnpm/action-setup@v6.1.0
+        if: matrix.job.lane == 'used'
+        with:
+          package_json_file: project/package.json
+      - if: matrix.job.lane == 'used'
+        run: |
+          set -euo pipefail
+          git -C project fetch -q origin refs/squeal/1c4034343015b754f5892789f8f02141aeeb48ca
+          git -C project show FETCH_HEAD:squeal-results.json.gz > "$RUNNER_TEMP/results.json.gz"
+          (cd project && pnpm install --frozen-lockfile >/dev/null)
+          echo "D17_PROJECT=$PWD/project" >> "$GITHUB_ENV"
+          echo "D17_RESULTS=$RUNNER_TEMP/results.json.gz" >> "$GITHUB_ENV"
       - name: Measure
         run: |
           set -euo pipefail

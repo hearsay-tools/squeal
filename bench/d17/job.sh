@@ -9,7 +9,7 @@ case $LANE in
   vitest-5) TOOL=vitest@5.0.3 ;;
   vitest-4) TOOL=vitest@4.1.10 ;;
   vitest-3) TOOL=vitest@3.2.4 ;;
-  jest) TOOL=jest@30.2.0 ;;
+  jest | docker-jest) TOOL=jest@30.2.0 ;;
   lint) TOOL="vitest@5.0.3 oxlint@1.90.0" ;;
   beside | writer | writes) TOOL=vitest@5.0.3 ;;
   *) TOOL="" ;;
@@ -29,7 +29,18 @@ echo $$ | sudo tee "$D17_CGROUP/harness/cgroup.procs" >/dev/null
   lscpu | grep -E '^(Model name|CPU\(s\)|BogoMIPS):'
   grep MemTotal /proc/meminfo
 } | tee "$OUT/machine.txt"
-case $LANE in lint | beside | writer | writes) LEG=scenes.mjs ;; *) LEG=leg.mjs ;; esac
+if [[ $LANE == docker-* ]]; then
+  docker build -q -t squeal-bench-runners:1 - <<'IMAGE'
+FROM node:26-bookworm-slim
+RUN apt-get update -qq && apt-get install -yqq python3 python3-venv git >/dev/null
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.2.0
+IMAGE
+fi
+case $LANE in
+  lint | beside | writer | writes) LEG=scenes.mjs ;;
+  used) LEG=used.mjs ;;
+  *) LEG=leg.mjs ;;
+esac
 ARMS=(stable beta control)
 for pair in $(seq 1 "$PAIRS"); do
   for k in 0 1 2; do
@@ -38,5 +49,6 @@ for pair in $(seq 1 "$PAIRS"); do
     echo "== $LANE pair $pair $arm, $(date -u +%T)"
     timeout 3000 node "$HERE/$LEG" "$arm" "$package" "$LANE" "$FILES" "$OUT/$LANE-$arm-$pair.json" ||
       echo "$LANE $arm $pair ended with $?"
+    if [[ $LANE == docker-* ]]; then docker ps -aq --filter ancestor=squeal-bench-runners:1 | xargs -r docker rm -f >/dev/null; fi
   done
 done

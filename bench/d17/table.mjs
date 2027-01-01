@@ -4,7 +4,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobsOf } from "./jobs.mjs";
 
-const LIMIT = 1.1;
+/** 1.1, and 1.5 in a container (the human, 2026-12-27). */
+export const limitOf = (lane) => (lane.startsWith("docker-") ? 1.5 : 1.1);
 const median = (list) => {
   const s = [...list].sort((a, b) => a - b);
   const mid = s.length >> 1;
@@ -30,7 +31,7 @@ export function numbers(record) {
  * One cell from its runs by pair. `noise` is the furthest that stable is from itself in a pair. Above the limit
  * counts only outside of it: by the ratio, or because every run of the beta is slower than every run of stable.
  */
-export function judge(pairs, limit = LIMIT) {
+export function judge(pairs, limit = 1.1) {
   const whole = pairs.filter((p) => p.stable > 0 && p.beta !== undefined);
   const controls = pairs.filter((p) => p.stable > 0 && p.control > 0);
   if (whole.length === 0) return { runs: 0, mark: "not measured" };
@@ -76,6 +77,7 @@ export function build(records, jobs) {
     for (const cell of names) {
       const row = judge(
         runs.map((r) => ({ stable: r.stable[cell], beta: r.beta[cell], control: r.control[cell] })),
+        limitOf(lane),
       );
       if (row.runs < pairs) missing.push(`${lane}, ${cell}: ${row.runs} of ${pairs} pairs`);
       rows.push({ lane, cell, pairs, ...row });
@@ -112,7 +114,7 @@ export function render({ rows, missing, wrong }, run) {
   return [
     `# ${run.beta} beside ${run.stable}`,
     "",
-    `${rows.length} cells: ${above} above ${LIMIT} times stable, ${unsure} over it without proof. Wrong results: beta ${wrong.beta.length}, stable ${wrong.stable.length + wrong.control.length}.${missing.length ? ` INCOMPLETE: ${missing.length} runs or cells are missing.` : ""}`,
+    `${rows.length} cells: ${above} above 1.1 times stable (containers 1.5), ${unsure} over it without proof. Wrong results: beta ${wrong.beta.length}, stable ${wrong.stable.length + wrong.control.length}.${missing.length ? ` INCOMPLETE: ${missing.length} runs or cells are missing.` : ""}`,
     ...list("Wrong, missing or untold in the beta", wrong.beta),
     ...list("The same in stable", [...wrong.stable, ...wrong.control]),
     "",
