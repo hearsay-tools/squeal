@@ -1,0 +1,35 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-joined-third-b']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {which: head, rev: be3660d5c97021ffacaf734357265b59522195d4}
+          - {which: old, rev: b4dae587503f32bca595ab200cd75313330b4f89}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 5, persist-credentials: false}
+      - run: |
+          cp live.py "$RUNNER_TEMP/"
+          git checkout --detach ${{ matrix.rev }}
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli
+        working-directory: rust
+      - run: python3 -u "$TMPDIR/live.py" ${{ matrix.which }}
