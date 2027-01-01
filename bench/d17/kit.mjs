@@ -134,7 +134,9 @@ export class Kit {
     }
     const seen = `exit ${reply.code} ${JSON.stringify(counts)}`;
     this.wrong(`${what}: not every file has its right result`, seen);
-    return { ok: false, ended };
+    const { text } = await this.side.squeal(["status", "--full"], { cwd });
+    this.note(`then \`status --full\`: ${text.slice(0, 4000)}`);
+    return { ok: false, ended: null };
   }
 
   /** Starts Squeal as a session does and waits for every result. */
