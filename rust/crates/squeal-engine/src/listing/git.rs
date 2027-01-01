@@ -142,7 +142,7 @@ pub(super) struct Membership {
 #[derive(Clone)]
 enum Listed {
     NotKept,
-    /// Not the same closed folders as `git status` beside it.
+    /// Not the same closed folders as `git status` beside it, or no answer.
     Unclear,
     Known(Names, Closed),
 }
@@ -276,21 +276,30 @@ impl super::Listing {
         let (raw, closed) = (answer.out, answer.closed);
         let mut status = Status::parse(&raw)?;
         status.closed.clone_from(&closed);
-        if let Some(old) = &self.membership
-            && Arc::ptr_eq(&old.owner, ledger.owner())
-            && Arc::ptr_eq(&old.registration, &self.registration)
-            && before.is_some()
-            && old.index == before
-            && old.lists == lists
-            && old.settings == settings
-            && !(keeps && matches!(old.listed, Listed::NotKept))
-            && old.status == raw
-            && old.closed == closed
-            && index(&self.repo.root) == before
-        {
+        let same = self.membership.as_ref().filter(|old| {
+            Arc::ptr_eq(&old.owner, ledger.owner())
+                && Arc::ptr_eq(&old.registration, &self.registration)
+                && before.is_some()
+                && old.index == before
+                && old.lists == lists
+                && old.settings == settings
+                && old.status == raw
+                && old.closed == closed
+                && index(&self.repo.root) == before
+        });
+        if let Some(old) = same.filter(|old| !keeps || !matches!(old.listed, Listed::NotKept)) {
             return Ok((status, old.clone()));
         }
-        let answer = self.repo.tree()?.raw_paths(self.moving)?;
+        let answer = match (self.repo.tree()?.raw_paths(self.moving), same) {
+            // Only the names to keep are missing. No look fails for them, and the
+            // next ones do not try again while `git status` says the same.
+            (Err(_), Some(old)) => {
+                let mut old = Membership::clone(old);
+                old.listed = Listed::Unclear;
+                return Ok((status, Arc::new(old)));
+            }
+            (answer, _) => answer?,
+        };
         let (paths, shut) = (answer.out, answer.closed);
         // Do not remember a torn pair: an untracked path may have gone
         // away between status and ls-files and be back at the next poll.

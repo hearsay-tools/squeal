@@ -319,3 +319,27 @@ fn a_change_in_one_worktree_leaves_the_names_of_the_other() {
     fs::write(main.join(".git/info/exclude"), "mine\n").unwrap();
     assert!(!a.known("the list of both"));
 }
+
+/// A list that git cannot give, and that only the next keys want, stops no look.
+/// It is not asked for again at each look.
+#[test]
+fn names_that_git_does_not_give_fail_no_look() {
+    let mut t = Tree::new("refused", false);
+    t.listing.set_moving(true);
+    t.write("src/new", "");
+    t.settle();
+    t.full();
+    t.listing.set_moving(false);
+    assert!(!t.known("a look that may leave out a folder"));
+    let fails = t.tmp.join("ls-files");
+    for asks in [true, false] {
+        fs::write(&fails, "echo 'fatal: no list' >&2; exit 128\n").unwrap();
+        t.full();
+        assert_eq!(fails.exists(), !asks);
+    }
+    fs::remove_file(&fails).unwrap();
+    assert!(!t.known("no list was given"));
+    t.write("src/newer", "");
+    t.settle();
+    assert!(t.known("git status says something else"));
+}
