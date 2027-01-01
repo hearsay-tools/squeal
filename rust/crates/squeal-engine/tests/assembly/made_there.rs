@@ -22,6 +22,9 @@ fn a_new_folder_of_any_name_costs_a_remote_run_no_second_one() {
         "const d='fix/.tmp/s-'+Date.now();fs.mkdirSync(d,{recursive:true})",
         "const d='fix/.tmp/s-'+Math.random();await new Promise((r)=>fs.mkdir(d+'/in',{recursive:true},r))",
         "const d='fix/.tmp/fixed';fs.mkdirSync('fix/.tmp',{recursive:true});fs.mkdirSync(d)",
+        // 032-1329
+        "const d='fix/.tmp/s-'+Date.now();await fs.promises.mkdir(d+'/in',{recursive:true})",
+        "const d='fix/.tmp/fixed';await fs.promises.mkdir('fix/.tmp',{recursive:true});await fs.promises.mkdir(d)",
     ]
     .into_iter()
     .enumerate()

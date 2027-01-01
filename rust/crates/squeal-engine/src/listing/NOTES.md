@@ -494,10 +494,12 @@ recorder says it only if
   gives the first one made. A failed call or an existing folder is no word. With
   an object as options and no name as the answer it can have stood there: no word,
   as a look at the object could run the test's code.
-- it was `mkdirSync` or `mkdir` with a callback. The end of a promise cannot be
-  seen without a trace in the test: a handler hides a failure that it forgot to
-  await, and a promise after it comes a turn later.
-- the test had not written, moved or removed anything at or below the name before,
+- it was `mkdirSync`, `mkdir` with a callback or (032-1329) a promise. A handler on
+  the test's promise would hide a failure that it forgot to await. So the test gets
+  the promise after it. That one comes a turn later, which shows only if Node refuses
+  the call at once: with arguments that are not surely good the folder is no word.
+- the test had not written, moved or removed anything at or below the name before
+  (another `mkdir` takes nothing away, so of two at once the one that made it counts),
   nor looked there before it started a process: what stood there can have been
   seen and then taken away.
 - no other process or thread of the test that was there already touched the name.
