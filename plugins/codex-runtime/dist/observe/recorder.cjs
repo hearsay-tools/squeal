@@ -62,6 +62,8 @@
 "use strict";
 const { parse, stringify } = JSON;
 const { now } = Date;
+const { toString: bufferText } = Buffer.prototype;
+const { isUtf8 } = require("node:buffer");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -188,7 +190,8 @@ function install(settings) {
 
   /**
    * test file -> { f, l, r, w, d }: every path seen, and the ones not written out yet. Beside
-   * them `changed` and `looked` hold each path written or read, with the folders above it.
+   * them `changed` and `looked` hold each path written or read, with the folders above it. A
+   * `mkdir` only looks.
    */
   const seen = new Map();
   const pending = new Map();
@@ -198,10 +201,29 @@ function install(settings) {
   const ownFile = () => globalThis.__vitest_worker__?.filepath ?? settings.file ?? threadFile();
   const current = () => globalThis[CURRENT_FILE] ?? ownFile();
 
+  /** Never by a `toString` that the test put there. */
+  const bytesText = (p) => bufferText.call(p);
+
+  /**
+   * Does `p` name the folder that `path.resolve` makes of it? That takes `link/..` away, and the
+   * system goes up from where the link leads (032-1329). Nothing that Node refuses either.
+   */
+  const isStraight = (p) => {
+    // Other bytes name another folder than their text does.
+    if (Buffer.isBuffer(p) && !isUtf8(p)) return false;
+    const text = typeof p === "string" ? p : Buffer.isBuffer(p) ? bytesText(p) : fileURLToPath(p);
+    if (text.includes("\0")) return false;
+    const parts = text.split(path.sep);
+    const up = parts.lastIndexOf("..");
+    if (up === -1) return true;
+    const head = parts.slice(0, up + 1).join(path.sep);
+    return realpath(head) === realpath(path.resolve(head));
+  };
+
   const toPath = (p) => {
     if (typeof p === "string") return path.resolve(p);
     if (p instanceof URL) return p.protocol === "file:" ? fileURLToPath(p) : null;
-    if (Buffer.isBuffer(p)) return path.resolve(p.toString());
+    if (Buffer.isBuffer(p)) return path.resolve(bytesText(p));
     return null;
   };
 
@@ -273,11 +295,14 @@ function install(settings) {
       if (known.matched === abs) known.matched = null;
       if (kind === "w" && known.last?.abs === abs) known.last = null;
     }
-    if (known[kind].has(abs)) return false;
-    known[kind].add(abs);
-    const at = kind === "w" ? known.changed : LOOK_KINDS.includes(kind) ? known.looked : null;
+    // A `mkdir` takes nothing away. It only tells whether something is there (032-1329).
+    const changes = kind === "w" && !calls.name.startsWith("mkdir");
+    const looks = kind === "w" || LOOK_KINDS.includes(kind);
+    const at = changes ? known.changed : looks ? known.looked : null;
     for (let up = abs; at !== null && up.length > top.length && !at.has(up); up = path.dirname(up))
       at.add(up);
+    if (known[kind].has(abs)) return false;
+    known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
       sets = Object.fromEntries(KINDS.map((each) => [each, []]));
@@ -490,13 +515,13 @@ function install(settings) {
   /**
    * 032-1308. Before a `mkdir` of `abs`: what to call with its result once it succeeded. A folder
    * that it made held nothing before, so what the run finds there is its own, whatever its
-   * name. Not one that this file wrote to before: what it removed can be what it saw. Nor one
+   * name. Not one that this file changed before: what it removed can be what it saw. Nor one
    * that it looked at before it started a process, which can have removed it unseen. What a
    * process or thread of the test makes is not told apart from what stood there.
    */
-  const making = (abs, bare) => {
+  const making = (abs, bare, p) => {
     const file = current();
-    if (typeof file !== "string" || settings.started) return;
+    if (typeof file !== "string" || settings.started || !isStraight(p)) return;
     const known = seen.get(file);
     const clean = [];
     for (let at = abs; at.length > top.length; at = path.dirname(at)) {
