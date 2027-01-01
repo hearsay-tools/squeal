@@ -55,6 +55,7 @@ struct Cold {
 }
 
 pub struct Hunt {
+    history: BTreeMap<(String,String),bool>,
     seed: u64,
     repo: Repo,
     machine: Option<Rc<Machine>>,
@@ -77,6 +78,7 @@ impl Hunt {
         let peer = repo.linked();
         world::ignored(&peer);
         let mut h = Self {
+            history: BTreeMap::new(),
             seed,
             machine: machine::asked().then(|| Rc::new(Machine::new())),
             trees: vec![],
@@ -268,6 +270,11 @@ impl Hunt {
             return self.count("checks before the first look");
         }
         let (cold, truth) = (self.cold(at), world::truth(&self.root(at)));
+        for (file,key) in &cold {
+            if let Some(pass)=truth.get(file) {
+                self.history.insert((file.clone(),key.clone()),*pass);
+            }
+        }
         let (mut expected, mut excused) = (truth.clone(), 0);
         for (file, pass) in &says {
             let Some(key) = keys.get(file) else {
@@ -417,6 +424,7 @@ fn random_steps() {
     let seed = number("HUNT_SEED", 1) as u64;
     let mut r = Random::seeded(seed);
     let mut h = Hunt::new(seed);
+    h.beside(&mut r);
     let mut first = steps.clone();
     let bag: Vec<&Step> = steps
         .iter()
@@ -438,6 +446,7 @@ fn random_steps() {
         let root = h.root(at);
         assert_eq!(world::plain(&root), world::truth(&root), "HUNT's own idea");
     }
+    h.audit();
     let settled = |what: &str| h.counts.get(what).copied().unwrap_or(0);
     eprintln!("HUNT CLEAN seed {seed}, {count} steps: {:#?}", h.counts);
     assert!(
@@ -445,4 +454,61 @@ fn random_steps() {
         "HUNT compared too little"
     );
     h.trees.into_iter().for_each(Life::end);
+}
+
+impl Hunt {
+    fn audit(&mut self) {
+        let stored=self.repo.read(|tx|tx.prepare("SELECT c.test_path,r.key,r.outcome FROM results r JOIN checks c ON c.id=r.check_id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>());
+        for (path,key,outcome) in stored {
+            let expected=self.history.get(&(path.clone(),key.clone()));
+            if expected!=Some(&(outcome=="pass")) {self.found(&format!("STORED {path} {key} {outcome} expected {expected:?}"),"audit")}
+            self.count("stored rows");
+        }
+    }
+    fn review_edit(&mut self,at:usize,n:usize,value:usize) {
+        world::put(&self.root(at),&format!("src/m{n}.mjs"),&format!("export default {value};\n"));
+        self.log.push(format!("m{n}={value}"));
+        self.trees[at].look();
+        self.check(at,DIRECTLY,false);
+    }
+    fn beside(&mut self,r:&mut Random) {
+        let at=r.below(2);
+        let initial=self.trees[at].engine().control().revision; for n in 0..1 { world::put(&self.root(at), &format!("src/m{n}.mjs"),"export default 40;\n"); }
+        self.log.push("one watched module, seven readers".into());
+        let end=Instant::now()+Duration::from_secs(60);
+        while self.trees[at].engine().control().revision==initial {self.trees[at].turn(); assert!(Instant::now()<end);}
+        self.check(at,DIRECTLY,false);
+        loop {
+            self.trees[at].turn();
+            let e=self.trees[at].engine();
+            if !e.partial_inventory() && e.control().ready && e.review_active(){break}
+            assert!(Instant::now()<end,"no open run {:?}",e.status());
+        }
+        self.count("edits on open runs");
+        let rev=self.trees[at].engine().control().revision;
+        let t=world::imports(12);
+        world::put(&self.root(at),"p12.test.mjs",&format!("{t}// first"));
+        self.log.push("p12 edit".into());
+        while self.trees[at].engine().control().revision==rev {self.trees[at].turn(); assert!(Instant::now()<end);}
+        eprintln!("SEEN ON OPEN {:?}",self.trees[at].engine().control());
+        self.check(at,DIRECTLY,false);
+        thread::sleep(Duration::from_millis(3500));
+        let files=loop {
+            self.trees[at].turn(); let e=self.trees[at].engine();
+            let files=e.review_aside();
+            if e.partial_inventory() && !files.is_empty(){break files}
+            assert!(Instant::now()<end && (e.control().running || !e.control().ready),"no aside {:?}",e.control());
+        };
+        self.count("run aside");
+        if self.trees[at].engine().review_clean(){self.count("clean run aside");}
+        self.check(at,"partial",false);
+        let name=&files[r.below(files.len())];
+        let n=0;assert!(name.starts_with('p'));
+        eprintln!("OPEN -> ASIDE {files:?}, changing {n}");
+        self.review_edit(at,n,41);
+        self.review_edit(at,13,44);
+        if self.seed%2==0 {self.review_edit(at,n,40);self.count("A B A");}
+        if !self.settle(at){ self.found("NO ANSWER", "after aside") }
+        self.audit();self.counts.remove("stored rows");
+    }
 }

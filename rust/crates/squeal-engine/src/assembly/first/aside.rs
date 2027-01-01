@@ -55,6 +55,7 @@ impl WorktreeEngine {
                 let until = self.now.saturating_add(YIELDS_MS);
                 f.yields_until.get_or_insert(until);
             }
+            eprintln!("ASIDE {} {:?}",f.clean(),f.files);
             f.aside = true;
             // It ran, and no result of it needs that place again. Without an
             // offer from the pool it could not take one.

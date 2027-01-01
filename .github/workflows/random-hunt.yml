@@ -62,7 +62,7 @@ jobs:
           import json, os
           seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
           assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
+          hunts = [{"build":"clean","seed":" ".join(map(str,range(n,seeds+1,3)))} for n in range(1,4)]
           # A fault can need more than one seed.
           hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
           print("builds=" + json.dumps(["clean", *faults]))
@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         build: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
@@ -115,6 +116,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.hunts) }}
     env:
@@ -136,6 +138,7 @@ jobs:
         working-directory: rust/crates/squeal-daemon
         shell: bash
         run: |
+          export TMPDIR="$RUNNER_TEMP"
           set +e # Its red runs are what a fault is for.
           export SQUEAL_NODE=$(command -v node)
           chmod +x "$RUNNER_TEMP/hunt/hunt"
@@ -147,9 +150,9 @@ jobs:
             if [ "$BUILD" = clean ]; then
               # Also when no test has that name.
               grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || exit 1
-              exit "$result"
+              [ "$result" = 0 ] || exit 1; continue
             fi
             grep -q 'HUNT FOUND' "$RUNNER_TEMP/said" && { echo "The hunt found the fault '$BUILD'."; exit 0; }
           done
-          echo "::error::The hunt did not find the fault '$BUILD'."
+          [ "$BUILD" = clean ] && exit 0; echo "::error::The hunt did not find the fault '$BUILD'."
           exit 1
