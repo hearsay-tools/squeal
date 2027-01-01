@@ -9,8 +9,8 @@ env:
   REPAIR: d2c02efc865c2cf95c7712b3aa82f7015822b3ea
   GH_TOKEN: ${{ github.token }}
 jobs:
-  used:
-    name: Hooks on a long-used store
+  grow:
+    name: What a prompt and a Stop read, while the store grows
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -18,39 +18,37 @@ jobs:
         with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none"}
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - name: beta.267's source and the same with 706
+      - name: beta.267's source with 706, and the same telling its statements
         env:
-          RUSTFLAGS: -C target-feature=+crt-static
+          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
+          CARGO_PROFILE_RELEASE_STRIP: none
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
         run: |
           set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools > /dev/null
-          P=$RUNNER_TEMP/packages; mkdir -p $P/stable $P/now $RUNNER_TEMP/in
-          # The package of beta.267 gives the files beside the program. Both programs are built here, with the same flags.
+          sudo apt-get update -q && sudo apt-get install -yq musl-tools "linux-tools-$(uname -r)" linux-tools-common > /dev/null
+          P=$RUNNER_TEMP/packages; mkdir -p $P/stable $P/with706 $RUNNER_TEMP/in
           gh run download 53157254663 -n squeal-linux-x64 -D $RUNNER_TEMP/in
-          tar xzf "$(find $RUNNER_TEMP/in -name squeal-linux-x64.tar.gz)" -C $P/now
+          tar xzf "$(find $RUNNER_TEMP/in -name squeal-linux-x64.tar.gz)" -C $P/with706
           git archive squeal--v0.1.812 plugins/claude-code | tar x -C $P/stable --strip-components=2
           git worktree add -q --detach $RUNNER_TEMP/line $NOW; cd $RUNNER_TEMP/line
           git config user.name probe; git config user.email probe@example.invalid
-          V=$(node -p "require('$P/now/bundle.json').version"); echo "version $V"
-          (cd rust && rustup toolchain install && rustup target add "$T")
+          git merge -q --no-edit $REPAIR
+          V=$(node -p "require('$P/with706/bundle.json').version")
+          sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" package.json
+          cd rust; rustup toolchain install && rustup target add "$T"
           make() {
-            sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" package.json
-            (cd rust && cargo build -q --locked --release --target "$T" -p squeal-cli)
-            git checkout -q -- package.json
-            [ -d $P/$1 ] || cp -a $P/now $P/$1
-            cp rust/target/$T/release/squeal $P/$1/bin/squeal
-            git log --oneline -1; $P/$1/bin/squeal --version
+            cargo build -q --locked --release --target "$T" -p squeal-cli
+            [ -d $P/$1 ] || cp -a $P/with706 $P/$1
+            cp target/$T/release/squeal $P/$1/bin/squeal; $P/$1/bin/squeal --version
           }
-          make now
-          git merge -q --no-edit $REPAIR; make with706
-          sha256sum $P/*/bin/squeal
+          make with706
+          python3 $GITHUB_WORKSPACE/probe706/sql.py $PWD/crates; make traced
       - uses: actions/checkout@v4
         with: {path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: project/package.json}
-      - name: Three rotated rounds
+      - name: Stable, with 706, and its statements
         run: |
           set -euo pipefail
           C=1c4034343015b754f5892789f8f02141aeeb48ca
@@ -61,14 +59,22 @@ jobs:
           P=$RUNNER_TEMP/packages; O=$RUNNER_TEMP/out; mkdir $O
           sudo mkdir -p $D17_CGROUP/harness; sudo chown -R "$(id -u):$(id -g)" $D17_CGROUP
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
-          lscpu | grep -E '^(Model name|CPU\(s\)):'
-          A=(stable now with706); rc=0
-          for r in 0 1 2; do for k in 0 1 2; do
-            a=${A[$(((k + r) % 3))]}; echo "== round $r $a $(date -u +%T)"
-            timeout 1500 node probe706/used.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
+          sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
+          for a in with706 traced stable; do
+            echo "== $a $(date -u +%T)"; export PERF=; [ $a != with706 ] || PERF=1
+            [ $a != traced ] || mkdir -p /home/runner/probe-sql
+            timeout 2000 node probe706/grow.mjs $a $P/$a $O/$a.json > $O/$a.txt 2>&1 || { rc=1; tail -8 $O/$a.txt | cut -c1-600; }
             rm -rf ~/work/used-$a
-          done; done
-          echo "=== READ"; python3 probe706/read.py $O; exit $rc
+          done
+          echo "=== READ"; python3 probe706/read.py $O
+          [ ! -f $O/traced.json.calls ] || python3 probe706/statements.py $O/traced.json.calls /home/runner/probe-sql/log
+          for d in $O/*.perf; do
+            echo "=== PROFILE $(basename $d)"
+            sudo perf script --no-inline -F comm,pid,tid,ip,sym -i $d 2>/dev/null | python3 probe706/stacks.py 10 || true
+            sudo rm $d
+          done
+          exit $rc
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: {name: out, path: "${{ runner.temp }}/out", retention-days: 5}
