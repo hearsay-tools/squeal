@@ -563,7 +563,8 @@ time made each small edit a wide one, with a second listing. Differences to the 
     first again, for 30 s more (032-1384).
 - A test that a command waits for by name starts first after each list, and is the next
   one if it is queued already (`raised.rs`, 032-1377). That lasts as long as the
-  wait, and changes the order only: no file runs for it that would not run.
+  wait, and changes the order only: no file runs for it that would not run. A first
+  part is left as it is: its one run starts at once, and a raised one asks the pool.
 - `First::before` keeps the whole inventory until the next one. Keys, Python
   selections and settled evidence are compared with it, so the rest runs only
   what moved. `First::queue` keeps the others' queue, rests and waits

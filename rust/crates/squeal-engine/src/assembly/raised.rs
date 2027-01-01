@@ -22,12 +22,16 @@ impl WorktreeEngine {
     }
 
     /// Whether one of them is queued. Each keeps the place that it has.
+    ///
+    /// A first part is one run of the edit's own tests, which needs no place in the
+    /// pool. Raised it would ask for one, and until the pool answers nothing runs, so
+    /// everything would be listed first. The whole list raises what is left.
     pub(super) fn raise_named(&mut self) -> bool {
         let Some(index) = self
             .inventory
             .index
             .as_ref()
-            .filter(|_| !self.raised.is_empty())
+            .filter(|_| !self.raised.is_empty() && !self.inventory.partial)
         else {
             return false;
         };
