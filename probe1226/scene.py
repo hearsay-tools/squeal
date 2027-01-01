@@ -43,7 +43,7 @@ def commits(s, label, rnd):
                 ms, t = s.tool('Edit', f.relative_to(one), old_string='', new_string='//')
             else: ms, t = s.tool('Bash' if k == 0 else 'Read')
             waits.append(ms); text.append(t)
-            end = time.monotonic() + 1.5
+            end = time.monotonic() + GAP
             while time.monotonic() < end:
                 if got is None and seen() == head: got = time.monotonic() - at
                 time.sleep(.05)
@@ -93,7 +93,7 @@ def one_build(label, program, rnd):
         say('slow hooks in the log', len(slow)); [print('     ', l) for l in slow[:25]]
         shutil.copytree(state / 'logs', out / f'logs-hooks-{label}-{rnd}', dirs_exist_ok=True)
 
-SCENES = os.environ.get('SCENES', 'commits singles').split()
+SCENES = os.environ.get('SCENES', 'commits singles').split(); GAP = next((int(x[6:]) / 1000 for x in SCENES if x.startswith('every=')), 1.5)
 out.mkdir(parents=True, exist_ok=True); make(); first = run('git', 'rev-parse', 'HEAD'); say('made', FILES, 'files')
 for r in range(rounds):
     for label, program in (builds if r % 2 == 0 else builds[::-1]): one_build(label, program, r)
