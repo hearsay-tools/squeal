@@ -1,155 +1,201 @@
-name: Random hunt
-
-# Row 032-1212: random steps against a cold engine, for reviews. rust/crates/squeal-daemon/tests/hunt/README.md.
-on:
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: How many seeds, each in a job of its own
-        type: string
-        default: "4"
-      steps:
-        description: Steps for each seed
-        type: string
-        default: "28"
-      only:
-        description: Kinds of steps, with commas (default, all)
-        type: string
-        default: ""
-      shadow:
-        description: Also take the step that meets row 032-1208
-        type: boolean
-        default: false
-      machine:
-        description: Run the tests on "another machine", a stand-in for ssh
-        type: boolean
-        default: false
-      faults:
-        description: Also build the known faults, which the hunt has to find
-        type: boolean
-        default: false
-
-run-name: Random hunt on ${{ github.ref_name }}
-
+name: Review 1347
+on: workflow_dispatch
 permissions:
   contents: read
-
 env:
-  GIT_NO_REPLACE_OBJECTS: "1"
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  SEEDS: ${{ inputs.seeds }}
-  HUNT_STEPS: ${{ inputs.steps }}
-  HUNT_ONLY: ${{ inputs.only }}
-  SHADOW: ${{ inputs.shadow }}
-  MACHINE: ${{ inputs.machine }}
-
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_TERM_COLOR: never
 jobs:
-  plan:
-    name: Plan
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      builds: ${{ steps.plan.outputs.builds }}
-      hunts: ${{ steps.plan.outputs.hunts }}
-    steps:
-      - id: plan
-        env:
-          # The names of tests/hunt/faults/*.patch.
-          FAULTS: ${{ inputs.faults && 'readers epoch shadow name withdrawn machine' || '' }}
-        run: |
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import json, os
-          seeds, faults = int(os.environ["SEEDS"]), os.environ["FAULTS"].split()
-          assert 1 <= seeds <= 40, "1 to 40 seeds"
-          hunts = [{"build": "clean", "seed": str(n)} for n in range(1, seeds + 1)]
-          # A fault can need more than one seed.
-          hunts += [{"build": fault, "seed": "1 2 3 4"} for fault in faults]
-          print("builds=" + json.dumps(["clean", *faults]))
-          print("hunts=" + json.dumps(hunts))
-          PY
-
-  build:
-    name: Build ${{ matrix.build }}
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        build: ${{ fromJSON(needs.plan.outputs.builds) }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Put the known fault in
-        if: matrix.build != 'clean'
-        env:
-          FAULT: ${{ matrix.build }}
-        run: git apply -v "rust/crates/squeal-daemon/tests/hunt/faults/$FAULT.patch"
+        with:
+          ref: f8fe853f10d334264855b3402df5737025e9608b
+          persist-credentials: false
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            rust/target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - name: Build the test program
+      - name: Candidate binary
         working-directory: rust
         run: |
           rustup toolchain install
-          cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$RUNNER_TEMP/built"
-          program=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$RUNNER_TEMP/built" | tail -1)
-          mkdir "$RUNNER_TEMP/hunt" && cp "$program" "$RUNNER_TEMP/hunt/hunt"
+          cargo build --release --locked -q -p squeal-cli
+          cp target/release/squeal "$TMPDIR/head"
+      - uses: actions/checkout@v4
+        with:
+          ref: 434b918571465c83bfeabbea58715f0c6dc6a134
+          path: before
+          persist-credentials: false
+      - name: Base binary
+        working-directory: before/rust
+        run: |
+          git rev-parse HEAD
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/rust/target" cargo build --release --locked -q -p squeal-cli
+          cp "$GITHUB_WORKSPACE/rust/target/release/squeal" "$TMPDIR/base"
       - uses: actions/upload-artifact@v4
         with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-          retention-days: 3
-
-  hunt:
-    name: ${{ matrix.build }} ${{ matrix.seed }}
-    needs: [plan, build]
-    if: ${{ !cancelled() }}
+          name: review-binaries
+          retention-days: 1
+          path: |
+            ${{ runner.temp }}/head
+            ${{ runner.temp }}/base
+  pair:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
+    needs: check
     strategy:
+      max-parallel: 3
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.hunts) }}
+        pair: [1,2,3]
     env:
-      BUILD: ${{ matrix.build }}
-      SEED: ${{ matrix.seed }}
+      PAIR: ${{ matrix.pair }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
+        with:
+          ref: f8fe853f10d334264855b3402df5737025e9608b
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile && pnpm run build
       - uses: actions/download-artifact@v4
         with:
-          name: hunt-${{ matrix.build }}
-          path: ${{ runner.temp }}/hunt
-      - name: Hunt
-        working-directory: rust/crates/squeal-daemon
-        shell: bash
+          name: review-binaries
+          path: ${{ runner.temp }}
+      - run: |
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          chmod +x "$RUNNER_TEMP/base" "$RUNNER_TEMP/head"
+          sha256sum "$RUNNER_TEMP/base" "$RUNNER_TEMP/head"
+      - name: Probe
         run: |
-          set +e # Its red runs are what a fault is for.
-          export SQUEAL_NODE=$(command -v node)
-          chmod +x "$RUNNER_TEMP/hunt/hunt"
-          if [ "$SHADOW" = true ] || [ "$BUILD" = shadow ]; then export HUNT_SHADOW=1; fi
-          if [ "$MACHINE" = true ] || [ "$BUILD" = machine ]; then export HUNT_MACHINE=1; fi
-          for seed in $SEED; do
-            HUNT_SEED=$seed "$RUNNER_TEMP/hunt/hunt" hunt::random_steps --exact --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/said"
-            result=${PIPESTATUS[0]}
-            if [ "$BUILD" = clean ]; then
-              # Also when no test has that name.
-              grep -q 'HUNT CLEAN' "$RUNNER_TEMP/said" || exit 1
-              exit "$result"
-            fi
-            grep -q 'HUNT FOUND' "$RUNNER_TEMP/said" && { echo "The hunt found the fault '$BUILD'."; exit 0; }
-          done
-          echo "::error::The hunt did not find the fault '$BUILD'."
-          exit 1
+          cat > "$TMPDIR/probe.py" <<'PY'
+          from pathlib import Path as P
+          import os,sys,subprocess as sp,time,tempfile,sqlite3,json,shutil,traceback,zlib,collections
+          R=P.cwd(); T=P(os.environ['TMPDIR']); node=shutil.which('node')
+          assert T.is_absolute() and T!=P('/tmp')
+          def put(p,txt):
+           p.parent.mkdir(parents=True,exist_ok=True);p.write_text(txt)
+          def git(root,*args):
+           return sp.check_output(['git','-c','user.name=probe','-c','user.email=probe@example.invalid',*args],cwd=root,text=True).strip()
+          def init(root):
+           git(root,'init','-qb','main');git(root,'add','-A');git(root,'commit','-qm','seed')
+          def deps(root,r):
+           if r=='p':
+            (root/'.venv').symlink_to(T/'venv');return
+           (root/'node_modules').mkdir(exist_ok=True)
+           if r=='v':(root/'node_modules/vitest').symlink_to((R/'node_modules/vitest').resolve())
+           if r=='j':(root/'node_modules/jest').symlink_to((T/'jdep/node_modules/jest').resolve())
+          def environment(root,v):
+           b=root.parent; host=R/{'base':'','old':'beta266','stable':'stable'}.get(v,'')/'plugins/claude-code/dist/cli/squeal.mjs'
+           env=dict(PATH=os.environ['PATH'],LANG='C.UTF-8',HOME=str(b/'h'),XDG_RUNTIME_DIR=str(b/'r'),TMPDIR=str(b/'t'),GIT_NO_REPLACE_OBJECTS='1')
+           for k in ('HOME','XDG_RUNTIME_DIR','TMPDIR'):P(env[k]).mkdir(mode=0o700,exist_ok=True)
+           if v=='stable':return [node,'--disable-warning=ExperimentalWarning',str(host)],env
+           env['SQUEAL_RUNNER_HOST']=str(host);return [str(T/v)],env
+          def sq(root,v,*args,timeout=85):
+           cmd,env=environment(root,v)
+           pr=sp.run(cmd+list(args),cwd=root,env=env,capture_output=True,text=True,timeout=timeout)
+           if args[0]!='status' and pr.returncode!=0:print('COMMAND',args,pr.returncode,pr.stdout[-450:],pr.stderr[-550:]);raise RuntimeError('command failed')
+           return pr
+          def snap(root,v,wait=25000,path='.'):
+           q=sq(root,v,'status','--json',*(['--wait',str(wait)] if wait else []),path,timeout=wait/1000+25)
+           try:
+            sel=json.loads(q.stdout)['selection']; rows=sel['testFiles']; return {t['path'] if 'path' in t else t.get('testFile',{}).get('path',str(t)):t.get('verdict',t['state']) for t in rows},sel['result']
+           except Exception:
+            print('BAD SNAP',q.returncode,q.stderr[-900:],q.stdout[:850]);raise
+          def db(root):return sqlite3.connect('file:'+str(root/'.git/squeal/store.sqlite')+'?mode=ro',uri=True)
+          def reads(root):
+           with db(root) as c:
+            return {k:d for (s,) in c.execute("select value from meta where key glob 'observed.*'") for k,d in json.loads(s).items()}
+          def newdir():return P(tempfile.mkdtemp(dir=T,prefix='q'))
+          def config(root,r):
+           cfg={'coverage':{'enabled':False},'lint':{'enabled':False},'observe':{'runtimeInputs':True},'baseline':{'onStart':'lookup-then-run-missing'}}
+           if r=='n':cfg['nodeTest']=[dict(name='app',include=['*.test.js'])]
+           if r=='j':cfg['jest']=[dict(name='app',config='jest.config.js')];put(root/'jest.config.js',"module.exports={testEnvironment:'node',testMatch:['<rootDir>/*.test.js']};\n")
+           if r=='p':cfg['pytest']=[dict(name='app',include=['test_*.py'],python='.venv/bin/python')];put(root/'pyproject.toml','[tool.pytest.ini_options]\npythonpath=["."]\n')
+           if r=='v':put(root/'vitest.config.js',"export default {resolve:{alias:{'@dep':import.meta.dirname+'/alias.js'}},test:{cache:false,include:['*.test.js']}};\n")
+           if r!='p':put(root/'package.json',json.dumps({'private':True,'name':'kit',**({} if r=='j' else {'type':'module'})}))
+           put(root/'.gitignore','node_modules\n.venv\n__pycache__\n.pytest_cache\n');put(root/'squeal.config.json',json.dumps(cfg))
+          def mark(root):return root.parent/('ran'+root.name)
+          def ran(root):return collections.Counter(mark(root).read_text().split()) if mark(root).exists() else collections.Counter()
+          def show(root,v,stage,initial=None):
+           rows,status=snap(root,v)
+           print(v,stage,status,rows,'runs',dict(ran(root)-(initial or collections.Counter())))
+           return rows
+          
+          import re,ctypes
+          assert ctypes.CDLL(None).prctl(36,1,0,0,0)==0
+          pair=int(os.environ['PAIR'])
+          def usage(daemon):
+           stats={};kids=collections.defaultdict(list)
+           for sub in P('/proc').iterdir():
+            if not sub.name.isdigit():continue
+            try:
+             data=(sub/'stat').read_text().rsplit(')',1)[1].split();kids[int(data[1])].append(int(sub.name));stats[int(sub.name)]=sum(map(int,data[11:15]))
+            except (OSError,ValueError):continue
+           def tree(pid):
+            yield pid
+            for x in kids[pid]:yield from tree(x)
+           pids=list(tree(daemon)); cpu=sum(stats[x] for x in pids)/os.sysconf('SC_CLK_TCK');w=0
+           for x in pids:
+            try:w+=int(re.search('wchar: (\\d+)',P(f'/proc/{x}/io').read_text())[1])
+            except OSError:pass
+           return (cpu,w,len(pids),stats[daemon]/os.sysconf('SC_CLK_TCK'))
+          def owner(v):
+           found=[]
+           for sub in P('/proc').iterdir():
+            if not sub.name.isdigit():continue
+            try:
+             if (sub/'exe').resolve()==T/v and (sub/'stat').read_text().rsplit(')',1)[1].split()[0]!='Z':found.append(int(sub.name))
+            except OSError:pass
+           print('live owners',len(found));assert found
+           return max(found)
+          def count(root):
+           with db(root) as c:return c.execute("select coalesce(sum(length(cast(value as blob))),0) from meta where key glob 'observed.*'").fetchone()[0]
+          def measure(v,n):
+           b=newdir();root=b/'one';root.mkdir();config(root,'n')
+           f=root/'squeal.config.json';cfg=json.loads(f.read_text());cfg['runner']={'tierSize':32} if n>200 else {'tierSize':4};put(f,json.dumps(cfg))
+           k=500 if n>200 else 2
+           for j in range(k+20):put(root/f'src/module-{j:04}.js',f'export default {j};\n')
+           put(root/'shared.js',''.join(f"import './src/module-{j:04}.js';\n" for j in range(k)))
+           def name(i):return f'test{i:04}.test.js'
+           def write(i,add,stamp):
+            imp=f"import './src/module-{k+i:04}.js';\n" if add else ''
+            put(root/name(i),f"import test from 'node:test';\nimport './shared.js';\n{imp}test('ok',()=>{{}}); // {stamp}\n")
+           for i in range(n):write(i,False,0)
+           init(root);deps(root,'n');print('WARM',pair,n,v,k,flush=True);start=time.monotonic();sq(root,v,'start')
+           try:
+            rows,status=snap(root,v,wait=1100000); print('WARMED',pair,n,v,status,len(rows),collections.Counter(rows.values()),count(root),round(time.monotonic()-start,2));assert len(rows)==n and status=='pass'
+            time.sleep(1);daemon=owner(v)
+            for phase in ['new','plain']:
+             startsize=count(root);pre=usage(daemon);t=time.monotonic()
+             for i in range(20):
+              ind=i if phase=='new' else i+20;write(ind,phase=='new',i+1)
+              verdict,status=snap(root,v,wait=60000,path=name(ind));assert verdict=={name(ind):'pass'} and status=='pass',(i,verdict,status)
+             time.sleep(.4);post=usage(daemon)
+             print('PAIR',pair,n,v,phase,'cpu',round(post[0]-pre[0],3),'wchar',post[1]-pre[1],'bytes',startsize,count(root),'wall',round(time.monotonic()-t,3),'pids',pre[2],post[2],'parent+reaped',round(post[3]-pre[3],3),flush=True)
+             assert post[1]>pre[1] and post[0]>pre[0]
+           finally:sq(root,v,'stop')
+          print('PAIR ORDER',pair,os.cpu_count())
+          for n in (200,2000):
+           for v in (['base','head'] if pair%2 else ['head','base']):measure(v,n)
+          PY
+          python3 -u "$TMPDIR/probe.py"
