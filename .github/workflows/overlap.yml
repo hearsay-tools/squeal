@@ -1,0 +1,24 @@
+name: Overlap 267
+on: {push: {branches: [probe/review-267-overlap]}}
+permissions: {contents: read}
+env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_PROFILE_DEV_DEBUG: "0"}
+jobs:
+  both:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version, cache: pnpm}
+      - run: |
+          git rev-parse HEAD^
+          git diff --stat HEAD^
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "SQUEAL_NODE=$(command -v node)" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+      - run: |
+          rustup toolchain install
+          cargo test --locked -p squeal-cli --test cli -- --include-ignored --nocapture --test-threads 1 review267_commit_and_named
+        working-directory: rust

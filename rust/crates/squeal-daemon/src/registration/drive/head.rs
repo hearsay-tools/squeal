@@ -89,6 +89,7 @@ impl Driver {
         self.control(e, owner, call, analysis);
         if let Some(refresh) = &mut self.refresh {
             refresh.own = true;
+        {let h=std::env::temp_dir(); if std::fs::rename(h.join("own"),h.join("fired")).is_ok(){std::thread::sleep(Duration::from_millis(260));}}
         }
         now
     }
