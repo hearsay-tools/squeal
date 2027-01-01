@@ -49,8 +49,6 @@ pub(super) struct Report {
     pub transitions: i64,
     pub other: i64,
     pub groups: Vec<String>,
-    /// The pending ones, at their keys.
-    pub open: Vec<(TestFileRef, String)>,
 }
 
 impl Window {
@@ -114,7 +112,6 @@ impl Window {
             }
         }
         let mut pending = 0;
-        let mut waits = vec![];
         let mut groups = BTreeSet::new();
         for (file, m, revisions, open) in moves {
             let Some(first) = revisions
@@ -129,7 +126,6 @@ impl Window {
             if open {
                 if !m.lane && m.pending {
                     pending += 1;
-                    waits.extend(phases.key(file).map(|key| (file.clone(), key)));
                 }
                 if !m.pending
                     && let Some(group) = &m.request
@@ -147,7 +143,6 @@ impl Window {
             transitions: own as i64,
             other: (changes.len() - own) as i64,
             groups: groups.into_iter().collect(),
-            open: waits,
         })
     }
 }

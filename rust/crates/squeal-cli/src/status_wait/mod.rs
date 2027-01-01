@@ -543,9 +543,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 if opts.wait.is_some()
                     && let Some((edit, newest)) = edit.as_ref().zip(newest)
                 {
-                    let (revision, waited) = (n(&status["revision"]), start.elapsed());
-                    let open = &edit.open;
-                    still = still::Still::of_edits(revision, open, &selected, newest, waited);
+                    let revision = n(&status["revision"]);
+                    still = (edit.pending > 0).then(|| {
+                        still::Still::of_edits(revision, &selected, newest, start.elapsed())
+                    });
                 }
                 pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());

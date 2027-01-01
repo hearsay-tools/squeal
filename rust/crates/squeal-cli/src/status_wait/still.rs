@@ -82,23 +82,19 @@ impl Still {
         })
     }
 
-    /// For a wait without names. It ends with the first news of an edit, so any
-    /// run that is stored after `newest` can end it. `open` has the tests of the
-    /// edits that still wait or run.
-    pub fn of_edits(
-        revision: i64,
-        open: &[(TestFileRef, String)],
-        selected: &Selection,
-        newest: i64,
-        waited: Duration,
-    ) -> Option<Self> {
-        (!open.is_empty()).then(|| Self {
+    /// For a wait without names, while a test of an edit waits or runs. It ends
+    /// with the first news of an edit, so any run that is stored after `newest`
+    /// can end it. It names no file to the daemon: a file that is asked about
+    /// counts as asked for, and would no longer wait for the run of another
+    /// worktree.
+    pub fn of_edits(revision: i64, selected: &Selection, newest: i64, waited: Duration) -> Self {
+        Self {
             revision,
             asked: false,
-            files: spread(open.to_vec(), FILES),
+            files: vec![],
             holds: selected.holds.clone(),
             runs: Some((newest, (waited / SHARE).clamp(FIRST, LOOK))),
-        })
+        }
     }
 
     /// `None` without an answer: the daemon is busy, gone or an older one.
@@ -113,8 +109,6 @@ impl Still {
         }
         let held = live.holding(self.revision, &self.files, by).ok()?;
         Some(match held {
-            // One of several has ended.
-            Some(true) if self.runs.is_some() => Heard::Look,
             Some(true) => Heard::Held,
             Some(false) => Heard::Look,
             None => Heard::NotReady,

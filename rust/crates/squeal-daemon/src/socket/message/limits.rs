@@ -384,16 +384,18 @@ fn a_question_for_held_files_round_trips_and_is_bounded() {
         panic!("expected a question for held files")
     };
     assert_eq!((revision, files), (7, keyed(2, "k")));
+    // Asked about no file, it says whether a look can prove anything now.
+    let encoded = explicit::encode(&ask(7, vec![])).unwrap();
+    let asked = explicit::decode(&encoded).unwrap();
+    assert!(matches!(asked, Explicit::Holding { revision: 7, files } if files.is_empty()));
     for (revision, bad) in [
-        (7, keyed(0, "k")),
+        (-1, vec![]),
         (-1, keyed(1, "k")),
         (7, keyed(1, "")),
         (7, keyed(65, "k")),
     ] {
         assert!(explicit::encode(&ask(revision, bad)).is_err());
     }
-    let nothing = squeal_json::array!["holding", 7, Value::Array(vec![])];
-    assert!(explicit::decode(&nothing).is_err());
 }
 
 /// 032-1336: the clock goes on while the packet is made. That the time is over then is no

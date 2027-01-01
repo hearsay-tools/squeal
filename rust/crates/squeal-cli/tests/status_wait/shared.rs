@@ -262,3 +262,123 @@ fn states_that_another_version_wrote_do_not_hide_the_stored_result() {
     two.until(current, 2);
     assert_eq!(two.runs(), 1);
 }
+
+/// A slow test reads `dep.mjs` through another module, and four quick ones read
+/// `only.mjs` so too. They are the first tests of an edit of both, so the slow
+/// one is left to catch-up. Its starts are noted, and in the first worktree it
+/// ends after `go`.
+fn reached() -> Trees {
+    let r = Repo::new();
+    let write = |name: &str, text: &str| fs::write(r.root.join(name), text).unwrap();
+    write(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false},
+            "lint":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"},
+            "runner":{"tierSize":4}}"#,
+    );
+    for name in ["dep", "only"] {
+        write(&format!("{name}.mjs"), "export const dep = 0;\n");
+        let text = format!("export {{dep}} from './{name}.mjs';\n");
+        write(&format!("through-{name}.mjs"), &text);
+    }
+    for n in 0..4 {
+        let text = format!(
+            "import test from 'node:test';import {{dep}} from './through-only.mjs';test('{n}',()=>{{dep}});"
+        );
+        write(&format!("{n}.test.mjs"), &text);
+    }
+    write(
+        "slow.test.mjs",
+        r#"import test from 'node:test'; import fs from 'node:fs'; import path from 'node:path';
+        import {dep} from './through-dep.mjs';
+        test('slow', async () => {
+          const here = path.basename(process.cwd());
+          await new Promise(resolve => setTimeout(resolve, 600));
+          if (!dep) return;
+          fs.appendFileSync('../starts', here+'\n');
+          for (let i=0; here!=='b' && i<1200 && !fs.existsSync('../go'); i++)
+            await new Promise(resolve => setTimeout(resolve, 50));
+        });"#,
+    );
+    let git = |args: &[&str]| assert!(r.cmd("git").args(args).status().unwrap().success());
+    git(&["config", "user.name", "T"]);
+    git(&["config", "user.email", "t@example.org"]);
+    git(&["add", "-A", "."]);
+    git(&["commit", "-qm", "files"]);
+    let mut roots = vec![r.root.clone()];
+    for name in ["b", "c"] {
+        git(&["worktree", "add", "-q", "--detach", &format!("../{name}")]);
+        roots.push(r.home.join(name));
+        fs::create_dir(r.home.join(name).join("node_modules")).unwrap();
+    }
+    let trees = Trees { r, roots };
+    for root in &trees.roots {
+        assert!(trees.at(root, &["start"]).status().unwrap().success());
+        let all = trees
+            .at(root, &["run", "--all", "--wait", "60000"])
+            .output();
+        assert!(all.unwrap().status.success());
+    }
+    trees
+}
+
+impl Trees {
+    fn change(&self, root: &Path) {
+        fs::write(root.join("dep.mjs"), "export const dep = 1;\n").unwrap();
+    }
+    /// What an edit leaves to a batch waits for a quiet time or a commit.
+    fn commit(&self, root: &Path) {
+        let mut git = self.r.cmd("git");
+        let git = git.current_dir(root).args(["commit", "-qam", "change"]);
+        assert!(git.status().unwrap().success());
+    }
+    fn starts(&self) -> String {
+        fs::read_to_string(self.r.home.join("starts")).unwrap_or_default()
+    }
+}
+
+/// 032-1406. A wait that names no test asks for none: what the other worktree
+/// runs already is not started here too, whatever run is stored meanwhile.
+#[test]
+fn a_wait_without_a_name_starts_nothing_that_another_worktree_runs() {
+    let two = reached();
+    let (a, b) = (&two.roots[0], &two.roots[1]);
+    let end = Instant::now() + Duration::from_secs(40);
+    two.change(a);
+    two.commit(a);
+    while two.starts().is_empty() {
+        assert!(Instant::now() < end, "the slow test never began");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    fs::write(b.join("only.mjs"), "export const dep = 2;\n").unwrap();
+    two.change(b);
+    two.commit(b);
+    // All but the slow one have their results, and that one waits for `a`.
+    let held = "SELECT count(*) FROM meta WHERE key LIKE 'claim-wait:%' AND value LIKE '1:%'";
+    two.until(held, 1);
+    two.until(
+        "SELECT count(*) FROM test_file_keys WHERE pending='running'",
+        1,
+    );
+    let wait = (two.in_b(&["status", "--json", "--wait=20000"]))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    for n in 0..3 {
+        let runs = two.runs();
+        let text = format!("import test from 'node:test';test('own',()=>{{}});// {n}");
+        fs::write(two.roots[2].join("0.test.mjs"), text).unwrap();
+        while two.runs() == runs {
+            assert!(Instant::now() < end, "no run was stored");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+    assert_eq!(two.starts().lines().count(), 1, "{}", two.starts());
+    fs::write(two.r.home.join("go"), "").unwrap();
+    let v = ended(wait, 0);
+    assert_eq!(v["wait"]["edit"]["pending"], Value::Int(0), "{v}");
+    assert_eq!(two.starts().lines().count(), 1, "{}", two.starts());
+}

@@ -49,11 +49,6 @@ impl Phases {
         (row.revision == self.revision && row.key.as_deref() == Some(key.as_str()))
             .then_some(*phase)
     }
-    /// The key of a file that is queued or runs.
-    pub fn key(&self, f: &TestFileRef) -> Option<String> {
-        let held = self.files.get(&(f.project.clone(), f.path.clone()));
-        held.map(|(key, _)| key.clone())
-    }
 }
 
 /// Read bounded detail pages at `revision` until all `total` rows arrive.
