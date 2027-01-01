@@ -1,24 +1,67 @@
 name: Rust
-on: {workflow_dispatch: {}}
+on:
+  workflow_dispatch:
+    inputs:
+      check: {default: ""}
+      pair: {default: ""}
+      filter: {default: "test_news ledger"}
 permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: "1"
   CARGO_INCREMENTAL: "0"
   T: x86_64-unknown-linux-musl
-  NOW: 8e530fd838
-  REPAIR: d2c02efc865c2cf95c7712b3aa82f7015822b3ea
+  BASE: 033bcaae9727e10625a46d636443bb399183c9d9
   GH_TOKEN: ${{ github.token }}
 jobs:
-  grow:
-    name: What a prompt and a Stop read, while the store grows
+  check:
+    if: ${{ inputs.check != '' }}
+    name: Format, lint and the tests of the two changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none", ref: "${{ inputs.check }}"}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - name: Format
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo fmt --all; git diff | tee $RUNNER_TEMP/fmt.diff
+      - name: Lint
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: cargo clippy --locked -p squeal-engine -p squeal-daemon --features squeal-daemon/dev-harness --all-targets -- -D warnings 2>&1 | tail -150; exit ${PIPESTATUS[0]}
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          set -o pipefail; rc=0
+          cargo test --locked --no-fail-fast -p squeal-engine --lib shared_walks 2>&1 | grep -v "^ *Compiling" | tail -40 || rc=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --lib 2>&1 | grep -v "^ *Compiling\|\.\.\. ok$" | tail -120 || rc=1
+          cargo test --locked --no-fail-fast -p squeal-daemon --features dev-harness --tests -- ${{ inputs.filter }} 2>&1 | grep -v "^ *Compiling\|\.\.\. ok$\|^$\|running 0\|0 passed; 0 failed" | tail -80 || rc=1
+          exit $rc
+      - name: The guards fail without the stamp and without a field
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          C=crates/squeal-daemon/src/test_news/changes.rs; W=crates/squeal-engine/src/assembly/shared_walks/mod.rs
+          sed -i 's/filter(|(at, _)| at == stamp)/filter(|(at, _)| at.len() == stamp.len())/' $C
+          sed -i 's/ && alike(builtins, &b.builtins)/ \&\& builtins.len() == b.builtins.len()/' $W
+          git diff --stat -- $C $W
+          cargo test --locked -p squeal-daemon --features dev-harness --lib installs 2>&1 | grep "^test \|panicked\|other paths\|test result"
+          cargo test --locked -p squeal-engine --lib a_walk_is_the_same 2>&1 | grep "^test \|panicked\|a builtin\|test result"
+  pair:
+    if: ${{ inputs.pair != '' }}
+    name: Prompt, Stop and a start with three worktrees, in pairs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0, filter: "blob:none"}
       - uses: actions/setup-node@v4
         with: {node-version-file: .node-version}
-      - name: beta.267's source with 706, and the same telling its statements
+      - name: The line of beta.268 and the two changes on it
         env:
           RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -27,28 +70,25 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q && sudo apt-get install -yq musl-tools "linux-tools-$(uname -r)" linux-tools-common > /dev/null
-          P=$RUNNER_TEMP/packages; mkdir -p $P/stable $P/with706 $RUNNER_TEMP/in
+          P=$RUNNER_TEMP/packages; mkdir -p $P/stable $P/base $RUNNER_TEMP/in
           gh run download 53157254663 -n squeal-linux-x64 -D $RUNNER_TEMP/in
-          tar xzf "$(find $RUNNER_TEMP/in -name squeal-linux-x64.tar.gz)" -C $P/with706
+          tar xzf "$(find $RUNNER_TEMP/in -name squeal-linux-x64.tar.gz)" -C $P/base
           git archive squeal--v0.1.812 plugins/claude-code | tar x -C $P/stable --strip-components=2
-          git worktree add -q --detach $RUNNER_TEMP/line $NOW; cd $RUNNER_TEMP/line
-          git config user.name probe; git config user.email probe@example.invalid
-          git merge -q --no-edit $REPAIR
-          V=$(node -p "require('$P/with706/bundle.json').version")
-          sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" package.json
-          cd rust; rustup toolchain install && rustup target add "$T"
-          make() {
+          V=$(node -p "require('$P/base/bundle.json').version")
+          git worktree add -q --detach $RUNNER_TEMP/line $BASE; cd $RUNNER_TEMP/line/rust
+          rustup toolchain install && rustup target add "$T"
+          for n in base now; do
+            [ $n = base ] || git checkout -qf ${{ inputs.pair }}
+            git log --oneline -1; sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$V\"/" ../package.json
             cargo build -q --locked --release --target "$T" -p squeal-cli
-            [ -d $P/$1 ] || cp -a $P/with706 $P/$1
-            cp target/$T/release/squeal $P/$1/bin/squeal; $P/$1/bin/squeal --version
-          }
-          make with706
-          python3 $GITHUB_WORKSPACE/probe706/sql.py $PWD/crates; make traced
+            [ -d $P/$n ] || cp -a $P/base $P/$n
+            cp target/$T/release/squeal $P/$n/bin/squeal; $P/$n/bin/squeal --version
+          done
       - uses: actions/checkout@v4
         with: {path: project, fetch-depth: 0, ref: 1c4034343015b754f5892789f8f02141aeeb48ca}
       - uses: pnpm/action-setup@v6.1.0
         with: {package_json_file: project/package.json}
-      - name: Stable, with 706, and its statements
+      - name: Three rounds
         run: |
           set -euo pipefail
           C=1c4034343015b754f5892789f8f02141aeeb48ca
@@ -61,19 +101,13 @@ jobs:
           echo $$ | sudo tee $D17_CGROUP/harness/cgroup.procs > /dev/null
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           lscpu | grep -E '^(Model name|CPU\(s\)):'; rc=0
-          for a in with706 traced stable; do
-            echo "== $a $(date -u +%T)"; export PERF=; [ $a != with706 ] || PERF=1
-            [ $a != traced ] || mkdir -p /home/runner/probe-sql
-            timeout 2000 node probe706/grow.mjs $a $P/$a $O/$a.json > $O/$a.txt 2>&1 || { rc=1; tail -8 $O/$a.txt | cut -c1-600; }
-            rm -rf ~/work/used-$a
-          done
+          r=0
+          for order in "base now stable" "now stable base" "stable base now"; do r=$((r+1)); for a in $order; do
+            echo "== $a round $r $(date -u +%T)"
+            timeout 1500 node probe706/pair.mjs $a $P/$a $O/$a-$r.json > $O/$a-$r.txt 2>&1 || { rc=1; tail -8 $O/$a-$r.txt | cut -c1-600; }
+            sudo pkill -f 'serve-live-inherited|squeal.mjs daemon' || true; rm -rf ~/work/used-$a
+          done; done
           echo "=== READ"; python3 probe706/read.py $O
-          [ ! -f $O/traced.json.calls ] || python3 probe706/statements.py $O/traced.json.calls /home/runner/probe-sql/log
-          for d in $O/*.perf; do
-            echo "=== PROFILE $(basename $d)"
-            sudo perf script --no-inline -F comm,pid,tid,ip,sym -i $d 2>/dev/null | python3 probe706/stacks.py 10 || true
-            sudo rm $d
-          done
           exit $rc
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
