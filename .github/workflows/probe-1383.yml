@@ -1,61 +1,50 @@
 name: Probe 1383
-on: { push: { branches: ["probe/1383-round2"] } }
+on: { push: { branches: ["probe/1383-build"] } }
 permissions: { contents: read }
-env: { GIT_NO_REPLACE_OBJECTS: "1" }
+env: { GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0" }
 jobs:
-  stress:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 170
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
         include:
-          - { round: 2, order: "beta.265 beta.266 stable beta.260 beta.264", back: "beta.264 beta.260 stable beta.266 beta.265" }
+          - { name: fix, sha: e304889e19144963352db36ecfdc95f50df18e47 }
+          - { name: no1310, sha: 871081c3c61440ec0fa42d2fff03b3b810c57849 }
+          - { name: line, sha: 96d0351285075f96a622a3659b72097962f75894 }
+    env: { TARGET: x86_64-unknown-linux-musl, BINARY: rust/target/x86_64-unknown-linux-musl/release/squeal }
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 1, persist-credentials: false }
+        with: { ref: "${{ matrix.sha }}", fetch-depth: 1, persist-credentials: false }
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: { node-version-file: .node-version }
-      - name: Versions
-        env: { GH_TOKEN: "${{ github.token }}" }
+        with: { node-version-file: .node-version, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && rustup target add "$TARGET"
+        working-directory: rust
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - name: The scheduler's tests
+        if: matrix.name == 'fix'
+        run: cargo test --locked --no-fail-fast -p squeal-scheduler
+        working-directory: rust
+      - name: Build as the release does
+        if: always()
         run: |
-          T=$RUNNER_TEMP/v; mkdir -p "$T"
-          for b in 260 264 265 266; do
-            mkdir -p "$T/dl-$b" "$T/beta.$b"
-            gh release download "squeal--v0.2.0-beta.$b" -R "$GITHUB_REPOSITORY" -p squeal-linux-x64.tar.gz -D "$T/dl-$b"
-            tar xzf "$T/dl-$b/squeal-linux-x64.tar.gz" -C "$T/beta.$b"
-            "$T/beta.$b/bin/squeal" --version
-          done
-          git fetch -q --depth 1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
-          mkdir -p "$T/st"; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$T/st"
-          mv "$T/st/plugins/claude-code" "$T/stable"; "$T/stable/bin/squeal" --version
-      - name: Project and exit counter
-        run: |
-          nproc; lscpu | grep -E 'Model name|MHz|L3'; free -m | head -2
-          node bench/gen-project.mjs "$RUNNER_TEMP/p500" 500
-          cd "$RUNNER_TEMP/p500"; pnpm install --silent
-          git init -q -b main; git add -A
-          git -c user.name=bench -c user.email=bench@example.invalid commit -qm "bench project"
-          sudo apt-get install -y -qq bpftrace >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq bpftrace >/dev/null
-          cd "$GITHUB_WORKSPACE"
-          sudo bpftrace probe-1383/exits.bt > "$RUNNER_TEMP/exits.txt" 2> "$RUNNER_TEMP/exits.err" &
-          sleep 8; for i in $(seq 30); do git --version >/dev/null; sleep 0.2; done; sleep 3; tail -c 600 "$RUNNER_TEMP/exits.txt"; head -c 2000 "$RUNNER_TEMP/exits.err"
-          grep -q "^@us" "$RUNNER_TEMP/exits.txt"
-      - name: Measure
-        run: |
-          R=$RUNNER_TEMP/results/m${{ matrix.round }}; mkdir -p "$R"; n=0
-          for v in ${{ matrix.order }} ${{ matrix.back }}; do
-            n=$((n + 1)); D=$RUNNER_TEMP/v/$v; side="--backend rust --squeal-bin $D/bin/squeal"; [ "$v" = stable ] && side="--backend ts"
-            mkdir -p "$RUNNER_TEMP/w$n"
-            timeout 2400 node --disable-warning=ExperimentalWarning probe-1383/cell.mjs --label "$v" $side --plugin "$D" --template "$RUNNER_TEMP/p500" \
-              --files 500 --worktrees 6 --seed $((${{ matrix.round }} * 2 + (n - 1) / 5)) --steps 16 --out "$R/${n}_$v" --work "$RUNNER_TEMP/w$n" --exits "$RUNNER_TEMP/exits.txt" || echo "CELL FAILED $v $?"
-            [ -f "$R/${n}_$v/cell.json" ] && mv "$R/${n}_$v" "$R/s$(((n - 1) / 5 + 1))_${n}_$v"
-            df -h "$RUNNER_TEMP" | tail -1
-          done
-          tail -60 "$RUNNER_TEMP/exits.txt"
-          python3 probe-1383/report.py "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo apt-get update -qq; sudo apt-get install -y -qq musl-tools
+          export RUSTFLAGS='-C target-feature=+crt-static' CC_x86_64_unknown_linux_musl=musl-gcc CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc
+          (cd rust && cargo build --locked --release --target "$TARGET" -p squeal-cli)
+          V=$(node -p 'require("./package.json").version')
+          pnpm exec tsx scripts/package-rust-bundle.ts --target "$TARGET" --binary "$BINARY" --out bundles --version "$V" --commit "$(git rev-parse HEAD)"
+          mkdir x; tar xzf bundles/squeal-linux-x64.tar.gz -C x; x/bin/squeal --version
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "m${{ matrix.round }}", path: "${{ runner.temp }}/results", retention-days: 14 }
+        with: { name: "${{ matrix.name }}", path: bundles/squeal-linux-x64.tar.gz, retention-days: 5 }
