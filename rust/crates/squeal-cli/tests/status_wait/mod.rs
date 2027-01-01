@@ -67,7 +67,7 @@ struct Repo {
 }
 impl Repo {
     fn new() -> Self {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let home = dir.path().canonicalize().unwrap();
         let root = home.join("repo");
         fs::create_dir(&root).unwrap();

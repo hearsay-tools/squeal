@@ -53,6 +53,7 @@ impl Listing {
         put(&r, "y.test.mjs", PASS);
         put(&r, "z.spec.mjs", PASS);
         put(&r, "lib.mjs", "");
+        r.git(&["add","."]); r.git(&["commit","-qm","initial"]);
         let mut daemon = r.start();
         r.status(&["--wait=30000", X], 0);
         r.stop();
@@ -210,4 +211,44 @@ fn an_edit_while_the_answer_is_made_ends_it() {
         assert_ne!(out.status.code(), Some(0), "{path}: {}", v["selection"]);
         l.whole();
     }
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn review267_commit_and_named() {
+    use super::queue::hook;
+    use std::{os::unix::fs::PermissionsExt,thread};
+    for first in [true,false] {for path in [X,"lib.mjs"] {
+        let l=Listing::new(&format!("import './lib.mjs';{PASS}"));
+        l.end_run();
+        let (c,v,_)=l.ask(&["--wait=20000",X]);
+        assert_eq!(c,0); assert_eq!(v["selection"]["othersListed"].as_bool(),Some(false));
+        let r=&l.r;
+        let ask=|| l.ask(&["--wait=2500", X]);
+        let cmd=|| hook(r,"review267","post-tool-batch","PostToolBatch");
+        let session=hook(r,"review267","session-start","SessionStart");
+        println!("REGISTER {}",session.len());
+        let bin=r.home.join("bin");fs::create_dir_all(&bin).unwrap();
+        let git=bin.join("git");
+        fs::write(&git,"#!/bin/sh\ncase \" $* \" in *' status '*|*' ls-tree '*) echo \"$*\" >> \"$HOME/trace\"; sleep 0.18;; esac\nexec /usr/bin/git \"$@\"\n").unwrap();
+        fs::set_permissions(&git,fs::Permissions::from_mode(0o755)).unwrap();
+        let commit=||r.git(&["commit","--allow-empty","-qm","move"]);
+        let edit=||put(r,path,if path==X{FAIL}else{"throw Error('new content');"});
+        let t=Instant::now();
+        let (code,v,lines)=thread::scope(|s|{
+            if first {commit();}
+            let (h,a)=if first {
+                let h=s.spawn(cmd); thread::sleep(Duration::from_millis(32)); (h,s.spawn(ask))
+            } else {
+                let a=s.spawn(ask); thread::sleep(Duration::from_millis(32));commit();(s.spawn(cmd),a)
+            };
+            thread::sleep(Duration::from_millis(28));
+            let active=(!a.is_finished(),!h.is_finished());
+            edit();let at=t.elapsed();let speech=h.join().unwrap();let reply=a.join().unwrap();
+            println!("OVERLAP first={first} path={path} active={active:?} at={at:?} status={} message={speech} trace={:?}",reply.0,fs::read_to_string(r.home.join("trace")));
+            if active.0 {assert_ne!(reply.0,0,"{}",reply.1["selection"]);}
+            reply
+        });
+        println!("REPLY {code} {} {lines}",v["selection"]["result"]);
+        l.signal("-CONT");let (c,v,lines)=l.ask(&["--wait=30000",X]);println!("AFTER {first} {path} {c} {} {lines}",v["selection"]["result"]);assert_eq!(c,1);l.whole();
+    }}
 }
