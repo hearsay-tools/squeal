@@ -1,0 +1,60 @@
+name: Probe 1383
+on: { push: { branches: ["probe/1383-stress"] } }
+permissions: { contents: read }
+env: { GIT_NO_REPLACE_OBJECTS: "1" }
+jobs:
+  stress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { round: 9, order: "stable beta.265" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1, persist-credentials: false }
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .node-version }
+      - name: Versions
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T=$RUNNER_TEMP/v; mkdir -p "$T"
+          for b in 260 264 265 266; do
+            mkdir -p "$T/dl-$b" "$T/beta.$b"
+            gh release download "squeal--v0.2.0-beta.$b" -R "$GITHUB_REPOSITORY" -p squeal-linux-x64.tar.gz -D "$T/dl-$b"
+            tar xzf "$T/dl-$b/squeal-linux-x64.tar.gz" -C "$T/beta.$b"
+            "$T/beta.$b/bin/squeal" --version
+          done
+          git fetch -q --depth 1 origin refs/tags/squeal--v0.1.812:refs/tags/squeal--v0.1.812
+          mkdir -p "$T/st"; git archive squeal--v0.1.812 plugins/claude-code | tar -x -C "$T/st"
+          mv "$T/st/plugins/claude-code" "$T/stable"; "$T/stable/bin/squeal" --version
+      - name: Project and exit counter
+        run: |
+          nproc; lscpu | grep -E 'Model name|MHz|L3'; free -m | head -2
+          node bench/gen-project.mjs "$RUNNER_TEMP/p500" 500
+          cd "$RUNNER_TEMP/p500"; pnpm install --silent
+          git init -q -b main; git add -A
+          git -c user.name=bench -c user.email=bench@example.invalid commit -qm "bench project"
+          sudo apt-get install -y -qq bpftrace >/dev/null || sudo apt-get update -qq && sudo apt-get install -y -qq bpftrace >/dev/null
+          cd "$GITHUB_WORKSPACE"
+          sudo bpftrace probe-1383/exits.bt > "$RUNNER_TEMP/exits.txt" 2> "$RUNNER_TEMP/exits.err" &
+          sleep 12; tail -c 600 "$RUNNER_TEMP/exits.txt"; head -c 2000 "$RUNNER_TEMP/exits.err"
+      - name: Measure
+        run: |
+          R=$RUNNER_TEMP/results/m${{ matrix.round }}; mkdir -p "$R"; n=0
+          for v in ${{ matrix.order }}; do
+            n=$((n + 1)); D=$RUNNER_TEMP/v/$v; side="--backend rust --squeal-bin $D/bin/squeal"; [ "$v" = stable ] && side="--backend ts"
+            mkdir -p "$RUNNER_TEMP/w$n"
+            timeout 2400 node --disable-warning=ExperimentalWarning probe-1383/cell.mjs --label "$v" $side --plugin "$D" --template "$RUNNER_TEMP/p500" \
+              --files 500 --worktrees 6 --seed ${{ matrix.round }} --steps 16 --out "$R/${n}_$v" --work "$RUNNER_TEMP/w$n" --exits "$RUNNER_TEMP/exits.txt" || echo "CELL FAILED $v $?"
+            [ -f "$R/${n}_$v/cell.json" ] && mv "$R/${n}_$v" "$R/s$(((n - 1) / 5 + 1))_${n}_$v"
+            df -h "$RUNNER_TEMP" | tail -1
+          done
+          tail -60 "$RUNNER_TEMP/exits.txt"
+          python3 probe-1383/report.py "$RUNNER_TEMP/results" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "m${{ matrix.round }}", path: "${{ runner.temp }}/results", retention-days: 14 }

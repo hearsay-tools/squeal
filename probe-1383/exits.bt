@@ -1,0 +1,6 @@
+tracepoint:sched:sched_process_exit {
+  $t = (struct task_struct *)curtask;
+  @us[str($t->group_leader->comm)] = sum($t->se.sum_exec_runtime / 1000);
+  if (pid == tid) { @n[comm] = count(); }
+}
+interval:s:2 { print(@us); print(@n); printf("=tick\n"); }
