@@ -623,6 +623,12 @@ export interface ObservedInputs {
    * Absent: none.
    */
   readonly outside?: readonly AbsolutePath[];
+  /**
+   * Row 032-1337: paths outside the worktree that an import meant, loaded or not, as the import
+   * spelled them. The runner looked for each below the project's root first, and those names are
+   * among `absent`. Says nothing of what was there. Absent: none, or the runner does not tell.
+   */
+  readonly sought?: readonly AbsolutePath[];
 }
 
 /** Everything one `run` call produced. Only test files passed to `run` appear here. */
