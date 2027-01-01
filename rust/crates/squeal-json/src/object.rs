@@ -1,15 +1,68 @@
 //! A JSON object in JavaScript's own property order.
 
-use crate::{JsString, Value};
+use crate::{
+    JsString, Value,
+    places::{self, Places},
+};
 
 /// An object's entries in the order JavaScript enumerates an ordinary object's own properties
 /// (ECMA-262 `OrdinaryOwnPropertyKeys`): array-index keys (`"0"` to `"4294967294"`, no leading
 /// zero) first in ascending numeric order, then every other key in insertion order. Inserting an
 /// existing key replaces its value in place. So `{"b":1,"10":2,"2":3}` enumerates `2`, `10`, `b`,
 /// as `JSON.stringify(JSON.parse(...))` prints it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Object {
-    entries: Vec<(JsString, Value)>,
+    entries: Entries,
+}
+
+/// An object may have a name for each file of a project, and be asked for each of them. So a
+/// large one is searched by a table, which the first search makes (032-1355).
+#[derive(Clone)]
+enum Entries {
+    Few(Vec<Entry>),
+    /// In a box, so that no `Value` is larger for it.
+    Many(Box<(Vec<Entry>, Places)>),
+}
+type Entry = (JsString, Value);
+/// Up to so many names are compared one by one.
+const FEW: usize = 32;
+
+impl Entries {
+    fn list(&self) -> &Vec<Entry> {
+        match self {
+            Self::Few(entries) => entries,
+            Self::Many(many) => &many.0,
+        }
+    }
+}
+impl From<Vec<Entry>> for Entries {
+    fn from(entries: Vec<Entry>) -> Self {
+        if entries.len() <= FEW {
+            Self::Few(entries)
+        } else {
+            Self::Many(Box::new((entries, Places::default())))
+        }
+    }
+}
+impl PartialEq for Entries {
+    fn eq(&self, other: &Self) -> bool {
+        self.list() == other.list()
+    }
+}
+
+impl Default for Object {
+    fn default() -> Self {
+        Self {
+            entries: Entries::Few(Vec::new()),
+        }
+    }
+}
+impl std::fmt::Debug for Object {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Object")
+            .field("entries", self.entries.list())
+            .finish()
+    }
 }
 
 impl Object {
@@ -22,19 +75,32 @@ impl Object {
     pub fn insert(&mut self, key: impl Into<JsString>, value: impl Into<Value>) {
         let key = key.into();
         let value = value.into();
-        if let Some(entry) = self.entries.iter_mut().find(|(k, _)| *k == key) {
-            entry.1 = value;
+        let place = match &self.entries {
+            Entries::Few(entries) => entries.iter().position(|(k, _)| *k == key),
+            Entries::Many(many) => many.1.find(&many.0, places::hash_js(&key), |k| *k == key),
+        };
+        let entries = match &mut self.entries {
+            Entries::Few(entries) => entries,
+            Entries::Many(many) => &mut many.0,
+        };
+        if let Some(place) = place {
+            entries[place].1 = value;
             return;
         }
         let at = match array_index(&key) {
-            Some(index) => self
-                .entries
-                .iter()
-                .position(|(k, _)| array_index(k).is_none_or(|other| other > index))
-                .unwrap_or(self.entries.len()),
-            None => self.entries.len(),
+            Some(index) => {
+                entries.partition_point(|(k, _)| array_index(k).is_some_and(|other| other < index))
+            }
+            None => entries.len(),
         };
-        self.entries.insert(at, (key, value));
+        entries.insert(at, (key, value));
+        match &mut self.entries {
+            Entries::Few(entries) if entries.len() > FEW => {
+                self.entries = std::mem::take(entries).into();
+            }
+            Entries::Few(_) => {}
+            Entries::Many(many) => many.1.inserted(&many.0, at),
+        }
     }
 
     /// Builds an object from entries whose keys are unique, in insertion order.
@@ -44,24 +110,30 @@ impl Object {
             .partition(|(k, _)| array_index(k).is_some());
         indexed.sort_by_key(|(k, _)| array_index(k));
         indexed.extend(named);
-        Self { entries: indexed }
+        Self {
+            entries: indexed.into(),
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+        let place = match &self.entries {
+            Entries::Few(entries) => entries.iter().position(|(k, _)| k == key),
+            Entries::Many(many) => many.1.find(&many.0, places::hash(key), |k| k == key),
+        };
+        place.map(|at| &self.entries.list()[at].1)
     }
 
     /// The entries in property order; a key may hold a lone surrogate.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&JsString, &Value)> {
-        self.entries.iter().map(|(k, v)| (k, v))
+        self.entries.list().iter().map(|(k, v)| (k, v))
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.list().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.list().is_empty()
     }
 }
 
@@ -88,43 +160,5 @@ fn array_index(key: &JsString) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Object;
-    use crate::{Value, to_string};
-
-    #[test]
-    fn orders_array_index_keys_first_then_insertion_order() {
-        // Node 26.13: JSON.stringify(JSON.parse('{"b":1,"10":2,"2":3,"01":4,"4294967295":5,
-        // "4294967294":6,"b":7}')).
-        let mut object = Object::new();
-        for (key, value) in [
-            ("b", 1),
-            ("10", 2),
-            ("2", 3),
-            ("01", 4),
-            ("4294967295", 5),
-            ("4294967294", 6),
-        ] {
-            object.insert(key, Value::Int(value));
-        }
-        object.insert("b", Value::Int(7));
-        assert_eq!(
-            to_string(&Value::Object(object)),
-            r#"{"2":3,"10":2,"4294967294":6,"b":7,"01":4,"4294967295":5}"#
-        );
-    }
-
-    #[test]
-    fn from_unique_orders_as_insert_does() {
-        let entries = vec![
-            ("z".into(), Value::Null),
-            ("7".into(), Value::Null),
-            ("a".into(), Value::Null),
-            ("3".into(), Value::Null),
-        ];
-        let inserted: Object = entries.clone().into_iter().collect();
-        assert_eq!(Object::from_unique(entries), inserted);
-        let keys: Vec<&str> = inserted.iter().filter_map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["3", "7", "z", "a"]);
-    }
-}
+#[path = "object_tests.rs"]
+mod tests;
