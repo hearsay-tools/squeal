@@ -45339,6 +45339,7 @@ async function importClosure(project, entries3, importsOf3 = moduleImports) {
   const entrySet = new Set(entries3);
   const virtual = /* @__PURE__ */ new Set();
   let untold = false;
+  const there = existsOnce();
   const through = async (id) => {
     if (virtual.has(id)) return;
     virtual.add(id);
@@ -45351,13 +45352,13 @@ async function importClosure(project, entries3, importsOf3 = moduleImports) {
   };
   const visit3 = async (file) => {
     if (files7.has(file) || missing2.has(file)) return;
-    if (!existsSync41(file)) {
+    if (!there(file)) {
       missing2.add(file);
       return;
     }
     files7.add(file);
     if (file.includes("node_modules")) return;
-    const hop = targetsNow(await importsOf3(project, file));
+    const hop = targetsNow(await importsOf3(project, file), there);
     if (hop.bare.length > 0) bare3.set(file, new Set(hop.bare));
     for (const name3 of hop.builtins) builtins.add(name3);
     untold ||= hop.untold;
@@ -45371,7 +45372,7 @@ async function importClosure(project, entries3, importsOf3 = moduleImports) {
 async function directImports(project, file) {
   const files7 = /* @__PURE__ */ new Set();
   const missing2 = /* @__PURE__ */ new Set();
-  const hop = targetsNow(await moduleImports(project, file));
+  const hop = targetsNow(await moduleImports(project, file), existsSync41);
   for (const target of hop.targets) {
     (existsSync41(target) ? files7 : missing2).add(target);
   }
@@ -45443,6 +45444,17 @@ async function moduleImports(project, file) {
   if (loads2.unnamed) builtins.push("module");
   return { file, transform, hop, served: served2, requires: asksDisk ? loads2.requires : [] };
 }
+function existsOnce() {
+  const known4 = /* @__PURE__ */ new Map();
+  return (file) => {
+    let there = known4.get(file);
+    if (there === void 0) {
+      there = existsSync41(file);
+      known4.set(file, there);
+    }
+    return there;
+  };
+}
 function addName(specifier, bare3, builtins) {
   const builtin = builtinOf(specifier);
   if (builtin !== null) builtins.push(builtin);
@@ -45453,8 +45465,8 @@ function addName(specifier, bare3, builtins) {
   }
   return true;
 }
-function targetsNow({ file, hop, served: served2, requires }) {
-  const gone6 = new Set([...served2.keys()].filter((path) => !existsSync41(path)));
+function targetsNow({ file, hop, served: served2, requires }, there) {
+  const gone6 = new Set([...served2.keys()].filter((path) => !there(path)));
   if (gone6.size === 0 && requires.length === 0) return hop;
   const withPublic = (files7) => files7.flatMap((path) => {
     const inPublic = gone6.has(path) ? served2.get(path) : void 0;
