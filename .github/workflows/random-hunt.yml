@@ -1,88 +1,51 @@
 name: Review own writes
-run-name: '1318 independent hunt and shots'
+run-name: '1318 independent gates and hooks'
 on: workflow_dispatch
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  CARGO_INCREMENTAL: '0'
-  HEAD_CODE: 0a51c202afa93c8cbb4cefcf6ea2941d5e934c8f
-  BASE_CODE: fefe914471854ea1f58596fd582a591548175474
 jobs:
-  check:
+  live:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    strategy: {fail-fast: false, max-parallel: 2, matrix: {kind: [hunt,shots]}}
+    timeout-minutes: 30
+    strategy: {fail-fast: false, max-parallel: 1, matrix: {part: [gate, story]}}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0, persist-credentials: false}
-      - run: |
-          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-          git checkout --detach "$HEAD_CODE"
-          git rev-parse HEAD
-          git show 3927eaa880aca92be85bf91df511384776d3a1da:shots.py > "$RUNNER_TEMP/shots.py"
-          sed -i "s|Path('/home/runner/w')|Path(os.environ['TMPDIR']) / (place+sys.argv[4])|" "$RUNNER_TEMP/shots.py"
+        with: {persist-credentials: false}
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
-        with: {node-version-file: .node-version, cache: pnpm}
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
+        with: {node-version-file: .node-version}
+      - uses: actions/download-artifact@v4
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
-      - run: cd rust && rustup toolchain install
-      - if: matrix.kind == 'hunt'
-        run: |
-          pnpm run build
-          git status --short
-          git diff --exit-code
-          export SQUEAL_NODE=$(command -v node) HUNT_STEPS=18 HUNT_SHADOW=1
-          for code in "$HEAD_CODE" "$BASE_CODE"; do
-            git checkout --detach "$code"
-            git rev-parse HEAD
-            (cd rust && cargo test --locked -p squeal-daemon --features dev-harness --lib --no-run --message-format=json > "$TMPDIR/built")
-            export BIN=$(jq -r 'select(.executable != null and .target.name == "squeal_daemon") | .executable' "$TMPDIR/built" | tail -1)
-            (cd rust/crates/squeal-daemon && seq 1 8 | xargs -P2 -n1 bash -c 'HUNT_SEED=$1 "$BIN" hunt::random_steps --exact --ignored --nocapture > "$TMPDIR/seed$1" 2>&1; echo seed $1 returned $?' _)
-            for i in {1..8}; do echo "$code seed $i"; cat "$TMPDIR/seed$i"; done
-          done
-      - if: matrix.kind == 'hunt' && always()
-        run: |
-          git checkout --detach "$HEAD_CODE"
-          pnpm run lint
-          pnpm run typecheck
-          git status --short
-      - if: matrix.kind == 'shots'
-        env:
-          T: x86_64-unknown-linux-musl
-          RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_PROFILE_RELEASE_STRIP: none
-        run: |
-          sudo apt-get update -q && sudo apt-get install -yq musl-tools
-          (cd rust && rustup target add "$T")
-          mkdir "$TMPDIR/packages"
+          github-token: ${{ github.token }}
+          run-id: 53057896302
+          name: packages
+          path: ${{ runner.temp }}/packages
+      - uses: actions/checkout@v4
+        with: {ref: ace84ed8f3eb094a23aca0bf28fb20aa36366dfe, path: stable-checkout, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "PNPM=$(node -p 'require("./package.json").packageManager')" >> "$GITHUB_ENV"
+          cp -a stable-checkout/plugins/claude-code "$RUNNER_TEMP/stable"
           for kind in head base; do
-            if [[ $kind = base ]]; then git checkout --detach "$BASE_CODE"; fi
-            git rev-parse HEAD
-            (cd rust && cargo build --locked --release --target "$T" -p squeal-cli)
-            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$TMPDIR/bundles-$kind" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-            cp "$TMPDIR/bundles-$kind/squeal-linux-x64.tar.gz" "$TMPDIR/packages/$kind.tar.gz"
+            mkdir "$RUNNER_TEMP/$kind"
+            tar xzf "$RUNNER_TEMP/packages/$kind.tar.gz" -C "$RUNNER_TEMP/$kind"
+            jq '.commit,.version' "$RUNNER_TEMP/$kind/bundle.json"
           done
-      - if: matrix.kind == 'shots'
-        uses: actions/upload-artifact@v4
-        with: {name: packages, path: '${{ runner.temp }}/packages', retention-days: 2}
-      - if: matrix.kind == 'shots'
+          for kind in head base stable; do "$RUNNER_TEMP/$kind/bin/squeal" --version; done
+      - name: Controlled edits
+        if: matrix.part == 'gate'
         run: |
-          mkdir "$TMPDIR/pkg"
-          tar xzf "$TMPDIR/packages/head.tar.gz" -C "$TMPDIR/pkg"
-          export PNPM="$(node -p 'require("./package.json").packageManager')"
-          for first in fail pass; do
-            export first
-            printf '%s\n' here there | xargs -n1 -P2 bash -c 'timeout 1300 python3 -u "$TMPDIR/shots.py" head "$TMPDIR/pkg" "$1" "$first" > "$TMPDIR/$1-$first.log" 2>&1; echo "$1 $first exited $?"' _
-            cat "$TMPDIR/here-$first.log" "$TMPDIR/there-$first.log"
+          for place in local loop; do
+            export place
+            printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" "$place" gate > "$TMPDIR/$1-$place-gate.log" 2>&1; echo "$1 $place gate exited $?"' _
+            for i in head base stable; do cat "$TMPDIR/$i-$place-gate.log"; done
+          done
+      - name: Claude and lifecycle
+        if: matrix.part == 'story'
+        run: |
+          for place in local loop; do
+            export place
+            printf '%s\n' head base stable | xargs -P3 -n1 bash -c 'python3 -u .github/check1318.py "$1" "$place" story > "$TMPDIR/$1-$place-story.log" 2>&1; echo "$1 $place story exited $?"' _
+            for i in head base stable; do cat "$TMPDIR/$i-$place-story.log"; done
           done
