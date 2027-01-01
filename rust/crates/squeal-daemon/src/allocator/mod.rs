@@ -36,7 +36,7 @@ pub fn for_sqlite() -> io::Result<()> {
     sqlite::install()
 }
 
-/// The system allocator of macOS serves both.
+/// On macOS SQLite stays with the system allocator.
 #[cfg(not(target_os = "linux"))]
 pub fn for_sqlite() -> io::Result<()> {
     Ok(())

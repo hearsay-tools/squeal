@@ -16,6 +16,7 @@ fn applied_to_the_running_allocator_and_purges_all_arenas() {
 }
 
 /// Runs `name` alone in a process of its own, with SQLite not yet in use.
+#[cfg(target_os = "linux")]
 fn alone(name: &str) -> bool {
     const CHILD: &str = "SQUEAL_TEST_ALLOCATOR";
     if std::env::var_os(CHILD).is_some() {
