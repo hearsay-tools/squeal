@@ -194,7 +194,7 @@ fn another_runner_or_version_of_squeal_ends_it() {
 fn a_list_that_was_changed_in_the_store_is_confirmed() {
     type Change = fn(&mut Closure);
     fn module(c: &mut Closure) -> &mut FileImports {
-        Arc::make_mut(&mut c.imports.as_mut().unwrap()[1])
+        Arc::get_mut(&mut c.imports.as_mut().unwrap()[1]).unwrap()
     }
     fn packages(c: &mut Closure) -> &mut RunnerPackages {
         c.packages.as_mut().unwrap()

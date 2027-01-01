@@ -53,7 +53,7 @@ pub(super) fn view(worktree: &str, key: &str, target: &str) -> Inventory {
                 pending: None,
                 key: Some(key.into()),
                 paths: r#"["a","b","t"]"#.into(),
-                walk: Some(walk.into()),
+                walk: Some(walk),
                 has_view: true,
             },
         )]),

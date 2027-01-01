@@ -89,8 +89,11 @@ fn the_next_daemon_confirms_no_walk_again() {
         until(|| said("4 of 4 marked as made here") == n);
     }
     assert_eq!(said("all confirmed here"), 1, "{}", logs(&squeal));
-    let (code, text) = cli(&r, &r.root, &["stop"]);
-    assert_eq!(code, Some(0), "{text}");
+    // The daemon ends with its last worktree.
+    for at in [&r.root, &at] {
+        let (code, text) = cli(&r, at, &["stop"]);
+        assert_eq!(code, Some(0), "{text}");
+    }
     for at in [&r.root, &at] {
         let (code, text) = cli(&r, at, &["run", "--all", "--wait", "60000"]);
         assert_eq!(code, Some(0), "{text}");
