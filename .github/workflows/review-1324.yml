@@ -1,0 +1,44 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-third-cost-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 30, persist-credentials: false}
+      - run: |
+          cp cost.py again.py "$RUNNER_TEMP/"
+          git checkout --detach b4dae587503f32bca595ab200cd75313330b4f89
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for who in base head; do
+            if [ "$who" = base ]; then revision=5efdbd92dd3247eeda683cf50a96e5c841f63bdc; else revision=b4dae587503f32bca595ab200cd75313330b4f89; fi
+            git checkout --detach "$revision"
+            git rev-parse HEAD
+            (cd rust && rustup toolchain install && cargo build --locked -q -p squeal-cli)
+            mkdir -p "$TMPDIR/$who/plugins/claude-code"
+            cp rust/target/debug/squeal "$TMPDIR/$who/"
+            cp -r plugins/claude-code/dist "$TMPDIR/$who/plugins/claude-code/"
+          done
+          cp -r test/fixtures/jest/jest-30 "$TMPDIR/jest"
+          pnpm --dir "$TMPDIR/jest" install --frozen-lockfile --ignore-scripts
+          for who in base head; do
+            for runner in vitest jest; do
+              python3 -u "$TMPDIR/again.py" "$who" "$runner"
+            done
+          done
+          python3 -u "$TMPDIR/cost.py"
