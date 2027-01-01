@@ -6,6 +6,7 @@ use super::{
     FILES,
     cache::{Base, Seed},
 };
+use crate::consumers::Key;
 use squeal_states::counted::Counts;
 use squeal_store::repos::TestFileRef;
 use std::{
@@ -17,6 +18,8 @@ use std::{
 /// A copy of 46,000 checks takes 70 to 85 MB, and each worktree with an agent
 /// has one. The tool calls of a working agent are seconds apart. After a longer
 /// one, or a wait for its human, its next hook reads all checks once (032-1245).
+/// A turn that says it has ended lets go of its copy at once (032-706). This time
+/// is for one that does not say so, such as an agent that was ended.
 const UNREAD: Duration = Duration::from_secs(60);
 /// The checks of all copies together, two worktrees of that size: with five
 /// agents at work their copies took 350 MB. A larger worktree has its own alone.
@@ -72,9 +75,20 @@ impl Drop for Decoding<'_> {
 struct Image {
     commit: u64,
     base: Arc<Base>,
-    read: Instant,
+    /// None: every turn that used it has ended.
+    read: Option<Instant>,
+    /// The sessions in a turn that used it. Their subagents end no turn.
+    sessions: Vec<String>,
     /// The last read of it did not fit the engine's evidence.
     refuted: bool,
+}
+
+impl Image {
+    fn add(&mut self, session: &str) {
+        if !self.sessions.iter().any(|s| s == session) {
+            self.sessions.push(session.into());
+        }
+    }
 }
 
 impl Line {
@@ -88,15 +102,15 @@ impl Line {
     }
 
     /// When a hook last read the image, and its size.
-    fn image(&self) -> Option<(Instant, usize)> {
+    fn image(&self) -> Option<(Option<Instant>, usize)> {
         let image = self.image.as_ref()?;
         Some((image.read, image.base.records.len()))
     }
 
     /// Whether a hook may still need the image: one read it in the last minute.
     fn used(&self) -> bool {
-        self.image()
-            .is_some_and(|(read, _)| read.elapsed() <= UNREAD)
+        let read = self.image.as_ref().and_then(|image| image.read);
+        read.is_some_and(|read| read.elapsed() <= UNREAD)
     }
 
     /// Without what neither the image nor the counts still have to read. A read
@@ -200,7 +214,7 @@ impl Images {
         let (mut lines, _) = self.1.wait_timeout_while(lines, WAIT, coming).unwrap();
         let line = lines.get_mut(wt)?;
         let image = line.image.as_mut().filter(|i| i.commit <= commit)?;
-        image.read = Instant::now();
+        image.read = Some(Instant::now());
         let revision = (line.revisions.iter().rev())
             .find(|(at, _)| (image.commit + 1..=commit).contains(at))
             .map_or(image.base.revision, |(_, revision)| Some(*revision));
@@ -214,13 +228,29 @@ impl Images {
         })
     }
 
-    /// A hook of the worktree did not need the image: its finished read still
+    /// A hook of this session did not need the image: its finished read still
     /// held, or it had nothing to tell. The next Stop of its agent needs it.
-    pub fn used(&self, wt: &str) {
+    pub fn used(&self, by: &Key) {
+        let by = by.identity();
+        if let Some(line) = self.0.lock().unwrap().get_mut(&*by.worktree_id)
+            && let Some(image) = &mut line.image
+        {
+            image.read = Some(Instant::now());
+            image.add(&by.session_id);
+        }
+    }
+
+    /// The commit that stores the end of its turn lets go of the image, unless
+    /// another session in the worktree still uses it. Only time is lost where
+    /// the agent goes on after all: its next hook decodes again.
+    pub fn turn_ended(&self, wt: &str, session: &str) {
         if let Some(line) = self.0.lock().unwrap().get_mut(wt)
             && let Some(image) = &mut line.image
         {
-            image.read = Instant::now();
+            image.sessions.retain(|s| s != session);
+            if image.sessions.is_empty() {
+                image.read = None;
+            }
         }
     }
 
@@ -249,12 +279,16 @@ impl Images {
         if commit < line.since.max(line.revised) {
             return;
         }
-        line.image = Some(Image {
+        let old = line.image.take();
+        let mut image = Image {
             commit,
             base: base.clone(),
-            read: Instant::now(),
-            refuted: line.image.as_ref().is_some_and(|i| i.refuted),
-        });
+            read: Some(Instant::now()),
+            refuted: old.as_ref().is_some_and(|i| i.refuted),
+            sessions: old.map(|i| i.sessions).unwrap_or_default(),
+        };
+        image.add(&base.key.identity().session_id);
+        line.image = Some(image);
         line.checks = base.records.len();
         line.settle();
         Self::bound(lines, TOGETHER);
@@ -345,7 +379,7 @@ impl Images {
     pub fn older(&self) {
         for line in self.0.lock().unwrap().values_mut() {
             line.thrown = line.thrown.map(|at| at - UNREAD);
-            let image = line.image.iter_mut().map(|i| &mut i.read);
+            let image = line.image.iter_mut().filter_map(|i| i.read.as_mut());
             image
                 .chain(line.counts.iter_mut().map(|c| &mut c.read))
                 .for_each(|read| *read -= UNREAD);
@@ -378,7 +412,10 @@ impl Images {
         for wt in Self::excess(lines, Line::image, 0, most) {
             lines.get_mut(&wt).unwrap().image = None;
         }
-        let counts = |l: &Line| Some((l.counts.as_ref()?.read, l.counts.as_ref()?.counts.rows()));
+        let counts = |l: &Line| {
+            let kept = l.counts.as_ref()?;
+            Some((Some(kept.read), kept.counts.rows()))
+        };
         for wt in Self::excess(lines, counts, 0, most) {
             lines.get_mut(&wt).unwrap().counts = None;
         }
@@ -386,7 +423,7 @@ impl Images {
 
     fn excess(
         lines: &HashMap<Arc<str>, Line>,
-        kept: impl Fn(&Line) -> Option<(Instant, usize)>,
+        kept: impl Fn(&Line) -> Option<(Option<Instant>, usize)>,
         coming: usize,
         most: usize,
     ) -> Vec<Arc<str>> {
@@ -398,7 +435,8 @@ impl Images {
         (kept.into_iter().enumerate())
             .filter(|(i, ((read, size), _))| {
                 sum += size;
-                read.elapsed() > UNREAD || (sum > most && (*i > 0 || coming > 0))
+                read.is_none_or(|read| read.elapsed() > UNREAD)
+                    || (sum > most && (*i > 0 || coming > 0))
             })
             .map(|(_, (_, wt))| wt.clone())
             .collect()

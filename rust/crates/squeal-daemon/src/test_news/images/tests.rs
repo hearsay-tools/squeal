@@ -24,7 +24,7 @@ fn images_of_several_worktrees_are_bounded_by_checks_and_age() {
     assert!(images.seed("b", 1).is_some());
     assert_eq!(left(1), "b");
     let mut lines = images.0.lock().unwrap();
-    lines.get_mut("b").unwrap().image.as_mut().unwrap().read -= UNREAD;
+    lines.get_mut("b").unwrap().image.as_mut().unwrap().read = Some(Instant::now() - UNREAD);
     drop(lines);
     assert_eq!(left(14), "");
     assert!(!images.warm());
@@ -109,13 +109,13 @@ fn a_decode_ahead_of_a_stop_takes_no_room_from_an_agent_at_work() {
     assert!(!images.missing("a", false) && !images.missing("b", false));
     assert!(!images.missing("c", false));
     // The Stop of the third decodes, and the one read least recently goes.
-    images.used("a");
+    images.used(&Key::new("a", "s", "main").unwrap());
     images.room("c", size);
     images.keep("c", 1, &sized(size));
     assert!(!images.missing("b", false), "not at the next tool call");
     // `c` had its Stop. A minute later its room is free for one at work.
     images.older();
-    images.used("a");
+    images.used(&Key::new("a", "s", "main").unwrap());
     assert!(images.missing("b", false) && images.fits("b"));
     images.room("b", size);
     images.keep("b", 1, &sized(size));

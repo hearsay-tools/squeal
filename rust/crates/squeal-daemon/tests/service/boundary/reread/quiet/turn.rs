@@ -1,8 +1,10 @@
-//! 032-706: a new turn leaves the results that the hooks before it decoded.
+//! 032-706: the results that the hooks of a turn decoded stay to its end.
 use super::*;
+use crate::writer;
 
 const MAIN: &str = "s";
 const PROMPT: Event = Event::Prompt { interactive: true };
+const TOOL: Event = Event::PostToolBatch { edited: false };
 const STOP: Event = Event::Stop {
     active: false,
     guarded: false,
@@ -63,15 +65,25 @@ fn decoded() -> Pair {
     p
 }
 
-/// Each prompt and each end of a turn dropped them, for every worktree of the
-/// clone, so the Stop of every turn read all results again.
+/// Whether the daemon has decoded results of any worktree.
+fn held(p: &Pair) -> bool {
+    writer::snapshot(&p.f.service.scratch, StoreKind::Main, |tx| {
+        Ok(writer::epoch(tx).unwrap().warm())
+    })
+    .unwrap()
+}
+
+/// They cost memory for each worktree, so an agent that waits has none.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn the_stop_of_a_later_turn_decodes_no_result() {
+fn a_turn_decodes_the_results_once_and_lets_go_of_them_at_its_end() {
     let p = decoded();
     for turn in 0..3 {
-        FETCHED.take();
+        assert!(!held(&p), "turn {turn}");
         assert_eq!(at(&p, MAIN, PROMPT), None);
+        assert!(held(&p), "turn {turn}");
+        FETCHED.take();
+        assert_eq!(at(&p, MAIN, TOOL), None);
         assert_eq!(at(&p, MAIN, STOP), None);
         assert_eq!(FETCHED.take(), 0, "turn {turn}");
     }
@@ -80,6 +92,62 @@ fn the_stop_of_a_later_turn_decodes_no_result() {
     run(&p.f, &p.id, &again());
     assert_eq!(regressions(at(&p, MAIN, STOP)), 1);
     p.silent();
+}
+
+/// Another program, or a person, can send an agent back to work after its Stop.
+/// What its next hook says is what it says beside results that are still there.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_agent_that_goes_on_after_its_stop_is_told_the_same_once() {
+    let hooks: [fn() -> Event; 3] = [|| TOOL, || PROMPT, || STOP];
+    for next in hooks {
+        let said = [true, false].map(|there| {
+            let p = decoded();
+            starts(&p, "t");
+            at(&p, "t", PROMPT);
+            assert_eq!(at(&p, MAIN, PROMPT), None);
+            assert_eq!(at(&p, MAIN, STOP), None);
+            if !there {
+                assert_eq!(at(&p, "t", STOP), None);
+            }
+            assert_eq!(held(&p), there, "the other session is in its turn");
+            run(&p.f, &p.id, &again());
+            let text = at(&p, MAIN, next());
+            for event in [TOOL, STOP, PROMPT, STOP] {
+                assert_eq!(at(&p, MAIN, event), None);
+            }
+            text.expect("the failure")
+        });
+        assert_eq!(said[0].matches("PASS -> FAIL").count(), 1, "{}", said[0]);
+        assert_eq!(said[0], said[1]);
+    }
+}
+
+/// It may cost the agent the decoded results, never a message.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_stop_of_a_subagent_takes_no_message_from_its_agent() {
+    let p = decoded();
+    assert_eq!(at(&p, MAIN, PROMPT), None);
+    run(&p.f, &p.id, &again());
+    let origin = Origin::Start { source: None };
+    let opened = disposition_in(&p.f, Harness::ClaudeCode, (MAIN, "kid"), origin);
+    let LifecycleReply::Opened(g) = opened.unwrap() else {
+        panic!("expected open")
+    };
+    let stop = Event::SubagentStop {
+        active: false,
+        fork: false,
+    };
+    says(
+        &p,
+        MAIN,
+        event(Harness::ClaudeCode, "kid", Some(g), stop),
+    );
+    assert_eq!(regressions(at(&p, MAIN, STOP)), 1);
+    for event in [STOP, PROMPT, TOOL, STOP] {
+        assert_eq!(at(&p, MAIN, event), None);
+    }
 }
 
 /// What one session was told is not what the other was.

@@ -124,7 +124,7 @@ impl<E, P> Authority<E, P> {
 impl<E, P> Submission<'_, E, P> {
     pub(crate) fn main<T: Send + 'static>(
         &self,
-        touches: fn() -> Effect,
+        touches: impl Fn() -> Effect + Send + 'static,
         guard: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<Ticket<T>, Error> {

@@ -215,7 +215,7 @@ pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
 pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
     let wt = &pin.key().identity().worktree_id;
     crate::writer::epoch(tx).is_some_and(|e| {
-        e.images.used(wt);
+        e.images.used(pin.key());
         e.images.missing(wt, e.context.get().is_none())
     })
 }
@@ -501,6 +501,7 @@ impl Epoch {
             Effect::Files { dirty, inventory } => {
                 self.images.touch(root, next.commit, dirty, inventory);
             }
+            Effect::TurnEnded(session) => self.images.turn_ended(root, &session),
             Effect::Worktree => {
                 next.verified.remove(root);
                 self.images.end(root, next.commit);
@@ -537,7 +538,7 @@ impl Epoch {
         if told.finish() != old.rows.told {
             return Ok(None);
         }
-        self.images.used(&pin.key().identity().worktree_id);
+        self.images.used(pin.key());
         let cached = Arc::new(Cached {
             rows: old.rows.clone(),
             guard: Guard {
@@ -669,7 +670,7 @@ thread_local! {
 
 /// One immutable worktree image, as one consumer read it.
 pub(super) struct Base {
-    key: Key,
+    pub key: Key,
     pub records: records::Records,
     pub witnesses: Vec<Arc<Witness>>,
     pub revision: Option<i64>,
