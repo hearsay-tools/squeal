@@ -64,6 +64,8 @@ jobs:
           I=crates/squeal-daemon/src/test_news/images.rs
           sed -i 's/Effect::TurnEnded(session) => self.images.turn_ended(root, &session),/Effect::TurnEnded(_) => {}/' crates/squeal-daemon/src/test_news/cache.rs; git diff --stat -- crates
           t "KEPT, tests" -- ended && { echo "NOT RED"; rc=1; }; t "KEPT, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
+          git checkout -q -- crates; sed -i 's/"main" => Effect::TurnEnded(ends.session_id.clone()),/"main" => Effect::NoObservations,/; s/_ => Effect::no_result(),/_ => Effect::NoObservations,/' crates/squeal-daemon/src/lifecycle/departure.rs; git diff --stat -- crates
+          t "AS BEFORE AT A DEPARTURE, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
           git checkout -q -- crates; sed -i 's/if image.sessions.is_empty() {/if true {/' $I; git diff --stat -- crates
           t "DROPPED BESIDE ANOTHER, tests" -- ended && { echo "NOT RED"; rc=1; }; t "DROPPED BESIDE ANOTHER, hooks" -- --ignored --test-threads=1 quiet::turn && { echo "NOT RED"; rc=1; }
           exit $rc
