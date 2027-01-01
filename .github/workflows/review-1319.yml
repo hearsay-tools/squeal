@@ -4,52 +4,82 @@ on:
     branches: [probe/1319-review-2941ad02]
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
+  prove:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 28
     env:
       GIT_NO_REPLACE_OBJECTS: 1
-      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 20e1b46d3b2c64a7673f47767c1aab0f42798d3a
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v6.1.0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: Make binaries
-        run: |
-          export TMPDIR="$RUNNER_TEMP/r"
-          mkdir -p "$TMPDIR/bin"
-          echo TMPDIR="$TMPDIR" >> "$GITHUB_ENV"
-          git rev-parse HEAD
-          (cd rust && rustup toolchain install && cargo build --locked --release -p squeal-cli)
-          cp rust/target/release/squeal "$TMPDIR/bin/head"
-          git worktree add --detach "$TMPDIR/base" 2327778272125af3e018bd78721946fab7be8fb5
-          export CARGO_TARGET_DIR="$PWD/rust/target"
-          (cd "$TMPDIR/base/rust" && cargo build --locked --release -p squeal-cli)
-          cp rust/target/release/squeal "$TMPDIR/bin/base"
-          sha256sum "$TMPDIR/bin/head" "$TMPDIR/bin/base"
-          git diff --exit-code 2327778272 -- package.json plugins/claude-code/dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
+          run-id: 53063559426
+          github-token: ${{ github.token }}
           name: pair
           path: ${{ runner.temp }}/r/bin
-          retention-days: 1
-      - name: TypeScript gates
+      - name: Pair
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run typecheck
-          pnpm run build
-          git status --short
-          test -z "$(git status --short)"
-      - name: Focused tests
+          export TMPDIR="$RUNNER_TEMP/r"
+          echo TMPDIR="$TMPDIR" >> "$GITHUB_ENV"
+          chmod +x "$TMPDIR/bin/base" "$TMPDIR/bin/head"
+          sha256sum "$TMPDIR/bin/base" "$TMPDIR/bin/head"
+          "$TMPDIR/bin/head" --version
+          "$TMPDIR/bin/base" --version
+      - name: Old versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$TMPDIR/beta" "$TMPDIR/stable"
+          gh release download squeal--v0.2.0-beta.265 -p squeal-linux-x64.tar.gz -D "$TMPDIR"
+          tar xzf "$TMPDIR/squeal-linux-x64.tar.gz" -C "$TMPDIR/beta"
+          "$TMPDIR/beta/bin/squeal" --version
+          gh api repos/{owner}/{repo}/tarball/ace84ed8f3eb094a23aca0bf28fb20aa36366dfe | tar xz -C "$TMPDIR/stable" --strip-components=3 --wildcards '*/plugins/claude-code/dist'
+          node "$TMPDIR/stable/dist/cli/squeal.mjs" --version
+      - name: Rollback
+        shell: bash
+        run: python3 -u review1319.py B |& tee "$TMPDIR/B.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answer-B
+          path: ${{ runner.temp }}/r/B.log
+          retention-days: 1
+      - name: Delivery
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python3 -u review1319.py C |& tee "$TMPDIR/C.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answer-C
+          path: ${{ runner.temp }}/r/C.log
+          retention-days: 1
+      - name: Random
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python3 -u review1319.py A |& tee "$TMPDIR/A.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answer-A
+          path: ${{ runner.temp }}/r/A.log
+          retention-days: 1
+      - name: Surface
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          ref: 20e1b46d3b2c64a7673f47767c1aab0f42798d3a
+      - name: Check hook boundary
         if: ${{ !cancelled() }}
         working-directory: rust
         run: |
-          cargo test --locked -p squeal-code-pass --test code_pass crap::
-          cargo test --locked -p squeal-daemon --test surfaces code::
+          git rev-parse HEAD
+          rustup toolchain install
+          cargo test --locked -p squeal-daemon --features dev-harness --test hooks_and_settlement surfaces::code::
