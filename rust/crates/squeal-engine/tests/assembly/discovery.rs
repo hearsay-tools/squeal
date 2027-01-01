@@ -384,6 +384,9 @@ mod cut_aside;
 #[path = "discovery/cut_wait.rs"]
 mod cut_wait;
 
+#[path = "discovery/ended_aside.rs"]
+mod ended_aside;
+
 #[path = "discovery/early_cut.rs"]
 mod early_cut;
 

@@ -3,9 +3,12 @@ use super::*;
 
 impl WorktreeEngine {
     /// An open run belongs to the published listing and is judged by it, but one
-    /// that gave way does not hold up the edit (`set_cut_runs_aside`).
+    /// that gave way does not hold up the edit (`set_cut_runs_aside`). Neither does
+    /// one that ended well, unless somebody waits for an answer (032-1384).
     pub(super) fn may_go_first(&self) -> bool {
-        self.flights.iter().all(Flight::gave_way)
+        let mut others = self.flights.iter().filter(|f| !f.gave_way()).peekable();
+        let waits = || self.scheduler.has_request() || !self.remote.owed.is_empty();
+        (others.peek().is_none() || others.all(Flight::ended_well) && !waits())
             && !self.tentative_inventory()
             && (self.leaves_many(0) || self.walks_again())
     }
@@ -23,6 +26,7 @@ impl WorktreeEngine {
         let own = pick.of(&files).len();
         (own > 0 || self.invalidations.iter().any(added))
             && (self.leaves_many(own) || self.walks_again())
+            && !self.outlasts_ended(&pick.of(&files))
     }
 
     /// The tests of the long parts, without so many that are the edit's own.

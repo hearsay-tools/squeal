@@ -198,6 +198,9 @@ impl WorktreeEngine {
             return;
         }
         if !unlisted && !self.may_go_first() {
+            // The end of the run begins the listing anew. The edit gets its place
+            // then, if nothing was published meanwhile (032-1384).
+            self.first.due = due && self.flights.iter().any(Flight::active);
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
