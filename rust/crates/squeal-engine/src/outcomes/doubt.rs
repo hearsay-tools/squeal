@@ -41,7 +41,7 @@ impl Doubt {
     }
 
     /// Names that Git ignores: a file below a folder that the run wrote, or a
-    /// folder that it listed or made again. Of a folder nobody can tell who
+    /// folder that it listed or made. Of a folder nobody can tell who
     /// wrote in it: a helper process says nothing.
     fn of(
         row: &Value,
@@ -51,7 +51,7 @@ impl Doubt {
         loads: impl Fn(&str) -> bool,
     ) -> HashSet<String> {
         let name = |id: PathId| str::from_utf8(ledger.paths().resolve(id)?).ok();
-        let fields = ["directories", "recursive", "unlisted"];
+        let fields = ["directories", "recursive", "unlisted", "made"];
         let folders = fields.into_iter().flat_map(|field| strings(row, field));
         let folders: HashSet<_> = folders.collect();
         // `written` leaves out a file that the run only wrote and read back.

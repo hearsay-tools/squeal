@@ -510,6 +510,9 @@ impl Outcomes {
             if (outside || out.there_only) && out.decision == Decision::Accepted {
                 out.decision = Decision::Seen;
             }
+            if out.decision == Decision::Seen {
+                out.seen_at = now.as_ref().map(|now| now.key.clone());
+            }
             files.push(out);
         }
         Ok(self.pending.insert(ResultBatch {
@@ -541,6 +544,7 @@ impl Outcomes {
                         key: (file.decision == Decision::Accepted).then_some(file.key),
                         run: batch.run.clone(),
                         recorded_at: batch.at,
+                        seen_at: file.seen_at,
                         remote: file.remote,
                         states: file.states,
                     },

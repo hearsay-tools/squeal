@@ -376,7 +376,9 @@ impl Store {
                             .find(|o| c.outcome[o.index()] > 0)
                     });
                 let last = match seen_outcome {
-                    Some(o) => unsaved_run(db, &self.id, &row.test_file)?.map(|at| (o, at)),
+                    Some(o) => {
+                        unsaved_run(db, &self.id, &row.test_file)?.map(|run| (o, run.revision))
+                    }
                     None => None,
                 };
                 let open = matches!(state, Validity::Stale | Validity::Unknown);

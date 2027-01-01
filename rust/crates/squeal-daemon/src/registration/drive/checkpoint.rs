@@ -90,6 +90,8 @@ struct Input {
     asked: bool,
     // Asked before, at another key.
     again: bool,
+    // The run whose outcome was known when it was selected.
+    prior: Option<String>,
 }
 
 impl Input {
@@ -102,6 +104,7 @@ impl Input {
             run: None,
             asked: false,
             again: false,
+            prior: f.known.map(|k| k.run.run_id.clone()),
         }
     }
 }
@@ -111,6 +114,13 @@ fn current(f: &FileView<'_>) -> bool {
         && f.known.is_some_and(|k| {
             !k.states.is_empty() && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
         })
+}
+
+/// A run since then failed, no result of it is saved (032-1318), and nothing has
+/// changed since. That answers whoever waits. The runs after it only look whether it can be saved (032-1333).
+fn told(f: &FileView<'_>, input: &Input) -> bool {
+    f.known
+        .is_some_and(|k| k.stands(f.key) && input.prior.as_ref() != Some(&k.run.run_id))
 }
 
 /// Its key could be saved, yet it has none: the index awaits a keying.
@@ -200,7 +210,8 @@ impl Active {
                 // A run that itself moved the key is still the one that counts.
                 input.run = input.run.filter(|run| current(f) && Some(run) == ran);
             }
-            if input.unknown || (f.rests && (!input.strict || input.again)) {
+            let answered = self.warmup.is_none() && told(f, &input);
+            if input.unknown || answered || (f.rests && (!input.strict || input.again)) {
                 unknown = true;
             } else if !current(f) || (input.strict && input.run.as_ref() != ran) {
                 if !input.asked {

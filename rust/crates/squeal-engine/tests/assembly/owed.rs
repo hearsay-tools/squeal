@@ -255,6 +255,7 @@ fn an_untrusted_result_at_the_key_does_not_settle_the_debt() {
             dirty: false,
         },
         recorded_at: 0,
+        seen_at: None,
         remote: None,
         states: vec![file(Outcome::Unknown)],
     };

@@ -191,16 +191,19 @@ impl Selection {
                     .as_i64()
                     .ok_or(io::ErrorKind::InvalidData)? as usize;
                 f.result = if f.failures > 0 { "failed" } else { "passed" };
-            } else if matches!(row["phase"].as_str(), Some("queued" | "running")) {
-                f.result = "not-finished";
             } else {
                 let known = &row["known"];
                 f.unsaved = known["unsaved"].as_bool() == Some(true) && f.prior != known["runId"];
-                // Its failure is told. Without one it still has no result.
+                let waits = matches!(row["phase"].as_str(), Some("queued" | "running"));
+                // Its failure is told, and that is the answer. The runs after it only
+                // look whether it can be saved, if nothing has changed (032-1333).
                 if f.unsaved
+                    && (!waits || known["stands"].as_bool() == Some(true))
                     && let Some(n @ 1..) = known["fail"].as_i64()
                 {
                     (f.failures, f.result) = (n as usize, "failed");
+                } else if waits {
+                    (f.result, f.unsaved) = ("not-finished", false);
                 }
             }
         }

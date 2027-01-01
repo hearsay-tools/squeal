@@ -193,11 +193,15 @@ pub(super) fn save(
         .zip(&c.states)
         .map(|(&id, s)| entry(id, s))
         .collect();
-    let body = to_string(&object! {
+    let mut body = object! {
         "run" => &p.run_id, "revision" => p.revision, "commit" => p.commit.as_ref(),
         "dirty" => p.dirty, "at" => b.at, "key" => c.key.as_ref(),
         "remote" => c.remote.as_ref(), "order" => order,
-    });
+    };
+    if let (Value::Object(body), Some(key)) = (&mut body, &c.seen_at) {
+        body.insert("seenAt", key);
+    }
+    let body = to_string(&body);
     witness(
         evidence,
         put,
@@ -276,6 +280,7 @@ fn read_value(
     Ok(ordered(&record, rows).map(|states| Known {
         run,
         recorded_at: at,
+        seen_at: string("seenAt"),
         key: string("key"),
         remote: string("remote"),
         states,

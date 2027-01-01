@@ -68,10 +68,19 @@ pub fn known_failures(
         let mut failure = known_failure(state, revision);
         if state.check.kind != Kind::Setup {
             // What a run saw of a file that keeps no result has no source to name.
-            let unsaved = unsaved_run(s, wt, &state.check.test_file())?;
-            if unsaved.is_some() && unsaved == state.observed_at {
+            let file = state.check.test_file();
+            // A run that moved its own inputs began at an earlier revision.
+            if let Some(run) = unsaved_run(s, wt, &file)?
+                && Some(run.revision) <= state.observed_at
+            {
+                let validity = run.validity(s, wt, &file, state.validity)?;
                 failure.insert("unsaved", true);
-                out.push(KnownFailure::of(failure, state));
+                failure.insert("validity", validity.as_str());
+                let failure = KnownFailure::of(failure, state);
+                out.push(KnownFailure {
+                    validity,
+                    ..failure
+                });
                 continue;
             }
             let id = state.check.identity();

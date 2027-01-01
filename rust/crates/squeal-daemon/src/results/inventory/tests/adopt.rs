@@ -35,6 +35,7 @@ fn known(outcome: Outcome) -> Known {
             dirty: false,
         },
         recorded_at: 2,
+        seen_at: None,
         key: Some(K.into()),
         remote: None,
         states: vec![State {
