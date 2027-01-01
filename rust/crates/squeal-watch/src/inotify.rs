@@ -488,7 +488,7 @@ impl Native {
                             }
                             // A test lists this folder. What git does not
                             // describe there is news by its name alone.
-                            if flags.intersects(MOVED) && feed.spec.extra(dir) {
+                            if flags.intersects(MOVED) && feed.spec.listed(dir) {
                                 feed.hint(feed.now, dir);
                             }
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {

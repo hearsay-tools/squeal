@@ -638,14 +638,15 @@ impl Listing {
             .chain(declared::folders(&declared))
             .collect();
         let excluded = &names.opaque;
+        let listed = self.listed(&observed.views);
         let spec = if hints.lost.is_none()
             && !watch.needs_rearm()
-            && (synced.as_ref()).is_some_and(|s| s.matches(self, ledger, excluded, &rules))
+            && (synced.as_ref()).is_some_and(|s| s.matches(self, ledger, excluded, &rules, &listed))
         {
             None
         } else {
-            let spec = self.spec(ledger, excluded, &rules)?;
-            *synced = Some(Synced::new(self, ledger, excluded, &rules));
+            let spec = self.spec(ledger, excluded, &rules, &listed)?;
+            *synced = Some(Synced::new(self, ledger, excluded, &rules, listed));
             Some(spec)
         };
         walk.verify(threads, &root)?;
