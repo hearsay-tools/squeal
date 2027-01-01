@@ -1,0 +1,43 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-keys-third-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          cp mutated.test.ts "$RUNNER_TEMP/"
+          git checkout --detach b4dae587503f32bca595ab200cd75313330b4f89
+          git rev-parse HEAD
+          git describe --tags --match 'squeal--v*' --abbrev=0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v10.3.0
+        with: {version: '0.12.2', enable-cache: false}
+      - run: uv python install 3.10 3.13
+      - run: pnpm run build && git diff --exit-code --stat
+      - run: pnpm exec vitest run test/keys/
+      - if: matrix.node == '26.13.0'
+        run: pnpm run typecheck && pnpm run lint
+      - run: |
+          cp "$TMPDIR/mutated.test.ts" test/keys/validity/
+          pnpm exec vitest run test/keys/validity/mutated.test.ts test/runners/observe/verified.test.ts
+          sed -i 's/encoding = own.encoding?.value ?? null;/encoding = null;/' src/runners/observe/recorder.cjs
+          if pnpm exec vitest run test/runners/observe/verified.test.ts -t 'is no input' > "$TMPDIR/fault" 2>&1; then echo 'missed encoding mutation'; exit 1; fi
+          cat "$TMPDIR/fault" | tail -65
+          grep -q 'cache/nested/out' "$TMPDIR/fault"
