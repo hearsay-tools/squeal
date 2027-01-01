@@ -383,7 +383,7 @@ fn beside_a_failed_runner_only_test_files_pass_and_a_known_failure_stays_one() {
     let beside = |fail, kind: Option<&str>| {
         let mut a = current(fail);
         a.selected.failed = true;
-        for kind in kind {
+        if let Some(kind) = kind {
             let path = object! {"path"=>"src","kind"=>kind,"selects"=>1i64};
             a.selected.paths.push(path);
         }
@@ -391,7 +391,7 @@ fn beside_a_failed_runner_only_test_files_pass_and_a_known_failure_stays_one() {
     };
     let result = |a: Answer, wait| {
         let (json, text) = render(a, wait, LIMIT - TICK);
-        let of = |key: &str| json["selection"][key].as_str().unwrap_or("").to_owned();
+        let of = |key: &str| json[key].as_str().unwrap_or("").to_owned();
         ((of("result"), of("reason")), text)
     };
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
@@ -404,7 +404,7 @@ fn beside_a_failed_runner_only_test_files_pass_and_a_known_failure_stays_one() {
             let (said, text) = result(beside(false, Some(kind)), wait);
             assert_eq!(said, pair("none", "runner-failed"), "{kind}");
             assert!(
-                text.contains(may) && text.contains("the selected"),
+                text.contains(may) && text.contains("the test files selected at"),
                 "{text}"
             );
             let (said, _) = result(beside(true, Some(kind)), wait);

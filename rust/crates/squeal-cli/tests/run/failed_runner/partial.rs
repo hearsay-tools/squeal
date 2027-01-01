@@ -145,11 +145,23 @@ fn breaks(stops: &str, wait: &str) {
         "{edits}"
     );
     assert!(!edits.contains("Nothing left runs by itself"), "{edits}");
-    // Vitest is back, and its test was broken all the time.
+    // Vitest is back, and its test was broken all the time. A start that began
+    // before the repair can still end a wait, without a verdict and never as a pass.
     r.put("vitest.config.mjs", good);
-    let v = status(&r, &["--wait", "40000", "both.mjs"], 1);
-    assert_eq!(v["wait"]["result"], "fail", "{v:?}");
-    assert_eq!(v["wait"]["complete"], Value::Bool(true), "{v:?}");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let v = loop {
+        let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        cmd.args(["status", "--json", "--wait", "20000", "both.mjs"]);
+        let out = cmd.output().unwrap();
+        let v = parse(str::from_utf8(&out.stdout).unwrap()).unwrap()["selection"].clone();
+        match out.status.code() {
+            Some(1) => break v,
+            Some(3) => assert!(std::time::Instant::now() < end, "{v:?}"),
+            code => panic!("{code:?}: {v:?}"),
+        }
+    };
+    assert_eq!(v["result"], "fail", "{v:?}");
+    assert_eq!(v["complete"], Value::Bool(true), "{v:?}");
 }
 
 #[test]
