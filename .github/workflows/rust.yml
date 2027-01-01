@@ -113,7 +113,7 @@ jobs:
             // The Rust program has no uninstall, and the kills count steps of
             // install.sh (032-1229): for "squeal update" these two do not exist.
             const known = /squeal update (stay when --uninstall runs again|are whole again after a first switch with a large journal)/;
-            process.exit(all.length >= 126 && left.every((name) => known.test(name)) ? 0 : 1);'
+            process.exit(all.length >= 137 && left.every((name) => known.test(name)) ? 0 : 1);'
       - name: squeal update, with the packer
         if: always()
         working-directory: rust
@@ -242,4 +242,13 @@ jobs:
                 --test store_and_engine -- kit:: --ignored --test-threads=1 || failed=1
               exit $failed ;;
           esac
+      # Linux takes every step (032-1328). All of them passed here too, in 26 minutes.
+      - name: End the installers at every eighth step
+        if: matrix.part == 'waits-and-kit' && !cancelled()
+        env: {INSTALLER_KILL_STEPS: 8}
+        run: |
+          pnpm exec vitest run test/cli/install-sh-rust.test.ts -t "was killed|moved on after" \
+            --reporter=default --reporter=json --outputFile.json=/tmp/installer.json
+          # Without the Rust program they would all be left out.
+          node -e 'process.exit(require("/tmp/installer.json").numPassedTests >= 14 ? 0 : 1)'
       - *not-run
