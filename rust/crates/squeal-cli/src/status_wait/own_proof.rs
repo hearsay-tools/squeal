@@ -124,7 +124,6 @@ fn open(f: &File, status: &Value) -> bool {
             && c["testPath"] == file.path.as_str()
     });
     !f.told
-        && !f.left()
         && f.state == Validity::Current
         && f.row.key.is_some()
         && f.verdict.is_some()

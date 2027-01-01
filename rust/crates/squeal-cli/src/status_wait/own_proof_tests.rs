@@ -68,7 +68,7 @@ fn a_result_that_only_others_disturb_is_proved() {
 
 #[test]
 fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
-    let changes: [Change; 16] = [
+    let changes: [Change; 15] = [
         ("no list", |s| {
             insert(&mut s.status, "testFilesListed", false)
         }),
@@ -88,9 +88,6 @@ fn a_look_without_all_results_or_with_a_hold_is_not_worth_the_question() {
         ("a source", |s| s.selected.unanswered = vec!["m.mjs".into()]),
         ("a test that no runner lists", |s| {
             s.selected.not_run = vec!["y.test.mjs".into()]
-        }),
-        ("one that waits for its moment", |s| {
-            s.selected.files[0].live = Some(phases::Phase::Awaits)
         }),
         ("no row read", |s| s.selected.rows.clear()),
         ("pending", |s| s.selected.files[0].state = Validity::Pending),
