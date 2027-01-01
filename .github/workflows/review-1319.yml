@@ -1,0 +1,55 @@
+name: Review 1319
+on:
+  push:
+    branches: [probe/1319-review-2941ad02]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_NO_REPLACE_OBJECTS: 1
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 20e1b46d3b2c64a7673f47767c1aab0f42798d3a
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Make binaries
+        run: |
+          export TMPDIR="$RUNNER_TEMP/r"
+          mkdir -p "$TMPDIR/bin"
+          echo TMPDIR="$TMPDIR" >> "$GITHUB_ENV"
+          git rev-parse HEAD
+          (cd rust && rustup toolchain install && cargo build --locked --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/bin/head"
+          git worktree add --detach "$TMPDIR/base" 2327778272125af3e018bd78721946fab7be8fb5
+          export CARGO_TARGET_DIR="$PWD/rust/target"
+          (cd "$TMPDIR/base/rust" && cargo build --locked --release -p squeal-cli)
+          cp rust/target/release/squeal "$TMPDIR/bin/base"
+          sha256sum "$TMPDIR/bin/head" "$TMPDIR/bin/base"
+          git diff --exit-code 2327778272 -- package.json plugins/claude-code/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair
+          path: ${{ runner.temp }}/r/bin
+          retention-days: 1
+      - name: TypeScript gates
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --short)"
+      - name: Focused tests
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: |
+          cargo test --locked -p squeal-code-pass --test code_pass crap::
+          cargo test --locked -p squeal-daemon --test surfaces code::
