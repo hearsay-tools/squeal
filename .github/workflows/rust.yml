@@ -8,6 +8,8 @@ on:
       extra: {default: ""}
       old: {default: ""}
       trace: {default: ""}
+      scene: {default: ""}
+      hooks: {default: ""}
 permissions: {contents: read, actions: read}
 env: {GIT_NO_REPLACE_OBJECTS: "1", CARGO_INCREMENTAL: "0", T: x86_64-unknown-linux-musl, LINE: 042cc93be8878074695c64b251ac18cdcd730684, FILES: "${{ inputs.files }}"}
 jobs:
@@ -31,7 +33,7 @@ jobs:
           node probe1226/patch.mjs $P/beta-count/dist/cli/runner-host.mjs $P/stable-count/dist/cli/squeal.mjs
           $P/beta/bin/squeal --version; node $P/stable/dist/cli/squeal.mjs --version
       - name: Build with names
-        if: ${{ inputs.perf != '' || inputs.extra != '' || inputs.trace != '' }}
+        if: ${{ inputs.perf != '' || inputs.extra != '' || inputs.trace != '' || inputs.hooks != '' }}
         env:
           RUSTFLAGS: -C target-feature=+crt-static -C force-frame-pointers=yes
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -76,6 +78,25 @@ jobs:
               r --children --sort comm,symbol -g none --percent-limit 0.4 > $o-total.txt
             done
           done; done
+      - name: Hooks
+        if: ${{ !cancelled() && inputs.scene != '' }}
+        run: |
+          set -euo pipefail
+          P=$RUNNER_TEMP/p; rc=0
+          for entry in ${{ inputs.scene }}; do IFS=: read -r files rounds names scenes <<< "$entry"; a=()
+            for n in ${names//,/ }; do case $n in stable*) a+=("$n=node --disable-warning=ExperimentalWarning $P/$n/dist/cli/squeal.mjs");; *) a+=("$n=$P/$n/bin/squeal");; esac; done
+            SCENES="${scenes//,/ }" python3 -u probe1226/scene.py $RUNNER_TEMP/out normal@$files $rounds "${a[@]}" || rc=1
+          done
+          exit $rc
+      - name: Profile of the hooks
+        if: ${{ !cancelled() && inputs.hooks != '' }}
+        run: |
+          set -euo pipefail
+          sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          PERF=1 SCENES=singles python3 -u probe1226/scene.py $RUNNER_TEMP/out normal@${{ inputs.hooks }} 1 "named=$RUNNER_TEMP/p/named/bin/squeal"
+          for d in /home/runner/perf-named-*.data; do n=8; case $d in *tool-no_news*) n=10;; *stop-no_news*) n=5;; esac
+            sudo perf script --no-inline -F ip,sym -i $d 2>/dev/null | python3 probe1226/stacks.py $n > $RUNNER_TEMP/out/$(basename $d .data).txt; head -70 $RUNNER_TEMP/out/$(basename $d .data).txt
+          done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: {name: out, path: "${{ runner.temp }}/out", retention-days: 7}
