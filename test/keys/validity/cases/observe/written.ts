@@ -422,6 +422,8 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
         '  fs.readFileSync("new/a", "utf8");',
         '  await fs.promises.unlink("new/b");',
         '  await fs.promises.access("new/b").catch(() => {});',
+        // Node 22 lists and looks for this removal, which is no word of the test (032-1380).
+        '  for (let n = 0; n < 18; n++) fs.existsSync("new/dir/" + n);',
         '  fs.rmSync("new/dir", { recursive: true });',
         '  tried(() => fs.unlinkSync("new/dir/none"));',
         // By another name, and by a link.
