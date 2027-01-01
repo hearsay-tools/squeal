@@ -1,0 +1,48 @@
+name: Review 1395 project setup
+on:
+  push:
+    branches: [probe/review-1395-setup*]
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [1db33e0bf9bdbeb05e4b5b338fd2106f88088cad,83a5cdb2fe2d1faf69278f2422184dbdbe7086fd]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 40
+          persist-credentials: false
+      - run: |
+          cp setup.rs "$RUNNER_TEMP/"
+          git switch --detach ${{ matrix.rev }}
+          git rev-parse HEAD
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile && pnpm run build && git diff --exit-code --stat
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - working-directory: rust
+        run: |
+          rustup toolchain install
+          export TMPDIR="$RUNNER_TEMP" SQUEAL_NODE=$(command -v node) SQUEAL_BIN="$PWD/target/debug/squeal"
+          dir=crates/squeal-cli/tests/status_wait
+          cp "$RUNNER_TEMP/setup.rs" "$dir/probe.rs"
+          echo 'mod probe;' >> "$dir/mod.rs"
+          cargo test --locked -p squeal-cli --test cli -- status_wait::probe:: --nocapture --test-threads=1
