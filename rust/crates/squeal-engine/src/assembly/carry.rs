@@ -6,7 +6,7 @@
 //! - For one of a run of this process, the ledger says that the file has not
 //!   moved since before the run.
 use super::*;
-use crate::revision::Content;
+use crate::revision::FileStat;
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -89,24 +89,21 @@ impl WorktreeEngine {
         let environment = &index.projects[&f.project].environment.hash;
         let new = index.get(&self.ledger, f)?;
         let added = new.grown(&self.ledger, environment, f, &old.key, &old.inputs)?;
-        let (commit, added) = if taken {
-            let named = added.iter().map(|&id| {
-                let Content::Present(hash) = self.ledger.hash(id) else {
-                    return None;
-                };
-                let name = self.ledger.paths().resolve(id)?;
-                Some((std::str::from_utf8(name).ok()?.to_owned(), hash.to_owned()))
-            });
-            (
-                Some(known.run.commit.clone()?),
-                named.collect::<Option<_>>()?,
-            )
-        } else {
-            let stood = |&id| self.ledger.moved_at(id).is_some_and(|at| Some(at) <= began);
-            if !added.iter().all(stood) {
-                return None;
-            }
-            (None, vec![])
+        // No test here had it as an input, so the last look at it can be older
+        // than an edit, also than one that was taken back.
+        let seen = |&id: &_| {
+            let (record, name) = (self.ledger.record(id)?, self.ledger.paths().resolve(id)?);
+            let name = std::str::from_utf8(name).ok()?;
+            let now = FileStat::on_disk(&self.reg.env.root().join(name)).ok()??;
+            (now == record.stat).then(|| (name.to_owned(), record.hash.to_string()))
+        };
+        let stood = |&id: &_| self.ledger.moved_at(id).is_some_and(|at| Some(at) <= began);
+        let commit = match taken {
+            // What was tested is not what the commit has.
+            true if known.run.dirty => return None,
+            true => Some(known.run.commit.clone()?),
+            false if added.iter().all(stood) => None,
+            false => return None,
         };
         let key = Some(key.to_owned());
         Some(Grown {
@@ -116,7 +113,7 @@ impl WorktreeEngine {
                 ..known.clone()
             },
             commit,
-            added,
+            added: added.iter().map(seen).collect::<Option<_>>()?,
         })
     }
 }
