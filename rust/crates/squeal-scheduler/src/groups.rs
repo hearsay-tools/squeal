@@ -25,6 +25,9 @@ pub struct Group {
     /// A `"low"` priority group: its tiers ask the host's slow lane (TS
     /// `poolLaneOf`, 019 D3). The caller sets it from the group's priority.
     pub low: bool,
+    /// An edit may cut its run, as it cuts a run of its own (TS `tierKindOf`): a
+    /// named check whose priority is not `"low"`. The caller sets it.
+    pub cuts: bool,
 }
 
 impl Group {
@@ -37,6 +40,7 @@ impl Group {
             after_fast: true,
             after: Vec::new(),
             low: false,
+            cuts: false,
         }
     }
 }
@@ -54,6 +58,11 @@ impl GroupState {
         if let Some(from) = self.deferred.take() {
             self.spent = self.spent.saturating_add(now.saturating_sub(from));
         }
+    }
+
+    /// What an edit queues here starts as soon as there is room.
+    pub(super) fn at_edit(&self) -> bool {
+        matches!(self.policy.moment, Moment::Edit { .. })
     }
 
     fn pauses(&self) -> bool {
