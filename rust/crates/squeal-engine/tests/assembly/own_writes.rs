@@ -6,6 +6,8 @@ use super::*;
 
 #[path = "own_writes/mixed.rs"]
 mod mixed;
+#[path = "own_writes/module.rs"]
+mod module;
 #[path = "own_writes/pace.rs"]
 mod pace;
 

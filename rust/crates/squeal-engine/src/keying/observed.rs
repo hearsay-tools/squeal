@@ -52,6 +52,8 @@ pub(super) struct Reads {
     /// Reported names that no path of a worktree can have, such as `../x`.
     pub unnamed: BTreeSet<String>,
     pub modules: BTreeSet<PathId>,
+    /// Read or loaded, and written by the test's own process (032-1196).
+    pub rewritten: BTreeSet<PathId>,
     /// Modules from outside the worktree, by their real paths (032-880).
     pub outside: BTreeSet<String>,
     pub directories: Directories,
@@ -218,6 +220,9 @@ impl Keying {
                     reads.paths.insert(id);
                     if matches!(field, "modules" | "direct") {
                         reads.modules.insert(id);
+                    }
+                    if field == "rewritten" {
+                        reads.rewritten.insert(id);
                     }
                 }
             }
@@ -423,6 +428,7 @@ impl Keying {
                 self.news.extend(&names);
             }
             held.paths.extend(&names);
+            held.rewritten.extend(&reads.rewritten);
             let mut grew = grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
             let new: Vec<_> = reads.outside.difference(&held.outside).cloned().collect();

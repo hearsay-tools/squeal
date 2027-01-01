@@ -6,6 +6,7 @@ mod reuse;
 mod take;
 use super::{Owner, Pool, analysis::ListsView, epoch, notes};
 use crate::{
+    bell::Bell,
     journal::queue::{Request, Step},
     scratch::Scratch,
     writer::{self, Job, Priority, Writer},
@@ -19,7 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -57,18 +58,33 @@ struct Input {
     // Only the reader locks this. One cache lifetime per registration, head and prefix.
     last: Arc<Mutex<reuse::Last>>,
     running: Arc<Mutex<HashSet<TestFileRef>>>,
+    first: First,
 }
 impl Input {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
     }
 }
-#[derive(Default)]
+/// The first look of a daemon for CI's results, whatever comes of it (032-1344).
+#[derive(Clone)]
+struct First {
+    /// How many imports the clone had when it ended.
+    ended: Arc<OnceLock<u64>>,
+    bell: Arc<Bell>,
+}
+impl First {
+    fn end(&self, imports: u64) {
+        if self.ended.set(imports).is_ok() {
+            self.bell.ring();
+        }
+    }
+}
 pub(super) struct Subscription {
     inbox: Option<(Arc<Inbox>, String)>,
     /// The files that run now, and the runs that said so.
     running: Arc<Mutex<HashSet<TestFileRef>>>,
     runs: Vec<(RunId, usize)>,
+    first: First,
 }
 impl Drop for Subscription {
     fn drop(&mut self) {
@@ -76,6 +92,23 @@ impl Drop for Subscription {
     }
 }
 impl Subscription {
+    /// The bell wakes the owner when the first look has ended.
+    pub fn new(bell: Arc<Bell>) -> Self {
+        Self {
+            inbox: None,
+            running: Arc::default(),
+            runs: vec![],
+            first: First {
+                ended: Arc::default(),
+                bell,
+            },
+        }
+    }
+    /// Results of CI can still come from the first look. `seen`: the imports
+    /// that the engine knows. It is not ready while it compares them.
+    pub fn taking(&self, seen: u64) -> bool {
+        self.inbox.is_some() && self.first.ended.get().is_none_or(|&n| seen < n)
+    }
     /// At each step of the engine, so it asks for the files only if a run
     /// began or a file ended.
     pub fn runs(&mut self, e: &WorktreeEngine) {
@@ -113,6 +146,7 @@ impl Subscription {
                     match Worker::start(pool) {
                         Ok(worker) => *lane = Some(worker),
                         Err(e) => {
+                            self.first.end(0);
                             pool.scratch
                                 .log(id, &format!("CI results: reader could not start: {e}"));
                             return;
@@ -153,6 +187,7 @@ impl Subscription {
             lists,
             last: same.map(|p| p.input.last.clone()).unwrap_or_default(),
             running: self.running.clone(),
+            first: self.first.clone(),
             stop,
             every: seconds("everySeconds", 30).max(Duration::from_secs(1)),
             window: seconds("forSeconds", 600),
@@ -221,6 +256,11 @@ impl Worker {
                         && let Some(p) = queue.0.lock().unwrap().roots.get_mut(&input.id)
                     {
                         p.retry = retry;
+                    }
+                    // Another head has a look of its own, and that one counts.
+                    if !input.stopped() {
+                        let imports = &ctx.writer.stored().imports;
+                        input.first.end(imports.load(Ordering::Acquire));
                     }
                 }
             })?;

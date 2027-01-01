@@ -179,7 +179,7 @@ fn takes(at: At, imports: bool, form: Option<Host>) -> bool {
     bed.end();
     took
 }
-/// Not JS on a machine that has not shown its install, as here (032-663).
+/// The key has the Node here, as all of this bed, and no machine is asked.
 #[test]
 fn takes_stored_results() {
     each(|at| {
@@ -201,12 +201,37 @@ fn takes_stored_results() {
         let expected = at.place.facts().takes_stored_results;
         assert_eq!(takes(jest, true, form), expected, "{at:?}");
         other.end();
-        // The answers since 032-736.
-        let here = matches!(
-            at.place,
-            Place::JsHere | Place::PytestHere | Place::Container
-        );
-        assert_eq!(expected, here, "{at:?}");
+        // The answers since 032-736, and for JS on a machine since 032-1340.
+        let no = matches!(at.place, Place::PytestRouted | Place::Process);
+        assert_eq!(expected, !no, "{at:?}");
+    });
+}
+/// A key with the Node of a machine has the install here all the same. So a
+/// result at it waits until the machine has shown that install (032-663).
+#[test]
+fn a_key_with_a_machines_node_waits_for_that_machine() {
+    each(|at| {
+        let mut bed = Bed::new(at, "");
+        bed.publish();
+        bed.hand_over();
+        bed.wake();
+        let index = bed.e.inventory.index.as_ref().unwrap();
+        let here = index.projects["p"].environment.descriptor.clone();
+        let takes = |key: &_| bed.host().takes_stored_results(key);
+        let facts = at.place.facts();
+        assert_eq!(takes(&here), facts.takes_stored_results, "{at:?}");
+        for field in ["node", "platform", "arch"] {
+            let mut there = here.clone();
+            match field {
+                "node" => there.node_version = "v1.0.0".into(),
+                "platform" => there.platform = "elsewhere".into(),
+                _ => there.arch = "other".into(),
+            }
+            let waits = at.place == Place::JsRouted;
+            let expected = facts.takes_stored_results && !waits;
+            assert_eq!(takes(&there), expected, "{at:?}, {field}");
+        }
+        bed.end();
     });
 }
 pub(super) fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {

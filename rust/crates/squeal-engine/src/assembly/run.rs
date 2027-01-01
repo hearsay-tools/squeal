@@ -136,8 +136,10 @@ impl WorktreeEngine {
         let ignores = |name: &str| self.listing.git_ignores(name);
         let runner = self.config.hosts[f.part].runner();
         let loads = |name: &str| crate::keying::loads(runner, Some(name.as_bytes()));
+        let tracks = |id, name: &str| self.listing.git_tracks(id, name);
+        let report = f.valid_report();
         self.outcomes
-            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores, loads);
+            .doubt(f.sequence, &self.ledger, report, ignores, tracks, loads);
         let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
@@ -225,7 +227,7 @@ impl WorktreeEngine {
         if invalid {
             self.reconcile();
         }
-        self.looks.last = 0;
+        self.looks.last = (0, 0);
         self.submit()?;
         if again {
             self.restart_hosts(); // see `relist_for_folders`

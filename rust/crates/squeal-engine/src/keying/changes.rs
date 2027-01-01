@@ -86,6 +86,15 @@ impl Keying {
             && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(|i| walked(i)))
     }
 
+    /// Has a run of this file said that the test's own process wrote this name?
+    pub(crate) fn rewrites(&self, ledger: &Ledger, file: &TestFileRef, path: PathId) -> bool {
+        let Some(test) = ledger.paths().lookup(file.path.as_bytes()) else {
+            return false;
+        };
+        let reads = self.observed.files.get(&(file.project.clone(), test));
+        test != path && reads.is_some_and(|reads| reads.rewritten.contains(&path))
+    }
+
     /// The test file, a module it loads or its configuration, not data that it
     /// reads or that the settings declare. The two can be one file: then code.
     /// An env file is data too: a test that writes one with every run rests.
