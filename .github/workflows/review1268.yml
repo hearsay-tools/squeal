@@ -1,0 +1,46 @@
+name: Review 1268
+on:
+  push:
+    branches: [probe/review1268-836a]
+permissions: {contents: read, actions: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  HEADSHA: 3fd24dae0da01bc401e14b5b62bd97d6c7a7fdc1
+  BASESHA: 9e00a8602c172590151412b99236832e6a58aa27
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '3fd24dae0da01bc401e14b5b62bd97d6c7a7fdc1', fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Native programs
+        run: |
+          mkdir "$TMPDIR/bin"
+          cd rust
+          rustup toolchain install
+          for who in head base; do
+            if [[ $who == base ]]; then git checkout --detach "$BASESHA"; fi
+            git rev-parse HEAD
+            cargo build --locked --release -p squeal-cli
+            cp target/release/squeal "$TMPDIR/bin/$who"
+            sha256sum "$TMPDIR/bin/$who"
+          done
+          git checkout --detach "$HEADSHA"
+          git status --short
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: ${{ runner.temp }}/bin
+          retention-days: 1
+      - uses: pnpm/action-setup@v6.1.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - if: always()
+        run: pnpm run typecheck
+      - if: always()
+        run: pnpm run build && git status --short && git diff --exit-code --stat
