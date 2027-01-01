@@ -1,0 +1,36 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-pace-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 10, persist-credentials: false}
+      - run: |
+          cp pacing.rs checkstatus.py "$RUNNER_TEMP/"
+          git checkout --detach 5efdbd92dd3247eeda683cf50a96e5c841f63bdc
+          git rev-parse HEAD
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version-file: .node-version}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install && cargo build --locked -q -p squeal-cli
+        working-directory: rust
+      - run: |
+          cat "$TMPDIR/pacing.rs" >> rust/crates/squeal-engine/tests/assembly/own_writes/pace.rs
+          cd rust
+          export SQUEAL_NODE="$(command -v node)"
+          cargo test --locked -q -p squeal-scheduler --test own_pace
+          cargo test --locked -q -p squeal-engine --test assembly own_writes::pace::reviewed_ -- --ignored --nocapture --test-threads=2
+      - if: always()
+        run: python3 -u "$TMPDIR/checkstatus.py"
