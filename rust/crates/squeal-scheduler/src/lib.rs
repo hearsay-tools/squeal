@@ -87,6 +87,9 @@ pub struct Work {
     /// Only files outside the worktree moved the key, which no run of it may
     /// have written. That is no edit of the test: its rest starts again.
     pub outside: bool,
+    /// All that moved the key is what the open run of the file can have written
+    /// itself (032-1318). It cuts nothing: the next run would write it again.
+    pub by_run: bool,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -126,6 +129,7 @@ impl Work {
             edited: false,
             bare: None,
             outside: false,
+            by_run: false,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,
@@ -314,6 +318,8 @@ struct Entry {
     counted: Option<RunId>,
     /// Only names in the worktree itself moved during the last of them.
     by_names: bool,
+    /// `Work::by_run`, of each move of the key since the open run began.
+    by_run: bool,
     /// Those names at the start of each.
     tried: Vec<std::sync::Arc<str>>,
     rest: Option<rest::Rest>,

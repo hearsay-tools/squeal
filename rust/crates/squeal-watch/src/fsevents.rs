@@ -223,6 +223,11 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// Here the rules need another subscription.
+    pub fn add(&mut self, _: &[PathBuf], _: &Rules, _: u64) -> io::Result<bool> {
+        Ok(false)
+    }
+
     /// Its events come on a thread of the system, which rings here for them.
     pub fn input(&self) -> Option<BorrowedFd<'_>> {
         Some(self.inbox.kq.as_fd())
@@ -237,6 +242,11 @@ impl Native {
     /// whether others write to this disk.
     pub fn tells_all(&self) -> bool {
         false
+    }
+
+    /// Nobody asks here, since not each change is told.
+    pub fn standing(&self) -> Vec<&Path> {
+        vec![]
     }
 
     /// Nobody asks here. No full pass waits, so it finds what is mounted.

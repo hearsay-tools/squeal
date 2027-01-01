@@ -66,7 +66,7 @@ fn before(p: &Pass, r: &Round, entries: &[Entry]) -> Result<Before> {
                 && let Some(language) = super::Language::of(path)
                 && let Some(row) = r.db.count(&state.blob, language)
             {
-                let count = row.decode()?;
+                let count = row.judged()?;
                 for f in count.functions {
                     old.bodies.insert(check(path, &f), f.body_hash);
                 }
@@ -128,7 +128,7 @@ pub(super) fn settled(r: &Round, file: &CodeFile) -> Result<bool> {
         return Ok(states.is_empty());
     }
     let row = super::Language::of(&file.path).and_then(|lang| r.db.count(&file.blob, lang));
-    let Some(count) = row.map(|row| row.decode()).transpose()? else {
+    let Some(count) = row.map(|row| row.judged()).transpose()? else {
         return Ok(false);
     };
     let threshold = r.policy.threshold;

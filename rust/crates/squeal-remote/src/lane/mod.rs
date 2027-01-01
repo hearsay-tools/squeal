@@ -343,7 +343,11 @@ struct State {
     plans: usize,
     sleeping: bool,
     sleeping_core: Option<Value>,
+    /// A try has no answer yet. It ends with the state that tells the answer,
+    /// under the same lock: who asks on that news gets a try (032-1323).
     connecting: bool,
+    /// Threads of tries, also those that still tell what came of theirs.
+    trying: usize,
 }
 pub struct Lane {
     o: LaneOptions,

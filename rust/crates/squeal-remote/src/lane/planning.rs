@@ -312,7 +312,7 @@ impl Lane {
                 return Err(self.not_planned());
             }
         } else if self.keyed() && method == Method::Environment {
-            self.wait_while(None, |s| s.connecting)
+            self.wait_while(None, |s| s.trying > 0)
         }
         if self.ending() {
             return Err(self.not_planned());

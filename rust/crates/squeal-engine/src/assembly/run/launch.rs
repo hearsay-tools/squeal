@@ -253,6 +253,7 @@ impl WorktreeEngine {
             learned: None,
             launch: None,
             barred: HashSet::new(),
+            by_run: HashSet::new(),
             env: HashMap::new(),
             bar_all: false,
             overtaken: false,

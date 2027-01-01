@@ -1,7 +1,7 @@
 //! Cache only the pure part. Every attempt still validates absence, installs,
 //! runtime reads and import bytes, the bytes by the times of the file (`sums`). Never share the live-index capability.
 use super::*;
-use crate::keying::{Imports, Pack};
+use crate::keying::{Pack, modules::Graph as Rows};
 use squeal_store::repos::TestFileRef;
 
 #[derive(Default)]
@@ -20,7 +20,7 @@ pub(in crate::keying) struct Memo {
 /// every time (032-554, 032-559).
 #[derive(Default)]
 pub(super) struct Graphs(HashMap<TestFileRef, Graph>);
-type Graph = (Option<Arc<[Arc<Imports>]>>, Pack);
+type Graph = (Option<Rows>, Pack);
 
 impl Graphs {
     pub fn keep(&mut self, old: &mut Self, test: &TestFileRef, key: &mut FileKey, whole: bool) {
@@ -45,14 +45,25 @@ impl Graphs {
 /// A pass finds it once for a name, and each file in `Memo` is made or compared
 /// in that pass. So one table speaks for all of them, and no file needs a list
 /// of its own: 2,550 lists held 40 MB (032-1247).
-struct Segments(Vec<Option<Option<Arc<str>>>>);
+struct Segments(Vec<Option<(Option<Arc<str>>, ClosurePath)>>);
 impl Segments {
-    fn note(&mut self, name: Name, segment: &Option<Arc<str>>) {
-        self.0[name.slot()].get_or_insert_with(|| segment.clone());
+    fn note(&mut self, name: Name, fact: &Fact) {
+        self.0[name.slot()] = Some((fact.segment.clone(), fact.entry.clone()));
     }
-    fn of(&self, name: Name) -> Option<&Option<Arc<str>>> {
-        self.0.get(name.slot())?.as_ref()
+    /// A name that the pass did not have is no equal one.
+    fn equal(&self, name: Name, fact: &Fact) -> bool {
+        let known = self.0.get(name.slot()).and_then(Option::as_ref);
+        known.is_some_and(|(segment, entry)| *segment == fact.segment && *entry == fact.entry)
     }
+}
+
+/// What a pass found of one name, for all files that have it.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Look {
+    New,
+    /// It adds to the keys what it added in the last whole pass.
+    Equal,
+    Moved,
 }
 
 #[derive(PartialEq)]
@@ -78,8 +89,12 @@ struct Saved {
 pub(super) struct Attempt<'a> {
     old: Option<&'a mut Memo>,
     next: Option<&'a mut Memo>,
+    looks: Vec<Look>,
 }
 impl Memo {
+    pub(in crate::keying) fn graph(&self, test: &TestFileRef) -> Option<&Rows> {
+        self.graphs.0.get(test)?.0.as_ref()
+    }
     pub(super) fn project<'a>(
         &'a mut self,
         old: &'a mut Self,
@@ -106,6 +121,7 @@ impl Memo {
         Ok(Attempt {
             old: same.then_some(old),
             next: whole.then_some(self),
+            looks: vec![Look::New; inputs.names.count()],
         })
     }
 }
@@ -129,8 +145,8 @@ impl Inputs<'_> {
             return Err(invalid(format!("missing test {test:?}")));
         }
         let imports = file.imports.take();
-        self.imports(source, &file.closure.imports, &imports, hashes)?;
-        let imports = imports.map(Into::into);
+        // The others of its modules were compared for a file before it.
+        self.imports(source, std::mem::take(&mut file.first), hashes)?;
         // A glob expansion or gitfile may need additional proof. Always
         // rebuild those, as well as a remote machine's selection.
         let Some(attempt) = attempt.filter(|_| {
@@ -141,17 +157,21 @@ impl Inputs<'_> {
             return self.file(source, file, project, shared, dependencies, imports);
         };
         let mut equal = true;
-        let before = attempt.old.as_ref();
-        let before = before.and_then(|m| m.segments.get(&test.project));
-        let now = attempt.next.as_mut();
-        let mut now = now.and_then(|m| m.segments.get_mut(&test.project));
         for &p in &file.paths {
-            let segment = &self.fact(p)?.segment;
-            // A name that the last whole pass did not have is no equal one.
-            equal = equal && before.is_some_and(|b| b.of(p) == Some(segment));
-            if let Some(now) = &mut now {
-                now.note(p, segment);
+            let look = &mut attempt.looks[p.slot()];
+            if *look == Look::New {
+                let fact = self.fact(p)?;
+                let of = |m: &Memo| Some(m.segments.get(&test.project)?.equal(p, fact));
+                *look = match attempt.old.as_deref().and_then(of) {
+                    Some(true) => Look::Equal,
+                    _ => Look::Moved,
+                };
+                let now = attempt.next.as_mut();
+                if let Some(now) = now.and_then(|m| m.segments.get_mut(&test.project)) {
+                    now.note(p, fact);
+                }
             }
+            equal &= *look == Look::Equal;
         }
         let views = file
             .paths
@@ -194,12 +214,6 @@ impl Inputs<'_> {
                 .iter()
                 .zip(&file.declared)
                 .all(|(&id, &p)| self.id(self.names.text(p)).ok() == Some(id))
-            && saved
-                .key
-                .closure
-                .iter()
-                .zip(&file.paths)
-                .all(|(entry, &p)| self.fact(p).is_ok_and(|f| f.entry == *entry))
         {
             // A directory and an absent path have the same ledger hash.
             // Never reuse the previous end-of-run check of a created file.

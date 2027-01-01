@@ -212,7 +212,7 @@ impl<'a> Busy<'a> {
 }
 
 impl Scheduler {
-    pub(super) fn runs(&self, id: FileId) -> bool {
+    pub fn runs(&self, id: FileId) -> bool {
         self.flights.values().any(|f| f.selected.contains_key(&id))
     }
 
@@ -534,6 +534,7 @@ impl Scheduler {
             let entry = self.files.get_mut(file).unwrap();
             selected.insert(*file, entry.work.clone());
             entry.phase = Phase::Running(id);
+            entry.by_run = false;
             if matches!(next.kind, Kind::Backlog | Kind::Turn) {
                 entry.takes_its_turn();
             }

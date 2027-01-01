@@ -270,6 +270,8 @@ pub(crate) type IgnoreLists = [Option<(u64, i64, i64, u64)>; 2];
 pub(super) struct Status {
     pub head: Option<String>,
     pub excluded: BTreeSet<PathBuf>,
+    /// Those of them that are a checkout of their own and not ignored.
+    pub nested: BTreeSet<PathBuf>,
     /// Entries of the worktree itself that git ignores.
     pub ignored: BTreeSet<Vec<u8>>,
     /// Folders that nobody here may open (`Answer::closed`).
@@ -359,6 +361,7 @@ impl Status {
     fn parse(raw: &[u8]) -> io::Result<Self> {
         let mut oid = None;
         let mut excluded = BTreeSet::new();
+        let mut nested = BTreeSet::new();
         let mut ignored = BTreeSet::new();
         let mut dirty = false;
         let mut unmerged = vec![];
@@ -385,6 +388,9 @@ impl Status {
                     if entry[0] == b'!' && !name.contains(&b'/') {
                         ignored.insert(name.to_vec());
                     }
+                    if entry[0] == b'?' {
+                        nested.insert(path(name).to_owned());
+                    }
                     excluded.insert(path(name).to_owned());
                 }
                 [b'u', b' ', ..] => {
@@ -403,6 +409,7 @@ impl Status {
         Ok(Self {
             head: oid.ok_or_else(invalid)?,
             excluded,
+            nested,
             ignored,
             closed: vec![],
             dirty,

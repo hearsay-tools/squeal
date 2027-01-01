@@ -1,6 +1,6 @@
 //! Counts and reserved recount rows may be staged in bounded writer jobs. Only
 //! publication changes the worktree's file index, states, history and cursor.
-use super::{Id, Pass, Report, Round, judge::Judged, matcher, meta::Meta};
+use super::{Id, Pass, Report, Round, blobs::Counted, judge::Judged, matcher, meta::Meta};
 use crate::store::{
     CodeFile, CodeState, CountRow, Measure, Metadata, Recount, Store, StoreTx, Transition,
 };
@@ -32,7 +32,7 @@ impl Batch {
         r: &Round,
         j: Judged,
         files: usize,
-        counts: Vec<CountRow>,
+        counted: Counted,
         meta: &Meta,
         recount: Recount,
     ) -> Result<Self> {
@@ -51,7 +51,7 @@ impl Batch {
             })
             .cloned()
             .collect();
-        let (updates, conditional) = meta.finish(p, r, counts.len());
+        let (updates, conditional) = meta.finish(p, r, counted.files > 0 || p.shelved);
         Ok(Self {
             worktree: p.w.clone(),
             recount,
@@ -69,14 +69,14 @@ impl Batch {
                 revision: r.revision,
                 mode: r.mode,
                 files,
-                counted: counts.len(),
+                counted: counted.files,
                 transitions: j.transitions.len() - j.coverage_removals,
                 moves: j.moves,
                 removed: j.removed,
                 edited: j.edited,
                 retry_at: meta.next_retry(),
             },
-            counts,
+            counts: counted.rows,
             states: j.states,
             transitions: j.transitions,
             updates,

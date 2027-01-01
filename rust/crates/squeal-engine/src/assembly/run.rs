@@ -63,7 +63,7 @@ impl WorktreeEngine {
         let now = self.inventory.index.as_ref();
         let now = now.and_then(|i| i.get(&self.ledger, file));
         let still = || sent.zip(now).is_some_and(|(sent, now)| sent.key == now.key);
-        !f.bar_all && !f.barred.contains(&id) && f.looked_in_vain(file) && still()
+        !f.bar_all && !f.moved_key(id) && f.looked_in_vain(file) && still()
     }
 
     pub(super) fn finish(&mut self, at: i64) -> io::Result<()> {
@@ -97,7 +97,7 @@ impl WorktreeEngine {
                 previous: rest.previous,
                 runs: rest.runs,
                 next: match rest.wait_ms {
-                    Some(_) if f.env.contains_key(&id) && !f.barred.contains(&id) && !f.bar_all => {
+                    Some(_) if f.env.contains_key(&id) && !f.moved_key(id) && !f.bar_all => {
                         Next::Env
                     }
                     Some(_) if self.waits_for_edit(f, file, id) => Next::Names,
@@ -132,6 +132,11 @@ impl WorktreeEngine {
             splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };
         self.outcomes.words(f.sequence, words);
+        let ignores = |name: &str| self.listing.git_ignores(name);
+        let runner = self.config.hosts[f.part].runner();
+        let loads = |name: &str| crate::keying::loads(runner, Some(name.as_bytes()));
+        self.outcomes
+            .doubt(f.sequence, &self.ledger, f.valid_report(), ignores, loads);
         let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
@@ -151,12 +156,14 @@ impl WorktreeEngine {
                 {
                     return None;
                 }
+                let by_run = f.by_run.contains(&id);
                 // Another choice of tests is due at any key.
                 let settled = f.settled(f.machines.contains_key(file));
                 let chosen = settled.is(inv.selection(&file.project));
                 let top = self.listing.top();
                 let of_key = |current: Current| {
-                    let current = current.with_top(top);
+                    let mut current = current.with_top(top);
+                    current.by_run = by_run;
                     let current = if chosen { current } else { current.exact() };
                     if unmoved { current.unmoved() } else { current }
                 };
@@ -309,7 +316,11 @@ impl WorktreeEngine {
             self.scheduler.wait_for_edit(id);
         }
         if !f.bar_all {
-            for id in f.env.keys().filter(|id| !f.barred.contains(id)) {
+            for id in f
+                .env
+                .keys()
+                .filter(|id| !f.barred.contains(id) && !f.by_run.contains(id))
+            {
                 self.scheduler.wait_for_edit(*id);
             }
         }

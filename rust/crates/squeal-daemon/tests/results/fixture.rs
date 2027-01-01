@@ -95,6 +95,21 @@ pub fn by_runner(
     projects: &[&str],
     runner: &str,
 ) -> Captured {
+    edited(db, wt, key, id, completion, projects, runner, |_| {})
+}
+
+/// `edit` what the engine gives to the store.
+#[allow(clippy::too_many_arguments)]
+pub fn edited(
+    db: &mut Connection,
+    wt: &str,
+    key: &str,
+    id: &str,
+    completion: Completion<'_>,
+    projects: &[&str],
+    runner: &str,
+    edit: impl FnOnce(&mut ResultBatch),
+) -> Captured {
     let root = tempfile::tempdir().unwrap();
     let mut ledger = Ledger::default();
     let mut disk = Disk::new(root.path(), ObjectFormat::Sha1, || 4_000_000_000_000).unwrap();
@@ -152,8 +167,10 @@ pub fn by_runner(
             Some(Current::local(if key == "stale" { "B" } else { key }))
         })
         .unwrap();
+    let mut batch = batch.clone();
+    edit(&mut batch);
     Captured::try_from(PendingRun {
-        batch,
+        batch: &batch,
         started_at: 11,
         log_dir: Path::new("/tmp/log"),
     })

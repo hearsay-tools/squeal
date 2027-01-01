@@ -44,6 +44,18 @@
    backend drop or error requests re-registration on that update. Registration
    precedes replacement; failure leaves the old watch in place, returns an
    error and requests reconciliation. Back off on persistent failures.
+   On Linux more exact inputs alone need no replacement (032-1312): the live
+   watch gets the folders on the way to them, and the full pass that follows
+   compares what is in them. No event tells that another folder is behind a link
+   to packages, so each new input also opens all of those again. Fewer inputs, other exclusions or hard links, a
+   loss, a limit, a mount, a root that stands elsewhere and any error replace it
+   as before. So do more new names than there are folders. FSEvents has one
+   stream for the tree, so macOS always replaces it.
+   `standing()` and `stood(folders)` (032-1326) say of folders that nobody opened
+   whether a name came or went in one of them in between. `standing()` is None
+   without a watch that tells each change (`may_wait`), at a limit, after a loss
+   until the new watch, after a mount and for a root that stands elsewhere. An
+   overflow or a mount in between makes `stood` false. macOS always says None.
 7. At a limit of the system (032-916) `start` and `update` are no error.
    `limit()` says which: `Watchers` (EMFILE, ENFILE) watches nothing,
    `Folders` (ENOSPC) a part of the tree. The full passes find the rest, and

@@ -59,6 +59,8 @@ pub(in crate::assembly) struct Flight {
     /// nothing the run wrote can be told from an input. A guest's tree is.
     pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
+    /// Only what the run can have written itself moved their keys (`by_run.rs`).
+    pub by_run: HashSet<FileId>,
     /// A local run may still count if only its preloaded settings moved.
     pub env: HashMap<FileId, HashSet<PathId>>,
     /// Linked folders that moved since it was sent (032-613).
@@ -210,6 +212,10 @@ impl Flight {
     /// call not yet cut. Draining and proof phases after the reply cannot.
     pub fn cuttable(&self) -> bool {
         self.unsent.is_some() || self.call.is_some() && self.cut.is_none()
+    }
+    /// Its key moved during the run, whoever did it.
+    pub fn moved_key(&self, id: FileId) -> bool {
+        self.barred.contains(&id) || self.by_run.contains(&id)
     }
     pub fn active(&self) -> bool {
         self.unsent.is_some()

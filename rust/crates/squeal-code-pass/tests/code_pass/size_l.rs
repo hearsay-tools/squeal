@@ -144,7 +144,7 @@ fn exercise(pairs: usize) -> Duration {
             .unwrap()
             .read(&db.connection().unchecked_transaction().unwrap())
             .unwrap()
-            .compute(read)
+            .compute(read, &mut &db)
             .unwrap()
             .unwrap();
         assert_eq!(batch.report(), &report);
@@ -223,7 +223,7 @@ fn first_fill_writes_each_file_only_at_publication() {
         .unwrap()
         .read(&db.unchecked_transaction().unwrap())
         .unwrap()
-        .compute(|_| Read::Bytes(text.as_bytes().into()))
+        .compute(|_| Read::Bytes(text.as_bytes().into()), &mut &store)
         .unwrap()
         .unwrap();
     assert_eq!(batch.report().mode, "first");

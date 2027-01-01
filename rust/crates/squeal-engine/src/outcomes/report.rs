@@ -578,7 +578,7 @@ impl Evidence<'_> {
         // A name that nothing had is in the inputs from now on, but the key says
         // nothing of it, so it is the same key.
         let absent = selected.absent(ledger);
-        let own = |p: &str| selected.scratch.contains(p);
+        let own = |p: &str| selected.scratch.contains(p) || selected.doubt.has(p);
         let named = |v: &Value| {
             v.as_str().is_some_and(|p| {
                 let id = ledger.paths().lookup(p.as_bytes());

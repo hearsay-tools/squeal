@@ -45,10 +45,12 @@ const brief = (path: string) => {
 };
 const beta = ["--prerelease", "--version", version, "--yes"];
 
-// CI kills an installer at each of its steps. Elsewhere a test takes the first
-// step, the last one and every fourth between them, from an offset that differs
-// between the tests: all of them take many minutes (032-1298).
-const everyStep = Boolean(process.env.CI) || process.env.INSTALLER_KILL_STEPS === "all";
+// CI on Linux kills an installer at each of its steps. Elsewhere a test takes the
+// first step, the last one and every fourth between them, or every nth with
+// INSTALLER_KILL_STEPS=n, from an offset that differs between the tests: all of
+// them take many minutes (032-1298).
+const stride = Number(process.env.INSTALLER_KILL_STEPS) || (process.env.CI ? 1 : 4);
+const everyStep = stride === 1;
 class KillSteps {
   /** The step of the next try; -1 after the last try. */
   at = 0;
@@ -58,7 +60,10 @@ class KillSteps {
   end = Number.POSITIVE_INFINITY;
   private last = -1;
   private kills = 0;
-  constructor(private readonly offset: number) {}
+  constructor(
+    private readonly offset: number,
+    private readonly name = "",
+  ) {}
   next(killed: boolean) {
     this.turn++;
     if (killed) {
@@ -66,16 +71,16 @@ class KillSteps {
       this.last = this.at;
       if (this.end < Number.POSITIVE_INFINITY) this.at = -1;
       else if (everyStep) this.at++;
-      else this.at = this.at === 0 ? this.offset : this.at + 4;
+      else this.at = this.at === 0 ? this.offset : this.at + stride;
     } else {
       this.end = this.at;
       // Back to the last step, which nothing tells before.
       this.at = this.end - 1 > this.last ? this.end - 1 : -1;
     }
     if (this.at >= 0) return;
-    const rest = "the others are left out here; INSTALLER_KILL_STEPS=all takes them, as CI does";
+    const rest = "the others are left out here; INSTALLER_KILL_STEPS=1 takes them";
     console.log(
-      `Killed at ${this.kills} of ${this.end} steps${this.kills < this.end ? `: ${rest}` : ""}.`,
+      `Killed${this.name} at ${this.kills} of ${this.end} steps${this.kills < this.end ? `: ${rest}` : ""}.`,
     );
   }
 }
@@ -854,33 +859,33 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       },
     );
 
-    it("are whole again after an update, a rollback or an uninstall that was killed", {
-      timeout: 300000,
-    }, () => {
-      const t = world();
-      t.publish(released);
-      const before = theirs(t);
-      let steps = 0;
-      const acts = { update: () => t.update(2), rollback: t.rollback, uninstall: t.uninstall };
-      for (const [i, [name, act]] of Object.entries(acts).entries()) {
-        // The Rust program has no uninstall.
-        if (name === "uninstall" && way !== "install.sh") continue;
-        const kills = new KillSteps(way === "install.sh" ? i + 1 : i + 3);
-        while (kills.at >= 0) {
-          const { at, turn } = kills;
-          t.update(1, turn % 2 ? other : way);
-          const killed = t.crash(at, act);
-          kills.next(killed);
-          if (turn % 2) t.update(3);
-          if (turn % 2 || killed || name === "update") t.rollback();
-          expect(theirs(t), `${name}, ${at}`).toEqual(before);
-          for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
-            rmSync(dir, { recursive: true, force: true });
+    for (const [i, name] of (["update", "rollback", "uninstall"] as const).entries()) {
+      // The Rust program has no uninstall.
+      if (name === "uninstall" && way !== "install.sh") continue;
+      it(`are whole again after ${name} was killed`, { timeout: 300000 }, () => {
+        const t = world();
+        t.publish(released);
+        const before = theirs(t);
+        const act = { ...t, update: () => t.update(2) }[name];
+        // How many steps there are depends on what installed before (032-1328).
+        // Where not all are taken, one of the two is enough.
+        for (const by of everyStep ? [way, other] : [i % 2 ? other : way]) {
+          const kills = new KillSteps(way === "install.sh" ? i + 1 : i + 3, ` ${name} after ${by}`);
+          while (kills.at >= 0) {
+            const { at, turn } = kills;
+            t.update(1, by);
+            const killed = t.crash(at, act);
+            kills.next(killed);
+            if (turn % 2) t.update(3);
+            if (turn % 2 || killed || name === "update") t.rollback();
+            expect(theirs(t), `${name} after ${by}, ${at}`).toEqual(before);
+            for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
+              rmSync(dir, { recursive: true, force: true });
+          }
+          expect(kills.end).toBeGreaterThan(2);
         }
-        steps += kills.end + 1;
-      }
-      expect(steps).toBeGreaterThan(8);
-    });
+      });
+    }
 
     it.skipIf(way !== "install.sh")(
       "stay when --uninstall runs again after it was killed",
@@ -936,7 +941,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       while (kills.at >= 0) {
         const { at, turn } = kills;
         t.earlier(1);
-        let killed = t.crash(at, () => t.update(2));
+        const killed = t.crash(at, () => t.update(2));
         if (killed && existsSync(pending)) {
           // It does not read the record, so it leaves it there.
           renameSync(pending, aside);
@@ -946,7 +951,6 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
           } catch (error) {
             // Our records have moved: it changes nothing, and the next one ends the switch.
             expect(String(error)).toMatch("current does not match rollback state");
-            killed = false;
           }
           renameSync(aside, pending);
         }

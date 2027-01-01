@@ -144,7 +144,11 @@
   room it keeps the way to the next name open (032-1306), but not in a moving
   pass, which has no comparison at its end. Before Git
   and ledger staging, close all cached parents. Verify their stamps through
-  fresh no-follow descent after staging. Listed reads need only the current
+  fresh no-follow descent after staging. The parent of a file that the ledger
+  knows is not opened before Git if the watch has it (`Told`, 032-1326): the
+  watch tells at the end of the look whether a name came or went there, or in a
+  folder above it, since before Git. Then the look fails as with another stamp.
+  All other names are looked at before Git as ever. Listed reads need only the current
   and next parent; only ordinary link resolution needs a stack for `..`.
 
 - `there` asks what is at each listed folder, for `seldom.rs`. It is no part of
@@ -454,7 +458,8 @@ recorders, loads-only reports, routed runs and guests get no exception.
   for before creating it. Stable saves both. Repeated refusals on one key
   get the scheduler's backoff, not a current result.
 
-**Still refused, on purpose, without this proof:**
+**Still refused, on purpose, without this proof** (a failure is told all the same,
+at no key, see `outcomes/NOTES.md`, 032-1318)**:**
 
 - **A run that leaves its scratch behind. The stable saves it.** The next run
   would find what this one left, so its result says nothing about the next

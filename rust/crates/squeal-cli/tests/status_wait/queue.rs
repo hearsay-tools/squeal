@@ -31,6 +31,19 @@ fn edit(r: &Repo) {
     assert_eq!(own["selection"]["result"], "pass", "{own}");
 }
 
+/// The status once an edit's own tiers have ended: the rest waits for a quiet
+/// worktree.
+fn rested(r: &Repo) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let v = r.status(&[], 0);
+        if v["testFilesByPhase"]["running"] == Value::Int(0) {
+            return v;
+        }
+        assert!(Instant::now() < end, "{v}");
+    }
+}
+
 fn suite(v: &Value) -> &Value {
     let tiers = v["groupTiers"].as_array().unwrap();
     tiers.iter().find(|t| t["name"] == "suite").unwrap()
@@ -42,15 +55,7 @@ fn status_names_what_the_running_daemon_has_queued() {
     let r = Repo::new();
     ready(&r, 8);
     edit(&r);
-    // Its own tiers end; the rest waits for a quiet worktree.
-    let end = Instant::now() + Duration::from_secs(30);
-    let live = loop {
-        let v = r.status(&[], 0);
-        if v["testFilesByPhase"]["running"] == Value::Int(0) {
-            break v;
-        }
-        assert!(Instant::now() < end, "{v}");
-    };
+    let live = rested(&r);
     assert_eq!(suite(&live)["pending"], Value::Int(1), "{live}");
     assert_eq!(suite(&live)["notRun"], Value::Int(0), "{live}");
     let phases = &live["testFilesByPhase"];
@@ -275,6 +280,9 @@ fn a_hook_names_queued_files_or_leaves_it_open() {
     fs::write(r.root.join("lib.mjs"), "export const x = 2;\n").unwrap();
     let own = r.status(&["--wait=60000", "lib.test.mjs"], 1);
     assert_eq!(own["selection"]["result"], "fail", "{own}");
+    // Beside a run a hook may tell the news of its own files alone: the group's
+    // line then comes with the next message that speaks.
+    rested(&r);
     let told = hook(&r, "a", "user-prompt-submit", "UserPromptSubmit");
     assert!(told.contains("PASS -> FAIL"), "{told}");
     assert!(told.contains("suite: 1 test file; 1 pending"), "{told}");
