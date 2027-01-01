@@ -3,7 +3,7 @@
 use super::{Listing, git, inspect::Entry, inspect::Root, path};
 use crate::{
     paths::{PathId, validate},
-    revision::Ledger,
+    revision::{Content, Ledger},
 };
 use rustix::fs;
 use squeal_json::Value;

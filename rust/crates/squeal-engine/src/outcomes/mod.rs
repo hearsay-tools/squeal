@@ -269,6 +269,12 @@ impl Outcomes {
         selected.map_or(&[], |s| &s.inputs)
     }
 
+    /// What the keys of this run have.
+    pub(crate) fn selected(&self, seq: u64) -> impl Iterator<Item = PathId> + '_ {
+        let files = self.active.get(&seq).into_iter().flat_map(|f| &f.files);
+        files.flat_map(|s| s.inputs.iter().copied())
+    }
+
     /// The files whose next run waits if this one is refused
     /// (`Scheduler::rests_if_refused`). It must then say why and how long. The
     /// scheduler alone counts.

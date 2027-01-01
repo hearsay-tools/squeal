@@ -46,6 +46,8 @@ pub(crate) struct Launch {
     /// Each directory that was read to its end. Any other one proves nothing
     /// about what is in it.
     pub(super) read: Vec<Folder>,
+    /// More folders that stood then (`stand`).
+    stood: HashSet<PathBuf>,
     /// Names an overlapping run says it wrote.
     shared: BTreeSet<PathBuf>,
     /// The same of two runs that are both on another machine (032-1308).
@@ -64,6 +66,8 @@ pub(crate) struct Launch {
 pub(super) const ENTRIES: usize = 4096;
 pub(super) const TOTAL: usize = 200_000;
 const DEPTH: usize = 64;
+/// So many names `Launch::stand` looks at.
+const FOLDERS: usize = 1024;
 
 /// Two spellings of one file on a caseless disk must not look like two files.
 pub(super) fn fold(path: &Path) -> PathBuf {
@@ -162,6 +166,22 @@ impl Launch {
         }
     }
 
+    /// Look which of `inputs` are folders, where `read` does not go: below a folder
+    /// that git ignores (032-1324). The key has such a name as absent.
+    pub(crate) fn stand(&mut self, ledger: &Ledger, inputs: impl Iterator<Item = PathId>) {
+        let Ok(root) = Root::open(&self.root) else {
+            return;
+        };
+        let absent = inputs.filter(|&id| ledger.hash(id) == Content::Absent);
+        let names = absent.filter_map(|id| str::from_utf8(ledger.paths().resolve(id)?).ok());
+        for name in names.filter(|name| self.names.ignores(name)).take(FOLDERS) {
+            let rel = Path::new(name);
+            if matches!(root.inspect(rel), Ok(Entry::Directory(_))) {
+                self.stood.insert(fold(rel));
+            }
+        }
+    }
+
     pub(crate) fn held(&self, dir: PathId, digest: &str) -> bool {
         self.views.get(&dir).is_some_and(|h| h == digest)
     }
@@ -197,6 +217,7 @@ impl Launch {
 /// `Launch` with folded names, built only for a run with scratch.
 pub(super) struct Stood<'a> {
     shared: &'a BTreeSet<PathBuf>,
+    stood: &'a HashSet<PathBuf>,
     read: HashMap<PathBuf, HashSet<PathBuf>>,
     members: HashSet<PathBuf>,
     above: HashSet<PathBuf>,
@@ -237,6 +258,7 @@ impl<'a> Stood<'a> {
         }
         Ok(Self {
             shared: &launch.shared,
+            stood: &launch.stood,
             read,
             members,
             above,
@@ -247,7 +269,7 @@ impl<'a> Stood<'a> {
     /// Did a folder stand here that is no part of git's own names?
     pub fn folder(&self, name: &Path) -> bool {
         let rel = fold(name);
-        self.read.contains_key(&rel) && !self.members.contains(&rel)
+        (self.read.contains_key(&rel) || self.stood.contains(&rel)) && !self.members.contains(&rel)
     }
 
     /// Git's own, or another run's. A deleted tracked file is absent, but git
@@ -327,6 +349,7 @@ impl Listing {
             root: self.repo.root.clone(),
             names: self.names.clone()?,
             read: vec![],
+            stood: HashSet::new(),
             shared: BTreeSet::new(),
             beside: BTreeSet::new(),
             // The lane can run it here after all (`Outcomes::own_scratch`).
@@ -390,6 +413,7 @@ impl Listing {
             root: self.repo.root.clone(),
             names,
             read,
+            stood: HashSet::new(),
             shared: BTreeSet::new(),
             beside: BTreeSet::new(),
             git,
