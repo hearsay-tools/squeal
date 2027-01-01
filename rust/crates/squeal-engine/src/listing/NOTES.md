@@ -422,16 +422,25 @@ do not refuse the run that read them:
 not a stored field. The recorded paths and key format are unchanged. Older
 recorders, loads-only reports, routed runs and guests get no exception.
 
-- The test's own process wrote the file whole before it asked for it (032-1324), so what
-  was there before said nothing to the test. The folder need not be new, and more than
-  one file can have the proof. Followed are `readFileSync`, `writeFileSync`, `stat`,
-  `lstat`, `exists`, `access`, `rmSync` and `unlinkSync`, and the promise forms but `rm`.
+- The whole write by the test's own process was its first call of all on the file
+  (032-1324), so what was there before said nothing to the test. The folder need not be
+  new, and more than one file can have the proof. Followed are `readFileSync`,
+  `writeFileSync`, `existsSync`, `accessSync` for no more than being there, `rmSync` and
+  `unlinkSync`, and the promise forms but `rm`.
+- Only these keep it when they come before the write: `rmSync` with `force`, `mkdir`, and
+  a look at the folder alone. Any other call can tell by its success or error what was
+  there, also one on a folder above, and ends it for the whole run (`tells` in the
+  recorder, which also gets each `fs` function that it does not know). What the test
+  itself removed or made anew is its own, so later calls there end nothing.
 - Each read and each look is compared with what the test wrote, so a change by somebody
-  else ends the proof for good. A look alone counts only for a file that the test made:
-  an old one keeps its mode, for one. After its own removal the name must be gone.
-- No proof: a look or a read before the write, a listing of the folder by the test at any
-  time, any other call on the file, a callback form, a stream, a worker or a child
-  process, another spelling through a link.
+  else ends the proof for good: a read by the text that these bytes have in its encoding,
+  one of a few known ones. After its own removal the name must be gone.
+- No proof: a listing of the folder by the test at any time, `stat`, `lstat` and any other
+  call on the file (its mode and times can be somebody else's), a callback form, a stream,
+  a worker or a child process, another spelling through a link.
+- The write says that its folder is there. So the folder is an input, by its being there
+  and not by its names, but for one that the run made new or `mkdtemp` named
+  (`Kind::Rewritten`, `lies_in`). If somebody removes it, the test runs once more.
 - What Node looks at while it removes something for the test is recorded as before, so
   stored rows and their keys are the same. It is no look of the test (`cleared`).
 - For `mkdtemp` the recorder reports only after a successful removal. The folder itself
