@@ -2,6 +2,7 @@
 use super::*;
 mod acceptance;
 mod again;
+mod first_wait;
 mod refused;
 
 pub(super) fn publish() -> (Repo, PathBuf) {

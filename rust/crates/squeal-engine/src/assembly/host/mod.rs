@@ -18,7 +18,7 @@ use super::*;
 use crate::keying::{Identity, Producer};
 use squeal_hosts::process::command::{GenericProcessHost, ProcessCommand};
 use squeal_hosts::process::pool::ProcessPoolOptions;
-use squeal_keys::environment::RunnerEnvironment;
+use squeal_keys::environment::{EnvironmentDescriptor, RunnerEnvironment};
 use squeal_wire::{
     ClientError, HostRunner,
     runner::{CancelDelivery, Closure, Environment, Pending, Shared},
@@ -224,16 +224,18 @@ impl Host {
             Self::Failed => (),
         }
     }
-    /// Whether a stored result at one of its keys may stand for a run on it. Not
-    /// for another machine that has not shown its install yet, for its Python,
-    /// or for a command (032-663). The key of pytest and of a container names
-    /// the install that the listing read (032-736). The place's fact of this name
-    /// says no for JS on a machine, whatever its lane has shown: do not swap them.
-    pub fn takes_stored_results(&self) -> bool {
+    /// Whether a stored result at a key with this environment may stand for a run
+    /// on it. Not for a machine's Python or a command. The key of pytest and of a
+    /// container names the install that the listing read (032-736). A JS key
+    /// always has the install here. With the Node here too it says all of this
+    /// environment, and a result at it needs no machine (032-1340). With the Node
+    /// of a machine it needs one that has shown this install (032-663).
+    pub fn takes_stored_results(&self, key: &EnvironmentDescriptor) -> bool {
         match self {
             Self::Js(_) | Self::Pytest(_) | Self::Container(_) => true,
             Self::Routed(r) => {
-                r.native.is_none() && r.runner.lane().is_some_and(|lane| lane.install_matches())
+                let shown = || r.runner.lane().is_some_and(|lane| lane.install_matches());
+                r.native.is_none() && (r.identity.is_of(key) || shown())
             }
             Self::Process(_) | Self::Failed => false,
         }

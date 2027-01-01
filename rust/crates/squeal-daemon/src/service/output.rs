@@ -44,7 +44,13 @@ pub(super) fn observation(o: Observation) -> Value {
         row.insert("failedRetrying", o.retrying);
     }
     // 032-1267: nobody has compared the files since, or not for a second.
-    for (key, set) in [("lookFailed", o.look_failed), ("stuck", o.stuck)] {
+    // 032-1344: CI's results can still come from the first take.
+    let rare = [
+        ("lookFailed", o.look_failed),
+        ("stuck", o.stuck),
+        ("taking", o.taking),
+    ];
+    for (key, set) in rare {
         if set && let Value::Object(row) = &mut row {
             row.insert(key, true);
         }
@@ -298,6 +304,7 @@ mod tests {
             look_failed: false,
             stuck: false,
             retrying: false,
+            taking: false,
             unsatisfiable: None,
             analysis: Default::default(),
             coverage: Default::default(),
