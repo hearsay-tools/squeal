@@ -105,48 +105,47 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
     let all = || {
         let tool = guard("tool", Plan::News(news(Event::Tool)));
         let others = [
-            decoded(),
             guard("facts", Plan::Facts),
             guard("tool without an edit", Plan::News(unedited())),
             guard("peek", Plan::News(news(Event::Peek))),
             guard("prompt", Plan::News(news(Event::Prompt))),
             guard("stop", Plan::Both(news(Event::Stop))),
         ];
-        (tool, others)
+        (tool, decoded(), others)
     };
     // 032-1233: a later list that moved nothing leaves the row at its older
     // revision. The row counts as that of the list, for each plan.
     write(&repo, |tx, id| left(tx, id, -1));
-    let (tool, others) = all();
+    let (tool, read, others) = all();
     write(&repo, move |tx, id| {
-        assert!(tool.revalidate(tx)?);
+        assert!(tool.revalidate(tx)? && read.revalidate(tx)?);
         for guard in &others {
             assert!(guard.revalidate(tx)?);
         }
         left(tx, id, 1)
     });
-    let (tool, others) = all();
+    let (tool, read, others) = all();
     write(&repo, move |tx, id| {
         // Each case from the same rows, as the writer compares them at the vote.
-        let after = |change: &dyn Fn() -> Result<()>| -> Result<(bool, Vec<bool>)> {
+        let after = |change: &dyn Fn() -> Result<()>| -> Result<(bool, bool, Vec<bool>)> {
             tx.execute_batch("SAVEPOINT one")?;
             change()?;
-            let told = tool.revalidate(tx)?;
+            let (told, read) = (tool.revalidate(tx)?, read.revalidate(tx)?);
             let rest = (others.iter().map(|g| g.revalidate(tx))).collect::<Result<_>>()?;
             tx.execute_batch("ROLLBACK TO one; RELEASE one")?;
-            Ok((told, rest))
+            Ok((told, read, rest))
         };
-        assert_eq!(after(&|| Ok(()))?, (true, vec![true; 6]));
-        let rest = vec![false, true, true, true, true, true];
+        assert_eq!(after(&|| Ok(()))?, (true, true, vec![true; 5]));
+        let rest = vec![true; 5];
         let foreign = after(&|| publish(tx, id, Some("another")))?;
-        assert_eq!(foreign, (true, rest.clone()));
+        assert_eq!(foreign, (true, false, rest.clone()));
         let same = after(&|| publish(tx, id, None))?;
-        assert_eq!(same, (false, rest.clone()), "the same key");
+        assert_eq!(same, (false, false, rest.clone()), "the same key");
         let gone = after(&|| unkeyed(tx, id, true))?;
-        assert_eq!(gone, (true, rest.clone()));
+        assert_eq!(gone, (true, false, rest.clone()));
         let other = after(&|| unkeyed(tx, id, false))?;
-        assert_eq!(other, (false, rest), "other text");
-        let refused = (false, vec![false; 6]);
+        assert_eq!(other, (false, false, rest), "other text");
+        let refused = (false, false, vec![false; 5]);
         for sql in [
             "DELETE FROM test_files WHERE updated_by=?",
             "UPDATE main.test_file_keys SET key='moved' WHERE worktree_id=?",
@@ -188,6 +187,52 @@ fn a_list_that_was_read_must_stay_and_any_other_may_change() {
         assert_eq!(now()?, (true, false, true));
         tx.execute("UPDATE test_files SET closure_paths='[\"new.mjs\"]'", [])?;
         assert_eq!(now()?, (false, false, true));
+        Ok(())
+    });
+    h.retire(end()).unwrap();
+}
+
+/// What is said of a failure comes from the list of its file, also where no
+/// other list is read. A peer's list of it is not said, as of any file.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_list_of_a_failing_file_must_stay_where_no_other_is_read() {
+    let repo = Repo::live(
+        "import test from 'node:test';test('red',()=>{throw Error('fail')});",
+        true,
+    );
+    configure(
+        &repo,
+        r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = consumer(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    failed(&h);
+    let command = "squeal".into();
+    let req = request(&pin, &command);
+    let plan = Plan::News(News {
+        edited: false,
+        ..news(Event::Tool)
+    });
+    let tool = req
+        .observe(&repo.scratch, Mode::Fresh(&owner), live(), plan, |step| {
+            step.recheck()?;
+            Ok(step.guard)
+        })
+        .unwrap();
+    write(&repo, move |tx, id| {
+        assert!(tool.revalidate(tx)?);
+        let listed = "UPDATE test_files SET closure_paths=json_insert(closure_paths,'$[#]','new.mjs') WHERE updated_by=?";
+        tx.execute_batch("SAVEPOINT one")?;
+        assert_eq!(tx.execute(listed, [id])?, 1);
+        assert!(!tool.revalidate(tx)?);
+        tx.execute_batch("ROLLBACK TO one; RELEASE one")?;
+        publish(tx, id, Some("another"))?;
+        assert!(tool.revalidate(tx)?);
         Ok(())
     });
     h.retire(end()).unwrap();
