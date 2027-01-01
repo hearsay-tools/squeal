@@ -10,6 +10,10 @@ use squeal_store::repos::TestFileRef;
 
 /// As a wait for `squeal run` looks (032-638).
 const LOOK: Duration = Duration::from_millis(200);
+/// A wait without names is told soon that a run is stored, and later in
+/// proportion: one fiftieth of what it has waited (032-1406).
+const FIRST: Duration = Duration::from_millis(50);
+const SHARE: u32 = 50;
 /// After a run the daemon looks at the tree again: some 10 to 100 ms.
 const SOON: Duration = Duration::from_millis(50);
 /// The last full looks belong to `pace`, which plans them by the deadline.
@@ -35,6 +39,9 @@ pub(super) struct Still {
     pub asked: bool,
     files: Vec<(TestFileRef, String)>,
     holds: selection::Holds,
+    /// Each new run can have what this wait is for: the newest one it has seen,
+    /// and how often it asks.
+    runs: Option<(i64, Duration)>,
 }
 
 impl Still {
@@ -71,6 +78,26 @@ impl Still {
             asked: false,
             files,
             holds: selected.holds.clone(),
+            runs: None,
+        })
+    }
+
+    /// For a wait without names. It ends with the first news of an edit, so any
+    /// run that is stored after `newest` can end it. `open` has the tests of the
+    /// edits that still wait or run.
+    pub fn of_edits(
+        revision: i64,
+        open: &[(TestFileRef, String)],
+        selected: &Selection,
+        newest: i64,
+        waited: Duration,
+    ) -> Option<Self> {
+        (!open.is_empty()).then(|| Self {
+            revision,
+            asked: false,
+            files: spread(open.to_vec(), FILES),
+            holds: selected.holds.clone(),
+            runs: Some((newest, (waited / SHARE).clamp(FIRST, LOOK))),
         })
     }
 
@@ -79,8 +106,15 @@ impl Still {
         if store.holds()? != self.holds {
             return Some(Heard::Look);
         }
+        if let Some((newest, _)) = self.runs
+            && store.newest_run()? <= newest
+        {
+            return Some(Heard::Held);
+        }
         let held = live.holding(self.revision, &self.files, by).ok()?;
         Some(match held {
+            // One of several has ended.
+            Some(true) if self.runs.is_some() => Heard::Look,
             Some(true) => Heard::Held,
             Some(false) => Heard::Look,
             None => Heard::NotReady,
@@ -122,16 +156,18 @@ impl Rest {
         end: Instant,
     ) {
         let skip = still.as_ref().is_some_and(|s| s.asked);
+        let step = still.as_ref().and_then(|s| s.runs).map_or(LOOK, |r| r.1);
         let ask = still
             .zip(live)
             .map(|(still, live)| move |by| still.hear(live, store, by));
-        self.until(pause, skip, ask, end);
+        self.until(pause, skip, step, ask, end);
     }
 
     fn until(
         &mut self,
         pause: Duration,
         skip: bool,
+        look: Duration,
         ask: Option<impl Fn(Instant) -> Option<Heard>>,
         end: Instant,
     ) {
@@ -139,7 +175,7 @@ impl Rest {
         let mut early = self.due.take();
         if let Some(ask) = ask {
             // The first question comes no later than the full look would have.
-            let mut step = LOOK.min(pause);
+            let mut step = look.min(pause);
             while end.saturating_duration_since(Instant::now()) > pause.max(LOOK) + NEAR {
                 std::thread::sleep(step);
                 let heard = ask(due.max(Instant::now() + LOOK));
@@ -152,7 +188,7 @@ impl Rest {
                             due = now + pause.max(super::pace::PERIOD);
                         }
                         early = early.filter(|t| now < *t);
-                        step = LOOK;
+                        step = look;
                     }
                     Some(Heard::NotReady) if before => {
                         step = SOON;
@@ -190,7 +226,7 @@ mod tests {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let ask = |_| heard(from.elapsed().as_millis());
-        rest.until(Duration::from_millis(pause), true, Some(ask), end);
+        rest.until(Duration::from_millis(pause), true, LOOK, Some(ask), end);
         from.elapsed().as_millis()
     }
 
@@ -214,7 +250,7 @@ mod tests {
         let from = Instant::now();
         let end = from + Duration::from_secs(60);
         let held = |_| Some(Heard::Held);
-        Rest::default().until(Duration::from_millis(500), false, Some(held), end);
+        Rest::default().until(Duration::from_millis(500), false, LOOK, Some(held), end);
         let took = from.elapsed().as_millis();
         assert!((500..950).contains(&took), "{took}");
     }

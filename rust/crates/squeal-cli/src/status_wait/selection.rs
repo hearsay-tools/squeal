@@ -201,6 +201,9 @@ impl Store {
     pub fn holds(&self) -> Option<Holds> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.held(db)).ok()
     }
+    pub fn newest_run(&self) -> Option<i64> {
+        self.now(squeal_states::newest_run).ok()
+    }
     /// No proof can wait here for a locked store: it would be from before.
     pub fn unchanged(&self, selection: &Selection) -> bool {
         self.now(|db| self.marker(db))
