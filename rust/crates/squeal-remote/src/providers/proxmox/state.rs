@@ -116,13 +116,9 @@ impl ProxmoxApi {
             "StrictHostKeyChecking=accept-new".into(),
             "-o".into(),
             format!("UserKnownHostsFile={}", state.known_hosts_path.display()),
-            "-o".into(),
-            "ServerAliveInterval=15".into(),
-            "-o".into(),
-            "ServerAliveCountMax=3".into(),
-            "-o".into(),
-            "LogLevel=ERROR".into(),
         ];
+        args.extend(crate::ssh::ALIVE.map(String::from));
+        args.extend(["-o".into(), "LogLevel=ERROR".into()]);
         if let Some(key) = &s.ssh_key_path {
             args.extend([
                 "-i".into(),

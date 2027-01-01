@@ -1,6 +1,7 @@
 //! The lane and stack summary writers and the matching reader (026 D12, D21, D23).
 pub use crate::pools::pool_names;
 use crate::{
+    connect::Step,
     dormant::{self, BREAKS},
     pools::WhenFull,
     settings::{EnvironmentMode, Planning},
@@ -39,6 +40,8 @@ pub struct LaneReport {
     pub next_check_at: Option<i64>,
     /// From when Squeal connects again without a request.
     pub retry_at: Option<i64>,
+    /// What it waits for, when that can take minutes.
+    pub step: Option<Step>,
 }
 
 impl LaneReport {
@@ -50,6 +53,7 @@ impl LaneReport {
             machine: None,
             next_check_at: None,
             retry_at: None,
+            step: None,
         }
     }
 }
@@ -102,8 +106,12 @@ pub fn remote_state<'a>(input: &SummaryInput<'a>) -> Standing<'a> {
             };
         }
     }
+    let waits = |state| Standing {
+        reason: reports.iter().find_map(|r| r.step).map(Step::text),
+        ..plain(state)
+    };
     if reports.iter().any(|r| r.state == LaneState::Connecting) {
-        return plain(Connecting);
+        return waits(Connecting);
     }
     if reports.iter().any(|r| r.state == LaneState::Ready) {
         return match input.degraded_disk {
@@ -111,7 +119,7 @@ pub fn remote_state<'a>(input: &SummaryInput<'a>) -> Standing<'a> {
                 reason: Some(reason),
                 ..plain(DegradedDisk)
             },
-            None => plain(Awake),
+            None => waits(Awake),
         };
     }
     if !reports.is_empty() && reports.iter().all(|r| r.state == LaneState::Asleep) {
