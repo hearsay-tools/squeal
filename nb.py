@@ -73,11 +73,25 @@ def selfmade(s):
  s.spec('owndirectrandom.test.mjs',[('owndirectrandom',P+"const g=fs.mkdtempSync(P+'/gen-q');fs.writeFileSync(g+'/g.mjs','export default (;');const value=await load(g+'/g.mjs');fs.rmSync(g,{recursive:true})")],load)
  if not s.start(25):print('INCOMPLETE-OWN',s.tag,sorted(set(s.names)-s.now().keys()))
  a=s.seen();time.sleep(20);print('OWN',s.tag,s.now(),dict(collections.Counter(x.split(':')[0] for x in s.seen())),'more in 20 s',len(s.seen())-len(a));print(s.sq('status')[:700])
+def inner(s):
+ # No link of the project leads out here: with one, a module that loads outside leaves no result (032-880).
+ bad='export default (;';good='export default 2;';C=[];r=s.r
+ def add(name,make,*steps):s.spec(name+'.test.mjs',[(name,rnd(make,"d+'/i.mjs'").replace('{out}',str(s.out)))],load);C.append((name,steps))
+ s.put('src/f9.mjs',bad);s.put('src/f9s.mjs',bad)
+ add('above',"ln(P+'/src','x');w('i.mjs','export {default} from \"./x/f9.mjs\"')",('repair',lambda:s.put('src/f9.mjs',good)),('back',lambda:s.put('src/f9.mjs',bad)))
+ add('abovefile',"ln(P+'/src/f9s.mjs','k.mjs');w('i.mjs','export {default} from \"./k.mjs\"')",('repair',lambda:s.put('src/f9s.mjs',good)),('back',lambda:s.put('src/f9s.mjs',bad)))
+ add('abovemiss',"ln(P+'/src','x');w('i.mjs','export {default} from \"./x/f10.mjs\"')",('comes',lambda:s.put('src/f10.mjs',good)),('goes',lambda:(r/'src/f10.mjs').unlink()))
+ if not s.remote:
+  s.put('packages/ws/package.json',j(dict(name='ws1337',type='module',exports='./index.mjs')));s.put('packages/ws/index.mjs',bad);(r/'node_modules/ws1337').symlink_to('../packages/ws')
+  add('workspace',"ln(P+'/node_modules','node_modules');w('i.mjs','export {default} from \"ws1337\"')",('repair',lambda:s.put('packages/ws/index.mjs',good)),('back',lambda:s.put('packages/ws/index.mjs',bad)))
+ if not s.start(25):print('INCOMPLETE-INNER',s.tag,sorted(set(s.names)-s.now().keys()))
+ print('RUNS-INNER',s.tag,dict(collections.Counter(x.split(':')[0] for x in s.seen())))
+ for name,steps in C:
+  for label,op in steps:step(s,name,label,op,12 if s.side=='H' else 2.5)
 v=sys.argv[1]
-for side,lanes in [('H',[True,False]),('O',[True]),('B',[True]),('S',[True,False])]:
- for lane in lanes:
-  for fn in [links]+([selfmade] if side!='S' else []):
-   s=Rig(v,side,lane)
-   try:fn(s)
-   except Exception:traceback.print_exc();print('ERROR',s.tag,s.sq('status','--full')[:650])
-   finally:s.stop()
+for job in sys.argv[2:]:
+ what,side,lane=job.split(':')
+ s=Rig(v,side,lane=='R')
+ try:globals()[what](s)
+ except Exception:traceback.print_exc();print('ERROR',s.tag,s.sq('status','--full')[:650])
+ finally:s.stop()
