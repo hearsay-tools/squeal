@@ -13,7 +13,11 @@ const FORMS: [(&str, &str, &str); 7] = [
     ("no folder", "", "x/y/i.mjs"),
     ("no index", "w('x/other','');", "x"),
     ("throws", "w('x/i.mjs','throw Error(1)');", "x/i.mjs"),
-    ("no neighbour", "w('x/i.mjs','import \"./none.mjs\"');", "x/i.mjs"),
+    (
+        "no neighbour",
+        "w('x/i.mjs','import \"./none.mjs\"');",
+        "x/i.mjs",
+    ),
     ("loads", "w('x/i.mjs','export default 0');", "x/i.mjs"),
 ];
 
@@ -24,7 +28,11 @@ fn outside(t: &Scratch) -> String {
     dir.canonicalize().unwrap().to_str().unwrap().to_owned()
 }
 fn body(dir: &str, make: &str, name: &str, leave: bool) -> String {
-    let leave = if leave { "" } else { "fs.rmSync(d,{recursive:true});" };
+    let leave = if leave {
+        ""
+    } else {
+        "fs.rmSync(d,{recursive:true});"
+    };
     format!(
         "const d=fs.mkdtempSync('{dir}/p-');const w=(n,s)=>{{fs.mkdirSync(d+'/x',{{recursive:true}});fs.writeFileSync(d+'/'+n,s)}};\
 {make}const v=await load(d+'/{name}');{leave}if(v!==0)throw Error(v);"
@@ -168,7 +176,11 @@ fn the_same_name_that_the_machine_had_leaves_no_pass() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_name_of_the_project_stays_an_input() {
     let t = Scratch::new("failed-project");
-    repo(&t, "", "if(await load('/gen-1337/m.mjs')!==0)throw Error('found');");
+    repo(
+        &t,
+        "",
+        "if(await load('/gen-1337/m.mjs')!==0)throw Error('found');",
+    );
     git(&t, &["add", "-A"]);
     let mut e = there(&t);
     let taught = both_taught(&mut e);

@@ -291,6 +291,8 @@ mod empty_files;
 mod env_files;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/failed_there.rs"]
+mod failed_there;
 #[path = "assembly/first_folders.rs"]
 mod first_folders;
 #[path = "assembly/first_ignored.rs"]
@@ -366,8 +368,6 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/lost_temp.rs"]
 mod lost_temp;
-#[path = "assembly/failed_there.rs"]
-mod failed_there;
 #[path = "assembly/made_there.rs"]
 mod made_there;
 #[path = "assembly/many_names.rs"]

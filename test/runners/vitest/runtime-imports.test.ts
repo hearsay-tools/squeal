@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
@@ -240,5 +249,56 @@ describe.each(INSTALLS)("%s: a file takes a name over between two tests", SLOW, 
     const second = report.observed?.find((o) => o.testFile.path === "b.test.ts");
     expect(second?.paths).toContain(`lib/${taken}`);
     expect(second?.absent ?? []).not.toContain(`lib/${taken}`);
+  });
+});
+
+/*
+ * Row 032-1337. Vite looks for an absolute path below the project's root too, so a failed import
+ * from a temporary folder names paths of the project that nobody meant. The run says what it did mean.
+ */
+describe.each(INSTALLS)("%s: an import that fails outside the project", SLOW, (install) => {
+  it("names the path that it meant, for each test that reaches the import", async () => {
+    const folder = mkdtempSync(join(realpathSync(tmpdir()), "squeal-1337-"));
+    try {
+      writeFileSync(join(folder, "broken.mjs"), "export default (;");
+      symlinkSync(".", join(folder, "via"));
+      const meant = ["broken.mjs", "none.mjs", "none/deep.mjs", "via/broken.mjs", "via"];
+      const asks = (paths: readonly string[]) =>
+        `import { expect, it } from "vitest"; import { look } from "./look"; it("finds none", async () => { for (const path of ${JSON.stringify(paths)}) expect(await look(path)).toBe("missing"); });`;
+      const files = {
+        "vitest.config.ts": 'export default { test: { include: ["*.test.ts"] } };',
+        "look.ts": `export const look = (path: string) => ${fails("path")};`,
+        "asks.test.ts": asks([...meant.map((name) => join(folder, name)), "/gen-1337/m.mjs"]),
+        "beside.test.ts":
+          'import { expect, it } from "vitest"; import { look } from "./look"; it("loads", () => { expect(look).toBeTypeOf("function"); });',
+        "plain.test.ts": asks([]).replace('import { look } from "./look";', "const look = String;"),
+      };
+      const fx = await openFixture("bare", files, (root) => {
+        const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+        mkdirSync(join(root, "node_modules"), { recursive: true });
+        symlinkSync(installed, join(root, "node_modules/vitest"));
+        return createVitestAdapter({ root, observe: () => true });
+      });
+      const tests = ["asks.test.ts", "beside.test.ts", "plain.test.ts"];
+      const report = await fx.adapter.run(
+        tests.map((path) => ref(path)),
+        fx.runOptions(),
+      );
+      expect(report.results.map((r) => [r.outcome, r.errors])).toEqual(
+        tests.map(() => ["pass", []]),
+      );
+      const row = (path: string) => report.observed?.find((o) => o.testFile.path === path);
+      const all = meant.map((name) => join(folder, name)).sort();
+      // No more of this name is there than in the project, so it can be meant for that.
+      for (const path of ["asks.test.ts", "beside.test.ts"]) {
+        expect.soft([...(row(path)?.sought ?? [])].sort(), path).toEqual(all);
+        expect.soft(row(path)?.absent, path).toContain("gen-1337/m.mjs");
+        // No module was loaded there.
+        expect.soft(row(path)?.outside, path).toBeUndefined();
+      }
+      expect.soft(row("plain.test.ts")?.sought).toBeUndefined();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
