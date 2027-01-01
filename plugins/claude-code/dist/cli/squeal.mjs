@@ -67288,6 +67288,20 @@ var init_sources2 = __esm({
       readHash(environment, id) {
         return this.#containers.get(environment.pluginContainer)?.stamps.get(id)?.hash;
       }
+      /**
+       * 032-1374: drops what `environment` holds of `module` if its file has other bytes by now. A
+       * test can write a module in each run, and a Vitest that runs on would serve it the text of the
+       * run before. Bytes that this run has read already stay known (`#replaced`).
+       */
+      async refresh(environment, module2) {
+        const id = module2.id;
+        const stamp2 = id ? this.#containers.get(environment.pluginContainer)?.stamps.get(id) : null;
+        if (!stamp2 || cachedTransform(module2) === null) return;
+        const stat11 = await statOrNull(stamp2.file);
+        if (stat11 && sameStat2(stat11, stamp2.stat) && !isRacy(stamp2.stat, stamp2.hashedAt)) return;
+        if ((await readStamp(stamp2.file))?.hash !== stamp2.hash)
+          environment.moduleGraph.invalidateModule(module2);
+      }
       async #stamp(reads2, id) {
         const file = fileOf3(id);
         const loadedAt = this.now();
@@ -68633,10 +68647,13 @@ var init_computed_imports = __esm({
       #asked = /* @__PURE__ */ new WeakMap();
       #edges = [];
       #by = /* @__PURE__ */ new Map();
+      /** What such an import loaded, with all that it imports in turn. */
+      #below = /* @__PURE__ */ new Set();
       clear() {
         this.#asked = /* @__PURE__ */ new WeakMap();
         this.#edges = [];
         this.#by.clear();
+        this.#below.clear();
       }
       /** After Vite served the module `id` to `importer`. True for the first load by a computed name. */
       note(id, importer, environment) {
@@ -68645,10 +68662,16 @@ var init_computed_imports = __esm({
         const asked = this.#importer(importer, environment);
         if (asked.seen.has(target)) return false;
         asked.seen.add(target);
+        if (!this.plain(target, importer, environment)) this.#below.add(target);
         if (asked.named.has(target)) return false;
         this.#edges.push({ above: asked.nodes, target });
         this.#by.set(target, [...this.#by.get(target) ?? [], ...asked.nodes]);
         return true;
+      }
+      /** Is this an import that stands in a file, with no computed name above it in this run? */
+      plain(module2, importer, environment) {
+        const { named: named5, nodes } = this.#importer(importer, environment);
+        return named5.has(module2) && !nodes.some((node2) => this.#below.has(node2));
       }
       #importer(importer, environment) {
         let importers = this.#asked.get(environment);
@@ -68742,12 +68765,14 @@ var init_runtime_imports = __esm({
     init_project();
     init_urls();
     RuntimeImports = class {
-      constructor(paths, outside2) {
+      constructor(paths, outside2, sources) {
         this.paths = paths;
         this.outside = outside2;
+        this.sources = sources;
       }
       paths;
       outside;
+      sources;
       #wrappers = /* @__PURE__ */ new WeakMap();
       #ours = /* @__PURE__ */ new WeakSet();
       #computed = new ComputedImports();
@@ -68770,6 +68795,7 @@ var init_runtime_imports = __esm({
         const { root } = project.config;
         const extensions = resolveExtensions(project);
         return async (url, importer, environment, ...rest2) => {
+          if (importer !== void 0) await this.#refresh(url, root, importer, environment);
           let served2;
           try {
             served2 = await fetch2(url, importer, environment, ...rest2);
@@ -68789,6 +68815,16 @@ var init_runtime_imports = __esm({
           }
           return served2;
         };
+      }
+      /** Of an import by a computed name or below one: the test can have just written that file (032-1374). */
+      async #refresh(url, root, importer, environment) {
+        const { moduleGraph } = environment;
+        for (const file of this.#targets(url, root)) {
+          for (const module2 of moduleGraph.getModulesByFile(file) ?? []) {
+            if (this.#computed.plain(module2, importer, environment)) continue;
+            await this.sources().refresh(environment, module2);
+          }
+        }
       }
       /** What is missing is asked now: the run can make it later. */
       #look(paths, sought, importer, environment) {
@@ -69554,7 +69590,7 @@ var init_adapter2 = __esm({
         this.#note = note;
         this.#observer = new VitestObserver(paths, observe2);
         this.#outside = new OutsideImports(paths);
-        this.#runtimeImports = new RuntimeImports(paths, this.#outside);
+        this.#runtimeImports = new RuntimeImports(paths, this.#outside, () => this.#sources);
       }
       paths;
       host;
