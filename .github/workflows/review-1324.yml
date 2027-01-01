@@ -1,0 +1,61 @@
+name: Review own writes
+on:
+  push:
+    branches: ['probe/review-1324-join-a']
+permissions:
+  contents: read
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.19.0', '26.13.0']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          git switch -c probe/review-1324-integrated 5efdbd92dd3247eeda683cf50a96e5c841f63bdc
+          git config user.name Review
+          git config user.email review@example.org
+          git merge --no-ff --no-commit 91f7725e2f6f5fab57f0e573384614bc101bb435 || test "$(git diff --name-only --diff-filter=U | wc -l)" = '6'
+          git diff --name-only --diff-filter=U
+          git checkout --ours -- plugins/{antigravity,claude-code,codex-runtime,opencode,pi}/dist/cli/squeal.mjs plugins/codex-runtime/runtime.json
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - run: pnpm install --frozen-lockfile
+      - id: build
+        run: |
+          pnpm run build
+          git add -- plugins
+          test -z "$(git ls-files -u)"
+          git commit -m 'probe: integrate rows 1324 and 1337' -m 'Co-Authored-By: Codex <noreply@openai.com>'
+          git log -1 --format='%H %T %P'
+          git describe --tags --match 'squeal--v*' --abbrev=0
+          git diff --exit-code --stat
+      - uses: astral-sh/setup-uv@v10.3.0
+        if: matrix.node == '22.19.0'
+        with: {version: '0.12.2', enable-cache: false}
+      - if: matrix.node == '22.19.0'
+        run: uv python install 3.10 3.13
+      - if: always() && steps.build.outcome == 'success'
+        run: pnpm exec vitest run test/runners/observe/ test/runners/vitest/runtime-imports.test.ts
+      - if: always() && steps.build.outcome == 'success' && matrix.node == '22.19.0'
+        run: pnpm exec vitest run test/keys/
+      - if: always() && steps.build.outcome == 'success' && matrix.node == '26.13.0'
+        working-directory: rust
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          rustup toolchain install
+          cargo build --locked -q -p squeal-cli
+          export SQUEAL_BIN=$PWD/target/debug/squeal
+          cargo test --locked -p squeal-engine --test assembly -- scratch:: own_writes:: failed_there:: --include-ignored --test-threads=1
+      - if: always() && steps.build.outcome == 'success'
+        run: pnpm run build && git diff --exit-code --stat
