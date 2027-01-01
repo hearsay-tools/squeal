@@ -1,0 +1,30 @@
+name: Compare settings
+on: {push: {branches: [probe/review-267-rule]}}
+permissions: {contents: read}
+env:
+  GIT_NO_REPLACE_OBJECTS: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: |
+          test "$(git rev-parse HEAD^)" = 7be6af1ec20a89e61cd22d41f75bdc70bd95bec3
+          git diff --exit-code HEAD^ -- . ":!rust/crates/squeal-engine/src/listing/git/tests/names.rs" ":!.github/workflows/review267.yml"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+      - run: |
+          rustup toolchain install
+          cargo test --locked -p squeal-engine --lib -- --nocapture --test-threads 1 review_when_git_settings_move a_comparison_reads_the_settings_only_if_it_finds_something
+        working-directory: rust
