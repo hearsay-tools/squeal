@@ -6,8 +6,9 @@ use super::{
     again::{Nested, Way},
     inspect::{Entry, Root, Walk},
     scratch::Stamp as Times,
+    settled::settled,
     split::Threads,
-    views::{Affected, Directory, Entries, Read, Views, bare, directory, listing, look},
+    views::{Affected, Directory, Read, Views, bare, directory, listing, look},
 };
 use crate::{
     paths::PathId,
@@ -40,6 +41,7 @@ struct Tree {
 }
 
 #[derive(Default)]
+#[cfg_attr(test, derive(Clone, PartialEq))]
 pub(super) struct Trees {
     /// None until a pass has followed the root.
     roots: BTreeMap<Directory, Option<Tree>>,
@@ -83,28 +85,18 @@ impl Observed {
 struct Looks<'a> {
     root: &'a Root,
     views: Views,
-    children: HashMap<Directory, Entries>,
     /// Those that the pass before had too, read on several threads.
-    ahead: HashMap<Directory, (Read, Entries)>,
-}
-
-/// With the entries that a tree can go on through.
-fn folders(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
-    let (read, mut entries) = look(root, name)?;
-    entries.retain(|(_, kind)| matches!(kind, FileType::Directory | FileType::Symlink));
-    entries.shrink_to_fit();
-    Ok((read, entries))
+    ahead: HashMap<Directory, Read>,
 }
 
 impl Looks<'_> {
     fn look(&mut self, ledger: &Ledger, dir: Directory) -> io::Result<()> {
         if !self.views.contains_key(&dir) {
-            let (read, entries) = match self.ahead.remove(&dir) {
+            let read = match self.ahead.remove(&dir) {
                 Some(found) => found,
-                None => folders(self.root, bare(ledger, dir)?)?,
+                None => look(self.root, bare(ledger, dir)?)?.0,
             };
             self.views.insert(dir, Some(read));
-            self.children.insert(dir, entries);
         }
         Ok(())
     }
@@ -113,7 +105,7 @@ impl Looks<'_> {
     fn look_ahead(&mut self, threads: Threads, ledger: &Ledger, dirs: &[Directory]) {
         let parts = threads.each(dirs, |part| {
             let read =
-                |&dir: &Directory| Some((dir, folders(self.root, bare(ledger, dir).ok()?).ok()?));
+                |&dir: &Directory| Some((dir, look(self.root, bare(ledger, dir).ok()?).ok()?.0));
             part.iter().filter_map(read).collect::<Vec<_>>()
         });
         self.ahead.extend(parts.into_iter().flatten());
@@ -134,8 +126,9 @@ impl Looks<'_> {
                 tree.whole = false;
                 continue;
             }
+            let inner = read.inner();
             let base = bare(ledger, dir)?.as_bytes().to_vec();
-            for (name, kind) in self.children.get(&dir).into_iter().flatten() {
+            for (name, kind) in inner.iter().flat_map(|inner| inner.iter()) {
                 let mut path = base.clone();
                 if !path.is_empty() {
                     path.push(b'/');
@@ -295,23 +288,40 @@ impl Listing {
         let mut looks = Looks {
             root,
             views: Views::new(),
-            children: HashMap::new(),
             ahead: HashMap::new(),
         };
-        // The ordinary file walk already inspected these parents. A digest
-        // never supplies children: even a newly recursive read needs entries.
+        // The ordinary file walk already inspected these parents.
         let at = self.views_at.min(revision.created_at());
         let keep = |dir: &Directory| {
-            let walk = pinned?;
+            // A moving pass skips final verification, so its early stats
+            // prove nothing. The visits below verify their own.
+            let walk = pinned.filter(|_| !root.moving)?;
             let path = ledger.paths().resolve((*dir)?)?;
             let stat = walk.parent(root, super::path(path))?;
             self.views[dir].as_ref()?.holds(stat, at).then_some(())
         };
-        let (kept, read): (Vec<_>, Vec<_>) = self
+        let (kept, mut read): (Vec<_>, Vec<_>) = self
             .views
             .keys()
             .copied()
             .partition(|dir| keep(dir).is_some());
+        let mut keep = |kept: Vec<Directory>| {
+            let views = kept.into_iter().map(|dir| (dir, self.views[&dir].clone()));
+            looks.views.extend(views);
+        };
+        keep(kept);
+        if pinned.is_some() {
+            // And of the others each one that it did not come to (032-1385).
+            keep(settled(
+                threads,
+                root,
+                ledger,
+                &self.views,
+                read.clone(),
+                at,
+            ));
+            read.retain(|dir| !looks.views.contains_key(dir));
+        }
         looks.look_ahead(threads, ledger, &read);
         let mut moved = BTreeSet::new();
         let mut first = true;
@@ -329,13 +339,6 @@ impl Listing {
             roots.insert(dir, Some(tree));
         }
         let trees = Trees::new(roots);
-        // A recursive walk above always wins. It has re-read the directory.
-        for dir in kept {
-            looks
-                .views
-                .entry(dir)
-                .or_insert_with(|| self.views[&dir].clone());
-        }
         for (&dir, old) in &self.views {
             looks.look(ledger, dir)?;
             if *old != looks.views[&dir] || affected.contains(dir) {

@@ -371,8 +371,30 @@ fn entries_of_the_root_are_told_with_their_kind_also_where_nothing_is_watched() 
             ("ignored", false, true)
         ]
     );
+    // A look that failed gives them back: the next one has these and the newer.
+    fs::create_dir(root.join("aside")).unwrap();
+    let spec = WatchSpec {
+        excluded: [PathBuf::from("out")].into(),
+        ..WatchSpec::default()
+    };
+    live.watch.update(spec).unwrap();
+    live.watch.return_entries(came);
+    fs::write(root.join("new"), "").unwrap();
+    let both = live.watch.entries();
+    let kinds = |name: &str| both.names.get(Path::new(name)).map(|k| (k.file, k.folder));
+    assert_eq!(kinds("file"), Some((true, false)));
+    assert_eq!(kinds("aside"), Some((true, true)));
+    assert_eq!(kinds("ignored"), Some((false, true)));
+    assert_eq!(kinds("new"), Some((true, false)));
+    assert!(!both.lost && !both.more);
+    assert!(live.watch.entries().names.is_empty());
     live.watch.lose_entries();
-    assert!(live.watch.entries().lost);
+    let lost = live.watch.entries();
+    assert!(lost.lost && !lost.more);
+    let more = squeal_watch::Entries { more: true, ..lost };
+    live.watch.return_entries(more);
+    let lost = live.watch.entries();
+    assert!(lost.lost && lost.more);
 }
 
 #[cfg(target_os = "linux")]
