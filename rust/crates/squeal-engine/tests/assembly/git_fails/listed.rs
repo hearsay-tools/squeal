@@ -4,7 +4,7 @@ use super::*;
 use squeal_engine::assembly::FileStatus;
 
 /// `body` is that of a test, which ends well at first.
-fn rested(name: &str, body: &str) -> Bed {
+pub(super) fn rested(name: &str, body: &str) -> Bed {
     let mut bed = Bed::rests(&format!("listed-{name}"), false);
     spec(&bed.t, "b.test.mjs", body);
     git(&bed.t, &["add", "-A"]);
@@ -15,7 +15,7 @@ fn rested(name: &str, body: &str) -> Bed {
     bed
 }
 /// Until all files have their result, and nothing came for a while.
-fn rests(bed: &mut Bed) {
+pub(super) fn rests(bed: &mut Bed) {
     let mut since = Instant::now();
     until_in(30, || {
         let ended = bed.pump().is_some();
@@ -27,10 +27,10 @@ fn rests(bed: &mut Bed) {
         since.elapsed() > Duration::from_millis(1_200)
     });
 }
-fn of_b(bed: &Bed) -> FileStatus {
+pub(super) fn of_b(bed: &Bed) -> FileStatus {
     bed.e.status().files.pop().unwrap()
 }
-fn outcome(bed: &Bed) -> Outcome {
+pub(super) fn outcome(bed: &Bed) -> Outcome {
     of_b(bed).known.unwrap().states[0].outcome
 }
 /// Folders come and go in `out/late`, for longer than the watch waits. How often git
@@ -55,7 +55,7 @@ fn others_write(bed: &mut Bed) -> usize {
     bed.calls("status")
 }
 /// A look at everything finds nothing that the looks before did not.
-fn compares(mut bed: Bed, what: &str) {
+pub(super) fn compares(mut bed: Bed, what: &str) {
     let now = of_b(&bed);
     let number = bed.e.ledger().number();
     bed.e.reconcile();
@@ -66,8 +66,8 @@ fn compares(mut bed: Bed, what: &str) {
 }
 
 /// The folder is not there yet, so its name alone is an input, and stays one.
-const LOOKS: &str = "fs.existsSync('out/late');";
-const LISTS: &str =
+pub(super) const LOOKS: &str = "fs.existsSync('out/late');";
+pub(super) const LISTS: &str =
     "if(fs.existsSync('out/late')&&fs.readdirSync('out/late').includes('bad'))throw Error('bad');";
 
 /// In a new clone the first test that looks for such a folder finds nothing.
