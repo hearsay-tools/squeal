@@ -52,7 +52,9 @@ export default {
         `all current after the last write, ${asks ? "somebody asks" : "nobody asks"}`,
         await s.until(whole),
       );
-      await asked;
+      const answer = await asked;
+      if (answer && answer.code !== 0)
+        s.note(`run --all --wait: exit ${answer.code} ${answer.text}`);
     }
   },
 };
