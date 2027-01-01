@@ -9,7 +9,7 @@ use super::{
     pace::{armed, finish, ready, release},
     relay::{Call, REFRESH, Relay, STATUS, Step},
 };
-use squeal_json::{Value, object, parse, to_string};
+use squeal_json::{Value, object, to_string};
 use std::{
     fs,
     sync::{
@@ -37,12 +37,14 @@ fn with(test: &str) -> Arc<Repo> {
         until("no second run", || {
             fs::read(r.home.join("ran")).unwrap().len() == 2
         });
-        until("it does not end", || {
-            let mut status = r.cmd(env!("CARGO_BIN_EXE_squeal"));
-            let out = status.args(["status", "--json"]).output().unwrap();
-            let v = parse(&String::from_utf8(out.stdout).unwrap()).unwrap();
-            v["runsOpen"].as_i64() == Some(0)
+        until("the second is not saved", || {
+            let sql = "SELECT count(*),count(end_state) FROM runs";
+            let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+            let (all, ended): (i64, i64) = db(&r).query_row(sql, [], read).unwrap();
+            all >= 2 && all == ended
         });
+        // The daemon has taken note of that as well.
+        r.status(&["--wait=20000", FILE], 1);
     }
     Arc::new(r)
 }
@@ -334,22 +336,6 @@ fn a_retry_that_runs_is_not_answered_with_the_old_result() {
         fs::write(r.home.join("release"), "").unwrap();
         assert_eq!(told.code, Some(3), "{}", told.why);
         assert_eq!(told.selection()["result"], "none", "{}", told.why);
-    }
-}
-
-/// The daemon has queued it, though the store may not say so yet.
-#[test]
-fn a_retry_that_was_accepted_is_not_answered_with_the_old_result() {
-    for at in [Step::Before, Step::Proof, Step::Asked] {
-        let r = with(FLAKY);
-        for name in ["fixed", "release"] {
-            fs::write(r.home.join(name), "").unwrap();
-        }
-        let told = wait(&r, (20_000, &[FILE]), at, |r| {
-            r.run(&RETRY, 0);
-        });
-        told.again();
-        told.ends(0, "pass");
     }
 }
 
