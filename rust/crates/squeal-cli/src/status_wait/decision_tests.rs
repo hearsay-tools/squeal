@@ -376,3 +376,56 @@ fn an_empty_list_counts_only_where_the_setting_leaves_the_file_out() {
     a.selected.not_run.clear();
     assert_eq!(reason(a), "unlisted", "a path that no setting explains");
 }
+
+/// 032-1416. Only a listed test file is all that a name can ask for.
+#[test]
+fn beside_a_failed_runner_only_test_files_pass_and_a_known_failure_stays_one() {
+    let beside = |fail, kind: Option<&str>| {
+        let mut a = current(fail);
+        a.selected.failed = true;
+        if let Some(kind) = kind {
+            let path = object! {"path"=>"src","kind"=>kind,"selects"=>1i64};
+            a.selected.paths.push(path);
+        }
+        a
+    };
+    let result = |a: Answer, wait| {
+        let (json, text) = render(a, wait, LIMIT - TICK);
+        let of = |key: &str| json[key].as_str().unwrap_or("").to_owned();
+        ((of("result"), of("reason")), text)
+    };
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    for wait in [Some(LIMIT), None] {
+        assert_eq!(result(beside(false, None), wait).0, pair("pass", ""));
+        for (kind, may) in [
+            ("source", "may read src;"),
+            ("directory", "may lie in src;"),
+        ] {
+            let (said, text) = result(beside(false, Some(kind)), wait);
+            assert_eq!(said, pair("none", "runner-failed"), "{kind}");
+            assert!(
+                text.contains(may) && text.contains("the test files selected at"),
+                "{text}"
+            );
+            let (said, _) = result(beside(true, Some(kind)), wait);
+            assert_eq!(said, pair("fail", ""), "{kind}");
+        }
+    }
+}
+
+/// Its next try can still bring the file. What fails already needs none.
+#[test]
+fn a_wait_for_a_source_hears_the_next_try_of_a_failed_runner() {
+    let awaits = |fail, failed, kind: &str| {
+        let mut a = current(fail);
+        a.selected.failed = failed;
+        a.selected.paths = vec![object! {"path"=>"src","kind"=>kind,"selects"=>1i64}];
+        let obs = |now: bool| object! {"failedRetrying"=>now};
+        assert!(!a.selected.awaits_runner(&obs(false)));
+        a.selected.awaits_runner(&obs(true))
+    };
+    assert!(awaits(false, true, "source") && awaits(false, true, "directory"));
+    assert!(!awaits(false, true, "test-file"));
+    assert!(!awaits(true, true, "source"));
+    assert!(!awaits(false, false, "source"));
+}

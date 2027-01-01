@@ -257,6 +257,18 @@ pub(super) fn named(
             format!("no test file's closure holds {names}")
         });
     }
+    let why = reason == Some("runner-failed") && paths.is_empty() && total > 0;
+    for p in sel.partial().into_iter().filter(|_| why) {
+        let (path, kind) = (s(&p["path"]), &p["kind"]);
+        let part = if *kind == "directory" {
+            "lie in"
+        } else {
+            "read"
+        };
+        paths.push(format!(
+            "a test file of the failed runner may {part} {path}"
+        ));
+    }
     let paths = paths.join("; ");
     let mut line = match reason {
         None | Some("focused") if sel.focus.is_some() => {
@@ -300,7 +312,7 @@ pub(super) fn named(
             format!("No verdict: {paths}")
         }
         Some(why @ ("unmatched" | "not-run" | "runner-failed")) => {
-            let which = if why == "not-run" {
+            let which = if why == "not-run" || sel.unmatched.is_empty() {
                 "selected"
             } else {
                 "the other paths select"

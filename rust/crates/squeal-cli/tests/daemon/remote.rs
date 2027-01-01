@@ -11,6 +11,7 @@ use std::{
 mod asleep;
 mod broken_config;
 mod moved_node;
+mod partial;
 mod status;
 
 pub(crate) fn configure(root: &Path, home: &Path, planning: &str) -> std::ffi::OsString {
