@@ -1,7 +1,8 @@
 //! 032-556: status says that background tests wait for CPU, and why the
 //! shared pool cannot be used. One `pool-wait:<id>` row as stable writes it
-//! (011-309) and one note. Writes never hold the engine up, and an error
-//! only delays them: they say nothing that a result depends on.
+//! (011-309), one `quiet:<id>` row for the waits for quiet (032-1414) and one
+//! note. Writes never hold the engine up, and an error only delays them: they
+//! say nothing that a result depends on.
 use super::*;
 use crate::{
     journal::queue::{Request, Step},
@@ -31,6 +32,9 @@ struct Lane {
     gate: Gate,
 }
 
+/// A lane, whether its catch-up waits (or else what an edit cut), and until when.
+type QuietEnd = (String, bool, u64);
+
 pub(super) struct Desk {
     slots: host_slots::Slots,
     lanes: BTreeMap<String, Lane>,
@@ -39,6 +43,10 @@ pub(super) struct Desk {
     limit: (Option<WatchLimit>, Option<Option<WatchLimit>>),
     /// The lanes that the store shows, and when it was written.
     row: (Vec<String>, u64),
+    /// The waits for quiet, and those that the store shows, if that is known.
+    /// It is written when one begins, moves or is cut short, not when it ends:
+    /// status drops a time that has passed.
+    quiet: (Vec<QuietEnd>, Option<Vec<QuietEnd>>),
     /// The trouble that it shows, and when the last one was written.
     note: (Option<Arc<str>>, Option<u64>),
     /// Status ignores a row older than the daemon: a clock set back must
@@ -72,6 +80,7 @@ impl Desk {
             trouble: None,
             limit: (None, None),
             row: (vec![String::new()], 0),
+            quiet: (vec![], None),
             note: (Some("".into()), None),
             started: at,
             job: None,
@@ -104,6 +113,16 @@ impl Desk {
         self.slots.observe(e);
         self.trouble = decision.trouble;
         self.limit.0 = e.watch_limit();
+        let ends = e.quiet_ends(clock.0);
+        let ends = ends.filter_map(|(lane, caught, end)| Some((name(lane, None)?, caught, end)));
+        self.quiet(ends.collect(), clock.0);
+    }
+
+    fn quiet(&mut self, ends: Vec<QuietEnd>, now: u64) {
+        if let Some(shown) = &mut self.quiet.1 {
+            shown.retain(|(.., end)| *end > now);
+        }
+        self.quiet.0 = ends;
     }
 
     /// `asked`: the denied asks. `running`: each open tier's lane, and whether
@@ -143,6 +162,7 @@ impl Desk {
             && self.slots.still()
             && self.lanes.is_empty()
             && self.row.0.is_empty()
+            && self.quiet.1.as_ref() == Some(&self.quiet.0)
             && self.trouble == self.note.0
             && self.limit.1 == Some(self.limit.0)
     }
@@ -156,6 +176,7 @@ impl Desk {
                 Ok(Step::Committed(())) => (),
                 Err(e) => {
                     self.slots.retry();
+                    self.quiet.1 = None;
                     eprintln!("capacity status: {e}");
                 }
             }
@@ -168,6 +189,12 @@ impl Desk {
     fn due(&mut self, id: &str, now: u64, at: i64) -> Option<Job<()>> {
         if let Some(job) = self.slots.due(id) {
             return Some(job);
+        }
+        if self.quiet.1.as_ref() != Some(&self.quiet.0) {
+            self.quiet.1 = Some(self.quiet.0.clone());
+            let row = quiet_row(&self.quiet.0, now, at.max(self.started));
+            let key = format!("quiet:{id}");
+            return Some(write(id, move |tx| notes::set(tx, &key, &row)));
         }
         let shown = |l: &Lane| now.saturating_sub(l.began) >= SHOWN_MS;
         let names: Vec<String> = (self.lanes.iter().filter(|(_, l)| shown(l)))
@@ -242,6 +269,21 @@ fn row<'a>(lanes: impl Iterator<Item = (&'a str, &'a Lane)>, at: i64) -> String 
     to_string(&object! {"at"=>at,"lanes"=>all})
 }
 
+/// `{at, lanes, catchUp}` as stable writes it (`publishQuiet`), or nothing.
+fn quiet_row(ends: &[QuietEnd], now: u64, at: i64) -> String {
+    if ends.is_empty() {
+        return String::new();
+    }
+    let of = |catch_up: bool| {
+        let mut lanes = Object::new();
+        for (lane, _, end) in ends.iter().filter(|(_, c, _)| *c == catch_up) {
+            lanes.insert(lane.as_str(), at + end.saturating_sub(now) as i64);
+        }
+        lanes
+    };
+    to_string(&object! {"at"=>at,"lanes"=>of(false),"catchUp"=>of(true)})
+}
+
 fn put(id: &str, row: String) -> Job<()> {
     let key = format!("pool-wait:{id}");
     write(id, move |tx| notes::set(tx, &key, &row))
@@ -308,5 +350,43 @@ mod tests {
         assert_eq!(waiting(&desk), ["slow:jest"]);
         desk.turn(vec![], &[], false, (FRESH_MS, 0));
         assert!(waiting(&desk).is_empty(), "too old");
+    }
+
+    /// 032-1414: written when a wait begins, moves or is cut short, and not
+    /// when it ends by itself.
+    #[test]
+    fn a_wait_for_quiet_is_stored_once_and_its_end_costs_no_write() {
+        let mut desk = Desk::empty(0);
+        desk.slots.due("w");
+        desk.limit.1 = Some(None);
+        desk.row.0.clear();
+        desk.note.0 = None;
+        // A daemon that was killed can have left one.
+        assert!(!desk.still() && desk.due("w", 0, 0).is_some() && desk.still());
+        let until = |end| vec![(lane("vitest"), true, end)];
+        let mut writes = |ends, now: u64| {
+            desk.quiet(ends, now);
+            let job = desk.due("w", now, now as i64).is_some();
+            assert!(desk.still());
+            job
+        };
+        assert!(writes(until(120_000), 0));
+        assert!(!writes(until(120_000), 1_000));
+        // Another edit, then the end.
+        assert!(writes(until(125_000), 5_000));
+        assert!(!writes(vec![], 125_000));
+        // `run --all` ends the next one early.
+        assert!(writes(until(300_000), 180_000));
+        assert!(writes(vec![], 181_000));
+        assert_eq!(quiet_row(&[], 0, 7), "");
+        let row = quiet_row(
+            &[(lane("jest"), false, 30), (lane("vitest"), true, 90)],
+            10,
+            7,
+        );
+        assert_eq!(
+            row,
+            r#"{"at":7,"lanes":{"jest":27},"catchUp":{"vitest":87}}"#
+        );
     }
 }

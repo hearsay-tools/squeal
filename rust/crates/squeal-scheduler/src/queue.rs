@@ -103,6 +103,19 @@ impl Scheduler {
         (files, wake.0)
     }
 
+    /// Each lane's open waits for quiet, for status: after a cancel, and (`true`)
+    /// before its catch-up. Reads no file.
+    pub fn quiet_ends(&self, now: u64) -> impl Iterator<Item = (Lane, bool, u64)> {
+        let ends = |of: &BTreeMap<Lane, u64>, catch_up| {
+            let open = of.iter().filter(move |(_, end)| **end > now);
+            open.map(move |(&lane, &end)| (lane, catch_up, end))
+                .collect::<Vec<_>>()
+        };
+        ends(&self.quiet.backlog, false)
+            .into_iter()
+            .chain(ends(&self.quiet.catch_up, true))
+    }
+
     /// Suppress new starts and edit cancellations, but not host deadlines.
     pub fn hold_until(&mut self, until: Option<u64>) {
         self.hold = until;

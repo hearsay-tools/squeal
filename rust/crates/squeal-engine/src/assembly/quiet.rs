@@ -54,6 +54,14 @@ impl WorktreeEngine {
         self.scheduler.quiet_demand(now)
     }
 
+    /// Each lane's waits for quiet (`Scheduler::quiet_ends`, 032-1414).
+    pub fn quiet_ends(
+        &self,
+        now: u64,
+    ) -> impl Iterator<Item = (squeal_scheduler::Lane, bool, u64)> {
+        self.scheduler.quiet_ends(now)
+    }
+
     /// Close only settled hosts. False means busy or not ready. Idempotent.
     /// Keep stepping on absolute wakes, including while a write is pending.
     pub fn quiet(&mut self) -> io::Result<bool> {

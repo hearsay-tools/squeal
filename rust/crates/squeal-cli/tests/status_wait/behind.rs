@@ -10,8 +10,8 @@ use std::{
 const LAST: &str =
     "`squeal status --wait 60000 <test file>` moves a named one ahead when that tier ends";
 
-/// Three tests of `runner` that all passed. `a` and `b` take as long as the file `hold` is there.
-fn rested(r: &Repo, runner: &str) {
+/// Three tests of `runner`. `a` and `b` take as long as the file `hold` is there.
+fn made(r: &Repo, runner: &str) {
     let node = runner == "node-test";
     let config = object! {"coverage"=>object!{"enabled"=>false},
     "baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
@@ -33,6 +33,11 @@ fn rested(r: &Repo, runner: &str) {
     for name in ["a", "b", "own"] {
         edit(r, runner, name, "");
     }
+}
+
+/// The same after `start`, and all passed.
+fn rested(r: &Repo, runner: &str) {
+    made(r, runner);
     r.run(&["start"], 0);
     let named = ["--wait=60000", "a.test.mjs", "b.test.mjs", "own.test.mjs"];
     r.status(&named, 0);
@@ -168,4 +173,61 @@ fn a_path_that_looks_like_a_template_is_printed_as_it_is() {
     fs::remove_file(r.home.join("hold")).unwrap();
     let line = format!("queued behind {slow}.test.mjs, which runs now in the node-test lane: ");
     assert!(text.contains(&line), "{line}{text}");
+}
+
+/// 032-1414. Vitest's catch-up waits for two minutes without an edit. Status says until
+/// when, and what ends that; but a file that waits for a running test still names it.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_catch_up_that_waits_for_quiet_says_until_when() {
+    let r = Repo::new();
+    fs::write(r.root.join("dep.mjs"), "export const x = 1;\n").unwrap();
+    fs::write(r.root.join("lib.mjs"), "export {x} from './dep.mjs';\n").unwrap();
+    for i in 0..9 {
+        let text = "import {it} from 'vitest';import {x} from './lib.mjs';it('t',()=>{x});\n";
+        fs::write(r.root.join(format!("t{i}.test.mjs")), text).unwrap();
+    }
+    made(&r, "vitest");
+    r.run(&["start"], 0);
+    r.run(&["run", "--all", "--wait", "60000"], 0);
+    fs::write(r.root.join("dep.mjs"), "export const x = 2;\n").unwrap();
+    let quiet = |v: &Value| {
+        let groups = v["outstanding"].as_array();
+        groups?
+            .iter()
+            .find_map(|g| g["standing"]["quietUntil"].as_i64())
+    };
+    let waits = until(&r, |v| phases(v, 0, 5) && quiet(v).is_some());
+    let text = r.run(&["status"], 0);
+    let line = "  5 test files queued: the vitest lane waits for quiet until ";
+    assert!(text.contains(line), "{text}");
+    let why = ", 120 s after the last edit that queued catch-up of it: ";
+    assert!(text.contains(why), "{text}");
+    assert!(
+        text.contains("; `squeal run --all` ends the wait\n"),
+        "{text}"
+    );
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+    let left = quiet(&waits).unwrap() - now;
+    assert!((60_000..=120_000).contains(&left), "{left}");
+
+    let hold = r.home.join("hold");
+    fs::write(&hold, "").unwrap();
+    edit(&r, "vitest", "a", "1");
+    // Some of the catch-up can run beside it.
+    let of = |v: &Value, phase: &str, name: &str| {
+        let files = v["pendingTestFiles"][phase]["files"].as_array();
+        files.is_some_and(|f| f.iter().any(|f| f["path"].as_str() == Some(name)))
+    };
+    until(&r, |v| of(v, "running", "a.test.mjs"));
+    edit(&r, "vitest", "own", "1");
+    until(&r, |v| of(v, "queued", "own.test.mjs"));
+    let text = r.run(&["status"], 0);
+    fs::remove_file(&hold).unwrap();
+    assert!(text.contains(" queued behind a.test.mjs"), "{text}");
+    assert!(!text.contains("waits for quiet"), "{text}");
+
+    r.run(&["run", "--all", "--wait", "30000"], 0);
+    let text = r.run(&["status"], 0);
+    assert!(!text.contains("waits for quiet"), "{text}");
 }
