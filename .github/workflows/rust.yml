@@ -93,8 +93,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo sysctl -qw kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          PERF=1 SCENES=singles python3 -u probe1226/scene.py $RUNNER_TEMP/out normal@${{ inputs.hooks }} 1 "named=$RUNNER_TEMP/p/named/bin/squeal"
-          for d in /home/runner/perf-named-*.data; do n=8; case $d in *tool-no_news*) n=10;; *stop-no_news*) n=5;; esac
+          s=${{ inputs.hooks }}; [[ $s = *@* ]] || s=normal@$s
+          for b in named extra; do [ -d $RUNNER_TEMP/p/$b ] || continue; PERF=1 SCENES=singles python3 -u probe1226/scene.py $RUNNER_TEMP/out $s 1 "$b=$RUNNER_TEMP/p/$b/bin/squeal"; done
+          for d in /home/runner/perf-named-*.data /home/runner/perf-extra-*.data; do [ -f $d ] || continue; echo "=== $(basename $d)"; n=8; case $d in *tool-no_news*) n=10;; *stop-no_news*) n=5;; esac
             sudo perf script --no-inline -F ip,sym -i $d 2>/dev/null | python3 probe1226/stacks.py $n > $RUNNER_TEMP/out/$(basename $d .data).txt; head -70 $RUNNER_TEMP/out/$(basename $d .data).txt
           done
       - uses: actions/upload-artifact@v4
