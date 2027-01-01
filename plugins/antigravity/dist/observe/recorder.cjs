@@ -199,6 +199,20 @@ function install(settings) {
   const ownFile = () => globalThis.__vitest_worker__?.filepath ?? settings.file ?? threadFile();
   const current = () => globalThis[CURRENT_FILE] ?? ownFile();
 
+  /**
+   * Does `p` name the folder that `path.resolve` makes of it? That takes `link/..` away, and the
+   * system goes up from where the link leads (032-1329). Nothing that Node refuses either.
+   */
+  const isStraight = (p) => {
+    const text = typeof p === "string" ? p : Buffer.isBuffer(p) ? p.toString() : fileURLToPath(p);
+    if (text.includes("\0")) return false;
+    const parts = text.split(path.sep);
+    const up = parts.lastIndexOf("..");
+    if (up === -1) return true;
+    const head = parts.slice(0, up + 1).join(path.sep);
+    return realpath(head) === realpath(path.resolve(head));
+  };
+
   const toPath = (p) => {
     if (typeof p === "string") return path.resolve(p);
     if (p instanceof URL) return p.protocol === "file:" ? fileURLToPath(p) : null;
@@ -498,9 +512,9 @@ function install(settings) {
    * that it looked at before it started a process, which can have removed it unseen. What a
    * process or thread of the test makes is not told apart from what stood there.
    */
-  const making = (abs, bare) => {
+  const making = (abs, bare, p) => {
     const file = current();
-    if (typeof file !== "string" || settings.started) return;
+    if (typeof file !== "string" || settings.started || !isStraight(p)) return;
     const known = seen.get(file);
     const clean = [];
     for (let at = abs; at.length > top.length; at = path.dirname(at)) {

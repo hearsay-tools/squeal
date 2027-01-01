@@ -2,10 +2,10 @@ name: Review 1329
 on:
   push:
     branches: [probe/230ed18e-mkdir]
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 env:
   GIT_NO_REPLACE_OBJECTS: '1'
-  head: 4a7937387d57019a34c43b3ada03fb657c9da4c7
+  head: 6f198c19d6982736b53ce563b8b8555e7fdadce3
   base: 667e55a55ef6d1d3407a5fc7a428326ea3e7d79a
 jobs:
   probe:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 20
+          fetch-depth: 0
           persist-credentials: false
       - run: |
           echo "TMPDIR=$(mktemp -d "$RUNNER_TEMP/r1329.XXXXXXXX")" >> "$GITHUB_ENV"
@@ -32,64 +32,86 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: Further path cases
-        run: |
-          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/path.cjs" targeted; done | tee "$TMPDIR/paths.txt"
-      - uses: actions/upload-artifact@v4
+      - name: Load review pair
+        uses: actions/download-artifact@v4
         with:
-          name: paths
-          path: ${{ env.TMPDIR }}/paths.txt
-      - run: pnpm install --frozen-lockfile
-      - run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq musl-tools
-          git diff --stat "$base" "$head" -- rust
-          echo "PNPM=$(node -p 'require("./package.json").packageManager')" >> "$GITHUB_ENV"
-      - name: Build native CLI and both runner hosts
-        env:
-          T: x86_64-unknown-linux-musl
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CARGO_INCREMENTAL: '0'
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: |
-          (cd rust && rustup toolchain install && rustup target add "$T" && cargo build --locked --release --target "$T" -p squeal-cli)
-          for tag in base head; do
-            git checkout --detach "${!tag}"
-            git rev-parse HEAD
-            git diff --exit-code --stat
-            pnpm exec tsx scripts/package-rust-bundle.ts --target "$T" --binary "rust/target/$T/release/squeal" --out "$TMPDIR/$tag-out" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
-            mkdir "$TMPDIR/$tag-pkg"
-            tar xzf "$TMPDIR/$tag-out/squeal-linux-x64.tar.gz" -C "$TMPDIR/$tag-pkg"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
+          github-token: ${{ github.token }}
+          run-id: 53068834796
           name: pair
-          retention-days: 1
-          path: ${{ env.TMPDIR }}/*-out/*.tar.gz
-      - name: C
-        run: python3 -u "$TMPDIR/probe/c.py" | tee "$TMPDIR/scene.txt"
+          path: ${{ env.TMPDIR }}/pair
+      - run: |
+          echo "PNPM=$(node -p 'require("./package.json").packageManager')" >> "$GITHUB_ENV"
+          for tag in base head; do
+            mkdir "$TMPDIR/$tag-pkg"
+            tar xzf "$TMPDIR/pair/$tag-out/squeal-linux-x64.tar.gz" -C "$TMPDIR/$tag-pkg"
+            node -p "require('$TMPDIR/$tag-pkg/bundle.json').commit"
+          done
+      - name: Load two prior versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$TMPDIR/stable-pkg" "$TMPDIR/beta-pkg"
+          git archive squeal--v0.1.812 plugins/claude-code | tar x --strip-components=2 -C "$TMPDIR/stable-pkg"
+          gh release download squeal--v0.2.0-beta.265 -p squeal-linux-x64.tar.gz -D "$TMPDIR"
+          tar xzf "$TMPDIR/squeal-linux-x64.tar.gz" -C "$TMPDIR/beta-pkg"
+          "$TMPDIR/beta-pkg/bin/squeal" --version
+          "$TMPDIR/stable-pkg/bin/squeal" --version
+      - name: Repair controls
+        run: |
+          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/verify.cjs" targeted; done | tee "$TMPDIR/verify.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verify
+          path: ${{ env.TMPDIR }}/verify.txt
+      - run: pnpm install --frozen-lockfile
+      - name: Package exact runner host with unchanged Rust CLI
+        run: |
+          git diff --exit-code 4a7937387d "$head" -- rust
+          pnpm exec tsx scripts/package-rust-bundle.ts --target x86_64-unknown-linux-musl --binary "$TMPDIR/head-pkg/bin/squeal" --out "$TMPDIR/fix-out" --version "$(node -p 'require("./package.json").version')" --commit "$(git rev-parse HEAD)"
+          mkdir "$TMPDIR/fix-pkg"
+          tar xzf "$TMPDIR/fix-out/squeal-linux-x64.tar.gz" -C "$TMPDIR/fix-pkg"
+      - name: Link control
+        run: python3 -u "$TMPDIR/probe/links.py" 2>&1 | tee "$TMPDIR/links.txt"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: scene
-          path: ${{ env.TMPDIR }}/scene.txt
-      - name: Additional B cases
+          name: links
+          path: ${{ env.TMPDIR }}/links.txt
+      - name: B repair
         if: always()
-        run: python3 -u "$TMPDIR/probe/extras.py" 2>&1 | tee "$TMPDIR/extras.txt"
+        run: python3 -u "$TMPDIR/probe/bfix.py" 2>&1 | tee "$TMPDIR/bfix.txt"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: extras
-          path: ${{ env.TMPDIR }}/extras.txt
-      - name: B
+          name: bfix
+          path: ${{ env.TMPDIR }}/bfix.txt
+      - name: Random programs
         if: always()
-        run: python3 -u "$TMPDIR/probe/b.py" 2>&1 | tee "$TMPDIR/b.txt"
+        run: |
+          for runtime in "$floor" "$(which node)"; do "$runtime" "$TMPDIR/probe/a.cjs" random; done | tee "$TMPDIR/random.txt"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lanes
-          path: ${{ env.TMPDIR }}/b.txt
+          name: random
+          path: ${{ env.TMPDIR }}/random.txt
+      - name: Verification
+        if: always()
+        run: |
+          pnpm run lint
+          pnpm run typecheck
+          pnpm run build
+          git status --short
+          test -z "$(git status --short)"
+          pnpm exec vitest run test/runners/observe/{forgotten-await,made,promises}.test.ts test/runners/vitest/observe.test.ts
+          PATH="$(dirname "$floor"):$PATH" pnpm exec vitest run test/runners/observe/made.test.ts
+      - name: Version handover
+        if: always()
+        run: python3 -u "$TMPDIR/probe/reuse.py" 2>&1 | tee "$TMPDIR/old.txt"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: old
+          path: ${{ env.TMPDIR }}/old.txt
       - if: always()
         run: |
           python3 -c 'import shutil,os,pathlib; p=pathlib.Path(os.environ["TMPDIR"]); assert p.parent==pathlib.Path(os.environ["RUNNER_TEMP"]) and p.name.startswith("r1329."); shutil.rmtree(p)'

@@ -74,7 +74,8 @@ const replace = (target, name, make) => {
  * folder with a name that the system made up (also `w`). `proof`, when
  * present, records a candidate call and may return a success observer.
  * `making`, when present, gets the folder that a `mkdir` is about to make and whether it is
- * surely without `recursive`, and may return an observer of its result.
+ * surely without `recursive` and the path as the test wrote it, and may return an observer of
+ * its result.
  * `calls`, when present, gets the name of the function being recorded, and the kind.
  */
 function wrapFs(api) {
@@ -296,7 +297,7 @@ function wrapFs(api) {
           try {
             const abs = api.scoped(args[0]);
             const bare = args[1] === null || typeof args[1] !== "object";
-            if (abs !== null) made = api.making?.(abs, bare);
+            if (abs !== null) made = api.making?.(abs, bare, args[0]);
           } catch {
             // never the test's failure
           }
@@ -321,16 +322,22 @@ function wrapFs(api) {
    * later, which a test can see only of a call that Node refuses at once. So Node's own promise
    * where the arguments are not surely good, or only the test's code can tell.
    */
-  const isGood = (abs, options) => {
-    if (abs.includes("\0")) return false;
+  const isGood = (options) => {
     if (options === undefined || options === null) return true;
-    if (typeof options !== "object" || isProxy(options)) return false;
-    return ["recursive", "mode"].every((name) => {
-      const own = Object.getOwnPropertyDescriptor(options, name);
-      if (own === undefined) return !(name in options);
-      const wanted = name === "mode" ? own.value >>> 0 : own.value === true;
-      return "value" in own && (own.value === undefined || own.value === wanted);
-    });
+    if (typeof options !== "object") return false;
+    // Step by step, as a look at a name further up can run code too.
+    for (let at = options; at !== null; at = Object.getPrototypeOf(at)) {
+      if (isProxy(at)) return false;
+      for (const [name, type] of Object.entries({ recursive: "boolean", mode: "number" })) {
+        const own = Object.getOwnPropertyDescriptor(at, name);
+        if (own === undefined) continue;
+        if (at !== options || !("value" in own)) return false;
+        const { value } = own;
+        if (value === undefined) continue;
+        if (typeof value !== type || (type === "number" && value !== value >>> 0)) return false;
+      }
+    }
+    return true;
   };
   const wrapMkdirPromise = () =>
     replace(
@@ -342,7 +349,9 @@ function wrapFs(api) {
           let made;
           try {
             const abs = api.scoped(args[0]);
-            if (abs !== null && isGood(abs, args[1])) made = api.making?.(abs, args[1] == null);
+            if (abs !== null && isGood(args[1])) {
+              made = api.making?.(abs, args[1] == null, args[0]);
+            }
           } catch {
             // never the test's failure
           }

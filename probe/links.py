@@ -29,10 +29,11 @@ test('input',()=>{const wd=inject('wd');const v=fs.readFileSync(wd+"""+repr(('/f
     if n!=seen:seen=n;last=time.monotonic()
     if n>=pos+1 and time.monotonic()-last>2:break
    rows=f.runs()[pos:];print('EXTRA',label,what,[l.replace(str(f.root),'ROOT') for l in rows],f.status(),flush=True)
+   print('DETAIL',label,what,f.run(f.cli,'status','--full').stdout[:1000],f.run(f.cli,'status','test/one.test.mjs','--json').stdout[:2400],flush=True)
    if what=='init' and len(rows)<2:f.debug();raise RuntimeError('init')
   check('init',35);check('one');check('two');check('config',12)
   r=f.run('node','node_modules/vitest/vitest.mjs','run');print('EXTRA fresh',label,r.returncode,r.stdout[-800:],r.stderr[-800:])
  finally:f.stop()
-for label in ['head','base']:
+for label in ['fix','base']:
  try:extra(label)
  except Exception:traceback.print_exc()
